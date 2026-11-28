@@ -3,6 +3,7 @@ import {
   Cancel01Icon,
   CheckmarkCircle02Icon,
   CircleIcon,
+  Delete02Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -79,6 +80,7 @@ export const Checklist = ({
                   act({ kind: "removeExamples" });
                 }}
               >
+                <HugeiconsIcon icon={Delete02Icon} />
                 Remove Examples
               </DropdownMenuItem>
             </DropdownMenuContent>

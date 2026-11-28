@@ -1,7 +1,9 @@
 import {
   AppWindowIcon,
+  ArrowDown02Icon,
   ArrowLeft01Icon,
   Attachment01Icon,
+  ArrowUp02Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
   Cancel01Icon,
@@ -14,6 +16,7 @@ import {
   StickyNote01Icon,
   TextAlignLeftIcon,
   TextIcon,
+  Unlink03Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button, buttonVariants } from "@inset/ui/components/button";
@@ -906,6 +909,7 @@ const WindowRow = ({
                 move(index - 1);
               }}
             >
+              <HugeiconsIcon icon={ArrowUp02Icon} />
               Move Up
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -914,6 +918,7 @@ const WindowRow = ({
                 move(index + 1);
               }}
             >
+              <HugeiconsIcon icon={ArrowDown02Icon} />
               Move Down
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -928,6 +933,7 @@ const WindowRow = ({
               }}
               variant="destructive"
             >
+              <HugeiconsIcon icon={Unlink03Icon} />
               Remove
             </DropdownMenuItem>
           </DropdownMenuContent>
