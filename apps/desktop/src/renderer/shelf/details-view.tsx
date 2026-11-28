@@ -852,8 +852,8 @@ const WindowRow = ({
   };
 
   return (
-    <li className="group/window relative flex flex-col gap-1.5">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <li className="group/window relative flex flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2.5 px-1.5 pt-1.5">
         <button
           aria-label={`${reopen}: ${name}`}
           className="focus-visible:ring-ring/50 shrink-0 rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
@@ -875,7 +875,7 @@ const WindowRow = ({
         </div>
       </div>
       {/* Quiet at rest, so they are seen without competing with the name; full on hover, or while the keyboard or a menu is on them. */}
-      <div className="absolute top-0 right-0 flex h-9 items-center gap-0.5 opacity-40 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
+      <div className="absolute top-1.5 right-1.5 flex h-9 items-center gap-0.5 opacity-40 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -933,8 +933,8 @@ const WindowRow = ({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {/* Out past the row's inset by the field's own, so the words line up with the picture. */}
-      <div className="-mx-1.5 flex min-w-0 flex-col">
+      {/* At the card's own inset, as a field on its own card is: its words line up with the picture. */}
+      <div className="flex min-w-0 flex-col">
         <WindowDescription
           name={name}
           onSave={(description) => {
@@ -1585,7 +1585,7 @@ const WindowsField = ({
     icon={AppWindowIcon}
     label="Linked windows"
   >
-    <ul className={cn(SURFACE, "flex flex-col gap-2.5 p-2")}>
+    <ul className={cn(SURFACE, "flex flex-col gap-2 p-1.5")}>
       {item.windows.map((window, index) => (
         <WindowRow
           index={index}
