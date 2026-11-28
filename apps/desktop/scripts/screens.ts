@@ -11081,6 +11081,35 @@ const hoverRow = (n: number) => async (page: Page) => {
 
 const TRAILING_SCENES: readonly Scene[] = [
   {
+    // A titled file names its file on its second line: a search for the name marks it there.
+    act: async (page) => {
+      await page
+        .getByRole("textbox", { name: "Search the shelf" })
+        .fill("floor-plan");
+    },
+    check: async (page) => {
+      const marked = await page.evaluate(
+        (id) =>
+          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
+            range instanceof Range &&
+            range.startContainer.parentElement?.closest(
+              `[data-item-id="${id}"]`
+            )
+              ? [range.toString()]
+              : []
+          ),
+        uuid(13)
+      );
+
+      return marked.some((each) => each.toLowerCase() === "floor-plan")
+        ? null
+        : `a search for a titled file's name marks ${JSON.stringify(marked)} on its row`;
+    },
+    data: { view: shelfView() },
+    name: "trailing-search-file-name",
+    page: "shelf",
+  },
+  {
     check: async (page) =>
       (await trailingRows(page)) ??
       (await legibleOnPixels(page, [
