@@ -141,7 +141,7 @@ const TileWords = ({
  * icon with its extension (in a row) or its name on two lines (in
  * details). A picture whose file is gone shows that it is missing.
  */
-const TileFace = ({
+export const TileFace = ({
   attachment,
   large,
 }: {

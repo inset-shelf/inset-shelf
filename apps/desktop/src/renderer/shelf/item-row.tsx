@@ -46,7 +46,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { DragEvent, ReactNode, RefObject } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,7 +65,7 @@ import { PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
-import { AttachmentStrip } from "./attachment-strip";
+import { AttachmentStrip, attachmentLabel, TileFace } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
 import { CodeField } from "./code-field";
@@ -89,8 +89,14 @@ import {
   focusRowOrSearchLater,
   WORDS,
 } from "./row-look";
-import { checkedSteps, linksOf, ROW_CAPS, rowParts } from "./row-parts";
-import type { RowLinks, RowOpen } from "./row-parts";
+import {
+  checkedSteps,
+  kindLine,
+  linksOf,
+  ROW_CAPS,
+  rowParts,
+} from "./row-parts";
+import type { RowLinks, RowOpen, RowPreview } from "./row-parts";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
 import type { ItemDrag } from "./use-item-drag";
@@ -392,6 +398,15 @@ export const LinkList = ({
   </div>
 );
 
+/** Starts the system drag of the item's file or picture, not the card's move within the shelf. */
+const dragOut =
+  (onDragImage: () => void) =>
+  (event: DragEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    onDragImage();
+  };
+
 /** An attached file's name; it drags out like an image. */
 const FileName = ({
   item,
@@ -407,12 +422,7 @@ const FileName = ({
     data-row-keys
     onClick={onSelect}
     onContextMenu={contextMenuAt(onContextMenu)}
-    onDragStart={(event) => {
-      // A system drag of the file itself, not the card's move within the shelf.
-      event.preventDefault();
-      event.stopPropagation();
-      onDragImage();
-    }}
+    onDragStart={dragOut(onDragImage)}
     title={tooltipText(`${item.file.name}\nDrag into another app`)}
     type="button"
   >
@@ -750,9 +760,8 @@ export const TextEditor = ({
   );
 };
 
-/** The picture, which selects on click, opens large on a double-click and drags out as a file. */
+/** The open row's whole picture, which opens large on a double-click and drags out as a file. */
 const Picture = ({
-  compact,
   item,
   onContextMenu,
   onDragImage,
@@ -760,48 +769,35 @@ const Picture = ({
   onSelect,
 }: {
   readonly item: ImageItem;
-  readonly compact: boolean;
 } & Pick<
   RowHandlers,
   "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
 >) => (
   <button
     aria-label={`Select: ${imageCaption(item)}`}
-    className={cn(
-      "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing",
-      // A third of the row, and 4rem in a shelf under 330 px, so the words beside it keep room to read; open, as
-      // wide as the picture shows (12rem tall at most), so its pins stay on what they mark.
-      compact ? "w-[clamp(4rem,32%,6rem)] max-[330px]:w-16" : "w-fit max-w-full"
-    )}
+    // As wide as the picture shows (12rem tall at most), so its pins stay on what they mark.
+    className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block w-fit max-w-full shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing"
     draggable
     data-row-keys
     onClick={onSelect}
     onContextMenu={contextMenuAt(onContextMenu)}
     onDoubleClick={onOpen}
-    onDragStart={(event) => {
-      // A system drag of the file itself, not the card's move within the shelf.
-      event.preventDefault();
-      event.stopPropagation();
-      onDragImage();
-    }}
+    onDragStart={dragOut(onDragImage)}
     title="Double-click to open, or drag into another app"
     type="button"
   >
     <img
       alt={imageCaption(item)}
-      className={cn(
-        "block h-auto",
-        compact ? "w-full" : "max-h-(--picture) w-auto max-w-full"
-      )}
+      className="block h-auto max-h-(--picture) w-auto max-w-full"
       draggable={false}
       height={item.image.heightPx}
       src={insetUrl.attachment(item.image.file)}
-      style={compact ? undefined : { "--picture": `${ROW_CAPS.picture}px` }}
+      style={{ "--picture": `${ROW_CAPS.picture}px` }}
       width={item.image.widthPx}
     />
     {item.pins.map((pin, index) => (
       <PinMarker
-        height={compact ? 13 : 20}
+        height={20}
         inset
         // Pins have no identity but their place, which is their number.
         // oxlint-disable-next-line react/no-array-index-key
@@ -814,7 +810,43 @@ const Picture = ({
   </button>
 );
 
-/** Unselected images are a thumbnail beside their note; the selected one opens full width, with a field for its note only while it is edited. */
+/** A closed row's first line: its title, cut to two lines; a click opens the row. */
+const FirstLine = ({
+  children,
+  done,
+  onContextMenu,
+  onDragImage,
+  onSelect,
+  title,
+}: {
+  readonly children: string;
+  readonly done: boolean;
+  /** A file's line drags the file out, as its name does on the open row. */
+  readonly onDragImage?: () => void;
+  readonly title?: string;
+} & Pick<RowHandlers, "onContextMenu" | "onSelect">) => (
+  <button
+    className={cn(
+      "focus-visible:ring-ring/50 rounded-sm text-left outline-none focus-visible:ring-3",
+      WORDS,
+      done && DONE,
+      onDragImage !== undefined && "cursor-grab active:cursor-grabbing"
+    )}
+    data-row-keys
+    data-row-words
+    draggable={onDragImage !== undefined}
+    onClick={onSelect}
+    onContextMenu={contextMenuAt(onContextMenu)}
+    onDragStart={onDragImage === undefined ? undefined : dragOut(onDragImage)}
+    title={title}
+    type="button"
+  >
+    {/* A clamp has no effect on a button itself, only on a box inside it. */}
+    <span className="line-clamp-2">{children}</span>
+  </button>
+);
+
+/** The open image: its title (its kind, untitled and without a note) over the whole picture, then its note, a field while it is edited. */
 const ImageBody = ({
   editing,
   item,
@@ -842,70 +874,27 @@ const ImageBody = ({
   | "onSelect"
   | "onStopEditing"
 >) => {
-  if (!selected && !editing) {
-    return (
-      <div className="flex gap-2.5">
-        <Picture
-          compact
-          item={item}
-          onContextMenu={onContextMenu}
-          onDragImage={onDragImage}
-          onOpen={onOpen}
-          onSelect={onSelect}
-        />
-        <button
-          className={cn(
-            "focus-visible:ring-ring/50 flex min-w-0 flex-1 items-start rounded-sm text-left text-sm leading-snug break-words outline-none focus-visible:ring-3",
-            item.note === "" && "text-muted-foreground",
-            item.done && "text-muted-foreground line-through"
-          )}
-          data-row-keys
-          onClick={onSelect}
-          onContextMenu={contextMenuAt(onContextMenu)}
-          type="button"
-        >
-          {/* A clamp has no effect on a button itself, only on a box inside it. */}
-          {item.title === null ? (
-            <span className="line-clamp-2 min-w-0">
-              {item.note === "" ? PICTURE_KIND[item.via] : item.note}
-            </span>
-          ) : (
-            <span className="flex min-w-0 flex-col">
-              <span className="line-clamp-2 font-medium">{item.title}</span>
-              {item.note === "" ? null : (
-                <span className="text-muted-foreground line-clamp-1">
-                  {item.note}
-                </span>
-              )}
-            </span>
-          )}
-        </button>
-      </div>
-    );
-  }
+  const title =
+    item.title ?? (item.note === "" ? PICTURE_KIND[item.via] : null);
 
   return (
     <div className="flex flex-col gap-2.5">
+      {title === null ? null : (
+        <Clamp
+          className={cn(WORDS, item.done && DONE)}
+          lines={ROW_CAPS.title}
+          what="the title"
+        >
+          <span data-row-words>{title}</span>
+        </Clamp>
+      )}
       <Picture
-        compact={false}
         item={item}
         onContextMenu={onContextMenu}
         onDragImage={onDragImage}
         onOpen={onOpen}
         onSelect={onSelect}
       />
-      {item.title === null ? null : (
-        <Clamp
-          className={cn(
-            "text-sm leading-snug font-medium break-words",
-            item.done && "text-muted-foreground line-through"
-          )}
-          lines={ROW_CAPS.title}
-          what="the title"
-        >
-          {item.title}
-        </Clamp>
-      )}
       <Note
         editing={editing}
         item={item}
@@ -921,47 +910,33 @@ const ImageBody = ({
   );
 };
 
-/** A file's title: two lines on the closed row, three on the open one until Show more. */
+/** An open file's title: three lines until Show more. */
 const FileTitle = ({
   item,
   onContextMenu,
   onSelect,
-  selected,
 }: {
   readonly item: FileItem;
-  readonly selected: boolean;
-} & Pick<RowHandlers, "onContextMenu" | "onSelect">) => {
-  const title = (
+} & Pick<RowHandlers, "onContextMenu" | "onSelect">) => (
+  <Clamp className={WORDS} lines={ROW_CAPS.title} what="the title">
     <button
       className={cn(
-        "focus-visible:ring-ring/50 w-full rounded-sm text-left text-sm leading-snug font-medium break-words outline-none focus-visible:ring-3",
-        item.done && "text-muted-foreground line-through"
+        "focus-visible:ring-ring/50 block w-full rounded-sm text-left outline-none focus-visible:ring-3",
+        WORDS,
+        item.done && DONE
       )}
       data-row-keys
+      data-row-words
       onClick={onSelect}
       onContextMenu={contextMenuAt(onContextMenu)}
       type="button"
     >
-      <span className={cn("block", !selected && "line-clamp-2")}>
-        {item.title}
-      </span>
+      {item.title}
     </button>
-  );
+  </Clamp>
+);
 
-  return selected ? (
-    <Clamp
-      className="text-sm leading-snug"
-      lines={ROW_CAPS.title}
-      what="the title"
-    >
-      {title}
-    </Clamp>
-  ) : (
-    title
-  );
-};
-
-/** An attached file's name with its note: a field while the file is selected, else the note as text. */
+/** The open file: its title, its name, which drags out, and its note, a field while it is edited. */
 const FileBody = ({
   badges,
   editing,
@@ -996,7 +971,6 @@ const FileBody = ({
         item={item}
         onContextMenu={onContextMenu}
         onSelect={onSelect}
-        selected={selected}
       />
     )}
     <BadgeLine badges={badges} ownLine reach={item.title !== null}>
@@ -1111,6 +1085,7 @@ const TextBody = ({
             words
           )}
           data-row-keys
+          data-row-words
           onClick={onSelect}
           onContextMenu={contextMenuAt(onContextMenu)}
           onDoubleClick={onEdit}
@@ -1137,25 +1112,43 @@ const TextBody = ({
 };
 
 /**
- * The line under an item: where it came from on the left, its metadata
- * badges on the right. Without a source the badges keep the line to
- * themselves, still on one line.
+ * The line under an item: where it came from on the left, else, on a closed
+ * row, what it is; its metadata badges on the right. An open row without a
+ * source has its badges on its foot, which says what it is.
  */
 const SourceRow = ({
   badges,
   context,
+  kind,
   onOpenLink,
+  reach,
 }: {
   readonly badges: readonly ReactNode[];
   readonly context: ItemContext | null;
+  /** What the line says without a source: what the item is (row-parts.ts kindLine). Null on the open row, whose foot says it. */
+  readonly kind: string | null;
   readonly onOpenLink: () => void;
-}) => (
-  <BadgeLine badges={badges} reach>
-    {context === null ? null : (
-      <SourceLine context={context} onOpenLink={onOpenLink} />
-    )}
-  </BadgeLine>
-);
+  /** The badges run on under ⋯; not where a picture takes the row's end. */
+  readonly reach: boolean;
+}) => {
+  const kindWords =
+    kind === null ? null : (
+      <Truncated
+        className="text-muted-foreground min-w-0 text-xs"
+        text={kind}
+      />
+    );
+
+  return (
+    <BadgeLine badges={badges} reach={reach}>
+      {context === null ? (
+        kindWords
+      ) : (
+        <SourceLine context={context} onOpenLink={onOpenLink} />
+      )}
+    </BadgeLine>
+  );
+};
 
 /** A quiet line under a list that says how much more details hold, and opens them. */
 const MoreLine = ({
@@ -1268,15 +1261,19 @@ const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
 const MoreButton = ({
   copied,
   onOpen,
+  over,
   shown,
 }: {
   readonly copied: boolean;
   readonly onOpen: RowHandlers["onContextMenu"];
+  /** A picture takes the row's end: ⋯ shows over it, at the same place as on every other row. */
+  readonly over: boolean;
   readonly shown: boolean;
 }) => (
   <span
     className={cn(
       "-my-0.5 shrink-0",
+      over && "relative z-10 flex w-[calc(var(--preview)-0.75rem)] justify-end",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -1307,6 +1304,153 @@ const MoreButton = ({
     </Tooltip>
   </span>
 );
+
+/** How wide a closed row's picture is, narrower in a shelf dragged under 330 px; set on the row, so ⋯'s column over it takes the same width. */
+const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
+
+/** While ⋯ shows over the picture, the picture fades and blurs toward it, at the row's top right, so ⋯ reads on any picture; its far corner stays clear. */
+const VEIL =
+  "bg-background/70 pointer-events-none absolute inset-0 backdrop-blur-sm transition-opacity mask-radial-at-top-right mask-radial-from-40% mask-radial-to-100%";
+
+/** What a row's picture shows, what it is called, and what it does besides selecting the row. */
+interface PreviewFace {
+  readonly label: string;
+  readonly title: string;
+  /** The item's own picture is a stop for Tab, as it was; the others answer the row's keys only. */
+  readonly tab: boolean;
+  readonly face: ReactNode;
+  readonly onDoubleClick?: () => void;
+  readonly onDragStart?: (event: DragEvent) => void;
+}
+
+const previewFace = (
+  preview: RowPreview,
+  handlers: Pick<RowHandlers, "attachments" | "onDragImage" | "onOpen">
+): PreviewFace => {
+  if (preview.kind === "attachment") {
+    const { attachment } = preview;
+    const label = attachmentLabel(attachment);
+
+    return {
+      face: <TileFace attachment={attachment} large={false} />,
+      label,
+      onDoubleClick:
+        attachment.kind === "image"
+          ? () => {
+              handlers.attachments.open(attachment);
+            }
+          : undefined,
+      onDragStart: dragOut(() => {
+        handlers.attachments.dragOut(attachment);
+      }),
+      tab: false,
+      title: tooltipText(label),
+    };
+  }
+
+  if (preview.kind === "window") {
+    const { window } = preview;
+
+    const label =
+      [window.app, window.title].filter(Boolean).join(" · ") || "Linked window";
+
+    return {
+      face:
+        window.thumb === null ? (
+          <span className="text-muted-foreground text-xs font-medium">
+            {(window.app ?? "?").slice(0, 1)}
+          </span>
+        ) : (
+          <img
+            alt=""
+            className="size-full object-cover object-top"
+            draggable={false}
+            src={insetUrl.attachment(window.thumb.file)}
+          />
+        ),
+      label,
+      tab: false,
+      title: tooltipText(label),
+    };
+  }
+
+  return {
+    face: (
+      <img
+        alt=""
+        className="size-full object-cover"
+        draggable={false}
+        src={insetUrl.attachment(preview.item.image.file)}
+      />
+    ),
+    label: `Select: ${imageCaption(preview.item)}`,
+    onDoubleClick: handlers.onOpen,
+    onDragStart: dragOut(handlers.onDragImage),
+    tab: true,
+    title: "Double-click to open, or drag into another app",
+  };
+};
+
+/**
+ * A closed row's picture (row-parts.ts RowPreview): it fills the row's
+ * trailing end, flush with the card's edges inside its border, and counts
+ * the attachments it stands for. A click selects the row, as on its words.
+ */
+const TrailingPreview = ({
+  onContextMenu,
+  onSelect,
+  preview,
+  veiled,
+  ...handlers
+}: {
+  readonly preview: RowPreview;
+  /** ⋯ shows as a tick: the veil stays, as ⋯ does. */
+  readonly veiled: boolean;
+} & Pick<
+  RowHandlers,
+  "attachments" | "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
+>) => {
+  const { face, label, onDoubleClick, onDragStart, tab, title } = previewFace(
+    preview,
+    handlers
+  );
+
+  return (
+    <button
+      aria-label={label}
+      className={cn(
+        "bg-muted border-foreground/10 focus-visible:ring-ring/50 absolute inset-y-0 right-0 flex w-(--preview) items-center justify-center overflow-hidden border-l outline-none focus-visible:ring-3 focus-visible:ring-inset",
+        onDragStart !== undefined && "cursor-grab active:cursor-grabbing"
+      )}
+      data-row-keys
+      data-row-preview
+      draggable={onDragStart !== undefined}
+      onClick={onSelect}
+      onContextMenu={contextMenuAt(onContextMenu)}
+      onDoubleClick={onDoubleClick}
+      onDragStart={onDragStart}
+      tabIndex={tab ? undefined : -1}
+      title={title}
+      type="button"
+    >
+      {face}
+      <span
+        aria-hidden="true"
+        className={cn(
+          VEIL,
+          veiled
+            ? "opacity-100"
+            : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        )}
+      />
+      {preview.more === 0 ? null : (
+        <span className="bg-background/85 text-foreground absolute right-1 bottom-1 rounded-sm px-1 text-xs font-medium tabular-nums backdrop-blur-sm">
+          +{preview.more}
+        </span>
+      )}
+    </button>
+  );
+};
 
 /**
  * The open row's foot: when and how it was captured, and Details (→). A row
@@ -1388,6 +1532,105 @@ const useRevealOnOpen = (
   }, [row, open]);
 };
 
+/** The item's own part of its row: a note's words; else, closed, its first line, and open, its whole picture or its file. */
+const RowWords = ({
+  fileBadges,
+  links,
+  row,
+}: {
+  readonly row: RowViewProps;
+  /** An open file without a source carries the badges on its name's line. */
+  readonly fileBadges: readonly ReactNode[];
+  readonly links: RowLinks;
+}) => {
+  const {
+    editing,
+    item,
+    onContextMenu,
+    onDragImage,
+    onEdit,
+    onEditNote,
+    onEditText,
+    onHide,
+    onOpen,
+    onOpenLink,
+    onSelect,
+    onStopEditing,
+    selected,
+  } = row;
+
+  if (item.kind === "text") {
+    return (
+      <TextBody
+        editing={editing}
+        item={item}
+        links={links}
+        onContextMenu={onContextMenu}
+        onEdit={onEdit}
+        onEditText={onEditText}
+        onOpenLink={onOpenLink}
+        onSelect={onSelect}
+        onStopEditing={onStopEditing}
+        selected={selected}
+      />
+    );
+  }
+
+  if (!selected && !editing) {
+    return item.kind === "image" ? (
+      <FirstLine
+        done={item.done}
+        onContextMenu={onContextMenu}
+        onSelect={onSelect}
+      >
+        {imageCaption(item)}
+      </FirstLine>
+    ) : (
+      <FirstLine
+        done={item.done}
+        onContextMenu={onContextMenu}
+        onDragImage={onDragImage}
+        onSelect={onSelect}
+        title={tooltipText(
+          `${item.title ?? item.file.name}\nDrag into another app`
+        )}
+      >
+        {item.title ?? item.file.name}
+      </FirstLine>
+    );
+  }
+
+  return item.kind === "image" ? (
+    <ImageBody
+      editing={editing}
+      item={item}
+      onContextMenu={onContextMenu}
+      onDragImage={onDragImage}
+      onEdit={onEdit}
+      onEditNote={onEditNote}
+      onHide={onHide}
+      onOpen={onOpen}
+      onSelect={onSelect}
+      onStopEditing={onStopEditing}
+      selected={selected}
+    />
+  ) : (
+    <FileBody
+      badges={fileBadges}
+      editing={editing}
+      item={item}
+      onContextMenu={onContextMenu}
+      onDragImage={onDragImage}
+      onEdit={onEdit}
+      onEditNote={onEditNote}
+      onHide={onHide}
+      onSelect={onSelect}
+      onStopEditing={onStopEditing}
+      selected={selected}
+    />
+  );
+};
+
 const RowView = (props: RowViewProps) => {
   const { copied, editing, item, selected } = props;
 
@@ -1397,6 +1640,7 @@ const RowView = (props: RowViewProps) => {
     useCheckedAtOpen(item.steps, selected)
   );
 
+  const { preview } = parts;
   const badges = badgeNodes(parts.badges, props.now);
   const rowRef = useRef<HTMLLIElement>(null);
   const [descriptionLines, setDescriptionLines] = useState(0);
@@ -1413,6 +1657,8 @@ const RowView = (props: RowViewProps) => {
           : "border-foreground/10 hover:border-foreground/20",
         props.picked && "bg-primary/10",
         props.dragging && "opacity-40",
+        // The card's corners clip the picture at its end.
+        preview !== null && cn(PREVIEW_ROOM, "overflow-hidden"),
         DROP_LOOK[props.dropLook]
       )}
       data-item-id={item.id}
@@ -1465,50 +1711,11 @@ const RowView = (props: RowViewProps) => {
             Example
           </span>
         ) : null}
-        {item.kind === "text" ? (
-          <TextBody
-            editing={editing}
-            item={item}
-            links={linksOf(parts.open, descriptionLines)}
-            onContextMenu={props.onContextMenu}
-            onEdit={props.onEdit}
-            onEditText={props.onEditText}
-            onOpenLink={props.onOpenLink}
-            onSelect={props.onSelect}
-            onStopEditing={props.onStopEditing}
-            selected={selected}
-          />
-        ) : null}
-        {item.kind === "image" ? (
-          <ImageBody
-            editing={editing}
-            item={item}
-            onContextMenu={props.onContextMenu}
-            onDragImage={props.onDragImage}
-            onEdit={props.onEdit}
-            onEditNote={props.onEditNote}
-            onHide={props.onHide}
-            onOpen={props.onOpen}
-            onSelect={props.onSelect}
-            onStopEditing={props.onStopEditing}
-            selected={selected}
-          />
-        ) : null}
-        {item.kind === "file" ? (
-          <FileBody
-            badges={parts.badgesOn === "file" ? badges : []}
-            editing={editing}
-            item={item}
-            onContextMenu={props.onContextMenu}
-            onDragImage={props.onDragImage}
-            onEdit={props.onEdit}
-            onEditNote={props.onEditNote}
-            onHide={props.onHide}
-            onSelect={props.onSelect}
-            onStopEditing={props.onStopEditing}
-            selected={selected}
-          />
-        ) : null}
+        <RowWords
+          fileBadges={parts.badgesOn === "file" ? badges : []}
+          links={linksOf(parts.open, descriptionLines)}
+          row={props}
+        />
         <AttachmentStrip
           attachments={item.attachments}
           handlers={props.attachments}
@@ -1529,9 +1736,11 @@ const RowView = (props: RowViewProps) => {
         <SourceRow
           badges={parts.badgesOn === "source" ? badges : []}
           context={item.context}
+          kind={selected ? null : kindLine(item, props.now)}
           onOpenLink={() => {
             props.onOpenLink();
           }}
+          reach={preview === null}
         />
         {props.notSaved === undefined ? null : (
           <NotSavedLine
@@ -1552,8 +1761,20 @@ const RowView = (props: RowViewProps) => {
       <MoreButton
         copied={copied}
         onOpen={props.onContextMenu}
+        over={preview !== null}
         shown={selected || copied}
       />
+      {preview === null ? null : (
+        <TrailingPreview
+          attachments={props.attachments}
+          onContextMenu={props.onContextMenu}
+          onDragImage={props.onDragImage}
+          onOpen={props.onOpen}
+          onSelect={props.onSelect}
+          preview={preview}
+          veiled={copied}
+        />
+      )}
     </li>
   );
 };
