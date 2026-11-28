@@ -5532,7 +5532,7 @@ const STRESS_SCENES: readonly Scene[] = (
         await clickToEdit(page, 722, "button");
       },
       check: async (page) => {
-        // The field's tint is as wide as the text column: it ends where the picture over it does. Read first: finding the caret's word ends the edit.
+        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture over it. Read first: finding the caret's word ends the edit.
         const field = await boxOf(
           item(page, 722).locator("div:has(> textarea)")
         );
@@ -5540,10 +5540,10 @@ const STRESS_SCENES: readonly Scene[] = (
         const picture = await boxOf(item(page, 722).locator("img").first());
 
         if (
-          Math.abs(field.left - picture.left) > 0.5 ||
-          Math.abs(field.right - picture.right) > 0.5
+          Math.abs(picture.left - field.left - 6) > 0.5 ||
+          Math.abs(field.right - picture.right - 6) > 0.5
         ) {
-          return `the edit field runs from ${field.left} to ${field.right}, the picture over it from ${picture.left} to ${picture.right}`;
+          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture over it, which runs from ${picture.left} to ${picture.right}`;
         }
 
         return await editedInPlace(page, 722, "button");
