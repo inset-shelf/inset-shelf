@@ -262,6 +262,7 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
           <HugeiconsIcon data-icon="inline-start" icon={Refresh01Icon} />
           Refresh
         </Button>
+        {/* The picked cards show their order and Link counts them: the line speaks only before a pick, or of a problem. */}
         <p
           aria-live="polite"
           className={cn(
@@ -270,9 +271,7 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
           )}
         >
           {problem ??
-            (count === 0
-              ? "Pick the windows to link, in any order"
-              : `${count} picked`)}
+            (count === 0 ? "Pick the windows to link, in any order" : null)}
         </p>
         <Button
           onClick={() => {
