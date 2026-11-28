@@ -83,6 +83,21 @@ const PlainNotice = ({ view }: { readonly view: NoticeView }) => {
 };
 
 /**
+ * A pill with a control at its end, the capture notice's Why or the recall
+ * pill's ×: one pill, the control an inset round chip in it, 4 px from the
+ * pill's edge all round, never a second half behind a rule. Pointing at the
+ * words tints the whole pill, as a click on them opens the shelf.
+ */
+const OFFER_PILL =
+  "has-[>button:first-child:hover]:bg-accent gap-1 py-1 pr-1 pl-0 font-medium";
+
+const OFFER_WORDS =
+  "flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch pl-3 text-left";
+
+const OFFER_CHIP =
+  "bg-foreground/8 hover:bg-foreground/14 focus-visible:ring-ring/50 flex h-5 shrink-0 cursor-default items-center rounded-full outline-none focus-visible:ring-2";
+
+/**
  * A notice with an offer at its end, which ⇧⇧ again takes too. After a
  * capture its words open the shelf and Why opens the why field. When the why
  * couldn't be written it says so with the words, and Try again writes them
@@ -102,14 +117,15 @@ const OfferNotice = ({
     <div
       className={cn(
         NOTICE_CLASS,
-        "animate-in fade-in-0 zoom-in-95 gap-0 p-0 font-medium duration-150"
+        OFFER_PILL,
+        "animate-in fade-in-0 zoom-in-95 duration-150"
       )}
       key={view.seq}
       role={again ? "alert" : undefined}
       {...hover}
     >
       <button
-        className="hover:bg-accent flex min-w-0 flex-1 cursor-default items-center gap-2 rounded-l-2xl py-1.5 pr-2 pl-3 text-left"
+        className={OFFER_WORDS}
         onClick={() => {
           api.open(view.seq);
         }}
@@ -122,7 +138,7 @@ const OfferNotice = ({
         </span>
       </button>
       <button
-        className="hover:bg-accent text-muted-foreground hover:text-foreground flex shrink-0 cursor-default items-center gap-1 self-stretch rounded-r-2xl border-l py-1.5 pr-3 pl-2"
+        className={cn(OFFER_CHIP, "gap-1 px-2")}
         onClick={() => {
           api.why(view.seq);
         }}
@@ -134,7 +150,10 @@ const OfferNotice = ({
         type="button"
       >
         {again ? "Try again" : "Why"}
-        <span aria-hidden="true" className="text-xs tracking-tight">
+        <span
+          aria-hidden="true"
+          className="text-muted-foreground text-xs tracking-tight"
+        >
           ⇧⇧
         </span>
       </button>
@@ -269,15 +288,14 @@ const RecallPill = ({ view }: { readonly view: RecallView }) => (
   <div
     className={cn(
       NOTICE_CLASS,
-      "animate-in fade-in-0 gap-0 p-0 font-medium duration-300",
-      // Pointing at the words tints the whole pill, × included: × has no fill of its own.
-      "has-[>button:first-child:hover]:bg-accent"
+      OFFER_PILL,
+      "animate-in fade-in-0 duration-300"
     )}
     key={view.seq}
     {...hover}
   >
     <button
-      className="flex min-w-0 flex-1 cursor-default items-center gap-2 rounded-l-2xl py-1.5 pr-2 pl-3 text-left"
+      className={OFFER_WORDS}
       // Names the place, as the tooltip does: "12 items from Figma – Login".
       aria-label={fromPlace(view)}
       onClick={() => {
@@ -295,7 +313,10 @@ const RecallPill = ({ view }: { readonly view: RecallView }) => (
     </button>
     <button
       aria-label="Don’t show for this place again"
-      className="hover:bg-accent text-muted-foreground hover:text-foreground flex shrink-0 cursor-default items-center rounded-r-2xl py-1.5 pr-2.5 pl-1.5"
+      className={cn(
+        OFFER_CHIP,
+        "text-muted-foreground hover:text-foreground w-5 justify-center bg-transparent"
+      )}
       onClick={() => {
         api.dismiss(view.seq);
       }}
