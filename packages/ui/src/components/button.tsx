@@ -18,6 +18,9 @@ const buttonVariants = cva(
         /** A toggle that is on, in the pin's tint every active filter has (Due today, the composer's window): the search's "from here" chip while its filter is on. */
         pressed:
           "bg-pin/14 text-pin-ink hover:bg-pin/20 hover:text-pin-ink dark:bg-pin/22 dark:hover:bg-pin/30",
+        /** A dashed outline in the secondary text colour, a place for more: details' Add to item, under the fields it adds. */
+        dashed:
+          "border-foreground/15 text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:border-foreground/25 aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 border-dashed",
         /** A ghost button in the secondary text colour: actions beside a field's label, Details in an open row. */
         quiet:
           "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",

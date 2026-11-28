@@ -1290,8 +1290,10 @@ const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
 const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
 
 /**
- * The one Add menu, under the fields it adds to, so details read top to
- * bottom: the item, its fields, then Add for the next one.
+ * The one Add menu, after the last field it adds to (Linked windows), so
+ * details read top to bottom: the item, its fields, then Add to item for the
+ * next one. A dashed card as wide as the fields, so it reads as the item's,
+ * not as part of the field above it.
  */
 const AddMenu = ({
   addable,
@@ -1311,62 +1313,57 @@ const AddMenu = ({
   const chosen = useRef<DetailField | null>(null);
 
   return (
-    <div className="-mt-2">
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label="Add a field"
-            size="xs"
-            variant="quiet"
-            {...coach("details-add")}
-          >
-            <HugeiconsIcon data-icon="inline-start" icon={PlusSignIcon} />
-            Add
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="min-w-52"
-          onCloseAutoFocus={(event) => {
-            const field = chosen.current;
-
-            if (field !== null) {
-              event.preventDefault();
-              chosen.current = null;
-              onAdd(field);
-            }
-          }}
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          className="w-full justify-start"
+          size="sm"
+          variant="dashed"
+          {...coach("details-add")}
         >
-          {addable.map((field) => (
-            <DropdownMenuItem
-              key={field}
-              onSelect={() => {
-                chosen.current = field;
-              }}
-              shortcut={FIELD_KEY[field]}
-            >
-              <HugeiconsIcon icon={FIELD_ICON[field]} />
-              {FIELD_LABEL[field]}
-            </DropdownMenuItem>
-          ))}
-          {addable.length > 0 ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuItem onSelect={onLinkWindow}>
-            <HugeiconsIcon icon={AppWindowIcon} />
-            Link Window…
+          <HugeiconsIcon data-icon="inline-start" icon={PlusSignIcon} />
+          Add to item
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="min-w-52"
+        onCloseAutoFocus={(event) => {
+          const field = chosen.current;
+
+          if (field !== null) {
+            event.preventDefault();
+            chosen.current = null;
+            onAdd(field);
+          }
+        }}
+      >
+        {addable.map((field) => (
+          <DropdownMenuItem
+            key={field}
+            onSelect={() => {
+              chosen.current = field;
+            }}
+            shortcut={FIELD_KEY[field]}
+          >
+            <HugeiconsIcon icon={FIELD_ICON[field]} />
+            {FIELD_LABEL[field]}
           </DropdownMenuItem>
-          {item.kind === "image" ? (
-            <DropdownMenuItem onSelect={onOpenPins}>
-              <HugeiconsIcon icon={Location01Icon} />
-              Add Pins…
-            </DropdownMenuItem>
-          ) : null}
-          <AttachMenuItems
-            adders={attachments}
-            count={item.attachments.length}
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        ))}
+        {addable.length > 0 ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem onSelect={onLinkWindow}>
+          <HugeiconsIcon icon={AppWindowIcon} />
+          Link Window…
+        </DropdownMenuItem>
+        {item.kind === "image" ? (
+          <DropdownMenuItem onSelect={onOpenPins}>
+            <HugeiconsIcon icon={Location01Icon} />
+            Add Pins…
+          </DropdownMenuItem>
+        ) : null}
+        <AttachMenuItems adders={attachments} count={item.attachments.length} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -1613,8 +1610,8 @@ const WindowsField = ({
 
 /**
  * Level 2: everything about one item, for deliberate editing, as a view
- * pushed over the list. Empty fields take no room; Add, under the fields
- * (or ⌘D, ⇧⌘S, ⇧⌘D), brings them in. Every edit saves as it is made.
+ * pushed over the list. Empty fields take no room; Add to item, under the
+ * fields (or ⌘D, ⇧⌘S, ⇧⌘D), brings them in. Every edit saves as it is made.
  */
 export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
@@ -1841,14 +1838,6 @@ export const DetailsView = (props: DetailsProps) => {
             open={dueOpen}
           />
         ) : null}
-        <AddMenu
-          addable={FIELDS.filter((field) => !shown[field])}
-          attachments={props.attachments}
-          item={item}
-          onAdd={open}
-          onLinkWindow={props.onLinkWindow}
-          onOpenPins={props.onOpenPins}
-        />
         {item.windows.length === 0 ? null : (
           <WindowsField
             item={item}
@@ -1857,6 +1846,14 @@ export const DetailsView = (props: DetailsProps) => {
             onUndoable={props.onUndoable}
           />
         )}
+        <AddMenu
+          addable={FIELDS.filter((field) => !shown[field])}
+          attachments={props.attachments}
+          item={item}
+          onAdd={open}
+          onLinkWindow={props.onLinkWindow}
+          onOpenPins={props.onOpenPins}
+        />
         <SourceField item={item} onOpenLink={props.onOpenLink} />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
         <footer className="text-muted-foreground/80 mt-auto pt-2 text-xs">

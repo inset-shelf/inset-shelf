@@ -2062,7 +2062,7 @@ const otherMenusCheck = async (page: Page): Promise<string | null> => {
     return `Alt+${mod}+C in the details ⋯ sent ${JSON.stringify(fromDetailsMenu)}, not copyDetails(B)`;
   }
 
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menu").waitFor();
   await page.keyboard.press(`${mod}+d`);
   await menuClosed(page);
@@ -2123,7 +2123,7 @@ const DRAFT_TEXT = "The upload test fails one run in ten on CI today";
  */
 const keepDraftsAct = async (page: Page): Promise<void> => {
   await details(page, ENTRY_A);
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menuitem", { name: /^Description/u }).click();
   await page.getByRole("textbox", { name: "Description" }).waitFor();
   await page.keyboard.type(DRAFT_DESCRIPTION);
@@ -3258,14 +3258,14 @@ const windowDescriptionCheck = async (page: Page): Promise<string | null> => {
     : "the description stayed a field after a click elsewhere";
 };
 
-/** When it was added sits at the foot of details, and the field menu reads Add. */
+/** When it was added sits at the foot of details, and the field menu reads Add to item. */
 const detailsFooterCheck = async (page: Page): Promise<string | null> => {
   const add = await page
-    .getByRole("button", { name: "Add a field" })
+    .getByRole("button", { name: "Add to item" })
     .textContent();
 
-  if (add?.trim() !== "Add") {
-    return `the field menu reads “${String(add)}”, not “Add”`;
+  if (add?.trim() !== "Add to item") {
+    return `the field menu reads “${String(add)}”, not “Add to item”`;
   }
 
   const footer = page.locator("[data-details] > footer");
@@ -7082,7 +7082,7 @@ const dropFilesOn = async (page: Page, selector: string): Promise<void> => {
 /** Details' Add menu, opened once the last one has gone, and one of its entries chosen. */
 const chooseInAdd = async (page: Page, name: RegExp): Promise<void> => {
   await page.getByRole("menu").waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menuitem", { name }).click();
 };
 
@@ -7680,7 +7680,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
           .getByText("12/12")
           .isVisible();
 
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
 
         const off = await page
           .getByRole("menuitem", {
@@ -7708,7 +7708,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await details(page, 901);
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
         await page.getByRole("menuitem", { name: /Link Window/u }).waitFor();
       },
       data: { view: ROW_ATTACH_VIEW },
@@ -7718,7 +7718,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await details(page, 906);
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
         await page.getByRole("menuitem", { name: /Attach Files/u }).waitFor();
       },
       check: async (page) => {
@@ -10520,7 +10520,7 @@ const POLISH_SCENES: readonly Scene[] = [
       await details(page, 10);
       await page
         .getByRole("button", { name: /Add to item/u })
-        .or(page.getByRole("button", { name: "Add a field" }))
+        .or(page.getByRole("button", { name: "Add to item" }))
         .scrollIntoViewIfNeeded();
     },
     check: async (page) => {
@@ -11014,7 +11014,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Description/u }).waitFor();
     },
     data: { view: shelfView() },
@@ -11024,7 +11024,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       // Focus moves into the new step once the menu has closed.
       await page.waitForFunction(
@@ -11055,7 +11055,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11072,7 +11072,7 @@ const SCENES: readonly Scene[] = [
     // A click on Add step while a new step is still blank: the blank one goes once the click is done, not under the pointer, so the click adds a step.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11102,7 +11102,7 @@ const SCENES: readonly Scene[] = [
     // A press on Add step, then Shift+Tab back into the blank step before the release elsewhere: the step the keyboard is in stays.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11137,7 +11137,7 @@ const SCENES: readonly Scene[] = [
     // A press on Add step, then Shift+Tab back into the blank step, typing in it, and Tab away before the release elsewhere: the typed step stays.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11442,7 +11442,7 @@ const SCENES: readonly Scene[] = [
     // Description added and not typed yet: its placeholder says what goes there.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Description/u }).click();
       await page.waitForFunction(
         () =>
@@ -11496,7 +11496,7 @@ const SCENES: readonly Scene[] = [
     // Next steps added from Add and left untyped: no blank step and no empty box, only Add step.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11667,7 +11667,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 13);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Due/u }).click();
       await page.getByRole("menuitem", { name: "Pick a date…" }).click();
       await calendar(page).waitFor();
@@ -12957,7 +12957,7 @@ const SCENES: readonly Scene[] = [
         })
         .click();
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { name: "Add a field" }).waitFor();
+      await page.getByRole("button", { name: "Add to item" }).waitFor();
       await page.waitForTimeout(500);
 
       const asked = await tutorialAsks(page);
@@ -13000,7 +13000,7 @@ const SCENES: readonly Scene[] = [
         })
         .click();
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { name: "Add a field" }).waitFor();
+      await page.getByRole("button", { name: "Add to item" }).waitFor();
       await page.getByRole("button", { name: "Back to the list" }).focus();
       await page.evaluate(
         `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ active: grantedHint(DETAILS_HINT), checklist: false, examples: true }))})`
