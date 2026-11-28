@@ -2,9 +2,9 @@
 
 ## Report a vulnerability
 
-Please report security problems privately, not in a public issue.
+Please report security problems privately, not in a public issue. Use GitHub's [private vulnerability report form](https://github.com/levinbaenninger/inset-shelf/security/advisories/new). Include the affected version or commit, the platform, the behavior you observed, and what data or permissions could be affected. Use a small example with dummy clipboard contents, window titles, and files.
 
-Use GitHub private vulnerability reporting: open the [Security tab](https://github.com/levinbaenninger/inset-shelf/security/advisories/new) of the repository and choose **Report a vulnerability**. Include the version, your system, and the steps to reproduce. You can expect a first reply within a week. This is a prototype maintained by a small team, so there is no bug bounty.
+Keep the details in the private report while maintainers investigate. You can expect a first reply within a week. There is no bug bounty. For crashes and feature requests without a security impact, use the [issue tracker](https://github.com/levinbaenninger/inset-shelf/issues/new/choose).
 
 ## Supported versions
 
