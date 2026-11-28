@@ -976,6 +976,10 @@ const applied = async (page: Page) =>
 const item = (page: Page, n: number) =>
   page.locator(`[data-item-id="${uuid(n)}"]`);
 
+/** A closed row's picture at its end. */
+const preview = (page: Page, n: number) =>
+  item(page, n).locator("[data-row-preview]");
+
 /** Selects an item as a click does, on its words. */
 const select = async (page: Page, n: number): Promise<void> => {
   await item(page, n).locator("button:not([role=checkbox])").first().click();
@@ -7032,6 +7036,28 @@ const stripProblem = async (
     : await moreGapProblem(item(page, n).locator("[data-attachment-strip]"));
 };
 
+/** A closed row shows one picture at its end, counting the attachments it leaves for the open row, and no tiles. */
+const previewProblem = async (
+  page: Page,
+  n: number,
+  more: string
+): Promise<string | null> => {
+  const [pictures, tiles] = await Promise.all([
+    preview(page, n).count(),
+    item(page, n).locator("[data-attachment-strip]").count(),
+  ]);
+
+  if (pictures !== 1 || tiles !== 0) {
+    return `the closed row shows ${pictures} pictures at its end and ${tiles} strips of tiles, not 1 and none`;
+  }
+
+  const count = await preview(page, n).textContent();
+
+  return count?.trim() === more
+    ? null
+    : `the picture counts “${count}”, not “${more}”`;
+};
+
 /** The arguments of every call of one kind the page made, in order. */
 const sentArgs = async (page: Page, call: string) => {
   const sent = await calls(page);
@@ -7460,7 +7486,7 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
 const ATTACHMENT_SCENES: readonly Scene[] = (
   [
     {
-      check: async (page) => await stripProblem(page, 901, 3, "+9"),
+      check: async (page) => await previewProblem(page, 901, "+11"),
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-row-12-narrow",
       width: NARROWEST,
@@ -7475,7 +7501,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      check: async (page) => await stripProblem(page, 902, 3, "+9"),
+      check: async (page) => await previewProblem(page, 902, "+12"),
       data: { view: attachView([ATTACH_IMAGE]) },
       name: "attach-row-image-item-narrow",
       width: NARROWEST,
@@ -7493,13 +7519,15 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      check: async (page) => await stripProblem(page, 903, 3, "+9"),
+      check: async (page) => await previewProblem(page, 903, "+11"),
       data: { view: attachView([ATTACH_EVERYTHING]) },
       name: "attach-row-with-everything-narrow",
       width: NARROWEST,
     },
     {
       act: async (page) => {
+        // Open, the row shows its attachments as tiles.
+        await select(page, 904);
         await item(page, 904).evaluate((element) => {
           element.scrollIntoView({ block: "end" });
         });
@@ -7521,6 +7549,8 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     },
     {
       act: async (page) => {
+        // Open, the row shows its attachments as tiles.
+        await select(page, 905);
         await item(page, 905).evaluate((element) => {
           element.scrollIntoView({ block: "end" });
         });
@@ -7679,11 +7709,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     },
     {
       act: async (page) => {
-        // A click on a tile selects its row and leaves the keyboard on the tile.
-        await item(page, 906)
-          .locator("[data-attachment-strip] button")
-          .first()
-          .click();
+        // A click on the closed row's picture opens the row and leaves the keyboard in it.
+        await preview(page, 906).click();
+        await page.waitForFunction(
+          (id) =>
+            document.activeElement?.closest(`[data-item-id="${id}"]`) !== null,
+          uuid(906)
+        );
         await page.keyboard.press("Backspace");
       },
       check: async (page) => {
@@ -10764,9 +10796,6 @@ const PREVIEWS: ReadonlyMap<number, string> = new Map([
   [1107, "+2"],
 ]);
 
-const preview = (page: Page, n: number) =>
-  item(page, n).locator("[data-row-preview]");
-
 /**
  * Every row has a second line; the rows with a picture show it flush with
  * the card's top, right and bottom edges, inside its border, the picture
@@ -10856,14 +10885,17 @@ const trailingRows = async (page: Page): Promise<string | null> => {
 };
 
 const InkSchema = z.object({
+  bare: z.array(z.number()),
   ink: RgbaSchema,
-  pixels: z.array(z.number()),
+  probed: z.array(z.number()),
 });
 
 /**
  * The WCAG contrast of an icon or words against the pixels painted under
- * them, a picture included, which `legible` can't see: the page is shot
- * with them hidden, and the worst pixel in their box counts.
+ * them, a picture included, which `legible` can't see. The page is shot
+ * with the ink in a colour no page uses, then without it: the pixels that
+ * colour changes are its strokes, whatever the ink's own colour, and the
+ * worst of what lies under them counts.
  */
 const contrastOnPixels = async (page: Page, at: Locator): Promise<number> => {
   const box = await boxOf(at);
@@ -10875,68 +10907,106 @@ const contrastOnPixels = async (page: Page, at: Locator): Promise<number> => {
     y: box.top,
   };
 
+  // Only the ink changes: a chip's own fill stays behind its words.
   await at.evaluate((element) => {
     if (element instanceof HTMLElement || element instanceof SVGElement) {
-      element.style.visibility = "hidden";
+      element.dataset.ink = getComputedStyle(element).color;
+      element.style.color = "#ff00ff";
     }
   });
 
-  const shot = await page.screenshot({ clip });
+  const probedShot = await page.screenshot({ clip });
 
   await at.evaluate((element) => {
     if (element instanceof HTMLElement || element instanceof SVGElement) {
-      element.style.visibility = "";
+      element.style.color = "transparent";
     }
   });
 
-  const { ink, pixels } = InkSchema.parse(
-    await at.evaluate(async (element, data) => {
-      const response = await fetch(`data:image/png;base64,${data}`);
-      const bitmap = await createImageBitmap(await response.blob());
+  const bareShot = await page.screenshot({ clip });
 
-      const canvas = document.createElement("canvas");
-      const context = canvas.getContext("2d", { willReadFrequently: true });
+  await at.evaluate((element) => {
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      element.style.color = "";
+    }
+  });
 
-      if (context === null) {
-        throw new Error("no 2D canvas");
+  const { bare, ink, probed } = InkSchema.parse(
+    await at.evaluate(
+      async (element, shots) => {
+        // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+        const pixelsOf = async (data: string): Promise<number[]> => {
+          const response = await fetch(`data:image/png;base64,${data}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+
+          if (context === null) {
+            throw new Error("no 2D canvas");
+          }
+
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          context.drawImage(bitmap, 0, 0);
+
+          return [
+            ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+          ].map((n) => n / 255);
+        };
+
+        const pixel = document.createElement("canvas").getContext("2d");
+
+        if (pixel === null) {
+          throw new Error("no 2D canvas");
+        }
+
+        pixel.fillStyle =
+          element instanceof HTMLElement || element instanceof SVGElement
+            ? (element.dataset.ink ?? "")
+            : "";
+        pixel.fillRect(0, 0, 1, 1);
+
+        return {
+          bare: await pixelsOf(shots.bare),
+          ink: [...pixel.getImageData(0, 0, 1, 1).data].map((n) => n / 255),
+          probed: await pixelsOf(shots.probed),
+        };
+      },
+      {
+        bare: bareShot.toString("base64"),
+        probed: probedShot.toString("base64"),
       }
-
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      context.drawImage(bitmap, 0, 0);
-
-      const pixel = document.createElement("canvas").getContext("2d");
-
-      if (pixel === null) {
-        throw new Error("no 2D canvas");
-      }
-
-      pixel.fillStyle = getComputedStyle(element).color;
-      pixel.fillRect(0, 0, 1, 1);
-
-      return {
-        ink: [...pixel.getImageData(0, 0, 1, 1).data].map((n) => n / 255),
-        pixels: [
-          ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
-        ].map((n) => n / 255),
-      };
-    }, shot.toString("base64"))
+    )
   );
 
   let worst = Infinity;
 
-  for (let index = 0; index < pixels.length; index += 4) {
+  for (let index = 0; index < bare.length; index += 4) {
     const under: Rgba = [
-      pixels[index] ?? 0,
-      pixels[index + 1] ?? 0,
-      pixels[index + 2] ?? 0,
+      bare[index] ?? 0,
+      bare[index + 1] ?? 0,
+      bare[index + 2] ?? 0,
       1,
     ];
 
-    const a = luminance(mix(under, ink, ink[3] ?? 1));
-    const b = luminance(under);
+    const stroke = [0, 1, 2].some(
+      (channel) =>
+        Math.abs((probed[index + channel] ?? 0) - (under[channel] ?? 0)) > 0.1
+    );
 
-    worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+    if (stroke) {
+      const a = luminance(mix(under, ink, ink[3] ?? 1));
+      const b = luminance(under);
+
+      worst = Math.min(
+        worst,
+        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      );
+    }
+  }
+
+  if (worst === Infinity) {
+    throw new Error("no ink to measure: the element draws nothing");
   }
 
   return worst;
