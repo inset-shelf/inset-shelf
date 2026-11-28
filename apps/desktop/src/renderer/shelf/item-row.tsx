@@ -1131,12 +1131,15 @@ const SourceRow = ({
   /** The badges run on under ⋯; not where a picture takes the row's end. */
   readonly reach: boolean;
 }) => {
+  // What the item is isn't searched, so a search marks none of it.
   const kindWords =
     kind === null ? null : (
-      <Truncated
-        className="text-muted-foreground min-w-0 text-xs"
-        text={kind}
-      />
+      <span className="flex min-w-0" data-no-highlight>
+        <Truncated
+          className="text-muted-foreground min-w-0 text-xs"
+          text={kind}
+        />
+      </span>
     );
 
   return (
@@ -1425,7 +1428,11 @@ const TrailingPreview = ({
       data-row-keys
       data-row-preview
       draggable={onDragStart !== undefined}
-      onClick={onSelect}
+      onClick={(event) => {
+        // Open, the row shows the whole picture or its tiles in this one's place: the keyboard goes on to the open row.
+        focusRowOrSearchLater(event.currentTarget.closest("[data-item-id]"));
+        onSelect();
+      }}
       onContextMenu={contextMenuAt(onContextMenu)}
       onDoubleClick={onDoubleClick}
       onDragStart={onDragStart}
