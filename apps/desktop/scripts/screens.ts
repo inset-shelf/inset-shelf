@@ -10474,13 +10474,21 @@ const POLISH_SCENES: readonly Scene[] = [
       await clickToEdit(page, 720, "movers");
     },
     check: async (page) => {
-      const look = await styleOf(
-        item(page, 720).getByRole("textbox", { name: "Edit item" })
-      );
+      const field = item(page, 720).getByRole("textbox", { name: "Edit item" });
+      const look = await styleOf(field);
 
-      return look.radius === FIELD_RADIUS && look.paddingLeft === FIELD_INSET
-        ? null
-        : `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+      if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
+        return `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+      }
+
+      return await legible([
+        { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
+        {
+          at: item(page, 720).locator("[data-details-button]"),
+          min: WORDS_CONTRAST,
+          what: "Details",
+        },
+      ]);
     },
     data: { view: stressView(EDIT_DOC) },
     keepPointer: true,
@@ -10546,6 +10554,36 @@ const POLISH_SCENES: readonly Scene[] = [
           at: page.getByRole("button", { name: /\. Change Due$/u }),
           min: WORDS_CONTRAST,
           what: "the Due chip",
+        },
+        {
+          at: page.getByRole("heading", { name: "Due" }),
+          min: WORDS_CONTRAST,
+          what: "a field's label",
+        },
+        {
+          at: page.getByRole("button", { name: "Reopen all" }),
+          min: WORDS_CONTRAST,
+          what: "Reopen all",
+        },
+        {
+          at: page
+            .getByRole("button", { name: /^Add a description of /u })
+            .first(),
+          min: WORDS_CONTRAST,
+          what: "+ Description",
+        },
+        {
+          at: page
+            .getByRole("button", { exact: true, name: "Open file" })
+            .first()
+            .locator("svg"),
+          min: MARK_CONTRAST,
+          what: "a window's reopen mark at rest",
+        },
+        {
+          at: page.locator("[data-details] > footer"),
+          min: WORDS_CONTRAST,
+          what: "when it was added",
         },
       ]);
     },

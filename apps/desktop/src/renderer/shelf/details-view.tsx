@@ -877,8 +877,8 @@ const WindowRow = ({
           />
         </div>
       </div>
-      {/* Quiet at rest, so they are seen without competing with the name; full on hover, or while the keyboard or a menu is on them. */}
-      <div className="absolute top-1.5 right-1.5 flex h-9 items-center gap-0.5 opacity-40 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
+      {/* Quiet at rest, so they are seen without competing with the name, yet at 3:1 or more; full on hover, or while the keyboard or a menu is on them. */}
+      <div className="absolute top-1.5 right-1.5 flex h-9 items-center gap-0.5 opacity-55 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -1856,7 +1856,7 @@ export const DetailsView = (props: DetailsProps) => {
         />
         <SourceField item={item} onOpenLink={props.onOpenLink} />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
-        <footer className="text-muted-foreground/80 mt-auto pt-2 text-xs">
+        <footer className="text-muted-foreground mt-auto pt-2 text-xs">
           {addedText(item)}
         </footer>
       </div>
