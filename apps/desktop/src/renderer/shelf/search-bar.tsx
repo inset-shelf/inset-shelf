@@ -70,7 +70,7 @@ export const withDueFilter = (
 const On = () => (
   <HugeiconsIcon
     aria-label="On"
-    className="text-primary mr-1 inline size-3.5"
+    className="text-pin-ink mr-1 inline size-3.5"
     icon={Tick02Icon}
   />
 );
@@ -107,7 +107,7 @@ const FilterMenu = ({
               size="icon-xs"
             >
               <HugeiconsIcon
-                className={cn(anyOn && "text-primary")}
+                className={cn(anyOn && "text-pin-ink")}
                 icon={FilterHorizontalIcon}
               />
             </InputGroupButton>
@@ -325,11 +325,9 @@ export const SearchBar = ({
         {query === "" ? null : (
           <InputGroupButton
             aria-label="Clear Search"
-            // Searching only from:here in a field under 240 px, the pressed chip clears it the same way and the field keeps the room to show it.
+            // Searching only from:here, the pressed chip's × clears it the same way: one × in the field, not two.
             className={cn(
-              query === FROM_HERE &&
-                (here?.ids.length ?? 0) > 0 &&
-                "@max-[240px]/search:hidden"
+              query === FROM_HERE && (here?.ids.length ?? 0) > 0 && "hidden"
             )}
             onClick={() => {
               onChange("");

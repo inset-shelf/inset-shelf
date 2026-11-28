@@ -6454,8 +6454,11 @@ const PILL_SCENES: readonly Scene[] = (
       page: "shelf",
     },
     {
+      // With only from:here searched, the pressed chip's × clears the search; Clear Search would be a second ×.
       act: async (page) => {
-        await page.getByRole("button", { name: "Clear Search" }).click();
+        await page
+          .getByRole("button", { name: "Show the item from here" })
+          .click();
       },
       check: async (page) => {
         const shown = await listed(page);
@@ -6496,7 +6499,7 @@ const PILL_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440.
+      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
       check: async (page) => {
         const sweep = async (on: boolean) => {
           const seen: {
@@ -6556,9 +6559,9 @@ const PILL_SCENES: readonly Scene[] = (
           off300: "Here · 2 | Search",
           off340: "2 from here | Search",
           off440: "2 from here | Search or due:today",
-          on300: "Here | Search",
-          on340: "Here | Search",
-          on440: "2 from here | Search or due:today",
+          on300: " | Search",
+          on340: " | Search",
+          on440: " | Search or due:today",
         })
           ? null
           : `the field's words at 300, 340 and 440 changed: ${JSON.stringify(looks)}`;
@@ -6692,7 +6695,10 @@ const PILL_SCENES: readonly Scene[] = (
         const ops = await applied(page);
         const sent = ops.filter((op) => op.type === "compose");
 
-        await page.getByRole("button", { name: "Clear Search" }).click();
+        // With only from:here searched, the pressed chip's × is the field's one way to clear it.
+        await page
+          .getByRole("button", { name: "Show the item from here" })
+          .click();
         await page
           .getByRole("button", { name: "Show the item from here" })
           .click();
