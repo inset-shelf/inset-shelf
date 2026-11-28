@@ -10101,6 +10101,456 @@ const SETTINGS_SCENES: readonly Scene[] = [
   },
 ];
 
+// One visual system: contrast on the colours the page paints, and the shared field, card and menu looks
+
+const RgbaSchema = z.array(z.number()).length(4);
+
+const PaintedSchema = z.object({
+  ink: RgbaSchema,
+  layers: z.array(z.object({ fill: RgbaSchema, opacity: z.number() })),
+});
+
+type Rgba = z.infer<typeof RgbaSchema>;
+
+const mix = (under: Rgba, over: Rgba, alpha: number): Rgba => [
+  ...[0, 1, 2].map(
+    (channel) =>
+      (over[channel] ?? 0) * alpha + (under[channel] ?? 0) * (1 - alpha)
+  ),
+  1,
+];
+
+const luminance = (color: Rgba): number => {
+  const [r = 0, g = 0, b = 0] = color.map((c) =>
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  );
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * The WCAG contrast of an element's colour (its words, or an icon drawn in
+ * currentColor) against what is painted behind it. The browser parses each
+ * colour; they are composited from the root down: every background,
+ * translucent or not, and every ancestor's opacity, which blends its whole
+ * subtree. A backdrop blur is left out: the material behind the shelf is a
+ * flat stand-in here.
+ */
+const contrastOf = async (locator: Locator): Promise<number> => {
+  const { ink, layers } = PaintedSchema.parse(
+    await locator.evaluate((element) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      if (context === null) {
+        throw new Error("no 2D canvas");
+      }
+
+      canvas.width = 1;
+      canvas.height = 1;
+
+      const rgba = (css: string): number[] => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = css;
+        context.fillRect(0, 0, 1, 1);
+
+        return [...context.getImageData(0, 0, 1, 1).data].map((n) => n / 255);
+      };
+
+      const chain: Element[] = [];
+
+      for (
+        let node: Element | null = element;
+        node !== null;
+        node = node.parentElement
+      ) {
+        chain.unshift(node);
+      }
+
+      return {
+        ink: rgba(getComputedStyle(element).color),
+        layers: chain.map((node) => {
+          const style = getComputedStyle(node);
+
+          return {
+            fill: rgba(style.backgroundColor),
+            opacity: Number(style.opacity),
+          };
+        }),
+      };
+    })
+  );
+
+  // Each layer paints its fill, then what it holds, and blends the lot over its backdrop at its opacity.
+  const paint = (index: number, backdrop: Rgba, words: boolean): Rgba => {
+    const layer = layers[index];
+
+    if (layer === undefined) {
+      return words ? mix(backdrop, ink, ink[3] ?? 0) : backdrop;
+    }
+
+    const inner = paint(
+      index + 1,
+      mix(backdrop, layer.fill, layer.fill[3] ?? 0),
+      words
+    );
+
+    return mix(backdrop, inner, layer.opacity);
+  };
+
+  const white = [1, 1, 1, 1];
+  const words = luminance(paint(0, white, true));
+  const behind = luminance(paint(0, white, false));
+
+  return (Math.max(words, behind) + 0.05) / (Math.min(words, behind) + 0.05);
+};
+
+/** Words need 4.5:1; an icon, chip or border that alone marks a control needs 3:1 (WCAG 2.2 AA). */
+const WORDS_CONTRAST = 4.5;
+const MARK_CONTRAST = 3;
+
+interface ContrastPair {
+  readonly what: string;
+  readonly at: Locator;
+  readonly min: number;
+}
+
+/** Measures each pair and prints it; what reads too faintly, or null. */
+const legible = async (
+  pairs: readonly ContrastPair[]
+): Promise<string | null> => {
+  const faint: string[] = [];
+
+  for (const { at, min, what } of pairs) {
+    // oxlint-disable-next-line no-await-in-loop -- one element at a time, in order.
+    const ratio = await contrastOf(at);
+
+    console.log(`  contrast ${what}: ${ratio.toFixed(2)} (needs ${min})`);
+
+    if (ratio < min) {
+      faint.push(`${what} ${ratio.toFixed(2)}:1 < ${min}:1`);
+    }
+  }
+
+  return faint.length === 0 ? null : `too faint: ${faint.join(", ")}`;
+};
+
+const StyleSchema = z.object({
+  paddingLeft: z.string(),
+  radius: z.string(),
+});
+
+const styleOf = async (locator: Locator) =>
+  StyleSchema.parse(
+    await locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+
+      return {
+        paddingLeft: style.paddingLeft,
+        radius: style.borderTopLeftRadius,
+      };
+    })
+  );
+
+/** The field radius and inset every typed-in-place field shares (textarea.tsx IN_PLACE, row-look.ts EDITING). */
+const FIELD_RADIUS = "8px";
+const FIELD_INSET = "6px";
+
+/** Every entry of the open menu shows an icon before its words. */
+const menuHasIcons = async (page: Page): Promise<string | null> => {
+  const bare = await page
+    .getByRole("menuitem")
+    .evaluateAll((entries) =>
+      entries
+        .filter((entry) => entry.querySelector("svg") === null)
+        .map((entry) => entry.textContent.trim())
+    );
+
+  return bare.length === 0
+    ? null
+    : `menu entries without an icon: ${bare.join(", ")}`;
+};
+
+const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
+
+const POLISH_SCENES: readonly Scene[] = [
+  {
+    // The capture pill: one pill, its offer an inset chip inside it rather than a second half behind a rule.
+    check: async (page) => {
+      const words = page.getByRole("button", { name: /^Saved to Test/u });
+      const why = page.getByRole("button", { name: /^Why/u });
+      const pill = await boxOf(words.locator(".."));
+      const offer = await boxOf(why);
+
+      const ruled = await why.evaluate(
+        (element) => getComputedStyle(element).borderLeftWidth !== "0px"
+      );
+
+      const insets = [
+        offer.top - pill.top,
+        pill.bottom - offer.bottom,
+        pill.right - offer.right,
+      ];
+
+      if (ruled || insets.some((inset) => inset < 3 || inset > 6)) {
+        return `Why must sit inside the pill, 3–6 px from its edges, with no rule: ${JSON.stringify({ insets, ruled })}`;
+      }
+
+      return await legible([
+        { at: words.locator("span"), min: WORDS_CONTRAST, what: "the words" },
+        { at: words.locator("svg"), min: MARK_CONTRAST, what: "the tick" },
+        { at: why, min: WORDS_CONTRAST, what: "Why" },
+      ]);
+    },
+    data: { view: pillNotice("Saved to Test") },
+    name: "polish-pill-why",
+    page: "toast",
+  },
+  {
+    // From here, on: the search says from:here once, the chip marks it in the pin's tint and takes it off, and nothing in the field is faint.
+    check: async (page) => {
+      const chip = page.getByRole("button", { name: /from here$/u });
+      const filter = page.getByRole("button", { exact: true, name: "Filter" });
+
+      const words = ((await chip.textContent()) ?? "").trim();
+
+      const clears = await page
+        .getByRole("button", { name: "Clear Search" })
+        .isVisible();
+
+      if (words !== "" || clears) {
+        return `on, the chip must not repeat the filter in words (“${words}”) and only it takes the filter off (Clear Search shown: ${clears})`;
+      }
+
+      return await legible([
+        {
+          at: chip.locator("svg").first(),
+          min: MARK_CONTRAST,
+          what: "the chip",
+        },
+        {
+          at: filter.locator("svg"),
+          min: MARK_CONTRAST,
+          what: "the filter mark",
+        },
+        {
+          at: page.getByRole("textbox", { name: SEARCH_FIELD }),
+          min: WORDS_CONTRAST,
+          what: "from:here",
+        },
+      ]);
+    },
+    data: { view: hereView(true) },
+    name: "polish-from-here-on",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Linking to an item with a long name: a short title clear of the traffic lights, the item's name on a quieter line, cut to fit.
+    check: async (page) => {
+      const header = await boxOf(page.locator("header"));
+      const title = page.locator("header h1");
+      const name = page.getByText(LONG_TITLE, { exact: true });
+      const box = await boxOf(title);
+      const line = await boxOf(name);
+
+      const cut = await name.evaluate(
+        (element) => element.scrollWidth > element.clientWidth
+      );
+
+      if ((await title.textContent()) !== "Link Windows") {
+        return `the title reads “${String(await title.textContent())}”`;
+      }
+
+      // The traffic lights take the header's first 78 px on macOS.
+      const clear = 78;
+
+      if (
+        Math.min(box.left, line.left) < clear ||
+        Math.max(box.right, line.right) > header.right - clear ||
+        !cut
+      ) {
+        return `the title and the item's name must keep ${clear} px clear at both ends and the name be cut: ${JSON.stringify({ box, cut, line })}`;
+      }
+
+      return await legible([
+        { at: title, min: WORDS_CONTRAST, what: "the title" },
+        { at: name, min: WORDS_CONTRAST, what: "the item's name" },
+      ]);
+    },
+    data: {
+      view: pickerView(
+        { candidates: CANDIDATES, kind: "ready" },
+        { kind: "item", label: LONG_TITLE }
+      ),
+    },
+    name: "polish-picker-long-target",
+    page: "picker",
+  },
+  {
+    // Two windows picked: the cards' badges say so, and the Link button counts them; the footer adds no “2 picked”.
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Quote 2026-114/u }).click();
+      await page.getByRole("button", { name: /^Office move budget/u }).click();
+    },
+    check: async (page) => {
+      const footer = (await page.locator("footer").textContent()) ?? "";
+
+      const link = await page
+        .getByRole("button", { name: /^Link 2 Windows/u })
+        .count();
+
+      return footer.includes("picked") || link !== 1
+        ? `the footer reads “${footer}”`
+        : null;
+    },
+    data: { view: pickerView({ candidates: CANDIDATES, kind: "ready" }) },
+    name: "polish-picker-picked",
+    page: "picker",
+  },
+  {
+    // A linked window's description being typed: its tint sits as far from the card's edges as a field's on its own card, and its words start under the picture's edge.
+    act: async (page) => {
+      await details(page, 10);
+      await page
+        .getByRole("button", { name: /^The total is CHF 260 over the cap\./u })
+        .click();
+      await page
+        .getByRole("textbox", { name: /^Description of Office move budget/u })
+        .waitFor();
+    },
+    check: async (page) => {
+      const windows = page.getByRole("region", { name: "Linked windows" });
+      const card = await boxOf(windows.getByRole("list"));
+
+      const field = page.getByRole("textbox", {
+        name: /^Description of Office move budget/u,
+      });
+
+      const tint = await boxOf(field);
+
+      const thumb = await boxOf(
+        page.getByRole("button", { name: /: Office move budget$/u })
+      );
+
+      const look = await styleOf(field);
+      const left = tint.left - card.left;
+      const right = card.right - tint.right;
+      const text = tint.left + Number(look.paddingLeft.replace("px", ""));
+
+      if (
+        Math.abs(left - right) > 0.5 ||
+        left < 6 ||
+        Math.abs(text - thumb.left) > 0.5 ||
+        look.radius !== FIELD_RADIUS
+      ) {
+        return `the field's tint must be inset alike on both sides, as far as a field on its own card, its words under the picture's edge, its corners the field radius: ${JSON.stringify({ left, look, right, text, thumb: thumb.left })}`;
+      }
+
+      return await legible([
+        { at: field, min: WORDS_CONTRAST, what: "the description" },
+        {
+          at: windows.getByText(/^Numbers · /u).first(),
+          min: WORDS_CONTRAST,
+          what: "the window's app",
+        },
+      ]);
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "polish-details-window-card",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A row's words being typed in place: the field radius and inset details' fields have.
+    act: async (page) => {
+      await clickToEdit(page, 720, "movers");
+    },
+    check: async (page) => {
+      const look = await styleOf(
+        item(page, 720).getByRole("textbox", { name: "Edit item" })
+      );
+
+      return look.radius === FIELD_RADIUS && look.paddingLeft === FIELD_INSET
+        ? null
+        : `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+    },
+    data: { view: stressView(EDIT_DOC) },
+    keepPointer: true,
+    name: "polish-row-title-field",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A linked window's ⋯ menu, its entries marked like every other menu's.
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: QUOTE_MORE }).click();
+      await page.getByRole("menuitem", { name: "Move Up" }).waitFor();
+    },
+    check: menuHasIcons,
+    data: { view: shelfView() },
+    name: "polish-window-menu",
+    page: "shelf",
+  },
+  {
+    // The Getting started ⋯ menu, marked the same way.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Getting started menu" }).click();
+      await page.getByRole("menuitem", { name: "Remove Examples" }).waitFor();
+    },
+    check: menuHasIcons,
+    data: {
+      tutorial: tutorialView({ done: 0, examples: true }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "polish-checklist-menu",
+    page: "shelf",
+  },
+  {
+    // Add reads as adding to the item, under the fields it adds to and apart from Due.
+    act: async (page) => {
+      await details(page, 10);
+      await page
+        .getByRole("button", { name: /Add to item/u })
+        .or(page.getByRole("button", { name: "Add a field" }))
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) => {
+      const add = page.getByRole("button", { name: "Add to item" });
+
+      if ((await add.count()) !== 1) {
+        return "no button reads and is named “Add to item”";
+      }
+
+      const windows = await boxOf(
+        page.getByRole("region", { name: "Linked windows" })
+      );
+
+      const box = await boxOf(add);
+
+      if (box.top < windows.bottom) {
+        return `Add must come after the last field it adds, Linked windows: ${JSON.stringify({ add: box.top, windows: windows.bottom })}`;
+      }
+
+      return await legible([
+        { at: add, min: WORDS_CONTRAST, what: "Add to item" },
+        {
+          at: page.getByRole("button", { name: /\. Change Due$/u }),
+          min: WORDS_CONTRAST,
+          what: "the Due chip",
+        },
+      ]);
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "polish-details-add",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 const SCENES: readonly Scene[] = [
   {
     check: async (page) => {
@@ -13754,6 +14204,7 @@ const SCENES: readonly Scene[] = [
   ...ATTACHMENT_SCENES,
   ...KEEPS_PLACE_SCENES,
   ...SETTINGS_SCENES,
+  ...POLISH_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
