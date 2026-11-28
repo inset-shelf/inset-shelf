@@ -160,18 +160,17 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
     );
   };
 
-  const title =
-    view.target.kind === "new"
-      ? "New Window Link"
-      : `Link Windows to “${view.target.label}”`;
-
   const { state } = view;
   const count = picked.length;
 
   return (
     <main className="bg-background flex h-svh flex-col overflow-hidden">
       <WindowHeader>
-        <WindowTitle>{title}</WindowTitle>
+        {view.target.kind === "new" ? (
+          <WindowTitle>New Window Link</WindowTitle>
+        ) : (
+          <WindowTitle detail={view.target.label}>Link Windows</WindowTitle>
+        )}
       </WindowHeader>
       <div className="shelf-list min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
         {state.kind === "loading" ? (
