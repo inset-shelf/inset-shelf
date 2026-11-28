@@ -258,39 +258,44 @@ describe(rowParts, () => {
 describe(kindLine, () => {
   const now = new Date("2026-11-05T12:00:00.000Z");
 
-  it("says what an item without a source is: a note, a linked window's app, a file's size, a picture's kind and display", () => {
+  /** The line as it shows, the parts a search marks in brackets. */
+  const shown = (item: Parameters<typeof kindLine>[0]): string =>
+    kindLine(item, now)
+      .map((part) => (part.searched ? `[${part.text}]` : part.text))
+      .join(" · ");
+
+  it("says what an item without a source is: a note, a linked window's app, a file's size, a picture's kind and display, marking only what a search looks at", () => {
     expect([
-      kindLine(text(), now),
-      kindLine(text({ via: "selection" }), now),
-      kindLine(text({ windows: [windowRef(1), windowRef(2)] }), now),
-      kindLine(
+      shown(text()),
+      shown(text({ via: "selection" })),
+      shown(text({ windows: [windowRef(1), windowRef(2)] })),
+      shown(
         file({
           file: {
             bytes: 2_480_000,
             name: "plan.pdf",
             stored: `${uuid(60)}.pdf`,
           },
-        }),
-        now
+        })
       ),
-      kindLine(file({ title: "Floor plan" }), now),
-      kindLine(image({ source: "Built-in Display", title: "Login" }), now),
-      kindLine(image({ note: "The button", via: "drawing" }), now),
-      kindLine(image({ source: "Studio Display" }), now),
+      shown(file({ title: "Floor plan" })),
+      shown(image({ source: "Built-in Display", title: "Login" })),
+      shown(image({ note: "The button", via: "drawing" })),
+      shown(image({ source: "Studio Display" })),
     ]).toStrictEqual([
       "Note",
       "Selection",
-      "Safari",
+      "[Safari]",
       "2.5 MB",
-      "plan.pdf · 10 bytes",
-      "Screenshot · Built-in Display",
+      "[plan.pdf] · 10 bytes",
+      "Screenshot · [Built-in Display]",
       "Drawing",
-      "Studio Display",
+      "[Studio Display]",
     ]);
   });
 
   it("gives an untitled picture with no display the time it was added, as its first line already says its kind", () => {
-    expect(kindLine(image({ via: "paste" }), now)).not.toBe("Pasted image");
+    expect(shown(image({ via: "paste" }))).not.toBe("Pasted image");
   });
 });
 

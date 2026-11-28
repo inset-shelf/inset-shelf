@@ -96,7 +96,7 @@ import {
   ROW_CAPS,
   rowParts,
 } from "./row-parts";
-import type { RowLinks, RowOpen, RowPreview } from "./row-parts";
+import type { KindPart, RowLinks, RowOpen, RowPreview } from "./row-parts";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
 import type { ItemDrag } from "./use-item-drag";
@@ -1112,6 +1112,33 @@ const TextBody = ({
 };
 
 /**
+ * What an item without a source is, on its second line. A part that
+ * doesn't fit whole after the first goes out of sight, and the whole line
+ * is the tooltip; a search marks only the parts it looks at.
+ */
+const KindWords = ({ parts }: { readonly parts: readonly KindPart[] }) => {
+  const whole = parts.map((part) => part.text).join(" · ");
+
+  return (
+    <span className="text-muted-foreground flex h-4 min-w-0 flex-1 flex-wrap gap-x-1 overflow-hidden text-xs">
+      {parts.map((part, index) => (
+        <span
+          className={cn("flex min-w-0", index > 0 && "min-w-16 flex-1")}
+          data-no-highlight={part.searched ? undefined : ""}
+          key={part.text}
+        >
+          <Truncated
+            className="min-w-0"
+            text={index === 0 ? part.text : `· ${part.text}`}
+            tooltip={whole}
+          />
+        </span>
+      ))}
+    </span>
+  );
+};
+
+/**
  * The line under an item: where it came from on the left, else, on a closed
  * row, what it is; its metadata badges on the right. An open row without a
  * source has its badges on its foot, which says what it is.
@@ -1126,21 +1153,12 @@ const SourceRow = ({
   readonly badges: readonly ReactNode[];
   readonly context: ItemContext | null;
   /** What the line says without a source: what the item is (row-parts.ts kindLine). Null on the open row, whose foot says it. */
-  readonly kind: string | null;
+  readonly kind: readonly KindPart[] | null;
   readonly onOpenLink: () => void;
   /** The badges run on under ⋯; not where a picture takes the row's end. */
   readonly reach: boolean;
 }) => {
-  // What the item is isn't searched, so a search marks none of it.
-  const kindWords =
-    kind === null ? null : (
-      <span className="flex min-w-0" data-no-highlight>
-        <Truncated
-          className="text-muted-foreground min-w-0 text-xs"
-          text={kind}
-        />
-      </span>
-    );
+  const kindWords = kind === null ? null : <KindWords parts={kind} />;
 
   return (
     <BadgeLine badges={badges} reach={reach}>

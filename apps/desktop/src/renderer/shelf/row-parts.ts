@@ -223,37 +223,56 @@ const previewOf = (item: ShelfItem): RowPreview | null => {
     : null;
 };
 
+/** A part of a row's second line; `searched` when a search looks at its words (shelf.ts searchableText), so it marks them there. */
+export interface KindPart {
+  readonly text: string;
+  readonly searched: boolean;
+}
+
+const said = (text: string): KindPart => ({ searched: false, text });
+const found = (text: string): KindPart => ({ searched: true, text });
+
 /**
- * What a row's second line says when the item has no source: a linked
- * window's app, a file's size (after its name, when a title takes the first
- * line), what kind of picture it is and the display it was taken on, or what
- * kind of note. A picture whose first line already says its kind gives its
- * display, else when it was added.
+ * What a row's second line says when the item has no source, in the parts
+ * it shows with " · " between: a linked window's app, a file's size (after
+ * its name, when a title takes the first line), what kind of picture it is
+ * and the display it was taken on, or what kind of note. A picture whose
+ * first line already says its kind gives its display, else when it was
+ * added.
  */
-export const kindLine = (item: ShelfItem, now: Date): string => {
+export const kindLine = (item: ShelfItem, now: Date): readonly KindPart[] => {
   if (item.kind === "text") {
     const [window] = item.windows;
+    const name = window?.app ?? window?.title ?? null;
 
-    if (window !== undefined) {
-      return window.app ?? window.title ?? "Linked window";
+    if (name !== null) {
+      return [found(name)];
     }
 
-    return item.via === "typed" ? "Note" : "Selection";
+    if (window !== undefined) {
+      return [said("Linked window")];
+    }
+
+    return [said(item.via === "typed" ? "Note" : "Selection")];
   }
 
   if (item.kind === "file") {
-    const size = fileSizeText(item.file.bytes);
+    const size = said(fileSizeText(item.file.bytes));
 
-    return item.title === null ? size : `${item.file.name} · ${size}`;
+    return item.title === null ? [size] : [found(item.file.name), size];
   }
 
   if (item.title === null && item.note === "") {
-    return item.source ?? whenText(item.createdAt, now);
+    return [
+      item.source === null
+        ? said(whenText(item.createdAt, now))
+        : found(item.source),
+    ];
   }
 
-  const kind = PICTURE_KIND[item.via];
+  const kind = said(PICTURE_KIND[item.via]);
 
-  return item.source === null ? kind : `${kind} · ${item.source}`;
+  return item.source === null ? [kind] : [kind, found(item.source)];
 };
 
 const stepList = (
