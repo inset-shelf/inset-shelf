@@ -28,6 +28,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import { COLOR_HEX } from "@shared/colors";
+import type { ShortcutMap } from "@shared/keybindings";
 import {
   COLOR_NAMES,
   itemMenu,
@@ -58,6 +59,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { isMac } from "@/shared/platform";
+
+import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
 
@@ -341,16 +344,17 @@ const windowMenu = (floatOnTop: boolean) => (isMac ? null : { floatOnTop });
 const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
-  floatOnTop: boolean
+  floatOnTop: boolean,
+  keys: ShortcutMap
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop));
+    return shelfMenu(windowMenu(floatOnTop), keys);
   }
 
   if (target.kind === "items") {
     const items = doc.items.filter((item) => target.ids.includes(item.id));
 
-    return items.length === 0 ? null : pickedMenu(items, doc);
+    return items.length === 0 ? null : pickedMenu(items, doc, keys);
   }
 
   if (target.kind === "section") {
@@ -363,7 +367,9 @@ const entriesFor = (
 
   const item = doc.items.find((candidate) => candidate.id === target.id);
 
-  return item === undefined ? null : itemMenu(item, doc, isMac, target.place);
+  return item === undefined
+    ? null
+    : itemMenu(item, doc, isMac, target.place, keys);
 };
 
 /**
@@ -389,8 +395,10 @@ export const PointerMenu = ({
   /** The menu has left the page, by Escape, a click elsewhere or a choice. */
   readonly onClosed: () => void;
 }) => {
+  const keys = useShortcuts();
+
   const entries =
-    menu === null ? null : entriesFor(menu.target, doc, floatOnTop);
+    menu === null ? null : entriesFor(menu.target, doc, floatOnTop, keys);
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -461,16 +469,20 @@ export const ShelfMenu = ({
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
   readonly onChoose: (choice: MenuChoice) => void;
-}) => (
-  <DropdownMenu modal={false}>
-    <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-    <MenuContent
-      align="end"
-      entries={shelfMenu(windowMenu(floatOnTop))}
-      onChoose={onChoose}
-    />
-  </DropdownMenu>
-);
+}) => {
+  const keys = useShortcuts();
+
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <MenuContent
+        align="end"
+        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        onChoose={onChoose}
+      />
+    </DropdownMenu>
+  );
+};
 
 export interface AddActions {
   readonly attachFiles: () => void;
@@ -487,43 +499,47 @@ export const AddMenu = ({
   readonly actions: AddActions;
   readonly children: ReactNode;
   readonly onClosed: () => void;
-}) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="start"
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        onClosed();
-      }}
-      side="top"
-    >
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.attachFiles();
+}) => {
+  const keys = useShortcuts();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
         }}
+        side="top"
       >
-        <HugeiconsIcon icon={Attachment01Icon} />
-        Attach Files
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newDrawing();
-        }}
-        shortcut="Alt+CommandOrControl+N"
-      >
-        <HugeiconsIcon icon={Edit02Icon} />
-        New Drawing
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newWindowLink();
-        }}
-        shortcut="Shift+CommandOrControl+L"
-      >
-        <HugeiconsIcon icon={AppWindowIcon} />
-        New Window Link…
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.attachFiles();
+          }}
+        >
+          <HugeiconsIcon icon={Attachment01Icon} />
+          Attach Files
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newDrawing();
+          }}
+          shortcut={keys.newDrawing ?? undefined}
+        >
+          <HugeiconsIcon icon={Edit02Icon} />
+          New Drawing
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newWindowLink();
+          }}
+          shortcut={keys.newWindowLink ?? undefined}
+        >
+          <HugeiconsIcon icon={AppWindowIcon} />
+          New Window Link…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};

@@ -40,6 +40,27 @@ describe(readSettings, () => {
       iconIn: "dock",
       markDoneOnCopy: true,
       screenshotCards: true,
+      shortcuts: {},
     });
+  });
+
+  it("keeps changed shortcuts, and damaged ones never cost the other settings", () => {
+    expect(
+      readSettings(
+        JSON.stringify({
+          markDoneOnCopy: true,
+          shortcuts: { newNote: "Alt+CommandOrControl+J", toggleShelf: null },
+        })
+      )
+    ).toStrictEqual({
+      ...DEFAULT_SETTINGS,
+      markDoneOnCopy: true,
+      shortcuts: { newNote: "Alt+CommandOrControl+J", toggleShelf: null },
+    });
+    expect(
+      readSettings(
+        JSON.stringify({ markDoneOnCopy: true, shortcuts: { newNote: 4 } })
+      )
+    ).toStrictEqual({ ...DEFAULT_SETTINGS, markDoneOnCopy: true });
   });
 });

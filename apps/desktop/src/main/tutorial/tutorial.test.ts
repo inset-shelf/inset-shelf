@@ -133,7 +133,7 @@ const setUp = async (
       },
     },
     firstRun: async () => await Promise.resolve(options.firstRun ?? true),
-    hints: HINTS,
+    hints: () => HINTS,
     home: "shelf",
     onChange: () => {
       log.push("change");
@@ -146,7 +146,7 @@ const setUp = async (
       { anchor: "list", id: "list", text: "Your list.", title: "The shelf" },
     ],
     store,
-    tasks: TASKS,
+    tasks: () => TASKS,
     doneText: "All done.",
     title: "Getting started",
     warn: (message) => {

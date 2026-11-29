@@ -72,6 +72,7 @@ import {
 import { LinkList, SourceLine, TextEditor } from "./item-row";
 import { Markdown } from "./markdown";
 import type { MenuAnchor } from "./menus";
+import { useShortcuts } from "./use-shortcuts";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -944,12 +945,6 @@ const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
   steps: "Next steps",
 };
 
-const FIELD_KEY: Readonly<Record<DetailField, string>> = {
-  description: "CommandOrControl+D",
-  due: "Shift+CommandOrControl+D",
-  steps: "Shift+CommandOrControl+S",
-};
-
 const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
   description: TextAlignLeftIcon,
   due: Calendar03Icon,
@@ -974,6 +969,7 @@ const AddMenu = ({
 }) => {
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
   const chosen = useRef<DetailField | null>(null);
+  const keys = useShortcuts();
 
   return (
     <div className="-mt-2">
@@ -1008,7 +1004,7 @@ const AddMenu = ({
               onSelect={() => {
                 chosen.current = field;
               }}
-              shortcut={FIELD_KEY[field]}
+              shortcut={keys[field] ?? undefined}
             >
               <HugeiconsIcon icon={FIELD_ICON[field]} />
               {FIELD_LABEL[field]}

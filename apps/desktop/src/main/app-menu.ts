@@ -1,4 +1,5 @@
 import type { DetailField, ItemAction } from "@shared/contracts";
+import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
 import type { MenuItemConstructorOptions } from "electron";
 
@@ -16,6 +17,8 @@ export interface AppMenuState {
   readonly setUpPermissions: boolean;
   readonly floatOnTop: boolean;
   readonly update: UpdateState;
+  /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
+  readonly keys: ShortcutMap;
 }
 
 export interface AppMenuActions {
@@ -54,6 +57,16 @@ export interface AppMenuActions {
 
 const SEPARATOR: MenuItemConstructorOptions = { type: "separator" };
 
+/** A shortcut's keys for a menu entry; a removed shortcut leaves the entry without any. */
+const keyOf = (
+  state: AppMenuState,
+  id: ShortcutId
+): { accelerator?: string } => {
+  const keys = state.keys[id];
+
+  return keys === null ? {} : { accelerator: keys };
+};
+
 const updateItem = (
   update: UpdateState,
   actions: AppMenuActions
@@ -73,7 +86,7 @@ const appSubmenu = (
   updateItem(state.update, actions),
   SEPARATOR,
   {
-    accelerator: "CommandOrControl+,",
+    ...keyOf(state, "settings"),
     click: actions.openSettings,
     label: "Settings…",
   },
@@ -110,14 +123,17 @@ const sectionItems = (
  * Return, Space and Backspace are shown but left to the page, where they
  * also type into fields.
  */
-const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
+const itemSubmenu = (
+  state: AppMenuState,
+  actions: AppMenuActions
+): MenuItemConstructorOptions[] => {
   const entry = (
     action: ItemAction,
     label: string,
-    accelerator: string,
+    keys: { accelerator?: string },
     registerAccelerator = true
   ): MenuItemConstructorOptions => ({
-    accelerator,
+    ...keys,
     click: (_item, _window, event) => {
       // macOS still runs a key it is told not to register, when a text field lets it through:
       // Space in a caption would check the item off. The page answers these keys itself.
@@ -133,10 +149,9 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
 
   const field = (
     which: DetailField,
-    label: string,
-    accelerator: string
+    label: string
   ): MenuItemConstructorOptions => ({
-    accelerator,
+    ...keyOf(state, which),
     click: () => {
       actions.field(which);
     },
@@ -144,14 +159,14 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
   });
 
   return [
-    entry("open", "Open", "CommandOrControl+O"),
-    entry("edit", "Edit", "Enter", false),
-    entry("details", "Show Details", "Right", false),
-    entry("toggleDone", "Check Off", "Space", false),
+    entry("open", "Open", keyOf(state, "open")),
+    entry("edit", "Edit", { accelerator: "Enter" }, false),
+    entry("details", "Show Details", { accelerator: "Right" }, false),
+    entry("toggleDone", "Check Off", { accelerator: "Space" }, false),
     SEPARATOR,
-    field("description", "Add Description", "CommandOrControl+D"),
-    field("steps", "Add Next Steps", "Shift+CommandOrControl+S"),
-    field("due", "Set Due…", "Shift+CommandOrControl+D"),
+    field("description", "Add Description"),
+    field("steps", "Add Next Steps"),
+    field("due", "Set Due…"),
     {
       click: () => {
         actions.item("linkWindow");
@@ -162,35 +177,36 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
     entry(
       "previousSection",
       "Move to Previous Section",
-      "Alt+CommandOrControl+Up"
+      keyOf(state, "previousSection")
     ),
-    entry("nextSection", "Move to Next Section", "Alt+CommandOrControl+Down"),
+    entry("nextSection", "Move to Next Section", keyOf(state, "nextSection")),
     SEPARATOR,
-    entry("remove", "Delete", "Backspace", false),
+    entry("remove", "Delete", { accelerator: "Backspace" }, false),
   ];
 };
 
 const fileSubmenu = (
+  state: AppMenuState,
   actions: AppMenuActions,
   mac: boolean
 ): MenuItemConstructorOptions[] => [
   {
-    accelerator: "CommandOrControl+N",
+    ...keyOf(state, "newNote"),
     click: actions.newNote,
     label: "New Note",
   },
   {
-    accelerator: "Shift+CommandOrControl+N",
+    ...keyOf(state, "newSection"),
     click: actions.newSection,
     label: "New Section…",
   },
   {
-    accelerator: "Alt+CommandOrControl+N",
+    ...keyOf(state, "newDrawing"),
     click: actions.newDrawing,
     label: "New Drawing…",
   },
   {
-    accelerator: "Shift+CommandOrControl+L",
+    ...keyOf(state, "newWindowLink"),
     click: actions.newWindowLink,
     label: "New Window Link…",
   },
@@ -200,7 +216,7 @@ const fileSubmenu = (
     ? []
     : [
         {
-          accelerator: "CommandOrControl+,",
+          ...keyOf(state, "settings"),
           click: actions.openSettings,
           label: "Settings…",
         },
@@ -228,7 +244,7 @@ export const appMenuTemplate = (
   ...(mac
     ? [{ label: "Inset Shelf", submenu: appSubmenu(state, actions) }]
     : []),
-  { label: "File", submenu: fileSubmenu(actions, mac) },
+  { label: "File", submenu: fileSubmenu(state, actions, mac) },
   {
     label: "Edit",
     submenu: [
@@ -242,7 +258,7 @@ export const appMenuTemplate = (
       { role: "cut" },
       { accelerator: "CommandOrControl+C", click: actions.copy, label: "Copy" },
       {
-        accelerator: "Alt+CommandOrControl+C",
+        ...keyOf(state, "copyDetails"),
         click: () => {
           actions.item("copyDetails");
         },
@@ -255,7 +271,7 @@ export const appMenuTemplate = (
         label: "Copy with Link",
       },
       {
-        accelerator: "Shift+CommandOrControl+C",
+        ...keyOf(state, "copyAsList"),
         click: actions.copyAsList,
         label: "Copy as List",
       },
@@ -266,7 +282,7 @@ export const appMenuTemplate = (
         label: "Select All",
       },
       SEPARATOR,
-      { accelerator: "CommandOrControl+F", click: actions.find, label: "Find" },
+      { ...keyOf(state, "find"), click: actions.find, label: "Find" },
       SEPARATOR,
       {
         click: actions.clearDone,
@@ -277,7 +293,7 @@ export const appMenuTemplate = (
       },
     ],
   },
-  { label: "Item", submenu: itemSubmenu(actions) },
+  { label: "Item", submenu: itemSubmenu(state, actions) },
   { label: "View", submenu: sectionItems(state, actions) },
   {
     label: "Window",
@@ -297,7 +313,7 @@ export const appMenuTemplate = (
     role: "help",
     submenu: [
       {
-        accelerator: "CommandOrControl+/",
+        ...keyOf(state, "shortcuts"),
         click: actions.showShortcuts,
         label: "Keyboard Shortcuts",
       },

@@ -1,4 +1,4 @@
-import { shortcutLabels, TOGGLE_ACCELERATOR } from "@shared/shortcut";
+import { bindingText, tapOf } from "@shared/keybindings";
 
 import { updateMenuItem } from "./update-state";
 import type { UpdateAction, UpdateState } from "./update-state";
@@ -29,7 +29,16 @@ export interface TrayModel {
   readonly shelfVisible: boolean;
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
-  readonly shortcutsRegistered: boolean;
+  /**
+   * The keys shown beside Show Inset Shelf, Settings and Keyboard Shortcuts:
+   * the user's own, null where there are none (or the global one could not
+   * be registered).
+   */
+  readonly keys: {
+    readonly toggleShelf: string | null;
+    readonly settings: string | null;
+    readonly shortcuts: string | null;
+  };
   readonly version: string;
   readonly update: UpdateState;
 }
@@ -44,52 +53,54 @@ const updateItem = (update: UpdateState): TrayItem => {
     : { action, kind: "item", label };
 };
 
+/** A double tap has no accelerator a menu can show; the tooltip names it instead. */
+const accelerator = (value: string | null): { accelerator?: string } =>
+  value === null || tapOf(value) !== null ? {} : { accelerator: value };
+
 /** A plain macOS menu-bar menu: the app's actions, the version and its update, then About and Quit. */
-export const trayMenu = (model: TrayModel): readonly TrayItem[] => {
-  const accelerator = (value: string): { accelerator?: string } =>
-    model.shortcutsRegistered ? { accelerator: value } : {};
+export const trayMenu = (model: TrayModel): readonly TrayItem[] => [
+  {
+    action: "toggleShelf",
+    kind: "item",
+    label: model.shelfVisible ? "Hide Inset Shelf" : "Show Inset Shelf",
+    ...accelerator(model.keys.toggleShelf),
+  },
+  SEPARATOR,
+  {
+    action: "openSettings",
+    kind: "item",
+    label: "Settings…",
+    ...accelerator(model.keys.settings),
+  },
+  ...(model.setUpPermissions
+    ? [
+        {
+          action: "setUpPermissions",
+          kind: "item",
+          label: "Set Up Permissions…",
+        } as const,
+      ]
+    : []),
+  {
+    action: "showShortcuts",
+    kind: "item",
+    label: "Keyboard Shortcuts",
+    ...accelerator(model.keys.shortcuts),
+  },
+  // The tutorial, also here: without a Dock icon the app has no Help menu.
+  { action: "gettingStarted", kind: "item", label: "Getting Started" },
+  { action: "showMeAround", kind: "item", label: "Show Me Around" },
+  { action: "whatsNew", kind: "item", label: "What’s New" },
+  SEPARATOR,
+  { kind: "label", label: `Version ${model.version}` },
+  updateItem(model.update),
+  SEPARATOR,
+  { kind: "role", role: "about" },
+  { kind: "role", role: "quit" },
+];
 
-  return [
-    {
-      action: "toggleShelf",
-      kind: "item",
-      label: model.shelfVisible ? "Hide Inset Shelf" : "Show Inset Shelf",
-      ...accelerator(TOGGLE_ACCELERATOR),
-    },
-    SEPARATOR,
-    {
-      action: "openSettings",
-      kind: "item",
-      label: "Settings…",
-      ...accelerator("CommandOrControl+,"),
-    },
-    ...(model.setUpPermissions
-      ? [
-          {
-            action: "setUpPermissions",
-            kind: "item",
-            label: "Set Up Permissions…",
-          } as const,
-        ]
-      : []),
-    {
-      action: "showShortcuts",
-      kind: "item",
-      label: "Keyboard Shortcuts",
-      ...accelerator("CommandOrControl+/"),
-    },
-    // The tutorial, also here: without a Dock icon the app has no Help menu.
-    { action: "gettingStarted", kind: "item", label: "Getting Started" },
-    { action: "showMeAround", kind: "item", label: "Show Me Around" },
-    { action: "whatsNew", kind: "item", label: "What’s New" },
-    SEPARATOR,
-    { kind: "label", label: `Version ${model.version}` },
-    updateItem(model.update),
-    SEPARATOR,
-    { kind: "role", role: "about" },
-    { kind: "role", role: "quit" },
-  ];
-};
-
-export const trayTooltip = (isMac: boolean): string =>
-  `Inset Shelf (${shortcutLabels(isMac).toggle})`;
+/** "Inset Shelf (⌃⌥S)", or just the name when showing the shelf has no shortcut. */
+export const trayTooltip = (isMac: boolean, toggle: string | null): string =>
+  toggle === null
+    ? "Inset Shelf"
+    : `Inset Shelf (${bindingText(toggle, isMac)})`;

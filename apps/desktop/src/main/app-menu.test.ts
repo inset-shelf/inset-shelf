@@ -1,3 +1,4 @@
+import { resolveShortcuts } from "@shared/keybindings";
 import {
   emptyShelf,
   ItemIdSchema,
@@ -57,6 +58,7 @@ const actions: AppMenuActions = {
 const state: AppMenuState = {
   doc,
   floatOnTop: true,
+  keys: resolveShortcuts({}, true),
   setUpPermissions: true,
   update: { kind: "idle" },
 };

@@ -1,57 +1,75 @@
-import { INITIAL_TAP_STATE, stepTap } from "@shared/double-tap";
-import type { TapKeyEvent } from "@shared/double-tap";
+import { setTimeout as wait } from "node:timers/promises";
+
+import { INITIAL_TAP_STATES, stepTaps } from "@shared/double-tap";
+import type { TapModifier } from "@shared/double-tap";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 
 export interface KeyMonitor {
-  readonly onDoubleTap: (listener: () => void) => void;
+  /** The double taps to answer, by modifier; the rest are ignored. */
+  readonly setTaps: (taps: ReadonlyMap<TapModifier, () => void> | null) => void;
   readonly start: () => boolean;
   /** Sends Cmd+C (Ctrl+Insert on Windows) to the app in front. */
   readonly copy: () => void;
+  /**
+   * Resolves once no key is held, or after `maxMs`: a global shortcut fires
+   * while its keys are down, and a copy sent then would carry them.
+   */
+  readonly released: (maxMs: number) => Promise<void>;
   readonly stop: () => void;
 }
 
-const keyOf = (keycode: number): TapKeyEvent["key"] => {
-  if (keycode === UiohookKey.Shift) {
-    return "leftShift";
-  }
+/** The hook's codes for the modifiers, named as KeyboardEvent.code names them. */
+const MODIFIER_CODES = new Map<number, string>([
+  [UiohookKey.Shift, "ShiftLeft"],
+  [UiohookKey.ShiftRight, "ShiftRight"],
+  [UiohookKey.Ctrl, "ControlLeft"],
+  [UiohookKey.CtrlRight, "ControlRight"],
+  [UiohookKey.Alt, "AltLeft"],
+  [UiohookKey.AltRight, "AltRight"],
+  [UiohookKey.Meta, "MetaLeft"],
+  [UiohookKey.MetaRight, "MetaRight"],
+]);
 
-  return keycode === UiohookKey.ShiftRight ? "rightShift" : "other";
-};
-
-/**
- * Watches for a double tap on Shift system-wide. On macOS the hook only
- * receives keys once the app has Accessibility access.
- */
 const ignore = (): void => undefined;
 
+/** Polls the held keys while waiting for their release. */
+const RELEASE_POLL_MS = 15;
+
+/**
+ * Watches for double taps on a modifier system-wide. On macOS the hook only
+ * receives keys once the app has Accessibility access.
+ */
 export const createKeyMonitor = (): KeyMonitor => {
-  let state = INITIAL_TAP_STATE;
+  let states = INITIAL_TAP_STATES;
   let running = false;
-  let onDoubleTap = ignore;
+  let taps: ReadonlyMap<TapModifier, () => void> | null = null;
+  const held = new Set<number>();
 
-  // The synthetic copy is seen by the hook as other keys, which only resets the detector.
-  const handle =
-    (type: TapKeyEvent["type"]) => (event: { keycode: number }) => {
-      const step = stepTap(state, {
-        at: Date.now(),
-        key: keyOf(event.keycode),
-        type,
-      });
+  // The synthetic copy is seen by the hook as other keys, which only resets the detectors.
+  const handle = (type: "down" | "up") => (event: { keycode: number }) => {
+    if (type === "down") {
+      held.add(event.keycode);
+    } else {
+      held.delete(event.keycode);
+    }
 
-      ({ state } = step);
+    const step = stepTaps(states, {
+      at: Date.now(),
+      code: MODIFIER_CODES.get(event.keycode) ?? "other",
+      type,
+    });
 
-      if (step.fired) {
-        onDoubleTap();
-      }
-    };
+    ({ states } = step);
+
+    if (step.fired !== null) {
+      (taps?.get(step.fired) ?? ignore)();
+    }
+  };
 
   uIOhook.on("keydown", handle("down"));
   uIOhook.on("keyup", handle("up"));
 
   return {
-    onDoubleTap: (listener) => {
-      onDoubleTap = listener;
-    },
     copy: () => {
       // Windows' other copy shortcut: Ctrl+C would stop a program running in a terminal.
       if (process.platform === "darwin") {
@@ -59,6 +77,25 @@ export const createKeyMonitor = (): KeyMonitor => {
       } else {
         uIOhook.keyTap(UiohookKey.Insert, [UiohookKey.Ctrl]);
       }
+    },
+    released: async (maxMs) => {
+      // Without the hook there is nothing to watch: give the fingers a moment.
+      if (!running) {
+        await wait(Math.min(maxMs, 200));
+
+        return;
+      }
+
+      const until = Date.now() + maxMs;
+
+      while (held.size > 0 && Date.now() < until) {
+        // oxlint-disable-next-line no-await-in-loop -- polls until the keys are up.
+        await wait(RELEASE_POLL_MS);
+      }
+    },
+    setTaps: (next) => {
+      taps = next;
+      states = INITIAL_TAP_STATES;
     },
     start: () => {
       if (running) {
@@ -78,6 +115,7 @@ export const createKeyMonitor = (): KeyMonitor => {
       if (running) {
         uIOhook.stop();
         running = false;
+        held.clear();
       }
     },
   };

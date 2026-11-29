@@ -15,7 +15,6 @@ import {
   parseSearch,
 } from "@shared/due";
 import type { DueFilter } from "@shared/due";
-import { keyText } from "@shared/shortcut";
 import type { RefObject } from "react";
 
 import {
@@ -38,7 +37,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isMac } from "@/shared/platform";
+
+import { keysText, useShortcuts } from "./use-shortcuts";
 
 const DUE_WORD = /(?:^|\s)due:\S*/gu;
 
@@ -177,66 +177,70 @@ export const SearchBar = ({
   readonly onChange: (query: string) => void;
   readonly onHide: () => void;
   readonly inputRef: RefObject<HTMLInputElement | null>;
-}) => (
-  <InputGroup brand>
-    <InputGroupAddon>
-      <HugeiconsIcon icon={Search01Icon} />
-    </InputGroupAddon>
-    <InputGroupInput
-      aria-label="Search the shelf"
-      onChange={(event) => {
-        onChange(event.target.value);
-      }}
-      onKeyDown={(event) => {
-        const { pendingDue } = parseSearch(query);
+}) => {
+  const find = keysText(useShortcuts().find);
 
-        const [first] = pendingDue === null ? [] : dueSuggestions(pendingDue);
-
-        // Return finishes a due: being typed with the first filter it may become.
-        if (event.key === "Enter" && first !== undefined) {
-          event.preventDefault();
-          onChange(withDueFilter(query, first));
-        }
-
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-
-          if (query === "") {
-            onHide();
-          } else {
-            onChange("");
-          }
-        }
-      }}
-      placeholder="Search or due:today"
-      ref={inputRef}
-      title={`Search (${keyText("CommandOrControl+F", isMac)})`}
-      type="text"
-      value={query}
-    />
-    <InputGroupAddon align="inline-end">
-      {query === "" ? null : (
-        <InputGroupButton
-          aria-label="Clear Search"
-          onClick={() => {
-            onChange("");
-            inputRef.current?.focus();
-          }}
-          size="icon-xs"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} />
-        </InputGroupButton>
-      )}
-      <DueFilterMenu
-        current={parseSearch(query).due}
-        onChoose={(filter) => {
-          onChange(withDueFilter(query, filter));
+  return (
+    <InputGroup brand>
+      <InputGroupAddon>
+        <HugeiconsIcon icon={Search01Icon} />
+      </InputGroupAddon>
+      <InputGroupInput
+        aria-label="Search the shelf"
+        onChange={(event) => {
+          onChange(event.target.value);
         }}
+        onKeyDown={(event) => {
+          const { pendingDue } = parseSearch(query);
+
+          const [first] = pendingDue === null ? [] : dueSuggestions(pendingDue);
+
+          // Return finishes a due: being typed with the first filter it may become.
+          if (event.key === "Enter" && first !== undefined) {
+            event.preventDefault();
+            onChange(withDueFilter(query, first));
+          }
+
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (query === "") {
+              onHide();
+            } else {
+              onChange("");
+            }
+          }
+        }}
+        placeholder="Search or due:today"
+        ref={inputRef}
+        title={find === null ? "Search" : `Search (${find})`}
+        type="text"
+        value={query}
       />
-    </InputGroupAddon>
-  </InputGroup>
-);
+      <InputGroupAddon align="inline-end">
+        {query === "" ? null : (
+          <InputGroupButton
+            aria-label="Clear Search"
+            onClick={() => {
+              onChange("");
+              inputRef.current?.focus();
+            }}
+            size="icon-xs"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} />
+          </InputGroupButton>
+        )}
+        <DueFilterMenu
+          current={parseSearch(query).due}
+          onChoose={(filter) => {
+            onChange(withDueFilter(query, filter));
+          }}
+        />
+      </InputGroupAddon>
+    </InputGroup>
+  );
+};
 
 const NOTHING_DUE: Readonly<Record<DueFilter, string>> = {
   any: "Nothing has a Due",

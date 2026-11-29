@@ -22,6 +22,20 @@ import type {
 import { openedMarks } from "@shared/drawing-scene";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
+import {
+  bindingText,
+  changeShortcut,
+  GLOBAL_SHORTCUT_IDS,
+  resetShortcut,
+  resolveShortcuts,
+  SHORTCUTS,
+  tapOf,
+} from "@shared/keybindings";
+import type {
+  ShortcutChange,
+  ShortcutMap,
+  ShortcutsView,
+} from "@shared/keybindings";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import type { IconPlace, SettingsView } from "@shared/settings";
@@ -33,7 +47,6 @@ import type {
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
-import { TOGGLE_ACCELERATOR } from "@shared/shortcut";
 import {
   allowDevAppLinks,
   desktopLink,
@@ -87,6 +100,7 @@ import { e2eEnv, e2eLog } from "./e2e-log";
 import { exportFileName } from "./export-name";
 import { createDragStaging, exportImage } from "./exports";
 import { frontWindow, frontWindowId } from "./front-window";
+import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
 import {
@@ -554,6 +568,10 @@ const start = async (): Promise<void> => {
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
 
+  /** The keyboard shortcuts as the user set them, the rest at their defaults. */
+  const currentShortcuts = (): ShortcutMap =>
+    resolveShortcuts(settings.current().shortcuts, isMac);
+
   // Not on Linux, where the synthetic copy has never been tried.
   const selectionCapture = isMac || process.platform === "win32";
 
@@ -627,7 +645,7 @@ const start = async (): Promise<void> => {
           },
         }),
       seed: () =>
-        shelfExamples(isMac).flatMap((example) => {
+        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
           const id = controller.apply({
             context: example.context,
             html: null,
@@ -640,7 +658,7 @@ const start = async (): Promise<void> => {
         }),
     },
     firstRun: async () => await Promise.resolve(!ranBefore),
-    hints: shelfHints(isMac),
+    hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
       emitTutorial();
@@ -658,7 +676,7 @@ const start = async (): Promise<void> => {
       nodeStoreFs
     ),
     doneText: checklistDoneText(isMac),
-    tasks: shelfTasks(isMac),
+    tasks: () => shelfTasks(isMac, currentShortcuts()),
     title: CHECKLIST_TITLE,
     whatsNew: {
       current: app.getVersion(),
@@ -981,9 +999,105 @@ const start = async (): Promise<void> => {
     }
   };
 
-  keyMonitor.onDoubleTap(() => {
-    void onDoubleTap();
+  /**
+   * The global shortcuts: Show or hide the shelf, and Save the selection,
+   * which is Double Shift unless the user chose other keys. A key
+   * combination fires while its keys are down, so the copy waits for them.
+   */
+  const globalKeys = createGlobalShortcuts(
+    {
+      register: (accelerator, run) => {
+        try {
+          return globalShortcut.register(accelerator, run);
+        } catch {
+          return false;
+        }
+      },
+      setTaps: keyMonitor.setTaps,
+      unregister: (accelerator) => {
+        globalShortcut.unregister(accelerator);
+      },
+    },
+    {
+      captureSelection: () => {
+        e2eLog("captureKeys");
+        void (async () => {
+          await keyMonitor.released(1000);
+          await onDoubleTap();
+        })();
+      },
+      toggleShelf: () => {
+        e2eLog("toggleKeys");
+        void toggleShelf();
+      },
+    }
+  );
+
+  globalKeys.apply(currentShortcuts());
+
+  const shortcutsView = (): ShortcutsView => ({
+    keys: currentShortcuts(),
+    unavailable: globalKeys.unavailable(),
   });
+
+  // Set once the menu and the shelf's IPC server exist: they show the keys too.
+  let shortcutsChanged = (): void => {
+    refreshTray();
+  };
+
+  // Recording in Keyboard Shortcuts ends with the window: the global keys come back.
+  shelf.dialogParent.on("blur", () => {
+    if (globalKeys.paused()) {
+      globalKeys.pause(false);
+      shortcutsChanged();
+    }
+  });
+
+  /**
+   * Keeps a change from Keyboard Shortcuts: saved, then every menu, the
+   * tray and the global keys take it. A new global key combination is
+   * tried first, since another app may hold it.
+   */
+  const saveShortcuts = async (
+    change: ShortcutChange
+  ): Promise<ActionResult> => {
+    if (!change.ok) {
+      return { message: change.message, ok: false };
+    }
+
+    const before = currentShortcuts();
+
+    const taken = GLOBAL_SHORTCUT_IDS.flatMap((id) => {
+      const keys = change.keys[id];
+
+      return keys !== null &&
+        keys !== before[id] &&
+        tapOf(keys) === null &&
+        !globalKeys.available(keys)
+        ? [keys]
+        : [];
+    }).at(0);
+
+    if (taken !== undefined) {
+      return {
+        message: `Another app already uses ${bindingText(taken, isMac)}. Choose other keys.`,
+        ok: false,
+      };
+    }
+
+    try {
+      await settings.update({ shortcuts: change.overrides });
+    } catch (error) {
+      // The store keeps the change for this run.
+      console.warn(`Shortcuts not saved: ${errorMessage(error)}`);
+    }
+
+    globalKeys.apply(currentShortcuts());
+    shortcutsChanged();
+    e2eLog("shortcutsChanged", { keys: currentShortcuts() });
+
+    return { ok: true };
+  };
 
   let keysRunning = false;
 
@@ -1829,6 +1943,25 @@ const start = async (): Promise<void> => {
       menuOpen: (open) => {
         menus.set(shelf.webContents, open);
       },
+      getShortcuts: shortcutsView,
+      recordingShortcut: (on) => {
+        globalKeys.pause(on);
+
+        if (!on) {
+          // The keys are tried again: the sheet and the tray learn which ones work.
+          shortcutsChanged();
+        }
+
+        e2eLog("recordingShortcut", { on });
+      },
+      setShortcut: async ({ binding, id }) =>
+        await saveShortcuts(
+          changeShortcut(settings.current().shortcuts, id, binding, isMac)
+        ),
+      resetShortcut: async (id) =>
+        await saveShortcuts(
+          resetShortcut(settings.current().shortcuts, id, isMac)
+        ),
       nativeEdit: (action) => {
         if (action === "copy") {
           gate.copySelection(shelf.webContents);
@@ -2303,6 +2436,7 @@ const start = async (): Promise<void> => {
       ),
       status.floatOnTop,
       updater.state(),
+      currentShortcuts(),
     ]);
 
     if (shown === builtMenu) {
@@ -2317,6 +2451,7 @@ const start = async (): Promise<void> => {
           {
             doc,
             floatOnTop: status.floatOnTop,
+            keys: currentShortcuts(),
             update: updater.state(),
             setUpPermissions: isMac,
           },
@@ -2372,7 +2507,12 @@ const start = async (): Promise<void> => {
             field: (field) => {
               // The drawing window has no fields: its ⌘D duplicates the selection, as in Excalidraw.
               if (drawing.isFocused()) {
-                if (field === "description") {
+                // Only ⌘D duplicates: Description's own keys, once moved, do nothing here.
+                if (
+                  field === "description" &&
+                  currentShortcuts().description ===
+                    SHORTCUTS.description.default
+                ) {
                   drawingServer.emit("edit", "duplicate");
                 }
               } else {
@@ -2443,6 +2583,13 @@ const start = async (): Promise<void> => {
   };
 
   refreshAppMenu();
+  shortcutsChanged = () => {
+    emitTutorial();
+    refreshAppMenu();
+    refreshTray();
+    shelfServer.emit("shortcuts", shortcutsView());
+  };
+
   updater.subscribe((next, previous) => {
     refreshTray();
     refreshAppMenu();
@@ -2498,13 +2645,6 @@ const start = async (): Promise<void> => {
     e2eLog("shelfHidden");
     refreshTray();
   });
-
-  const shortcutsRegistered = globalShortcut.register(
-    TOGGLE_ACCELERATOR,
-    () => {
-      void toggleShelf();
-    }
-  );
 
   const run = (action: TrayAction): void => {
     switch (action) {
@@ -2590,7 +2730,13 @@ const start = async (): Promise<void> => {
         model: () => ({
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
-          shortcutsRegistered,
+          keys: {
+            settings: currentShortcuts().settings,
+            shortcuts: currentShortcuts().shortcuts,
+            toggleShelf: globalKeys.unavailable().includes("toggleShelf")
+              ? null
+              : currentShortcuts().toggleShelf,
+          },
           update: updater.state(),
           version: app.getVersion(),
         }),

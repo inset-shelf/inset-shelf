@@ -207,8 +207,63 @@ if (page === "shelf") {
     }
   };
 
+  /** Keyboard Shortcuts' keys, as main keeps them: `shortcuts` in a scene's data changes some. */
+  const DEFAULT_KEYS = {
+    captureSelection: "DoubleShift",
+    copyAsList: "Shift+CommandOrControl+C",
+    copyDetails: "Alt+CommandOrControl+C",
+    description: "CommandOrControl+D",
+    due: "Shift+CommandOrControl+D",
+    find: "CommandOrControl+F",
+    newDrawing: "Alt+CommandOrControl+N",
+    newNote: "CommandOrControl+N",
+    newSection: "Shift+CommandOrControl+N",
+    newWindowLink: "Shift+CommandOrControl+L",
+    nextSection: "Alt+CommandOrControl+Down",
+    open: "CommandOrControl+O",
+    previousSection: "Alt+CommandOrControl+Up",
+    settings: "CommandOrControl+,",
+    shortcuts: "CommandOrControl+/",
+    steps: "Shift+CommandOrControl+S",
+    toggleShelf: "Control+Alt+S",
+  };
+
+  let shortcuts = {
+    keys: { ...DEFAULT_KEYS, ...data.shortcuts?.keys },
+    unavailable: data.shortcuts?.unavailable ?? [],
+  };
+
+  const publishShortcuts = (keys) => {
+    shortcuts = { keys, unavailable: [] };
+    globalThis.__emit("shortcuts", shortcuts);
+
+    return Promise.resolve({ ok: true });
+  };
+
   globalThis.insetShelf = withFallback(
     {
+      getShortcuts: () => Promise.resolve(shortcuts),
+      recordingShortcut: logged("recordingShortcut", nothing),
+      // Keys another shortcut has are refused, as main refuses them.
+      setShortcut: logged("setShortcut", ({ binding, id }) => {
+        const holder = Object.entries(shortcuts.keys).find(
+          ([other, keys]) => other !== id && keys !== null && keys === binding
+        );
+
+        return holder === undefined
+          ? publishShortcuts({ ...shortcuts.keys, [id]: binding })
+          : Promise.resolve({
+              message: `These keys are already used by ${holder[0]}.`,
+              ok: false,
+            });
+      }),
+      resetShortcut: logged("resetShortcut", (id) =>
+        publishShortcuts(
+          id === null
+            ? { ...DEFAULT_KEYS }
+            : { ...shortcuts.keys, [id]: DEFAULT_KEYS[id] }
+        )
+      ),
       apply: logged("apply", (op) => {
         globalThis.__applied.push(op);
         view = {
