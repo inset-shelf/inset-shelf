@@ -46,6 +46,7 @@ import { isMac } from "@/shared/platform";
 import {
   FromHereChip,
   hereText,
+  onlyFromHere,
   withFromHere,
   withoutFromHere,
 } from "./from-here";
@@ -327,7 +328,7 @@ export const SearchBar = ({
             aria-label="Clear Search"
             // Searching only from:here, the pressed chip's × clears it the same way: one × in the field, not two.
             className={cn(
-              query === FROM_HERE && (here?.ids.length ?? 0) > 0 && "hidden"
+              onlyFromHere(query) && (here?.ids.length ?? 0) > 0 && "hidden"
             )}
             onClick={() => {
               onChange("");
