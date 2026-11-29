@@ -83,19 +83,24 @@ const PlainNotice = ({ view }: { readonly view: NoticeView }) => {
 };
 
 /**
- * A pill with a control at its end, the capture notice's Why or the recall
- * pill's ×: one pill, the control an inset round chip in it, 4 px from the
- * pill's edge all round, never a second half behind a rule. Pointing at the
+ * A pill with a control at its end, the capture notice's Why or Try again or
+ * the recall pill's ×: one row, the words, a short rule, then the control in
+ * plain muted ink with no chip behind it. Words and control each reach the
+ * pill's edges, so a click anywhere lands on one of them. Pointing at the
  * words tints the whole pill, as a click on them opens the shelf.
  */
 const OFFER_PILL =
-  "has-[>button:first-child:hover]:bg-accent gap-1 py-1 pr-1 pl-0 font-medium";
+  "has-[>button:first-child:hover]:bg-accent gap-0 p-0 font-medium";
 
 const OFFER_WORDS =
-  "flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch pl-3 text-left";
+  "flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch py-1.5 pr-2.5 pl-3 text-left";
 
-const OFFER_CHIP =
-  "bg-foreground/8 hover:bg-foreground/14 focus-visible:ring-ring/50 flex h-5 shrink-0 cursor-default items-center rounded-full outline-none focus-visible:ring-2";
+const OFFER_RULE = (
+  <span aria-hidden="true" className="bg-border h-3.5 w-px shrink-0" />
+);
+
+const OFFER_ACTION =
+  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex shrink-0 cursor-default items-center gap-1.5 self-stretch rounded-full py-1.5 pr-3 pl-2.5 whitespace-nowrap outline-none focus-visible:ring-2";
 
 /**
  * A notice with an offer at its end, which ⇧⇧ again takes too. After a
@@ -111,7 +116,8 @@ const OfferNotice = ({
   readonly view: NoticeView;
 }) => {
   const again = offer === "again";
-  const keys = shortcutLabels(isMac).doubleShift;
+  const label = again ? "Try again" : "Why";
+  const keys = `${shortcutLabels(isMac).doubleShift} again`;
 
   return (
     <div
@@ -137,25 +143,27 @@ const OfferNotice = ({
           {view.title}
         </span>
       </button>
+      {OFFER_RULE}
       <button
-        className={cn(OFFER_CHIP, "gap-1 px-2")}
+        aria-label={`${label} (${keys})`}
+        className={OFFER_ACTION}
         onClick={() => {
           api.why(view.seq);
         }}
         title={
           again
-            ? `Save these words again (${keys} again)`
-            : `Say why this matters (${keys} again)`
+            ? `Save these words again (${keys})`
+            : `Say why this matters (${keys})`
         }
         type="button"
       >
-        {again ? "Try again" : "Why"}
-        <span
+        {label}
+        <kbd
           aria-hidden="true"
-          className="text-muted-foreground text-xs tracking-tight"
+          className="text-muted-foreground font-sans text-xs tracking-tight"
         >
-          ⇧⇧
-        </span>
+          {isMac ? "⇧⇧" : "Shift ×2"}
+        </kbd>
       </button>
     </div>
   );
@@ -311,12 +319,10 @@ const RecallPill = ({ view }: { readonly view: RecallView }) => (
       />
       <span className="truncate">{fromHere(view.count)}</span>
     </button>
+    {OFFER_RULE}
     <button
       aria-label="Don’t show for this place again"
-      className={cn(
-        OFFER_CHIP,
-        "text-muted-foreground hover:text-foreground w-5 justify-center bg-transparent"
-      )}
+      className={OFFER_ACTION}
       onClick={() => {
         api.dismiss(view.seq);
       }}
