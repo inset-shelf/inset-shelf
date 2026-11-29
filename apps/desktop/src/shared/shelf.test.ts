@@ -10,7 +10,7 @@ import {
   storedFilesOf,
   groupItems,
   itemsAsList,
-  listHtmlWithImage,
+  htmlWithPicture,
   itemText,
   itemTextWithLink,
   emptyShelf,
@@ -957,10 +957,10 @@ describe(itemsAsList, () => {
   });
 });
 
-describe(listHtmlWithImage, () => {
-  it("puts the picture after the list, in the HTML", () => {
+describe(htmlWithPicture, () => {
+  it("puts the picture after the HTML, inside it", () => {
     expect(
-      listHtmlWithImage("<ol><li>Fix the &lt;nav&gt;</li></ol>", {
+      htmlWithPicture("<ol><li>Fix the &lt;nav&gt;</li></ol>", {
         alt: 'The "nav" bar',
         base64: "iVBORw0KGgo=",
         width: 480.4,

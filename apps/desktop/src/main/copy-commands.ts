@@ -1,16 +1,17 @@
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
-import { attachmentIn, ownAttachment } from "@shared/entry";
+import { attachmentIn, entryAttachments, ownAttachment } from "@shared/entry";
 import {
   copiedNote,
   copiesAsShown,
-  hasAttachments,
+  htmlWithPicture,
+  inlineKey,
   itemDetailsHtml,
   itemDetailsText,
   itemsAsList,
   itemTextWithLink,
-  listHtmlWithImage,
+  lonePicture,
 } from "@shared/shelf";
 import type {
   Attachment,
@@ -149,41 +150,31 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   ): InlinePictures =>
     new Map(
       items.flatMap((item) =>
-        item.attachments.flatMap((attachment) => {
+        entryAttachments(item).flatMap((attachment) => {
           const picture =
             attachment.kind === "image"
               ? inline(attachment, attachment.name)
               : undefined;
 
-          return picture === undefined ? [] : [[attachment.id, picture]];
+          return picture === undefined
+            ? []
+            : [[inlineKey(item, attachment), picture]];
         })
       )
     );
 
-  /** Copy with Details: plain text, and HTML for a note the shelf renders or an item with attachments, their pictures inside it. */
+  /** Copy with Details: plain text, and HTML for words the shelf renders or an entry with pictures or files, its pictures inside it. */
   const detailsData = (item: ShelfItem): Payload => {
     const plain = text(itemDetailsText(item, deps.home));
 
-    if (!copiesAsShown(item) && !hasAttachments(item)) {
+    if (!copiesAsShown(item) && entryAttachments(item).length === 0) {
       return { data: { "text/plain": plain } };
     }
-
-    const inline = inliner();
-
-    const own =
-      item.kind === "image"
-        ? (inline(item, item.note.trim() === "" ? "Image" : item.note) ?? null)
-        : null;
 
     return {
       data: {
         "text/html": htmlBlob(
-          itemDetailsHtml(
-            item,
-            own,
-            attachedPictures([item], inline),
-            deps.home
-          )
+          itemDetailsHtml(item, attachedPictures([item], inliner()), deps.home)
         ),
         "text/plain": plain,
       },
@@ -252,16 +243,16 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   };
 
   /**
-   * Items as one numbered list, with the first image (pins drawn in) in its
-   * HTML, so apps that paste formatting show the picture with the words and
-   * the rest keep the words. Without any words, the image alone.
+   * Entries as one numbered list, each one's pictures under its line in the
+   * HTML, and the first lone picture (pins drawn in) after it, so apps that
+   * paste formatting show the pictures with the words and the rest keep the
+   * words. Without any line, that picture alone.
    */
   const listData = (items: readonly ShelfItem[]): Payload => {
-    const list = itemsAsList(items, attachedPictures(items, inliner()));
-    const firstImage = items.find((item) => item.kind === "image");
-
-    const exported =
-      firstImage === undefined ? null : deps.exportImage(firstImage);
+    const listed = items.filter((item) => lonePicture(item) === null);
+    const list = itemsAsList(listed, attachedPictures(listed, inliner()));
+    const lone = items.map(lonePicture).find((picture) => picture !== null);
+    const exported = lone === undefined ? null : deps.exportImage(lone);
 
     if (list.count === 0) {
       return exported === null
@@ -274,12 +265,12 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     }
 
     const html =
-      exported === null || firstImage === undefined
+      exported === null || lone === undefined
         ? list.html
-        : listHtmlWithImage(list.html, {
-            alt: firstImage.note.trim() === "" ? "Image" : firstImage.note,
+        : htmlWithPicture(list.html, {
+            alt: lone.name,
             base64: exported.png.toString("base64"),
-            width: exported.widthPx / firstImage.image.pixelsPerDip,
+            width: exported.widthPx / lone.image.pixelsPerDip,
           });
 
     const data: ClipboardData = {
