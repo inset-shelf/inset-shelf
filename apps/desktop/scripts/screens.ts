@@ -5722,6 +5722,9 @@ const STRESS_SCENES: readonly Scene[] = (
       // A picture's words being typed end their edit when the keyboard leaves them, as a note's do.
       act: async (page) => {
         await clickToEdit(page, 722, "button");
+        await item(page, 722)
+          .getByRole("textbox", { name: "Edit item" })
+          .waitFor();
         await page.getByRole("textbox", { name: /^New note in/u }).focus();
         await page.waitForTimeout(250);
       },
