@@ -10796,10 +10796,66 @@ const PREVIEWS: ReadonlyMap<number, string> = new Map([
   [1107, "+2"],
 ]);
 
+const moreOn = (page: Page, n: number) =>
+  item(page, n).getByRole("button", { exact: true, name: "More" });
+
+/** How far a row's picture, and ⋯, sit inside the card's border: a field's inset (release/r9/spec.md). */
+const ROW_INSET = 6;
+
+/** ⋯ sits one inset inside every card's top-right corner, a picture's or not; prints where its glyph lands. */
+const moreInCorner = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of SECOND_LINES.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [card, more] = await Promise.all([
+      boxOf(item(page, n)),
+      boxOf(moreOn(page, n)),
+    ]);
+
+    const corner = {
+      right: card.right - 1 - more.right,
+      top: more.top - card.top - 1,
+    };
+
+    if (Object.values(corner).some((gap) => Math.abs(gap - ROW_INSET) > 1)) {
+      problems.push(
+        `row ${n}'s ⋯ must sit ${ROW_INSET} px inside the card's top-right corner: ${JSON.stringify(corner)}`
+      );
+    }
+  }
+
+  for (const n of [1100, 1102]) {
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [card, glyph, dots] = await Promise.all([
+      boxOf(item(page, n)),
+      boxOf(moreOn(page, n).locator("svg")),
+      moreOn(page, n)
+        .locator("svg")
+        .evaluate((svg) => {
+          const ink = [...svg.children].map((each) =>
+            each.getBoundingClientRect()
+          );
+
+          return {
+            right: Math.max(...ink.map((each) => each.right)),
+            top: Math.min(...ink.map((each) => each.top)),
+          };
+        }),
+    ]);
+
+    console.log(
+      `  row ${n}: ⋯'s glyph ${(glyph.top - card.top).toFixed(1)} px from the card's top, ${(card.right - glyph.right).toFixed(1)} px from its right; its dots ${(dots.top - card.top).toFixed(1)} and ${(card.right - dots.right).toFixed(1)}`
+    );
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
 /**
- * Every row has a second line; the rows with a picture show it flush with
- * the card's top, right and bottom edges, inside its border, the picture
- * filling it and the words clear of it; the others show none.
+ * Every row has a second line; the rows with a picture show it one inset
+ * inside the card's top, right and bottom, with a field's corners, the
+ * picture filling it and the words clear of it; the others show none.
  */
 const trailingRows = async (page: Page): Promise<string | null> => {
   const problems: string[] = [];
@@ -10849,9 +10905,29 @@ const trailingRows = async (page: Page): Promise<string | null> => {
       top: box.top - card.top - 1,
     };
 
-    if (Object.values(edges).some((gap) => Math.abs(gap) > 1)) {
+    if (Object.values(edges).some((gap) => Math.abs(gap - ROW_INSET) > 1)) {
       problems.push(
-        `row ${n}'s picture must meet the card's edges: ${JSON.stringify(edges)}`
+        `row ${n}'s picture must sit ${ROW_INSET} px inside the card's top, right and bottom: ${JSON.stringify(edges)}`
+      );
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [corner, field] = await preview(page, n).evaluate((element) => {
+      const probe = document.createElement("span");
+
+      probe.className = "rounded-md";
+      document.body.append(probe);
+
+      const radius = getComputedStyle(probe).borderTopRightRadius;
+
+      probe.remove();
+
+      return [getComputedStyle(element).borderTopRightRadius, radius];
+    });
+
+    if (corner !== field) {
+      problems.push(
+        `row ${n}'s picture must have a field's corners (${field}), not ${corner}`
       );
     }
 
@@ -10881,7 +10957,7 @@ const trailingRows = async (page: Page): Promise<string | null> => {
     }
   }
 
-  return problems.length === 0 ? null : problems.join("; ");
+  return problems.length === 0 ? await moreInCorner(page) : problems.join("; ");
 };
 
 const InkSchema = z.object({
@@ -11034,9 +11110,6 @@ const legibleOnPixels = async (
 
   return faint.length === 0 ? null : `too faint: ${faint.join(", ")}`;
 };
-
-const moreOn = (page: Page, n: number) =>
-  item(page, n).getByRole("button", { exact: true, name: "More" });
 
 /** ⋯ shows over row n's picture, inside it, and reads on the pixels under it. */
 const moreOverPicture = async (
