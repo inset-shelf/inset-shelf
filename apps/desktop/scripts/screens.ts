@@ -10799,54 +10799,102 @@ const PREVIEWS: ReadonlyMap<number, string> = new Map([
 const moreOn = (page: Page, n: number) =>
   item(page, n).getByRole("button", { exact: true, name: "More" });
 
-/** How far a row's picture, and ⋯, sit inside the card's border: a field's inset (release/r9/spec.md). */
+/** How far a row's picture sits inside the card's border: a field's inset (release/r9/spec.md). */
 const ROW_INSET = 6;
 
-/** ⋯ sits one inset inside every card's top-right corner, a picture's or not; prints where its glyph lands. */
+/** How far ⋯'s tile sits inside its picture's top-right corner, as the picture's +N sits inside its bottom-right. */
+const TILE_INSET = 4;
+
+/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
+const MORE_INSET = 8;
+
+/** ⋯'s click target. */
+const MORE_TARGET = 24;
+
+/**
+ * ⋯ sits on a tile inside a picture's top-right corner, or, on a row
+ * without one, near the card's top-right corner; its target stays 24 px
+ * square. Prints where its glyph, and a picture's tile, land.
+ */
 const moreInCorner = async (page: Page): Promise<string | null> => {
   const problems: string[] = [];
 
   for (const n of SECOND_LINES.keys()) {
+    const glyph = moreOn(page, n).locator("svg");
+
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
-    const [card, more] = await Promise.all([
+    const [card, more, icon, dots] = await Promise.all([
       boxOf(item(page, n)),
       boxOf(moreOn(page, n)),
+      boxOf(glyph),
+      glyph.evaluate((svg) => {
+        const ink = [...svg.children].map((each) =>
+          each.getBoundingClientRect()
+        );
+
+        return {
+          right: Math.max(...ink.map((each) => each.right)),
+          top: Math.min(...ink.map((each) => each.top)),
+        };
+      }),
     ]);
 
-    const corner = {
-      right: card.right - 1 - more.right,
-      top: more.top - card.top - 1,
+    const target = {
+      height: more.bottom - more.top,
+      width: more.right - more.left,
     };
 
-    if (Object.values(corner).some((gap) => Math.abs(gap - ROW_INSET) > 1)) {
+    if (
+      Object.values(target).some((side) => Math.abs(side - MORE_TARGET) > 0.5)
+    ) {
       problems.push(
-        `row ${n}'s ⋯ must sit ${ROW_INSET} px inside the card's top-right corner: ${JSON.stringify(corner)}`
+        `row ${n}'s ⋯ must be ${MORE_TARGET} px square to click: ${JSON.stringify(target)}`
       );
     }
-  }
 
-  for (const n of [1100, 1102]) {
-    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
-    const [card, glyph, dots] = await Promise.all([
-      boxOf(item(page, n)),
-      boxOf(moreOn(page, n).locator("svg")),
-      moreOn(page, n)
-        .locator("svg")
-        .evaluate((svg) => {
-          const ink = [...svg.children].map((each) =>
-            each.getBoundingClientRect()
-          );
+    const logged = n === 1100 || n === 1102;
 
-          return {
-            right: Math.max(...ink.map((each) => each.right)),
-            top: Math.min(...ink.map((each) => each.top)),
-          };
-        }),
-    ]);
+    if (logged) {
+      console.log(
+        `  row ${n}: ⋯'s glyph ${(icon.top - card.top).toFixed(1)} px from the card's top, ${(card.right - icon.right).toFixed(1)} px from its right; its dots ${(dots.top - card.top).toFixed(1)} and ${(card.right - dots.right).toFixed(1)}`
+      );
+    }
 
-    console.log(
-      `  row ${n}: ⋯'s glyph ${(glyph.top - card.top).toFixed(1)} px from the card's top, ${(card.right - glyph.right).toFixed(1)} px from its right; its dots ${(dots.top - card.top).toFixed(1)} and ${(card.right - dots.right).toFixed(1)}`
-    );
+    if (PREVIEWS.has(n)) {
+      // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+      const [picture, tile] = await Promise.all([
+        boxOf(preview(page, n)),
+        boxOf(glyph.locator("..")),
+      ]);
+
+      const corner = {
+        right: picture.right - tile.right,
+        top: tile.top - picture.top,
+      };
+
+      if (logged) {
+        console.log(
+          `  row ${n}: ⋯'s tile ${(tile.right - tile.left).toFixed(1)} × ${(tile.bottom - tile.top).toFixed(1)} px, ${corner.top.toFixed(1)} px inside the picture's top, ${corner.right.toFixed(1)} px inside its right`
+        );
+      }
+
+      if (Object.values(corner).some((gap) => Math.abs(gap - TILE_INSET) > 1)) {
+        problems.push(
+          `row ${n}'s ⋯ must sit on a tile ${TILE_INSET} px inside its picture's top-right corner: ${JSON.stringify(corner)}`
+        );
+      }
+    } else {
+      const corner = {
+        right: card.right - icon.right,
+        top: icon.top - card.top,
+      };
+
+      if (Object.values(corner).some((gap) => Math.abs(gap - MORE_INSET) > 1)) {
+        problems.push(
+          `row ${n}'s ⋯ must sit ${MORE_INSET} px from the card's top and right edges: ${JSON.stringify(corner)}`
+        );
+      }
+    }
   }
 
   return problems.length === 0 ? null : problems.join("; ");
@@ -11111,10 +11159,102 @@ const legibleOnPixels = async (
   return faint.length === 0 ? null : `too faint: ${faint.join(", ")}`;
 };
 
-/** ⋯ shows over row n's picture, inside it, and reads on the pixels under it. */
 /** How much the pixels around a focused picture must change for its ring to count as shown. */
 const FOCUS_RING_CONTRAST = 1.3;
 
+/** Two screenshots' pixels, each channel 0 to 1, in RGBA order. */
+const pixelsOfShots = async (
+  page: Page,
+  shots: readonly [Buffer, Buffer]
+): Promise<[number[], number[]]> =>
+  z.tuple([z.array(z.number()), z.array(z.number())]).parse(
+    await page.evaluate(
+      async (data) => {
+        // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+        const pixelsOf = async (shot: string): Promise<number[]> => {
+          const response = await fetch(`data:image/png;base64,${shot}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+
+          if (context === null) {
+            throw new Error("no 2D canvas");
+          }
+
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          context.drawImage(bitmap, 0, 0);
+
+          return [
+            ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+          ].map((each) => each / 255);
+        };
+
+        return await Promise.all(data.map(pixelsOf));
+      },
+      shots.map((shot) => shot.toString("base64"))
+    )
+  );
+
+/** How far a picture's pixels may drift between two shots, per channel, before something counts as painted over it. */
+const UNTINTED = 2 / 255;
+
+/**
+ * Nothing but ⋯ paints over row n's picture while ⋯ shows: with ⋯ itself
+ * hidden, the picture's pixels match those at rest, once the pointer and
+ * the keyboard have left the row.
+ */
+const pictureUntinted = async (
+  page: Page,
+  n: number
+): Promise<string | null> => {
+  const more = moreOn(page, n);
+  const box = await boxOf(preview(page, n));
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: box.right - box.left,
+    x: box.left,
+    y: box.top,
+  };
+
+  await more.evaluate((element) => {
+    if (element instanceof HTMLElement) {
+      element.style.visibility = "hidden";
+    }
+  });
+  // ⋯ hides at the end of its own transition.
+  await page.waitForTimeout(400);
+
+  const shownShot = await page.screenshot({ clip });
+
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.waitForTimeout(400);
+
+  const restShot = await page.screenshot({ clip });
+  const [shown, rest] = await pixelsOfShots(page, [shownShot, restShot]);
+
+  let drift = 0;
+
+  for (const [index, channel] of shown.entries()) {
+    drift = Math.max(drift, Math.abs(channel - (rest[index] ?? 0)));
+  }
+
+  console.log(
+    `  the picture's pixels under ⋯ and at rest differ by ${Math.round(drift * 255)}/255 at most`
+  );
+
+  return drift <= UNTINTED
+    ? null
+    : `nothing but ⋯ may paint over row ${n}'s picture while ⋯ shows: its pixels change by ${Math.round(drift * 255)}/255`;
+};
+
+/** ⋯ shows over row n's picture, inside it, reads on the pixels under it, and leaves the rest of the picture as it was. */
 const moreOverPicture = async (
   page: Page,
   n: number
@@ -11144,9 +11284,15 @@ const moreOverPicture = async (
     return `row ${n}'s ⋯ must sit over its picture: ${JSON.stringify({ button, picture })}`;
   }
 
-  return await legibleOnPixels(page, [
-    { at: more.locator("svg"), min: MARK_CONTRAST, what: "⋯ over the picture" },
-  ]);
+  return (
+    (await legibleOnPixels(page, [
+      {
+        at: more.locator("svg"),
+        min: MARK_CONTRAST,
+        what: "⋯ over the picture",
+      },
+    ])) ?? (await pictureUntinted(page, n))
+  );
 };
 
 /**
@@ -11175,45 +11321,7 @@ const pictureRingContrast = async (page: Page, n: number): Promise<number> => {
 
   const bareShot = await page.screenshot({ clip });
 
-  const { bare, ringed: lit } = z
-    .object({ bare: z.array(z.number()), ringed: z.array(z.number()) })
-    .parse(
-      await page.evaluate(
-        async (shots) => {
-          // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
-          const pixelsOf = async (data: string): Promise<number[]> => {
-            const response = await fetch(`data:image/png;base64,${data}`);
-            const bitmap = await createImageBitmap(await response.blob());
-            const canvas = document.createElement("canvas");
-
-            const context = canvas.getContext("2d", {
-              willReadFrequently: true,
-            });
-
-            if (context === null) {
-              throw new Error("no 2D canvas");
-            }
-
-            canvas.width = bitmap.width;
-            canvas.height = bitmap.height;
-            context.drawImage(bitmap, 0, 0);
-
-            return [
-              ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
-            ].map((each) => each / 255);
-          };
-
-          return {
-            bare: await pixelsOf(shots.bare),
-            ringed: await pixelsOf(shots.ringed),
-          };
-        },
-        {
-          bare: bareShot.toString("base64"),
-          ringed: ringShot.toString("base64"),
-        }
-      )
-    );
+  const [lit, bare] = await pixelsOfShots(page, [ringShot, bareShot]);
 
   let best = 1;
 
