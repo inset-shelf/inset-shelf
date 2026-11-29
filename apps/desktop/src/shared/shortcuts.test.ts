@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveShortcuts, SHORTCUT_IDS } from "./keybindings";
 import { shortcutSheet } from "./shortcuts";
 
 const pickSeveral = (mac: boolean) =>
-  shortcutSheet(mac)
+  shortcutSheet(mac, resolveShortcuts({}, mac))
     .flatMap((group) => group.rows)
     .find((row) => row.label === "Pick several items")?.keys;
 
@@ -13,5 +14,30 @@ describe(shortcutSheet, () => {
       ["⌘-click", "⇧-click"],
       ["Ctrl+click", "Shift+click"],
     ]);
+  });
+
+  it("lists every shortcut the user can change once, with the user's keys", () => {
+    const rows = shortcutSheet(
+      true,
+      resolveShortcuts(
+        {
+          captureSelection: "DoubleControl",
+          description: "CommandOrControl+E",
+          newNote: null,
+        },
+        true
+      )
+    ).flatMap((group) => group.rows);
+
+    expect(
+      rows.flatMap((row) => (row.id === undefined ? [] : [row.id])).toSorted()
+    ).toStrictEqual([...SHORTCUT_IDS].toSorted());
+    expect(
+      rows.find((row) => row.id === "captureSelection")?.keys
+    ).toStrictEqual(["⌃ ⌃"]);
+    expect(rows.find((row) => row.id === "newNote")?.keys).toStrictEqual([]);
+    expect(
+      rows.find((row) => row.label === "Duplicate the selection")?.keys
+    ).toStrictEqual(["⌘E"]);
   });
 });

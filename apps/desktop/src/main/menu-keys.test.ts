@@ -1,3 +1,4 @@
+import { resolveShortcuts } from "@shared/keybindings";
 import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { MenuItemConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -150,6 +151,7 @@ describe(menuEntryForKey, () => {
       {
         doc: emptyShelf(section),
         floatOnTop: true,
+        keys: resolveShortcuts({ newNote: "Alt+CommandOrControl+J" }, false),
         setUpPermissions: false,
         update: { kind: "idle" },
       },
@@ -160,6 +162,11 @@ describe(menuEntryForKey, () => {
 
   const labelFor = (input: KeyInput): string | undefined =>
     menuEntryForKey(menu, input)?.label;
+
+  it("runs the keys the user chose, and no longer the ones they replaced", () => {
+    expect(labelFor(press("j", { alt: true, control: true }))).toBe("New Note");
+    expect(labelFor(press("n", { control: true }))).toBeUndefined();
+  });
 
   it("runs New Section on Ctrl+Shift+N (item 8)", () => {
     expect(labelFor(press("N", { control: true, shift: true }))).toBe(

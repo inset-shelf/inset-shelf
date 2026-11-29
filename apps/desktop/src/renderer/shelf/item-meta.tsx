@@ -22,7 +22,6 @@ import {
 import type { DueBucket } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
 import type { Pin, ShelfItem, Step, WindowRef } from "@shared/shelf";
-import { keyText } from "@shared/shortcut";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -50,6 +49,8 @@ import {
 } from "@/components/ui/tooltip";
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
+
+import { keysText, useShortcuts } from "./use-shortcuts";
 
 const BADGE_TONE: Readonly<Record<DueBucket | "plain", string>> = {
   later: "bg-foreground/[0.06] text-muted-foreground",
@@ -361,6 +362,7 @@ export const DueMenu = ({
   const [calendar, setCalendar] = useState(false);
   // Pick a date… opens the calendar once the menu has closed, so the menu doesn't take focus back to the trigger.
   const pickDate = useRef(false);
+  const dueKeys = keysText(useShortcuts().due);
   const trigger = useRef<HTMLButtonElement>(null);
   // A press outside closed the calendar: the keyboard goes where that press aims, not back to Due.
   const pressedOutside = useRef(false);
@@ -393,7 +395,7 @@ export const DueMenu = ({
         >
           <DropdownMenuLabel className="flex items-center justify-between">
             Due
-            <Kbd>{keyText("Shift+CommandOrControl+D", isMac)}</Kbd>
+            {dueKeys === null ? null : <Kbd>{dueKeys}</Kbd>}
           </DropdownMenuLabel>
           {DUE_CHOICES.map((choice) => {
             const choiceDay = dueFor(choice, now);

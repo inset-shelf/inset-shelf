@@ -1,10 +1,14 @@
-import { keyText, shortcutLabels, TOGGLE_ACCELERATOR } from "./shortcut";
+import { bindingText, SHORTCUTS } from "./keybindings";
+import type { ShortcutId, ShortcutMap } from "./keybindings";
+import { keyText } from "./shortcut";
 
 /** One line of the Keyboard Shortcuts sheet: what it does and its keys, as this system writes them. */
 export interface ShortcutRow {
   readonly label: string;
-  /** Alternatives, each shown as its own key cap group. */
+  /** Alternatives, each shown as its own key cap group; none for a removed shortcut. */
   readonly keys: readonly string[];
+  /** The user can change these keys; fixed keys have none. */
+  readonly id?: ShortcutId;
 }
 
 export interface ShortcutGroup {
@@ -29,25 +33,36 @@ export const DRAWING_TOOL_KEYS = {
  * Inset app lists: Capture, Navigate, Edit, Fields, Pins, Window (the
  * drawing tools sit with the pins, in the same window). Accelerators are
  * written as in the menus and shown for the system: ⌥⌘N on a Mac,
- * Ctrl+Alt+N on Windows.
+ * Ctrl+Alt+N on Windows. Rows with an `id` show the user's own keys.
  */
-export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
+export const shortcutSheet = (
+  mac: boolean,
+  keys: ShortcutMap
+): readonly ShortcutGroup[] => {
   const k = (accelerator: string): string => keyText(accelerator, mac);
-  const labels = shortcutLabels(mac);
+
+  const own = (id: ShortcutId): ShortcutRow => {
+    const binding = keys[id];
+
+    return {
+      id,
+      keys: binding === null ? [] : [bindingText(binding, mac)],
+      label: SHORTCUTS[id].label,
+    };
+  };
+
+  const { description } = keys;
   const click = mac ? "⌘-click" : "Ctrl+click";
   const rangeClick = mac ? "⇧-click" : "Shift+click";
 
   return [
     {
       rows: [
-        {
-          keys: [labels.doubleShift],
-          label: "Save the selected text, or show the shelf",
-        },
-        { keys: [k("CommandOrControl+N")], label: "New note" },
-        { keys: [k("Shift+CommandOrControl+N")], label: "New section" },
-        { keys: [k("Alt+CommandOrControl+N")], label: "New drawing" },
-        { keys: [k("Shift+CommandOrControl+L")], label: "New window link" },
+        own("captureSelection"),
+        own("newNote"),
+        own("newSection"),
+        own("newDrawing"),
+        own("newWindowLink"),
         {
           keys: [`${k("CommandOrControl+1")}–9`],
           label: "Choose where new items go",
@@ -60,7 +75,7 @@ export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
         { keys: [k("Up"), k("Down")], label: "Select the item above or below" },
         { keys: [k("Right")], label: "Show details" },
         { keys: [k("Left"), "Esc"], label: "Back to the list" },
-        { keys: [k("CommandOrControl+F")], label: "Search (try due:today)" },
+        own("find"),
         { keys: [click, rangeClick], label: "Pick several items" },
         { keys: [k("CommandOrControl+A")], label: "Pick every item shown" },
         {
@@ -75,16 +90,11 @@ export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
         { keys: [k("Enter")], label: "Edit the text or caption" },
         { keys: ["Space"], label: "Check off" },
         { keys: [k("CommandOrControl+C")], label: "Copy" },
-        { keys: [k("Alt+CommandOrControl+C")], label: "Copy with details" },
-        { keys: [k("Shift+CommandOrControl+C")], label: "Copy as list" },
-        {
-          keys: [k("CommandOrControl+O")],
-          label: "Open, or annotate an image",
-        },
-        {
-          keys: [k("Alt+CommandOrControl+Up"), k("Alt+CommandOrControl+Down")],
-          label: "Move the selected item to the section above or below",
-        },
+        own("copyDetails"),
+        own("copyAsList"),
+        own("open"),
+        own("previousSection"),
+        own("nextSection"),
         { keys: [k("Backspace")], label: "Delete" },
         { keys: [k("CommandOrControl+Z")], label: "Undo delete" },
       ],
@@ -92,9 +102,9 @@ export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
     },
     {
       rows: [
-        { keys: [k("CommandOrControl+D")], label: "Description" },
-        { keys: [k("Shift+CommandOrControl+S")], label: "Next steps" },
-        { keys: [k("Shift+CommandOrControl+D")], label: "Due" },
+        own("description"),
+        own("steps"),
+        own("due"),
         { keys: [k("Enter")], label: "Add a step, in a step" },
         { keys: [k("Backspace")], label: "Remove an empty step" },
         {
@@ -124,7 +134,11 @@ export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
           keys: [k("Up"), k("Down"), k("Left"), k("Right")],
           label: `Nudge 1 px (${k("Shift")} for 10 px)`,
         },
-        { keys: [k("CommandOrControl+D")], label: "Duplicate the selection" },
+        // The drawing's Duplicate is Description's key, as in Excalidraw.
+        {
+          keys: description === null ? [] : [k(description)],
+          label: "Duplicate the selection",
+        },
         {
           keys: [k("Backspace")],
           label: "Remove the selection or pin",
@@ -150,10 +164,10 @@ export const shortcutSheet = (mac: boolean): readonly ShortcutGroup[] => {
     },
     {
       rows: [
-        { keys: [k(TOGGLE_ACCELERATOR)], label: "Show or hide the shelf" },
+        own("toggleShelf"),
         { keys: ["Esc"], label: "Close a menu, then details, then the shelf" },
-        { keys: [k("CommandOrControl+,")], label: "Settings" },
-        { keys: [k("CommandOrControl+/")], label: "Keyboard Shortcuts" },
+        own("settings"),
+        own("shortcuts"),
       ],
       title: "Window",
     },

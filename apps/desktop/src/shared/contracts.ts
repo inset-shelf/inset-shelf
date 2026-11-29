@@ -3,6 +3,8 @@ import { z } from "zod";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
 import { defineContract, event, invoke, out, send } from "./ipc";
+import { ShortcutIdSchema } from "./keybindings";
+import type { ShortcutsView } from "./keybindings";
 import { isLocalAbsolutePath } from "./local-path";
 import { HandOffChoiceSchema, PermissionIdSchema } from "./onboarding";
 import type { OnboardingView } from "./onboarding";
@@ -155,6 +157,8 @@ export const shelfContract = defineContract({
     /** A short note on something main did, shown as a toast: a confirmation, or why it failed. */
     notice: event<{ readonly message: string; readonly tone: NoticeTone }>(),
     view: event<ShelfView>(),
+    /** The keyboard shortcuts changed, here or by a reset. */
+    shortcuts: event<ShortcutsView>(),
     ...tutorialEvents,
   },
   global: "insetShelf",
@@ -171,6 +175,22 @@ export const shelfContract = defineContract({
      * the menu takes every key, so main holds back the menu bar's keys.
      */
     menuOpen: send(z.boolean()),
+    getShortcuts: invoke(z.void(), out<ShortcutsView>()),
+    /** New keys for a shortcut, null to remove them; refused when they don't fit or are taken. */
+    setShortcut: invoke(
+      z.object({
+        binding: z.string().min(1).max(80).nullable(),
+        id: ShortcutIdSchema,
+      }),
+      out<ActionResult>()
+    ),
+    /** Puts a shortcut back to its default, or every shortcut (null). */
+    resetShortcut: invoke(ShortcutIdSchema.nullable(), out<ActionResult>()),
+    /**
+     * Keyboard Shortcuts is recording new keys (true) or stopped: meanwhile
+     * the global shortcuts and double taps are let go, so the keys reach the page.
+     */
+    recordingShortcut: send(z.boolean()),
     /**
      * Files dropped or pasted into the shelf, by path. NOT reachable from the
      * page: the shelf preload hides this method (HIDDEN_METHODS in
@@ -425,7 +445,8 @@ export const settingsContract = defineContract({
     setOpenAtLogin: send(z.boolean()),
     /** Show tips: the tutorial's one-time hints. */
     setTips: send(z.boolean()),
-    update: send(SettingsSchema.partial()),
+    /** Shortcuts are changed in the shelf's Keyboard Shortcuts, where they are checked first. */
+    update: send(SettingsSchema.omit({ shortcuts: true }).partial()),
   },
   name: "settings",
 });

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { resolveShortcuts } from "@shared/keybindings";
 import { ItemIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { shortcutLabels } from "@shared/shortcut";
@@ -21,13 +22,12 @@ const realKeys = (mac: boolean): ReadonlySet<string> => {
   const labels = shortcutLabels(mac);
 
   return new Set<string>([
-    ...shortcutSheet(mac).flatMap((group) =>
+    ...shortcutSheet(mac, resolveShortcuts({}, mac)).flatMap((group) =>
       group.rows.flatMap((row) => row.keys)
     ),
     labels.copy,
     labels.doubleShift,
     labels.screenshot,
-    labels.toggle,
     ...Object.values(DRAWING_TOOL_KEYS),
   ]);
 };
