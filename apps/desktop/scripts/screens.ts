@@ -5565,9 +5565,9 @@ const STRESS_SCENES: readonly Scene[] = (
         await clickToEdit(page, 722, "button");
       },
       check: async (page) => {
-        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture over it. Read first: finding the caret's word ends the edit.
+        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture under it. Read first: finding the caret's word ends the edit.
         const field = await boxOf(
-          item(page, 722).locator("div:has(> textarea)")
+          item(page, 722).getByRole("textbox", { name: "Edit item" })
         );
 
         const picture = await boxOf(item(page, 722).locator("img").first());
@@ -5576,7 +5576,7 @@ const STRESS_SCENES: readonly Scene[] = (
           Math.abs(picture.left - field.left - 6) > 0.5 ||
           Math.abs(field.right - picture.right - 6) > 0.5
         ) {
-          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture over it, which runs from ${picture.left} to ${picture.right}`;
+          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture under it, which runs from ${picture.left} to ${picture.right}`;
         }
 
         return await editedInPlace(page, 722, "button");
@@ -5625,7 +5625,7 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-open-add-note-idle",
     },
     {
-      // An open file without a note offers one; a click starts it.
+      // An open file without a note offers one; a click starts it in the words' own editor.
       act: async (page) => {
         await select(page, 714);
         await page.getByRole("button", { name: "Add a note…" }).click();
@@ -5634,9 +5634,9 @@ const STRESS_SCENES: readonly Scene[] = (
       check: async (page) =>
         (await page.evaluate(
           () => document.activeElement?.getAttribute("aria-label") ?? ""
-        )) === "Note for this file"
+        )) === "Edit item"
           ? null
-          : "Add a note… didn't start the note",
+          : "Add a note… didn't start the words' editor",
       data: { view: stressView() },
       name: "stress-open-add-note",
       width: NARROWEST,
@@ -5717,18 +5717,18 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-details-click-edits",
     },
     {
-      // A note being typed under a picture ends its edit when the keyboard leaves it, as the words' editor does.
+      // A picture's words being typed end their edit when the keyboard leaves them, as a note's do.
       act: async (page) => {
         await clickToEdit(page, 722, "button");
         await page.getByRole("textbox", { name: /^New note in/u }).focus();
         await page.waitForTimeout(250);
       },
       check: async (page) =>
-        (await page
-          .getByRole("textbox", { name: "Note for this image" })
+        (await item(page, 722)
+          .getByRole("textbox", { name: "Edit item" })
           .count()) === 0
           ? null
-          : "the note's field stayed open after the keyboard left it",
+          : "the picture's words stayed in their editor after the keyboard left them",
       data: { view: stressView(EDIT_DOC) },
       name: "stress-edit-note-blur",
     },
@@ -7108,11 +7108,12 @@ const ATTACH_LONG = {
   via: "typed",
 };
 
+/** The picture deleted by hand comes second, so it stays a tile while the open row shows the first one large. */
 const ATTACH_MISSING = {
   ...base(905, 35),
   attachments: [
-    attachedImage(30, "Deleted by hand", `${uuid(999)}.png`),
     attachedImage(31, "Still there"),
+    attachedImage(30, "Deleted by hand", `${uuid(999)}.png`),
   ],
   html: null,
   kind: "text",
@@ -7124,6 +7125,21 @@ const ATTACH_MISSING = {
 const ATTACH_TWO = {
   ...base(906, 30),
   attachments: [attachedImage(40, "Before"), attachedFile(41, "after.pdf")],
+  html: null,
+  kind: "text",
+  links: [],
+  text: "Chair arm, before and after the repair",
+  via: "typed",
+};
+
+/** Two pictures and a file: the second picture and the file stay tiles while the open row shows the first picture large. */
+const ATTACH_PAIR = {
+  ...base(908, 30),
+  attachments: [
+    attachedImage(42, "Before"),
+    attachedImage(43, "After"),
+    attachedFile(44, "after.pdf"),
+  ],
   html: null,
   kind: "text",
   links: [],
@@ -7730,9 +7746,21 @@ const ownIdOf = async (entry: {
 const openRowPicture = (page: Page, n: number) =>
   item(page, n).locator("button:has(> img)");
 
-/** The open row's attachment tiles. */
-const stripTile = (page: Page, n: number, index: number) =>
-  item(page, n).locator("[data-attachment-strip] button[draggable]").nth(index);
+/** The open row's attachment tile for the attachment named so. */
+const stripTile = (page: Page, n: number, name: string) =>
+  item(page, n)
+    .locator("[data-attachment-strip]")
+    .getByRole("button", { name: new RegExp(`^${name} · `, "u") });
+
+/** The open row's tiles, with its first picture, which shows large: how many attachments it shows. */
+const rowAttachmentsShown = async (page: Page, n: number): Promise<number> => {
+  const [tiles, large] = await Promise.all([
+    item(page, n).locator("[data-attachment-strip] button[draggable]").count(),
+    openRowPicture(page, n).count(),
+  ]);
+
+  return tiles + large;
+};
 
 /**
  * Presses `target` and moves the mouse a few pixels before letting go over
@@ -7809,13 +7837,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-click",
     },
     {
-      // One click on an attached picture in the open row opens it large; a file's tile opens nothing.
+      // One click on an attached picture's tile in the open row opens it large; a file's tile opens nothing.
       act: async (page) => {
-        await select(page, 906);
+        await select(page, 908);
       },
       check: async (page) => {
-        const picture = stripTile(page, 906, 0);
-        const file = stripTile(page, 906, 1);
+        const picture = stripTile(page, 908, "After");
+        const file = stripTile(page, 908, "after.pdf");
         const pictureTitle = (await picture.getAttribute("title")) ?? "";
         const fileTitle = (await file.getAttribute("title")) ?? "";
 
@@ -7836,14 +7864,14 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         return isDeepStrictEqual(opened, [
           {
-            arg: { attachmentId: uuid(940), id: uuid(906), pinMode: false },
+            arg: { attachmentId: uuid(943), id: uuid(908), pinMode: false },
             call: "openAttachment",
           },
         ])
           ? null
           : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
       },
-      data: { view: ROW_ATTACH_VIEW },
+      data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-click",
     },
     {
@@ -7865,21 +7893,21 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-drag",
     },
     {
-      // A press on an attached picture in the open row that becomes a drag out opens nothing.
+      // A press on an attached picture's tile in the open row that becomes a drag out opens nothing.
       act: async (page) => {
-        await select(page, 906);
+        await select(page, 908);
       },
       check: async (page) => {
         const { dragged, opened } = await pressAndDrag(
           page,
-          stripTile(page, 906, 0)
+          stripTile(page, 908, "After")
         );
 
         return dragged && opened.length === 0
           ? null
           : `a drag from the open row's picture tile (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
       },
-      data: { view: ROW_ATTACH_VIEW },
+      data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-drag",
     },
     {
@@ -7892,7 +7920,8 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       act: async (page) => {
         await select(page, 901);
       },
-      check: async (page) => await stripProblem(page, 901, 3, "+9"),
+      // The first picture shows large, so eleven are tiles: three, and 8 more.
+      check: async (page) => await stripProblem(page, 901, 3, "+8"),
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-row-12-open-narrow",
       width: NARROWEST,
@@ -8090,9 +8119,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const ops = await applied(page);
         const removed = ops.filter((op) => op.type === "removeAttachment");
 
-        const tiles = await item(page, 906)
-          .locator("[data-attachment-strip] button")
-          .count();
+        const tiles = await rowAttachmentsShown(page, 906);
 
         return isDeepStrictEqual(
           removed.map((op) => op.attachmentId),
@@ -9922,12 +9949,12 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // A picture's note edited in its row and left with Return: the row keeps the keyboard.
+    // A picture's words edited in its row and left with Return: the row keeps the keyboard.
     act: async (page) => {
       await select(page, 11);
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this image'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.type(" today");
       await page.keyboard.press("Enter");
@@ -9937,7 +9964,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
 
       return left.row === uuid(11) && !left.field
         ? null
-        : `Return in a row's note left focus on ${placeText(left)}, not on the row`;
+        : `Return in a picture's words in its row left focus on ${placeText(left)}, not on the row`;
     },
     data: { view: shelfView() },
     name: "shelf-keeps-place-row-note",
@@ -10030,7 +10057,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
   ...(
     [
       { label: "Edit item", n: 12, what: "words" },
-      { label: "Note for this image", n: 11, what: "note" },
+      { label: "Edit item", n: 11, what: "note" },
     ] as const
   ).map(({ label, n, what }) => ({
     // Return in a row's ${what}, then Tab before the next frame: the keyboard stays where Tab took it, and the row's handoff doesn't take it back.
@@ -10311,7 +10338,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this file'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.press("ControlOrMeta+A");
       await page.keyboard.type("Crates for the move");
@@ -10367,7 +10394,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this file'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.press("ControlOrMeta+A");
       await page.keyboard.type("Crates for the move");
@@ -10991,26 +11018,44 @@ const POLISH_SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A row's words being typed in place: the field radius and inset details' fields have.
+    // A row's words being typed in place, a picture's as a note's: one field, with the radius and inset details' fields have.
     act: async (page) => {
-      await clickToEdit(page, 720, "movers");
+      await clickToEdit(page, 722, "button");
     },
     check: async (page) => {
-      const field = item(page, 720).getByRole("textbox", { name: "Edit item" });
-      const look = await styleOf(field);
+      const typedIn = async (n: number): Promise<string | null> => {
+        const field = item(page, n).getByRole("textbox", { name: "Edit item" });
 
-      if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
-        return `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+        if ((await field.count()) !== 1) {
+          return `row ${n}'s words must be typed in the words' own field, “Edit item”`;
+        }
+
+        const look = await styleOf(field);
+
+        if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
+          return `row ${n}'s field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+        }
+
+        return await legible([
+          { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
+          {
+            at: item(page, n).locator("[data-details-button]"),
+            min: WORDS_CONTRAST,
+            what: "Details",
+          },
+        ]);
+      };
+
+      const picture = await typedIn(722);
+
+      if (picture !== null) {
+        return picture;
       }
 
-      return await legible([
-        { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
-        {
-          at: item(page, 720).locator("[data-details-button]"),
-          min: WORDS_CONTRAST,
-          what: "Details",
-        },
-      ]);
+      await page.keyboard.press("Escape");
+      await clickToEdit(page, 720, "movers");
+
+      return await typedIn(720);
     },
     data: { view: stressView(EDIT_DOC) },
     keepPointer: true,
@@ -11170,7 +11215,7 @@ const KINDS = [
     title: "asdf",
     via: "paste",
   },
-  // A file: its size.
+  // A file: its size, and its tile at the row's end.
   {
     ...base(1104, 40),
     file: {
@@ -11263,10 +11308,11 @@ const SECOND_LINES: ReadonlyMap<number, string> = new Map([
   [1108, "example.com"],
 ]);
 
-/** The rows with a picture at their end, and the count it shows for attachments it leaves out. */
+/** The rows with a picture or a file's tile at their end, and the count it shows for attachments it leaves out. */
 const PREVIEWS: ReadonlyMap<number, string> = new Map([
   [1102, ""],
   [1103, ""],
+  [1104, ""],
   [1105, ""],
   [1106, ""],
   [1107, "+2"],
@@ -11394,10 +11440,13 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
   return problems.length === 0 ? null : problems.join("; ");
 };
 
+/** The rows whose end shows a file's tile, which has no picture to fill it. */
+const FILE_TILES: ReadonlySet<number> = new Set([1104]);
+
 /**
- * Every row has a second line; the rows with a picture show it one inset
- * inside the card's top, right and bottom, with a field's corners, the
- * picture filling it and the words clear of it; the others show none.
+ * Every row has a second line; the rows with a picture or a file show it
+ * one inset inside the card's top, right and bottom, with a field's corners,
+ * the picture filling it and the words clear of it; the others show none.
  */
 const trailingRows = async (page: Page): Promise<string | null> => {
   const problems: string[] = [];
@@ -11433,11 +11482,15 @@ const trailingRows = async (page: Page): Promise<string | null> => {
   for (const [n, more] of PREVIEWS) {
     const row = item(page, n);
 
+    const face = FILE_TILES.has(n)
+      ? preview(page, n)
+      : preview(page, n).locator("img").first();
+
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
     const [card, box, picture, words] = await Promise.all([
       boxOf(row),
       boxOf(preview(page, n)),
-      boxOf(preview(page, n).locator("img").first()),
+      boxOf(face),
       boxOf(row.locator("[data-row-words]")),
     ]);
 
@@ -11491,11 +11544,17 @@ const trailingRows = async (page: Page): Promise<string | null> => {
       );
     }
 
+    // A file's tile also shows its extension; only the +N counts.
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
-    const count = await preview(page, n).textContent();
+    const count = await preview(page, n)
+      .locator("span")
+      .filter({ hasText: /^\+\d+$/u })
+      .allTextContents();
 
-    if (count?.trim() !== more) {
-      problems.push(`row ${n}'s picture counts “${count}”, not “${more}”`);
+    if (count.join("").trim() !== more) {
+      problems.push(
+        `row ${n}'s picture counts “${count.join("")}”, not “${more}”`
+      );
     }
   }
 
@@ -13168,6 +13227,210 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
     width: NARROWEST,
   },
 ]);
+
+// r12: every entry is words plus attachments (release/r12/plan.md, Step 5)
+
+/** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
+const ROW_PICTURE_MAX = 192;
+
+/** A typed note with a pinned screenshot attached, and a file beside it. */
+const R12_NOTE_SHOT = {
+  ...base(1300, 30),
+  attachments: [
+    {
+      ...attachedImage(60, "Screenshot"),
+      image: LOGIN,
+      pins: [
+        { x: 760, y: 380 },
+        { label: "Error text says nothing useful", x: 820, y: 780 },
+      ],
+    },
+    attachedFile(61, "spacing-notes.pdf"),
+  ],
+  html: null,
+  kind: "text",
+  links: [],
+  text: "Send the sign-in fixes to design",
+  via: "typed",
+};
+
+/** The open row's large picture and its pins, measured: what is wrong, or null. */
+const largePictureProblem = async (
+  page: Page,
+  n: number,
+  file: string,
+  pins: number
+): Promise<string | null> => {
+  const picture = openRowPicture(page, n);
+
+  if ((await picture.count()) !== 1) {
+    return `the open row ${n} shows no picture large`;
+  }
+
+  const [box, src, marked] = await Promise.all([
+    boxOf(picture.locator("img")),
+    picture.locator("img").getAttribute("src"),
+    picture.locator("span[style*='--pin-x']").count(),
+  ]);
+
+  if (src?.endsWith(file) !== true) {
+    return `the open row ${n}'s large picture shows ${String(src)}, not ${file}`;
+  }
+
+  if (tall(box) < 48 || tall(box) > ROW_PICTURE_MAX + 0.5) {
+    return `the open row ${n}'s picture must be large and at most ${ROW_PICTURE_MAX} px high: ${tall(box).toFixed(1)} px`;
+  }
+
+  return marked === pins
+    ? null
+    : `the open row ${n}'s picture shows ${marked} pins, not ${pins}`;
+};
+
+const R12_ROW_SCENES: readonly Scene[] = [
+  {
+    // An open screenshot entry reads its words as a note does, then its picture, at most 192 px high, with its three pins.
+    act: async (page) => {
+      await select(page, 11);
+    },
+    check: async (page) => {
+      const words = item(page, 11).locator("[data-row-note]");
+
+      if ((await words.count()) !== 1) {
+        return "the open screenshot entry's words must show as an open note's do, in [data-row-note]";
+      }
+
+      const said = (await words.textContent()) ?? "";
+
+      if (!said.includes(IMAGE.title) || !said.includes(IMAGE.note)) {
+        return `the open screenshot entry's words read “${said}”, not its title and caption`;
+      }
+
+      const picture = await largePictureProblem(page, 11, LOGIN.file, 3);
+
+      if (picture !== null) {
+        return picture;
+      }
+
+      const [text, shown] = await Promise.all([
+        boxOf(words),
+        boxOf(openRowPicture(page, 11)),
+      ]);
+
+      return shown.top >= text.bottom - 0.5
+        ? null
+        : `the words must come before the picture: ${JSON.stringify({ picture: shown.top, words: text.bottom })}`;
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "r12-row-open-words",
+    page: "shelf",
+  },
+  {
+    // A closed file entry shows its file's tile at its end, as a closed row shows its picture.
+    check: async (page) => {
+      const tile = preview(page, 1104);
+
+      if ((await tile.count()) !== 1) {
+        return "the closed file entry shows no tile at its end";
+      }
+
+      const [label, pictures] = await Promise.all([
+        tile.getAttribute("aria-label"),
+        tile.locator("img").count(),
+      ]);
+
+      return label?.startsWith("floor-plan-level-3.pdf · ") === true &&
+        pictures === 0
+        ? null
+        : `the file's tile reads “${String(label)}” with ${pictures} pictures, not the file's name and none`;
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-closed-file",
+    page: "shelf",
+  },
+  {
+    // An open file entry with no words: the file's name as its first line, Add a note… under it, which types in the words' own editor and saves them as words.
+    act: async (page) => {
+      await select(page, 1104);
+    },
+    check: async (page) => {
+      const row = item(page, 1104);
+
+      const name = row
+        .getByText("floor-plan-level-3.pdf", { exact: true })
+        .first();
+
+      const add = row.getByRole("button", { name: "Add a note…" });
+
+      if ((await name.count()) === 0 || (await add.count()) !== 1) {
+        return "the open file entry must show its file's name and Add a note…";
+      }
+
+      const [first, under] = await Promise.all([boxOf(name), boxOf(add)]);
+
+      if (under.top < first.bottom - 0.5) {
+        return `Add a note… must sit under the file's name: ${JSON.stringify({ add: under.top, name: first.bottom })}`;
+      }
+
+      await add.click();
+      await page.waitForTimeout(250);
+
+      const editor = await focusedLabel(page);
+
+      if (editor !== "Edit item") {
+        return `Add a note… put the keyboard in “${editor}”, not in the words' own editor, “Edit item”`;
+      }
+
+      await page.keyboard.type("Pallets for the move");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+
+      const ops = await applied(page);
+
+      const sent = ops.filter(
+        (op) => op.type === "editText" || op.type === "editNote"
+      );
+
+      return sent.length > 0 &&
+        sent.every((op) => op.type === "editText" && op.id === uuid(1104)) &&
+        sent.at(-1)?.text === "Pallets for the move"
+        ? null
+        : `the file's new words sent ${JSON.stringify(sent)}, not editText with them`;
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-file-no-words",
+    page: "shelf",
+  },
+  {
+    // A typed note with a screenshot attached shows it large when open, with its pins; the file stays a tile.
+    act: async (page) => {
+      await select(page, 1300);
+    },
+    check: async (page) => {
+      const picture = await largePictureProblem(page, 1300, LOGIN.file, 2);
+
+      if (picture !== null) {
+        return picture;
+      }
+
+      const tiles = await item(page, 1300)
+        .locator("[data-attachment-strip] button[draggable]")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label") ?? "")
+        );
+
+      return tiles.length === 1 && tiles[0]?.startsWith("spacing-notes.pdf · ")
+        ? null
+        : `the open note's tiles read ${JSON.stringify(tiles)}, not the file alone`;
+    },
+    data: { view: attachView([R12_NOTE_SHOT]) },
+    layoutCheck: true,
+    name: "r12-row-note-picture",
+    page: "shelf",
+  },
+];
 
 const SCENES: readonly Scene[] = [
   {
@@ -16828,6 +17091,7 @@ const SCENES: readonly Scene[] = [
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
+  ...R12_ROW_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {

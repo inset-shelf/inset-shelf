@@ -138,6 +138,13 @@ const removedAttachments = new Map();
 
 const attachmentKey = (op) => `${op.id}/${op.attachmentId}`;
 
+/** Whether an entry says anything in words: a note's text, or an image's or file's title and caption. */
+const hasWords = (item) =>
+  (item.kind === "text"
+    ? item.text
+    : `${item.title ?? ""}${item.note}`
+  ).trim() !== "";
+
 /** An item's attachments after a removal or a restore, as src/shared/shelf.ts and the controller change them. */
 const changeAttachments = (doc, op) =>
   updateItem(doc, op.id, (item) => {
@@ -145,8 +152,11 @@ const changeAttachments = (doc, op) =>
 
     if (op.type === "removeAttachment") {
       const index = list.findIndex((entry) => entry.id === op.attachmentId);
+      // An image's or file's own picture or file is not in the list, and is never removed.
+      const holds = list.length + (item.kind === "text" ? 0 : 1);
 
-      if (index === -1) {
+      // An entry with no words keeps the last thing it holds.
+      if (index === -1 || (!hasWords(item) && holds === 1)) {
         return item;
       }
 
@@ -210,7 +220,18 @@ const applyOp = (doc, op) => {
     }
 
     case "editText": {
-      return updateItem(doc, op.id, (item) => ({ ...item, text: op.text }));
+      return updateItem(doc, op.id, (item) => {
+        if (item.kind === "text") {
+          return op.text.trim() === "" ? item : { ...item, text: op.text };
+        }
+
+        // An image's or file's words are its caption, and an edit takes the place of its title.
+        return {
+          ...item,
+          note: op.text.trim() === "" ? "" : op.text,
+          title: null,
+        };
+      });
     }
 
     case "editNote": {
