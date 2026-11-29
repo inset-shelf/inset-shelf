@@ -3648,6 +3648,14 @@ const STRESS_STATUS = {
   saveError: `Die Zwischenablage wurde wiederhergestellt, aber die Ablage konnte nicht gespeichert werden: ${LONG_URL}`,
 };
 
+/** The stress shelf with its long-named file (714) holding no words, so its open row is headed by the file's name over Add a note…. */
+const WORDLESS_FILE_DOC: typeof STRESS_DOC = {
+  ...STRESS_DOC,
+  items: STRESS_DOC.items.map((each) =>
+    each.id === uuid(714) ? { ...each, title: null } : each
+  ),
+};
+
 const stressView = (
   doc:
     | typeof STRESS_DOC
@@ -4347,7 +4355,7 @@ const NINE_DOC = {
   ],
 };
 
-/** An image whose title takes one line more than its cap at 300 wide (four, not three), and whose description takes one more than its own (eleven, not ten). */
+/** An image whose words take one line more than their cap (eleven, not ten), and whose description takes one more than its own (eleven, not ten). */
 const ONE_OVER_DOC = {
   ...STRESS_DOC,
   items: [
@@ -4359,11 +4367,13 @@ const ONE_OVER_DOC = {
       ).join("\n"),
       image: LOGIN,
       kind: "image",
-      note: "",
+      note: Array.from(
+        { length: 11 },
+        (_, line) => `Zeile ${line + 1} der Notiz`
+      ).join("\n"),
       pins: [],
       source: null,
-      title:
-        "Bildschirmaufnahme und Systemaudio für die Quartalsübersicht aufnehmen, die",
+      title: null,
       via: "screenshot",
     },
   ],
@@ -4775,7 +4785,7 @@ const STRESS_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // One line over each cap: the title shows three lines and the description ten, each with its Show more.
+      // One line over each cap: the words show ten lines and the description ten, each with its Show more.
       act: async (page) => {
         await select(page, 726);
       },
@@ -4809,12 +4819,12 @@ const STRESS_SCENES: readonly Scene[] = (
           !isDeepStrictEqual(
             caps.map((each) => [each.cap, each.whole]),
             [
-              [3, 4],
+              [10, 11],
               [10, 11],
             ]
           )
         ) {
-          return `the scene must hold a title one line over its cap of 3 and a description one over its cap of 10: ${JSON.stringify(caps)}`;
+          return `the scene must hold words and a description each one line over its cap of 10: ${JSON.stringify(caps)}`;
         }
 
         if (caps.some((each) => each.shown !== each.cap)) {
@@ -4827,7 +4837,7 @@ const STRESS_SCENES: readonly Scene[] = (
 
         return more === 2
           ? null
-          : `the title and the description must each offer Show more: ${more}`;
+          : `the words and the description must each offer Show more: ${more}`;
       },
       data: { view: shelfView(ONE_OVER_DOC) },
       height: 720,
@@ -5082,7 +5092,7 @@ const STRESS_SCENES: readonly Scene[] = (
       act: async (page) => {
         await details(page, 711);
         await page
-          .getByRole("region", { exact: true, name: "Pins" })
+          .getByRole("region", { name: /^Pins/u })
           .evaluate((element) => {
             element.scrollIntoView({ block: "start" });
           });
@@ -5623,7 +5633,7 @@ const STRESS_SCENES: readonly Scene[] = (
         (await page.getByRole("button", { name: "Add a note…" }).isVisible())
           ? null
           : "an open file without a note doesn't offer Add a note…",
-      data: { view: stressView() },
+      data: { view: stressView(WORDLESS_FILE_DOC) },
       name: "stress-open-add-note-idle",
     },
     {
@@ -5639,7 +5649,7 @@ const STRESS_SCENES: readonly Scene[] = (
         )) === "Edit item"
           ? null
           : "Add a note… didn't start the words' editor",
-      data: { view: stressView() },
+      data: { view: stressView(WORDLESS_FILE_DOC) },
       name: "stress-open-add-note",
       width: NARROWEST,
     },
