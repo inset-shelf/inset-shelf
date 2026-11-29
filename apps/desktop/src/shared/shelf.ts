@@ -324,7 +324,12 @@ export const AttachmentIdSchema = z
 
 export type AttachmentId = z.output<typeof AttachmentIdSchema>;
 
-const AttachmentBase = { addedAt: z.iso.datetime(), id: AttachmentIdSchema };
+const AttachmentBase = {
+  addedAt: z.iso.datetime(),
+  id: AttachmentIdSchema,
+  /** Where it was on disk when it was added, absolute (file-origin.ts). Captured and pasted pictures, and shelves from before it, have none. */
+  origin: OriginSchema.optional().catch(undefined),
+};
 
 /** A picture added to an item after capture; a drawing is one whose marks have no picture under them. */
 export const AttachedImageSchema = z.object({
