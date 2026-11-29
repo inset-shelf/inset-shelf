@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pictureEntry, textEntry } from "./fixtures/entries";
+import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import {
   isAppChord,
   itemMenu,
@@ -17,7 +17,7 @@ import {
   ItemIdSchema,
   SectionIdSchema,
 } from "./shelf";
-import type { ImageItem, ShelfDoc } from "./shelf";
+import type { ImageItem, ShelfDoc, ShelfItem } from "./shelf";
 
 const uuid = (n: number) =>
   `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
@@ -58,6 +58,13 @@ const image = pictureEntry({
   sectionId: INBOX,
   via: "area",
 });
+
+/** The entry ⌘O runs in an item's menu. */
+const openOf = (item: ShelfItem) =>
+  itemMenu(item, { ...doc, items: [item] }).find(
+    (entry) =>
+      entry.kind === "choice" && entry.accelerator === "CommandOrControl+O"
+  );
 
 describe(shelfMenu, () => {
   it("starts a section, opens Settings and Help, without listing the sections", () => {
@@ -175,7 +182,7 @@ describe(itemMenu, () => {
       "---",
       "Details",
       "Annotate",
-      "Edit Caption",
+      "Edit",
     ]);
     expect(entries.find((entry) => entry.kind === "colors")).toStrictEqual({
       current: "blue",
@@ -183,6 +190,100 @@ describe(itemMenu, () => {
       kind: "colors",
       label: "Colour",
     });
+  });
+
+  describe("⌘O", () => {
+    const shot = {
+      addedAt: "2026-10-22T10:00:00.000Z",
+      id: AttachmentIdSchema.parse(uuid(62)),
+      image: {
+        file: `${uuid(63)}.png`,
+        heightPx: 300,
+        pixelsPerDip: 1,
+        widthPx: 480,
+      },
+      kind: "image" as const,
+      name: "Screenshot",
+      pins: [],
+    };
+
+    const note = textEntry({
+      attachments: [shot],
+      createdAt: "2026-10-22T10:00:00.000Z",
+      id: uuid(12),
+      sectionId: INBOX,
+      text: "see the banner",
+    });
+
+    it("annotates the picture a typed note holds when the note came from nowhere", () => {
+      expect(openOf(note)).toMatchObject({
+        choice: { id: note.id, kind: "open" },
+        icon: "annotate",
+        label: "Annotate",
+      });
+    });
+
+    it("opens where a note came from before annotating its picture", () => {
+      const fromPage = {
+        ...note,
+        context: {
+          app: "Safari",
+          appLink: null,
+          title: "Status",
+          url: "https://status.example.com/",
+        },
+      };
+
+      expect(openOf(fromPage)).toMatchObject({
+        choice: { id: note.id, kind: "openSource" },
+        label: "Open Page",
+      });
+    });
+
+    it("annotates a picture that came with a page it was taken on", () => {
+      const fromPage = {
+        ...image,
+        context: {
+          app: "Safari",
+          appLink: null,
+          title: "Status",
+          url: "https://status.example.com/",
+        },
+      };
+
+      expect(openOf(fromPage)).toMatchObject({
+        choice: { id: image.id, kind: "open" },
+        label: "Annotate",
+      });
+    });
+
+    it("annotates a picture attached to a file", () => {
+      const file = fileEntry({ attachments: [shot], id: uuid(13) });
+
+      expect(openOf(file)).toMatchObject({
+        choice: { id: file.id, kind: "open" },
+        label: "Annotate",
+      });
+    });
+
+    it("does nothing for a note with no picture and no source", () => {
+      const [item] = doc.items;
+
+      if (item === undefined) {
+        throw new Error("missing item");
+      }
+
+      expect(openOf(item)).toBeUndefined();
+    });
+  });
+
+  it("says Edit for every kind of entry, never Edit Caption", () => {
+    for (const item of [image, fileEntry({ id: uuid(14) }), ...doc.items]) {
+      const shown = labels(itemMenu(item, { ...doc, items: [item] }));
+
+      expect(shown).toContain("Edit");
+      expect(shown).not.toContain("Edit Caption");
+    }
   });
 
   it("offers Details on the row, not in the details the item is open in", () => {
