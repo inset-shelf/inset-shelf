@@ -9,7 +9,14 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import { attachmentName } from "@shared/entry";
+import {
+  attachmentCount,
+  attachmentIn,
+  attachmentName,
+  entryAttachments,
+  hasWords,
+  ownAttachmentId,
+} from "@shared/entry";
 import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX } from "@shared/shelf";
@@ -17,8 +24,8 @@ import type {
   AttachedFile,
   AttachedImage,
   Attachment,
-  FileItem,
-  ImageItem,
+  AttachmentId,
+  ShelfItem,
 } from "@shared/shelf";
 import { useState } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
@@ -76,36 +83,10 @@ export const attachmentLabel = (attachment: Attachment): string => {
   return withPins(`${name} · ${what}`, attachment.pins.length);
 };
 
-/** One tile in details: the entry's own picture or file, first, then each attachment. */
-export type GridTile =
-  | { readonly kind: "own"; readonly item: ImageItem | FileItem }
-  | { readonly kind: "attachment"; readonly attachment: Attachment };
-
-/** The own tile's key; an attachment's is its id. */
-export const OWN_TILE = "own";
-
-export const tileKey = (tile: GridTile): string =>
-  tile.kind === "own" ? OWN_TILE : tile.attachment.id;
-
-const tileLabel = (tile: GridTile): string => {
-  if (tile.kind === "attachment") {
-    return attachmentLabel(tile.attachment);
-  }
-
-  const { item } = tile;
-
-  return item.kind === "file"
-    ? fileLabel(item.file.name, item.file.bytes)
-    : withPins("This entry's picture", item.pins.length);
-};
-
 /** What a tile draws: a picture, or a file by its name. */
 type Face =
   | Pick<AttachedImage, "image" | "kind">
   | Pick<AttachedFile, "file" | "kind">;
-
-const faceOf = (tile: GridTile): Face =>
-  tile.kind === "own" ? tile.item : tile.attachment;
 
 /** An extension is a few letters or digits: what follows the last dot of "export.backup-before-the-move" is part of the name. */
 const EXTENSION = /^[\p{L}\p{N}]{1,5}$/u;
@@ -366,45 +347,59 @@ const focusAfterRemoval = (tile: HTMLElement): void => {
 };
 
 /**
- * The entry's own picture or file, then every attachment, as larger tiles
- * that wrap. A picture opens on a click; a file only drags out. ⌫ or the ×,
- * which shows on hover or once the keyboard is on the tile, removes an
- * attachment; the own tile is the entry itself, so it has neither.
+ * Whether details offer to remove an attachment. An image's or file's own
+ * picture or file is the entry itself while it is stored apart, and an entry
+ * with no words keeps its last attachment, since it would hold nothing.
+ */
+const removable = (item: ShelfItem, attachment: Attachment): boolean =>
+  !(item.kind !== "text" && attachment.id === ownAttachmentId(item)) &&
+  (hasWords(item) || attachmentCount(item) > 1);
+
+/** The tile picked in details, else the first: a picked tile that was removed hands over to it. */
+export const pickedAttachment = (
+  item: ShelfItem,
+  picked: AttachmentId | null
+): Attachment | null =>
+  (picked === null ? null : attachmentIn(item, picked)) ??
+  entryAttachments(item)[0] ??
+  null;
+
+/**
+ * Everything attached to an entry, as larger tiles that wrap. A picture
+ * opens on a click; a file only drags out. ⌫ or the ×, which shows on hover
+ * or once the keyboard is on the tile, removes one the entry can do without.
  */
 export const AttachmentGrid = ({
   active,
   handlers,
+  item,
   onPick,
-  tiles,
 }: {
-  readonly tiles: readonly GridTile[];
+  readonly item: ShelfItem;
   /** The tile whose pin labels show under the tiles, marked as picked. */
-  readonly active: string | null;
+  readonly active: AttachmentId | null;
   /** A tile got the keyboard or a click. */
-  readonly onPick: (tile: GridTile) => void;
+  readonly onPick: (attachment: Attachment) => void;
   readonly handlers: {
-    readonly open: (tile: GridTile) => void;
-    readonly dragOut: (tile: GridTile) => void;
+    readonly open: (attachment: AttachedImage) => void;
+    readonly dragOut: (attachment: Attachment) => void;
     readonly remove: (attachment: Attachment) => void;
   };
 }) => (
   // Each tile keeps a 4 px margin inside its button, where its remove badge sits on the corner.
   <ul className="-m-1 flex flex-wrap" data-attachment-grid>
-    {tiles.map((tile) => {
-      const label = tileLabel(tile);
-      const face = faceOf(tile);
-      const key = tileKey(tile);
+    {entryAttachments(item).map((attachment) => {
+      const label = attachmentLabel(attachment);
+      const canRemove = removable(item, attachment);
 
       const remove = (event: KeyboardEvent | MouseEvent): void => {
-        if (tile.kind === "attachment") {
-          event.preventDefault();
-          event.stopPropagation();
-          handlers.remove(tile.attachment);
-        }
+        event.preventDefault();
+        event.stopPropagation();
+        handlers.remove(attachment);
       };
 
       return (
-        <li className="group/tile relative shrink-0" key={key}>
+        <li className="group/tile relative shrink-0" key={attachment.id}>
           {/* The whole name shows on hover and once the user moves the keyboard onto the tile. */}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -412,23 +407,23 @@ export const AttachmentGrid = ({
                 aria-label={label}
                 className={cn(
                   "focus-visible:ring-ring/50 block rounded-lg p-1 outline-none focus-visible:ring-3",
-                  key === active && "ring-primary ring-2",
-                  face.kind === "image"
+                  attachment.id === active && "ring-primary ring-2",
+                  attachment.kind === "image"
                     ? "cursor-pointer hover:opacity-85"
                     : "cursor-grab active:cursor-grabbing"
                 )}
                 data-tile
                 draggable
                 onClick={() => {
-                  if (face.kind === "image") {
-                    handlers.open(tile);
+                  if (attachment.kind === "image") {
+                    handlers.open(attachment);
                   }
                 }}
                 onDragStart={dragOutOf(() => {
-                  handlers.dragOut(tile);
+                  handlers.dragOut(attachment);
                 })}
                 onFocus={(event) => {
-                  onPick(tile);
+                  onPick(attachment);
 
                   // The tooltip opens on every focus unless the event is prevented: after ⌫ it would cover Details and Add, unasked.
                   if (movedByApp.has(event.currentTarget)) {
@@ -437,7 +432,7 @@ export const AttachmentGrid = ({
                 }}
                 onKeyDown={(event) => {
                   if (
-                    tile.kind === "attachment" &&
+                    canRemove &&
                     (event.key === "Backspace" || event.key === "Delete")
                   ) {
                     focusAfterRemoval(event.currentTarget);
@@ -446,7 +441,7 @@ export const AttachmentGrid = ({
                 }}
                 type="button"
               >
-                <AttachmentTile face={face} large />
+                <AttachmentTile face={attachment} large />
               </button>
             </TooltipTrigger>
             <TooltipContent
@@ -457,16 +452,18 @@ export const AttachmentGrid = ({
               {/* A long word wraps rather than run past the window. */}
               <span className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-line">
                 {tooltipText(
-                  face.kind === "image" ? `${label}\nClick to open` : label
+                  attachment.kind === "image"
+                    ? `${label}\nClick to open`
+                    : label
                 )}
               </span>
             </TooltipContent>
           </Tooltip>
-          {tile.kind === "attachment" ? (
+          {canRemove ? (
             // On the tile's corner, clear of a file's icon and a picture's middle.
             <span className="absolute top-0 right-0 flex opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100">
               <Button
-                aria-label={`Remove ${tooltipText(attachmentName(tile.attachment))}`}
+                aria-label={`Remove ${tooltipText(attachmentName(attachment))}`}
                 onClick={remove}
                 size="icon-badge"
                 variant="overlay-badge"
@@ -481,10 +478,10 @@ export const AttachmentGrid = ({
   </ul>
 );
 
-/** How many an item holds of the most it can: "3/12". */
+/** How many an entry holds of the most it can be given: "3/12". One that held more before every entry had one shape shows its count alone. */
 export const AttachmentCount = ({ count }: { readonly count: number }) => (
   <span className="text-muted-foreground text-xs tabular-nums">
-    {count}/{ATTACHMENTS_MAX}
+    {count > ATTACHMENTS_MAX ? count : `${count}/${ATTACHMENTS_MAX}`}
   </span>
 );
 
