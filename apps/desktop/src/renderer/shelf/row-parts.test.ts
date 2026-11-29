@@ -158,7 +158,10 @@ describe(rowParts, () => {
     const [own] = entryAttachments(shot);
 
     const noted = textEntry({
-      attachments: [...files.slice(0, 1), sketch(1, [{ label: "Crack", x: 2, y: 2 }])],
+      attachments: [
+        ...files.slice(0, 1),
+        sketch(1, [{ label: "Crack", x: 2, y: 2 }]),
+      ],
     });
 
     expect(

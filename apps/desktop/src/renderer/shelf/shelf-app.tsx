@@ -14,7 +14,7 @@ import type {
   ShelfView,
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
-import { openTarget } from "@shared/entry";
+import { cameAsPicture, openTarget } from "@shared/entry";
 import type { MenuChoice } from "@shared/menus";
 import { groupItems, UNDO_MAX } from "@shared/shelf";
 import type {
@@ -842,7 +842,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     setSelectedId(shown.id);
     setEditingId(
-      item?.kind === "image" || shown.edit === true ? shown.id : null
+      (item !== undefined && cameAsPicture(item)) || shown.edit === true
+        ? shown.id
+        : null
     );
     showFocusDetails(details, shown);
   };
@@ -1797,13 +1799,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       setSelectedId(id);
       setEditingId(id);
     },
-    editNote: (id, note) => {
-      apply({ id, note, type: "editNote" });
-    },
     editText: (id, text) => {
       apply({ id, text, type: "editText" });
     },
-    hide: hideShelf,
     openAttachment: (id, attachmentId) => {
       api.openAttachment({ attachmentId, id, pinMode: false, row: true });
     },

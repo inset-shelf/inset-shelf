@@ -1,4 +1,5 @@
-import { copiedNote, itemText } from "@shared/shelf";
+import { entryName, hasWords } from "@shared/entry";
+import { copiedNote } from "@shared/shelf";
 import type {
   AttachmentId,
   ItemId,
@@ -21,11 +22,11 @@ import type { DraggedWords, ItemDrag } from "./use-item-drag";
  * latest render's code, so a row re-renders only when its own data changes
  * (item-row.tsx memoises it on that).
  */
-/** What dragging an item out carries: a text item's words as Copy gives them, HTML included; any other item's words. */
+/** What dragging an entry out carries: a note's words as Copy gives them, HTML included; else its words or its name. */
 const draggedWords = (item: ShelfItem): DraggedWords =>
-  item.kind === "text"
+  item.kind === "text" && hasWords(item)
     ? copiedNote(item)
-    : { html: null, text: itemText(item) };
+    : { html: null, text: entryName(item) };
 
 export interface RowActions {
   readonly attachments: (id: ItemId) => AttachmentHandlers;
@@ -38,9 +39,7 @@ export interface RowActions {
   ) => ReturnType<ItemDrag["itemProps"]>;
   readonly dropProps: (item: ShelfItem, open: boolean) => Partial<RowDropProps>;
   readonly edit: (id: ItemId) => void;
-  readonly editNote: (id: ItemId, note: string) => void;
   readonly editText: (id: ItemId, text: string) => void;
-  readonly hide: () => void;
   readonly openAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly openLink: (id: ItemId, url?: string) => void;
   readonly pick: (id: ItemId, mode: "toggle" | "range") => void;
@@ -78,14 +77,8 @@ export const useRowActions = (actions: RowActions): RowActions => {
       edit: (id) => {
         latest.current.edit(id);
       },
-      editNote: (id, note) => {
-        latest.current.editNote(id, note);
-      },
       editText: (id, text) => {
         latest.current.editText(id, text);
-      },
-      hide: () => {
-        latest.current.hide();
       },
       openAttachment: (id, attachmentId) => {
         latest.current.openAttachment(id, attachmentId);
@@ -187,14 +180,8 @@ export const bindRow = (
     onEdit: () => {
       actions.edit(id);
     },
-    onEditNote: (note) => {
-      actions.editNote(id, note);
-    },
     onEditText: (text) => {
       actions.editText(id, text);
-    },
-    onHide: () => {
-      actions.hide();
     },
     onOpenAttachment: (attachmentId) => {
       actions.openAttachment(id, attachmentId);

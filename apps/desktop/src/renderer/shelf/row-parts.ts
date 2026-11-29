@@ -1,10 +1,15 @@
+import {
+  attachmentCount,
+  entryAttachments,
+  firstPicture,
+  leadAttachment,
+  SECOND_LINE,
+  viaOf,
+} from "@shared/entry";
 import type { KindPart } from "@shared/entry";
-import { shownFolder } from "@shared/file-origin";
-import { fileSizeText, whenText } from "@shared/format";
-import { PICTURE_KIND } from "@shared/shelf";
 import type {
+  AttachedImage,
   Attachment,
-  ImageItem,
   ShelfItem,
   Step,
   WindowRef,
@@ -47,16 +52,11 @@ export interface RowOpen {
 
 /**
  * The picture a closed row shows at its trailing end, and how many of the
- * item's attachments it leaves for the open row: the item's own picture,
- * else an attachment (the first picture, else the first file), else the
- * first linked window of a note that has no source.
+ * entry's attachments it leaves for the open row: its first picture, else
+ * its first file, else the first linked window of an entry that has no
+ * source.
  */
 export type RowPreview =
-  | {
-      readonly kind: "picture";
-      readonly item: ImageItem;
-      readonly more: number;
-    }
   | {
       readonly kind: "attachment";
       readonly attachment: Attachment;
@@ -74,15 +74,18 @@ export interface RowParts {
   readonly badges: readonly RowBadge[];
   /**
    * Where the badges sit. A closed row carries them on its second line,
-   * which says where the item came from, or what it is. An open file without
-   * a source carries them on its name's line. Any other open row without a
-   * source has no line for them but its foot, so they sit there, before
+   * which says where the item came from, or what it is. An open row without
+   * a source has no line for them but its foot, so they sit there, before
    * Details, and take no line of their own.
    */
-  readonly badgesOn: "source" | "file" | "foot";
+  readonly badgesOn: "source" | "foot";
   /** Null while the row is closed. */
   readonly open: RowOpen | null;
-  /** The open row's first attachments as tiles, and how many more only details show; null when the item has none or the row is closed. */
+  /** The first picture, which the open row shows large with its pins; null while the row is closed, or when the entry holds no picture. */
+  readonly picture: AttachedImage | null;
+  /** The attachments the open row shows as tiles: all but its large picture. Empty while the row is closed. */
+  readonly tiles: readonly Attachment[];
+  /** How many tiles the open row shows, and how many more only details show; null when it has none or the row is closed. */
   readonly strip: RowList | null;
   /** Null while the row is open, or when the item has no picture to show. */
   readonly preview: RowPreview | null;
@@ -160,14 +163,15 @@ export const rowSteps = (
   ];
 };
 
+/** The pins of the picture a row stands for: its first. */
+const pinsOf = (item: ShelfItem) => firstPicture(item)?.pins ?? [];
+
 const labelledPins = (item: ShelfItem): number =>
-  item.kind === "image"
-    ? item.pins.filter((pin) => pin.label !== undefined).length
-    : 0;
+  pinsOf(item).filter((pin) => pin.label !== undefined).length;
 
 const badgesOf = (item: ShelfItem, open: boolean): readonly RowBadge[] => {
   const steps = filledSteps(item.steps);
-  const pins = item.kind === "image" ? item.pins.length : 0;
+  const pins = pinsOf(item).length;
   const badges: RowBadge[] = [];
 
   if (item.due !== null) {
@@ -195,89 +199,29 @@ const badgesOf = (item: ShelfItem, open: boolean): readonly RowBadge[] => {
   return badges.slice(0, MAX_BADGES);
 };
 
-const badgesOn = (item: ShelfItem, open: boolean): RowParts["badgesOn"] => {
-  if (!open || item.context !== null) {
-    return "source";
-  }
-
-  return item.kind === "file" ? "file" : "foot";
-};
+const badgesOn = (item: ShelfItem, open: boolean): RowParts["badgesOn"] =>
+  !open || item.context !== null ? "source" : "foot";
 
 const previewOf = (item: ShelfItem): RowPreview | null => {
-  const { attachments } = item;
+  const attachment = leadAttachment(item);
 
-  if (item.kind === "image") {
-    return { item, kind: "picture", more: attachments.length };
-  }
-
-  const attachment =
-    attachments.find((each) => each.kind === "image") ?? attachments[0];
-
-  if (attachment !== undefined) {
-    return { attachment, kind: "attachment", more: attachments.length - 1 };
+  if (attachment !== null) {
+    return { attachment, kind: "attachment", more: attachmentCount(item) - 1 };
   }
 
   const [window] = item.windows;
 
-  return item.kind === "text" && item.context === null && window !== undefined
+  return item.context === null && window !== undefined
     ? { kind: "window", more: 0, window }
     : null;
 };
 
-const said = (text: string): KindPart => ({ searched: false, text });
-const found = (text: string): KindPart => ({ searched: true, text });
-
-/**
- * What a row's second line says when the item has no source, in the parts
- * it shows with " · " between: a linked window's app, a file's folder from
- * `home` and its size (after its name, when a title takes the first line),
- * what kind of picture it is and the display it was taken on, or what kind
- * of note. A picture whose first line already says its kind gives its
- * display, else when it was added.
- */
+/** What a row's second line says when the entry has no source, by how it came (entry.ts SECOND_LINE). */
 export const kindLine = (
   item: ShelfItem,
   now: Date,
   home: string | null
-): readonly KindPart[] => {
-  if (item.kind === "text") {
-    const [window] = item.windows;
-    const name = window?.app ?? window?.title ?? null;
-
-    if (name !== null) {
-      return [found(name)];
-    }
-
-    if (window !== undefined) {
-      return [said("Linked window")];
-    }
-
-    return [said(item.via === "typed" ? "Note" : "Selection")];
-  }
-
-  if (item.kind === "file") {
-    const named = item.title === null ? [] : [found(item.file.name)];
-
-    const folder: readonly KindPart[] =
-      item.origin === undefined
-        ? []
-        : [{ ...found(shownFolder(item.origin, home)), cut: "start" }];
-
-    return [...named, ...folder, said(fileSizeText(item.file.bytes))];
-  }
-
-  if (item.title === null && item.note === "") {
-    return [
-      item.source === null
-        ? said(whenText(item.createdAt, now))
-        : found(item.source),
-    ];
-  }
-
-  const kind = said(PICTURE_KIND[item.via]);
-
-  return item.source === null ? [kind] : [kind, found(item.source)];
-};
+): readonly KindPart[] => SECOND_LINE[viaOf(item)](item, now, home);
 
 const stepList = (
   steps: readonly Step[],
@@ -328,10 +272,20 @@ export const rowParts = (
   item: ShelfItem,
   open: boolean,
   checkedAtOpen: ReadonlySet<string> = checkedSteps(item.steps)
-): RowParts => ({
-  badges: badgesOf(item, open),
-  badgesOn: badgesOn(item, open),
-  open: open ? openOf(item, checkedAtOpen) : null,
-  preview: open ? null : previewOf(item),
-  strip: open ? rowList(item.attachments.length, ROW_STRIP_MAX) : null,
-});
+): RowParts => {
+  const picture = open ? firstPicture(item) : null;
+
+  const tiles = open
+    ? entryAttachments(item).filter((each) => each.id !== picture?.id)
+    : [];
+
+  return {
+    badges: badgesOf(item, open),
+    badgesOn: badgesOn(item, open),
+    open: open ? openOf(item, checkedAtOpen) : null,
+    picture,
+    preview: open ? null : previewOf(item),
+    strip: open ? rowList(tiles.length, ROW_STRIP_MAX) : null,
+    tiles,
+  };
+};

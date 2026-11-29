@@ -1,4 +1,4 @@
-import { itemText } from "@shared/shelf";
+import { entryName, hasWords, wordsOf } from "@shared/entry";
 import type { ShelfItem } from "@shared/shelf";
 
 import { Markdown } from "./markdown";
@@ -13,15 +13,15 @@ export const UNDO_VISIBLE_MS = 6000;
 
 const ignoreLink = (): void => undefined;
 
-/** An item's words for a toast: a note formatted as on its card, cut to one line. */
+/** An entry's words for a toast, formatted as on its card, else its name, cut to one line. */
 export const Excerpt = ({ item }: { readonly item: ShelfItem }) =>
-  item.kind === "text" ? (
+  hasWords(item) ? (
     <Markdown
       className="line-clamp-1 break-words"
       interactive={false}
       onOpenLink={ignoreLink}
-      text={item.text}
+      text={wordsOf(item)}
     />
   ) : (
-    <span className="line-clamp-1 break-words">{itemText(item)}</span>
+    <span className="line-clamp-1 break-words">{entryName(item)}</span>
   );
