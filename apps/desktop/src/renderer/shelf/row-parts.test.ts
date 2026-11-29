@@ -1,3 +1,4 @@
+import { entryAttachments } from "@shared/entry";
 import { fileEntry, pictureEntry, textEntry } from "@shared/fixtures/entries";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -40,6 +41,24 @@ const FULL = {
   windows: [windowRef(1), windowRef(2)],
 };
 
+/** An attached picture with these pins. */
+const sketch = (
+  n: number,
+  pins: readonly { label?: string; x: number; y: number }[]
+) => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  id: uuid(460 + n),
+  image: {
+    file: `${uuid(470 + n)}.png`,
+    heightPx: 10,
+    pixelsPerDip: 1,
+    widthPx: 10,
+  },
+  kind: "image" as const,
+  name: `Sketch ${n}`,
+  pins: [...pins],
+});
+
 /** A note with this many attached files. */
 const attached = (count: number) =>
   textEntry({
@@ -61,8 +80,10 @@ describe(rowParts, () => {
       badges: [],
       badgesOn: "source",
       open: null,
+      picture: null,
       preview: null,
       strip: null,
+      tiles: [],
     });
   });
 
@@ -111,15 +132,65 @@ describe(rowParts, () => {
       rowParts(pictureEntry(), true).preview,
       rowParts(attached(2), false).strip,
     ]).toStrictEqual([
-      { item: pictureEntry(), kind: "picture", more: 0 },
-      { item: shot, kind: "picture", more: 3 },
+      {
+        attachment: entryAttachments(pictureEntry())[0],
+        kind: "attachment",
+        more: 0,
+      },
+      { attachment: entryAttachments(shot)[0], kind: "attachment", more: 3 },
       { attachment: mixed.attachments[3], kind: "attachment", more: 3 },
       { attachment: attached(2).attachments[0], kind: "attachment", more: 1 },
       { kind: "window", more: 0, window: linked.windows[0] },
       null,
+      {
+        attachment: entryAttachments(fileEntry())[0],
+        kind: "attachment",
+        more: 0,
+      },
       null,
       null,
-      null,
+    ]);
+  });
+
+  it("open, shows the first picture large and the other attachments as tiles", () => {
+    const files = attached(12).attachments;
+    const shot = pictureEntry({ attachments: files });
+    const [own] = entryAttachments(shot);
+
+    const noted = textEntry({
+      attachments: [...files.slice(0, 1), sketch(1, [{ label: "Crack", x: 2, y: 2 }])],
+    });
+
+    expect(
+      [shot, noted, attached(2)].map((item) => {
+        const { picture, strip, tiles } = rowParts(item, true);
+
+        return { picture: picture?.id ?? null, strip, tiles: tiles.length };
+      })
+    ).toStrictEqual([
+      { picture: own?.id, strip: { more: 9, shown: 3 }, tiles: 12 },
+      { picture: uuid(461), strip: { more: 0, shown: 1 }, tiles: 1 },
+      { picture: null, strip: { more: 0, shown: 2 }, tiles: 2 },
+    ]);
+    expect(rowParts(noted, true).tiles).toStrictEqual(files.slice(0, 1));
+    expect(rowParts(noted, true).open?.pins).toStrictEqual({
+      more: 0,
+      shown: 1,
+    });
+  });
+
+  it("counts the pins of a note's attached picture, as of an image's own", () => {
+    const pinned = textEntry({
+      attachments: [
+        sketch(1, [
+          { x: 1, y: 1 },
+          { x: 2, y: 2 },
+        ]),
+      ],
+    });
+
+    expect(rowParts(pinned, false).badges).toStrictEqual([
+      { count: 2, kind: "pins" },
     ]);
   });
 
@@ -202,7 +273,7 @@ describe(rowParts, () => {
     );
     expect(rowParts(sourced, true).badgesOn).toBe("source");
     expect(rowParts(fileEntry({ due: "2026-11-01" }), true).badgesOn).toBe(
-      "file"
+      "foot"
     );
   });
 });
