@@ -18,6 +18,7 @@ import type {
   ScreenshotView,
   ShotSaveTo,
 } from "@shared/contracts";
+import { pictureEntry } from "@shared/fixtures/entries";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -3315,27 +3316,13 @@ describe("the screenshot card's time after the shelf changed under an add", () =
 
 /** A screenshot item made at 13:02 UTC with this note and title. */
 const picture = (note: string, title: string | null = null) => ({
-  item: {
-    attachments: [],
-    color: null,
-    context: null,
+  item: pictureEntry({
     createdAt: "2026-11-25T13:02:00.000Z",
-    description: "",
-    done: false,
-    due: null,
-    id: ItemIdSchema.parse(uuid(40)),
-    image: { file: "a.png", heightPx: 10, pixelsPerDip: 1, widthPx: 10 },
-    kind: "image" as const,
-    links: [],
+    id: uuid(40),
     note,
-    pins: [],
-    sectionId: SectionIdSchema.parse(uuid(1)),
-    source: null,
-    steps: [],
+    sectionId: uuid(1),
     title,
-    via: "screenshot" as const,
-    windows: [],
-  },
+  }),
 });
 
 describe(cardLabel, () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { CodePlaceSchema, isCapturedText } from "./code-place";
+import { textEntry } from "./fixtures/entries";
 import v3 from "./fixtures/shelf-v3.json";
 import {
   applyOp,
@@ -20,7 +21,6 @@ import {
   ContextSchema,
   FileItemSchema,
   ItemIdSchema,
-  NO_META,
   parseComposer,
   SectionIdSchema,
   TEXT_MAX,
@@ -1682,27 +1682,17 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
       { attachments: [attached], id: image.id, type: "attach" },
     ]).doc;
 
-    const spaces = ShelfDocSchema.parse({
+    const spaces = {
       ...holding,
       items: [
-        {
-          ...NO_META,
+        textEntry({
           attachments: [attached],
-          captured: null,
-          color: null,
-          context: null,
-          createdAt: "2026-10-22T10:00:00.000Z",
-          done: false,
-          html: null,
           id: uuid(80),
-          kind: "text",
-          links: [],
           sectionId: INBOX,
           text: "   ",
-          via: "typed",
-        },
+        }),
       ],
-    });
+    };
 
     expect({
       lastOfSpaces: removeFrom(spaces, uuid(80), attached.id) === spaces,

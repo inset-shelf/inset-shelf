@@ -11,13 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { fileEntry, textEntry } from "@shared/fixtures/entries";
 import v3 from "@shared/fixtures/shelf-v3.json";
 import {
   AttachmentIdSchema,
   emptyShelf,
   ItemIdSchema,
   SectionIdSchema,
-  NO_META,
   storedFilesOf,
   WindowIdSchema,
 } from "@shared/shelf";
@@ -41,23 +41,12 @@ const withNote = (doc: ShelfDoc, text: string): ShelfDoc => ({
   ...doc,
   items: [
     ...doc.items,
-    {
-      ...NO_META,
-      color: null,
-      context: null,
+    textEntry({
       createdAt: "2026-10-22T10:00:00.000Z",
-      done: false,
-      captured: null,
-      id: ItemIdSchema.parse(
-        `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(doc.items.length + 10)}`
-      ),
-      html: null,
-      kind: "text",
-      links: [],
+      id: `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(doc.items.length + 10)}`,
       sectionId: SECTION,
       text,
-      via: "typed",
-    },
+    }),
   ],
 });
 
@@ -92,19 +81,12 @@ const unreadableShelf = (): string => {
     ...doc,
     items: [
       ...doc.items,
-      {
-        ...NO_META,
-        color: null,
-        context: null,
+      fileEntry({
         createdAt: "2026-10-22T10:00:00.000Z",
-        done: false,
         file: { bytes: 3, name: "Report.pdf", stored: REPORT },
-        id: ItemIdSchema.parse("3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b90"),
-        kind: "file",
-        note: "",
+        id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b90",
         sectionId: SECTION,
-        title: null,
-      },
+      }),
     ],
   });
 };

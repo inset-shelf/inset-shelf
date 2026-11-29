@@ -1,12 +1,12 @@
 import { once } from "node:events";
 
+import { textEntry } from "@shared/fixtures/entries";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
   emptyShelf,
   itemDetailsText,
   ItemIdSchema,
-  NO_META,
   SectionIdSchema,
   UNDO_MAX,
   WindowIdSchema,
@@ -1092,22 +1092,13 @@ describe("attachments", () => {
     const { controller, deleted } = setup([], Promise.resolve(), {
       ...emptyShelf(SECTION),
       items: [
-        {
-          ...NO_META,
+        textEntry({
           attachments: [picture],
-          captured: null,
-          color: null,
-          context: null,
           createdAt: "2026-11-20T10:00:00.000Z",
-          done: false,
-          html: null,
           id,
-          kind: "text",
-          links: [],
           sectionId: SECTION,
           text: "   ",
-          via: "typed",
-        },
+        }),
       ],
     });
 

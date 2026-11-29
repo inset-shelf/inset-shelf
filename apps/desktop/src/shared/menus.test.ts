@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { pictureEntry, textEntry } from "./fixtures/entries";
 import {
   isAppChord,
   itemMenu,
@@ -15,7 +16,6 @@ import {
   emptyShelf,
   ItemIdSchema,
   SectionIdSchema,
-  NO_META,
 } from "./shelf";
 import type { ImageItem, ShelfDoc } from "./shelf";
 
@@ -31,21 +31,13 @@ const labels = (entries: readonly MenuEntry[]): string[] =>
 const doc: ShelfDoc = {
   ...emptyShelf(INBOX),
   items: [
-    {
-      ...NO_META,
-      color: null,
-      context: null,
+    textEntry({
       createdAt: "2026-10-22T10:00:00.000Z",
       done: true,
-      captured: null,
-      id: ItemIdSchema.parse(uuid(10)),
-      html: null,
-      kind: "text",
-      links: [],
+      id: uuid(10),
       sectionId: INBOX,
       text: "done here",
-      via: "typed",
-    },
+    }),
   ],
   sections: [
     { id: INBOX, name: "Inbox" },
@@ -53,27 +45,19 @@ const doc: ShelfDoc = {
   ],
 };
 
-const image: ImageItem = {
-  ...NO_META,
+const image = pictureEntry({
   color: "blue",
-  context: null,
   createdAt: "2026-10-22T10:00:00.000Z",
-  done: false,
-  id: ItemIdSchema.parse(uuid(11)),
+  id: uuid(11),
   image: {
     file: `${uuid(50)}.png`,
     heightPx: 300,
     pixelsPerDip: 1,
     widthPx: 480,
   },
-  kind: "image",
-  note: "",
-  pins: [],
   sectionId: INBOX,
-  source: null,
-  title: null,
   via: "area",
-};
+});
 
 describe(shelfMenu, () => {
   it("starts a section, opens Settings and Help, without listing the sections", () => {

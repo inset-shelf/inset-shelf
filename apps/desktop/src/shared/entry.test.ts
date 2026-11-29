@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { z } from "zod";
 
 import {
   attachmentCount,
@@ -15,68 +14,12 @@ import {
   SECOND_LINE,
   viaOf,
 } from "./entry";
-import {
-  AttachmentIdSchema,
-  FileItemSchema,
-  ImageItemSchema,
-  ItemIdSchema,
-  TextItemSchema,
-} from "./shelf";
+import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
+import { AttachmentIdSchema, ItemIdSchema } from "./shelf";
 import type { ShelfItem } from "./shelf";
 
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-
-const BASE = {
-  attachments: [],
-  color: null,
-  context: null,
-  createdAt: "2026-11-05T10:00:00.000Z",
-  description: "",
-  done: false,
-  due: null,
-  id: uuid(1),
-  sectionId: uuid(2),
-  steps: [],
-  windows: [],
-};
-
-const text = (fields: Partial<z.input<typeof TextItemSchema>> = {}) =>
-  TextItemSchema.parse({
-    ...BASE,
-    kind: "text",
-    text: "Call Marco",
-    via: "typed",
-    ...fields,
-  });
-
-const image = (fields: Partial<z.input<typeof ImageItemSchema>> = {}) =>
-  ImageItemSchema.parse({
-    ...BASE,
-    image: {
-      file: `${uuid(50)}.png`,
-      heightPx: 600,
-      pixelsPerDip: 2,
-      widthPx: 960,
-    },
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: null,
-    via: "screenshot",
-    ...fields,
-  });
-
-const file = (fields: Partial<z.input<typeof FileItemSchema>> = {}) =>
-  FileItemSchema.parse({
-    ...BASE,
-    file: { bytes: 10, name: "plan.pdf", stored: `${uuid(60)}.pdf` },
-    kind: "file",
-    note: "",
-    title: null,
-    ...fields,
-  });
 
 const attachedFile = (n: number, id = uuid(400 + n)) => ({
   addedAt: "2026-11-20T10:00:00.000Z",
@@ -162,7 +105,7 @@ describe(ownAttachmentId, () => {
   });
 
   it("gives a full image whose attachment shares its id an id no attachment has", () => {
-    const full = image({
+    const full = pictureEntry({
       attachments: [
         attachedFile(0, uuid(1)),
         ...Array.from({ length: 11 }, (_, n) => attachedFile(n + 1)),
@@ -183,7 +126,7 @@ describe(ownAttachmentId, () => {
 
 describe(entryAttachments, () => {
   it("reads an image's own picture and a file entry's own file as their first attachment, under their own id, and a note's as they are", () => {
-    const shot = image({
+    const shot = pictureEntry({
       attachments: [attachedFile(1)],
       fileName: "floor plan",
       extension: ".PNG",
@@ -192,16 +135,16 @@ describe(entryAttachments, () => {
       source: "Studio Display",
     });
 
-    const plan = file({ origin: "/Users/someone/Plans/plan.pdf" });
+    const plan = fileEntry({ origin: "/Users/someone/Plans/plan.pdf" });
 
     expect({
       file: entryAttachments(plan),
       image: entryAttachments(shot),
-      note: entryAttachments(text({ attachments: [attachedFile(2)] })),
+      note: entryAttachments(textEntry({ attachments: [attachedFile(2)] })),
     }).toStrictEqual({
       file: [
         {
-          addedAt: BASE.createdAt,
+          addedAt: "2026-11-05T10:00:00.000Z",
           file: plan.file,
           id: uuid(1),
           kind: "file",
@@ -210,7 +153,7 @@ describe(entryAttachments, () => {
       ],
       image: [
         {
-          addedAt: BASE.createdAt,
+          addedAt: "2026-11-05T10:00:00.000Z",
           display: "Studio Display",
           extension: ".PNG",
           id: uuid(1),
@@ -227,10 +170,10 @@ describe(entryAttachments, () => {
   });
 
   it("names an image's own picture by how it came, and leaves out what it doesn't have", () => {
-    expect(entryAttachments(image({ via: "area" }))[0]).toStrictEqual({
-      addedAt: BASE.createdAt,
+    expect(entryAttachments(pictureEntry({ via: "area" }))[0]).toStrictEqual({
+      addedAt: "2026-11-05T10:00:00.000Z",
       id: uuid(1),
-      image: image().image,
+      image: pictureEntry().image,
       kind: "image",
       name: "Screen area",
       pins: [],
@@ -238,10 +181,10 @@ describe(entryAttachments, () => {
   });
 
   it("finds and counts an entry's own picture with its attachments", () => {
-    const shot = image({ attachments: [attachedFile(1)] });
+    const shot = pictureEntry({ attachments: [attachedFile(1)] });
 
     expect({
-      count: [attachmentCount(shot), attachmentCount(text())],
+      count: [attachmentCount(shot), attachmentCount(textEntry())],
       own: attachmentIn(shot, AttachmentIdSchema.parse(uuid(1)))?.kind,
       unknown: attachmentIn(shot, AttachmentIdSchema.parse(uuid(9))),
     }).toStrictEqual({ count: [2, 0], own: "image", unknown: null });
@@ -251,14 +194,14 @@ describe(entryAttachments, () => {
 describe("an entry's words and name", () => {
   it("names an entry by its words, else its first attachment, else how it came", () => {
     expect([
-      entryName(text()),
-      entryName(image({ note: "Spacing", title: "Login" })),
-      entryName(image()),
-      entryName(image({ fileName: "floor plan", title: "floor plan" })),
-      entryName(file()),
-      entryName(file({ title: "Plan" })),
-      entryName(text({ text: "   " })),
-      entryName(text({ attachments: [attachedFile(1)], text: "   " })),
+      entryName(textEntry()),
+      entryName(pictureEntry({ note: "Spacing", title: "Login" })),
+      entryName(pictureEntry()),
+      entryName(pictureEntry({ fileName: "floor plan", title: "floor plan" })),
+      entryName(fileEntry()),
+      entryName(fileEntry({ title: "Plan" })),
+      entryName(textEntry({ text: "   " })),
+      entryName(textEntry({ attachments: [attachedFile(1)], text: "   " })),
     ]).toStrictEqual([
       "Call Marco",
       "Login\nSpacing",
@@ -273,9 +216,9 @@ describe("an entry's words and name", () => {
 
   it("finds no words in a title that repeats a file's name or in words that are only spaces", () => {
     expect([
-      hasWords(text({ text: "   " })),
-      hasWords(file({ title: "plan.pdf" })),
-      hasWords(image({ note: "Spacing" })),
+      hasWords(textEntry({ text: "   " })),
+      hasWords(fileEntry({ title: "plan.pdf" })),
+      hasWords(pictureEntry({ note: "Spacing" })),
     ]).toStrictEqual([false, false, true]);
   });
 });
@@ -283,11 +226,11 @@ describe("an entry's words and name", () => {
 describe("how an entry came, and what ⌘O does", () => {
   it("reads a file, and a picture added from a file, as come from a file", () => {
     expect([
-      viaOf(text()),
-      viaOf(text({ via: "selection" })),
-      viaOf(image({ via: "drawing" })),
-      viaOf(image({ fileName: "floor plan", via: "paste" })),
-      viaOf(file()),
+      viaOf(textEntry()),
+      viaOf(textEntry({ via: "selection" })),
+      viaOf(pictureEntry({ via: "drawing" })),
+      viaOf(pictureEntry({ fileName: "floor plan", via: "paste" })),
+      viaOf(fileEntry()),
     ]).toStrictEqual(["typed", "selection", "drawing", "file", "file"]);
   });
 
@@ -295,11 +238,12 @@ describe("how an entry came, and what ⌘O does", () => {
     const picture = attachedPicture(1);
 
     expect([
-      leadAttachment(text())?.id,
-      leadAttachment(text({ attachments: [attachedFile(1), picture] }))?.id,
-      leadAttachment(text({ attachments: [attachedFile(1)] }))?.id,
-      leadAttachment(file({ attachments: [picture] }))?.id,
-      leadAttachment(image({ attachments: [picture] }))?.id,
+      leadAttachment(textEntry())?.id,
+      leadAttachment(textEntry({ attachments: [attachedFile(1), picture] }))
+        ?.id,
+      leadAttachment(textEntry({ attachments: [attachedFile(1)] }))?.id,
+      leadAttachment(fileEntry({ attachments: [picture] }))?.id,
+      leadAttachment(pictureEntry({ attachments: [picture] }))?.id,
     ]).toStrictEqual([undefined, picture.id, uuid(401), picture.id, uuid(1)]);
   });
 
@@ -307,11 +251,11 @@ describe("how an entry came, and what ⌘O does", () => {
     const picture = attachedPicture(1);
 
     expect([
-      cameAsPicture(image()),
-      cameAsPicture(image({ fileName: "floor plan" })),
-      cameAsPicture(image({ via: "drawing" })),
-      cameAsPicture(text({ attachments: [picture] })),
-      cameAsPicture(file({ attachments: [picture] })),
+      cameAsPicture(pictureEntry()),
+      cameAsPicture(pictureEntry({ fileName: "floor plan" })),
+      cameAsPicture(pictureEntry({ via: "drawing" })),
+      cameAsPicture(textEntry({ attachments: [picture] })),
+      cameAsPicture(fileEntry({ attachments: [picture] })),
     ]).toStrictEqual([true, true, true, false, false]);
   });
 
@@ -327,12 +271,12 @@ describe("how an entry came, and what ⌘O does", () => {
     };
 
     expect([
-      openTarget(image({ context: page })),
-      openTarget(text({ context: page, attachments: [picture] })),
-      openTarget(text({ attachments: [picture] })),
-      openTarget(file({ attachments: [picture] })),
-      openTarget(file()),
-      openTarget(text()),
+      openTarget(pictureEntry({ context: page })),
+      openTarget(textEntry({ context: page, attachments: [picture] })),
+      openTarget(textEntry({ attachments: [picture] })),
+      openTarget(fileEntry({ attachments: [picture] })),
+      openTarget(fileEntry()),
+      openTarget(textEntry()),
     ]).toStrictEqual([
       { attachmentId: uuid(1), kind: "annotate" },
       { app: null, kind: "source" },
@@ -367,12 +311,14 @@ describe("a row's second line, by how the entry came", () => {
 
   it("says what a row said before, for every kind of entry", () => {
     expect([
-      shown(text()),
-      shown(text({ via: "selection" })),
-      shown(text({ windows: [windowRef(1), windowRef(2)] })),
-      shown(text({ windows: [{ ...windowRef(1), app: null, title: null }] })),
+      shown(textEntry()),
+      shown(textEntry({ via: "selection" })),
+      shown(textEntry({ windows: [windowRef(1), windowRef(2)] })),
       shown(
-        file({
+        textEntry({ windows: [{ ...windowRef(1), app: null, title: null }] })
+      ),
+      shown(
+        fileEntry({
           file: {
             bytes: 2_480_000,
             name: "plan.pdf",
@@ -380,10 +326,10 @@ describe("a row's second line, by how the entry came", () => {
           },
         })
       ),
-      shown(file({ title: "Floor plan" })),
-      shown(image({ source: "Built-in Display", title: "Login" })),
-      shown(image({ note: "The button", via: "drawing" })),
-      shown(image({ source: "Studio Display" })),
+      shown(fileEntry({ title: "Floor plan" })),
+      shown(pictureEntry({ source: "Built-in Display", title: "Login" })),
+      shown(pictureEntry({ note: "The button", via: "drawing" })),
+      shown(pictureEntry({ source: "Studio Display" })),
     ]).toStrictEqual([
       "Note",
       "Selection",
@@ -398,7 +344,7 @@ describe("a row's second line, by how the entry came", () => {
   });
 
   it("gives an untitled picture with no display the time it was added", () => {
-    expect(shown(image({ via: "paste" }))).not.toBe("Pasted image");
+    expect(shown(pictureEntry({ via: "paste" }))).not.toBe("Pasted image");
   });
 
   it.each([
@@ -416,12 +362,14 @@ describe("a row's second line, by how the entry came", () => {
     "says the folder %s came from, from home, before its size, and cuts only it at its start",
     (origin, home, folder) => {
       expect({
-        cut: SECOND_LINE.file(file({ origin, title: "Plan" }), now, home).map(
-          (part) => part.cut ?? "end"
-        ),
+        cut: SECOND_LINE.file(
+          fileEntry({ origin, title: "Plan" }),
+          now,
+          home
+        ).map((part) => part.cut ?? "end"),
         lines: [
-          shown(file({ origin }), home),
-          shown(file({ origin, title: "Floor plan" }), home),
+          shown(fileEntry({ origin }), home),
+          shown(fileEntry({ origin, title: "Floor plan" }), home),
         ],
       }).toStrictEqual({
         cut: ["end", "start", "end"],
@@ -435,9 +383,9 @@ describe("a row's second line, by how the entry came", () => {
 
   it("names a captioned file on its second line, as its caption takes the first, and calls a picture added from a file a picture", () => {
     expect([
-      shown(file({ note: "Level 3" })),
-      shown(image({ fileName: "floor plan", title: "floor plan" })),
-      shown(image({ fileName: "floor plan", note: "Level 3" })),
+      shown(fileEntry({ note: "Level 3" })),
+      shown(pictureEntry({ fileName: "floor plan", title: "floor plan" })),
+      shown(pictureEntry({ fileName: "floor plan", note: "Level 3" })),
     ]).toStrictEqual([
       "[plan.pdf] · 10 bytes",
       "Picture",
@@ -447,9 +395,9 @@ describe("a row's second line, by how the entry came", () => {
 
   it("says what a note says once the picture or file an entry came with is gone", () => {
     expect([
-      shown(text({ text: "Words", via: "typed" })),
-      SECOND_LINE.screenshot(text(), now, null).map((part) => part.text),
-      SECOND_LINE.file(text({ via: "selection" }), now, null).map(
+      shown(textEntry({ text: "Words", via: "typed" })),
+      SECOND_LINE.screenshot(textEntry(), now, null).map((part) => part.text),
+      SECOND_LINE.file(textEntry({ via: "selection" }), now, null).map(
         (part) => part.text
       ),
     ]).toStrictEqual(["Note", ["Note"], ["Selection"]]);
