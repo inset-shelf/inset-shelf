@@ -999,8 +999,11 @@ const shortcutRow = (page: Page, id: string): Locator =>
 const shortcutButton = (page: Page, id: string): Locator =>
   shortcutRow(page, id).getByRole("button", { name: /^(?:Change|Recording)/u });
 
-const isMacPage = async (page: Page): Promise<boolean> =>
-  Boolean(await page.evaluate("navigator.userAgent.includes('Mac')"));
+const isMacPage = async (page: Page): Promise<boolean> => {
+  const mac = await page.evaluate("navigator.userAgent.includes('Mac')");
+
+  return mac === true;
+};
 
 const CallsSchema = z.array(z.object({ arg: z.unknown(), call: z.string() }));
 
@@ -4242,7 +4245,9 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "detached" });
 
-      const sent = (await calls(page)).filter(
+      const sentCalls = await calls(page);
+
+      const sent = sentCalls.filter(
         (call) => call.call === "recordingShortcut"
       );
 
@@ -4275,9 +4280,8 @@ const SCENES: readonly Scene[] = [
       await page.getByText("Press keys…").waitFor({ state: "detached" });
     },
     check: async (page) => {
-      const set = (await calls(page)).find(
-        (call) => call.call === "setShortcut"
-      );
+      const setCalls = await calls(page);
+      const set = setCalls.find((call) => call.call === "setShortcut");
 
       if (
         !isDeepStrictEqual(set?.arg, {
@@ -4328,9 +4332,8 @@ const SCENES: readonly Scene[] = [
         .and(page.locator(":disabled"))
         .waitFor();
 
-      const reset = (await calls(page)).find(
-        (call) => call.call === "resetShortcut"
-      );
+      const resetCalls = await calls(page);
+      const reset = resetCalls.find((call) => call.call === "resetShortcut");
 
       return reset?.arg === null
         ? null
