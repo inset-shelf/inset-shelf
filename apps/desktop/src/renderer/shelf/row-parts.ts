@@ -1,4 +1,6 @@
+import type { KindPart } from "@shared/entry";
 import { shownFolder } from "@shared/file-origin";
+import { fileSizeText, whenText } from "@shared/format";
 import { PICTURE_KIND } from "@shared/shelf";
 import type {
   Attachment,
@@ -7,8 +9,6 @@ import type {
   Step,
   WindowRef,
 } from "@shared/shelf";
-
-import { fileSizeText, whenText } from "./format";
 
 /** A metadata badge on a row's quiet line. */
 export type RowBadge =
@@ -223,14 +223,6 @@ const previewOf = (item: ShelfItem): RowPreview | null => {
     ? { kind: "window", more: 0, window }
     : null;
 };
-
-/** A part of a row's second line; `searched` when a search looks at its words (shelf.ts searchableText), so it marks them there. */
-export interface KindPart {
-  readonly text: string;
-  readonly searched: boolean;
-  /** A folder loses its start when it doesn't fit, so its nearest folders show; other words lose their end. */
-  readonly cut?: "start";
-}
 
 const said = (text: string): KindPart => ({ searched: false, text });
 const found = (text: string): KindPart => ({ searched: true, text });

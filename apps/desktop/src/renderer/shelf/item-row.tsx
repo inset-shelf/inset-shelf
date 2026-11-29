@@ -22,6 +22,8 @@ import { codeAction, codeWay, isCodeCapture } from "@shared/code-editors";
 import type { CodeEditor } from "@shared/code-editors";
 import { COLOR_HEX } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
+import type { KindPart } from "@shared/entry";
+import { fileSizeText, whenText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { itemText, PICTURE_KIND } from "@shared/shelf";
 import type {
@@ -77,7 +79,6 @@ import { NotSavedLine } from "./banners";
 import { CodeField } from "./code-field";
 import { liveEdits } from "./drafts";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
-import { fileSizeText, whenText } from "./format";
 import { badgeNodes, PinLegend, StepChecklist, WindowStrip } from "./item-meta";
 import { KnownEditors } from "./known-editors";
 import type { LiveEdit } from "./live-edits";
@@ -103,7 +104,7 @@ import {
   ROW_CAPS,
   rowParts,
 } from "./row-parts";
-import type { KindPart, RowLinks, RowOpen, RowPreview } from "./row-parts";
+import type { RowLinks, RowOpen, RowPreview } from "./row-parts";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
 import type { ItemDrag } from "./use-item-drag";

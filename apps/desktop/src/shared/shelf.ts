@@ -248,6 +248,20 @@ export const LinkSchema = z.object({
   url: z.url({ protocol: /^https?$/u }).max(LINK_URL_MAX),
 });
 
+/** How an entry came to the shelf. */
+export const ViaSchema = z.enum([
+  "typed",
+  "selection",
+  "file",
+  "screenshot",
+  "paste",
+  "drawing",
+  "area",
+  "pin",
+]);
+
+export type Via = z.output<typeof ViaSchema>;
+
 const TextFields = {
   /**
    * The HTML the app copied beside a selection's words, put back next to
@@ -325,6 +339,8 @@ export const AttachedImageSchema = z.object({
   name: z.string().min(1).max(ATTACHMENT_NAME_MAX),
   /** How the PNG it was added from spelled its extension (.PNG), where that isn't .png: it drags out with it. */
   extension: PNG_EXTENSION.optional(),
+  /** The display an area or pin was captured on. Only pictures from shelves before version 5 have one. */
+  display: z.string().max(200).optional(),
 });
 
 export type AttachedImage = z.output<typeof AttachedImageSchema>;

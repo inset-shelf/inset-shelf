@@ -9,6 +9,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX, attachmentName } from "@shared/shelf";
 import type {
@@ -33,7 +34,6 @@ import {
 } from "@/components/ui/tooltip";
 import { tooltipText, Truncated } from "@/shared/clamp";
 
-import { fileSizeText } from "./format";
 import type { RowList } from "./row-parts";
 
 // Attachments on an item: the tiles a row shows, and everything details show of them.
