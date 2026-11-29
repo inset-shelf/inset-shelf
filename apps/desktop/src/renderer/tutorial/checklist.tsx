@@ -79,6 +79,7 @@ export const Checklist = ({
                 onSelect={() => {
                   act({ kind: "removeExamples" });
                 }}
+                variant="destructive"
               >
                 <HugeiconsIcon icon={Delete02Icon} />
                 Remove Examples
