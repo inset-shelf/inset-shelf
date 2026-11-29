@@ -15,14 +15,17 @@ import {
   emptyShelf,
   ATTACHMENTS_MAX,
   AttachedImageSchema,
+  AttachmentIdSchema,
   AttachmentSchema,
   ContextSchema,
   FileItemSchema,
   ItemIdSchema,
+  NO_META,
   parseComposer,
   SectionIdSchema,
   TEXT_MAX,
   ShelfDocSchema,
+  ShelfOpSchema,
   UNDO_MAX,
   fitText,
   withPinLabel,
@@ -1522,5 +1525,189 @@ describe("a file entry's origin", () => {
       found("someone"),
       found("users"),
     ]).toStrictEqual([1, 1, 0, 0]);
+  });
+});
+
+/** The one entry these ops make, and its id, which its own picture or file answers to. */
+const made = (ops: readonly (ShelfOp | MainOp)[]) => {
+  const { doc } = apply(emptyShelf(INBOX), ops);
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("missing item");
+  }
+
+  return { doc, id: item.id, own: AttachmentIdSchema.parse(item.id) };
+};
+
+const removeFrom = (doc: ShelfDoc, id: string, attachmentId: string) =>
+  applyOp(
+    doc,
+    {
+      attachmentId: AttachmentIdSchema.parse(attachmentId),
+      id: ItemIdSchema.parse(id),
+      type: "removeAttachment",
+    },
+    env(),
+    []
+  ).doc;
+
+describe("an image's or file's own picture or file, by its attachment id", () => {
+  const picture = (n: number) => ({
+    file: `${uuid(n)}.png`,
+    heightPx: 600,
+    pixelsPerDip: 2,
+    widthPx: 960,
+  });
+
+  const shot: MainOp = {
+    context: null,
+    image: picture(50),
+    pins: [],
+    source: null,
+    type: "addImage",
+    via: "screenshot",
+  };
+
+  const plan: MainOp = {
+    context: null,
+    file: { bytes: 19, name: "plan.pdf", stored: `${uuid(60)}.pdf` },
+    type: "addFile",
+  };
+
+  it("takes an image's or file's words in place of its title and caption, and an emptied edit clears them", () => {
+    const image = made([shot]);
+
+    const titled = apply(image.doc, [
+      { id: image.id, title: "Login", type: "setTitle" },
+      { id: image.id, note: "Spacing", type: "editNote" },
+      { id: image.id, text: "Login\nSpacing fixed", type: "editText" },
+    ]).doc;
+
+    const emptied = apply(titled, [
+      { id: image.id, text: "  ", type: "editText" },
+    ]).doc;
+
+    const file = made([plan]);
+
+    const noted = apply(file.doc, [
+      { id: file.id, text: "Numbers for Friday", type: "editText" },
+    ]).doc;
+
+    expect({
+      emptied: emptied.items[0],
+      noted: noted.items[0],
+      titled: titled.items[0],
+      valid: [titled, emptied, noted].map(
+        (doc) => ShelfDocSchema.safeParse(doc).success
+      ),
+    }).toMatchObject({
+      emptied: { note: "", title: null },
+      noted: { note: "Numbers for Friday", title: null },
+      titled: { note: "Login\nSpacing fixed", title: null },
+      valid: [true, true, true],
+    });
+  });
+
+  it("asks for words in an edit, never for some, and keeps a note's words when an edit holds only spaces", () => {
+    const note = made([{ text: "Chairs", type: "compose" }]);
+
+    expect({
+      kept: apply(note.doc, [{ id: note.id, text: "   ", type: "editText" }])
+        .doc.items[0],
+      schema: ShelfOpSchema.safeParse({
+        id: note.id,
+        text: "",
+        type: "editText",
+      }).success,
+    }).toMatchObject({ kept: { text: "Chairs" }, schema: true });
+  });
+
+  it("pins and annotates an image's own picture by its id, and leaves a file's own file alone", () => {
+    const image = made([shot]);
+
+    const pinned = apply(image.doc, [
+      {
+        attachmentId: image.own,
+        id: image.id,
+        pins: [{ label: " Too close ", x: 10, y: 20 }],
+        type: "setAttachmentPins",
+      },
+    ]).doc;
+
+    const annotated = applyOp(
+      pinned,
+      {
+        attachmentId: image.own,
+        id: image.id,
+        image: picture(51),
+        type: "replaceAttachmentImage",
+      },
+      env(),
+      []
+    );
+
+    const file = made([plan]);
+
+    expect({
+      annotated: annotated.doc.items[0],
+      discarded: annotated.discarded.flatMap(storedFilesOf),
+      file: applyOp(
+        file.doc,
+        {
+          attachmentId: file.own,
+          id: file.id,
+          pins: [{ x: 1, y: 1 }],
+          type: "setAttachmentPins",
+        },
+        env(),
+        []
+      ).doc.items[0],
+    }).toStrictEqual({
+      annotated: {
+        ...image.doc.items[0],
+        image: picture(51),
+        pins: [{ label: "Too close", x: 10, y: 20 }],
+      },
+      discarded: [`${uuid(50)}.png`],
+      file: file.doc.items[0],
+    });
+  });
+
+  it("never removes an entry's own picture or file, nor the last attachment of an entry with no words, and removes a captionless image's one attached file", () => {
+    const image = made([shot]);
+    const attached = fileAt(70);
+
+    const holding = apply(image.doc, [
+      { attachments: [attached], id: image.id, type: "attach" },
+    ]).doc;
+
+    const spaces = ShelfDocSchema.parse({
+      ...holding,
+      items: [
+        {
+          ...NO_META,
+          attachments: [attached],
+          captured: null,
+          color: null,
+          context: null,
+          createdAt: "2026-10-22T10:00:00.000Z",
+          done: false,
+          html: null,
+          id: uuid(80),
+          kind: "text",
+          links: [],
+          sectionId: INBOX,
+          text: "   ",
+          via: "typed",
+        },
+      ],
+    });
+
+    expect({
+      lastOfSpaces: removeFrom(spaces, uuid(80), attached.id) === spaces,
+      own: removeFrom(holding, image.id, image.own) === holding,
+      theFile: removeFrom(holding, image.id, attached.id).items[0]?.attachments,
+    }).toStrictEqual({ lastOfSpaces: true, own: true, theFile: [] });
   });
 });

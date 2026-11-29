@@ -1,10 +1,12 @@
 import { once } from "node:events";
 
 import {
+  ATTACHMENTS_MAX,
   AttachmentIdSchema,
   emptyShelf,
   itemDetailsText,
   ItemIdSchema,
+  NO_META,
   SectionIdSchema,
   UNDO_MAX,
   WindowIdSchema,
@@ -23,7 +25,8 @@ const SECTION = SectionIdSchema.parse(uuid(1));
 /** `hold` keeps every save on the disk until it resolves. */
 const setup = (
   results: WriteResult[] = [],
-  hold: Promise<void> = Promise.resolve()
+  hold: Promise<void> = Promise.resolve(),
+  initial: ShelfDoc = emptyShelf(SECTION)
 ) => {
   let next = 10;
   const saved: ShelfDoc[] = [];
@@ -40,7 +43,7 @@ const setup = (
       newSectionId: () => SectionIdSchema.parse(uuid((next += 1))),
       now: () => new Date("2026-10-22T10:00:00.000Z"),
     },
-    initial: emptyShelf(SECTION),
+    initial,
     restore: async () => await Promise.resolve(false),
     save: async (doc) => {
       saved.push(doc);
@@ -1070,6 +1073,120 @@ describe("attachments", () => {
       back: [a.id, b.id, c.id],
       removed: [a.id, c.id],
       timers: [],
+    });
+  });
+
+  it("puts back an attachment as it was when it was last removed, never as a removal that was refused left it", async () => {
+    const picture: Attachment = {
+      addedAt: "2026-11-20T10:00:00.000Z",
+      id: AttachmentIdSchema.parse(uuid(70)),
+      image,
+      kind: "image",
+      name: "Screenshot",
+      pins: [],
+    };
+
+    // A note a shelf kept with only spaces for words, which can't lose its last attachment.
+    const id = ItemIdSchema.parse(uuid(80));
+
+    const { controller, deleted } = setup([], Promise.resolve(), {
+      ...emptyShelf(SECTION),
+      items: [
+        {
+          ...NO_META,
+          attachments: [picture],
+          captured: null,
+          color: null,
+          context: null,
+          createdAt: "2026-11-20T10:00:00.000Z",
+          done: false,
+          html: null,
+          id,
+          kind: "text",
+          links: [],
+          sectionId: SECTION,
+          text: "   ",
+          via: "typed",
+        },
+      ],
+    });
+
+    const refused = controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "removeAttachment",
+    });
+
+    const annotated = { ...image, file: `${uuid(91)}.png` };
+
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      image: annotated,
+      type: "replaceAttachmentImage",
+    });
+    controller.apply({ id, text: "Chairs", type: "editText" });
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "removeAttachment",
+    });
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "restoreAttachment",
+    });
+    await controller.flush();
+
+    expect({
+      back: controller.item(id)?.attachments,
+      deleted,
+      refused,
+    }).toStrictEqual({
+      back: [{ ...picture, image: annotated }],
+      deleted: [image.file],
+      refused: null,
+    });
+  });
+
+  it("keeps a removed attachment to put back when the item had no room for it, and puts it back once there is", () => {
+    const { controller } = setup();
+    const id = controller.apply({ text: "Quote", type: "compose" });
+
+    if (id === null) {
+      throw new Error("not added");
+    }
+
+    const full = Array.from({ length: ATTACHMENTS_MAX }, (_, at) =>
+      attachedFile(20 + at * 2)
+    );
+
+    const [first] = full;
+    const later = attachedFile(60);
+
+    if (first === undefined) {
+      throw new Error("no attachment");
+    }
+
+    controller.apply({ attachments: full, id, type: "attach" });
+    controller.apply({ attachmentId: first.id, id, type: "removeAttachment" });
+    controller.apply({ attachments: [later], id, type: "attach" });
+
+    const noRoom = controller.apply({
+      attachmentId: first.id,
+      id,
+      type: "restoreAttachment",
+    });
+
+    controller.apply({ attachmentId: later.id, id, type: "removeAttachment" });
+    controller.apply({ attachmentId: first.id, id, type: "restoreAttachment" });
+
+    expect({
+      back: controller.item(id)?.attachments.map((attachment) => attachment.id),
+      noRoom,
+    }).toStrictEqual({
+      back: full.map((attachment) => attachment.id),
+      noRoom: null,
     });
   });
 
