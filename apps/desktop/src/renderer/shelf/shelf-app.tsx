@@ -72,6 +72,7 @@ import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
 import { editorWithFocus } from "./markdown-field";
 import type { MarkdownFieldHandle } from "./markdown-field";
+import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { QuitPromptDialog } from "./quit-prompt";
@@ -705,17 +706,30 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
 
+  const isMenuOpener = (button: Element | null): boolean =>
+    pressesOpener(
+      { open: openMenu !== null, opener: menuReturn.current.opener },
+      button
+    );
+
   /**
    * Opens a menu at an anchor. A button that opened it (⋯) gets focus back
-   * when it closes; a right-click gives it to the item the menu belongs to.
+   * when it closes, and closes it when clicked again; a right-click gives
+   * focus to the item the menu belongs to.
    */
   const showMenu = (menu: OpenMenu, owner: ItemId | null = null): void => {
     const active = document.activeElement;
 
-    menuReturn.current = {
-      opener: menu.width > 0 && active instanceof HTMLElement ? active : null,
-      owner,
-    };
+    const opener =
+      menu.width > 0 && active instanceof HTMLElement ? active : null;
+
+    if (isMenuOpener(opener)) {
+      setOpenMenu(null);
+
+      return;
+    }
+
+    menuReturn.current = { opener, owner };
     setOpenMenu(menu);
   };
 
@@ -2066,6 +2080,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <PointerMenu
         doc={doc}
         floatOnTop={status.floatOnTop}
+        isOpener={isMenuOpener}
         menu={openMenu}
         onChoose={choose}
         onClose={() => {
