@@ -2396,10 +2396,10 @@ const DetailsFieldsSchema = z.object({
   description: z.number(),
   due: z.number(),
   steps: z.number(),
-  title: z.string(),
+  words: z.string(),
 });
 
-/** What the open details show: the title, and whether the other fields are there. */
+/** What the open details show: the words at the top, and whether the other fields are there. */
 const detailsFields = async (page: Page) => {
   const view = page.locator("[data-details-view]");
 
@@ -2410,16 +2410,17 @@ const detailsFields = async (page: Page) => {
       .count(),
     due: await view.locator('section[aria-label="Due"]').count(),
     steps: await view.getByRole("textbox", { name: /^Step /u }).count(),
-    title: await view.getByRole("textbox", { name: "Title" }).inputValue(),
+    words:
+      (await view.locator("[data-details] > *").first().textContent()) ?? "",
   });
 };
 
 /**
  * Round 7: Discard changes in the open details puts every field back as the
- * disk holds it at once (title, description, steps and Due) and its error goes.
+ * disk holds it at once (its words, description, steps and Due) and its error goes.
  */
 const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
-  const draft = await detailsFields(page);
+  const { words: drafted, ...draft } = await detailsFields(page);
 
   if (
     !isDeepStrictEqual(draft, {
@@ -2427,10 +2428,10 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
       description: 1,
       due: 1,
       steps: 1,
-      title: DRAFT_FILE.title,
-    })
+    }) ||
+    !drafted.includes(DRAFT_FILE.title)
   ) {
-    return `the file's details show ${JSON.stringify(draft)}, not the draft with its Not saved banner`;
+    return `the file's details show ${JSON.stringify({ ...draft, words: drafted })}, not the draft with its Not saved banner`;
   }
 
   await page
@@ -2439,17 +2440,18 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
     .click();
   await page.getByText("Changes discarded").waitFor();
 
-  const saved = await detailsFields(page);
+  const { words, ...saved } = await detailsFields(page);
 
   return isDeepStrictEqual(saved, {
     banner: 0,
     description: 0,
     due: 0,
     steps: 0,
-    title: "Floor plan, level 3",
-  })
+  }) &&
+    words.includes("Floor plan, level 3") &&
+    !words.includes(DRAFT_FILE.title)
     ? null
-    : `after Discard changes the open details show ${JSON.stringify(saved)}, not the saved file with no banner`;
+    : `after Discard changes the open details show ${JSON.stringify({ ...saved, words })}, not the saved file with no banner`;
 };
 
 /**
@@ -9676,8 +9678,20 @@ const keepsPlace = async (
     : null;
 };
 
-const titleBox = (page: Page) =>
-  page.getByRole("textbox", { exact: true, name: "Title" });
+/** Pin 1's label in details: a field of one line, as every pin label is. */
+const pinLabelBox = (page: Page) =>
+  page.getByRole("textbox", { exact: true, name: "Label for pin 1" });
+
+/** The part of details pin 1's label is in: Pins, under the picture they mark. */
+const pinsPart = async (page: Page): Promise<string> =>
+  z
+    .string()
+    .parse(
+      await pinLabelBox(page).evaluate(
+        (box) =>
+          box.closest("section[aria-label]")?.getAttribute("aria-label") ?? ""
+      )
+    );
 
 const stepBox = (page: Page) =>
   page.getByRole("textbox", { exact: true, name: "Step 3" });
@@ -9723,19 +9737,25 @@ const rowFocus = async (
 /** A keyboard user never loses their place: a field left in details or in a row keeps the keyboard there, and ↓ goes from the search field to its results. */
 const KEEPS_PLACE_SCENES: readonly Scene[] = [
   {
-    // Return in a picture's Title keeps the keyboard on the Title, which shows where it is.
+    // Return in a pin's label keeps the keyboard on the label's place, which shows where it is.
     act: async (page) => {
       await details(page, 11);
-      await titleBox(page).focus();
+      await pinLabelBox(page).focus();
       await page.keyboard.type("Today: ");
       await page.keyboard.press("Enter");
     },
     check: async (page) =>
-      await keepsPlace(page, "Return", "Title", "Description", async () => {
-        await titleBox(page).focus();
-      }),
+      await keepsPlace(
+        page,
+        "Return",
+        await pinsPart(page),
+        "Label for pin 2",
+        async () => {
+          await pinLabelBox(page).focus();
+        }
+      ),
     data: { view: shelfView() },
-    name: "shelf-keeps-place-title",
+    name: "shelf-keeps-place-pin-label",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -9743,7 +9763,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     // The stop a field leaves the keyboard on is a button named for its field, so a screen reader says where the keyboard is, and pressing it types in the field again.
     act: async (page) => {
       await details(page, 11);
-      await titleBox(page).focus();
+      await pinLabelBox(page).focus();
       await page.keyboard.press("Enter");
     },
     check: async (page) => {
@@ -9756,8 +9776,8 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         };
       });
 
-      if (!stop.button || stop.name !== "Edit Title") {
-        return `Return in Title left focus on ${stop.button ? "a button" : "an element"} named “${stop.name}”, not on a button named “Edit Title”`;
+      if (!stop.button || stop.name !== "Edit label for pin 1") {
+        return `Return in pin 1's label left focus on ${stop.button ? "a button" : "an element"} named “${stop.name}”, not on a button named “Edit label for pin 1”`;
       }
 
       await page.evaluate(() => {
@@ -9768,9 +9788,9 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
 
       const again = await keyboardPlace(page);
 
-      return again.field && again.label === "Title"
+      return again.field && again.label === "Label for pin 1"
         ? null
-        : `pressing “Edit Title” left focus on ${placeText(again)}, not in Title`;
+        : `pressing “Edit label for pin 1” left focus on ${placeText(again)}, not in pin 1's label`;
     },
     data: { view: shelfView() },
     name: "shelf-keeps-place-named-stop",
@@ -12648,7 +12668,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       if (
         !isDeepStrictEqual(image, [
-          { label: "This entry's picture", removable: false },
+          { label: "Screenshot", removable: false },
           { label: "spacing-notes.pdf", removable: true },
         ])
       ) {
@@ -12686,16 +12706,21 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       await backToList(page);
       await details(page, 11);
 
-      const pinned = await detailsTiles(page);
+      const pinned = await page
+        .locator("[data-attachment-grid] [data-tile]")
+        .first()
+        .getAttribute("aria-label");
+
       const parts = await detailsParts(page);
 
-      if (pinned[0]?.label !== "This entry's picture, 3 pins") {
-        problems.push(
-          `the pinned picture's tile reads ${JSON.stringify(pinned)}`
-        );
+      if (pinned !== "Screenshot · Picture, 3 pins") {
+        problems.push(`the pinned picture's tile reads “${String(pinned)}”`);
       }
 
-      if (parts.indexOf("Pins") !== parts.indexOf("Attachments") + 1) {
+      if (
+        parts.findIndex((part) => part.startsWith("Pins")) !==
+        parts.indexOf("Attachments") + 1
+      ) {
         problems.push(
           `its pin labels don't sit under the tiles: ${JSON.stringify(parts)}`
         );
@@ -12759,8 +12784,13 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       await backToList(page);
       await details(page, 11);
 
-      if ((await title.count()) !== 1) {
-        problems.push("an image with a title must still show it");
+      const words =
+        (await page.locator("[data-details] > *").first().textContent()) ?? "";
+
+      if ((await title.count()) > 0 || !words.includes(IMAGE.title)) {
+        problems.push(
+          `an image with a title must show it in its words, with no Title field: the words read “${words}”`
+        );
       }
 
       return problems.length === 0 ? null : problems.join("; ");
@@ -12782,9 +12812,9 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
           .first()
           .evaluate(
             (part) =>
-              part.matches("[data-field-place]") &&
               part.contains(document.activeElement) &&
-              document.activeElement instanceof HTMLTextAreaElement
+              document.activeElement instanceof HTMLElement &&
+              document.activeElement.isContentEditable
           );
 
       await page.waitForTimeout(100);
@@ -12799,14 +12829,8 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       const file = { label: await focusedLabel(page), words: await inWords() };
 
-      return isDeepStrictEqual(image, {
-        label: "Caption, copied with the image",
-        words: true,
-      }) &&
-        isDeepStrictEqual(file, {
-          label: "Caption, copied with the file",
-          words: true,
-        })
+      return isDeepStrictEqual(image, { label: "Edit item", words: true }) &&
+        isDeepStrictEqual(file, { label: "Edit item", words: true })
         ? null
         : `Return in details left the keyboard on ${JSON.stringify({ file, image })}, not in the words box at the top`;
     },
@@ -12822,7 +12846,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     check: async (page) => {
       const problems: string[] = [];
 
-      for (const name of ["Description", "Title"]) {
+      for (const name of ["Description"]) {
         const box = page.getByRole("textbox", { exact: true, name });
 
         // oxlint-disable-next-line no-await-in-loop -- one field after another.
@@ -13428,6 +13452,152 @@ const R12_ROW_SCENES: readonly Scene[] = [
     data: { view: attachView([R12_NOTE_SHOT]) },
     layoutCheck: true,
     name: "r12-row-note-picture",
+    page: "shelf",
+  },
+];
+
+/** Where a scene's fake home folder is, on each system. */
+const R12_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Users/someone",
+  windows: "C:\\Users\\someone",
+};
+
+/** A typed note with a file attached through Attach file, which keeps the folder it came from. */
+const r12NoteFile = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+
+  return {
+    ...base(1310, 20),
+    attachments: [
+      {
+        ...attachedFile(62, "keys.pdf", 2_480_000),
+        origin: [R12_HOME[platform], "Projects", "Handover", "keys.pdf"].join(
+          separator
+        ),
+      },
+    ],
+    html: null,
+    kind: "text",
+    links: [],
+    text: "Hand the keys over on Friday",
+    via: "typed",
+  };
+};
+
+const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
+  macos: "~/Projects/Handover",
+  windows: "~\\Projects\\Handover",
+};
+
+const R12_DETAILS_SCENES: readonly Scene[] = [
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    // A note's attached file shows the folder it came from in Source, with the action that shows it, which asks main by its ids.
+    act: async (page) => {
+      await details(page, 1310);
+    },
+    check: async (page) => {
+      const view = page.locator("[data-details-view]");
+      const folder = R12_FOLDER_SHOWN[platform];
+
+      if (!(await view.getByText(folder, { exact: true }).isVisible())) {
+        return `details' Source must say “${folder}”, where the attached file came from`;
+      }
+
+      const action = view.getByRole("button", {
+        exact: true,
+        name: ORIGIN_ACTION[platform],
+      });
+
+      if (!(await action.isVisible())) {
+        return `details' Source has no ${ORIGIN_ACTION[platform]}`;
+      }
+
+      const shown = (await page.locator("body").textContent()) ?? "";
+
+      if (shown.includes(R12_HOME[platform])) {
+        return `the page shows the home folder ${R12_HOME[platform]}`;
+      }
+
+      await action.click();
+
+      const all = await calls(page);
+
+      const sent = all.filter((call) => call.call === "showAttachmentFile");
+
+      return isDeepStrictEqual(sent, [
+        {
+          arg: { attachmentId: uuid(962), id: uuid(1310) },
+          call: "showAttachmentFile",
+        },
+      ])
+        ? null
+        : `${ORIGIN_ACTION[platform]} must ask main to show the attached file by its ids, not ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...shelfView(),
+        doc: { ...DOC, items: [r12NoteFile(platform)] },
+        home: R12_HOME[platform],
+      },
+    },
+    layoutCheck: true,
+    name: `r12-details-attached-origin-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+  })),
+  {
+    // A screenshot entry's details hold its title and caption in one words box, as a note's do: no Caption, no Title, and Return types in the words' own editor.
+    act: async (page) => {
+      await details(page, 11);
+    },
+    check: async (page) => {
+      const [captions, titles] = await Promise.all([
+        page.getByRole("textbox", { name: /^Caption/u }).count(),
+        page.getByRole("textbox", { exact: true, name: "Title" }).count(),
+      ]);
+
+      if (captions > 0 || titles > 0) {
+        return `the screenshot entry's details show ${captions} Caption and ${titles} Title fields, not one words box`;
+      }
+
+      const words =
+        (await page.locator("[data-details] > *").first().textContent()) ?? "";
+
+      if (!words.includes(IMAGE.title) || !words.includes(IMAGE.note)) {
+        return `details' words box reads “${words}”, not the title and the caption`;
+      }
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+
+      const editor = await focusedLabel(page);
+
+      return editor === "Edit item"
+        ? null
+        : `Return in the screenshot entry's details put the keyboard in “${editor}”, not in the words' own editor`;
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "r12-details-one-words-box",
+    page: "shelf",
+  },
+  {
+    // An image entry holding 12 attachments holds 13 with its own picture: the count reads 13, never 13/12.
+    act: async (page) => {
+      await details(page, 902);
+    },
+    check: async (page) => {
+      const counts = await page
+        .getByRole("region", { name: "Attachments" })
+        .getByText(/^\d+(?:\/\d+)?$/u)
+        .allTextContents();
+
+      return isDeepStrictEqual(counts, ["13"])
+        ? null
+        : `the Attachments count reads ${JSON.stringify(counts)}, not “13”`;
+    },
+    data: { view: attachView([ATTACH_IMAGE]) },
+    name: "r12-details-count-13",
     page: "shelf",
   },
 ];
@@ -14258,20 +14428,17 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A picture's Title, Caption and pin labels: the same tint, no ring, the words where they were, each on a filled box.
+    // A picture's pin labels: the same tint, no ring, the words where they were, each on a filled box.
     act: async (page) => {
       await details(page, 11);
-      await page.getByRole("textbox", { exact: true, name: "Title" }).focus();
+      await pinLabelBox(page).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(
-        page.getByRole("textbox", { exact: true, name: "Title" })
-      );
+      const { background: cue } = await fieldLook(pinLabelBox(page));
 
       const looks = await inPlaceLooks(page, [
-        alwaysField("Title", "Title"),
-        alwaysField("Caption", "Caption, copied with the image"),
         alwaysField("Pin 1's label", "Label for pin 1"),
+        alwaysField("Pin 2's label", "Label for pin 2"),
       ]);
 
       const problems = [
@@ -17092,6 +17259,7 @@ const SCENES: readonly Scene[] = [
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
   ...R12_ROW_SCENES,
+  ...R12_DETAILS_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
