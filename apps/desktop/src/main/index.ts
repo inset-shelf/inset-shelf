@@ -966,12 +966,16 @@ const start = async (): Promise<void> => {
       via: "screenshot",
     });
 
-    if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via: "screenshot" });
-      tutorial.complete(SHELF_TASK_IDS.screenshot);
+    const item = id === null ? undefined : controller.item(id);
+
+    if (item === undefined) {
+      return null;
     }
 
-    return id;
+    e2eLog("itemAdded", { itemId: item.id, kind: "image", via: "screenshot" });
+    tutorial.complete(SHELF_TASK_IDS.screenshot);
+
+    return { attachment: ownAttachmentId(item), item: item.id };
   };
 
   /** The screenshot attached to an item, named as the system names a screenshot. */
@@ -2548,21 +2552,23 @@ const start = async (): Promise<void> => {
       },
       addToShelf: (seq) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const placed = await shotSaves.addToShelf(seq);
 
-          if (id !== null) {
-            shotLanded("shelf", id);
+          if (placed !== null) {
+            shotLanded("shelf", placed.item);
           }
         })();
       },
       annotate: (seq) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const placed = await shotSaves.addToShelf(seq);
 
           // Not saved: the card says why and offers Retry.
-          if (id === null) {
+          if (placed === null) {
             return;
           }
+
+          const { item: id } = placed;
 
           // An open drawing keeps its marks; the screenshot is only saved then.
           if (drawing.isVisible()) {
@@ -2574,12 +2580,9 @@ const start = async (): Promise<void> => {
           controller.focus(id, { keepDetails: true });
 
           // Unsaved marks that took the window meanwhile keep it; the screenshot is only saved then.
-          const item = controller.item(id);
-
           if (
-            item !== undefined &&
             !(await openPicture({
-              attachmentId: ownAttachmentId(item),
+              attachmentId: placed.attachment,
               id,
               kind: "attachment",
               row: true,

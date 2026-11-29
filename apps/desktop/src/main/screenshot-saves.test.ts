@@ -178,16 +178,22 @@ const setup = () => {
     type: "compose",
   });
 
-  const saves = createShotSaves<CardShot>({
-    addItem: (image) =>
-      controller.apply({
+  const shotSaves = createShotSaves<CardShot>({
+    // As index.ts wires it: the item, and its own picture's attachment id.
+    addItem: (image) => {
+      const id = controller.apply({
         context: null,
         image,
         pins: [],
         source: null,
         type: "addImage",
         via: "screenshot",
-      }),
+      });
+
+      return id === null
+        ? null
+        : { attachment: AttachmentIdSchema.parse(id), item: id };
+    },
     attach: (image, id) => {
       // A deleted item or a full one takes nothing, as attachResult in attachments.ts says it.
       if (controller.item(id) === undefined) {
@@ -279,7 +285,17 @@ const setup = () => {
   });
 
   // As index.ts wires it: the card looks again after every change to the shelf or its save.
-  controller.subscribe(saves.retarget);
+  controller.subscribe(shotSaves.retarget);
+
+  /** The save path, its Add to Shelf answering with the item alone, as most cases read it. */
+  const saves = {
+    ...shotSaves,
+    addToShelf: async (seq: number): Promise<ItemId | null> => {
+      const placed = await shotSaves.addToShelf(seq);
+
+      return placed?.item ?? null;
+    },
+  };
 
   const note = ItemIdSchema.parse(noteId);
 
@@ -388,6 +404,7 @@ const setup = () => {
     /** Where the card said its screenshot was saved, when a write other than its own save landed it. */
     saved,
     saves,
+    shotSaves,
     view: () => view,
   };
 };
@@ -1129,6 +1146,21 @@ describe("a save that gave up waiting while its write was still on its way", () 
     expect(card.attachmentsOn(card.note)).toBe(1);
     expect(card.disk().at(-1)).toStrictEqual({ attached: 1, items: 0 });
     expect(card.view()).toBeNull();
+  });
+
+  it("names the item and the picture Add to Shelf made, and Retry names the same two", async () => {
+    const { card, end } = await waitedOut("shelf");
+
+    end(DISK_REFUSES);
+    await settled(card);
+
+    const retried = await card.shotSaves.addToShelf(1);
+    const row = rowOf(card);
+
+    expect(retried).toStrictEqual({
+      attachment: AttachmentIdSchema.parse(row),
+      item: row,
+    });
   });
 
   it("says saved once when Retry waits for that write and it lands", async () => {
