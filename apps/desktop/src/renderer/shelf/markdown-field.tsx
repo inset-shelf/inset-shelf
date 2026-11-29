@@ -80,21 +80,28 @@ const fieldAttributes = (
 };
 
 /**
- * A field that fits shows whole. A taller one keeps its first line where it
- * is when that shows, else its item's top comes into view.
+ * A field that fits shows whole and returns true. A taller one keeps its
+ * first line where it is when that shows, else its item's top comes into
+ * view, and returns false so the caret can sit at the visible start.
  */
-const revealField = (field: HTMLElement): void => {
+const revealField = (field: HTMLElement): boolean => {
   const list = field.closest<HTMLElement>(".shelf-list, [data-details-view]");
   const box = field.getBoundingClientRect();
   const view = list?.getBoundingClientRect();
 
   if (view === undefined || box.height <= view.height) {
     field.scrollIntoView({ block: "nearest" });
-  } else if (box.top < view.top || box.top > view.bottom - 24) {
+
+    return true;
+  }
+
+  if (box.top < view.top || box.top > view.bottom - 24) {
     (field.closest<HTMLElement>("[data-item-id]") ?? field).scrollIntoView({
       block: "start",
     });
   }
+
+  return false;
 };
 
 /**
@@ -240,14 +247,15 @@ export const MarkdownField = ({
     editorRef.current = editor;
   }, [editor]);
 
-  // Opened for typing, the caret goes to the end, but the list keeps the note's start in view.
+  // Opened for typing, a note that fits puts the caret at the end; a taller one keeps its start and caret in view.
   useEffect(() => {
     if (!autoFocus || editor === null) {
       return;
     }
 
-    editor.commands.focus("end", { scrollIntoView: false });
-    revealField(editor.view.dom);
+    const fits = revealField(editor.view.dom);
+
+    editor.commands.focus(fits ? "end" : "start", { scrollIntoView: false });
   }, [autoFocus, editor]);
 
   // The value set from outside (cleared after adding a note) replaces what is typed.
