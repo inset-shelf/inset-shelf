@@ -29,7 +29,9 @@ const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
 while ($null -ne [Console]::In.ReadLine()) {
-  [Console]::Out.WriteLine([InsetShelf.Clipboard]::GetClipboardSequenceNumber())
+  # 0 means the counter couldn't be read (no clipboard access): unknown, never a counter to compare.
+  $sequence = [InsetShelf.Clipboard]::GetClipboardSequenceNumber()
+  [Console]::Out.WriteLine($(if ($sequence -eq 0) { 'none' } else { $sequence }))
   [Console]::Out.Flush()
 }
 `;
@@ -74,8 +76,11 @@ export const sequenceCommand = (
   return null;
 };
 
+/** What the helper answers when the system has no counter to give (Windows answers 0 without clipboard access). */
+const UNKNOWN = "none";
+
 /** Starting the helper (PowerShell compiles a small type first) may take a while; an answer after that doesn't. */
-const START_TIMEOUT_MS = 10_000;
+const START_TIMEOUT_MS = 5000;
 const ANSWER_TIMEOUT_MS = 1000;
 
 /** After this many helpers fail, the counter is given up on and reads fall back to reading twice. */
@@ -102,8 +107,10 @@ const spawnHidden: Spawn = ({ args, file }) =>
   spawn(file, args, { stdio: "pipe", windowsHide: true });
 
 export interface SequenceReader {
-  /** The counter now; null while the helper is starting, when it failed, or where there is none. */
+  /** The counter now, waiting for the helper to start; null when it failed, the system had none, or there is no helper. */
   readonly read: ClipboardSequence;
+  /** Starts the helper ahead of the first read, so that read doesn't wait for it. */
+  readonly start: () => void;
   /** Ends the helper. */
   readonly stop: () => void;
 }
@@ -118,13 +125,12 @@ interface Helper {
 }
 
 /**
- * The counter read through the helper, started on the first read. Reads are answered one at a time. The
- * first read only starts the helper and answers null: what the counter is for (a clipboard read) falls
- * back to reading twice meanwhile, rather than waiting for PowerShell to start.
+ * The counter read through the helper, started by `start` (at launch) or else by the first read. Reads are
+ * answered one at a time, and a read made while the helper starts waits for its first answer.
  */
 export const createSequenceReader = (
   command: SequenceCommand | null,
-  start: Spawn = spawnHidden
+  spawnHelper: Spawn = spawnHidden
 ): SequenceReader => {
   let helper: Helper | null = null;
   let failures = 0;
@@ -167,7 +173,7 @@ export const createSequenceReader = (
     let child: HelperProcess;
 
     try {
-      child = start(command);
+      child = spawnHelper(command);
     } catch {
       failures += 1;
 
@@ -228,6 +234,14 @@ export const createSequenceReader = (
     asked.child.stdin.write("\n");
 
     const text = (await answered) ? (asked.line?.trim() ?? "") : "";
+
+    // The helper is working but the system couldn't give the counter this time.
+    if (text === UNKNOWN) {
+      asked.ready = true;
+
+      return null;
+    }
+
     const value = Number(text);
 
     if (text === "" || !Number.isSafeInteger(value)) {
@@ -242,27 +256,33 @@ export const createSequenceReader = (
     return value;
   };
 
+  const start = (): void => {
+    if (helper !== null) {
+      return;
+    }
+
+    helper = launch();
+
+    if (helper !== null) {
+      const warming = helper;
+
+      void serial(async () => await ask(warming, START_TIMEOUT_MS));
+    }
+  };
+
   const read: ClipboardSequence = async () => {
-    if (helper === null) {
-      helper = launch();
-
-      if (helper !== null) {
-        const warming = helper;
-
-        // Warms up in the background; this read doesn't wait for it.
-        void serial(async () => await ask(warming, START_TIMEOUT_MS));
-      }
-
-      return null;
-    }
-
-    if (!helper.ready) {
-      return null;
-    }
+    start();
 
     const current = helper;
 
-    return await serial(async () => await ask(current, ANSWER_TIMEOUT_MS));
+    if (current === null) {
+      return null;
+    }
+
+    // Queued behind the helper's first answer, so a read made while it starts waits for it.
+    return await serial(async () =>
+      current.ready ? await ask(current, ANSWER_TIMEOUT_MS) : null
+    );
   };
 
   const stop = (): void => {
@@ -274,5 +294,5 @@ export const createSequenceReader = (
     }
   };
 
-  return { read, stop };
+  return { read, start, stop };
 };

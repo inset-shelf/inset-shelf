@@ -522,6 +522,11 @@ const start = async (): Promise<void> => {
   // Not on Linux, where the synthetic copy has never been tried.
   const selectionCapture = isMac || process.platform === "win32";
 
+  // Started now, so the first Double Shift finds the clipboard's change counter ready.
+  if (selectionCapture) {
+    clipboardSequence.start();
+  }
+
   // macOS 27 renamed the Accessibility list the onboarding names.
   const macVersion = osMajor(process.getSystemVersion());
 

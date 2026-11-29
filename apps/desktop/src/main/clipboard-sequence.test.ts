@@ -67,13 +67,12 @@ describe(sequenceCommand, () => {
 });
 
 describe(createSequenceReader, () => {
-  it("answers null while the helper starts, then the counter", async () => {
+  it("waits for the helper to start, then answers the counter", async () => {
     let count = 41;
     const helper = fakeHelper(() => String((count += 1)));
     const reader = createSequenceReader(COMMAND, helper.start);
 
-    await expect(reader.read()).resolves.toBeNull();
-    await settle();
+    // 42 is the helper's first answer, which only shows it started.
     await expect(reader.read()).resolves.toBe(43);
     await expect(reader.read()).resolves.toBe(44);
     expect(helper.spawned).toHaveLength(1);
@@ -86,24 +85,36 @@ describe(createSequenceReader, () => {
     const helper = fakeHelper(() => String((count += 1)));
     const reader = createSequenceReader(COMMAND, helper.start);
 
-    await reader.read();
-    await settle();
+    reader.start();
 
     const answers = await Promise.all([reader.read(), reader.read()]);
 
     expect(answers.toSorted((a, b) => (a ?? 0) - (b ?? 0))).toStrictEqual([
       2, 3,
     ]);
+    expect(helper.spawned).toHaveLength(1);
+  });
+
+  it("answers null when the system has no counter, and keeps the helper", async () => {
+    let answer = "none";
+    const helper = fakeHelper(() => answer);
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.read()).resolves.toBeNull();
+    await expect(reader.read()).resolves.toBeNull();
+    answer = "5";
+    await expect(reader.read()).resolves.toBe(5);
+    expect(helper.spawned).toHaveLength(1);
+    expect(helper.spawned[0]?.killed).toBeFalsy();
   });
 
   it("gives up on a helper that answers something other than a counter", async () => {
     const helper = fakeHelper(() => "not a number");
     const reader = createSequenceReader(COMMAND, helper.start);
 
-    await reader.read();
-    await settle();
+    await expect(reader.read()).resolves.toBeNull();
     expect(helper.spawned[0]?.killed).toBeTruthy();
-    // A new helper is started, and the read doesn't wait for it.
+    // The next read starts a new helper.
     await expect(reader.read()).resolves.toBeNull();
     expect(helper.spawned).toHaveLength(2);
   });
