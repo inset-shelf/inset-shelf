@@ -6071,6 +6071,156 @@ const callsTo = async (page: Page, names: readonly string[]) => {
   return sent.filter((each) => names.includes(each.call));
 };
 
+const InkSchema = z.object({
+  fill: z.string(),
+  foreground: z.string(),
+  ink: z.string(),
+  muted: z.string(),
+  pill: z.string(),
+});
+
+/** A pill's end control's colours: its own words and fill, the pill's fill, and the theme's muted and foreground ink. */
+const inkOf = async (action: Locator) =>
+  InkSchema.parse(
+    await action.evaluate((element) => {
+      const probe = (css: string): string => {
+        const span = document.createElement("span");
+
+        span.style.color = css;
+        element.append(span);
+        const { color } = getComputedStyle(span);
+        span.remove();
+
+        return color;
+      };
+
+      return {
+        fill: getComputedStyle(element).backgroundColor,
+        foreground: probe("var(--foreground)"),
+        ink: getComputedStyle(element).color,
+        muted: probe("var(--muted-foreground)"),
+        pill: getComputedStyle(element.parentElement ?? element)
+          .backgroundColor,
+      };
+    })
+  );
+
+const CLEAR = "rgba(0, 0, 0, 0)";
+
+/** The thin rules between two boxes of a pill: where each sits. */
+const rulesBetween = async (
+  pill: Locator,
+  left: number,
+  right: number
+): Promise<readonly z.infer<typeof BoxSchema>[]> =>
+  z.array(BoxSchema).parse(
+    await pill.evaluate(
+      (element, gap) =>
+        [...element.querySelectorAll("*")].flatMap((child) => {
+          const {
+            bottom,
+            left: from,
+            right: to,
+            top,
+          } = child.getBoundingClientRect();
+
+          return to - from > 0 &&
+            to - from <= 1.5 &&
+            from >= gap.left - 0.5 &&
+            to <= gap.right + 0.5 &&
+            getComputedStyle(child).backgroundColor !== "rgba(0, 0, 0, 0)"
+            ? [{ bottom, left: from, right: to, top }]
+            : [];
+        }),
+      { left, right }
+    )
+  );
+
+/**
+ * A pill's end control as the owner chose it (release/r10/review/pill-divider-zoom.png, row B):
+ * plain muted words or ×, no chip behind them, set off from the pill's words
+ * by a short rule; pointing at it turns it the foreground ink and leaves the
+ * pill's fill alone. Why and Try again show the double Shift in muted ink, as
+ * the system writes it, and name it. What looks otherwise, or null.
+ */
+const plainOffer = async (
+  page: Page,
+  words: Locator,
+  action: Locator,
+  label: string | null
+): Promise<string | null> => {
+  const pill = action.locator("..");
+  const box = await boxOf(pill);
+  const said = await boxOf(words);
+  const offer = await boxOf(action);
+  const rules = await rulesBetween(pill, said.right, offer.left);
+  const [rule] = rules;
+
+  if (
+    rules.length !== 1 ||
+    rule === undefined ||
+    tall(rule) > tall(box) * 0.6 ||
+    Math.abs(middle(rule) - middle(box)) > 1
+  ) {
+    return `one short rule, centred, must part the words from the offer: ${JSON.stringify({ pill: box, rules })}`;
+  }
+
+  const rest = await inkOf(action);
+
+  await action.hover();
+  await page.waitForTimeout(200);
+
+  const pointed = await inkOf(action);
+
+  const mac =
+    (await page.evaluate("navigator.userAgent.includes('Mac')")) === true;
+
+  const hint = mac ? "⇧⇧" : "Shift ×2";
+
+  // The keys' own ink while the offer is pointed at: they stay muted.
+  const keysInk = await action.evaluate((element, text) => {
+    const keys = [...element.querySelectorAll("*")].find(
+      (child) => child.textContent.trim() === text
+    );
+
+    return keys === undefined ? null : getComputedStyle(keys).color;
+  }, hint);
+
+  await page.mouse.move(1, 1);
+
+  if (
+    rest.fill !== CLEAR ||
+    pointed.fill !== CLEAR ||
+    pointed.pill !== rest.pill
+  ) {
+    return `the offer must have no chip, at rest or pointed at: ${JSON.stringify({ pointed, rest })}`;
+  }
+
+  if (rest.ink !== rest.muted || pointed.ink !== pointed.foreground) {
+    return `the offer must be muted, and foreground when pointed at: ${JSON.stringify({ pointed, rest })}`;
+  }
+
+  if (label === null) {
+    return null;
+  }
+
+  // The words and the keys, spaces aside: the page sets them apart by a gap, not a space.
+  const read = (await action.textContent()) ?? "";
+  const shown = read.replaceAll(/\s+/gu, "");
+
+  const named = await page
+    .getByRole("button", {
+      name: `${label} (${mac ? "⇧ ⇧" : "Shift Shift"} again)`,
+    })
+    .count();
+
+  return shown === `${label}${hint}`.replaceAll(" ", "") &&
+    keysInk === pointed.muted &&
+    named === 1
+    ? null
+    : `the offer must read “${label} ${hint}”, the keys muted, and name them: ${JSON.stringify({ keysInk, named, shown })}`;
+};
+
 const recallView = (count: number, label: string) => ({
   corner: "bottom-right",
   count,
@@ -6085,10 +6235,20 @@ const recallChecks = async (page: Page): Promise<string | null> => {
     return "the recall pill must not offer Why";
   }
 
-  await page.getByRole("button", { name: /^\d+ items? from /u }).click();
-  await page
-    .getByRole("button", { name: "Don’t show for this place again" })
-    .click();
+  const words = page.getByRole("button", { name: /^\d+ items? from /u });
+
+  const close = page.getByRole("button", {
+    name: "Don’t show for this place again",
+  });
+
+  const look = await plainOffer(page, words, close, null);
+
+  if (look !== null) {
+    return look;
+  }
+
+  await words.click();
+  await close.click();
 
   const sent = await callsTo(page, ["open", "dismiss"]);
 
@@ -6215,8 +6375,16 @@ const PILL_SCENES: readonly Scene[] = (
   [
     {
       check: async (page) => {
-        await page.getByRole("button", { name: /Saved to Inbox/u }).click();
-        await page.getByRole("button", { name: /^Why/u }).click();
+        const words = page.getByRole("button", { name: /^Saved to Inbox/u });
+        const why = page.getByRole("button", { name: /^Why/u });
+        const look = await plainOffer(page, words, why, "Why");
+
+        if (look !== null) {
+          return look;
+        }
+
+        await words.click();
+        await why.click();
 
         const sent = await callsTo(page, ["open", "why"]);
 
@@ -6229,10 +6397,19 @@ const PILL_SCENES: readonly Scene[] = (
       },
       data: { view: pillNotice("Saved to Inbox") },
       name: "pill-why-offer",
+      platforms: ["macos", "windows"],
     },
     {
+      check: async (page) =>
+        await plainOffer(
+          page,
+          page.getByRole("button", { name: /^Saved to /u }),
+          page.getByRole("button", { name: /^Why/u }),
+          "Why"
+        ),
       data: { view: pillNotice(`Saved to ${SECTION_PHRASE}`) },
       name: "pill-why-offer-long-section",
+      platforms: ["macos", "windows"],
     },
     {
       data: { view: pillNotice(`Saved to ${SECTION_WORD}`) },
@@ -6340,7 +6517,20 @@ const PILL_SCENES: readonly Scene[] = (
           return "words that couldn't be written must be offered without taking the keyboard";
         }
 
-        await page.getByRole("button", { name: /^Try again/u }).click();
+        const again = page.getByRole("button", { name: /^Try again/u });
+
+        const look = await plainOffer(
+          page,
+          page.getByRole("button", { name: /wasn’t saved/u }),
+          again,
+          "Try again"
+        );
+
+        if (look !== null) {
+          return look;
+        }
+
+        await again.click();
 
         const sent = await callsTo(page, ["why", "saveWhy"]);
 
@@ -6360,6 +6550,7 @@ const PILL_SCENES: readonly Scene[] = (
       },
       height: 72,
       name: "pill-why-failed",
+      platforms: ["macos", "windows"],
       width: 360,
     },
     {
@@ -6371,6 +6562,7 @@ const PILL_SCENES: readonly Scene[] = (
       check: recallChecks,
       data: { view: recallView(3, "GitHub · acme/app #12") },
       name: "pill-recall",
+      platforms: ["macos", "windows"],
     },
     {
       data: { view: recallView(1, "Notes · Standup") },
@@ -10283,25 +10475,27 @@ const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
 
 const POLISH_SCENES: readonly Scene[] = [
   {
-    // The capture pill: one pill, its offer an inset chip inside it rather than a second half behind a rule.
+    // The capture pill: one row, its words and then Why in plain muted ink past a short rule (release/r10/review/pill-divider-zoom.png, row B); pointing at the words tints the whole pill.
     check: async (page) => {
       const words = page.getByRole("button", { name: /^Saved to Test/u });
       const why = page.getByRole("button", { name: /^Why/u });
-      const pill = await boxOf(words.locator(".."));
-      const offer = await boxOf(why);
+      const look = await plainOffer(page, words, why, "Why");
 
-      const ruled = await why.evaluate(
-        (element) => getComputedStyle(element).borderLeftWidth !== "0px"
-      );
+      if (look !== null) {
+        return look;
+      }
 
-      const insets = [
-        offer.top - pill.top,
-        pill.bottom - offer.bottom,
-        pill.right - offer.right,
-      ];
+      const rest = await inkOf(why);
 
-      if (ruled || insets.some((inset) => inset < 3 || inset > 6)) {
-        return `Why must sit inside the pill, 3–6 px from its edges, with no rule: ${JSON.stringify({ insets, ruled })}`;
+      await words.hover();
+      await page.waitForTimeout(200);
+
+      const tinted = await inkOf(why);
+
+      await page.mouse.move(1, 1);
+
+      if (tinted.pill === rest.pill) {
+        return `pointing at the words must tint the whole pill: ${rest.pill}`;
       }
 
       return await legible([
@@ -10313,6 +10507,7 @@ const POLISH_SCENES: readonly Scene[] = [
     data: { view: pillNotice("Saved to Test") },
     name: "polish-pill-why",
     page: "toast",
+    platforms: ["macos", "windows"],
   },
   {
     // From here, on: the search says from:here once, the chip marks it in the pin's tint and takes it off, and nothing in the field is faint.
