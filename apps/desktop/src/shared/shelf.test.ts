@@ -1353,6 +1353,31 @@ describe("attachments on an item (format 4)", () => {
     ]);
   });
 
+  it("keeps where an attached picture or file was on disk, through a save, and drops a path that reads odd while keeping the attachment", () => {
+    const text = shelfWithAttachments([
+      {
+        ...attachedImage(30),
+        origin: "C:\\Users\\someone\\Pictures\\Plan.png",
+      },
+      { ...attachedFile(40), origin: "/Users/someone/Quotes/Quote.pdf" },
+    ]);
+
+    const doc = parseShelfDocument(text);
+
+    expect(doc).toStrictEqual(JSON.parse(text));
+    expect(parseShelfDocument(JSON.stringify(doc))).toStrictEqual(doc);
+
+    const odd = parseShelfDocument(
+      shelfWithAttachments([
+        { ...attachedFile(40), origin: "Quotes/Quote.pdf" },
+      ])
+    );
+
+    expect(odd?.items[0]?.attachments).toStrictEqual([
+      { ...attachedFile(40), origin: undefined },
+    ]);
+  });
+
   it(`holds at most ${ATTACHMENTS_MAX}, each id once, and only files the app named`, () => {
     const full = Array.from({ length: ATTACHMENTS_MAX }, (_, at) =>
       attachedFile(30 + at * 2)

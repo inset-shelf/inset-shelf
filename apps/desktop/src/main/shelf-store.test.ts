@@ -866,6 +866,41 @@ describe("attachments on an item (format 4)", () => {
     });
   });
 
+  it("keeps where a note's attached file was on disk, through a save and a reopen", async () => {
+    const origin = "/Users/someone/Quotes/File 1.pdf";
+
+    const note = withNote(emptyShelf(SECTION), "Quote");
+
+    await writeFile(
+      path.join(dir, "shelf.json"),
+      JSON.stringify({
+        ...note,
+        items: note.items.map((item) => ({
+          ...item,
+          attachments: [{ ...attachedFile(1, REPORT), origin }],
+        })),
+      })
+    );
+
+    const store = await openShelfStore(dir, options);
+    const opened = store.initial.items.flatMap((item) => item.attachments);
+
+    await store.save({
+      ...store.initial,
+      items: store.initial.items.map((item) => ({ ...item, done: true })),
+    });
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      opened,
+      reopened: reopened.initial.items.flatMap((item) => item.attachments),
+    }).toStrictEqual({
+      opened: [{ ...attachedFile(1, REPORT), origin }],
+      reopened: [{ ...attachedFile(1, REPORT), origin }],
+    });
+  });
+
   it("keeps attached files the shelf, its previous version or a set-aside file names through the tidy-up, and deletes one nothing names", async () => {
     const store = await openShelfStore(dir, options);
     const write = async () => await store.writeAttachment(new Uint8Array([1]));
