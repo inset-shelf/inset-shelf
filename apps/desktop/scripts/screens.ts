@@ -793,6 +793,7 @@ const tutorialView = (options: {
               options.whatsNew === "one"
                 ? WHATS_NEW_RELEASES.slice(0, 1)
                 : WHATS_NEW_RELEASES,
+            request: 0,
             title: "What’s new",
             tour: true,
           },
@@ -4420,6 +4421,87 @@ const SCENES: readonly Scene[] = [
     name: "tutorial-whats-new",
     page: "shelf",
   },
+  {
+    // Help › What's New during a search: the search clears, so the card shows at once.
+    act: async (page) => {
+      await page.getByPlaceholder("Search or due:today").fill("zzz");
+      await page.waitForTimeout(150);
+
+      const asked = tutorialView({ checklist: false, whatsNew: "one" });
+
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify({
+          ...asked,
+          whatsNew: { ...asked.whatsNew, request: 1 },
+        })})`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Updates when you choose"),
+        async (on) =>
+          (await on.getByPlaceholder("Search or due:today").inputValue()) === ""
+            ? null
+            : "asking for What’s New must clear the search",
+      ]),
+    data: {
+      tutorial: tutorialView({ checklist: false }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-from-search",
+    page: "shelf",
+  },
+  ...([false, true] as const).map((fromDetails) => ({
+    // Help › What's New with the card up but scrolled past (and an item's details open): the card comes back into view.
+    act: async (page: Page) => {
+      await page.evaluate(
+        "{ const list = document.querySelector('.shelf-list'); list.scrollTop = list.scrollHeight; }"
+      );
+
+      if (fromDetails) {
+        await details(page, 10);
+      }
+
+      await page.waitForTimeout(150);
+
+      const asked = tutorialView({ checklist: false, whatsNew: "one" });
+
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify({
+          ...asked,
+          whatsNew: { ...asked.whatsNew, request: 1 },
+        })})`
+      );
+      await page.waitForTimeout(400);
+    },
+    check: async (page: Page) => {
+      const seen = z
+        .object({ inside: z.boolean(), scrolled: z.number() })
+        .parse(
+          await page.evaluate(`(() => {
+            const list = document.querySelector(".shelf-list:not([data-details])");
+            const card = document.querySelector("[data-coach='whats-new']");
+            if (list === null || card === null) return { inside: false, scrolled: -1 };
+            const box = card.getBoundingClientRect();
+            const view = list.getBoundingClientRect();
+            return { inside: box.top >= view.top - 1 && box.top < view.bottom, scrolled: list.scrollTop };
+          })()`)
+        );
+
+      return seen.inside
+        ? null
+        : `the What’s new card must be in view after the menu asks for it (list at ${seen.scrolled})`;
+    },
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
+      view: shelfView(),
+    },
+    name: fromDetails
+      ? "tutorial-whats-new-from-details"
+      : "tutorial-whats-new-scrolled-past",
+    page: "shelf" as const,
+  })),
   {
     // Releases skipped: each one under its version, newest first.
     check: async (page) =>

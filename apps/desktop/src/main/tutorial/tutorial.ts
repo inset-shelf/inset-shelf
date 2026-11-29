@@ -112,6 +112,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   let celebrating = false;
   // What's new shows the releases after this one, while open; set at load or by Help › What's New.
   let notesSince: string | null = null;
+  let notesRequest = 0;
 
   const tasks = new Map(deps.tasks.map((task) => [task.id, task]));
   const hints = new Map(deps.hints.map((hint) => [hint.id, hint]));
@@ -189,8 +190,9 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     }
 
     return {
-      collapsed: saved.notesCollapsed ?? false,
+      collapsed: saved.notesFolded === notes.current,
       releases: releases.map(({ changes, version }) => ({ changes, version })),
+      request: notesRequest,
       title: notes.title,
       tour: releases.some((each) => each.spotlight.length > 0),
     };
@@ -346,7 +348,12 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       deps.onChange();
     },
     collapseWhatsNew: (_page: string, action: Of<"collapseWhatsNew">) => {
-      change({ notesCollapsed: action.collapsed });
+      // Only this release's card stays folded: the next release's opens unfolded.
+      change({
+        notesFolded:
+          action.collapsed && notes !== null ? notes.current : undefined,
+      });
+
       deps.onChange();
     },
     dismissWhatsNew: () => {
@@ -579,11 +586,16 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       // A fresh install has nothing new to hear about: Getting started covers it all.
       saved = { ...freshRecord(), examples: [...ids], examplesSeeded: true };
 
-      if (notes !== null) {
+      if (first && notes !== null) {
         saved = { ...saved, notesSeen: notes.current };
       }
 
       persist();
+
+      // An install that ran before, without a record it can read, hears about this release as one from before What's new does.
+      if (!first) {
+        loadNotes();
+      }
     },
     pageClosed: (page) => {
       if (active?.page === page) {
@@ -602,7 +614,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         ...freshRecord(),
         examples: saved.examples,
         examplesSeeded: saved.examplesSeeded,
-        notesCollapsed: saved.notesCollapsed,
+        notesFolded: saved.notesFolded,
         notesSeen: saved.notesSeen,
       };
       celebrating = false;
@@ -649,8 +661,10 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
           ? seen
           : releaseBefore(notes.releases, newest.version);
 
-      if (saved.notesCollapsed === true) {
-        change({ notesCollapsed: false });
+      notesRequest += 1;
+
+      if (saved.notesFolded !== undefined) {
+        change({ notesFolded: undefined });
       }
 
       deps.onChange();
