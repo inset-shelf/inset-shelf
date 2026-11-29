@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
+import { attachmentIn, ownAttachment } from "@shared/entry";
 import {
   copiedNote,
   copiesAsShown,
@@ -12,9 +13,9 @@ import {
   listHtmlWithImage,
 } from "@shared/shelf";
 import type {
+  Attachment,
   AttachmentId,
   FileItem,
-  ImageItem,
   InlinePicture,
   InlinePictures,
   ItemId,
@@ -48,8 +49,12 @@ export interface CopyCommandDeps {
     picture: Picture,
     longSideMax?: number
   ) => ExportedPng | null;
-  /** A copy of the file under its own name, to put on the clipboard; null when it can't be read. */
-  readonly stageFile: (item: FileItem) => string | null;
+  /** A copy of an item's attachment under `name`, to put on the clipboard: a file as itself, a picture as a PNG with its pins drawn in; null when it can't be read. */
+  readonly stageAttachment: (
+    id: ItemId,
+    attachment: Attachment,
+    name: string
+  ) => string | null;
   readonly mac: boolean;
   /** The user's home folder: Copy with Details writes a file's folder from it as "~". */
   readonly home: string;
@@ -72,10 +77,15 @@ export interface CopyCommands {
   readonly copyList: (ids: readonly ItemId[]) => Promise<ActionResult>;
   /** The screenshot card's Copy: its own picture, so no save is waited for. */
   readonly copyScreenshot: (png: Uint8Array) => Promise<ActionResult>;
-  /** A new drawing's Copy and Save, as it was just added: its own picture, so no save is waited for. */
-  readonly copyDrawing: (item: ImageItem) => Promise<ActionResult>;
-  /** A new attached drawing's Copy and Save, as it was just attached: its own picture, so no save is waited for. */
-  readonly copyOwnPicture: (picture: Picture) => Promise<ActionResult>;
+  /**
+   * A new drawing's Copy and Save, as it was just made: its own picture, so
+   * no save is waited for. `copied`: the item the drawing made, which Copy
+   * may check off; null for one attached to an item.
+   */
+  readonly copyOwnPicture: (
+    picture: Picture,
+    copied: ItemId | null
+  ) => Promise<ActionResult>;
   /** Copy and Save for an attached picture: that picture alone, with its pins, once the disk holds it. */
   readonly copyPicture: (
     id: ItemId,
@@ -181,7 +191,11 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   };
 
   const fileData = (item: FileItem): Payload => {
-    const file = deps.stageFile(item);
+    const file = deps.stageAttachment(
+      item.id,
+      ownAttachment(item),
+      item.file.name
+    );
 
     if (file === null) {
       return { problem: "The file can’t be read." };
@@ -332,35 +346,29 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
 
       return result;
     },
-    copyDrawing: async (item) => {
-      const built = itemData(item);
+    copyOwnPicture: async (picture, copied) => {
+      const exported = deps.exportImage(picture);
 
-      if ("problem" in built) {
-        return { message: built.problem, ok: false };
+      if (exported === null) {
+        return { message: "The image can’t be read.", ok: false };
       }
 
-      const result = await deps.gate.copyOwn(built.data);
+      const result = await deps.gate.copyOwn({
+        "image/png": new Blob([exported.png], { type: "image/png" }),
+      });
 
-      if (result.ok) {
-        deps.onCopied([item.id], "item");
+      if (result.ok && copied !== null) {
+        deps.onCopied([copied], "item");
       }
 
       return result;
     },
-    copyOwnPicture: async (picture) => {
-      const exported = deps.exportImage(picture);
-
-      return exported === null
-        ? { message: "The image can’t be read.", ok: false }
-        : await deps.gate.copyOwn({
-            "image/png": new Blob([exported.png], { type: "image/png" }),
-          });
-    },
     copyPicture: async (id, attachmentId) =>
       await deps.gate.copy([id], (doc) => {
-        const attachment = itemIn(doc, id)?.attachments.find(
-          (candidate) => candidate.id === attachmentId
-        );
+        const item = itemIn(doc, id);
+
+        const attachment =
+          item === undefined ? null : attachmentIn(item, attachmentId);
 
         if (attachment?.kind !== "image") {
           return { problem: "This picture is no longer on the shelf." };

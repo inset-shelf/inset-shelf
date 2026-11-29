@@ -60,10 +60,6 @@ const ENTRY_POINTS: Record<keyof CopyCommands, EntryPoint> = {
     run: async (commands, items) => await commands.copyDetails(items.text),
     waitsForSave: true,
   },
-  copyDrawing: {
-    run: async (commands, items) => await commands.copyDrawing(items.drawing),
-    waitsForSave: false,
-  },
   copyList: {
     run: async (commands, items) =>
       await commands.copyList([items.text, items.image, items.file]),
@@ -71,7 +67,7 @@ const ENTRY_POINTS: Record<keyof CopyCommands, EntryPoint> = {
   },
   copyOwnPicture: {
     run: async (commands, items) =>
-      await commands.copyOwnPicture(items.drawing),
+      await commands.copyOwnPicture(items.drawing, items.image),
     waitsForSave: false,
   },
   copyPicture: {
@@ -275,7 +271,7 @@ const setup = async (
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
     },
-    stageFile: (item) => `/tmp/staged/${item.file.name}`,
+    stageAttachment: (_id, _attachment, name) => `/tmp/staged/${name}`,
   });
 
   const text = added(
@@ -405,7 +401,6 @@ describe(createCopyCommands, () => {
     expect(results).toStrictEqual([
       { name: "copy", result: NOT_SAVED },
       { name: "copyDetails", result: NOT_SAVED },
-      { name: "copyDrawing", result: { ok: true } },
       { name: "copyList", result: NOT_SAVED },
       { name: "copyOwnPicture", result: { ok: true } },
       { name: "copyPicture", result: NOT_SAVED },
@@ -416,11 +411,7 @@ describe(createCopyCommands, () => {
     expect(events.filter((event) => event === "save")).toStrictEqual(["save"]);
     await expect(
       Promise.all(written.map(async (contents) => await formats(contents[0])))
-    ).resolves.toStrictEqual([
-      { "image/png": "PNG" },
-      { "image/png": "PNG" },
-      { "image/png": "PNG" },
-    ]);
+    ).resolves.toStrictEqual([{ "image/png": "PNG" }, { "image/png": "PNG" }]);
     // Only the drawing is an item; the setting may check it off.
     expect(copied).toStrictEqual(["item:1"]);
     expect(controller.view().status.saveError).toBe("disk full");

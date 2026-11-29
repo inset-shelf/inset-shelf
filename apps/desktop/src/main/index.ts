@@ -24,6 +24,7 @@ import type {
   ShotSaveTo,
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
+import { attachmentIn, ownAttachmentId } from "@shared/entry";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import type { OnboardingView } from "@shared/onboarding";
@@ -36,6 +37,7 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  Attachment,
   AttachmentId,
   ItemContext,
   ItemId,
@@ -484,6 +486,17 @@ const exists = async (file: string): Promise<boolean> => {
   } catch {
     return false;
   }
+};
+
+/** The name an attachment drags out under: a file's own, an image item's own picture after its file or caption, any other picture after its name. */
+const dragName = (item: ShelfItem, attachment: Attachment): string => {
+  if (attachment.kind === "file") {
+    return attachment.file.name;
+  }
+
+  return item.kind === "image" && attachment.id === ownAttachmentId(item)
+    ? imageFileName(item)
+    : attachedFileName(attachment);
 };
 
 const start = async (): Promise<void> => {
@@ -1457,36 +1470,13 @@ const start = async (): Promise<void> => {
     await noticeAdded(id === null ? 0 : 1, 1, [], "picture");
   };
 
-  /** Drags an image (with its pin drawn in) or a file out of the shelf as a named file. */
+  /** Drags an image item's own picture, or a file entry's own file, out of the shelf as a named file. */
   const dragOut = async (id: ItemId): Promise<void> => {
     const item = controller.item(id);
 
-    if (item?.kind === "file") {
-      const stored = store.attachmentPath(item.file.stored);
-
-      if (stored !== null) {
-        const file = staging.copy(id, item.file.name, stored);
-
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
-      }
-
-      return;
-    }
-
-    const file =
-      item?.kind === "image" ? store.attachmentPath(item.image.file) : null;
-
-    const exported =
-      item?.kind === "image" && file !== null ? exportImage(item, file) : null;
-
-    if (item?.kind === "image" && exported !== null) {
-      shelf.webContents.startDrag({
-        file: staging.write(id, imageFileName(item), exported.png),
-        icon: exported.image.resize({ width: 128 }),
-      });
+    if (item !== undefined && item.kind !== "text") {
+      // oxlint-disable-next-line no-use-before-define -- a drag starts only once the shelf is up.
+      await dragAttachmentOut(id, ownAttachmentId(item));
     }
   };
 
@@ -1499,6 +1489,33 @@ const start = async (): Promise<void> => {
     if (!picked.canceled && picked.filePaths.length > 0) {
       await addFiles(picked.filePaths);
     }
+  };
+
+  /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
+  const stageAttachment = (
+    id: ItemId,
+    attachment: Attachment,
+    name: string
+  ): { readonly file: string; readonly icon: NativeImage | null } | null => {
+    const folder = path.join(id, attachment.id);
+
+    if (attachment.kind === "file") {
+      const stored = store.attachmentPath(attachment.file.stored);
+
+      return stored === null
+        ? null
+        : { file: staging.copy(folder, name, stored), icon: null };
+    }
+
+    const file = store.attachmentPath(attachment.image.file);
+    const exported = file === null ? null : exportImage(attachment, file);
+
+    return exported === null
+      ? null
+      : {
+          file: staging.write(folder, name, exported.png),
+          icon: exported.image.resize({ width: 128 }),
+        };
   };
 
   const copies = createCopyCommands({
@@ -1541,13 +1558,8 @@ const start = async (): Promise<void> => {
           : { itemId: first.id, kind: first.kind }
       );
     },
-    stageFile: (item) => {
-      const stored = store.attachmentPath(item.file.stored);
-
-      return stored === null
-        ? null
-        : staging.copy(item.id, item.file.name, stored);
-    },
+    stageAttachment: (id, attachment, name) =>
+      stageAttachment(id, attachment, name)?.file ?? null,
   });
 
   // The window-link picker: New Window Link… makes a note, Link Window… adds to an item.
@@ -2109,28 +2121,23 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** An image item's picture, or a picture attached to an item, as the shelf holds it now. */
+  /** An item's picture as the shelf holds it now, its own one too. */
   const pictureAt = (
-    target: Extract<DrawingTarget, { readonly kind: "item" | "attachment" }>
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>
   ): { readonly picture: Picture; readonly pins: readonly Pin[] } | null => {
     const item = controller.item(target.id);
 
-    if (target.kind === "item") {
-      return item?.kind === "image" ? { picture: item, pins: item.pins } : null;
-    }
-
-    const attachment = item?.attachments.find(
-      (candidate) => candidate.id === target.attachmentId
-    );
+    const attachment =
+      item === undefined ? null : attachmentIn(item, target.attachmentId);
 
     return attachment?.kind === "image"
       ? { picture: attachment, pins: attachment.pins }
       : null;
   };
 
-  /** Opens a picture to draw on, an image item's or an attached one, with the marks a save kept beside it to edit again. False when the window stays as it was. */
+  /** Opens an item's picture to draw on, with the marks a save kept beside it to edit again. False when the window stays as it was. */
   const openPicture = async (
-    target: Extract<DrawingTarget, { readonly kind: "item" | "attachment" }>,
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>,
     pinMode = false
   ): Promise<boolean> => {
     const before = pictureAt(target);
@@ -2179,9 +2186,21 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** Opens an image item to draw on, with the marks a save kept beside it to edit again. */
+  /** Opens an image item's own picture to draw on, from its row. */
   const openImage = async (id: ItemId, pinMode = false): Promise<void> => {
-    await openPicture({ id, kind: "item" }, pinMode);
+    const item = controller.item(id);
+
+    if (item !== undefined) {
+      await openPicture(
+        {
+          attachmentId: ownAttachmentId(item),
+          id,
+          kind: "attachment",
+          row: true,
+        },
+        pinMode
+      );
+    }
   };
 
   // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
@@ -2234,46 +2253,27 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Drags one attachment out as a named file, staged under its item so deleting the item clears it. */
+  /** Drags one of an item's pictures or files out as a named file. */
   const dragAttachmentOut = async (
     id: ItemId,
     attachmentId: AttachmentId
   ): Promise<void> => {
-    const attachment = controller
-      .item(id)
-      ?.attachments.find((candidate) => candidate.id === attachmentId);
+    const item = controller.item(id);
 
-    const folder = path.join(id, attachmentId);
+    const attachment =
+      item === undefined ? null : attachmentIn(item, attachmentId);
 
-    if (attachment?.kind === "file") {
-      const stored = store.attachmentPath(attachment.file.stored);
-
-      if (stored !== null) {
-        const file = staging.copy(folder, attachment.file.name, stored);
-
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
-      }
-
-      return;
-    }
-
-    const file =
-      attachment === undefined
+    const staged =
+      item === undefined || attachment === null
         ? null
-        : store.attachmentPath(attachment.image.file);
+        : stageAttachment(id, attachment, dragName(item, attachment));
 
-    const exported =
-      attachment === undefined || file === null
-        ? null
-        : exportImage(attachment, file);
-
-    if (attachment !== undefined && exported !== null) {
+    if (staged !== null) {
       shelf.webContents.startDrag({
-        file: staging.write(folder, attachedFileName(attachment), exported.png),
-        icon: exported.image.resize({ width: 128 }),
+        file: staged.file,
+        icon:
+          staged.icon ??
+          (await app.getFileIcon(staged.file, { size: "normal" })),
       });
     }
   };
@@ -2574,8 +2574,17 @@ const start = async (): Promise<void> => {
           controller.focus(id, { keepDetails: true });
 
           // Unsaved marks that took the window meanwhile keep it; the screenshot is only saved then.
+          const item = controller.item(id);
+
           if (
-            !(await openPicture({ id, kind: "item", screenshot: true })) &&
+            item !== undefined &&
+            !(await openPicture({
+              attachmentId: ownAttachmentId(item),
+              id,
+              kind: "attachment",
+              row: true,
+              screenshot: true,
+            })) &&
             controller.item(id) !== undefined
           ) {
             shotAdded("shelf", id);

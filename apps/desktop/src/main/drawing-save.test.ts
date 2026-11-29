@@ -7,12 +7,14 @@ import { setImmediate } from "node:timers/promises";
 import type { QuitPrompt } from "@shared/contracts";
 import { parseSceneFile } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
+import { ownAttachmentId } from "@shared/entry";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
+import type { ShelfItem } from "@shared/shelf";
 import {
   afterEach,
   beforeEach,
@@ -146,7 +148,6 @@ const setup = async (dir: string, blocked = false) => {
     controller,
     copies: {
       copy: async () => await Promise.resolve({ ok: true }),
-      copyDrawing: async () => await Promise.resolve({ ok: true }),
       copyOwnPicture: async () => await Promise.resolve({ ok: true }),
       copyPicture: async () => await Promise.resolve({ ok: true }),
     },
@@ -256,7 +257,10 @@ const setup = async (dir: string, blocked = false) => {
 const savesReading = (
   app: Awaited<ReturnType<typeof setup>>,
   shelf: Partial<
-    Pick<DrawingSaveDeps, "close" | "focus" | "shotClosed" | "shotSaved">
+    Pick<
+      DrawingSaveDeps,
+      "close" | "copies" | "focus" | "shotClosed" | "shotSaved"
+    >
   > = {}
 ) =>
   createDrawingSaves({
@@ -269,7 +273,6 @@ const savesReading = (
     controller: app.controller,
     copies: {
       copy: async () => await Promise.resolve({ ok: true }),
-      copyDrawing: async () => await Promise.resolve({ ok: true }),
       copyOwnPicture: async () => await Promise.resolve({ ok: true }),
       copyPicture: async () => await Promise.resolve({ ok: true }),
     },
@@ -306,6 +309,15 @@ const HELLO: readonly StrokeMark[] = [
 ];
 
 const REDRAWN = new Uint8Array([137, 80, 78, 71, 2]);
+
+/** Annotate on an item's own picture, opened from its row. */
+const onRow = (item: ShelfItem) =>
+  ({
+    attachmentId: ownAttachmentId(item),
+    id: item.id,
+    kind: "attachment",
+    row: true,
+  }) as const;
 
 /** The marks a scene file on the disk holds. */
 const keptMarks = async (
@@ -368,7 +380,7 @@ const annotating = async (app: Awaited<ReturnType<typeof setup>>) => {
 
     const opening = await saves.opening(item);
 
-    saves.open({ id, kind: "item" }, opening);
+    saves.open(onRow(item), opening);
 
     return opening;
   };
@@ -454,7 +466,7 @@ const cardShot = async (app: Awaited<ReturnType<typeof setup>>) => {
     }
 
     saves.open(
-      screenshot ? { id, kind: "item", screenshot } : { id, kind: "item" },
+      screenshot ? { ...onRow(item), screenshot } : onRow(item),
       await saves.opening(item)
     );
   };
@@ -815,7 +827,6 @@ describe(createDrawingSaves, () => {
       controller: app.controller,
       copies: {
         copy: async () => await Promise.resolve({ ok: true }),
-        copyDrawing: async () => await Promise.resolve({ ok: true }),
         copyOwnPicture: async () => await Promise.resolve({ ok: true }),
         copyPicture: async () => await Promise.resolve({ ok: true }),
       },
@@ -841,7 +852,7 @@ describe(createDrawingSaves, () => {
       throw new Error("no image");
     }
 
-    saves.open({ id, kind: "item" }, await saves.opening(item));
+    saves.open(onRow(item), await saves.opening(item));
     saves.forQuit(new AbortController().signal);
     app.disk.full = true;
     await saves.save({
@@ -1089,7 +1100,7 @@ describe(createDrawingSaves, () => {
 
       const first = await relaunched(app);
 
-      saves.open({ id: first.item.id, kind: "item" }, first.opening);
+      saves.open(onRow(first.item), first.opening);
       await saves.save({
         copy: false,
         forQuit: false,
@@ -1159,7 +1170,6 @@ const noteWith = async (app: Awaited<ReturnType<typeof setup>>, held = 1) => {
     controller: app.controller,
     copies: {
       copy: async () => await Promise.resolve({ ok: true }),
-      copyDrawing: async () => await Promise.resolve({ ok: true }),
       copyOwnPicture: async () => await Promise.resolve({ ok: true }),
       copyPicture: async () => await Promise.resolve({ ok: true }),
     },
@@ -1416,5 +1426,57 @@ describe("drawing on an item's attachments", () => {
     const { items } = await app.reopened();
 
     expect(items.map((item) => item.kind)).toStrictEqual(["text", "image"]);
+  });
+});
+
+describe("Copy and Save in the drawing window", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "drawing-copy-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  const copying = {
+    copy: true,
+    forQuit: false,
+    marks: HELLO,
+    pins: [],
+    png: PNG,
+  };
+
+  it("copies a new drawing as the item it made, which Copy may check off, and one made for an item's details as a picture alone", async () => {
+    const app = await setup(dir);
+    const made: (string | null)[] = [];
+
+    const saves = savesReading(app, {
+      copies: {
+        copy: async () => await Promise.resolve({ ok: true }),
+        copyOwnPicture: async (_picture, copied) => {
+          made.push(copied);
+
+          return await Promise.resolve({ ok: true });
+        },
+        copyPicture: async () => await Promise.resolve({ ok: true }),
+      },
+    });
+
+    saves.open({ kind: "new" });
+    await saves.save(copying);
+
+    const drawing = app.controller.view().doc.items.at(-1)?.id;
+    const note = app.controller.apply({ text: "Quote", type: "compose" });
+
+    if (note === null) {
+      throw new Error("not added");
+    }
+
+    saves.open({ id: note, kind: "newAttachment" });
+    await saves.save(copying);
+
+    expect(made).toStrictEqual([drawing, null]);
   });
 });
