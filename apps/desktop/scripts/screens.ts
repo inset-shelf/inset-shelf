@@ -10471,6 +10471,49 @@ const menuHasIcons = async (page: Page): Promise<string | null> => {
     : `menu entries without an icon: ${bare.join(", ")}`;
 };
 
+/** A destructive menu entry: its words and its mark in the destructive red, still legible on the menu. */
+const inRed = async (entry: Locator): Promise<string | null> => {
+  const ink = await entry.evaluate((element) => {
+    const probe = document.createElement("span");
+
+    probe.style.color = "var(--destructive)";
+    element.append(probe);
+
+    const red = getComputedStyle(probe).color;
+
+    probe.remove();
+
+    const mark = element.querySelector("svg");
+
+    return {
+      mark: mark === null ? null : getComputedStyle(mark).color,
+      red,
+      words: getComputedStyle(element).color,
+    };
+  });
+
+  if (ink.words !== ink.red || ink.mark !== ink.red) {
+    return `the entry must be in the destructive red, words and mark: ${JSON.stringify(ink)}`;
+  }
+
+  return await legible([
+    { at: entry, min: WORDS_CONTRAST, what: "the destructive entry" },
+  ]);
+};
+
+/** The picker's action row holds its buttons and nothing else: no line explains them. */
+const bareActionRow = async (page: Page): Promise<string | null> => {
+  const footer = page.locator("footer");
+  const words = (await footer.textContent()) ?? "";
+
+  const labels = await footer.getByRole("button").allTextContents();
+  const buttons = labels.join("");
+
+  return words === buttons
+    ? null
+    : `the action row reads “${words}”, more than its buttons “${buttons}”`;
+};
+
 const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
 
 const POLISH_SCENES: readonly Scene[] = [
@@ -10549,36 +10592,47 @@ const POLISH_SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // Linking to an item with a long name: a short title clear of the traffic lights, the item's name on a quieter line, cut to fit.
+    // Linking to an item with a long name: one short title clear of the traffic lights, the item's name only in the window's accessible name, and the action row only its buttons.
     check: async (page) => {
-      const header = await boxOf(page.locator("header"));
-      const title = page.locator("header h1");
-      const name = page.getByText(LONG_TITLE, { exact: true });
-      const box = await boxOf(title);
-      const line = await boxOf(name);
+      const header = page.locator("header");
+      const title = header.locator("h1");
+      const words = (await header.textContent()) ?? "";
 
-      const cut = await name.evaluate(
-        (element) => element.scrollWidth > element.clientWidth
+      if (words !== "Link Windows") {
+        return `the header reads “${words}”, not only “Link Windows”`;
+      }
+
+      const named = await page
+        .getByRole("main", { name: `Link Windows to ${LONG_TITLE}` })
+        .count();
+
+      if (named !== 1) {
+        return "the window does not name the item it links to for a screen reader";
+      }
+
+      const mac = await page.evaluate(() =>
+        navigator.userAgent.includes("Mac")
       );
 
-      if ((await title.textContent()) !== "Link Windows") {
-        return `the title reads “${String(await title.textContent())}”`;
-      }
+      const room = await boxOf(header);
+      const box = await boxOf(title);
 
       // The traffic lights take the header's first 78 px on macOS.
       const clear = 78;
 
       if (
-        Math.min(box.left, line.left) < clear ||
-        Math.max(box.right, line.right) > header.right - clear ||
-        !cut
+        mac &&
+        (box.left < room.left + clear || box.right > room.right - clear)
       ) {
-        return `the title and the item's name must keep ${clear} px clear at both ends and the name be cut: ${JSON.stringify({ box, cut, line })}`;
+        return `the title must keep ${clear} px clear at both ends: ${JSON.stringify({ box, room })}`;
       }
 
-      return await legible([
-        { at: title, min: WORDS_CONTRAST, what: "the title" },
-        { at: name, min: WORDS_CONTRAST, what: "the item's name" },
+      return await firstProblem(page, [
+        bareActionRow,
+        async () =>
+          await legible([
+            { at: title, min: WORDS_CONTRAST, what: "the title" },
+          ]),
       ]);
     },
     data: {
@@ -10589,27 +10643,40 @@ const POLISH_SCENES: readonly Scene[] = [
     },
     name: "polish-picker-long-target",
     page: "picker",
+    platforms: ["macos", "windows"],
   },
   {
-    // Two windows picked: the cards' badges say so, and the Link button counts them; the footer adds no “2 picked”.
+    // Two windows picked: the cards' badges say so, and the Link button counts them. The action row holds only its buttons, picked or not.
     act: async (page) => {
       await page.getByRole("button", { name: /^Quote 2026-114/u }).click();
       await page.getByRole("button", { name: /^Office move budget/u }).click();
     },
     check: async (page) => {
-      const footer = (await page.locator("footer").textContent()) ?? "";
-
       const link = await page
         .getByRole("button", { name: /^Link 2 Windows/u })
         .count();
 
-      return footer.includes("picked") || link !== 1
-        ? `the footer reads “${footer}”`
-        : null;
+      if (link !== 1) {
+        return "no Link 2 Windows button";
+      }
+
+      const picked = await bareActionRow(page);
+
+      if (picked !== null) {
+        return `two picked, ${picked}`;
+      }
+
+      await page.getByRole("button", { name: /^Quote 2026-114/u }).click();
+      await page.getByRole("button", { name: /^Office move budget/u }).click();
+
+      const none = await bareActionRow(page);
+
+      return none === null ? null : `none picked, ${none}`;
     },
     data: { view: pickerView({ candidates: CANDIDATES, kind: "ready" }) },
     name: "polish-picker-picked",
     page: "picker",
+    platforms: ["macos", "windows"],
   },
   {
     // A linked window's description being typed: its tint sits as far from the card's edges as a field's on its own card, and its words start under the picture's edge.
@@ -10706,18 +10773,24 @@ const POLISH_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The Getting started ⋯ menu, marked the same way.
+    // The Getting started ⋯ menu, marked the same way, its Remove Examples in the destructive red.
     act: async (page) => {
       await page.getByRole("button", { name: "Getting started menu" }).click();
       await page.getByRole("menuitem", { name: "Remove Examples" }).waitFor();
     },
-    check: menuHasIcons,
+    check: async (page) =>
+      await firstProblem(page, [
+        menuHasIcons,
+        async (on) =>
+          await inRed(on.getByRole("menuitem", { name: "Remove Examples" })),
+      ]),
     data: {
       tutorial: tutorialView({ done: 0, examples: true }),
       view: shelfView(EXAMPLE_DOC),
     },
     name: "polish-checklist-menu",
     page: "shelf",
+    platforms: ["macos", "windows"],
   },
   {
     // Add reads as adding to the item, under the fields it adds to and apart from Due.
