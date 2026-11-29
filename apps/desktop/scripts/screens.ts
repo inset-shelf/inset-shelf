@@ -6102,7 +6102,7 @@ const callsTo = async (page: Page, names: readonly string[]) => {
   return sent.filter((each) => names.includes(each.call));
 };
 
-const InkSchema = z.object({
+const OfferInkSchema = z.object({
   fill: z.string(),
   foreground: z.string(),
   ink: z.string(),
@@ -6112,7 +6112,7 @@ const InkSchema = z.object({
 
 /** A pill's end control's colours: its own words and fill, the pill's fill, and the theme's muted and foreground ink. */
 const inkOf = async (action: Locator) =>
-  InkSchema.parse(
+  OfferInkSchema.parse(
     await action.evaluate((element) => {
       const probe = (css: string): string => {
         const span = document.createElement("span");
