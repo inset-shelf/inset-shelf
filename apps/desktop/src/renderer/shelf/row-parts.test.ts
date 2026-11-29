@@ -260,7 +260,7 @@ describe(kindLine, () => {
 
   /** The line as it shows, the parts a search marks in brackets. */
   const shown = (item: Parameters<typeof kindLine>[0]): string =>
-    kindLine(item, now)
+    kindLine(item, now, null)
       .map((part) => (part.searched ? `[${part.text}]` : part.text))
       .join(" · ");
 

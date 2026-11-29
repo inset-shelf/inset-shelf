@@ -615,7 +615,9 @@ describe("copying", () => {
     expect(itemsAsList([item]).text).toBe(
       "1. Login screen\n   1 · Title too close"
     );
-    expect(itemDetailsText(item, HOME)).toBe("Login screen\n\n1 · Title too close");
+    expect(itemDetailsText(item, HOME)).toBe(
+      "Login screen\n\n1 · Title too close"
+    );
   });
 
   it("adds each window's description and the source with Copy with Details", () => {
@@ -877,29 +879,30 @@ describe("an item from a code editor", () => {
   });
 });
 
+/** A file added from `origin`, as Copy with Details reads it. */
+const fromFolder = (origin: string): ShelfItem => {
+  const { doc } = applyOp(
+    emptyShelf(INBOX),
+    {
+      context: null,
+      file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
+      origin,
+      type: "addFile",
+    },
+    env(),
+    []
+  );
+
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("not added");
+  }
+
+  return item;
+};
+
 describe("Copy with Details of a file from a folder", () => {
-  const fromFolder = (origin: string): ShelfItem => {
-    const { doc } = applyOp(
-      emptyShelf(INBOX),
-      {
-        context: null,
-        file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
-        origin,
-        type: "addFile",
-      },
-      env(),
-      []
-    );
-
-    const [item] = doc.items;
-
-    if (item === undefined) {
-      throw new Error("not added");
-    }
-
-    return item;
-  };
-
   it.each([
     ["/Users/someone/Projects/a.pdf", "/Users/someone", "~/Projects"],
     [
@@ -924,8 +927,8 @@ describe("Copy with Details of a file from a folder", () => {
   });
 
   it("copies with its link as before, without the folder", () => {
-    expect(
-      itemTextWithLink(fromFolder("/Users/someone/Projects/a.pdf"))
-    ).toBe("a.pdf");
+    expect(itemTextWithLink(fromFolder("/Users/someone/Projects/a.pdf"))).toBe(
+      "a.pdf"
+    );
   });
 });

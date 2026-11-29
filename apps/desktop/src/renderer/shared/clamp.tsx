@@ -87,10 +87,13 @@ const CUT = { 1: "truncate", 2: "line-clamp-2" } as const;
 /**
  * Words that end in an ellipsis when they don't fit on one line (or two),
  * and only then show the whole of them on hover. `tooltip` replaces the
- * words in the tooltip when it says more, such as where a click goes.
+ * words in the tooltip when it says more, such as where a click goes. A
+ * path on one line is cut at its start instead (`from: "start"`), so its
+ * nearest folders show.
  */
 export const Truncated = ({
   className,
+  from = "end",
   lines = 1,
   text,
   tooltip = text,
@@ -98,18 +101,22 @@ export const Truncated = ({
   readonly text: string;
   readonly tooltip?: string;
   readonly lines?: keyof typeof CUT;
+  readonly from?: "start" | "end";
   readonly className?: string;
 }) => {
   const ref = useRef<HTMLSpanElement>(null);
   const cut = useCut(ref);
+  const start = from === "start" && lines === 1;
 
   return (
     <span
-      className={cn(CUT[lines], className)}
+      className={cn(CUT[lines], start && "text-left", className)}
+      // Right to left, a line overflows at its start; the words inside still read left to right.
+      dir={start ? "rtl" : undefined}
       ref={ref}
       title={cut || tooltip !== text ? tooltipText(tooltip) : undefined}
     >
-      {text}
+      {start ? <bdi dir="ltr">{text}</bdi> : text}
     </span>
   );
 };

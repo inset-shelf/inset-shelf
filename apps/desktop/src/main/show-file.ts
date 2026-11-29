@@ -1,0 +1,82 @@
+import { stat } from "node:fs/promises";
+
+import { originFolder, originName } from "@shared/file-origin";
+
+import { FsErrorSchema } from "./save-error";
+
+/** What is at a path: a file, a folder, nothing, or what the disk won't say. */
+export type Found = "file" | "folder" | "gone" | "unsure";
+
+/** What showing a file entry's file asks of the system; main passes Electron's. */
+export interface ShowSystem {
+  readonly foundAt: (at: string) => Promise<Found>;
+  /** Shows the file selected in its folder: never opens or runs it. */
+  readonly reveal: (file: string) => void;
+  /** Opens a folder; resolves to why it couldn't, or "" when it did. */
+  readonly openFolder: (folder: string) => Promise<string>;
+  readonly notify: (message: string) => void;
+}
+
+/** The errors that mean nothing is at a path, as against one the system won't say about. */
+const NOTHING_THERE = new Set(["ENOENT", "ENOTDIR"]);
+
+/**
+ * What is at `at`. Plain `stat` touches nothing new: the file was read at
+ * this path when it was added, and its folder holds it.
+ */
+export const foundAt = async (
+  at: string,
+  look: (at: string) => Promise<{
+    readonly isFile: () => boolean;
+    readonly isDirectory: () => boolean;
+  }> = stat
+): Promise<Found> => {
+  try {
+    const entry = await look(at);
+
+    if (entry.isFile()) {
+      return "file";
+    }
+
+    return entry.isDirectory() ? "folder" : "gone";
+  } catch (error) {
+    const code = FsErrorSchema.safeParse(error).data?.code ?? "";
+
+    return NOTHING_THERE.has(code) ? "gone" : "unsure";
+  }
+};
+
+/**
+ * Shows a file entry's file in Finder or File Explorer, at the path it was
+ * added from. Where the disk won't say, the file is shown all the same. A
+ * file that has moved opens its folder, and the shelf says why. With the
+ * folder gone too, nothing opens and the shelf says so.
+ */
+export const showFile = async (
+  origin: string,
+  system: ShowSystem
+): Promise<void> => {
+  const name = originName(origin);
+  const file = await system.foundAt(origin);
+
+  if (file === "file" || file === "unsure") {
+    system.reveal(origin);
+
+    return;
+  }
+
+  const folder = originFolder(origin);
+  const holder = await system.foundAt(folder);
+
+  if (holder !== "folder" && holder !== "unsure") {
+    system.notify(`${name} and its folder are no longer at this path`);
+
+    return;
+  }
+
+  system.notify(`${name} is no longer at this path, so Inset opens its folder`);
+
+  if ((await system.openFolder(folder)) !== "") {
+    system.notify(`Couldn’t open the folder ${name} was in`);
+  }
+};

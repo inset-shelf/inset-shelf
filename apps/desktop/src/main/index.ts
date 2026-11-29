@@ -166,6 +166,7 @@ import {
 } from "./shelf-tutorial";
 import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
+import { foundAt, showFile } from "./show-file";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -1512,6 +1513,7 @@ const start = async (): Promise<void> => {
         : { png: exported.png, widthPx: exported.image.getSize().width };
     },
     gate,
+    home,
     mac: isMac,
     onCopied: (ids, kind) => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
@@ -2471,6 +2473,31 @@ const start = async (): Promise<void> => {
       },
       openSettings: () => {
         settingsWindow.open();
+      },
+      showFile: (id) => {
+        void contained(
+          async () => {
+            const item = controller.item(id);
+
+            if (item?.kind !== "file" || item.origin === undefined) {
+              return;
+            }
+
+            await showFile(item.origin, {
+              foundAt,
+              notify: (message) => {
+                notify(message, "failed");
+              },
+              openFolder: async (folder) => await shell.openPath(folder),
+              reveal: (file) => {
+                shell.showItemInFolder(file);
+              },
+            });
+          },
+          () => {
+            notify("Couldn’t show this file in its folder", "failed");
+          }
+        );
       },
       pasteImage: (bytes) => {
         void pasteImage(bytes);

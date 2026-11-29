@@ -134,7 +134,7 @@ describe(createAttachments, () => {
   ])("adds a file with the path it came from: %s", async (origin) => {
     const { attachments } = setup(0);
 
-    expect(await attachments.prepareItem(origin)).toMatchObject({
+    await expect(attachments.prepareItem(origin)).resolves.toMatchObject({
       origin,
       type: "addFile",
     });

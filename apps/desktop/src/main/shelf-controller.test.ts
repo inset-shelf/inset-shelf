@@ -156,9 +156,9 @@ describe(createShelfController, () => {
     const item = controller.item(id);
 
     expect(timers).toHaveLength(1);
-    expect(item === undefined ? null : itemDetailsText(item, "/Users/someone")).toBe(
-      "Call Rieder\n\nBefore Friday"
-    );
+    expect(
+      item === undefined ? null : itemDetailsText(item, "/Users/someone")
+    ).toBe("Call Rieder\n\nBefore Friday");
   });
 
   it("deletes an image file only once it falls off the undo list", async () => {

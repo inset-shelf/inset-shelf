@@ -1745,15 +1745,13 @@ describe("a capture's words, known again when its file is opened", () => {
 describe("a file entry's origin", () => {
   const PLAN = { bytes: 10, name: "a.pdf", stored: `${uuid(70)}.pdf` };
 
-  const added = (origin?: string) =>
-    apply(emptyShelf(INBOX), [
-      {
-        context: null,
-        file: PLAN,
-        type: "addFile",
-        ...(origin === undefined ? {} : { origin }),
-      },
+  const added = (origin?: string) => {
+    const op: MainOp = { context: null, file: PLAN, type: "addFile" };
+
+    return apply(emptyShelf(INBOX), [
+      origin === undefined ? op : { ...op, origin },
     ]).doc;
+  };
 
   /** A file entry as a shelf saved before origins kept it. */
   const OLD = {
@@ -1798,8 +1796,11 @@ describe("a file entry's origin", () => {
     ["a relative path", "Projects/a.pdf"],
     ["a path longer than the shelf keeps", `/${"a".repeat(5000)}`],
     ["a number", 42],
-  ])("drops an origin that reads odd, keeping the file: %s", (_, origin) => {
-    expect(FileItemSchema.parse({ ...OLD, origin })).toStrictEqual(OLD);
+  ])("drops an origin that reads odd, keeping the file: %s", (_, odd) => {
+    const { origin, ...rest } = FileItemSchema.parse({ ...OLD, origin: odd });
+
+    expect(origin).toBeUndefined();
+    expect(rest).toStrictEqual(OLD);
   });
 
   it("is found by the folder it came from, never by the home folder's own parts", () => {

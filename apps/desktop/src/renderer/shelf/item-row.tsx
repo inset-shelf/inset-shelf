@@ -1127,11 +1127,28 @@ const KindWords = ({ parts }: { readonly parts: readonly KindPart[] }) => {
           data-no-highlight={part.searched ? undefined : ""}
           key={part.text}
         >
-          <Truncated
-            className="min-w-0"
-            text={index === 0 ? part.text : `· ${part.text}`}
-            tooltip={whole}
-          />
+          {part.cut === "start" ? (
+            <>
+              {/* Kept out of the folder, which loses its start when cut. */}
+              {index > 0 ? (
+                <span className="shrink-0 pe-1" data-no-highlight="">
+                  ·
+                </span>
+              ) : null}
+              <Truncated
+                className="min-w-0"
+                from="start"
+                text={part.text}
+                tooltip={whole}
+              />
+            </>
+          ) : (
+            <Truncated
+              className="min-w-0"
+              text={index === 0 ? part.text : `· ${part.text}`}
+              tooltip={whole}
+            />
+          )}
         </span>
       ))}
     </span>
@@ -1677,6 +1694,7 @@ const RowView = (props: RowViewProps) => {
   const badges = badgeNodes(parts.badges, props.now);
   const rowRef = useRef<HTMLLIElement>(null);
   const [descriptionLines, setDescriptionLines] = useState(0);
+  const home = use(HomeFolder);
 
   useRevealOnOpen(rowRef, selected && !editing);
 
@@ -1768,7 +1786,7 @@ const RowView = (props: RowViewProps) => {
         <SourceRow
           badges={parts.badgesOn === "source" ? badges : []}
           context={item.context}
-          kind={selected ? null : kindLine(item, props.now)}
+          kind={selected ? null : kindLine(item, props.now, home)}
           onOpenLink={() => {
             props.onOpenLink();
           }}

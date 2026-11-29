@@ -68,14 +68,22 @@ describe(shownFolder, () => {
       "C:\\Users\\someone",
       "~\\Documents",
     ],
-    ["c:\\users\\Someone\\Documents\\a.pdf", "C:\\Users\\someone", "~\\Documents"],
+    [
+      "c:\\users\\Someone\\Documents\\a.pdf",
+      "C:\\Users\\someone",
+      "~\\Documents",
+    ],
     ["C:\\Users\\someone\\a.pdf", "C:\\Users\\someone", "~"],
   ])("writes the home folder of %s as ~", (origin, home, shown) => {
     expect(shownFolder(origin, home)).toBe(shown);
   });
 
   it.each([
-    ["/Users/someone2/Projects/a.pdf", "/Users/someone", "/Users/someone2/Projects"],
+    [
+      "/Users/someone2/Projects/a.pdf",
+      "/Users/someone",
+      "/Users/someone2/Projects",
+    ],
     [
       "C:\\Users\\someone2\\Documents\\a.pdf",
       "C:\\Users\\someone",

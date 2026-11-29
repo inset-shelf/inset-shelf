@@ -12077,15 +12077,15 @@ const originItem = (
 
 const originView = (platform: Platform) => {
   const separator = platform === "macos" ? "/" : "\\";
-  const { far, near } = ORIGIN_FOLDERS[platform];
+  const folders = ORIGIN_FOLDERS[platform];
 
   return {
     ...shelfView(),
     doc: {
       ...DOC,
       items: [
-        originItem(1200, near, separator, "key-handover.pdf"),
-        originItem(1201, far, separator, "quote-2026-114.pdf"),
+        originItem(1200, folders.near, separator, "key-handover.pdf"),
+        originItem(1201, folders.far, separator, "quote-2026-114.pdf"),
       ],
     },
     home: ORIGIN_HOME[platform],
@@ -12100,7 +12100,7 @@ const noHomeShown = async (
   const home = ORIGIN_HOME[platform];
 
   const shown = await page.evaluate(() => [
-    document.body.innerText,
+    document.body.textContent,
     ...[...document.querySelectorAll("[title]")].map(
       (each) => each.getAttribute("title") ?? ""
     ),
@@ -12177,9 +12177,10 @@ const originRows = async (
   page: Page,
   platform: Platform
 ): Promise<string | null> => {
-  const { far, near } = ORIGIN_SHOWN[platform];
+  const { far, near: close } = ORIGIN_SHOWN[platform];
+
   const [whole, cut] = await Promise.all([
-    originLine(page, 1200, near),
+    originLine(page, 1200, close),
     originLine(page, 1201, far),
   ]);
 
@@ -12188,7 +12189,7 @@ const originRows = async (
   }
 
   if (whole.cut || !whole.startShows || !whole.endShows) {
-    return `“${near}” must show whole: ${JSON.stringify(whole)}`;
+    return `“${close}” must show whole: ${JSON.stringify(whole)}`;
   }
 
   const sized = await item(page, 1200)
@@ -12207,8 +12208,8 @@ const originRows = async (
     return `“${far}” must lose its start, never its end: ${JSON.stringify(cut)}`;
   }
 
-  if (cut.title !== far) {
-    return `the cut folder's tooltip must give it whole, not “${cut.title}”`;
+  if (cut.title?.startsWith(`${far} · `) !== true) {
+    return `the cut line's tooltip must give the folder whole, not “${cut.title}”`;
   }
 
   return await noHomeShown(page, platform);
@@ -12243,7 +12244,9 @@ const originDetails = async (
 
   await action.click();
 
-  const sent = (await calls(page)).filter(
+  const all = await calls(page);
+
+  const sent = all.filter(
     (call) => call.call === "showFile" || call.call === "openLink"
   );
 
@@ -12252,57 +12255,58 @@ const originDetails = async (
     : `${ORIGIN_ACTION[platform]} must ask main to show the file by its id alone, not ${JSON.stringify(sent)}`;
 };
 
-const FILE_ORIGIN_SCENES: readonly Scene[] = (["macos", "windows"] as const)
-  .flatMap((platform): Scene[] => [
-    {
-      check: async (page) => await originRows(page, platform),
-      data: { view: originView(platform) },
-      layoutCheck: true,
-      name: `file-origin-row-${platform}`,
-      page: "shelf",
-      platforms: [platform],
-      width: NARROWEST,
+const FILE_ORIGIN_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform): Scene[] => [
+  {
+    check: async (page) => await originRows(page, platform),
+    data: { view: originView(platform) },
+    layoutCheck: true,
+    name: `file-origin-row-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+  {
+    act: async (page) => {
+      await searchFor(page, "handover");
     },
-    {
-      act: async (page) => {
-        await searchFor(page, "handover");
-      },
-      check: async (page) => {
-        const marked = await page.evaluate(
-          (id) =>
-            [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
-              range instanceof Range &&
-              range.startContainer.parentElement?.closest(
-                `[data-item-id="${id}"]`
-              )
-                ? [range.toString()]
-                : []
-            ),
-          uuid(1200)
-        );
+    check: async (page) => {
+      const marked = await page.evaluate(
+        (id) =>
+          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
+            range instanceof Range &&
+            range.startContainer.parentElement?.closest(
+              `[data-item-id="${id}"]`
+            )
+              ? [range.toString()]
+              : []
+          ),
+        uuid(1200)
+      );
 
-        return marked.some((each) => each.toLowerCase() === "handover")
-          ? null
-          : `a search for the folder a file came from marks ${JSON.stringify(marked)} on its row`;
-      },
-      data: { view: originView(platform) },
-      name: `file-origin-search-${platform}`,
-      page: "shelf",
-      platforms: [platform],
+      return marked.some((each) => each.toLowerCase() === "handover")
+        ? null
+        : `a search for the folder a file came from marks ${JSON.stringify(marked)} on its row`;
     },
-    {
-      act: async (page) => {
-        await details(page, 1200);
-      },
-      check: async (page) => await originDetails(page, platform),
-      data: { view: originView(platform) },
-      layoutCheck: true,
-      name: `file-origin-details-${platform}`,
-      page: "shelf",
-      platforms: [platform],
-      width: NARROWEST,
+    data: { view: originView(platform) },
+    name: `file-origin-search-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+  },
+  {
+    act: async (page) => {
+      await details(page, 1200);
     },
-  ]);
+    check: async (page) => await originDetails(page, platform),
+    data: { view: originView(platform) },
+    layoutCheck: true,
+    name: `file-origin-details-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+]);
 
 const SCENES: readonly Scene[] = [
   {

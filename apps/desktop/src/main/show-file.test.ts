@@ -135,10 +135,10 @@ describe(foundAt, () => {
   });
 
   it("finds a file, a folder and nothing", async () => {
-    expect(await foundAt(file)).toBe("file");
-    expect(await foundAt(dir)).toBe("folder");
-    expect(await foundAt(path.join(dir, "b.pdf"))).toBe("gone");
-    expect(await foundAt(path.join(file, "b.pdf"))).toBe("gone");
+    await expect(foundAt(file)).resolves.toBe("file");
+    await expect(foundAt(dir)).resolves.toBe("folder");
+    await expect(foundAt(path.join(dir, "b.pdf"))).resolves.toBe("gone");
+    await expect(foundAt(path.join(file, "b.pdf"))).resolves.toBe("gone");
   });
 
   it.each(["EPERM", "EACCES", "EIO"])(
@@ -150,7 +150,7 @@ describe(foundAt, () => {
         throw Object.assign(new Error(code), { code });
       };
 
-      expect(await foundAt(file, refused)).toBe("unsure");
+      await expect(foundAt(file, refused)).resolves.toBe("unsure");
     }
   );
 });
