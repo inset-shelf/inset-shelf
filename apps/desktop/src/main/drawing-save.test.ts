@@ -1541,6 +1541,7 @@ describe("Copy and Save in the drawing window", () => {
 
     saves.open({ id: note, kind: "newAttachment" });
     await saves.save(copying);
+    await app.controller.flush();
 
     expect(made).toStrictEqual([drawing, null]);
   });
