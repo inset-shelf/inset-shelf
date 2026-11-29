@@ -31,6 +31,9 @@ const uuid = (n: number) =>
 
 const INBOX = SectionIdSchema.parse(uuid(1));
 
+/** The home folder main reports, for Copy with Details. */
+const HOME = "/Users/someone";
+
 const env = (): OpEnv => {
   let next = 10;
 
@@ -441,7 +444,7 @@ describe("copying", () => {
     expect(itemsAsList(doc.items).html).toBe(
       '<ol><li>Chairs are over budget (<a href="https://example.com/quote">https://example.com/quote</a>)</li></ol>'
     );
-    expect(itemDetailsText(image)).toBe("Image");
+    expect(itemDetailsText(image, HOME)).toBe("Image");
   });
 
   it.each(["description-only", "labelled-pin-only"])(
@@ -612,7 +615,7 @@ describe("copying", () => {
     expect(itemsAsList([item]).text).toBe(
       "1. Login screen\n   1 · Title too close"
     );
-    expect(itemDetailsText(item)).toBe("Login screen\n\n1 · Title too close");
+    expect(itemDetailsText(item, HOME)).toBe("Login screen\n\n1 · Title too close");
   });
 
   it("adds each window's description and the source with Copy with Details", () => {
@@ -635,7 +638,7 @@ describe("copying", () => {
       throw new Error("missing item");
     }
 
-    expect(itemDetailsText(item)).toBe(
+    expect(itemDetailsText(item, HOME)).toBe(
       "Chairs are over budget\nhttps://example.com/quote\n\nWindows:\n- Window 36\n  the total row\nFrom: Chrome · Quote"
     );
   });
@@ -695,7 +698,7 @@ describe("copying", () => {
       throw new Error("missing item");
     }
 
-    expect(itemDetailsText(item)).toBe(
+    expect(itemDetailsText(item, HOME)).toBe(
       "ship the recall fix\n\nWindows:\n- app.ts - demo-proj\n- explore-notes.txt\nFrom: Notepad · explore-notes.txt"
     );
   });
@@ -768,7 +771,7 @@ describe("attachments in search and copies", () => {
   it("leaves Copy with Link as it was, and names each attachment once in Copy with Details and Copy as List", () => {
     const sample = withItems();
     const { note, image } = withAttachments(sample);
-    const details = itemDetailsText(note);
+    const details = itemDetailsText(note, HOME);
     const list = itemsAsList([note, image]);
 
     expect({
@@ -843,7 +846,7 @@ describe("an item from a code editor", () => {
 
   it("copies with details under its path in the project and the project it came from, never the whole path", () => {
     const { item } = fromCode({ file, line: 147, root });
-    const details = itemDetailsText(item);
+    const details = itemDetailsText(item, HOME);
 
     expect(details).toBe(
       "apps/desktop/src/shared/recall.ts · inset-shelf\n\n```ts\nThe pill counts done items\n```"
@@ -854,7 +857,7 @@ describe("an item from a code editor", () => {
   it("copies the file's name and the project its title names without a project folder", () => {
     const { item } = fromCode({ file, line: null, root: null });
 
-    expect(itemDetailsText(item)).toBe(
+    expect(itemDetailsText(item, HOME)).toBe(
       "recall.ts · inset-shelf\n\n```ts\nThe pill counts done items\n```"
     );
   });
@@ -871,5 +874,58 @@ describe("an item from a code editor", () => {
     expect(found("src/shared")).toStrictEqual([item.id]);
     expect(found("Developer")).toStrictEqual([]);
     expect(found("anna")).toStrictEqual([]);
+  });
+});
+
+describe("Copy with Details of a file from a folder", () => {
+  const fromFolder = (origin: string): ShelfItem => {
+    const { doc } = applyOp(
+      emptyShelf(INBOX),
+      {
+        context: null,
+        file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
+        origin,
+        type: "addFile",
+      },
+      env(),
+      []
+    );
+
+    const [item] = doc.items;
+
+    if (item === undefined) {
+      throw new Error("not added");
+    }
+
+    return item;
+  };
+
+  it.each([
+    ["/Users/someone/Projects/a.pdf", "/Users/someone", "~/Projects"],
+    [
+      "C:\\Users\\someone\\Documents\\a.pdf",
+      "C:\\Users\\someone",
+      "~\\Documents",
+    ],
+  ])(
+    "writes the folder %s came from from home, never the home folder",
+    (origin, home, folder) => {
+      const details = itemDetailsText(fromFolder(origin), home);
+
+      expect(details).toBe(`a.pdf\n\nFrom: ${folder}`);
+      expect(details).not.toContain("someone");
+    }
+  );
+
+  it("writes a folder outside home as it is", () => {
+    expect(
+      itemDetailsText(fromFolder("/Volumes/Work/Specs/a.pdf"), "/Users/someone")
+    ).toBe("a.pdf\n\nFrom: /Volumes/Work/Specs");
+  });
+
+  it("copies with its link as before, without the folder", () => {
+    expect(
+      itemTextWithLink(fromFolder("/Users/someone/Projects/a.pdf"))
+    ).toBe("a.pdf");
   });
 });

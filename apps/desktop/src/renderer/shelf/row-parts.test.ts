@@ -294,6 +294,45 @@ describe(kindLine, () => {
     ]);
   });
 
+  it.each([
+    [
+      "/Users/someone/Projects/Office move/plan.pdf",
+      "/Users/someone",
+      "~/Projects/Office move",
+    ],
+    [
+      "C:\\Users\\someone\\Documents\\plan.pdf",
+      "C:\\Users\\someone",
+      "~\\Documents",
+    ],
+  ])(
+    "says the folder %s came from, from home, before its size, and a search marks it",
+    (origin, home, folder) => {
+      const line = (item: Parameters<typeof kindLine>[0]) =>
+        kindLine(item, now, home)
+          .map((part) => (part.searched ? `[${part.text}]` : part.text))
+          .join(" · ");
+
+      expect([
+        line(file({ origin })),
+        line(file({ origin, title: "Floor plan" })),
+      ]).toStrictEqual([
+        `[${folder}] · 10 bytes`,
+        `[plan.pdf] · [${folder}] · 10 bytes`,
+      ]);
+    }
+  );
+
+  it("cuts only a folder at its start, so its nearest folders show", () => {
+    expect(
+      kindLine(
+        file({ origin: "/Users/someone/Projects/plan.pdf", title: "Plan" }),
+        now,
+        "/Users/someone"
+      ).map((part) => part.cut ?? "end")
+    ).toStrictEqual(["end", "start", "end"]);
+  });
+
   it("gives an untitled picture with no display the time it was added, as its first line already says its kind", () => {
     expect(shown(image({ via: "paste" }))).not.toBe("Pasted image");
   });

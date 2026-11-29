@@ -1,0 +1,156 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { foundAt, showFile } from "./show-file";
+import type { Found, ShowSystem } from "./show-file";
+
+const MAC = "/Users/someone/Projects/a.pdf";
+const WINDOWS = "C:\\Users\\someone\\Documents\\a.pdf";
+
+/** What the system was asked to do, in order, with what each path holds. */
+const system = (
+  found: Readonly<Record<string, Found>>,
+  opened = ""
+): ShowSystem & { readonly asked: string[] } => {
+  const asked: string[] = [];
+
+  return {
+    asked,
+    foundAt: async (at) => await Promise.resolve(found[at] ?? "gone"),
+    notify: (message) => {
+      asked.push(`say ${message}`);
+    },
+    openFolder: async (folder) => {
+      asked.push(`open ${folder}`);
+
+      return await Promise.resolve(opened);
+    },
+    reveal: (file) => {
+      asked.push(`reveal ${file}`);
+    },
+  };
+};
+
+describe(showFile, () => {
+  it.each([
+    [MAC, "/Users/someone/Projects"],
+    [WINDOWS, "C:\\Users\\someone\\Documents"],
+  ])("shows %s in its folder while it is there", async (origin, folder) => {
+    const asked = system({ [folder]: "folder", [origin]: "file" });
+
+    await showFile(origin, asked);
+
+    expect(asked.asked).toStrictEqual([`reveal ${origin}`]);
+  });
+
+  it("shows the file when the disk won't say whether it is there", async () => {
+    const asked = system({ [MAC]: "unsure" });
+
+    await showFile(MAC, asked);
+
+    expect(asked.asked).toStrictEqual([`reveal ${MAC}`]);
+  });
+
+  it.each([
+    [MAC, "/Users/someone/Projects"],
+    [WINDOWS, "C:\\Users\\someone\\Documents"],
+  ])(
+    "opens the folder of %s once the file has moved, and says so",
+    async (origin, folder) => {
+      const asked = system({ [folder]: "folder" });
+
+      await showFile(origin, asked);
+
+      expect(asked.asked).toStrictEqual([
+        "say a.pdf is no longer at this path, so Inset opens its folder",
+        `open ${folder}`,
+      ]);
+    }
+  );
+
+  it("opens the folder when a folder now has the file's name", async () => {
+    const asked = system({
+      "/Users/someone/Projects": "folder",
+      [MAC]: "folder",
+    });
+
+    await showFile(MAC, asked);
+
+    expect(asked.asked).toStrictEqual([
+      "say a.pdf is no longer at this path, so Inset opens its folder",
+      "open /Users/someone/Projects",
+    ]);
+  });
+
+  it("says so when the folder won't open", async () => {
+    const asked = system(
+      { "/Users/someone/Projects": "folder" },
+      "Failed to open path"
+    );
+
+    await showFile(MAC, asked);
+
+    expect(asked.asked).toStrictEqual([
+      "say a.pdf is no longer at this path, so Inset opens its folder",
+      "open /Users/someone/Projects",
+      "say Couldn’t open the folder a.pdf was in",
+    ]);
+  });
+
+  it.each([MAC, WINDOWS])(
+    "says the file and its folder are gone, and opens nothing: %s",
+    async (origin) => {
+      const asked = system({});
+
+      await showFile(origin, asked);
+
+      expect(asked.asked).toStrictEqual([
+        "say a.pdf and its folder are no longer at this path",
+      ]);
+    }
+  );
+
+  it("counts a file where the folder was as gone", async () => {
+    const asked = system({ "/Users/someone/Projects": "file" });
+
+    await showFile(MAC, asked);
+
+    expect(asked.asked).toStrictEqual([
+      "say a.pdf and its folder are no longer at this path",
+    ]);
+  });
+});
+
+describe(foundAt, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "inset-show-file-"));
+  const file = path.join(dir, "a.pdf");
+
+  writeFileSync(file, "pdf");
+
+  afterAll(() => {
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  it("finds a file, a folder and nothing", async () => {
+    expect(await foundAt(file)).toBe("file");
+    expect(await foundAt(dir)).toBe("folder");
+    expect(await foundAt(path.join(dir, "b.pdf"))).toBe("gone");
+    expect(await foundAt(path.join(file, "b.pdf"))).toBe("gone");
+  });
+
+  it.each(["EPERM", "EACCES", "EIO"])(
+    "is unsure when the disk says %s",
+    async (code) => {
+      const refused = async () => {
+        await Promise.resolve();
+
+        throw Object.assign(new Error(code), { code });
+      };
+
+      expect(await foundAt(file, refused)).toBe("unsure");
+    }
+  );
+});

@@ -128,6 +128,26 @@ const setup = (
 };
 
 describe(createAttachments, () => {
+  it.each([
+    "/Users/someone/Projects/notes.txt",
+    "C:\\Users\\someone\\Documents\\notes.txt",
+  ])("adds a file with the path it came from: %s", async (origin) => {
+    const { attachments } = setup(0);
+
+    expect(await attachments.prepareItem(origin)).toMatchObject({
+      origin,
+      type: "addFile",
+    });
+  });
+
+  it("adds a file whose path reads odd without one", async () => {
+    const { attachments } = setup(0);
+    const op = await attachments.prepareItem(`/${"a".repeat(5000)}.txt`);
+
+    expect(op).toMatchObject({ type: "addFile" });
+    expect(op).not.toHaveProperty("origin");
+  });
+
   it("attaches dropped pictures and files in order, a picture under its name without the extension", async () => {
     const { attachments, controller, id, stored } = setup(0);
 
