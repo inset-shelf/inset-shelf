@@ -12637,7 +12637,14 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       }
 
       await chooseInAdd(page, /^Title/u);
-      await page.waitForTimeout(100);
+      // The field takes the keyboard once the menu has faded out.
+      await page
+        .waitForFunction(
+          "document.activeElement?.getAttribute('aria-label') === 'Title'",
+          null,
+          { timeout: 1500 }
+        )
+        .catch(() => null);
 
       if ((await focusedLabel(page)) !== "Title") {
         problems.push(
