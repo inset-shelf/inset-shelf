@@ -17,6 +17,13 @@ const uuid = (n: number) =>
 
 const INBOX = SectionIdSchema.parse(uuid(1));
 
+const IMAGE = {
+  file: `${uuid(50)}.png`,
+  heightPx: 600,
+  pixelsPerDip: 2,
+  widthPx: 960,
+};
+
 /** The ids in fixtures/shelf-v3.json. */
 const uuid8 = (n: number) => `8c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d${n}`;
 
@@ -361,5 +368,90 @@ describe("attachments on an item (format 4)", () => {
         ])
       )
     ).toBeNull();
+  });
+});
+
+describe("migration to version 3", () => {
+  const secondFormat = {
+    activeSectionId: uuid(1),
+    items: [
+      {
+        color: "blue",
+        context: null,
+        createdAt: "2026-10-22T17:40:00.000Z",
+        done: false,
+        id: uuid(21),
+        image: IMAGE,
+        kind: "image",
+        note: "The button",
+        pin: { x: 480, y: 300 },
+        sectionId: uuid(1),
+        source: "Built-in Retina Display",
+        via: "pin",
+      },
+      {
+        color: null,
+        context: null,
+        createdAt: "2026-10-22T17:41:00.000Z",
+        done: true,
+        id: uuid(22),
+        image: IMAGE,
+        kind: "image",
+        note: "",
+        pin: null,
+        sectionId: uuid(1),
+        source: null,
+        via: "area",
+      },
+      {
+        color: null,
+        context: null,
+        createdAt: "2026-10-22T17:42:00.000Z",
+        done: false,
+        file: { bytes: 12, name: "notes.txt", stored: `${uuid(60)}.txt` },
+        id: uuid(23),
+        kind: "file",
+        note: "read later",
+        sectionId: uuid(1),
+      },
+    ],
+    schemaVersion: 2,
+    sections: [{ id: uuid(1), name: "Inbox" }],
+  };
+
+  it("turns one pin into pin 1, no pin into none, and keeps every field", () => {
+    const doc = parseShelfDocument(JSON.stringify(secondFormat));
+
+    expect(doc?.schemaVersion).toBe(4);
+    expect(doc?.items).toMatchObject([
+      {
+        attachments: [],
+        color: "blue",
+        description: "",
+        due: null,
+        note: "The button",
+        pins: [{ x: 480, y: 300 }],
+        source: "Built-in Retina Display",
+        steps: [],
+        title: null,
+        windows: [],
+      },
+      { attachments: [], done: true, pins: [] },
+      {
+        attachments: [],
+        file: { name: "notes.txt" },
+        note: "read later",
+        title: null,
+      },
+    ]);
+    expect(doc?.items[0]).not.toHaveProperty("pin");
+    expect(ShelfDocSchema.safeParse(doc).success).toBeTruthy();
+  });
+
+  it("reads its own output back unchanged", () => {
+    const doc = parseShelfDocument(JSON.stringify(secondFormat));
+    const again = parseShelfDocument(JSON.stringify(doc));
+
+    expect(again).toStrictEqual(doc);
   });
 });
