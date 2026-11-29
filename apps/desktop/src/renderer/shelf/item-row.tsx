@@ -42,6 +42,7 @@ import {
   memo,
   use,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -86,6 +87,7 @@ import {
   contextMenuAt,
   DONE,
   EDITING,
+  focusRowOrSearch,
   focusRowOrSearchLater,
   WORDS,
 } from "./row-look";
@@ -1429,9 +1431,48 @@ const previewFace = (
 };
 
 /**
+ * A double-click on a closed row's picture opens what its double-click
+ * does, if anything. Its first click opens the row, which takes the picture
+ * away and can move the rows under the pointer, so the page catches the
+ * second click wherever it lands; any other click ends the wait.
+ */
+const openOnSecondClick = (open: (() => void) | undefined): void => {
+  const waiting = new AbortController();
+  const options = { capture: true, signal: waiting.signal };
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (event.detail < 2) {
+        waiting.abort();
+
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      open?.();
+      // The double-click event comes next, from the same release; nothing under the pointer gets it.
+      document.addEventListener(
+        "dblclick",
+        (double) => {
+          double.stopPropagation();
+        },
+        options
+      );
+      setTimeout(() => {
+        waiting.abort();
+      }, 0);
+    },
+    options
+  );
+};
+
+/**
  * A closed row's picture (row-parts.ts RowPreview): it fills the row's
  * trailing end, a field's inset inside the card's edges, and counts
- * the attachments it stands for. A click selects the row, as on its words.
+ * the attachments it stands for. A click opens the row, as on its words; a
+ * double-click opens the picture (`openOnSecondClick`).
  */
 const TrailingPreview = ({
   onContextMenu,
@@ -1459,13 +1500,11 @@ const TrailingPreview = ({
       data-row-keys
       data-row-preview
       draggable={onDragStart !== undefined}
-      onClick={(event) => {
-        // Open, the row shows the whole picture or its tiles in this one's place: the keyboard goes on to the open row.
-        focusRowOrSearchLater(event.currentTarget.closest("[data-item-id]"));
+      onClick={() => {
+        openOnSecondClick(onDoubleClick);
         onSelect();
       }}
       onContextMenu={contextMenuAt(onContextMenu)}
-      onDoubleClick={onDoubleClick}
       onDragStart={onDragStart}
       tabIndex={tab ? undefined : -1}
       title={title}
@@ -1678,8 +1717,28 @@ const RowView = (props: RowViewProps) => {
   const badges = badgeNodes(parts.badges, props.now);
   const rowRef = useRef<HTMLLIElement>(null);
   const [descriptionLines, setDescriptionLines] = useState(0);
+  const lastFocused = useRef<EventTarget | null>(null);
+  const shown = useRef({ editing, selected });
 
   useRevealOnOpen(rowRef, selected && !editing);
+
+  // Opening or closing the row can take away the control that had the keyboard, such as its first line or its picture: the keyboard stays in the row.
+  useLayoutEffect(() => {
+    const before = shown.current;
+    const last = lastFocused.current;
+
+    shown.current = { editing, selected };
+
+    if (
+      (before.editing !== editing || before.selected !== selected) &&
+      last instanceof Node &&
+      !last.isConnected &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    ) {
+      focusRowOrSearch(rowRef.current);
+    }
+  });
 
   return (
     <li
@@ -1696,6 +1755,9 @@ const RowView = (props: RowViewProps) => {
       )}
       data-item-id={item.id}
       ref={rowRef}
+      onFocusCapture={(event) => {
+        lastFocused.current = event.target;
+      }}
       // A modified click picks instead of opening; caught before the card's own buttons see it.
       onClickCapture={(event) => {
         const toggle = isMac ? event.metaKey : event.ctrlKey;
