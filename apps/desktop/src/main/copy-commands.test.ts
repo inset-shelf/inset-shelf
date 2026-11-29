@@ -162,6 +162,7 @@ const setup = async (
   store: {
     readonly save?: (doc: ShelfDoc) => Promise<SaveResult>;
     readonly readOnly?: boolean;
+    readonly mac?: boolean;
   } = {}
 ) => {
   const disk = { full: false };
@@ -249,6 +250,9 @@ const setup = async (
   const exports: { file: string; longSideMax?: number }[] = [];
   // The PNG an export returns, by picture file; "PNG" for any other.
   const pngs = new Map<string, Buffer>();
+  // The name each picture or file was staged under, and names whose file can't be read.
+  const staged: string[] = [];
+  const unreadable = new Set<string>();
 
   const commands = createCopyCommands({
     home: "/Users/someone",
@@ -267,11 +271,15 @@ const setup = async (
           };
     },
     gate,
-    mac: true,
+    mac: store.mac ?? true,
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
     },
-    stageAttachment: (_id, _attachment, name) => `/tmp/staged/${name}`,
+    stageAttachment: (_id, _attachment, name) => {
+      staged.push(name);
+
+      return unreadable.has(name) ? null : `/tmp/staged/${name}`;
+    },
   });
 
   const text = added(
@@ -373,10 +381,188 @@ const setup = async (
     items: { drawing, file, image, picture: picture.id, text },
     pngs,
     savedText,
+    staged,
     timers,
+    unreadable,
     written,
   };
 };
+
+type Shelf = Awaited<ReturnType<typeof setup>>;
+
+/** The pasteboard type Electron writes a Mac file through. */
+const MAC_FILE = 'electron application/osclipboard;format="public.file-url"';
+
+/** The system's own file URL for a staged copy: file:///C:/tmp/… on Windows. */
+const stagedUrl = (name: string): string =>
+  pathToFileURL(`/tmp/staged/${name}`).href;
+
+/** Files as a URI list holds them, one per line. */
+const uriList = (...names: string[]): string =>
+  names.map(stagedUrl).join("\r\n");
+
+const PNG_BASE64 = Buffer.from("PNG").toString("base64");
+
+/** A pasted picture for `attach`, under the name every pasted picture has. */
+const pasted = (n: number): AttachedImage => ({
+  ...attachedPicture(n),
+  name: "Pasted image",
+});
+
+/** A file for `attach`, under this name. */
+const fileNamed = (n: number, name: string): Attachment => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  file: { bytes: 3, name, stored: `${uuid(n + 1)}.pdf` },
+  id: AttachmentIdSchema.parse(uuid(n)),
+  kind: "file",
+});
+
+const addFile = (shelf: Shelf, n: number, name: string): ItemId =>
+  added(
+    shelf.controller.apply({
+      context: null,
+      file: { bytes: 3, name, stored: `${uuid(n)}.pdf` },
+      type: "addFile",
+    })
+  );
+
+const addScreenshot = (shelf: Shelf, n: number): ItemId =>
+  added(
+    shelf.controller.apply({
+      context: null,
+      image: {
+        file: `${uuid(n)}.png`,
+        heightPx: 10,
+        pixelsPerDip: 1,
+        widthPx: 40,
+      },
+      pins: [],
+      source: null,
+      type: "addImage",
+      via: "screenshot",
+    })
+  );
+
+const attach = (
+  shelf: Shelf,
+  id: ItemId,
+  attachments: readonly Attachment[]
+): ItemId => {
+  shelf.controller.apply({ attachments: [...attachments], id, type: "attach" });
+
+  return id;
+};
+
+/**
+ * Plain Copy, one entry per case of the owner's rule: the entry's words, and
+ * its pictures and files with them, on macOS and on Windows. A copied file
+ * still pastes as a file, and a lone picture as a picture.
+ */
+const PLAIN_COPIES: readonly {
+  readonly entry: string;
+  readonly make: (shelf: Shelf) => ItemId;
+  readonly mac: Readonly<Record<string, string>>;
+  readonly windows: Readonly<Record<string, string>>;
+}[] = [
+  {
+    entry: "a note's words alone",
+    mac: { "text/html": "<p>Call Rieder</p>", "text/plain": "Call Rieder" },
+    make: (shelf) => shelf.items.text,
+    windows: { "text/html": "<p>Call Rieder</p>", "text/plain": "Call Rieder" },
+  },
+  {
+    entry: "one picture with no words",
+    mac: { "image/png": "PNG" },
+    make: (shelf) => shelf.items.image,
+    windows: { "image/png": "PNG" },
+  },
+  {
+    entry: "one picture with words that have no HTML",
+    mac: { "image/png": "PNG", "text/plain": "Spacing is off" },
+    make: (shelf) => {
+      shelf.controller.apply({
+        id: shelf.items.image,
+        note: "Spacing is off",
+        type: "editNote",
+      });
+
+      return shelf.items.image;
+    },
+    windows: { "image/png": "PNG", "text/plain": "Spacing is off" },
+  },
+  {
+    entry: "one picture with rendered words",
+    mac: {
+      "image/png": "PNG",
+      "text/html": `<p>Call Rieder</p><p><img src="data:image/png;base64,${PNG_BASE64}" width="20" alt="Screenshot 72"></p>`,
+      "text/plain": "Call Rieder",
+    },
+    make: (shelf) => attach(shelf, shelf.items.text, [attachedPicture(72)]),
+    windows: {
+      "image/png": "PNG",
+      "text/html": `<p>Call Rieder</p><p><img src="data:image/png;base64,${PNG_BASE64}" width="20" alt="Screenshot 72"></p>`,
+      "text/plain": "Call Rieder",
+    },
+  },
+  {
+    entry: "one file with no words",
+    mac: { [MAC_FILE]: stagedUrl("offer.pdf"), "text/plain": "offer.pdf" },
+    make: (shelf) => addFile(shelf, 92, "offer.pdf"),
+    windows: {
+      "text/plain": "offer.pdf",
+      "text/uri-list": uriList("offer.pdf"),
+    },
+  },
+  {
+    entry: "one file with rendered words",
+    mac: { [MAC_FILE]: stagedUrl("Quote 74.pdf"), "text/plain": "Call Rieder" },
+    make: (shelf) => attach(shelf, shelf.items.text, [attachedFile(74)]),
+    windows: {
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList("Quote 74.pdf"),
+    },
+  },
+  {
+    entry: "a picture and a file with words",
+    mac: {
+      [MAC_FILE]: stagedUrl("Screenshot 72.png"),
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList("Quote 74.pdf"),
+    },
+    make: (shelf) =>
+      attach(shelf, shelf.items.text, [attachedPicture(72), attachedFile(74)]),
+    windows: {
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList("Screenshot 72.png", "Quote 74.pdf"),
+    },
+  },
+  {
+    entry: "two pictures with no words",
+    mac: {
+      [MAC_FILE]: stagedUrl("Screen area.png"),
+      "text/plain": "Screen area.png\nScreenshot 76.png",
+      "text/uri-list": uriList("Screenshot 76.png"),
+    },
+    make: (shelf) => attach(shelf, shelf.items.image, [attachedPicture(76)]),
+    windows: {
+      "text/plain": "Screen area.png\nScreenshot 76.png",
+      "text/uri-list": uriList("Screen area.png", "Screenshot 76.png"),
+    },
+  },
+  {
+    entry: "a file, a picture and a file",
+    mac: {
+      [MAC_FILE]: stagedUrl("plan.pdf"),
+      "text/plain": "plan.pdf\nScreenshot 70.png\nQuote 74.pdf",
+      "text/uri-list": uriList("Screenshot 70.png", "Quote 74.pdf"),
+    },
+    make: (shelf) => attach(shelf, shelf.items.file, [attachedFile(74)]),
+    windows: {
+      "text/plain": "plan.pdf\nScreenshot 70.png\nQuote 74.pdf",
+      "text/uri-list": uriList("plan.pdf", "Screenshot 70.png", "Quote 74.pdf"),
+    },
+  },
+];
 
 describe(createCopyCommands, () => {
   it("copies no shelf item while the shelf can't be saved, but still copies a screenshot or a new drawing", async () => {
@@ -801,15 +987,13 @@ describe(createCopyCommands, () => {
   it("puts each format on the clipboard as before", async () => {
     const { commands, copied, items, written } = await setup();
 
-    await commands.copy(items.file);
+    await commands.copy(items.text);
     await commands.copyDetails(items.text);
     await commands.copyList([items.text, items.image]);
 
     await expect(formats(written[0]?.[0])).resolves.toStrictEqual({
-      // The system's own file URL for the staged path: file:///C:/tmp/… on Windows.
-      'electron application/osclipboard;format="public.file-url"':
-        pathToFileURL("/tmp/staged/plan.pdf").href,
-      "text/plain": "plan.pdf",
+      "text/html": "<p>Call Rieder</p>",
+      "text/plain": "Call Rieder",
     });
     await expect(formats(written[1]?.[0])).resolves.toStrictEqual({
       "text/html": "<p>Call Rieder</p><p>Before Friday</p>",
@@ -875,31 +1059,135 @@ describe(createCopyCommands, () => {
     });
   });
 
-  it("copies an item with ⌘C exactly as it did before pictures and files were attached to it", async () => {
-    const { commands, controller, items, written } = await setup();
+  it.each(
+    PLAIN_COPIES.flatMap((copy) => [
+      { ...copy, expected: copy.mac, mac: true, platform: "macOS" },
+      { ...copy, expected: copy.windows, mac: false, platform: "Windows" },
+    ])
+  )("copies $entry with ⌘C on $platform", async ({ expected, mac, make }) => {
+    const shelf = await setup({ mac });
+    const id = make(shelf);
 
-    await commands.copy(items.text);
-    await commands.copy(items.image);
+    await expect(shelf.commands.copy(id)).resolves.toStrictEqual({ ok: true });
+    await expect(formats(shelf.written[0]?.[0])).resolves.toStrictEqual(
+      expected
+    );
+    expect(shelf.copied).toStrictEqual(["item:1"]);
+  });
+
+  it("copies an image or file entry by its title over its caption, and names its own picture or file among its attachments", async () => {
+    const shelf = await setup();
+    const { commands, controller, items, written } = shelf;
+    const bare = addScreenshot(shelf, 93);
+    const titled = addFile(shelf, 94, "offer.pdf");
+    const captioned = addFile(shelf, 95, "quote.pdf");
+
     controller.apply({
-      attachments: [attachedPicture(72), attachedFile(74)],
-      id: items.text,
-      type: "attach",
-    });
-    controller.apply({
-      attachments: [attachedPicture(76)],
       id: items.image,
-      type: "attach",
+      title: "Login screen",
+      type: "setTitle",
     });
-    await commands.copy(items.text);
-    await commands.copy(items.image);
+    controller.apply({
+      id: items.image,
+      note: "  Spacing is off  ",
+      type: "editNote",
+    });
+    controller.apply({ id: titled, title: "Rieder offer", type: "setTitle" });
+    controller.apply({ id: captioned, note: "Signed copy", type: "editNote" });
 
-    const [text, image, attachedText, attachedImage] = await Promise.all(
+    await commands.copy(items.image);
+    await commands.copyWithLink(items.image);
+    await commands.copyDetails(items.image);
+    await commands.copyWithLink(bare);
+    await commands.copyWithLink(titled);
+    await commands.copyDetails(titled);
+    await commands.copy(captioned);
+
+    const [
+      picture,
+      pictureLink,
+      pictureDetails,
+      bareLink,
+      fileLink,
+      fileDetails,
+      file,
+    ] = await Promise.all(
       written.map(async (contents) => await formats(contents[0]))
     );
 
-    expect({ attachedImage, attachedText }).toStrictEqual({
-      attachedImage: image,
-      attachedText: text,
+    expect({
+      bareLink,
+      file,
+      fileDetails,
+      fileLink,
+      picture,
+      pictureDetails,
+      pictureLink,
+    }).toStrictEqual({
+      bareLink: { "text/plain": "Screenshot" },
+      file: { [MAC_FILE]: stagedUrl("quote.pdf"), "text/plain": "Signed copy" },
+      fileDetails: {
+        "text/html": "<p>Rieder offer</p><p>Attachments:</p><p>offer.pdf</p>",
+        "text/plain": "Rieder offer\n\nAttachments:\n- offer.pdf",
+      },
+      fileLink: { "text/plain": "Rieder offer" },
+      picture: {
+        "image/png": "PNG",
+        "text/plain": "Login screen\n  Spacing is off  ",
+      },
+      pictureDetails: {
+        "text/html": `<p>Login screen<br>  Spacing is off  </p><p>Attachments:</p><p>Screen area<br><img src="data:image/png;base64,${PNG_BASE64}" width="40" alt="Screen area"></p>`,
+        "text/plain":
+          "Login screen\n  Spacing is off  \n\nAttachments:\n- Screen area",
+      },
+      pictureLink: { "text/plain": "Login screen\n  Spacing is off  " },
+    });
+  });
+
+  it("names the files of one copy apart, so a paste into one folder replaces none", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      pasted(72),
+      pasted(74),
+      fileNamed(76, "report.pdf"),
+      fileNamed(78, "Report.pdf"),
+      fileNamed(82, "Pasted image 2.png"),
+      fileNamed(84, "notes"),
+    ]);
+
+    await shelf.commands.copy(shelf.items.text);
+
+    const names = [
+      "Pasted image.png",
+      "Pasted image 3.png",
+      "report.pdf",
+      "Report 2.pdf",
+      "Pasted image 2.png",
+      "notes",
+    ];
+
+    expect(shelf.staged).toStrictEqual(names);
+    await expect(formats(shelf.written[0]?.[0])).resolves.toStrictEqual({
+      [MAC_FILE]: stagedUrl("Pasted image.png"),
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList(...names.slice(1)),
+    });
+  });
+
+  it("copies nothing when one of an entry's files can't be read", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [attachedPicture(72), attachedFile(74)]);
+    shelf.unreadable.add("Quote 74.pdf");
+
+    await expect(shelf.commands.copy(shelf.items.text)).resolves.toStrictEqual({
+      message: "The file can’t be read.",
+      ok: false,
+    });
+    expect({ copied: shelf.copied, written: shelf.written }).toStrictEqual({
+      copied: [],
+      written: [],
     });
   });
 
