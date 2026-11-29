@@ -1324,10 +1324,15 @@ const MoreButton = ({
             });
           }}
           size="icon-xs"
-          variant="ghost"
+          variant={onPicture ? "chip" : "ghost"}
         >
           {onPicture ? (
-            <span className={cn(PICTURE_CHIP, "flex h-4 items-center px-0.5")}>
+            <span
+              className={cn(
+                PICTURE_CHIP,
+                "group-hover/button:bg-muted flex h-4 items-center px-0.5"
+              )}
+            >
               <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
             </span>
           ) : (
