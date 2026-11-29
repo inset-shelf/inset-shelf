@@ -816,14 +816,14 @@ describe(createCopyCommands, () => {
       "text/plain": "Call Rieder\n\nBefore Friday",
     });
     await expect(formats(written[2]?.[0])).resolves.toStrictEqual({
-      "text/html": `<ol><li>Call Rieder<br>Before Friday</li></ol><p><img src="data:image/png;base64,${Buffer.from("PNG").toString("base64")}" width="40" alt="Image"></p>`,
+      "text/html": `<ol><li>Call Rieder<br>Before Friday</li></ol><p><img src="data:image/png;base64,${Buffer.from("PNG").toString("base64")}" width="40" alt="Screen area"></p>`,
       "text/plain": "1. Call Rieder\n   Before Friday",
     });
     expect(copied).toStrictEqual(["item:1", "list:2"]);
   });
 
   it.each(["description-only", "labelled-pin-only"])(
-    "copies an untitled, uncaptioned %s image with its details in image-only and mixed lists",
+    "copies an untitled, uncaptioned %s image with its details in image-only and mixed lists, its picture under its line",
     async (metadata) => {
       const { commands, controller, items, written } = await setup();
 
@@ -851,15 +851,15 @@ describe(createCopyCommands, () => {
       const details =
         metadata === "description-only" ? "Check header" : "1 · Check header";
 
-      const picture = `<p><img src="data:image/png;base64,${Buffer.from("PNG").toString("base64")}" width="40" alt="Image"></p>`;
+      const line = `Screen area<br>${details}<br>Attachments: Screen area<br><img src="data:image/png;base64,${Buffer.from("PNG").toString("base64")}" width="40" alt="Screen area">`;
 
       await expect(formats(written[0]?.[0])).resolves.toStrictEqual({
-        "text/html": `<ol><li>Image<br>${details}</li></ol>${picture}`,
-        "text/plain": `1. Image\n   ${details}`,
+        "text/html": `<ol><li>${line}</li></ol>`,
+        "text/plain": `1. Screen area\n   ${details}\n   Attachments: Screen area`,
       });
       await expect(formats(written[1]?.[0])).resolves.toStrictEqual({
-        "text/html": `<ol><li>Image<br>${details}</li><li>Call Rieder<br>Before Friday</li></ol>${picture}`,
-        "text/plain": `1. Image\n   ${details}\n2. Call Rieder\n   Before Friday`,
+        "text/html": `<ol><li>${line}</li><li>Call Rieder<br>Before Friday</li></ol>`,
+        "text/plain": `1. Screen area\n   ${details}\n   Attachments: Screen area\n2. Call Rieder\n   Before Friday`,
       });
     }
   );
@@ -903,7 +903,7 @@ describe(createCopyCommands, () => {
     });
   });
 
-  it("copies an item's details with its attached pictures inside the HTML, scaled down, and names a file or a missing picture", async () => {
+  it("copies an item's details with its pictures inside the HTML, its own one first, scaled down, and names a file or a missing picture", async () => {
     const { commands, controller, exports, items, written } = await setup();
 
     controller.apply({
@@ -928,17 +928,18 @@ describe(createCopyCommands, () => {
 
     await expect(formats(written[0]?.[0])).resolves.toStrictEqual({
       "text/html": [
-        "<p>Image</p>",
-        `<p>${img(40, "Image")}</p>`,
+        "<p>Screen area</p>",
         "<p>Attachments:</p>",
+        `<p>Screen area<br>${img(40, "Screen area")}</p>`,
         `<p>Screenshot 72<br>${img(1500, "Screenshot 72")}</p>`,
         "<p>Quote 74.pdf</p>",
         "<p>Gone (picture not found)</p>",
       ].join(""),
       "text/plain": [
-        "Image",
+        "Screen area",
         "",
         "Attachments:",
+        "- Screen area",
         "- Screenshot 72",
         "- Quote 74.pdf",
         "- Gone",
@@ -984,12 +985,52 @@ describe(createCopyCommands, () => {
         "1. Call Rieder",
         "   Before Friday",
         "   Attachments: Screenshot 72, Screenshot 74",
-        "2. Image",
-        "   Attachments: Screenshot 76",
+        "2. Screen area",
+        "   Attachments: Screen area, Screenshot 76",
       ].join("\n"),
-      // Nothing before the list; the text item's two; none on the image's line, which the image item's own picture follows after the list.
+      // Nothing before the list; the text item's two; the image's own one on its line, its attached one past the limit.
       pictures: [0, 2, 1],
     });
+  });
+
+  it("puts each entry's own picture in its line of a list when pictures in two entries share an id", async () => {
+    const { commands, controller, items, pngs, written } = await setup();
+
+    const other = added(
+      controller.apply({ text: "Call Marco", type: "compose" })
+    );
+
+    const picture = attachedPicture(72);
+
+    pngs.set(picture.image.file, Buffer.from("first"));
+    pngs.set(`${uuid(83)}.png`, Buffer.from("second"));
+    controller.apply({
+      attachments: [picture],
+      id: items.text,
+      type: "attach",
+    });
+    controller.apply({
+      attachments: [
+        { ...picture, image: { ...picture.image, file: `${uuid(83)}.png` } },
+      ],
+      id: other,
+      type: "attach",
+    });
+
+    await commands.copyList([items.text, other]);
+
+    const { "text/html": html = "" } = await formats(written[0]?.[0]);
+
+    expect(
+      html
+        .split("<li>")
+        .slice(1)
+        .map((line) =>
+          [...line.matchAll(/base64,(?<png>[^"]+)/gu)].map((match) =>
+            Buffer.from(match.groups?.png ?? "", "base64").toString()
+          )
+        )
+    ).toStrictEqual([["first"], ["second"]]);
   });
 
   it("copies an attached picture alone, and says when it has gone", async () => {
