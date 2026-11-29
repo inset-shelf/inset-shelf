@@ -27,7 +27,7 @@ The test for MINOR: **would you lead the release notes or the What's new entry w
 | A headline capability, or a noticeably changed behaviour of the shelf | a bigger `feat:` | **MINOR** |
 | Bug fixes, security fixes, performance, dependency updates, and small or incremental features | `fix:`, `perf:`, `deps`, small `feat:` | **PATCH** |
 | Nothing in the shipped app changes: docs, CI, tests, the website, refactors | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:` | no release |
-| The first public release, and later only a redesign or a change that forces users to migrate | | **MAJOR** |
+| The first public release, and later only a redesign or a change that forces users to migrate |  | **MAJOR** |
 
 Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
 
