@@ -151,8 +151,10 @@ describe(readUnconcealed, () => {
       lists += 1;
     });
 
-    const contents = await readUnconcealed(read, counter().read);
-    const text = contents?.[0]?.["text/plain"];
+    const read7 = await readUnconcealed(read, counter().read);
+    const text = read7?.contents[0]?.["text/plain"];
+
+    expect(read7?.sequence).toBe(7);
 
     expect(text instanceof Blob ? await text.text() : null).toBe("notes");
     expect(lists).toBe(1);

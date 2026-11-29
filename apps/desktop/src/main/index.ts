@@ -281,6 +281,9 @@ const clipboardSequence = createSequenceReader(
   sequenceCommand(process.platform, process.env.SystemRoot)
 );
 
+/** The change counter each snapshot was read at. */
+const snapshotSequences = new WeakMap<object, number>();
+
 /**
  * The clipboard as it is, to be put back. A clipboard a password manager marked private (concealed or
  * transient) is not copied: the capture ends here, and the clipboard is left untouched. Rewriting it would
@@ -289,22 +292,35 @@ const clipboardSequence = createSequenceReader(
  * restore that a newer copy is there, so it is left alone.
  */
 const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
-  const contents = await readUnconcealed(readClipboard, clipboardSequence.read);
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
 
-  if (contents === null) {
+  if (read === null) {
     throw new ClipboardChangedError();
   }
 
-  return contents;
+  snapshotSequences.set(read.contents, read.sequence);
+
+  return read.contents;
+};
+
+/** Whether the clipboard still holds `snapshot`: its change counter hasn't moved since it was read. */
+const stillHolds = async (
+  snapshot: readonly ClipboardContents[]
+): Promise<boolean> => {
+  const at = snapshotSequences.get(snapshot);
+
+  return at !== undefined && (await clipboardSequence.read()) === at;
 };
 
 /** The copied selection, from one read checked for the private marks (selection.ts). */
 const readSelection = async (): Promise<CopiedSelection> => {
-  const contents = await readUnconcealed(readClipboard, clipboardSequence.read);
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
 
-  if (contents === null) {
+  if (read === null) {
     return { html: "", source: "", text: "" };
   }
+
+  const { contents } = read;
 
   const { html, text } = await clipboardContent(contents);
 
@@ -838,6 +854,7 @@ const start = async (): Promise<void> => {
         copy: keyMonitor.copy,
         content: clipboardContent,
         front: frontWindowId,
+        unchanged: stillHolds,
         holds: holdsAgainIn,
         readSelection,
         restore: gate.restore,

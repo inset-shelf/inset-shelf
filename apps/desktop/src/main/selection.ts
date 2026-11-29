@@ -30,6 +30,8 @@ export interface SelectionDeps<S> {
   readonly copy: () => void;
   /** The id of the window in front, to tell whether focus moved before the copy; null when unknown. */
   readonly front: () => Promise<number | null>;
+  /** Whether the clipboard still holds `snapshot`, unchanged since it was read; false when that can't be told. */
+  readonly unchanged: (snapshot: S) => Promise<boolean>;
   /**
    * Whether the clipboard, read as `current`, holds `saved`'s content again: put back, or still empty for an
    * empty one. It judges that read and makes none of its own, which a hold starting meanwhile would spoil.
@@ -407,6 +409,33 @@ const putBackOnce = async <S>(
 };
 
 /**
+ * Why the copy mustn't be sent now, or null. The snapshot can take a while (another app's hold, the counter
+ * helper starting): if the user moved to another window meanwhile, the copy would take that window's
+ * selection instead. And another app may have copied meanwhile: clearing would erase that newer copy, and
+ * the restore would put the older snapshot back over it. Either way the capture ends without a write.
+ */
+const beforeCopy = async <S>(
+  deps: SelectionDeps<S>,
+  saved: S,
+  frontAtStart: Promise<number | null>
+): Promise<SelectionResult | null> => {
+  const [started, current] = await Promise.all([
+    frontAtStart,
+    deps.front().catch(() => null),
+  ]);
+
+  if (started !== null && current !== null && started !== current) {
+    return { kind: "moved", restored: true, unchecked: false };
+  }
+
+  if (!(await deps.unchanged(saved).catch(() => false))) {
+    return { kind: "busy", restored: true, unchecked: false };
+  }
+
+  return null;
+};
+
+/**
  * Copies the selection of the app in front and puts the clipboard back as it was.
  * The clipboard is cleared first, so "nothing copied" is told apart from
  * "the selection equals what was already on the clipboard".
@@ -445,15 +474,10 @@ export const captureSelection = async <S>(
     return { kind: "busy", restored: true, unchecked: false };
   }
 
-  // The snapshot can take a while (another app's hold, the counter helper starting): if the user moved
-  // to another window meanwhile, the copy would take that window's selection instead.
-  const [started, current] = await Promise.all([
-    frontAtStart,
-    deps.front().catch(() => null),
-  ]);
+  const blocked = await beforeCopy(deps, saved, frontAtStart);
 
-  if (started !== null && current !== null && started !== current) {
-    return { kind: "moved", restored: true, unchecked: false };
+  if (blocked !== null) {
+    return blocked;
   }
 
   deps.clear();

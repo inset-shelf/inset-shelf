@@ -169,13 +169,17 @@ export type ClipboardSequence = () => Promise<number | null>;
  * (`sequence`) is read before the format list and after the last format's data, and the read is kept only
  * when it is the same: the marks checked and the data kept are then from one and the same copy.
  *
+ * Returns the data with the counter it was read at, so a later check can tell the clipboard still holds it.
  * Throws ConcealedClipboardError on a private clipboard, UnverifiedClipboardError when the counter
  * couldn't be read before or after; null when the clipboard changed while it was read.
  */
 export const readUnconcealed = async (
   read: () => Promise<readonly MarkedItem[]>,
   sequence: ClipboardSequence
-): Promise<Contents | null> => {
+): Promise<{
+  readonly contents: Contents;
+  readonly sequence: number;
+} | null> => {
   const before = await sequence().catch(() => null);
 
   if (before === null) {
@@ -189,5 +193,5 @@ export const readUnconcealed = async (
     throw new UnverifiedClipboardError();
   }
 
-  return after === before ? contents : null;
+  return after === before ? { contents, sequence: after } : null;
 };

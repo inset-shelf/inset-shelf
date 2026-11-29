@@ -80,6 +80,7 @@ const fakeClipboard = (
     }),
     holds: async (saved, current) => await sameClipboard(saved, current),
     front: async () => await Promise.resolve(1),
+    unchanged: async () => await Promise.resolve(true),
     now: () => time,
     readable: readableClipboard,
     readSelection: async () => {
@@ -893,6 +894,46 @@ describe("captureSelection when focus moves", () => {
     });
     expect(clip.cleared()).toBe(0);
     expect(clip.content()).toBe("earlier");
+  });
+
+  it("leaves a copy another app made during the focus check on the clipboard", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => {
+          // Focus stays put, but another app copies while the window is looked up.
+          clip.replace("newer copy");
+
+          return await Promise.resolve(1);
+        },
+        unchanged: async () => await Promise.resolve(false),
+      })
+    ).resolves.toStrictEqual({
+      kind: "busy",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.restoredWith).toHaveLength(0);
+    expect(clip.content()).toBe("newer copy");
+  });
+
+  it("copies nothing when it can't tell the clipboard is unchanged", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        unchanged: async () => await Promise.reject(new Error("no counter")),
+      })
+    ).resolves.toStrictEqual({
+      kind: "busy",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
   });
 
   it("copies as usual when the window in front can't be read", async () => {
