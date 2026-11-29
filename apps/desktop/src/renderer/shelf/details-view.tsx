@@ -24,7 +24,7 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import { attachmentName } from "@shared/entry";
+import { attachmentName, ownAttachmentId } from "@shared/entry";
 import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
@@ -100,8 +100,8 @@ export type DetailsUndo =
   | { readonly kind: "window"; readonly windowId: WindowRef["id"] }
   | {
       readonly kind: "pinLabel";
-      /** The attached picture whose pin it is; null for the item's own. */
-      readonly attachmentId: AttachmentId | null;
+      /** The picture whose pin it is, the entry's own one too. */
+      readonly attachmentId: AttachmentId;
       readonly index: number;
       readonly label: string;
     }
@@ -138,16 +138,18 @@ export interface DetailsProps {
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
   readonly onOpenLink: (url?: string) => void;
-  /** Show in Finder or File Explorer: the file at the path it was added from. */
-  readonly onShowFile: () => void;
+  /** Show in Finder or File Explorer: one of the entry's files, at the path it was added from. */
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
   /** All the item's windows when none is given. */
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
-  readonly onOpenImage: () => void;
-  /** A system drag of the entry's own picture or file. */
-  readonly onDragOut: () => void;
-  /** The image in the drawing window with the Pin tool picked. */
-  readonly onOpenPins: () => void;
+  /** One of the entry's pictures in the drawing window; `pinMode` with the Pin tool picked. */
+  readonly onOpenAttachment: (
+    attachmentId: AttachmentId,
+    pinMode: boolean
+  ) => void;
+  /** A system drag of one of the entry's pictures or files. */
+  readonly onDragAttachment: (attachmentId: AttachmentId) => void;
   readonly onMenu: (anchor: MenuAnchor) => void;
   readonly onHide: () => void;
   /** A failed save's banner, under the header. */
@@ -1001,18 +1003,16 @@ const AttachmentsField = ({
   attachments: handlers,
   item,
   onApply,
-  onDragOut,
-  onOpenImage,
-  onOpenPins,
+  onDragAttachment,
+  onOpenAttachment,
   onUndoable,
 }: Pick<
   DetailsProps,
   | "attachments"
   | "item"
   | "onApply"
-  | "onDragOut"
-  | "onOpenImage"
-  | "onOpenPins"
+  | "onDragAttachment"
+  | "onOpenAttachment"
   | "onUndoable"
 >) => {
   const [picked, setPicked] = useState(OWN_TILE);
@@ -1036,12 +1036,16 @@ const AttachmentsField = ({
     const pins = tilePins(tile);
 
     if (tile.kind === "own") {
+      const own = ownAttachmentId(tile.item);
+
       return (
         <PinLabels
           onEdited={(index, label) => {
-            onUndoable({ attachmentId: null, index, kind: "pinLabel", label });
+            onUndoable({ attachmentId: own, index, kind: "pinLabel", label });
           }}
-          onOpenPins={onOpenPins}
+          onOpenPins={() => {
+            onOpenAttachment(own, true);
+          }}
           onSave={(next) => {
             onApply({ id: item.id, pins: next, type: "setPins" });
           }}
@@ -1097,14 +1101,14 @@ const AttachmentsField = ({
           handlers={{
             dragOut: (tile) => {
               if (tile.kind === "own") {
-                onDragOut();
+                onDragAttachment(ownAttachmentId(tile.item));
               } else {
                 handlers.dragOut(tile.attachment);
               }
             },
             open: (tile) => {
               if (tile.kind === "own") {
-                onOpenImage();
+                onOpenAttachment(ownAttachmentId(tile.item), false);
               } else if (tile.attachment.kind === "image") {
                 handlers.open(tile.attachment);
               }
@@ -1286,10 +1290,10 @@ const AddMenu = ({
   item,
   onAdd,
   onLinkWindow,
-  onOpenPins,
+  onOpenAttachment,
 }: Pick<
   DetailsProps,
-  "attachments" | "item" | "onLinkWindow" | "onOpenPins"
+  "attachments" | "item" | "onLinkWindow" | "onOpenAttachment"
 > & {
   readonly addable: readonly FieldSpec[];
   readonly onAdd: (field: DetailField) => void;
@@ -1341,7 +1345,11 @@ const AddMenu = ({
           Link Window…
         </DropdownMenuItem>
         {item.kind === "image" ? (
-          <DropdownMenuItem onSelect={onOpenPins}>
+          <DropdownMenuItem
+            onSelect={() => {
+              onOpenAttachment(ownAttachmentId(item), true);
+            }}
+          >
             <HugeiconsIcon icon={Location01Icon} />
             Add Pins…
           </DropdownMenuItem>
@@ -1531,17 +1539,24 @@ const SourceField = ({
 }: {
   readonly item: ShelfItem;
   readonly onOpenLink: (url?: string) => void;
-  readonly onShowFile: () => void;
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
 }) => {
   const origin = item.kind === "file" ? item.origin : undefined;
+  const own = item.kind === "file" ? ownAttachmentId(item) : null;
 
   return item.context === null &&
     origin === undefined &&
     (item.kind !== "text" || item.links.length === 0) ? null : (
     <Field
       action={
-        origin === undefined ? null : (
-          <Button onClick={onShowFile} size="xs" variant="quiet">
+        origin === undefined || own === null ? null : (
+          <Button
+            onClick={() => {
+              onShowFile(own);
+            }}
+            size="xs"
+            variant="quiet"
+          >
             {showFileAction(isMac)}
           </Button>
         )
@@ -1884,9 +1899,8 @@ export const DetailsView = (props: DetailsProps) => {
           attachments={props.attachments}
           item={item}
           onApply={props.onApply}
-          onDragOut={props.onDragOut}
-          onOpenImage={props.onOpenImage}
-          onOpenPins={props.onOpenPins}
+          onDragAttachment={props.onDragAttachment}
+          onOpenAttachment={props.onOpenAttachment}
           onUndoable={props.onUndoable}
         />
         <AddMenu
@@ -1895,7 +1909,7 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onAdd={open}
           onLinkWindow={props.onLinkWindow}
-          onOpenPins={props.onOpenPins}
+          onOpenAttachment={props.onOpenAttachment}
         />
         <SourceField
           item={item}

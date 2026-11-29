@@ -1,5 +1,11 @@
 import { copiedNote, itemText } from "@shared/shelf";
-import type { ItemId, ShelfItem, Step, WindowRef } from "@shared/shelf";
+import type {
+  AttachmentId,
+  ItemId,
+  ShelfItem,
+  Step,
+  WindowRef,
+} from "@shared/shelf";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DragEvent } from "react";
 
@@ -25,7 +31,7 @@ export interface RowActions {
   readonly attachments: (id: ItemId) => AttachmentHandlers;
   readonly contextMenu: (id: ItemId, anchor: MenuAnchor) => void;
   readonly discardChanges: (id: ItemId) => void;
-  readonly dragImage: (id: ItemId) => void;
+  readonly dragAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly dragProps: (
     id: ItemId,
     words: DraggedWords
@@ -35,7 +41,7 @@ export interface RowActions {
   readonly editNote: (id: ItemId, note: string) => void;
   readonly editText: (id: ItemId, text: string) => void;
   readonly hide: () => void;
-  readonly open: (id: ItemId) => void;
+  readonly openAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly openLink: (id: ItemId, url?: string) => void;
   readonly pick: (id: ItemId, mode: "toggle" | "range") => void;
   readonly reopenWindow: (id: ItemId, window: WindowRef) => void;
@@ -64,8 +70,8 @@ export const useRowActions = (actions: RowActions): RowActions => {
       discardChanges: (id) => {
         latest.current.discardChanges(id);
       },
-      dragImage: (id) => {
-        latest.current.dragImage(id);
+      dragAttachment: (id, attachmentId) => {
+        latest.current.dragAttachment(id, attachmentId);
       },
       dragProps: (id, words) => latest.current.dragProps(id, words),
       dropProps: (item, open) => latest.current.dropProps(item, open),
@@ -81,8 +87,8 @@ export const useRowActions = (actions: RowActions): RowActions => {
       hide: () => {
         latest.current.hide();
       },
-      open: (id) => {
-        latest.current.open(id);
+      openAttachment: (id, attachmentId) => {
+        latest.current.openAttachment(id, attachmentId);
       },
       openLink: (id, url) => {
         latest.current.openLink(id, url);
@@ -175,8 +181,8 @@ export const bindRow = (
     onDiscardChanges: () => {
       actions.discardChanges(id);
     },
-    onDragImage: () => {
-      actions.dragImage(id);
+    onDragAttachment: (attachmentId) => {
+      actions.dragAttachment(id, attachmentId);
     },
     onEdit: () => {
       actions.edit(id);
@@ -190,8 +196,8 @@ export const bindRow = (
     onHide: () => {
       actions.hide();
     },
-    onOpen: () => {
-      actions.open(id);
+    onOpenAttachment: (attachmentId) => {
+      actions.openAttachment(id, attachmentId);
     },
     onOpenLink: (url) => {
       actions.openLink(id, url);

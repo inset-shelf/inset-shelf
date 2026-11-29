@@ -7677,14 +7677,12 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
   );
 };
 
-/** What the page asked to open large since `from`: an image item's picture, or an attached one. */
+/** What the page asked to open large since `from`: one of an item's pictures, its own one too. */
 const opensSince = async (page: Page, from: number) => {
   const sent = await calls(page, from);
 
   return sent
-    .filter(
-      (each) => each.call === "openImage" || each.call === "openAttachment"
-    )
+    .filter((each) => each.call === "openAttachment")
     .map((each) => ({ arg: each.arg, call: each.call }));
 };
 
@@ -7753,7 +7751,15 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const opened = await opensSince(page, before);
 
         return isDeepStrictEqual(opened, [
-          { arg: uuid(902), call: "openImage" },
+          {
+            arg: {
+              attachmentId: uuid(902),
+              id: uuid(902),
+              pinMode: false,
+              row: true,
+            },
+            call: "openAttachment",
+          },
         ])
           ? null
           : `one click on the open row's picture sent ${JSON.stringify(opened)}`;
@@ -11950,7 +11956,16 @@ const TRAILING_SCENES: readonly Scene[] = [
       const problems: string[] = [];
 
       const wanted: readonly (readonly [number, string, unknown])[] = [
-        [1102, "openImage", uuid(1102)],
+        [
+          1102,
+          "openAttachment",
+          {
+            attachmentId: uuid(1102),
+            id: uuid(1102),
+            pinMode: false,
+            row: true,
+          },
+        ],
         [
           1107,
           "openAttachment",
@@ -11979,9 +11994,7 @@ const TRAILING_SCENES: readonly Scene[] = [
           item(page, n).locator('textarea, [contenteditable="true"]').count(),
         ]);
 
-        const opened = sent.filter(
-          (each) => each.call === "openImage" || each.call === "openAttachment"
-        );
+        const opened = sent.filter((each) => each.call === "openAttachment");
 
         if (
           opened.length !== 1 ||
@@ -12568,11 +12581,18 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       await page.locator("[data-attachment-grid] [data-tile]").first().click();
 
       const sent = await calls(page, before);
-      const opened = sent.filter((each) => each.call === "openImage");
+      const opened = sent.filter((each) => each.call === "openAttachment");
 
-      if (opened.length !== 1 || opened[0]?.arg !== uuid(920)) {
+      if (
+        opened.length !== 1 ||
+        !isDeepStrictEqual(opened[0]?.arg, {
+          attachmentId: uuid(920),
+          id: uuid(920),
+          pinMode: false,
+        })
+      ) {
         problems.push(
-          `a click on the own tile sent ${JSON.stringify(opened)}, not openImage for the entry`
+          `a click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
         );
       }
 
@@ -13045,12 +13065,17 @@ const originDetails = async (
   const all = await calls(page);
 
   const sent = all.filter(
-    (call) => call.call === "showFile" || call.call === "openLink"
+    (call) => call.call === "showAttachmentFile" || call.call === "openLink"
   );
 
-  return isDeepStrictEqual(sent, [{ arg: uuid(1200), call: "showFile" }])
+  return isDeepStrictEqual(sent, [
+    {
+      arg: { attachmentId: uuid(1200), id: uuid(1200) },
+      call: "showAttachmentFile",
+    },
+  ])
     ? null
-    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its id alone, not ${JSON.stringify(sent)}`;
+    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its ids alone, not ${JSON.stringify(sent)}`;
 };
 
 const FILE_ORIGIN_SCENES: readonly Scene[] = (

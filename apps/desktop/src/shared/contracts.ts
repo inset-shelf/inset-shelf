@@ -214,13 +214,22 @@ const attachmentMethods = {
   ),
   /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
   newDrawingFor: send(ItemIdSchema),
-  /** Opens an attached picture in the drawing window, to look at or draw on; `pinMode` with the Pin tool. */
+  /**
+   * Opens one of an item's pictures in the drawing window, to look at or
+   * draw on; `pinMode` with the Pin tool. `row`: the entry's own picture,
+   * opened from its row, so a save brings the row into view.
+   */
   openAttachment: send(
     z.object({
       attachmentId: AttachmentIdSchema,
       id: ItemIdSchema,
       pinMode: z.boolean(),
+      row: z.literal(true).optional(),
     })
+  ),
+  /** Show in Finder or File Explorer: main shows one of an item's files at the path it was added from, by its ids alone. */
+  showAttachmentFile: send(
+    z.object({ attachmentId: AttachmentIdSchema, id: ItemIdSchema })
   ),
 } as const;
 
@@ -301,10 +310,6 @@ export const shelfContract = defineContract({
     newDrawing: send(z.void()),
     /** The user guide, in the browser: Help in the shelf's ⋯, and Help › Inset Shelf Help. */
     openHelp: send(z.void()),
-    /** Shows an image large in the drawing window, to look at or draw on. */
-    openImage: send(ItemIdSchema),
-    /** Add Pins… and Move pins in details: the image opens with the Pin tool. */
-    openPins: send(ItemIdSchema),
     /** Double Shift is off: the onboarding opens at Accessibility. */
     setUpDoubleShift: send(z.void()),
     /**
@@ -315,8 +320,6 @@ export const shelfContract = defineContract({
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
     openSettings: send(z.void()),
-    /** Show in Finder or File Explorer in a file's details: main shows the file at the path it was added from, by the item's id alone. */
-    showFile: send(ItemIdSchema),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
     pasteImage: send(
@@ -324,7 +327,6 @@ export const shelfContract = defineContract({
         .instanceof(Uint8Array)
         .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES)
     ),
-    startDrag: send(ItemIdSchema),
   },
   name: "shelf",
 });

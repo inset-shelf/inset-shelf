@@ -14,9 +14,11 @@ import type {
   ShelfView,
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
+import { openTarget } from "@shared/entry";
 import type { MenuChoice } from "@shared/menus";
 import { groupItems, UNDO_MAX } from "@shared/shelf";
 import type {
+  AttachmentId,
   ItemId,
   SectionId,
   ShelfItem,
@@ -979,6 +981,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
+  const openItem = (item: ShelfItem): void => {
+    const target = openTarget(item, isMac, view.editors ?? CODE_EDITORS);
+
+    if (target?.kind === "annotate") {
+      api.openAttachment({
+        attachmentId: target.attachmentId,
+        id: item.id,
+        pinMode: false,
+        row: true,
+      });
+    } else {
+      api.openLink({ id: item.id });
+    }
+  };
+
   /** ⌥⌘C and Copy with Link: the item as text, with its link or every detail. */
   const copyAsText = async (
     id: ItemId,
@@ -1293,7 +1311,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "open": {
-        api.openImage(choice.id);
+        const item = doc.items.find((each) => each.id === choice.id);
+
+        if (item !== undefined) {
+          openItem(item);
+        }
+
         break;
       }
 
@@ -1442,12 +1465,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "open": {
-        if (selected.kind === "image") {
-          api.openImage(id);
-        } else {
-          api.openLink({ id });
-        }
-
+        openItem(selected);
         break;
       }
 
@@ -1737,11 +1755,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     };
   }, []);
 
-  // A system drag of an item's own picture or file, from its row or its details.
-  const dragOut = (id: ItemId): void => {
+  // A system drag of one of an item's pictures or files, from its row or its details; dropped on a section, it moves the row.
+  const dragAttachment = (id: ItemId, attachmentId: AttachmentId): void => {
     flushEdits();
     drag.startDragOut(id);
-    api.startDrag(id);
+    api.startAttachmentDrag({ attachmentId, id });
   };
 
   // What every row asks of the shelf, by item: one object for the list, so a row re-renders only when its own data changes.
@@ -1772,7 +1790,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     },
     discardChanges,
-    dragImage: dragOut,
+    dragAttachment,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
     edit: (id) => {
@@ -1786,8 +1804,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       apply({ id, text, type: "editText" });
     },
     hide: hideShelf,
-    open: (id) => {
-      api.openImage(id);
+    openAttachment: (id, attachmentId) => {
+      api.openAttachment({ attachmentId, id, pinMode: false, row: true });
     },
     openLink: (id, url) => {
       api.openLink({ id, url });
@@ -1882,20 +1900,17 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               detailsItem.id
             );
           }}
-          onDragOut={() => {
-            dragOut(detailsItem.id);
+          onDragAttachment={(attachmentId) => {
+            dragAttachment(detailsItem.id, attachmentId);
           }}
-          onOpenImage={() => {
-            api.openImage(detailsItem.id);
-          }}
-          onOpenPins={() => {
-            api.openPins(detailsItem.id);
+          onOpenAttachment={(attachmentId, pinMode) => {
+            api.openAttachment({ attachmentId, id: detailsItem.id, pinMode });
           }}
           onOpenLink={(url) => {
             api.openLink({ id: detailsItem.id, url });
           }}
-          onShowFile={() => {
-            api.showFile(detailsItem.id);
+          onShowFile={(attachmentId) => {
+            api.showAttachmentFile({ attachmentId, id: detailsItem.id });
           }}
           onReopenWindow={(window) => {
             reopenWindow(detailsItem.id, window);

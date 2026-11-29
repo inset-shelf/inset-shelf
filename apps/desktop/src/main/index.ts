@@ -1474,16 +1474,6 @@ const start = async (): Promise<void> => {
     await noticeAdded(id === null ? 0 : 1, 1, [], "picture");
   };
 
-  /** Drags an image item's own picture, or a file entry's own file, out of the shelf as a named file. */
-  const dragOut = async (id: ItemId): Promise<void> => {
-    const item = controller.item(id);
-
-    if (item !== undefined && item.kind !== "text") {
-      // oxlint-disable-next-line no-use-before-define -- a drag starts only once the shelf is up.
-      await dragAttachmentOut(id, ownAttachmentId(item));
-    }
-  };
-
   const pickFiles = async (): Promise<void> => {
     const picked = await dialog.showOpenDialog(shelf.dialogParent, {
       properties: ["openFile", "multiSelections"],
@@ -2190,23 +2180,6 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** Opens an image item's own picture to draw on, from its row. */
-  const openImage = async (id: ItemId, pinMode = false): Promise<void> => {
-    const item = controller.item(id);
-
-    if (item !== undefined) {
-      await openPicture(
-        {
-          attachmentId: ownAttachmentId(item),
-          id,
-          kind: "attachment",
-          row: true,
-        },
-        pinMode
-      );
-    }
-  };
-
   // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
 
   /** What attaching did, once the disk holds what landed: a failed write is said with the rest. */
@@ -2332,12 +2305,55 @@ const start = async (): Promise<void> => {
       attachmentId,
       id,
       pinMode,
+      row,
     }: {
       readonly attachmentId: AttachmentId;
       readonly id: ItemId;
       readonly pinMode: boolean;
+      readonly row?: true | undefined;
     }): void => {
-      void openPicture({ attachmentId, id, kind: "attachment" }, pinMode);
+      void openPicture(
+        row === true
+          ? { attachmentId, id, kind: "attachment", row }
+          : { attachmentId, id, kind: "attachment" },
+        pinMode
+      );
+    },
+    showAttachmentFile: ({
+      attachmentId,
+      id,
+    }: {
+      readonly attachmentId: AttachmentId;
+      readonly id: ItemId;
+    }): void => {
+      void contained(
+        async () => {
+          const item = controller.item(id);
+
+          const origin =
+            item === undefined
+              ? undefined
+              : attachmentIn(item, attachmentId)?.origin;
+
+          if (origin === undefined) {
+            return;
+          }
+
+          await showFile(origin, {
+            foundAt,
+            notify: (message) => {
+              notify(message, "failed");
+            },
+            openFolder: async (folder) => await shell.openPath(folder),
+            reveal: (file) => {
+              shell.showItemInFolder(file);
+            },
+          });
+        },
+        () => {
+          notify("Couldn’t show this file in its folder", "failed");
+        }
+      );
     },
     addFilesTo: async ({
       id,
@@ -2455,12 +2471,6 @@ const start = async (): Promise<void> => {
       },
       newDrawing,
       openHelp,
-      openImage: (id) => {
-        void openImage(id);
-      },
-      openPins: (id) => {
-        void openImage(id, true);
-      },
       setUpDoubleShift: () => {
         // oxlint-disable-next-line no-use-before-define -- the onboarding is made once the quit path it reopens through exists.
         onboarding.open("accessibility");
@@ -2478,40 +2488,12 @@ const start = async (): Promise<void> => {
       openSettings: () => {
         settingsWindow.open();
       },
-      showFile: (id) => {
-        void contained(
-          async () => {
-            const item = controller.item(id);
-
-            if (item?.kind !== "file" || item.origin === undefined) {
-              return;
-            }
-
-            await showFile(item.origin, {
-              foundAt,
-              notify: (message) => {
-                notify(message, "failed");
-              },
-              openFolder: async (folder) => await shell.openPath(folder),
-              reveal: (file) => {
-                shell.showItemInFolder(file);
-              },
-            });
-          },
-          () => {
-            notify("Couldn’t show this file in its folder", "failed");
-          }
-        );
-      },
       pasteImage: (bytes) => {
         void pasteImage(bytes);
       },
       setFloatOnTop,
       showMeAround: () => {
         tutorial.showMeAround();
-      },
-      startDrag: (id) => {
-        void dragOut(id);
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);

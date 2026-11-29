@@ -1,4 +1,5 @@
 import type { DetailField } from "@shared/contracts";
+import { attachmentIn } from "@shared/entry";
 import { withPinLabel, withStepBack } from "@shared/shelf";
 import type { ItemId, ShelfDoc, ShelfItem, ShelfOp } from "@shared/shelf";
 import { useEffect, useRef, useState } from "react";
@@ -49,21 +50,8 @@ const undoPinLabel = (
   item: ShelfItem | undefined,
   undo: Extract<DetailsUndo, { readonly kind: "pinLabel" }>
 ): void => {
-  if (undo.attachmentId === null) {
-    if (item?.kind === "image") {
-      apply({
-        id,
-        pins: withPinLabel(item.pins, undo.index, undo.label),
-        type: "setPins",
-      });
-    }
-
-    return;
-  }
-
-  const attached = item?.attachments.find(
-    (attachment) => attachment.id === undo.attachmentId
-  );
+  const attached =
+    item === undefined ? null : attachmentIn(item, undo.attachmentId);
 
   if (attached?.kind === "image") {
     apply({

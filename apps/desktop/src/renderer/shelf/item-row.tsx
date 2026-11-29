@@ -22,11 +22,13 @@ import { codeAction, codeWay, isCodeCapture } from "@shared/code-editors";
 import type { CodeEditor } from "@shared/code-editors";
 import { COLOR_HEX } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
+import { ownAttachmentId } from "@shared/entry";
 import type { KindPart } from "@shared/entry";
 import { fileSizeText, whenText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { itemText, PICTURE_KIND } from "@shared/shelf";
 import type {
+  AttachmentId,
   FileItem,
   ImageItem,
   ItemContext,
@@ -408,29 +410,31 @@ export const LinkList = ({
 
 /** Starts the system drag of the item's file or picture, not the card's move within the shelf. */
 const dragOut =
-  (onDragImage: () => void) =>
+  (drag: () => void) =>
   (event: DragEvent): void => {
     event.preventDefault();
     event.stopPropagation();
-    onDragImage();
+    drag();
   };
 
 /** An attached file's name; it drags out like an image. */
 const FileName = ({
   item,
   onContextMenu,
-  onDragImage,
+  onDragAttachment,
   onSelect,
 }: {
   readonly item: FileItem;
-} & Pick<RowHandlers, "onContextMenu" | "onDragImage" | "onSelect">) => (
+} & Pick<RowHandlers, "onContextMenu" | "onDragAttachment" | "onSelect">) => (
   <button
     className="focus-visible:ring-ring/50 flex min-w-0 cursor-grab items-center gap-2 rounded-sm text-left text-sm outline-none focus-visible:ring-3 active:cursor-grabbing"
     draggable
     data-row-keys
     onClick={onSelect}
     onContextMenu={contextMenuAt(onContextMenu)}
-    onDragStart={dragOut(onDragImage)}
+    onDragStart={dragOut(() => {
+      onDragAttachment(ownAttachmentId(item));
+    })}
     title={tooltipText(`${item.file.name}\nDrag into another app`)}
     type="button"
   >
@@ -559,15 +563,16 @@ export interface RowHandlers {
   readonly onSelect: () => void;
   /** Opens the item's menu: at the pointer for a right-click, under ⋯ for the button. */
   readonly onContextMenu: (anchor: MenuAnchor) => void;
-  /** Opens an image large, to look at or draw on: a click on the open row's picture, a double-click on a closed row's. */
-  readonly onOpen: () => void;
+  /** Opens one of the entry's pictures large, from its row, to look at or draw on: a click on the open row's picture, a double-click on a closed row's. */
+  readonly onOpenAttachment: (attachmentId: AttachmentId) => void;
   /** Double-clicking a text item edits it. */
   readonly onEdit: () => void;
   readonly onToggle: () => void;
   readonly onEditText: (text: string) => void;
   readonly onEditNote: (note: string) => void;
   readonly onStopEditing: () => void;
-  readonly onDragImage: () => void;
+  /** Drags one of the entry's pictures or files out of the shelf, from its row. */
+  readonly onDragAttachment: (attachmentId: AttachmentId) => void;
   /** Escape in a note, which saves as it is typed, hides the shelf. */
   readonly onHide: () => void;
   /** Ticks a next step in the open row. */
@@ -772,14 +777,14 @@ export const TextEditor = ({
 const Picture = ({
   item,
   onContextMenu,
-  onDragImage,
-  onOpen,
+  onDragAttachment,
+  onOpenAttachment,
   onSelect,
 }: {
   readonly item: ImageItem;
 } & Pick<
   RowHandlers,
-  "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
+  "onContextMenu" | "onDragAttachment" | "onOpenAttachment" | "onSelect"
 >) => (
   <button
     aria-label={`Open: ${imageCaption(item)}`}
@@ -787,10 +792,15 @@ const Picture = ({
     className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block w-fit max-w-full shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing"
     draggable
     data-row-keys
-    {...opensOrDragsOut(() => {
-      onSelect();
-      onOpen();
-    }, dragOut(onDragImage))}
+    {...opensOrDragsOut(
+      () => {
+        onSelect();
+        onOpenAttachment(ownAttachmentId(item));
+      },
+      dragOut(() => {
+        onDragAttachment(ownAttachmentId(item));
+      })
+    )}
     onContextMenu={contextMenuAt(onContextMenu)}
     title="Click to open, or drag into another app"
     type="button"
@@ -824,14 +834,14 @@ const FirstLine = ({
   children,
   done,
   onContextMenu,
-  onDragImage,
+  onDrag,
   onSelect,
   title,
 }: {
   readonly children: string;
   readonly done: boolean;
   /** A file's line drags the file out, as its name does on the open row. */
-  readonly onDragImage?: () => void;
+  readonly onDrag?: () => void;
   readonly title?: string;
 } & Pick<RowHandlers, "onContextMenu" | "onSelect">) => (
   <button
@@ -839,14 +849,14 @@ const FirstLine = ({
       "focus-visible:ring-ring/50 rounded-sm text-left outline-none focus-visible:ring-3",
       WORDS,
       done && DONE,
-      onDragImage !== undefined && "cursor-grab active:cursor-grabbing"
+      onDrag !== undefined && "cursor-grab active:cursor-grabbing"
     )}
     data-row-keys
     data-row-words
-    draggable={onDragImage !== undefined}
+    draggable={onDrag !== undefined}
     onClick={onSelect}
     onContextMenu={contextMenuAt(onContextMenu)}
-    onDragStart={onDragImage === undefined ? undefined : dragOut(onDragImage)}
+    onDragStart={onDrag === undefined ? undefined : dragOut(onDrag)}
     title={title}
     type="button"
   >
@@ -860,11 +870,11 @@ const ImageBody = ({
   editing,
   item,
   onContextMenu,
-  onDragImage,
+  onDragAttachment,
   onEdit,
   onEditNote,
   onHide,
-  onOpen,
+  onOpenAttachment,
   onSelect,
   onStopEditing,
   selected,
@@ -875,11 +885,11 @@ const ImageBody = ({
 } & Pick<
   RowHandlers,
   | "onContextMenu"
-  | "onDragImage"
+  | "onDragAttachment"
   | "onEdit"
   | "onEditNote"
   | "onHide"
-  | "onOpen"
+  | "onOpenAttachment"
   | "onSelect"
   | "onStopEditing"
 >) => {
@@ -900,8 +910,8 @@ const ImageBody = ({
       <Picture
         item={item}
         onContextMenu={onContextMenu}
-        onDragImage={onDragImage}
-        onOpen={onOpen}
+        onDragAttachment={onDragAttachment}
+        onOpenAttachment={onOpenAttachment}
         onSelect={onSelect}
       />
       <Note
@@ -951,7 +961,7 @@ const FileBody = ({
   editing,
   item,
   onContextMenu,
-  onDragImage,
+  onDragAttachment,
   onEdit,
   onEditNote,
   onHide,
@@ -967,7 +977,7 @@ const FileBody = ({
 } & Pick<
   RowHandlers,
   | "onContextMenu"
-  | "onDragImage"
+  | "onDragAttachment"
   | "onEdit"
   | "onEditNote"
   | "onHide"
@@ -986,7 +996,7 @@ const FileBody = ({
       <FileName
         item={item}
         onContextMenu={onContextMenu}
-        onDragImage={onDragImage}
+        onDragAttachment={onDragAttachment}
         onSelect={onSelect}
       />
     </BadgeLine>
@@ -1388,7 +1398,10 @@ interface PreviewFace {
 
 const previewFace = (
   preview: RowPreview,
-  handlers: Pick<RowHandlers, "attachments" | "onDragImage" | "onOpen">
+  handlers: Pick<
+    RowHandlers,
+    "attachments" | "onDragAttachment" | "onOpenAttachment"
+  >
 ): PreviewFace => {
   if (preview.kind === "attachment") {
     const { attachment } = preview;
@@ -1447,8 +1460,12 @@ const previewFace = (
       />
     ),
     label: `Select: ${imageCaption(preview.item)}`,
-    onDoubleClick: handlers.onOpen,
-    onDragStart: dragOut(handlers.onDragImage),
+    onDoubleClick: () => {
+      handlers.onOpenAttachment(ownAttachmentId(preview.item));
+    },
+    onDragStart: dragOut(() => {
+      handlers.onDragAttachment(ownAttachmentId(preview.item));
+    }),
     tab: true,
     title: "Double-click to open, or drag into another app",
   };
@@ -1507,7 +1524,11 @@ const TrailingPreview = ({
   readonly preview: RowPreview;
 } & Pick<
   RowHandlers,
-  "attachments" | "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
+  | "attachments"
+  | "onContextMenu"
+  | "onDragAttachment"
+  | "onOpenAttachment"
+  | "onSelect"
 >) => {
   const { face, label, onDoubleClick, onDragStart, tab, title } = previewFace(
     preview,
@@ -1644,12 +1665,12 @@ const RowWords = ({
     editing,
     item,
     onContextMenu,
-    onDragImage,
+    onDragAttachment,
     onEdit,
     onEditNote,
     onEditText,
     onHide,
-    onOpen,
+    onOpenAttachment,
     onOpenLink,
     onSelect,
     onStopEditing,
@@ -1686,7 +1707,9 @@ const RowWords = ({
       <FirstLine
         done={item.done}
         onContextMenu={onContextMenu}
-        onDragImage={onDragImage}
+        onDrag={() => {
+          onDragAttachment(ownAttachmentId(item));
+        }}
         onSelect={onSelect}
         title={tooltipText(
           `${item.title ?? item.file.name}\nDrag into another app`
@@ -1702,11 +1725,11 @@ const RowWords = ({
       editing={editing}
       item={item}
       onContextMenu={onContextMenu}
-      onDragImage={onDragImage}
+      onDragAttachment={onDragAttachment}
       onEdit={onEdit}
       onEditNote={onEditNote}
       onHide={onHide}
-      onOpen={onOpen}
+      onOpenAttachment={onOpenAttachment}
       onSelect={onSelect}
       onStopEditing={onStopEditing}
       selected={selected}
@@ -1717,7 +1740,7 @@ const RowWords = ({
       editing={editing}
       item={item}
       onContextMenu={onContextMenu}
-      onDragImage={onDragImage}
+      onDragAttachment={onDragAttachment}
       onEdit={onEdit}
       onEditNote={onEditNote}
       onHide={onHide}
@@ -1893,8 +1916,8 @@ const RowView = (props: RowViewProps) => {
         <TrailingPreview
           attachments={props.attachments}
           onContextMenu={props.onContextMenu}
-          onDragImage={props.onDragImage}
-          onOpen={props.onOpen}
+          onDragAttachment={props.onDragAttachment}
+          onOpenAttachment={props.onOpenAttachment}
           onSelect={props.onSelect}
           preview={preview}
         />
