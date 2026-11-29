@@ -122,15 +122,15 @@ type KeyButtonState =
 
 const KEY_BUTTON_TONE: Readonly<Record<KeyButtonState, string>> = {
   changed:
-    "border-pin/45 bg-pin/14 text-pin-ink hover:border-pin/70 hover:bg-pin/20 dark:bg-pin/22 dark:hover:bg-pin/28",
+    "border-pin/85 bg-pin/14 text-pin-ink hover:border-pin hover:bg-pin/20 dark:bg-pin/22 dark:hover:bg-pin/28",
   default:
-    "bg-foreground/4 dark:bg-foreground/8 border-foreground/28 hover:border-foreground/50 hover:bg-foreground/8 dark:hover:bg-foreground/14 text-foreground",
+    "bg-foreground/4 dark:bg-foreground/8 border-foreground/45 hover:border-foreground/70 hover:bg-foreground/8 dark:hover:bg-foreground/14 text-foreground",
   recording:
     "border-pin bg-pin/14 text-pin-ink ring-pin/30 dark:bg-pin/22 ring-2",
   removed:
-    "border-foreground/28 text-muted-foreground hover:border-foreground/50 hover:text-foreground border-dashed bg-transparent font-normal",
+    "border-foreground/45 text-muted-foreground hover:border-foreground/70 hover:text-foreground border-dashed bg-transparent font-normal",
   unavailable:
-    "border-destructive/50 bg-destructive/10 text-destructive hover:border-destructive/75 dark:bg-destructive/18",
+    "border-destructive/75 bg-destructive/10 text-destructive hover:border-destructive dark:bg-destructive/18",
 };
 
 /** Precedence: recording > unavailable > removed (also changed) > changed > default. */
