@@ -12084,7 +12084,7 @@ const originView = (platform: Platform) => {
     doc: {
       ...DOC,
       items: [
-        originItem(1200, folders.near, separator, "key-handover.pdf"),
+        originItem(1200, folders.near, separator, "keys.pdf"),
         originItem(1201, folders.far, separator, "quote-2026-114.pdf"),
       ],
     },
@@ -12258,10 +12258,10 @@ const originDetails = async (
 const FILE_ORIGIN_SCENES: readonly Scene[] = (
   ["macos", "windows"] as const
 ).flatMap((platform): Scene[] => [
+  // No layoutCheck: it measures each box inside a card unclipped, and the far folder runs past the card's start by design.
   {
     check: async (page) => await originRows(page, platform),
     data: { view: originView(platform) },
-    layoutCheck: true,
     name: `file-origin-row-${platform}`,
     page: "shelf",
     platforms: [platform],
@@ -12271,7 +12271,10 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
     act: async (page) => {
       await searchFor(page, "handover");
     },
+    // Only the folder holds "handover": the file is keys.pdf.
     check: async (page) => {
+      const folder = ORIGIN_SHOWN[platform].near;
+
       const marked = await page.evaluate(
         (id) =>
           [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
@@ -12279,15 +12282,22 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
             range.startContainer.parentElement?.closest(
               `[data-item-id="${id}"]`
             )
-              ? [range.toString()]
+              ? [
+                  {
+                    in: range.startContainer.textContent ?? "",
+                    words: range.toString(),
+                  },
+                ]
               : []
           ),
         uuid(1200)
       );
 
-      return marked.some((each) => each.toLowerCase() === "handover")
+      return marked.some(
+        (each) => each.in === folder && each.words.toLowerCase() === "handover"
+      )
         ? null
-        : `a search for the folder a file came from marks ${JSON.stringify(marked)} on its row`;
+        : `a search for the folder a file came from must mark it in “${folder}”, not ${JSON.stringify(marked)}`;
     },
     data: { view: originView(platform) },
     name: `file-origin-search-${platform}`,
