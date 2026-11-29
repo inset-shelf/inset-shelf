@@ -6140,8 +6140,8 @@ const rulesBetween = async (
  * A pill's end control as the owner chose it (release/r10/review/pill-divider-zoom.png, row B):
  * plain muted words or ×, no chip behind them, set off from the pill's words
  * by a short rule; pointing at it turns it the foreground ink and leaves the
- * pill's fill alone. Why and Try again show the double Shift in muted ink, as
- * the system writes it, and name it. What looks otherwise, or null.
+ * pill's fill alone. Why and Try again show the double Shift in muted ink,
+ * ⇧⇧ on every system, and name it. What looks otherwise, or null.
  */
 const plainOffer = async (
   page: Page,
@@ -6175,7 +6175,9 @@ const plainOffer = async (
   const mac =
     (await page.evaluate("navigator.userAgent.includes('Mac')")) === true;
 
-  const hint = mac ? "⇧⇧" : "Shift ×2";
+  // The same keys on every system, so the pill reads alike on macOS and
+  // Windows; its accessible name still spells them out the system's way.
+  const hint = "⇧⇧";
 
   // The keys' own ink while the offer is pointed at: they stay muted.
   const keysInk = await action.evaluate((element, text) => {
