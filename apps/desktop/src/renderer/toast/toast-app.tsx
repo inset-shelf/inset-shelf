@@ -162,7 +162,7 @@ const OfferNotice = ({
           aria-hidden="true"
           className="text-muted-foreground font-sans text-xs tracking-tight"
         >
-          {isMac ? "⇧⇧" : "Shift ×2"}
+          ⇧⇧
         </kbd>
       </button>
     </div>
