@@ -11950,6 +11950,98 @@ const TRAILING_SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  {
+    // A double-click on a closed row's picture opens that picture large, once. Its first click opens the row and takes the picture away, so the second lands on the open row: it must neither edit a note nor open the picture twice.
+    check: async (page) => {
+      const problems: string[] = [];
+
+      const wanted: readonly (readonly [number, string, unknown])[] = [
+        [1102, "openImage", uuid(1102)],
+        [
+          1107,
+          "openAttachment",
+          { attachmentId: uuid(901), id: uuid(1107), pinMode: false },
+        ],
+      ];
+
+      for (const [n, call, arg] of wanted) {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const [before, at] = await Promise.all([
+          callCount(page),
+          boxOf(preview(page, n)),
+        ]);
+
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        await page.mouse.dblclick(
+          (at.left + at.right) / 2,
+          (at.top + at.bottom) / 2
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        await page.waitForTimeout(300);
+
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const [sent, editing] = await Promise.all([
+          calls(page, before),
+          item(page, n).locator('textarea, [contenteditable="true"]').count(),
+        ]);
+
+        const opened = sent.filter(
+          (each) => each.call === "openImage" || each.call === "openAttachment"
+        );
+
+        if (
+          opened.length !== 1 ||
+          opened[0]?.call !== call ||
+          JSON.stringify(opened[0]?.arg) !== JSON.stringify(arg)
+        ) {
+          problems.push(
+            `a double-click on row ${n}'s picture must open it once with ${call}: sent ${JSON.stringify(sent)}`
+          );
+        }
+
+        if (editing > 0) {
+          problems.push(`a double-click on row ${n}'s picture started an edit`);
+        }
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
+  ...(["click", "Enter"] as const).flatMap((how) =>
+    [1103, 1104].map((n): Scene => ({
+      check: async (page) => {
+        const name = item(page, n).locator("[data-row-words]");
+
+        if (how === "click") {
+          await name.click();
+        } else {
+          await name.focus();
+          await page.keyboard.press("Enter");
+        }
+
+        await page.waitForTimeout(200);
+
+        const kept = await item(page, n).evaluate(
+          (row) =>
+            row.getAttribute("aria-current") === "true" &&
+            row.contains(document.activeElement)
+        );
+
+        return kept
+          ? null
+          : `a ${how} on row ${n}'s name must open it with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
+      },
+      data: { view: kindsView() },
+      name: `trailing-open-keeps-keyboard-${how.toLowerCase()}-${n}`,
+      height: KINDS_HEIGHT,
+      page: "shelf",
+    }))
+  ),
 ];
 
 const ignore = (): void => undefined;
