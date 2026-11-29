@@ -27,7 +27,8 @@ export interface Updater {
   readonly check: () => void;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
-  readonly restart: () => void;
+  /** Quits and installs the downloaded update; `failed` runs if macOS rejects it and the app stays. */
+  readonly restart: (failed: () => void) => void;
 }
 
 const cannotUpdate = (): string | null => {
@@ -175,7 +176,7 @@ export const createUpdater = (): Updater => {
   return {
     check,
     download,
-    restart: () => {
+    restart: (failed) => {
       if (state.kind !== "ready" || installing) {
         return;
       }
@@ -190,6 +191,7 @@ export const createUpdater = (): Updater => {
         squirrel.once("error", () => {
           squirrel.removeListener("update-downloaded", closeWindows);
           installing = false;
+          failed();
         });
       } else {
         closeWindows();

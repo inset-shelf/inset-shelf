@@ -170,8 +170,9 @@ export type ClipboardSequence = () => Promise<number | null>;
  * when it is the same: the marks checked and the data kept are then from one and the same copy.
  *
  * Returns the data with the counter it was read at, so a later check can tell the clipboard still holds it.
- * Throws ConcealedClipboardError on a private clipboard, UnverifiedClipboardError when the counter
- * couldn't be read before or after; null when the clipboard changed while it was read.
+ * Throws ConcealedClipboardError on a private clipboard that held still while its marks were read,
+ * UnverifiedClipboardError when the counter couldn't be read before or after, or when a private clipboard
+ * changed while it was read; null when an unmarked clipboard changed while it was read.
  */
 export const readUnconcealed = async (
   read: () => Promise<readonly MarkedItem[]>,
@@ -186,7 +187,25 @@ export const readUnconcealed = async (
     throw new UnverifiedClipboardError();
   }
 
-  const contents = await dataOf(await unmarked(read));
+  let contents: Contents;
+
+  try {
+    contents = await dataOf(await unmarked(read));
+  } catch (error) {
+    // A private mark is only acted on when it is the mark of the copy the counter saw before the read:
+    // if the clipboard changed meanwhile, the marked item may be a newer copy another app made, and a
+    // restore would write over it. That read can't be vouched for either way, so nothing is written.
+    if (error instanceof ConcealedClipboardError) {
+      const after = await sequence().catch(() => null);
+
+      if (after !== before) {
+        throw new UnverifiedClipboardError();
+      }
+    }
+
+    throw error;
+  }
+
   const after = await sequence().catch(() => null);
 
   if (after === null) {

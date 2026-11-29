@@ -169,6 +169,35 @@ describe(readUnconcealed, () => {
     ).rejects.toBeInstanceOf(ConcealedClipboardError);
   });
 
+  it("doesn't vouch for a private clipboard that changed while its marks were read", async () => {
+    // A newer private copy from another app lands during the read: the marked item can't be told apart
+    // from the copy the counter saw before it, so it is neither treated as that copy nor put back over.
+    const sequence = counter();
+
+    const read = liveClipboard(concealed, () => {
+      sequence.bump();
+    });
+
+    await expect(readUnconcealed(read, sequence.read)).rejects.toBeInstanceOf(
+      UnverifiedClipboardError
+    );
+  });
+
+  it("doesn't vouch for a private clipboard when the counter can't be read after its marks", async () => {
+    let calls = 0;
+
+    await expect(
+      readUnconcealed(
+        liveClipboard(concealed, () => {}),
+        async () => {
+          calls += 1;
+
+          return await Promise.resolve(calls === 1 ? 7 : null);
+        }
+      )
+    ).rejects.toBeInstanceOf(UnverifiedClipboardError);
+  });
+
   it("refuses private data read under an unmarked list when the change counter moved", async () => {
     // A private copy lands between the list and its data, and an unmarked copy with the same formats
     // replaces it before anything is listed again: only the counter shows the clipboard changed.

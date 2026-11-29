@@ -795,7 +795,7 @@ const start = async (): Promise<void> => {
       shelf.bounds()
     );
     e2eLog("screenshotShown");
-  });
+  }, clipboardSequence.read);
 
   handleInsetProtocol({
     // Only images are shown in the shelf; other attached files are never served to a page.
@@ -2227,7 +2227,11 @@ const start = async (): Promise<void> => {
 
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
-      quitHold.request(updater.restart);
+      quitHold.request(() => {
+        // A rejected update leaves the app running: the quit guard lets go of the drawing,
+        // and the next Restart or quit runs the save checks again.
+        updater.restart(quitHold.resume);
+      });
     }
   };
 
