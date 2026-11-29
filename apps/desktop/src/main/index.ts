@@ -22,6 +22,7 @@ import type {
 import { openedMarks } from "@shared/drawing-scene";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
+import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import { ItemIdSchema, SectionIdSchema, itemText } from "@shared/shelf";
@@ -34,6 +35,7 @@ import type {
 } from "@shared/shelf";
 import { TOGGLE_ACCELERATOR } from "@shared/shortcut";
 import {
+  allowDevAppLinks,
   desktopLink,
   isAppLink,
   isPageAddress,
@@ -64,12 +66,16 @@ import type {
 
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
+import { gatedLookups } from "./chat-lookups";
+import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
 } from "./clipboard-match";
+import { readUnconcealed } from "./clipboard-privacy";
+import { createSequenceReader, sequenceCommand } from "./clipboard-sequence";
 import { chatGptThreadLink } from "./codex-threads";
 import { createCopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
@@ -77,10 +83,10 @@ import type { ClipboardContents } from "./copy-gate";
 import { copySource } from "./copy-source";
 import { createDrawingSaves } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
-import { e2eLog } from "./e2e-log";
+import { e2eEnv, e2eLog } from "./e2e-log";
 import { exportFileName } from "./export-name";
 import { createDragStaging, exportImage } from "./exports";
-import { frontWindow } from "./front-window";
+import { frontWindow, frontWindowId } from "./front-window";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
 import {
@@ -95,7 +101,10 @@ import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
 import { createPoller } from "./permissions/poller";
 import { createOnboardingStore } from "./permissions/store";
-import { createPermissionChecks } from "./permissions/system";
+import {
+  createPermissionChecks,
+  PRIVACY_PANE_URLS,
+} from "./permissions/system";
 import { createPickerWindow } from "./picker-window";
 import { handleInsetProtocol, registerInsetScheme } from "./protocol";
 import {
@@ -109,7 +118,7 @@ import { causeText, FsErrorSchema } from "./save-error";
 import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
-import type { SelectionResult } from "./selection";
+import type { CopiedSelection, SelectionResult } from "./selection";
 import { openSettingsStore } from "./settings-store";
 import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
@@ -133,6 +142,7 @@ import {
   shelfTasks,
 } from "./shelf-tutorial";
 import { createShelfWindow } from "./shelf-window";
+import { t3ThreadTitle } from "./t3-threads";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -147,6 +157,7 @@ import {
   pageUrl,
   preloadPath,
   rendererRoot,
+  hardenEveryWebContents,
   secureSession,
 } from "./window-security";
 
@@ -210,6 +221,30 @@ const trayIconPath = (): string => {
 
 /** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
 const selectionProblem = (result: SelectionResult): string | null => {
+  if (result.kind === "unverified") {
+    if (result.which === "original") {
+      return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";
+    }
+
+    return result.restored
+      ? "Inset couldn't check that selection for passwords, so it wasn’t captured."
+      : "Inset couldn't check that selection for passwords, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the selection.";
+  }
+
+  if (result.kind === "concealed") {
+    if (result.which === "original") {
+      return "The clipboard holds something marked private, such as a password, so Inset left it alone and copied nothing. Try again once it has cleared.";
+    }
+
+    return result.restored
+      ? "That selection is marked private, such as a password, so it wasn’t captured."
+      : "That selection is marked private, such as a password, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the private selection.";
+  }
+
+  if (result.kind === "moved") {
+    return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
+  }
+
   if (result.unchecked) {
     return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
   }
@@ -238,49 +273,91 @@ const withFormats = (
   items: readonly ClipboardItem[]
 ): readonly ClipboardItem[] => items.filter((item) => item.types.length > 0);
 
+const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
+  withFormats(await clipboard.read());
+
+/** The clipboard's change counter, so a read's private-mark check and its data are known to be one copy. */
+const clipboardSequence = createSequenceReader(
+  sequenceCommand(process.platform, process.env.SystemRoot)
+);
+
+/** The change counter each snapshot was read at. */
+const snapshotSequences = new WeakMap<object, number>();
+
+/**
+ * The clipboard as it is, to be put back. A clipboard a password manager marked private (concealed or
+ * transient) is not copied: the capture ends here, and the clipboard is left untouched. Rewriting it would
+ * be the only way to keep it, and a rewrite without the marks would let clipboard managers record the
+ * password. A clipboard that changed while it was read is no snapshot: ClipboardChangedError tells the
+ * restore that a newer copy is there, so it is left alone.
+ */
 const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
-  const items = withFormats(await clipboard.read());
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
 
-  return await Promise.all(
-    items.map(async (item) =>
-      Object.fromEntries(
-        await Promise.all(
-          item.types.map(
-            async (type) => [type, await item.getType(type)] as const
-          )
-        )
-      )
-    )
-  );
-};
-
-/** The HTML on the clipboard, or "" without any. */
-const readClipboardHtml = async (): Promise<string> => {
-  const items = await clipboard.read();
-  const item = items.find((candidate) => candidate.types.includes("text/html"));
-
-  if (item === undefined) {
-    return "";
+  if (read === null) {
+    throw new ClipboardChangedError();
   }
 
-  const html = await item.getType("text/html");
+  snapshotSequences.set(read.contents, read.sequence);
 
-  return await html.text();
+  return read.contents;
+};
+
+/** Whether the clipboard still holds `snapshot`: its change counter hasn't moved since it was read. */
+const stillHolds = async (
+  snapshot: readonly ClipboardContents[]
+): Promise<boolean> => {
+  const at = snapshotSequences.get(snapshot);
+
+  return at !== undefined && (await clipboardSequence.read()) === at;
+};
+
+/** The copied selection, from one read checked for the private marks (selection.ts). */
+const readSelection = async (): Promise<CopiedSelection> => {
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
+
+  if (read === null) {
+    return { html: "", source: "", text: "" };
+  }
+
+  const { contents } = read;
+
+  const { html, text } = await clipboardContent(contents);
+
+  const source = await copySource(
+    contents.map((entry) => ({
+      getType: async (type: string) =>
+        await Promise.resolve(entry[type] ?? new Blob([])),
+      types: Object.keys(entry),
+    }))
+  ).catch(() => "");
+
+  return { html, source, text };
 };
 
 /** Opens the chat or page an item came from in its desktop app, else (macOS only) just brings the app forward. */
 const openInApp = async (
   name: string,
-  context: ItemContext | null
+  context: ItemContext | null,
+  chatLookups: boolean
 ): Promise<void> => {
   const stored = context?.appLink ?? null;
 
-  const link =
+  // Reads ChatGPT's session index in ~/.codex only when the user allowed chat lookups.
+  const lookups = gatedLookups(chatLookups, {
+    chatGptLink: chatGptThreadLink,
+    t3Title: t3ThreadTitle,
+  });
+
+  const found =
     (stored !== null && isAppLink(stored) ? stored : null) ??
     desktopLink(name, context?.url ?? null) ??
     (name === "ChatGPT"
-      ? await chatGptThreadLink(context?.title ?? null)
+      ? await lookups.chatGptLink(context?.title ?? null)
       : null);
+
+  // Whatever its source, only a link of a shape the shelf makes is handed to the system.
+  const link = found !== null && isAppLink(found) ? found : null;
 
   if (link !== null) {
     await shell.openExternal(link);
@@ -305,22 +382,39 @@ const heldMenuTemplate = (
   );
 
 /**
- * Reopens a linked window: its page in the browser, its file in its app,
+ * Reopens a linked window: its page in the browser, its file revealed in
+ * Finder or Explorer (never opened, so a script or app document cannot run),
  * else its app brought forward. Every target was read by main when the
- * window was linked, never sent by a page.
+ * window was linked, never sent by a page, and is checked again here.
  */
 const reopenWindow = (window: WindowRef): void => {
   if (window.url !== null && /^https?:\/\//u.test(window.url)) {
     void shell.openExternal(window.url);
-  } else if (window.document !== null) {
-    void shell.openPath(window.document);
-  } else if (window.appPath !== null) {
+
+    return;
+  }
+
+  if (window.document !== null && isLocalAbsolutePath(window.document)) {
+    shell.showItemInFolder(window.document);
+
+    return;
+  }
+
+  if (window.appPath !== null) {
     if (isMac) {
-      openAppAt(window.appPath);
-    } else {
-      void shell.openPath(window.appPath);
+      // Only an absolute *.app bundle is opened; anything else falls back to the app's name.
+      if (openAppAt(window.appPath)) {
+        return;
+      }
+    } else if (isLocalAbsolutePath(window.appPath)) {
+      // Never executed: the app's file is only shown.
+      shell.showItemInFolder(window.appPath);
+
+      return;
     }
-  } else if (window.app !== null && isMac) {
+  }
+
+  if (window.app !== null && isMac) {
     openApp(window.app);
   }
 };
@@ -413,6 +507,9 @@ const start = async (): Promise<void> => {
     applicationVersion: app.getVersion(),
   });
   secureSession();
+  hardenEveryWebContents();
+  // T3 Code's development scheme is an app link only in a development run.
+  allowDevAppLinks(!app.isPackaged);
 
   // Item 8: Windows has no menu bar for the frameless shelf to take the menu's
   // keys from, so every window reads them itself and runs the entry.
@@ -443,7 +540,7 @@ const start = async (): Promise<void> => {
 
   const store = await openShelfStore(dataDir, {
     fs:
-      process.env.INSET_FAIL_NEXT_WRITE === "1"
+      e2eEnv("INSET_FAIL_NEXT_WRITE") === "1"
         ? failNextWrite(nodeStoreFs)
         : nodeStoreFs,
     newSectionId: () => SectionIdSchema.parse(randomUUID()),
@@ -454,6 +551,11 @@ const start = async (): Promise<void> => {
 
   // Not on Linux, where the synthetic copy has never been tried.
   const selectionCapture = isMac || process.platform === "win32";
+
+  // Started now, so the first Double Shift finds the clipboard's change counter ready.
+  if (selectionCapture) {
+    clipboardSequence.start();
+  }
 
   // macOS 27 renamed the Accessibility list the onboarding names.
   const macVersion = osMajor(process.getSystemVersion());
@@ -693,7 +795,7 @@ const start = async (): Promise<void> => {
       shelf.bounds()
     );
     e2eLog("screenshotShown");
-  });
+  }, clipboardSequence.read);
 
   handleInsetProtocol({
     // Only images are shown in the shelf; other attached files are never served to a page.
@@ -715,6 +817,14 @@ const start = async (): Promise<void> => {
     snapshot: controller.snapshot,
     toItem: (data) => new ClipboardItem(data),
   });
+
+  // Set once the shelf's IPC server exists; a toast in the shelf, or the native one while it is hidden.
+  let notify: (message: string, tone?: NoticeTone) => void = (
+    message,
+    tone = "done"
+  ) => {
+    toast.show(message, tone);
+  };
 
   const keyMonitor = createKeyMonitor();
 
@@ -738,13 +848,15 @@ const start = async (): Promise<void> => {
 
     try {
       const capture = captureSelection({
-        clear: gate.clearForSelection,
+        clear: () => {
+          gate.clearForSelection();
+        },
         copy: keyMonitor.copy,
         content: clipboardContent,
+        front: frontWindowId,
+        unchanged: stillHolds,
         holds: holdsAgainIn,
-        readHtml: readClipboardHtml,
-        readSource: async () => await copySource(await clipboard.read()),
-        readText: async () => await clipboard.readText(),
+        readSelection,
         restore: gate.restore,
         snapshot: snapshotClipboard,
         now: () => performance.now(),
@@ -764,7 +876,11 @@ const start = async (): Promise<void> => {
       };
 
       // Sampled alongside the copy, while the app with the selection is in front.
-      const front = frontWindow({ copiedFrom: copiedFrom(), page: true });
+      const front = frontWindow({
+        chatLookups: settings.current().chatLookups,
+        copiedFrom: copiedFrom(),
+        page: true,
+      });
 
       const result = await capture;
 
@@ -776,6 +892,21 @@ const start = async (): Promise<void> => {
       });
 
       const problem = selectionProblem(result);
+
+      if (
+        result.kind === "concealed" ||
+        result.kind === "unverified" ||
+        result.kind === "moved"
+      ) {
+        // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
+        controller.setStatus({ problem: null });
+
+        if (problem !== null) {
+          notify(problem, "failed");
+        }
+
+        return;
+      }
 
       if (problem !== null) {
         controller.setStatus({ problem });
@@ -900,7 +1031,10 @@ const start = async (): Promise<void> => {
   /** Adds files in the order given; the last one added is shown. */
   const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
     // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter((filePath) => !staging.contains(filePath));
+    const outside = paths.filter(
+      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
+    );
+
     const prepared = await Promise.all(outside.map(prepareFile));
     let lastId: ItemId | null = null;
 
@@ -932,12 +1066,16 @@ const start = async (): Promise<void> => {
       const stored = store.attachmentPath(item.file.stored);
 
       if (stored !== null) {
-        const file = staging.copy(id, item.file.name, stored);
+        try {
+          const file = staging.copy(id, item.file.name, stored);
 
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
+          shelf.webContents.startDrag({
+            file,
+            icon: await app.getFileIcon(file, { size: "normal" }),
+          });
+        } catch (error) {
+          console.warn("Could not stage the dragged file.", error);
+        }
       }
 
       return;
@@ -955,14 +1093,6 @@ const start = async (): Promise<void> => {
         icon: exported.image.resize({ width: 128 }),
       });
     }
-  };
-
-  // Set once the shelf's IPC server exists; a toast in the shelf, or the native one while it is hidden.
-  let notify: (message: string, tone?: NoticeTone) => void = (
-    message,
-    tone = "done"
-  ) => {
-    toast.show(message, tone);
   };
 
   const pickFiles = async (): Promise<void> => {
@@ -1024,9 +1154,17 @@ const start = async (): Promise<void> => {
     stageFile: (item) => {
       const stored = store.attachmentPath(item.file.stored);
 
-      return stored === null
-        ? null
-        : staging.copy(item.id, item.file.name, stored);
+      if (stored === null) {
+        return null;
+      }
+
+      try {
+        return staging.copy(item.id, item.file.name, stored);
+      } catch (error) {
+        console.warn("Could not stage the file to copy.", error);
+
+        return null;
+      }
     },
   });
 
@@ -1366,6 +1504,7 @@ const start = async (): Promise<void> => {
   const exitNow = (): void => {
     keyMonitor.stop();
     screenshots.stop();
+    clipboardSequence.stop();
     staging.clear();
     globalShortcut.unregisterAll();
     app.exit(0);
@@ -1696,12 +1835,16 @@ const start = async (): Promise<void> => {
 
         // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
         if (url === undefined && fromApp !== null) {
-          void openInApp(fromApp, item?.context ?? null);
+          void openInApp(
+            fromApp,
+            item?.context ?? null,
+            settings.current().chatLookups
+          );
 
           return;
         }
 
-        // Only the item's own page or a link in it opens: a web page, or a page from a file.
+        // Only the item's own page or a link in it opens, and only as a web page (http or https).
         const target =
           url === undefined
             ? (item?.context?.url ?? null)
@@ -2084,7 +2227,11 @@ const start = async (): Promise<void> => {
 
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
-      quitHold.request(updater.restart);
+      quitHold.request(() => {
+        // A rejected update leaves the app running: the quit guard lets go of the drawing,
+        // and the next Restart or quit runs the save checks again.
+        updater.restart(quitHold.resume);
+      });
     }
   };
 
@@ -2121,6 +2268,7 @@ const start = async (): Promise<void> => {
           },
           {
             checkForUpdates: updater.check,
+            downloadUpdate: updater.download,
             clearDone: () => {
               void commandShelf({ kind: "clearDone" });
             },
@@ -2330,6 +2478,11 @@ const start = async (): Promise<void> => {
         break;
       }
 
+      case "downloadUpdate": {
+        updater.download();
+        break;
+      }
+
       case "restartToUpdate": {
         restartToUpdate();
         break;
@@ -2385,10 +2538,20 @@ const start = async (): Promise<void> => {
     {
       fitHeight: settingsWindow.fitHeight,
       getView: settingsView,
+      openPane: (pane) => {
+        // System Settings' panes exist on macOS only; the page shows no buttons elsewhere.
+        if (isMac) {
+          shell.openExternal(PRIVACY_PANE_URLS[pane]).catch(ignore);
+        }
+      },
       resetTutorial: () => {
         tutorial.reset();
         settingsServer.emit("view", settingsView());
         notify("Tutorial reset");
+      },
+      showDataFolder: () => {
+        // The folder itself, never a file in it: opening a file would hand it to another app.
+        shell.openPath(dataDir).catch(ignore);
       },
       setOpenAtLogin: (on) => {
         app.setLoginItemSettings({ openAtLogin: on });
@@ -2495,7 +2658,7 @@ const startOrExit = async (): Promise<void> => {
 // The instance lock is keyed by userData, so the path must be final before it is taken.
 app.setPath(
   "userData",
-  process.env.INSET_USER_DATA_DIR ??
+  e2eEnv("INSET_USER_DATA_DIR") ??
     path.join(app.getPath("appData"), PRODUCT_NAME)
 );
 

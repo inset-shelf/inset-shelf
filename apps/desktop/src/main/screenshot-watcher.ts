@@ -10,12 +10,17 @@ import { app, clipboard, nativeImage } from "electron";
 import type { NativeImage } from "electron";
 import { z } from "zod";
 
+import { isConcealedClipboard } from "./clipboard-privacy";
+import type { ClipboardSequence } from "./clipboard-privacy";
 import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
-import { isScreenshotClipboard } from "./screenshot-clipboard";
+import {
+  isScreenshotClipboard,
+  readScreenshotPng,
+} from "./screenshot-clipboard";
 
 /**
- * Prints the clipboard's types, as JSON, each time it changes; it stops on
+ * Prints the clipboard's change count and types, as JSON, each time it changes; it stops on
  * its own once Inset Shelf is gone (its parent becomes launchd).
  */
 const CLIPBOARD_SCRIPT = `
@@ -34,7 +39,7 @@ function run() {
       var items = board.pasteboardItems.js;
       var types = [];
       for (var i = 0; i < items.length; i++) types = types.concat(ObjC.deepUnwrap(items[i].types) || []);
-      out.writeData($(JSON.stringify(types) + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
+      out.writeData($(JSON.stringify({ count: count, types: types }) + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
     }
   }
 }
@@ -153,20 +158,21 @@ const loadWritten = async (
   return await loadWritten(file, attempts - 1);
 };
 
-/** The PNG on the clipboard as an image, or null. */
-const readClipboardImage = async (): Promise<NativeImage | null> => {
+/** The screenshot's PNG on the clipboard as an image, read while the clipboard still holds change `count`; or null. */
+const readClipboardImage = async (
+  count: number,
+  sequence: ClipboardSequence
+): Promise<NativeImage | null> => {
   try {
-    const items = await clipboard.read();
-
-    const item = items.find((candidate) =>
-      candidate.types.includes("image/png")
+    const blob = await readScreenshotPng(
+      count,
+      async () => await clipboard.read(),
+      sequence
     );
 
-    if (item === undefined) {
+    if (blob === null) {
       return null;
     }
-
-    const blob = await item.getType("image/png");
 
     const image = nativeImage.createFromBuffer(
       Buffer.from(await blob.arrayBuffer())
@@ -179,17 +185,20 @@ const readClipboardImage = async (): Promise<NativeImage | null> => {
 };
 
 const isScreenCapture = async (file: string): Promise<boolean> => {
-  const attributes = await run("/usr/bin/xattr", [file]);
+  const attributes = await run("/usr/bin/xattr", ["--", file]);
 
   return attributes.split("\n").includes(SCREEN_CAPTURE_MARK);
 };
 
-/** One line from the clipboard watcher: the clipboard's types. */
-const TypesSchema = z.array(z.string());
+/** One line from the clipboard watcher: the clipboard's change count and types. */
+const ChangeSchema = z.object({
+  count: z.number().int(),
+  types: z.array(z.string()),
+});
 
-const parseTypes = (line: string): readonly string[] | null => {
+const parseChange = (line: string): z.infer<typeof ChangeSchema> | null => {
   try {
-    const parsed = TypesSchema.safeParse(JSON.parse(line));
+    const parsed = ChangeSchema.safeParse(JSON.parse(line));
 
     return parsed.success ? parsed.data : null;
   } catch {
@@ -235,7 +244,9 @@ const readScreenshotFile = async (
  * Win+PrtScn do unless told not to.
  */
 export const createScreenshotWatcher = (
-  onScreenshot: (image: NativeImage, file: string | null) => void
+  onScreenshot: (image: NativeImage, file: string | null) => void,
+  /** The clipboard's change counter, so the screenshot read is the copy the watcher saw. */
+  sequence: ClipboardSequence
 ): ScreenshotWatcher => {
   let running = false;
   let child: ChildProcess | null = null;
@@ -246,17 +257,19 @@ export const createScreenshotWatcher = (
   const reading = new Set<string>();
 
   const onClipboard = async (line: string): Promise<void> => {
-    const types = parseTypes(line);
+    const change = parseChange(line);
 
+    // A password manager's copy (concealed or transient) is never looked at, let alone read.
     if (
       Date.now() < ignoreUntil ||
-      types === null ||
-      !isScreenshotClipboard(types)
+      change === null ||
+      isConcealedClipboard(change.types) ||
+      !isScreenshotClipboard(change.types)
     ) {
       return;
     }
 
-    const image = await readClipboardImage();
+    const image = await readClipboardImage(change.count, sequence);
 
     if (image !== null) {
       onScreenshot(image, null);

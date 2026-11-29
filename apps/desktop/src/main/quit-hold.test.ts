@@ -981,6 +981,66 @@ describe("the quit hold", () => {
     expect(shelf.finished).toStrictEqual(["quit"]);
   });
 
+  it("lets go after a restart to update that macOS rejected, and the next restart runs the save checks again", async () => {
+    const shelf = setup();
+
+    shelf.compose("one");
+    await shelf.controller.flush();
+    shelf.quit();
+    await settled();
+
+    const afterFirst = {
+      exiting: shelf.hold.exiting(),
+      finished: [...shelf.finished],
+    };
+
+    // Squirrel rejects the update, so the app stays.
+    shelf.hold.resume();
+
+    const resumed = {
+      exiting: shelf.hold.exiting(),
+      locked: shelf.quitting.at(-1),
+    };
+
+    shelf.disk.full = true;
+    shelf.controller.apply({
+      id: shelf.compose("two"),
+      text: "two, edited",
+      type: "editText",
+    });
+    shelf.quit();
+    await settled();
+
+    expect({
+      afterFirst,
+      resumed,
+      second: { finished: shelf.finished, shown: shelf.shown() },
+    }).toStrictEqual({
+      afterFirst: { exiting: true, finished: ["quit"] },
+      resumed: { exiting: false, locked: false },
+      second: {
+        finished: ["quit"],
+        shown: { count: 1, message: "disk full", state: "asking" },
+      },
+    });
+  });
+
+  it("ignores resume while it isn't exiting", async () => {
+    const shelf = setup();
+
+    shelf.disk.full = true;
+    shelf.compose("one");
+    shelf.quit();
+    await settled();
+    shelf.hold.resume();
+
+    expect(shelf.shown()).toStrictEqual({
+      count: 1,
+      message: "disk full",
+      state: "asking",
+    });
+  });
+
   it("locks the drawing from the first wait while the prompt, a Retry or main's dialog is up, and unlocks it on Cancel", async () => {
     const shelf = setup();
 

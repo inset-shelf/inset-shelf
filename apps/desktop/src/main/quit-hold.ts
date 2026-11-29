@@ -204,6 +204,8 @@ export interface QuitHold {
   readonly answer: (answer: QuitAnswer) => void;
   /** `finish` has run, so a quit that comes back through the OS goes straight on. */
   readonly exiting: () => boolean;
+  /** `finish` failed to quit (a rejected update restart): the app keeps running, and the next quit starts over. */
+  readonly resume: () => void;
   /** The shelf page crashed, reloaded, navigated or went away: a prompt it showed is asked in main's dialog (Round 8). */
   readonly pageEnded: () => void;
 }
@@ -441,6 +443,11 @@ export const createQuitHold = (deps: QuitHoldDeps): QuitHold => {
 
       if (phase.kind === "held") {
         void ask({ kind: "gone", prompt: phase.prompt });
+      }
+    },
+    resume: () => {
+      if (phase.kind === "exiting") {
+        cancel();
       }
     },
     request: (next) => {

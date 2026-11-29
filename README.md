@@ -4,7 +4,9 @@ Select text in any app and tap Shift twice. Inset Shelf saves it beside the wind
 
 **[Download for macOS or Windows 11](https://github.com/levinbaenninger/inset-shelf/releases/latest)** · [Installation and permissions](https://inset-shelf.levexis.workers.dev/docs/install) · [User guide](https://inset-shelf.levexis.workers.dev/docs)
 
-The Mac app and Windows installer update automatically. Your items and attachments stay on your computer.
+The Mac app and Windows installer update when you choose **Check for Updates…**; the app never checks on its own. Your items and attachments stay on your computer.
+
+See [SECURITY.md](SECURITY.md) for what the app can access, how to verify a download and how to report a vulnerability.
 
 ## Development
 
@@ -19,5 +21,7 @@ vp run dev
 See [Contributing](CONTRIBUTING.md) for the website, tests, and release process. [Report bugs and request features](https://github.com/levinbaenninger/inset-shelf/issues/new/choose) or [report a security issue privately](SECURITY.md).
 
 ## License
+
+See [SECURITY.md](SECURITY.md) for what the app can access, how to verify a download and how to report a vulnerability.
 
 Inset Shelf's own code and documentation use the [MIT license](LICENSE). The website's React Bits components have [separate license terms](apps/web/components/react-bits/LICENSE.txt).
