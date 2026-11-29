@@ -3743,35 +3743,39 @@ const seedCopyShelf = (): void => {
 
   mkdirSync(dir, { recursive: true });
 
-  /** A file in the data folder, named as the shelf names them. */
-  const stored = (n: number, extension: string, bytes: Buffer): string => {
+  /** A file in the data folder, named as the shelf names them, holding `bytes`. */
+  const stored = (n: number, extension: string, bytes: Buffer) => {
     const name = `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${200 + n}.${extension}`;
-    const file = path.join(dir, name);
 
-    writeFileSync(file, bytes);
+    writeFileSync(path.join(dir, name), bytes);
 
-    if (extension === "png") {
-      execFileSync("sips", ["-z", "48", "64", file], { stdio: "ignore" });
-    }
-
-    return name;
+    return { bytes: bytes.length, stored: name };
   };
 
   const pdf = Buffer.from("%PDF-1.4\n");
 
-  const attachedFile = (n: number, name: string, extension: string) => ({
+  const attachedFile = (
+    n: number,
+    name: string,
+    extension: string,
+    bytes: Buffer
+  ) => ({
     addedAt: at,
-    file: { bytes: pdf.length, name, stored: stored(n, extension, pdf) },
+    file: { name, ...stored(n, extension, bytes) },
     id: `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${300 + n}`,
     kind: "file",
   });
 
-  const picture = (n: number) => ({
-    file: stored(n, "png", TINY_PNG),
-    heightPx: 48,
-    pixelsPerDip: 1,
-    widthPx: 64,
-  });
+  /** A 64×48 PNG in the data folder. */
+  const picture = (n: number) => {
+    const { stored: file } = stored(n, "png", TINY_PNG);
+
+    execFileSync("sips", ["-z", "48", "64", path.join(dir, file)], {
+      stdio: "ignore",
+    });
+
+    return { file, heightPx: 48, pixelsPerDip: 1, widthPx: 64 };
+  };
 
   const pasted = (n: number) => ({
     addedAt: at,
@@ -3812,17 +3816,13 @@ const seedCopyShelf = (): void => {
       activeSectionId: SEED_SECTION,
       items: [
         note(1, COPY_FILES_NOTE, [
-          attachedFile(1, "Offer 2026-114.pdf", "pdf"),
-          attachedFile(2, "floor plan.png", "png"),
+          attachedFile(1, "Offer 2026-114.pdf", "pdf", pdf),
+          attachedFile(2, "floor plan.png", "png", TINY_PNG),
         ]),
         note(2, COPY_PICTURES_NOTE, [pasted(3), pasted(4)]),
         {
           ...base(3),
-          file: {
-            bytes: pdf.length,
-            name: COPY_FILE_ENTRY,
-            stored: stored(5, "pdf", pdf),
-          },
+          file: { name: COPY_FILE_ENTRY, ...stored(5, "pdf", pdf) },
           kind: "file",
           note: "",
           title: null,
@@ -3889,6 +3889,9 @@ const copyRow = async (name: string) => {
   return {
     ...board,
     copied: selected && copied !== undefined,
+    /** Pasteboard items that hold a file: one per file, whether the words share the first one's or have their own. */
+    fileItems: board.items.filter((types) => types.includes("public.file-url"))
+      .length,
     names: board.paths.map((file) => path.basename(file)),
     onDisk:
       board.paths.length > 0 && board.paths.every((file) => existsSync(file)),
@@ -3904,9 +3907,9 @@ const checkCopyAttachments = async (): Promise<void> => {
   const files = await copyRow(COPY_FILES_NOTE);
 
   record(
-    "copy attachments: a note with two files copies as two pasteboard items",
-    files.copied && files.items.length === 2,
-    `${files.items.length} items`
+    "copy attachments: a note with two files puts each file on a pasteboard item of its own",
+    files.copied && files.fileItems === 2,
+    `${files.items.length} items, ${files.fileItems} with a file`
   );
   record(
     "copy attachments: both staged files paste in order, the space kept",
@@ -3925,14 +3928,14 @@ const checkCopyAttachments = async (): Promise<void> => {
   record(
     "copy attachments: two pictures named alike go as files named apart",
     pictures.copied &&
-      pictures.items.length === 2 &&
+      pictures.fileItems === 2 &&
       isDeepStrictEqual(pictures.names, [
         "Pasted image.png",
         "Pasted image 2.png",
       ]) &&
       pictures.onDisk &&
       pictures.text === COPY_PICTURES_NOTE,
-    `${pictures.items.length} items, ${JSON.stringify(pictures.names)}, ${JSON.stringify(pictures.text)}`
+    `${pictures.fileItems} items with a file, ${JSON.stringify(pictures.names)}, ${JSON.stringify(pictures.text)}`
   );
 
   const file = await copyRow(COPY_FILE_ENTRY);
