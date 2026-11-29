@@ -4183,9 +4183,13 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const sent = await calls(page);
+
       const wanted = [
         { arg: true, call: "recordingShortcut" },
-        { arg: { binding: "CommandOrControl+J", id: "newNote" }, call: "setShortcut" },
+        {
+          arg: { binding: "CommandOrControl+J", id: "newNote" },
+          call: "setShortcut",
+        },
         { arg: false, call: "recordingShortcut" },
       ];
 
@@ -4200,9 +4204,7 @@ const SCENES: readonly Scene[] = [
         return `New note shows ${String(shown)}, not ${expected}`;
       }
 
-      return (await page
-        .getByRole("button", { name: "Reset All" })
-        .isEnabled())
+      return (await page.getByRole("button", { name: "Reset All" }).isEnabled())
         ? null
         : "Reset All stays off after a change";
     },
@@ -4273,7 +4275,9 @@ const SCENES: readonly Scene[] = [
       await page.getByText("Press keys…").waitFor({ state: "detached" });
     },
     check: async (page) => {
-      const set = (await calls(page)).find((call) => call.call === "setShortcut");
+      const set = (await calls(page)).find(
+        (call) => call.call === "setShortcut"
+      );
 
       if (
         !isDeepStrictEqual(set?.arg, {
@@ -4284,10 +4288,16 @@ const SCENES: readonly Scene[] = [
         return `the double tap sent ${JSON.stringify(set)}`;
       }
 
-      const shown = await shortcutButton(page, "captureSelection").textContent();
+      const shown = await shortcutButton(
+        page,
+        "captureSelection"
+      ).textContent();
+
       const expected = (await isMacPage(page)) ? "⌃ ⌃" : "Ctrl Ctrl";
 
-      return shown === expected ? null : `Save shows ${String(shown)}, not ${expected}`;
+      return shown === expected
+        ? null
+        : `Save shows ${String(shown)}, not ${expected}`;
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-double-tap",
@@ -4318,13 +4328,21 @@ const SCENES: readonly Scene[] = [
         .and(page.locator(":disabled"))
         .waitFor();
 
-      const reset = (await calls(page)).find((call) => call.call === "resetShortcut");
+      const reset = (await calls(page)).find(
+        (call) => call.call === "resetShortcut"
+      );
 
-      return reset?.arg === null ? null : `Reset All sent ${JSON.stringify(reset)}`;
+      return reset?.arg === null
+        ? null
+        : `Reset All sent ${JSON.stringify(reset)}`;
     },
     data: {
       shortcuts: {
-        keys: { find: null, newDrawing: "Alt+CommandOrControl+J", toggleShelf: "Control+Alt+K" },
+        keys: {
+          find: null,
+          newDrawing: "Alt+CommandOrControl+J",
+          toggleShelf: "Control+Alt+K",
+        },
         unavailable: ["toggleShelf"],
       },
       view: shelfView(),
@@ -4336,13 +4354,17 @@ const SCENES: readonly Scene[] = [
   {
     // The ⋯ menu shows the user's keys, and they choose its entry while it is open.
     act: async (page) => {
-      await page.locator("header").getByRole("button", { name: "More" }).click();
+      await page
+        .locator("header")
+        .getByRole("button", { name: "More" })
+        .click();
       await page.getByRole("menu").waitFor();
     },
     check: async (page) => {
       const entry = await page
         .getByRole("menuitem", { name: /^New Section/u })
         .textContent();
+
       const expected = (await isMacPage(page)) ? "⌥⌘K" : "Ctrl+Alt+K";
 
       return entry?.includes(expected) === true
