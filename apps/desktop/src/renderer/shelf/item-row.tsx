@@ -1377,7 +1377,7 @@ const previewFace = (
     const label = attachmentLabel(attachment);
 
     return {
-      face: <TileFace attachment={attachment} large={false} />,
+      face: <TileFace face={attachment} large={false} />,
       label,
       onDoubleClick:
         attachment.kind === "image"
