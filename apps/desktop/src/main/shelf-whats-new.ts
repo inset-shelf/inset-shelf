@@ -17,6 +17,16 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        text: "When Inset Shelf starts, it looks for a new version. If there is one, a dialog lets you update right away or continue with the version you have. Check for Updates… still checks any time.",
+        title: "Update check at launch",
+      },
+    ],
+    spotlight: [],
+    version: "0.3.0",
+  },
+  {
+    changes: [
+      {
         text: mac
           ? "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
           : "After each update, this card lists what changed. What’s New in the ⋯ menu, or the notification area icon’s menu, brings it back.",
