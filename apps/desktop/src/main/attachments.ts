@@ -23,17 +23,24 @@ export interface DecodedImage {
   readonly heightPx: number;
 }
 
+/** Where an upload was on disk when it was added, absolute (file-origin.ts). Pasted and captured pictures have none. */
+interface FromDisk {
+  readonly origin?: string;
+}
+
 /** A picture or file now in the data folder, not yet on any item. */
-export type StoredUpload =
-  | {
-      readonly kind: "image";
-      readonly image: ShelfImage;
-      /** The picture's own name, without its extension. */
-      readonly name: string;
-      /** A PNG's extension as its file spelled it, where that isn't .png. */
-      readonly extension?: string;
-    }
-  | { readonly kind: "file"; readonly file: StoredFile };
+export type StoredUpload = FromDisk &
+  (
+    | {
+        readonly kind: "image";
+        readonly image: ShelfImage;
+        /** The picture's own name, without its extension. */
+        readonly name: string;
+        /** A PNG's extension as its file spelled it, where that isn't .png. */
+        readonly extension?: string;
+      }
+    | { readonly kind: "file"; readonly file: StoredFile }
+  );
 
 export interface Problem {
   readonly problem: string;
@@ -80,13 +87,16 @@ const toAttachment = (
   id: AttachmentId,
   addedAt: string
 ): Attachment => {
+  const from = upload.origin === undefined ? {} : { origin: upload.origin };
+
   if (upload.kind === "file") {
-    return { addedAt, file: upload.file, id, kind: "file" };
+    return { addedAt, file: upload.file, id, kind: "file", ...from };
   }
 
   const picture: AttachedImage = {
     addedAt,
     id,
+    ...from,
     image: upload.image,
     kind: "image",
     name: upload.name,
@@ -137,6 +147,8 @@ export const createAttachments = (deps: AttachmentDeps) => {
   /** Reads one added file into the data folder: a picture as PNG, anything else as itself; or says why it can't. */
   const prepare = async (filePath: string): Promise<StoredUpload | Problem> => {
     const added = classifyAddedFile(filePath);
+    const parsed = OriginSchema.safeParse(filePath);
+    const from = parsed.success ? { origin: parsed.data } : {};
 
     try {
       const info = await deps.stat(filePath);
@@ -154,7 +166,10 @@ export const createAttachments = (deps: AttachmentDeps) => {
       const image = added.kind === "image" ? deps.readImage(filePath) : null;
 
       if (image !== null) {
-        const stored = await storePicture(image, pictureName(added.name));
+        const stored = {
+          ...(await storePicture(image, pictureName(added.name))),
+          ...from,
+        };
 
         // From the name on disk: `added.name` is capped, and can lose it.
         const extension = path.extname(path.basename(filePath));
@@ -172,6 +187,7 @@ export const createAttachments = (deps: AttachmentDeps) => {
           stored: await deps.copyAttachment(filePath, added.extension),
         },
         kind: "file",
+        ...from,
       };
     } catch {
       return { problem: `${reasonName(added.name)} couldn’t be read.` };
@@ -280,10 +296,11 @@ export const createAttachments = (deps: AttachmentDeps) => {
     }
 
     if (upload.kind === "file") {
-      const origin = OriginSchema.safeParse(filePath);
       const add: MainOp = { context: null, file: upload.file, type: "addFile" };
 
-      return origin.success ? { ...add, origin: origin.data } : add;
+      return upload.origin === undefined
+        ? add
+        : { ...add, origin: upload.origin };
     }
 
     const add: MainOp = {
