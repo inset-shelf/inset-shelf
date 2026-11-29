@@ -4,6 +4,7 @@ import path from "node:path";
 import { app, autoUpdater as squirrel, BrowserWindow } from "electron";
 import electronUpdater from "electron-updater";
 
+import { listenersAddedBy } from "./added-listeners";
 import { appendCappedLog } from "./update-log";
 import {
   INITIAL_UPDATE_STATE,
@@ -186,18 +187,29 @@ export const createUpdater = (): Updater => {
 
       // On macOS, Squirrel first fetches the update and checks its signature, so the windows
       // stay until it has: a rejected update then shows its error in the menu and a notice.
-      if (process.platform === "darwin") {
-        squirrel.once("update-downloaded", closeWindows);
-        squirrel.once("error", () => {
-          squirrel.removeListener("update-downloaded", closeWindows);
-          installing = false;
-          failed();
-        });
-      } else {
+      if (process.platform !== "darwin") {
         closeWindows();
+        autoUpdater.quitAndInstall(true, true);
+
+        return;
       }
 
-      autoUpdater.quitAndInstall(true, true);
+      squirrel.once("update-downloaded", closeWindows);
+
+      // electron-updater adds a lasting install listener on each attempt: a rejected attempt's is
+      // removed, so a later Restart installs once.
+      let retire = ignore;
+
+      squirrel.once("error", () => {
+        squirrel.removeListener("update-downloaded", closeWindows);
+        retire();
+        installing = false;
+        failed();
+      });
+
+      retire = listenersAddedBy(squirrel, "update-downloaded", () => {
+        autoUpdater.quitAndInstall(true, true);
+      });
     },
     start,
     state: () => state,
