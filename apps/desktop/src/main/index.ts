@@ -141,6 +141,7 @@ import {
   shelfSpotlight,
   shelfTasks,
 } from "./shelf-tutorial";
+import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { t3ThreadTitle } from "./t3-threads";
 import { createToastWindow } from "./toast-window";
@@ -655,6 +656,11 @@ const start = async (): Promise<void> => {
     doneText: checklistDoneText(isMac),
     tasks: shelfTasks(isMac),
     title: CHECKLIST_TITLE,
+    whatsNew: {
+      current: app.getVersion(),
+      releases: shelfReleaseNotes(isMac),
+      title: WHATS_NEW_TITLE,
+    },
     warn: (message) => {
       console.warn(message);
     },
@@ -1890,6 +1896,9 @@ const start = async (): Promise<void> => {
       showMeAround: () => {
         tutorial.showMeAround();
       },
+      whatsNew: () => {
+        tutorial.showWhatsNew();
+      },
       startDrag: (id) => {
         void dragOut(id);
       },
@@ -2363,6 +2372,10 @@ const start = async (): Promise<void> => {
                 tutorial.showMeAround();
               })();
             },
+            whatsNew: () => {
+              tutorial.showWhatsNew();
+              void showShelf();
+            },
             undo: () => {
               if (drawing.isFocused()) {
                 drawingServer.emit("edit", "undo");
@@ -2460,6 +2473,12 @@ const start = async (): Promise<void> => {
           tutorial.showMeAround();
         })();
 
+        break;
+      }
+
+      case "whatsNew": {
+        tutorial.showWhatsNew();
+        void showShelf({ dock: isMac });
         break;
       }
 

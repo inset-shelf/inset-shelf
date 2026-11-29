@@ -712,6 +712,40 @@ const EXAMPLE_DOC = {
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
+/** What's new as src/main/shelf-whats-new.ts writes it for a Mac, and an older release under it. */
+const WHATS_NEW_RELEASES = [
+  {
+    changes: [
+      {
+        text: "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back.",
+        title: "What’s new, after every update",
+      },
+      {
+        text: "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.",
+        title: "Updates when you choose",
+      },
+      {
+        text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
+        title: "Privacy & permissions in Settings",
+      },
+      {
+        text: "Double Shift skips text a password manager marks as private, and never leaves your clipboard changed.",
+        title: "Safer Double Shift",
+      },
+    ],
+    version: "0.2.0",
+  },
+  {
+    changes: [
+      {
+        text: "Notices show as small pills at the pointer. Click one to open the shelf.",
+        title: "Smaller notices",
+      },
+    ],
+    version: "0.1.22",
+  },
+];
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -720,6 +754,7 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
+  readonly whatsNew?: "one" | "several";
 }) => {
   const done = options.done ?? 0;
 
@@ -749,6 +784,18 @@ const tutorialView = (options: {
       options.spotlight === undefined || options.spotlight === null
         ? null
         : { seq: options.spotlight, steps: SPOTLIGHT_STEPS },
+    whatsNew:
+      options.whatsNew === undefined
+        ? null
+        : {
+            collapsed: false,
+            releases:
+              options.whatsNew === "one"
+                ? WHATS_NEW_RELEASES.slice(0, 1)
+                : WHATS_NEW_RELEASES,
+            title: "What’s new",
+            tour: true,
+          },
   };
 };
 
@@ -4352,6 +4399,41 @@ const SCENES: readonly Scene[] = [
     },
     name: "tutorial-picker-hint",
     page: "picker",
+  },
+  {
+    // After an update: What's new takes the checklist's place until it is closed.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "What’s new"),
+        async (on) => await showsText(on, "· 0.2.0"),
+        async (on) => await showsText(on, "Show Me"),
+        async (on) =>
+          (await on.getByText("Getting started").count()) === 0
+            ? null
+            : "the checklist must wait while What’s new shows",
+      ]),
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new",
+    page: "shelf",
+  },
+  {
+    // Releases skipped: each one under its version, newest first.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Version 0.2.0"),
+        async (on) => await showsText(on, "Version 0.1.22"),
+      ]),
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-several",
+    page: "shelf",
   },
   {
     check: async (page) =>

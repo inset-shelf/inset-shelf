@@ -50,6 +50,33 @@ export interface SpotlightStep {
   readonly text: string;
 }
 
+/** One change a release brings, as the What's new card lists it. */
+export interface ReleaseChange {
+  readonly title: string;
+  readonly text: string;
+}
+
+/**
+ * One release's What's new: what changed, and a short spotlight walk of the
+ * new controls. Every release has one; a test holds the app's version to it.
+ */
+export interface ReleaseNotes {
+  /** Plain x.y.z, as package.json writes it. */
+  readonly version: string;
+  readonly changes: readonly ReleaseChange[];
+  /** The new controls, on the home page; empty when the release has none to point at. */
+  readonly spotlight: readonly SpotlightStep[];
+}
+
+/** The What's new card: every release since the one last seen, newest first. */
+export interface WhatsNewView {
+  readonly title: string;
+  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+  /** Show Me runs the releases' walk: there are steps to show. */
+  readonly tour: boolean;
+  readonly collapsed: boolean;
+}
+
 export interface ChecklistTaskView extends TutorialTask {
   readonly done: boolean;
 }
@@ -86,8 +113,10 @@ export interface TutorialView {
   readonly active: ShownHint | null;
   /** A bubble shows on another page, or the walkthrough runs: this page asks for no hint. */
   readonly busy: boolean;
-  /** The checklist, on the page that has it; null when closed. */
+  /** The checklist, on the page that has it; null when closed, or while What's new shows. */
   readonly checklist: ChecklistView | null;
+  /** What's new after an update, on the page that has the checklist; null when closed. */
+  readonly whatsNew: WhatsNewView | null;
   /** The walkthrough, on the page that runs it; `seq` changes with every start. */
   readonly spotlight: {
     readonly seq: number;
@@ -105,6 +134,7 @@ export const NO_TUTORIAL: TutorialView = {
   examples: [],
   hints: [],
   spotlight: null,
+  whatsNew: null,
 };
 
 /** What a page tells main: every input is validated, as with any contract. */
@@ -121,6 +151,11 @@ export const TutorialActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("dismissChecklist") }),
   z.object({ kind: z.literal("removeExamples") }),
   z.object({ kind: z.literal("spotlightDone") }),
+  z.object({ collapsed: z.boolean(), kind: z.literal("collapseWhatsNew") }),
+  /** What's new's close button: it doesn't come back by itself until the next update. */
+  z.object({ kind: z.literal("dismissWhatsNew") }),
+  /** What's new's Show Me: the walk of the new controls. */
+  z.object({ kind: z.literal("whatsNewTour") }),
 ]);
 
 export type TutorialAction = z.output<typeof TutorialActionSchema>;

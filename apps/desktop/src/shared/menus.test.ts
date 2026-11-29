@@ -91,6 +91,7 @@ describe(shelfMenu, () => {
       "Keyboard Shortcuts",
       "Getting Started",
       "Show Me Around",
+      "What’s New",
       "Inset Shelf Help",
     ]);
     expect(entries[3]).toMatchObject({

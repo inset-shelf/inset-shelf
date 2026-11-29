@@ -1,4 +1,5 @@
 import type {
+  ReleaseNotes,
   ShownHint,
   SpotlightStep,
   TutorialAction,
@@ -9,6 +10,7 @@ import type {
 
 import { freshRecord } from "./store";
 import type { TutorialRecord, TutorialStore } from "./store";
+import { compareVersions, releaseBefore, releasesBetween } from "./versions";
 
 /**
  * The app's example items: added on the very first run only, removed on
@@ -25,6 +27,15 @@ export interface TutorialExamples {
   readonly exists: (id: string) => boolean;
 }
 
+/** What's new after an update: the app's version and every release's notes. */
+export interface TutorialWhatsNew {
+  /** The running version, x.y.z. */
+  readonly current: string;
+  readonly releases: readonly ReleaseNotes[];
+  /** The card's title, "What's new". */
+  readonly title: string;
+}
+
 export interface TutorialDeps {
   readonly tasks: readonly TutorialTask[];
   readonly hints: readonly TutorialHint[];
@@ -39,6 +50,8 @@ export interface TutorialDeps {
   /** No earlier run left data behind: the examples are added only then. */
   readonly firstRun: () => Promise<boolean>;
   readonly examples: TutorialExamples | null;
+  /** Null: the app has no What's new. */
+  readonly whatsNew?: TutorialWhatsNew | null;
   /** Whether a page's window is on screen: a hidden window can't show the one hint there may be. */
   readonly pageVisible: (page: string) => boolean;
   /** A hint was drawn, so the app can keep its window up meanwhile (a card that would hide on its own). */
@@ -61,6 +74,11 @@ export interface Tutorial {
   readonly showChecklist: () => void;
   /** Done's Show Me Around and Help › Show Me Around. */
   readonly showMeAround: () => void;
+  /**
+   * Help › What's New: the card comes back, with the releases not yet
+   * closed, else the newest release.
+   */
+  readonly showWhatsNew: () => void;
   readonly walking: () => boolean;
   readonly tips: () => boolean;
   /** Settings › Show tips. */
@@ -83,10 +101,17 @@ type Active =
 export const createTutorial = (deps: TutorialDeps): Tutorial => {
   let saved: TutorialRecord = freshRecord();
   let active: Active = null;
-  let walk: { readonly seq: number } | null = null;
+
+  let walk: {
+    readonly seq: number;
+    readonly steps: readonly SpotlightStep[];
+  } | null = null;
+
   let walkSeq = 0;
   // The checklist says "all done" from the moment the last task is done until it is closed.
   let celebrating = false;
+  // What's new shows the releases after this one, while open; set at load or by Help › What's New.
+  let notesSince: string | null = null;
 
   const tasks = new Map(deps.tasks.map((task) => [task.id, task]));
   const hints = new Map(deps.hints.map((hint) => [hint.id, hint]));
@@ -149,6 +174,81 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     }
   };
 
+  const notes = deps.whatsNew ?? null;
+
+  const notesShown = (): readonly ReleaseNotes[] =>
+    notes === null || notesSince === null
+      ? []
+      : releasesBetween(notes.releases, notesSince, notes.current);
+
+  const whatsNewView = (): TutorialView["whatsNew"] => {
+    const releases = notesShown();
+
+    if (notes === null || releases.length === 0) {
+      return null;
+    }
+
+    return {
+      collapsed: saved.notesCollapsed ?? false,
+      releases: releases.map(({ changes, version }) => ({ changes, version })),
+      title: notes.title,
+      tour: releases.some((each) => each.spotlight.length > 0),
+    };
+  };
+
+  /** The walk of every shown release's new controls, newest first; a step in two releases shows once. */
+  const notesTour = (): readonly SpotlightStep[] => {
+    const seen = new Set<string>();
+
+    return notesShown()
+      .flatMap((each) => each.spotlight)
+      .filter((step) => {
+        if (seen.has(step.id)) {
+          return false;
+        }
+
+        seen.add(step.id);
+
+        return true;
+      });
+  };
+
+  const startWalk = (steps: readonly SpotlightStep[]): void => {
+    walkSeq += 1;
+    walk = { seq: walkSeq, steps };
+    // The walkthrough takes the stage: a bubble showing now goes, and a hint not yet drawn can come back later.
+    active = null;
+    deps.onChange();
+  };
+
+  /** At load: the releases since the one last seen, when there are any and tips are on. */
+  const loadNotes = (): void => {
+    if (notes === null) {
+      return;
+    }
+
+    // A record from before What's new: it updated to this release, which is the one to show.
+    const since =
+      saved.notesSeen ?? releaseBefore(notes.releases, notes.current);
+
+    if (
+      saved.tips &&
+      releasesBetween(notes.releases, since, notes.current).length > 0
+    ) {
+      notesSince = since;
+
+      return;
+    }
+
+    // Nothing to show, or tips are off: this release counts as seen, so turning tips on later doesn't bring it up.
+    if (
+      saved.notesSeen === undefined ||
+      compareVersions(saved.notesSeen, notes.current) < 0
+    ) {
+      change({ notesSeen: notes.current });
+    }
+  };
+
   const examplesShown = (): readonly string[] =>
     deps.examples === null
       ? []
@@ -160,8 +260,14 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     const home = page === deps.home;
     const complete = allDone();
 
+    const whatsNew = home ? whatsNewView() : null;
+
+    // One card at a time: What's new comes first, and the checklist is back as it was once it closes.
     const checklistOpen =
-      home && !saved.checklistClosed && (complete ? celebrating : true);
+      home &&
+      whatsNew === null &&
+      !saved.checklistClosed &&
+      (complete ? celebrating : true);
 
     return {
       active:
@@ -195,7 +301,8 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       examples: examplesShown(),
       hints: deps.hints.filter((hint) => hint.page === page && offered(hint)),
       spotlight:
-        home && walk !== null ? { seq: walk.seq, steps: deps.spotlight } : null,
+        home && walk !== null ? { seq: walk.seq, steps: walk.steps } : null,
+      whatsNew,
     };
   };
 
@@ -236,6 +343,26 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   const handlers = {
     collapse: (_page: string, action: Of<"collapse">) => {
       change({ collapsed: action.collapsed });
+      deps.onChange();
+    },
+    collapseWhatsNew: (_page: string, action: Of<"collapseWhatsNew">) => {
+      change({ notesCollapsed: action.collapsed });
+      deps.onChange();
+    },
+    dismissWhatsNew: () => {
+      if (notes === null || notesSince === null) {
+        return;
+      }
+
+      notesSince = null;
+
+      if (
+        saved.notesSeen === undefined ||
+        compareVersions(saved.notesSeen, notes.current) < 0
+      ) {
+        change({ notesSeen: notes.current });
+      }
+
       deps.onChange();
     },
     dismissChecklist: () => {
@@ -317,6 +444,13 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         deps.onChange();
       }
     },
+    whatsNewTour: (page: string) => {
+      const steps = notesTour();
+
+      if (page === deps.home && steps.length > 0) {
+        startWalk(steps);
+      }
+    },
     taskHint: (page: string, action: Of<"taskHint">) => {
       const task = tasks.get(action.id);
 
@@ -380,6 +514,21 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         break;
       }
 
+      case "collapseWhatsNew": {
+        handlers.collapseWhatsNew(page, action);
+        break;
+      }
+
+      case "dismissWhatsNew": {
+        handlers.dismissWhatsNew();
+        break;
+      }
+
+      case "whatsNewTour": {
+        handlers.whatsNewTour(page);
+        break;
+      }
+
       default: {
         break;
       }
@@ -418,6 +567,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
 
       if (read !== null) {
         saved = read;
+        loadNotes();
 
         return;
       }
@@ -426,7 +576,13 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       const ids = first && deps.examples !== null ? deps.examples.seed() : [];
 
       // A damaged or missing file after the first run never adds the examples again.
+      // A fresh install has nothing new to hear about: Getting started covers it all.
       saved = { ...freshRecord(), examples: [...ids], examplesSeeded: true };
+
+      if (notes !== null) {
+        saved = { ...saved, notesSeen: notes.current };
+      }
+
       persist();
     },
     pageClosed: (page) => {
@@ -441,10 +597,13 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       }
     },
     reset: () => {
+      // What's new isn't part of the tutorial to start over: the releases seen stay seen.
       saved = {
         ...freshRecord(),
         examples: saved.examples,
         examplesSeeded: saved.examplesSeeded,
+        notesCollapsed: saved.notesCollapsed,
+        notesSeen: saved.notesSeen,
       };
       celebrating = false;
       active = null;
@@ -470,10 +629,30 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       deps.onChange();
     },
     showMeAround: () => {
-      walkSeq += 1;
-      walk = { seq: walkSeq };
-      // The walkthrough takes the stage: a bubble showing now goes, and a hint not yet drawn can come back later.
-      active = null;
+      startWalk(deps.spotlight);
+    },
+    showWhatsNew: () => {
+      const newest =
+        notes === null
+          ? undefined
+          : releasesBetween(notes.releases, "0.0.0", notes.current)[0];
+
+      if (notes === null || newest === undefined) {
+        return;
+      }
+
+      const seen = saved.notesSeen ?? notes.current;
+
+      // The releases not yet closed, else the newest one there is.
+      notesSince =
+        releasesBetween(notes.releases, seen, notes.current).length > 0
+          ? seen
+          : releaseBefore(notes.releases, newest.version);
+
+      if (saved.notesCollapsed === true) {
+        change({ notesCollapsed: false });
+      }
+
       deps.onChange();
     },
     tips: () => saved.tips,

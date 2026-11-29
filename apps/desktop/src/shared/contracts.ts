@@ -164,6 +164,8 @@ export const shelfContract = defineContract({
     gettingStarted: send(z.void()),
     /** Show Me Around in the ⋯ menu (Windows): the walkthrough. */
     showMeAround: send(z.void()),
+    /** What's New in the ⋯ menu (Windows): the card comes back. */
+    whatsNew: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.

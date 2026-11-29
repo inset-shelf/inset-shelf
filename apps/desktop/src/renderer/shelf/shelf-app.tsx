@@ -43,6 +43,7 @@ import { Checklist } from "@/tutorial/checklist";
 import { HintLayer } from "@/tutorial/hint-layer";
 import { Spotlight } from "@/tutorial/spotlight";
 import { useTutorial } from "@/tutorial/use-tutorial";
+import { WhatsNew } from "@/tutorial/whats-new";
 
 import { Banners, NotSavedBanner } from "./banners";
 import { Composer } from "./composer";
@@ -114,17 +115,30 @@ const endWalk = (): void => {
   api.tutorial({ kind: "spotlightDone" });
 };
 
-/** Getting started at the top of the list, out of the way of a search. */
+/** A tutorial card, What's new or Getting started, is at the top of the list. */
+const hasTutorialCard = (view: TutorialView): boolean =>
+  view.checklist !== null || view.whatsNew !== null;
+
+/** What's new, else Getting started, at the top of the list, out of the way of a search. */
 const ShelfChecklist = ({
   hidden,
   view,
 }: {
   readonly view: TutorialView;
   readonly hidden: boolean;
-}) =>
-  view.checklist === null || hidden ? null : (
+}) => {
+  if (hidden) {
+    return null;
+  }
+
+  if (view.whatsNew !== null) {
+    return <WhatsNew act={actTutorial} view={view.whatsNew} />;
+  }
+
+  return view.checklist === null ? null : (
     <Checklist act={actTutorial} view={view.checklist} />
   );
+};
 
 const reveal = (id: ItemId): void => {
   requestAnimationFrame(() => {
@@ -143,7 +157,8 @@ type MainChoice = Extract<
       | "setFloatOnTop"
       | "openHelp"
       | "gettingStarted"
-      | "showMeAround";
+      | "showMeAround"
+      | "whatsNew";
   }
 >;
 
@@ -153,6 +168,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "openSettings",
   "setFloatOnTop",
   "showMeAround",
+  "whatsNew",
 ]);
 
 const isMainChoice = (choice: MenuChoice): choice is MainChoice =>
@@ -182,6 +198,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "showMeAround": {
       api.showMeAround();
+      break;
+    }
+
+    case "whatsNew": {
+      api.whatsNew();
       break;
     }
 
@@ -803,7 +824,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [focus]);
 
-  const hasChecklist = tutorial.checklist !== null;
+  const hasChecklist = hasTutorialCard(tutorial);
+
   const checklistUp = useRef(hasChecklist);
 
   useEffect(() => {
