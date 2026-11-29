@@ -13,7 +13,7 @@ import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX, attachmentName } from "@shared/shelf";
 import type { AttachedImage, Attachment } from "@shared/shelf";
 import { useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 
 import {
   DropdownMenuItem,
@@ -205,12 +205,34 @@ const dragOutOf =
     handlers.dragOut(attachment);
   };
 
+/** The buttons whose press became a drag out: Chromium still sends them the click when the mouse comes up over them. */
+const draggedOut = new WeakSet<Element>();
+
+/** A button that does `open` on a click and drags out as a file; a press that became a drag never opens. */
+export const opensOrDragsOut = (
+  open: () => void,
+  dragStart: (event: DragEvent) => void
+) => ({
+  onClick: (event: MouseEvent) => {
+    if (!draggedOut.has(event.currentTarget)) {
+      open();
+    }
+  },
+  onDragStart: (event: DragEvent) => {
+    draggedOut.add(event.currentTarget);
+    dragStart(event);
+  },
+  onPointerDown: (event: PointerEvent) => {
+    draggedOut.delete(event.currentTarget);
+  },
+});
+
 /**
  * A row's first attachments as small tiles, and "+N" for the rest, which
- * opens details. A tile selects the row on a click, opens a picture on a
- * double-click and drags out as a file; it answers the row's keys and is
- * no stop of its own for Tab, as the row's picture. A right-click opens
- * the item's menu, as anywhere on the card.
+ * opens details. A picture's tile opens it large on a click, as in details,
+ * and a file's selects the row; each drags out as a file. A tile answers
+ * the row's keys and is no stop of its own for Tab, as the row's picture.
+ * A right-click opens the item's menu, as anywhere on the card.
  */
 export const AttachmentStrip = ({
   attachments,
@@ -239,15 +261,21 @@ export const AttachmentStrip = ({
             className="focus-visible:ring-ring/50 block cursor-grab rounded-md outline-none focus-visible:ring-3 active:cursor-grabbing"
             data-row-keys
             draggable
-            onClick={onSelect}
-            onDoubleClick={() => {
-              if (attachment.kind === "image") {
-                handlers.open(attachment);
-              }
-            }}
-            onDragStart={dragOutOf(attachment, handlers)}
+            {...opensOrDragsOut(
+              attachment.kind === "image"
+                ? () => {
+                    onSelect();
+                    handlers.open(attachment);
+                  }
+                : onSelect,
+              dragOutOf(attachment, handlers)
+            )}
             tabIndex={-1}
-            title={tooltipText(attachmentLabel(attachment))}
+            title={tooltipText(
+              attachment.kind === "image"
+                ? `${attachmentLabel(attachment)}\nClick to open, or drag into another app`
+                : attachmentLabel(attachment)
+            )}
             type="button"
           >
             <AttachmentTile attachment={attachment} />

@@ -65,7 +65,12 @@ import { PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
-import { AttachmentStrip, attachmentLabel, TileFace } from "./attachment-strip";
+import {
+  AttachmentStrip,
+  attachmentLabel,
+  opensOrDragsOut,
+  TileFace,
+} from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
 import { CodeField } from "./code-field";
@@ -551,7 +556,7 @@ export interface RowHandlers {
   readonly onSelect: () => void;
   /** Opens the item's menu: at the pointer for a right-click, under ⋯ for the button. */
   readonly onContextMenu: (anchor: MenuAnchor) => void;
-  /** Double-clicking an image opens it large, to look at or draw on. */
+  /** Opens an image large, to look at or draw on: a click on the open row's picture, a double-click on a closed row's. */
   readonly onOpen: () => void;
   /** Double-clicking a text item edits it. */
   readonly onEdit: () => void;
@@ -760,7 +765,7 @@ export const TextEditor = ({
   );
 };
 
-/** The open row's whole picture, which opens large on a double-click and drags out as a file. */
+/** The open row's whole picture, which opens large on a click and drags out as a file. */
 const Picture = ({
   item,
   onContextMenu,
@@ -774,16 +779,17 @@ const Picture = ({
   "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
 >) => (
   <button
-    aria-label={`Select: ${imageCaption(item)}`}
+    aria-label={`Open: ${imageCaption(item)}`}
     // As wide as the picture shows (12rem tall at most), so its pins stay on what they mark.
     className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block w-fit max-w-full shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing"
     draggable
     data-row-keys
-    onClick={onSelect}
+    {...opensOrDragsOut(() => {
+      onSelect();
+      onOpen();
+    }, dragOut(onDragImage))}
     onContextMenu={contextMenuAt(onContextMenu)}
-    onDoubleClick={onOpen}
-    onDragStart={dragOut(onDragImage)}
-    title="Double-click to open, or drag into another app"
+    title="Click to open, or drag into another app"
     type="button"
   >
     <img
