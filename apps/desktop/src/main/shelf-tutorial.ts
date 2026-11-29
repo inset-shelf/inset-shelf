@@ -1,3 +1,5 @@
+import { bindingText, resolveShortcuts, tapOf } from "@shared/keybindings";
+import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { ItemIdSchema } from "@shared/shelf";
 import type { ItemContext, ItemId } from "@shared/shelf";
 import { keyText, shortcutLabels } from "@shared/shortcut";
@@ -36,30 +38,62 @@ export const SHELF_TASK_IDS = {
   windowLink: "window-link",
 } as const;
 
-const keysFor = (mac: boolean) => {
+/** What the user's keys for a shortcut are called in an instruction; null when it has none. */
+const keysFor = (mac: boolean, shortcuts: ShortcutMap) => {
   const labels = shortcutLabels(mac);
 
+  const own = (id: ShortcutId): string | null => {
+    const binding = shortcuts[id];
+
+    return binding === null ? null : bindingText(binding, mac);
+  };
+
+  const capture = shortcuts.captureSelection;
+  const tap = capture === null ? null : tapOf(capture);
+
+  // "tap Shift twice" for a double tap, "press ⌃⌥S" for a combination.
+  const captureHow = (): string => {
+    if (capture === null) {
+      return "choose keys for it in Keyboard Shortcuts";
+    }
+
+    return tap === null
+      ? `press ${bindingText(capture, mac)}`
+      : `tap ${tap} twice (${bindingText(capture, mac)})`;
+  };
+
   return {
+    capture: own("captureSelection"),
+    captureHow: captureHow(),
     copy: labels.copy,
-    doubleShift: labels.doubleShift,
-    newDrawing: keyText("Alt+CommandOrControl+N", mac),
+    newDrawing: own("newDrawing"),
     pin: DRAWING_TOOL_KEYS.pin,
     save: keyText("CommandOrControl+Enter", mac),
     screenshot: labels.screenshot,
-    windowLink: keyText("Shift+CommandOrControl+L", mac),
+    windowLink: own("newWindowLink"),
   };
 };
 
-export const shelfTasks = (mac: boolean): readonly TutorialTask[] => {
-  const keys = keysFor(mac);
+/** "⌥⌘N, or " before a menu path, or nothing when the shortcut was removed. */
+const orMenu = (keys: string | null): string =>
+  keys === null ? "" : `${keys}, or `;
+
+export const shelfTasks = (
+  mac: boolean,
+  shortcuts: ShortcutMap = resolveShortcuts({}, mac)
+): readonly TutorialTask[] => {
+  const keys = keysFor(mac, shortcuts);
 
   return [
     {
       anchor: null,
-      how: `Select text in any app, then tap Shift twice (${keys.doubleShift}). It lands here, with the page it came from.`,
+      how: `Select text in any app, then ${keys.captureHow}. It lands here, with the page it came from.`,
       id: SHELF_TASK_IDS.doubleShift,
-      keys: keys.doubleShift,
-      title: "Save selected text with Double Shift",
+      keys: keys.capture,
+      title:
+        keys.capture === null
+          ? "Save selected text"
+          : `Save selected text with ${keys.capture === bindingText("DoubleShift", mac) ? "Double Shift" : keys.capture}`,
     },
     {
       anchor: null,
@@ -70,14 +104,14 @@ export const shelfTasks = (mac: boolean): readonly TutorialTask[] => {
     },
     {
       anchor: "add-button",
-      how: `${keys.newDrawing}, or + › New Drawing, opens a page to sketch on. To pin a spot, open an image and press ${keys.pin}. Save puts it on the shelf.`,
+      how: `${orMenu(keys.newDrawing)}+ › New Drawing, opens a page to sketch on. To pin a spot, open an image and press ${keys.pin}. Save puts it on the shelf.`,
       id: SHELF_TASK_IDS.pinOrSketch,
       keys: keys.newDrawing,
       title: "Pin a spot or draw a sketch",
     },
     {
       anchor: "add-button",
-      how: `${keys.windowLink}, or + › New Window Link, lists your open windows. Click each one to link.`,
+      how: `${orMenu(keys.windowLink)}+ › New Window Link, lists your open windows. Click each one to link.`,
       id: SHELF_TASK_IDS.windowLink,
       keys: keys.windowLink,
       title: "Link a window",
@@ -92,8 +126,11 @@ export const shelfTasks = (mac: boolean): readonly TutorialTask[] => {
   ];
 };
 
-export const shelfHints = (mac: boolean): readonly TutorialHint[] => {
-  const keys = keysFor(mac);
+export const shelfHints = (
+  mac: boolean,
+  shortcuts: ShortcutMap = resolveShortcuts({}, mac)
+): readonly TutorialHint[] => {
+  const keys = keysFor(mac, shortcuts);
 
   return [
     {
@@ -136,7 +173,7 @@ export const shelfHints = (mac: boolean): readonly TutorialHint[] => {
 };
 
 export const shelfSpotlight = (mac: boolean): readonly SpotlightStep[] => {
-  const keys = keysFor(mac);
+  const keys = keysFor(mac, resolveShortcuts({}, mac));
 
   return [
     {
@@ -186,13 +223,19 @@ export interface ExampleItem {
 }
 
 /** The first run's example items, oldest first: each one is itself a thing to try. */
-export const shelfExamples = (mac: boolean): readonly ExampleItem[] => {
-  const keys = keysFor(mac);
+export const shelfExamples = (
+  mac: boolean,
+  shortcuts: ShortcutMap = resolveShortcuts({}, mac)
+): readonly ExampleItem[] => {
+  const keys = keysFor(mac, shortcuts);
 
   return [
     {
       context: null,
-      text: `Select any text in another app and tap Shift twice (${keys.doubleShift}) to save it here`,
+      text:
+        keys.capture === null
+          ? "Select any text in another app and save it here with the keys you choose in Keyboard Shortcuts"
+          : `Select any text in another app and ${keys.captureHow} to save it here`,
     },
     {
       context: null,

@@ -14,7 +14,12 @@ export type E2eEvent =
   | "drawingShown"
   | "screenshotShown"
   | "saveFailed"
-  | "copied";
+  | "copied"
+  /** A global key combination fired: capture or show/hide. */
+  | "captureKeys"
+  | "toggleKeys"
+  | "recordingShortcut"
+  | "shortcutsChanged";
 
 export interface E2eDetails {
   readonly bounds?: Rectangle;
@@ -27,6 +32,10 @@ export interface E2eDetails {
   readonly busy?: boolean;
   /** Another app still held the clipboard when time ran out: whether it was put back couldn't be read. */
   readonly unchecked?: boolean;
+  /** Keyboard Shortcuts started (true) or stopped recording. */
+  readonly on?: boolean;
+  /** Every shortcut's keys after a change. */
+  readonly keys?: Readonly<Record<string, string | null>>;
 }
 
 /**

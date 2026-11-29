@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ShortcutOverridesSchema } from "./keybindings";
+
 export const ICON_PLACES = ["dockAndMenuBar", "dock", "menuBar"] as const;
 
 export type IconPlace = (typeof ICON_PLACES)[number];
@@ -16,6 +18,8 @@ export const SettingsSchema = z.object({
    * T3 Code's database under ~/.t3). Off until asked for.
    */
   chatLookups: z.boolean(),
+  /** The keyboard shortcuts the user changed in Keyboard Shortcuts; the rest keep their defaults. */
+  shortcuts: ShortcutOverridesSchema,
 });
 
 export type Settings = z.output<typeof SettingsSchema>;
@@ -25,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   markDoneOnCopy: false,
   screenshotCards: false,
   chatLookups: false,
+  shortcuts: {},
 };
 
 const StoredSettingsSchema = z

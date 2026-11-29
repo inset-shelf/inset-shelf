@@ -37,8 +37,9 @@ export interface TutorialWhatsNew {
 }
 
 export interface TutorialDeps {
-  readonly tasks: readonly TutorialTask[];
-  readonly hints: readonly TutorialHint[];
+  /** Functions, since the texts follow settings such as the user's own shortcuts: read again on every view. */
+  readonly tasks: () => readonly TutorialTask[];
+  readonly hints: () => readonly TutorialHint[];
   readonly spotlight: readonly SpotlightStep[];
   /** The page that shows the checklist and runs the walkthrough: the app's main window. */
   readonly home: string;
@@ -114,8 +115,19 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   let notesSince: string | null = null;
   let notesRequest = 0;
 
-  const tasks = new Map(deps.tasks.map((task) => [task.id, task]));
-  const hints = new Map(deps.hints.map((hint) => [hint.id, hint]));
+  const taskList = (): readonly TutorialTask[] => deps.tasks();
+
+  const hintList = (): readonly TutorialHint[] => deps.hints();
+
+  // Ids never change; only the texts do.
+  const tasks = {
+    get: (id: string) => taskList().find((task) => task.id === id),
+    has: (id: string) => taskList().some((task) => task.id === id),
+  };
+
+  const hints = {
+    get: (id: string) => hintList().find((hint) => hint.id === id),
+  };
 
   const write = async (): Promise<void> => {
     try {
@@ -160,7 +172,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   };
 
   const allDone = (): boolean =>
-    deps.tasks.every((task) => saved.done.includes(task.id));
+    taskList().every((task) => saved.done.includes(task.id));
 
   /** A hint is offered while tips are on, it hasn't been seen, and its task isn't done. */
   const offered = (hint: TutorialHint): boolean =>
@@ -289,19 +301,19 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
             collapsed: saved.collapsed,
             complete,
             doneText: deps.doneText,
-            done: deps.tasks.filter((task) => saved.done.includes(task.id))
+            done: taskList().filter((task) => saved.done.includes(task.id))
               .length,
             examples: examplesShown().length > 0,
-            tasks: deps.tasks.map((task) => ({
+            tasks: taskList().map((task) => ({
               ...task,
               done: saved.done.includes(task.id),
             })),
             title: deps.title,
-            total: deps.tasks.length,
+            total: taskList().length,
           }
         : null,
       examples: examplesShown(),
-      hints: deps.hints.filter((hint) => hint.page === page && offered(hint)),
+      hints: hintList().filter((hint) => hint.page === page && offered(hint)),
       spotlight:
         home && walk !== null ? { seq: walk.seq, steps: walk.steps } : null,
       whatsNew,

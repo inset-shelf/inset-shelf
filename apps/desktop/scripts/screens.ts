@@ -986,6 +986,25 @@ const removes = async (page: Page): Promise<number> => {
   return ops.filter((op) => op.type === "remove").length;
 };
 
+/** Opens Keyboard Shortcuts, as ⌘/ does. */
+const openShortcuts = async (page: Page): Promise<void> => {
+  await page.evaluate("globalThis.__emit('command', { kind: 'shortcuts' })");
+  await page.getByRole("dialog").waitFor();
+};
+
+const shortcutRow = (page: Page, id: string): Locator =>
+  page.locator(`[data-shortcut="${id}"]`);
+
+/** The button that shows a shortcut's keys and records new ones. */
+const shortcutButton = (page: Page, id: string): Locator =>
+  shortcutRow(page, id).getByRole("button", { name: /^(?:Change|Recording)/u });
+
+const isMacPage = async (page: Page): Promise<boolean> => {
+  const mac = await page.evaluate("navigator.userAgent.includes('Mac')");
+
+  return mac === true;
+};
+
 const CallsSchema = z.array(z.object({ arg: z.unknown(), call: z.string() }));
 
 /** What the page asked the fake main process for so far, in order: operations, copies, opens. */
@@ -4151,6 +4170,215 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-drawing",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Keyboard Shortcuts records new keys: a click on New note's keys, then ⌘J (Ctrl+J).
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "newNote").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.keyboard.press(`${await commandKey(page)}+J`);
+      await shortcutRow(page, "newNote")
+        .getByRole("button", { name: /^Reset New note/u })
+        .waitFor();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const wanted = [
+        { arg: true, call: "recordingShortcut" },
+        {
+          arg: { binding: "CommandOrControl+J", id: "newNote" },
+          call: "setShortcut",
+        },
+        { arg: false, call: "recordingShortcut" },
+      ];
+
+      if (!isDeepStrictEqual(sent, wanted)) {
+        return `recording sent ${JSON.stringify(sent)}`;
+      }
+
+      const shown = await shortcutButton(page, "newNote").textContent();
+      const expected = (await isMacPage(page)) ? "⌘J" : "Ctrl+J";
+
+      if (shown !== expected) {
+        return `New note shows ${String(shown)}, not ${expected}`;
+      }
+
+      return (await page.getByRole("button", { name: "Reset All" }).isEnabled())
+        ? null
+        : "Reset All stays off after a change";
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-recorded",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Keys another shortcut has are refused, recording goes on, and Esc only stops it.
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "newNote").click();
+      await page.keyboard.press(`Shift+${await commandKey(page)}+N`);
+      await page.getByRole("alert").waitFor();
+    },
+    check: async (page) => {
+      const alert = await page.getByRole("alert").textContent();
+
+      if (alert?.includes("already used") !== true) {
+        return `the refusal says ${String(alert)}`;
+      }
+
+      if ((await page.getByText("Press keys…").count()) !== 1) {
+        return "recording stopped after the refusal";
+      }
+
+      await page.keyboard.press("Escape");
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+
+      if (!(await page.getByRole("dialog").isVisible())) {
+        return "Escape while recording closed the sheet";
+      }
+
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+
+      const sentCalls = await calls(page);
+
+      const sent = sentCalls.filter(
+        (call) => call.call === "recordingShortcut"
+      );
+
+      return isDeepStrictEqual(
+        sent.map((call) => call.arg),
+        [true, false]
+      )
+        ? null
+        : `recording told main ${JSON.stringify(sent)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-refused",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A global shortcut takes a double tap: Control twice for Save the selection.
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "captureSelection").click();
+      await page.getByText("Press keys…").waitFor();
+
+      for (let tap = 0; tap < 2; tap += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- the two taps come one after the other.
+        await page.keyboard.down("Control");
+        // oxlint-disable-next-line no-await-in-loop -- as above.
+        await page.keyboard.up("Control");
+      }
+
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+    },
+    check: async (page) => {
+      const setCalls = await calls(page);
+      const set = setCalls.find((call) => call.call === "setShortcut");
+
+      if (
+        !isDeepStrictEqual(set?.arg, {
+          binding: "DoubleControl",
+          id: "captureSelection",
+        })
+      ) {
+        return `the double tap sent ${JSON.stringify(set)}`;
+      }
+
+      const shown = await shortcutButton(
+        page,
+        "captureSelection"
+      ).textContent();
+
+      const expected = (await isMacPage(page)) ? "⌃ ⌃" : "Ctrl Ctrl";
+
+      return shown === expected
+        ? null
+        : `Save shows ${String(shown)}, not ${expected}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-double-tap",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Changed keys show Reset, a removed shortcut shows None, and keys another app holds say so; Reset All puts them back.
+    act: async (page) => {
+      await openShortcuts(page);
+    },
+    check: async (page) => {
+      const warning = await shortcutRow(page, "toggleShelf")
+        .getByRole("alert")
+        .textContent();
+
+      if (warning?.includes("Another app") !== true) {
+        return `the held shortcut says ${String(warning)}`;
+      }
+
+      if ((await shortcutButton(page, "find").textContent()) !== "None") {
+        return "a removed shortcut doesn't say None";
+      }
+
+      await page.getByRole("button", { name: "Reset All" }).click();
+      await page
+        .getByRole("button", { name: "Reset All" })
+        .and(page.locator(":disabled"))
+        .waitFor();
+
+      const resetCalls = await calls(page);
+      const reset = resetCalls.find((call) => call.call === "resetShortcut");
+
+      return reset?.arg === null
+        ? null
+        : `Reset All sent ${JSON.stringify(reset)}`;
+    },
+    data: {
+      shortcuts: {
+        keys: {
+          find: null,
+          newDrawing: "Alt+CommandOrControl+J",
+          toggleShelf: "Control+Alt+K",
+        },
+        unavailable: ["toggleShelf"],
+      },
+      view: shelfView(),
+    },
+    name: "shelf-shortcuts-changed",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // The ⋯ menu shows the user's keys, and they choose its entry while it is open.
+    act: async (page) => {
+      await page
+        .locator("header")
+        .getByRole("button", { name: "More" })
+        .click();
+      await page.getByRole("menu").waitFor();
+    },
+    check: async (page) => {
+      const entry = await page
+        .getByRole("menuitem", { name: /^New Section/u })
+        .textContent();
+
+      const expected = (await isMacPage(page)) ? "⌥⌘K" : "Ctrl+Alt+K";
+
+      return entry?.includes(expected) === true
+        ? null
+        : `New Section shows ${String(entry)}, not ${expected}`;
+    },
+    data: {
+      shortcuts: { keys: { newSection: "Alt+CommandOrControl+K" } },
+      view: shelfView(),
+    },
+    name: "shelf-menu-custom-keys",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

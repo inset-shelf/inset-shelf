@@ -1,3 +1,5 @@
+import { resolveShortcuts } from "./keybindings";
+import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasDetails } from "./shelf";
 import type {
   ItemColor,
@@ -116,16 +118,30 @@ export type MenuEntry =
 
 const SEPARATOR: MenuEntry = { kind: "separator" };
 
+/** The defaults, for callers that don't pass the user's keys; ⌘ is written the same on every system. */
+const DEFAULT_KEYS = resolveShortcuts({}, true);
+
+/** A shortcut's keys on its entry; none once the user removed them. */
+const keyOf = (
+  keys: ShortcutMap,
+  id: ShortcutId
+): { readonly accelerator?: string } => {
+  const binding = keys[id];
+
+  return binding === null ? {} : { accelerator: binding };
+};
+
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
  * section, open Settings. Without a menu bar (`windowMenu`, on Windows) it
  * also holds what the Window and Help menus would: Float on Top and Help.
  */
 export const shelfMenu = (
-  windowMenu: { readonly floatOnTop: boolean } | null = null
+  windowMenu: { readonly floatOnTop: boolean } | null = null,
+  keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => [
   {
-    accelerator: "Shift+CommandOrControl+N",
+    ...keyOf(keys, "newSection"),
     choice: { kind: "newSection" },
     enabled: true,
     icon: "newSection",
@@ -133,7 +149,7 @@ export const shelfMenu = (
     label: "New Section",
   },
   {
-    accelerator: "Shift+CommandOrControl+L",
+    ...keyOf(keys, "newWindowLink"),
     choice: { kind: "newWindowLink" },
     enabled: true,
     icon: "windowLink",
@@ -155,7 +171,7 @@ export const shelfMenu = (
         SEPARATOR,
       ]),
   {
-    accelerator: "CommandOrControl+,",
+    ...keyOf(keys, "settings"),
     choice: { kind: "openSettings" },
     enabled: true,
     icon: "settings",
@@ -163,7 +179,7 @@ export const shelfMenu = (
     label: "Settings",
   },
   {
-    accelerator: "CommandOrControl+/",
+    ...keyOf(keys, "shortcuts"),
     choice: { kind: "shortcuts" },
     enabled: true,
     icon: "keyboard",
@@ -293,11 +309,14 @@ const copyWithLink = (item: ShelfItem): readonly MenuEntry[] =>
       ];
 
 /** ⌥⌘C in every Inset app; shown only where it copies more than Copy does. */
-const copyDetails = (item: ShelfItem): readonly MenuEntry[] =>
+const copyDetails = (
+  item: ShelfItem,
+  keys: ShortcutMap
+): readonly MenuEntry[] =>
   hasDetails(item) || (item.context?.url ?? null) !== null
     ? [
         {
-          accelerator: "Alt+CommandOrControl+C",
+          ...keyOf(keys, "copyDetails"),
           choice: { id: item.id, kind: "copyDetails" },
           enabled: true,
           icon: "copy",
@@ -308,11 +327,15 @@ const copyDetails = (item: ShelfItem): readonly MenuEntry[] =>
     : [];
 
 /** ⌘O: an image opens to draw on; anything else opens where it came from, if the shelf knows. */
-const open = (item: ShelfItem, mac: boolean): readonly MenuEntry[] => {
+const open = (
+  item: ShelfItem,
+  mac: boolean,
+  keys: ShortcutMap
+): readonly MenuEntry[] => {
   if (item.kind === "image") {
     return [
       {
-        accelerator: "CommandOrControl+O",
+        ...keyOf(keys, "open"),
         choice: { id: item.id, kind: "open" },
         enabled: true,
         icon: "annotate",
@@ -330,7 +353,7 @@ const open = (item: ShelfItem, mac: boolean): readonly MenuEntry[] => {
 
   return [
     {
-      accelerator: "CommandOrControl+O",
+      ...keyOf(keys, "open"),
       choice: { id: item.id, kind: "openSource" },
       enabled: true,
       icon: "open",
@@ -352,7 +375,8 @@ export const itemMenu = (
   item: ShelfItem,
   doc: ShelfDoc,
   mac = true,
-  place: ItemMenuPlace = "row"
+  place: ItemMenuPlace = "row",
+  keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => [
   {
     accelerator: "CommandOrControl+C",
@@ -362,7 +386,7 @@ export const itemMenu = (
     kind: "choice",
     label: "Copy",
   },
-  ...copyDetails(item),
+  ...copyDetails(item, keys),
   ...copyWithLink(item),
   SEPARATOR,
   ...(place === "details"
@@ -377,7 +401,7 @@ export const itemMenu = (
           label: "Details",
         } satisfies MenuEntry,
       ]),
-  ...open(item, mac),
+  ...open(item, mac, keys),
   {
     choice: { id: item.id, kind: "edit" },
     enabled: true,
@@ -410,7 +434,8 @@ export const itemMenu = (
 /** The menu for several picked items: copy them as a list, check them off, move or delete them. */
 export const pickedMenu = (
   items: readonly ShelfItem[],
-  doc: ShelfDoc
+  doc: ShelfDoc,
+  keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => {
   const ids = items.map((item) => item.id);
   const allDone = items.every((item) => item.done);
@@ -421,7 +446,7 @@ export const pickedMenu = (
 
   return [
     {
-      accelerator: "Shift+CommandOrControl+C",
+      ...keyOf(keys, "copyAsList"),
       choice: { ids, kind: "copyList" },
       enabled: true,
       icon: "copy",
@@ -479,14 +504,45 @@ export interface MenuKeyPress {
 /** The keys an accelerator's last part stands for; ⌫ and Delete both delete, as in the list. */
 const NAMED_KEYS = new Map<string, readonly string[]>([
   ["Backspace", ["Backspace", "Delete"]],
+  ["Delete", ["Delete"]],
+  ["Up", ["ArrowUp"]],
+  ["Down", ["ArrowDown"]],
+  ["Left", ["ArrowLeft"]],
   ["Right", ["ArrowRight"]],
+  ["Space", [" "]],
+  ["Home", ["Home"]],
+  ["End", ["End"]],
+  ["PageUp", ["PageUp"]],
+  ["PageDown", ["PageDown"]],
+  ["Plus", ["+"]],
+  ...Array.from(
+    { length: 12 },
+    (_, index) => [`F${index + 1}`, [`F${index + 1}`]] as const
+  ),
+]);
+
+/** Where punctuation sits on a US keyboard, for a press that ⇧ turned into another character (⇧/ is ?). */
+const PUNCTUATION_CODES = new Map([
+  [",", "Comma"],
+  [".", "Period"],
+  ["/", "Slash"],
+  [";", "Semicolon"],
+  ["'", "Quote"],
+  ["[", "BracketLeft"],
+  ["]", "BracketRight"],
+  ["\\", "Backslash"],
+  ["-", "Minus"],
+  ["=", "Equal"],
+  ["`", "Backquote"],
 ]);
 
 const pressesKey = (press: MenuKeyPress, key: string, mac: boolean): boolean =>
   NAMED_KEYS.get(key)?.includes(press.key) ??
   (key.length === 1 &&
     (press.key.toLowerCase() === key.toLowerCase() ||
-      (mac && press.code === `Key${key.toUpperCase()}`)));
+      (mac && press.code === `Key${key.toUpperCase()}`) ||
+      (mac && press.code === `Digit${key}`) ||
+      (press.shiftKey && press.code === PUNCTUATION_CODES.get(key))));
 
 /** Whether a key press is an accelerator, such as "Alt+CommandOrControl+C", on this system. */
 export const pressesAccelerator = (
