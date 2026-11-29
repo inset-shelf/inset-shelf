@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { ActionResult, DrawingOnShelf } from "@shared/contracts";
 import { parseSceneFile, sceneFileText } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
-import { attachmentIn, ownAttachmentId } from "@shared/entry";
+import { attachmentCount, attachmentIn, ownAttachmentId } from "@shared/entry";
 import { ATTACHMENTS_MAX, clampPins } from "@shared/shelf";
 import type {
   AttachedImage,
@@ -557,11 +557,16 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
         );
   };
 
-  /** Annotate's Copy and Save: the entry, as plain Copy gives it, when the row opened its picture; else the picture alone. */
-  const copyAnnotated = async (put: Put): Promise<ActionResult> =>
-    put.lands === "row"
+  /** Annotate's Copy and Save: the entry, as plain Copy gives it, when the picture is all it holds and the row opened it; else the picture alone. */
+  const copyAnnotated = async (put: Put): Promise<ActionResult> => {
+    const item = deps.controller.item(put.placed.id);
+
+    return put.lands === "row" &&
+      item !== undefined &&
+      attachmentCount(item) === 1
       ? await deps.copies.copy(put.placed.id)
       : await deps.copies.copyPicture(put.placed.id, put.placed.attachmentId);
+  };
 
   /**
    * Marks that went to an item of their own, new or annotated, bring it into
