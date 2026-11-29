@@ -7,7 +7,7 @@ export const LIVE_EDIT_DELAY_MS = 300;
 export interface LiveEdit {
   /** The words changed: they go to main after a pause. */
   readonly change: (markdown: string) => void;
-  /** Return, or focus leaving: sends now. An emptied field keeps the item's words. */
+  /** Return, or focus leaving: sends now. An emptied field keeps the item's words, unless the item may hold none. */
   readonly finish: (markdown: string) => void;
   /** Escape: the item's words go back to what they were when the field opened. */
   readonly cancel: () => void;
@@ -23,6 +23,8 @@ export interface LiveEdits {
     readonly owner?: string;
     /** The words are code: they are sent exactly as typed, every space and blank line kept. */
     readonly code?: boolean;
+    /** The item holds an attachment, so it may have no words: an emptied field sends none. */
+    readonly allowEmpty?: boolean;
   }) => LiveEdit;
   /** Sends every edit still waiting for its pause: before a quit, a copy or a drag. */
   readonly flushAll: () => void;
@@ -79,7 +81,7 @@ export const createLiveEdits = (deps: {
         entry.flush();
       }
     },
-    open: ({ code = false, original, owner, send }) => {
+    open: ({ allowEmpty = false, code = false, original, owner, send }) => {
       const key = Symbol("edit");
       const opened = owner === undefined ? 0 : (drops.get(owner) ?? 0);
 
@@ -117,8 +119,8 @@ export const createLiveEdits = (deps: {
 
         const text = settled(latest);
 
-        // An emptied field sends nothing until it is left.
-        if (text !== "") {
+        // An emptied field sends nothing until it is left, unless the item may hold no words.
+        if (text !== "" || allowEmpty) {
           sendText(text);
         }
       };
@@ -145,7 +147,7 @@ export const createLiveEdits = (deps: {
 
           const text = settled(markdown);
 
-          sendText(text === "" ? original : text);
+          sendText(text === "" && !allowEmpty ? original : text);
         },
         flush,
       };
