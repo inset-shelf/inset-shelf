@@ -18,6 +18,7 @@ import {
   ItemIdSchema,
   SectionIdSchema,
   NO_META,
+  storedFilesOf,
   WindowIdSchema,
 } from "@shared/shelf";
 import type { Attachment, ShelfDoc, WindowRef } from "@shared/shelf";
@@ -933,5 +934,78 @@ describe("attachments on an item (format 4)", () => {
       kept: [attached, onlyPrev, onlySetAside].toSorted(),
       reopened: [attachedFile(1, attached)],
     });
+  });
+});
+
+describe("the tidy-up and shelves an older build set aside", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shelf-store-tidy-"));
+    await mkdir(path.join(dir, "attachments"));
+    await Promise.all(
+      [PICTURE, STRAY].map(async (name) => {
+        await writeFile(path.join(dir, "attachments", name), name);
+      })
+    );
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  it("keeps a file the shelf names where this build reads nothing, and deletes one no shelf file names", async () => {
+    const note = withNote(emptyShelf(SECTION), "Floor plan");
+
+    // A later build's field, which this one doesn't read.
+    await writeFile(
+      path.join(dir, "shelf.json"),
+      JSON.stringify({
+        ...note,
+        items: note.items.map((item) => ({ ...item, sketch: PICTURE })),
+      })
+    );
+
+    const store = await openShelfStore(dir, options);
+
+    expect({
+      kept: await attachmentsIn(dir),
+      read: store.initial.items.map(storedFilesOf),
+    }).toStrictEqual({ kept: [PICTURE], read: [[]] });
+  });
+
+  const setAside = (at: string) =>
+    path.join(dir, `shelf.unreadable-${at}.json`);
+
+  it("says which shelf an older build set aside when this build reads it, the newest of them, and leaves it where it is", async () => {
+    const older = JSON.stringify(withNote(emptyShelf(SECTION), "Older"));
+    const newer = JSON.stringify(withNote(emptyShelf(SECTION), "Newer"));
+
+    await writeFile(setAside("2026-11-01T10-00-00.000Z"), older);
+    await writeFile(setAside("2026-11-02T10-00-00.000Z"), newer);
+    await writeFile(setAside("2026-11-03T10-00-00.000Z"), "{ not a shelf");
+
+    const store = await openShelfStore(dir, options);
+
+    expect({
+      items: store.initial.items,
+      kept: await readFile(setAside("2026-11-02T10-00-00.000Z"), "utf-8"),
+      readOnly: store.readOnly,
+      recovered: store.recovered,
+    }).toStrictEqual({
+      items: [],
+      kept: newer,
+      readOnly: false,
+      recovered:
+        "A shelf an older Inset Shelf couldn't read was kept as shelf.unreadable-2026-11-02T10-00-00.000Z.json, with its pictures and files.",
+    });
+  });
+
+  it("says nothing of a set-aside shelf this build can't read either", async () => {
+    await writeFile(setAside("2026-11-01T10-00-00.000Z"), "{ not a shelf");
+
+    const store = await openShelfStore(dir, options);
+
+    expect(store.recovered).toBeNull();
   });
 });
