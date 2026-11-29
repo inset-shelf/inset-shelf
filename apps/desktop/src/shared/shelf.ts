@@ -10,6 +10,12 @@ import {
   textMark,
 } from "./code-place";
 import { isValidDay, matchesDue, parseSearch } from "./due";
+import {
+  attachmentName,
+  entryAttachments,
+  hasWords,
+  ownAttachmentId,
+} from "./entry";
 import { OriginSchema, shownFolder } from "./file-origin";
 import { copiedCode, copiedWords, fencedCode, noteTree } from "./shown-note";
 import type { Copied } from "./shown-note";
@@ -368,10 +374,6 @@ export const AttachmentsSchema = z
   .max(ATTACHMENTS_MAX)
   .refine(uniqueIds, "Attachment ids must differ.");
 
-/** What an attachment is called in tooltips, drags and plain-text copies. */
-export const attachmentName = (attachment: Attachment): string =>
-  attachment.kind === "file" ? attachment.file.name : attachment.name;
-
 /** What every item can hold besides its content: all optional, all empty by default. */
 const MetaFields = { ...MetaFieldsV3, attachments: AttachmentsSchema };
 
@@ -562,9 +564,10 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     text: z.string().max(TEXT_MAX),
     type: z.literal("compose"),
   }),
+  /** An entry's words; ones that say nothing clear an image's or file's, and leave a note's as they were. */
   z.object({
     id: ItemIdSchema,
-    text: z.string().min(1).max(TEXT_MAX),
+    text: z.string().max(TEXT_MAX),
     type: z.literal("editText"),
   }),
   z.object({
@@ -802,6 +805,20 @@ const withWords = (item: TextItem, text: string): TextItem => {
     : { ...rest, capturedHtml: copiedHtml, html: null, text };
 };
 
+/**
+ * An entry with new words. A note keeps its words when the new ones say
+ * nothing, as a stored note holds some. An image's or file's words become
+ * its caption, its title folded into them, and words that say nothing clear
+ * them.
+ */
+const withEdit = (item: ShelfItem, text: string): ShelfItem | null => {
+  if (item.kind === "text") {
+    return text.trim() === "" ? null : withWords(item, text);
+  }
+
+  return { ...item, note: text.trim() === "" ? "" : text, title: null };
+};
+
 const mapItem = (
   doc: ShelfDoc,
   id: ItemId,
@@ -812,6 +829,15 @@ const mapItem = (
     item.id === id ? (update(item) ?? item) : item
   ),
 });
+
+const editText = (doc: ShelfDoc, id: ItemId, text: string): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === id);
+  const edited = item === undefined ? null : withEdit(item, text);
+
+  return edited === null
+    ? unchanged(doc)
+    : changed(mapItem(doc, id, () => edited));
+};
 
 const addItem = (doc: ShelfDoc, item: ShelfItem): OpResult => ({
   addedId: item.id,
@@ -1492,8 +1518,44 @@ const replaceAttachmentImage = (
   };
 };
 
+/** An op on an image's or file's own picture or file, by its attachment id: a picture's pins and marks change, and neither is ever removed. */
+const applyOwnOp = (
+  doc: ShelfDoc,
+  item: ImageItem | FileItem,
+  op: AttachmentOp
+): OpResult => {
+  if (item.kind === "image" && op.type === "setAttachmentPins") {
+    return changed(
+      mapItem(doc, item.id, () => ({
+        ...item,
+        pins: clampPins(op.pins, item.image),
+      }))
+    );
+  }
+
+  return item.kind === "image" && op.type === "replaceAttachmentImage"
+    ? replaceImage(doc, item.id, op.image, op.scene)
+    : unchanged(doc);
+};
+
+/** Whether removing this attachment would leave an entry holding nothing: no words, and nothing else attached. */
+const leavesNothing = (item: ShelfItem, attachmentId: AttachmentId): boolean =>
+  !hasWords(item) &&
+  entryAttachments(item).every((attachment) => attachment.id === attachmentId);
+
 /** Pictures and files attached to an item after capture. */
 const applyAttachmentOp = (doc: ShelfDoc, op: AttachmentOp): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === op.id);
+
+  if (
+    item !== undefined &&
+    item.kind !== "text" &&
+    "attachmentId" in op &&
+    op.attachmentId === ownAttachmentId(item)
+  ) {
+    return applyOwnOp(doc, item, op);
+  }
+
   switch (op.type) {
     case "attach": {
       return mapAttachments(doc, op.id, (attachments) =>
@@ -1508,9 +1570,11 @@ const applyAttachmentOp = (doc: ShelfDoc, op: AttachmentOp): OpResult => {
     }
 
     case "removeAttachment": {
-      return mapAttachments(doc, op.id, (attachments) =>
-        removeAttachment(attachments, op.attachmentId)
-      );
+      return item !== undefined && leavesNothing(item, op.attachmentId)
+        ? unchanged(doc)
+        : mapAttachments(doc, op.id, (attachments) =>
+            removeAttachment(attachments, op.attachmentId)
+          );
     }
 
     case "restoreAttachment": {
@@ -1629,11 +1693,7 @@ export const applyOp = (
     }
 
     case "editText": {
-      return changed(
-        mapItem(doc, op.id, (item) =>
-          item.kind === "text" ? withWords(item, op.text) : null
-        )
-      );
+      return editText(doc, op.id, op.text);
     }
 
     case "editNote": {

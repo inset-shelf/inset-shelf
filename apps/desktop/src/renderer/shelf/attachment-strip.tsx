@@ -9,9 +9,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { attachmentName } from "@shared/entry";
 import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
-import { ATTACHMENTS_MAX, attachmentName } from "@shared/shelf";
+import { ATTACHMENTS_MAX } from "@shared/shelf";
 import type {
   AttachedFile,
   AttachedImage,

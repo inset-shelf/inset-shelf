@@ -24,9 +24,9 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
+import { attachmentName } from "@shared/entry";
 import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
-  attachmentName,
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
   STEP_TEXT_MAX,

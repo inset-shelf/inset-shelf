@@ -1,8 +1,9 @@
+import { z } from "zod";
+
 import { CODE_EDITORS } from "./code-editors";
 import type { CodeEditor } from "./code-editors";
 import { shownFolder } from "./file-origin";
 import { fileSizeText, whenText } from "./format";
-import { AttachmentIdSchema, attachmentName } from "./shelf";
 import type {
   AttachedFile,
   AttachedImage,
@@ -46,6 +47,13 @@ export const viaOf = (item: ShelfItem): Via => {
     : item.via;
 };
 
+/** What an attachment is called in tooltips, drags and plain-text copies. */
+export const attachmentName = (attachment: Attachment): string =>
+  attachment.kind === "file" ? attachment.file.name : attachment.name;
+
+// Brands an id made from an entry's own, which is already a UUID. Not shelf.ts's schema: shelf.ts reads entries through this module.
+const OwnIdSchema = z.string().brand<"AttachmentId">();
+
 const HEX_DIGITS = "0123456789abcdef".split("");
 
 /**
@@ -65,7 +73,7 @@ export const ownAttachmentId = (item: {
     digit === last ? [] : [`${stem}${digit}`]
   );
 
-  return AttachmentIdSchema.parse(
+  return OwnIdSchema.parse(
     [item.id, ...others].find((id) => !taken.has(id)) ?? item.id
   );
 };
