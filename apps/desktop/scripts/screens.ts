@@ -7677,8 +7677,164 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
   );
 };
 
+/** What the page asked to open large since `from`: an image item's picture, or an attached one. */
+const opensSince = async (page: Page, from: number) => {
+  const sent = await calls(page, from);
+
+  return sent
+    .filter(
+      (each) => each.call === "openImage" || each.call === "openAttachment"
+    )
+    .map((each) => ({ arg: each.arg, call: each.call }));
+};
+
+/** The open row's own picture, the button that holds it whole. */
+const openRowPicture = (page: Page, n: number) =>
+  item(page, n).locator("button:has(> img)");
+
+/** The open row's attachment tiles. */
+const stripTile = (page: Page, n: number, index: number) =>
+  item(page, n).locator("[data-attachment-strip] button[draggable]").nth(index);
+
+/**
+ * Presses `target` and moves the mouse a few pixels before letting go over
+ * it, as a drag out starts: whether the press became a drag, and what it
+ * asked to open large.
+ */
+const pressAndDrag = async (page: Page, target: Locator) => {
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate((element) => {
+    element.addEventListener("dragstart", () => {
+      element.dataset.draggedOut = "";
+    });
+  });
+
+  const box = await boxOf(target);
+  const x = (box.left + box.right) / 2;
+  const y = middle(box);
+  const before = await callCount(page);
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 10, y + 5, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+
+  return {
+    dragged: (await target.getAttribute("data-dragged-out")) !== null,
+    opened: await opensSince(page, before),
+  };
+};
+
 const ATTACHMENT_SCENES: readonly Scene[] = (
   [
+    {
+      // One click on the open row's picture opens it large, as in details.
+      act: async (page) => {
+        await select(page, 902);
+      },
+      check: async (page) => {
+        const picture = openRowPicture(page, 902);
+        const label = (await picture.getAttribute("aria-label")) ?? "";
+        const title = await picture.getAttribute("title");
+
+        if (
+          !label.startsWith("Open: ") ||
+          title !== "Click to open, or drag into another app"
+        ) {
+          return `the open row's picture must say a click opens it: ${JSON.stringify({ label, title })}`;
+        }
+
+        const before = await callCount(page);
+
+        await picture.click();
+        await page.waitForTimeout(100);
+
+        const opened = await opensSince(page, before);
+
+        return isDeepStrictEqual(opened, [
+          { arg: uuid(902), call: "openImage" },
+        ])
+          ? null
+          : `one click on the open row's picture sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: attachView([ATTACH_IMAGE]) },
+      name: "open-row-picture-click",
+    },
+    {
+      // One click on an attached picture in the open row opens it large; a file's tile opens nothing.
+      act: async (page) => {
+        await select(page, 906);
+      },
+      check: async (page) => {
+        const picture = stripTile(page, 906, 0);
+        const file = stripTile(page, 906, 1);
+        const pictureTitle = (await picture.getAttribute("title")) ?? "";
+        const fileTitle = (await file.getAttribute("title")) ?? "";
+
+        if (
+          !pictureTitle.endsWith("\nClick to open, or drag into another app") ||
+          fileTitle.includes("Click")
+        ) {
+          return `only the picture's tile must say a click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
+        }
+
+        const before = await callCount(page);
+
+        await picture.click();
+        await file.click();
+        await page.waitForTimeout(100);
+
+        const opened = await opensSince(page, before);
+
+        return isDeepStrictEqual(opened, [
+          {
+            arg: { attachmentId: uuid(940), id: uuid(906), pinMode: false },
+            call: "openAttachment",
+          },
+        ])
+          ? null
+          : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: ROW_ATTACH_VIEW },
+      name: "open-row-picture-attachment-click",
+    },
+    {
+      // A press on the open row's picture that becomes a drag out opens nothing.
+      act: async (page) => {
+        await select(page, 902);
+      },
+      check: async (page) => {
+        const { dragged, opened } = await pressAndDrag(
+          page,
+          openRowPicture(page, 902)
+        );
+
+        return dragged && opened.length === 0
+          ? null
+          : `a drag from the open row's picture (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: attachView([ATTACH_IMAGE]) },
+      name: "open-row-picture-drag",
+    },
+    {
+      // A press on an attached picture in the open row that becomes a drag out opens nothing.
+      act: async (page) => {
+        await select(page, 906);
+      },
+      check: async (page) => {
+        const { dragged, opened } = await pressAndDrag(
+          page,
+          stripTile(page, 906, 0)
+        );
+
+        return dragged && opened.length === 0
+          ? null
+          : `a drag from the open row's picture tile (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: ROW_ATTACH_VIEW },
+      name: "open-row-picture-attachment-drag",
+    },
     {
       check: async (page) => await previewProblem(page, 901, "+11"),
       data: { view: ROW_ATTACH_VIEW },
@@ -11780,7 +11936,7 @@ const TRAILING_SCENES: readonly Scene[] = [
 
       const [words, picture] = await Promise.all([
         boxOf(row.locator("[data-row-words]")),
-        boxOf(row.getByRole("button", { name: /^Select: /u })),
+        boxOf(row.getByRole("button", { name: /^Open: /u })),
       ]);
 
       return words.bottom > picture.top
