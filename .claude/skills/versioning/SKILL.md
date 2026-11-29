@@ -76,7 +76,11 @@ VERSION="$(git show "$APPROVED:apps/desktop/package.json" | node -p 'JSON.parse(
 # A tag of that name already here (local or fetched) means this version was tagged before: stop.
 git tag -a "v$VERSION" "$APPROVED" -m "Inset Shelf v$VERSION" || { echo "Couldn't create v$VERSION at $APPROVED"; exit 1; }
 test "$(git rev-parse "v$VERSION^{commit}")" = "$APPROVED" || { echo "v$VERSION doesn't point at $APPROVED"; exit 1; }
-git push origin "refs/tags/v$VERSION"
+test -z "$(git ls-remote --tags origin "refs/tags/v$VERSION")" || { echo "v$VERSION already exists on GitHub"; exit 1; }
+# Without --force, Git refuses to replace a tag someone else pushed meanwhile.
+git push origin "refs/tags/v$VERSION" || { echo "Push refused"; exit 1; }
+# ^{} peels the annotated tag to its commit.
+test "$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" = "$APPROVED" || { echo "v$VERSION on GitHub doesn't point at $APPROVED"; exit 1; }
 ```
 
 The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
