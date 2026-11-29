@@ -1647,6 +1647,7 @@ const RowView = (props: RowViewProps) => {
         {props.notSaved === undefined ? null : (
           <NotSavedLine
             name={entryName(item)}
+            reach={preview === null}
             undo={props.notSaved.undo}
             onDiscard={props.onDiscardChanges}
             onRetry={props.onRetrySave}
