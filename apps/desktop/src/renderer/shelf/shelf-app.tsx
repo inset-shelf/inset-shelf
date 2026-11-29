@@ -896,6 +896,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       setOpenMenu(null);
       setQuery("");
     }
+
+    // The card may be up already, scrolled past: back to the top, after details closing puts the list back where it was.
+    if (notes) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          listRef.current?.scrollTo({ top: 0 });
+        });
+      });
+    }
   });
 
   useEffect(() => api.on("tutorial", onTutorial), []);
