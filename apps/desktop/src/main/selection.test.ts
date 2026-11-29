@@ -822,23 +822,27 @@ describe("captureSelection without the clipboard's change counter", () => {
     expect(clip.restoredWith).toHaveLength(0);
   });
 
-  it("refuses a selection it can't verify and puts the original clipboard back", async () => {
+  it("refuses a selection it can't verify and leaves the clipboard as it is", async () => {
     const clip = fakeClipboard("earlier", "x");
 
     await expect(
       captureSelection({
         ...clip.deps,
-        readSelection: async () =>
-          await Promise.reject(new UnverifiedClipboardError()),
+        readSelection: async () => {
+          // Another app copies while the counter query fails.
+          clip.replace("newer copy");
+
+          return await Promise.reject(new UnverifiedClipboardError());
+        },
       })
     ).resolves.toStrictEqual({
       kind: "unverified",
-      restored: true,
+      restored: false,
       unchecked: false,
       which: "selection",
     });
-    expect(clip.restoredWith).toStrictEqual([clip.snapshot]);
-    expect(clip.content()).toBe("earlier");
+    expect(clip.restoredWith).toHaveLength(0);
+    expect(clip.content()).toBe("newer copy");
   });
 
   it("keeps a verified capture but stops restoring once the clipboard can't be checked", async () => {

@@ -473,13 +473,24 @@ export const captureSelection = async <S>(
       throw error;
     }
 
-    // The clipboard was cleared for the copy and now holds a private (or unverifiable) selection: it goes back to what
+    // The clipboard couldn't be checked: what is on it now may be a newer copy another app made, which a
+    // write would erase. It is left as it is, and the original is reported as not put back.
+    if (refused === "unverified") {
+      return {
+        kind: "unverified",
+        restored: false,
+        unchecked: false,
+        which: "selection",
+      };
+    }
+
+    // The clipboard was cleared for the copy and now holds a private selection: it goes back to what
     // it held, as one write, without waiting out a hold. One look says whether it took: a failed write,
     // or a clipboard still private or unreadable, may still hold the private selection.
     const restored = await putBackOnce(deps, saved);
 
     return {
-      kind: refused,
+      kind: "concealed",
       restored,
       unchecked: false,
       which: "selection",
