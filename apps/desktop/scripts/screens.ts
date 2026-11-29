@@ -793,6 +793,7 @@ const tutorialView = (options: {
               options.whatsNew === "one"
                 ? WHATS_NEW_RELEASES.slice(0, 1)
                 : WHATS_NEW_RELEASES,
+            request: 0,
             title: "What’s new",
             tour: true,
           },
@@ -4418,6 +4419,37 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new",
+    page: "shelf",
+  },
+  {
+    // Help › What's New during a search: the search clears, so the card shows at once.
+    act: async (page) => {
+      await page.getByPlaceholder("Search or due:today").fill("zzz");
+      await page.waitForTimeout(150);
+
+      const asked = tutorialView({ checklist: false, whatsNew: "one" });
+
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify({
+          ...asked,
+          whatsNew: { ...asked.whatsNew, request: 1 },
+        })})`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Updates when you choose"),
+        async (on) =>
+          (await on.getByPlaceholder("Search or due:today").inputValue()) === ""
+            ? null
+            : "asking for What’s New must clear the search",
+      ]),
+    data: {
+      tutorial: tutorialView({ checklist: false }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-from-search",
     page: "shelf",
   },
   {

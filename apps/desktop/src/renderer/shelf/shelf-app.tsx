@@ -879,12 +879,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
   const walked = useRef<number | null>(null);
+  // Help › What's New shows the card at once, as the walkthrough does: out of a search or details.
+  const askedNotes = useRef(0);
 
   const onTutorial = useEffectEvent((next: TutorialView) => {
     const seq = next.spotlight?.seq ?? null;
+    const request = next.whatsNew?.request ?? 0;
+    const walk = seq !== null && seq !== walked.current;
+    const notes = request > askedNotes.current;
 
-    if (seq !== null && seq !== walked.current) {
-      walked.current = seq;
+    walked.current = seq ?? walked.current;
+    askedNotes.current = Math.max(askedNotes.current, request);
+
+    if (walk || notes) {
       closeDetails();
       setOpenMenu(null);
       setQuery("");

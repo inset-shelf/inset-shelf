@@ -22,8 +22,8 @@ export const TutorialRecordSchema = z.object({
    * a fresh install's. Missing in a record from before What's new: set at load.
    */
   notesSeen: z.string().max(40).optional(),
-  /** What's new's card was folded. */
-  notesCollapsed: z.boolean().optional(),
+  /** The release whose What's new card was folded: the next release's card opens unfolded. */
+  notesFolded: z.string().max(40).optional(),
   version: z.literal(1),
 });
 

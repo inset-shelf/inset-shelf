@@ -75,6 +75,11 @@ export interface WhatsNewView {
   /** Show Me runs the releases' walk: there are steps to show. */
   readonly tour: boolean;
   readonly collapsed: boolean;
+  /**
+   * Changes each time Help › What's New asks for the card: the page brings
+   * it into view then, out of a search or details. 0 when it opened by itself.
+   */
+  readonly request: number;
 }
 
 export interface ChecklistTaskView extends TutorialTask {

@@ -783,6 +783,54 @@ describe("What's new", () => {
     expect(quiet.tutorial.view("shelf").spotlight).toBeNull();
   });
 
+  it("shows the current release to an install that ran before but lost its record", async () => {
+    const store = memoryStore();
+
+    const { tutorial } = await setUp({
+      firstRun: false,
+      store,
+      whatsNew: notesAt("0.3.0"),
+    });
+
+    expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
+  });
+
+  it("keeps a folded card folded for its release only, and unfolds it from the menu", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
+    const first = await setUp({ store, whatsNew: notesAt("0.2.0") });
+
+    first.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
+    await first.tutorial.settled();
+
+    const again = await setUp({ store, whatsNew: notesAt("0.2.0") });
+
+    expect(again.tutorial.view("shelf").whatsNew?.collapsed).toBeTruthy();
+
+    again.act("shelf", { kind: "dismissWhatsNew" });
+    await again.tutorial.settled();
+
+    const next = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
+
+    next.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
+    next.tutorial.showWhatsNew();
+
+    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
+  });
+
+  it("counts each menu request, so the page can bring the card into view", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(tutorial.view("shelf").whatsNew?.request).toBe(0);
+
+    tutorial.showWhatsNew();
+    tutorial.showWhatsNew();
+
+    expect(tutorial.view("shelf").whatsNew?.request).toBe(2);
+  });
+
   it("keeps What's new seen through Reset Tutorial", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.3.0" });
     const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
