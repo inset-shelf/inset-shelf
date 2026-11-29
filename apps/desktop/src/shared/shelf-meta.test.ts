@@ -920,6 +920,15 @@ describe("Copy with Details of a file from a folder", () => {
     }
   );
 
+  it("never writes the home folder, however the disk spelled its accents", () => {
+    const details = itemDetailsText(
+      fromFolder("/Users/ju\u0308rg/Projects/a.pdf"),
+      "/Users/j\u00FCrg"
+    );
+
+    expect(details).toBe("a.pdf\n\nFrom: ~/Projects");
+  });
+
   it("writes a folder outside home as it is", () => {
     expect(
       itemDetailsText(fromFolder("/Volumes/Work/Specs/a.pdf"), "/Users/someone")

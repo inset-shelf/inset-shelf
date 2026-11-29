@@ -98,6 +98,24 @@ describe(shownFolder, () => {
     expect(shownFolder(origin, home)).toBe(shown);
   });
 
+  it.each([
+    [
+      "a decomposed home and a composed path",
+      "/Users/ju\u0308rg",
+      "/Users/j\u00FCrg/Projects/a.pdf",
+    ],
+    [
+      "a composed home and a decomposed path",
+      "/Users/j\u00FCrg",
+      "/Users/ju\u0308rg/Projects/a.pdf",
+    ],
+  ])(
+    "writes home as ~ from %s, as a Mac's disk names it either way",
+    (_, home, origin) => {
+      expect(shownFolder(origin, home)).toBe("~/Projects");
+    }
+  );
+
   it("tells capitals apart on a Mac path", () => {
     expect(shownFolder("/users/someone/Projects/a.pdf", "/Users/someone")).toBe(
       "/users/someone/Projects"
