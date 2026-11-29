@@ -154,6 +154,50 @@ describe(createLiveEdits, () => {
     expect(sent).toStrictEqual(["Book", "Book the movers"]);
   });
 
+  it("sends an emptied field as no words when the entry may hold none, on leaving it and after a pause", () => {
+    const { edits, pause } = setup();
+    const left: string[] = [];
+    const paused: string[] = [];
+
+    const open = (into: string[]) =>
+      edits.open({
+        allowEmpty: true,
+        original: "Login screen",
+        send: (text) => {
+          into.push(text);
+        },
+      });
+
+    open(left).finish("  \n");
+
+    const typing = open(paused);
+
+    typing.change("");
+    pause();
+    typing.finish("");
+
+    expect({ left, paused }).toStrictEqual({ left: [""], paused: [""] });
+  });
+
+  it("sends nothing for an entry with no words whose field is left empty", () => {
+    const { edits, pause } = setup();
+    const sent: string[] = [];
+
+    const edit = edits.open({
+      allowEmpty: true,
+      original: "",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    edit.change(" ");
+    pause();
+    edit.finish("");
+
+    expect(sent).toStrictEqual([]);
+  });
+
   it("sends nothing for a field left as it opened", () => {
     const { counts, edit, sent } = setup();
 
