@@ -13,6 +13,10 @@ export interface ShortcutRow {
 
 export interface ShortcutGroup {
   readonly title: string;
+  /** Short context shown beside the heading (for example "Works in every app"). */
+  readonly note?: string;
+  /** Framed as the primary section at the top of the sheet. */
+  readonly prominent?: boolean;
   readonly rows: readonly ShortcutRow[];
 }
 
@@ -29,11 +33,13 @@ export const DRAWING_TOOL_KEYS = {
 } as const;
 
 /**
- * Every key the shelf answers, for the sheet (⌘/), in the sections every
- * Inset app lists: Capture, Navigate, Edit, Fields, Pins, Window (the
- * drawing tools sit with the pins, in the same window). Accelerators are
- * written as in the menus and shown for the system: ⌥⌘N on a Mac,
- * Ctrl+Alt+N on Windows. Rows with an `id` show the user's own keys.
+ * Every key the shelf answers, for the sheet (⌘/). Global shortcuts sit
+ * first in their own section because they work in every app and are the
+ * ones most often changed; the rest follow Capture, Navigate, Edit,
+ * Fields, Pins (drawing tools sit with pins, in the same window) and
+ * Window. Accelerators are written as in the menus and shown for the
+ * system: ⌥⌘N on a Mac, Ctrl+Alt+N on Windows. Rows with an `id` show the
+ * user's own keys.
  */
 export const shortcutSheet = (
   mac: boolean,
@@ -56,8 +62,13 @@ export const shortcutSheet = (
 
   return [
     {
+      note: "Works in every app",
+      prominent: true,
+      rows: [own("captureSelection"), own("toggleShelf")],
+      title: "Global",
+    },
+    {
       rows: [
-        own("captureSelection"),
         own("newNote"),
         own("newSection"),
         own("newDrawing"),
@@ -159,11 +170,11 @@ export const shortcutSheet = (
         },
         { keys: [k("CommandOrControl+Enter")], label: "Save to the shelf" },
       ],
+      note: "Built-in",
       title: "Pins",
     },
     {
       rows: [
-        own("toggleShelf"),
         { keys: ["Esc"], label: "Close a menu, then details, then the shelf" },
         own("settings"),
         own("shortcuts"),

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveShortcuts, SHORTCUT_IDS } from "./keybindings";
+import {
+  GLOBAL_SHORTCUT_IDS,
+  resolveShortcuts,
+  SHORTCUT_IDS,
+} from "./keybindings";
 import { shortcutSheet } from "./shortcuts";
 
 const pickSeveral = (mac: boolean) =>
@@ -9,6 +13,16 @@ const pickSeveral = (mac: boolean) =>
     .find((row) => row.label === "Pick several items")?.keys;
 
 describe(shortcutSheet, () => {
+  it("puts the global shortcuts first in their own section", () => {
+    const [first] = shortcutSheet(true, resolveShortcuts({}, true));
+
+    expect(first?.title).toBe("Global");
+    expect(first?.prominent).toBeTruthy();
+    expect(
+      first?.rows.flatMap((row) => (row.id === undefined ? [] : [row.id]))
+    ).toStrictEqual([...GLOBAL_SHORTCUT_IDS]);
+  });
+
   it("writes the clicks that pick several items as each system names them", () => {
     expect([pickSeveral(true), pickSeveral(false)]).toStrictEqual([
       ["⌘-click", "⇧-click"],

@@ -13,9 +13,8 @@ import type { ShortcutId } from "@shared/keybindings";
 import { shortcutSheet } from "@shared/shortcuts";
 import type { ShortcutRow } from "@shared/shortcuts";
 import { Dialog } from "radix-ui";
-import { useEffect, useEffectEvent, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useState } from "react";
 
-import { Kbd } from "@/components/ui/kbd";
 import { holdMenuOpen } from "@/lib/menu-keys";
 import { shelfBridge } from "@/shared/bridge";
 import { isMac } from "@/shared/platform";
@@ -114,14 +113,54 @@ const useRecorder = (
   }, [id]);
 };
 
-const KeyCaps = ({ row }: { readonly row: ShortcutRow }) =>
-  row.keys.length === 0 ? (
-    <span className="text-muted-foreground text-xs">None</span>
-  ) : (
-    row.keys.map((keys) => <Kbd key={keys}>{keys}</Kbd>)
-  );
+const keyButtonStyle = (state: {
+  readonly changed: boolean;
+  readonly recording: boolean;
+  readonly removed: boolean;
+  readonly unavailable: boolean;
+}): string => {
+  if (state.recording) {
+    return "border-pin bg-pin/12 text-pin-ink ring-pin/30 ring-2";
+  }
 
-/** A row the user can change: its keys are a button that records new ones. */
+  if (state.unavailable) {
+    return "border-destructive/50 bg-destructive/10 text-destructive hover:border-destructive/75";
+  }
+
+  if (state.removed) {
+    return "border-foreground/25 text-muted-foreground hover:border-foreground/45 hover:text-foreground border-dashed bg-transparent font-normal";
+  }
+
+  if (state.changed) {
+    return "border-pin/45 bg-pin/10 text-pin-ink hover:border-pin/70 hover:bg-pin/15";
+  }
+
+  return "bg-background dark:bg-foreground/[0.08] border-foreground/22 hover:border-foreground/45 hover:bg-muted/60 dark:hover:bg-foreground/[0.14] text-foreground";
+};
+
+const KeyButtonContent = ({
+  keys,
+  recording,
+}: {
+  readonly keys: readonly string[];
+  readonly recording: boolean;
+}) => {
+  if (recording) {
+    return <span>Press keys…</span>;
+  }
+
+  if (keys.length === 0) {
+    return <span>None</span>;
+  }
+
+  return keys.map((key) => (
+    <kbd className="font-sans" key={key}>
+      {key}
+    </kbd>
+  ));
+};
+
+/** A row the user can change: its keys sit inside a bordered button that records new ones. */
 const EditableRow = ({
   changed,
   onRecord,
@@ -129,34 +168,31 @@ const EditableRow = ({
   problem,
   recording,
   row,
+  unavailable,
   id,
 }: {
   readonly row: ShortcutRow;
   readonly id: ShortcutId;
   readonly recording: boolean;
   readonly changed: boolean;
+  readonly unavailable: boolean;
   readonly problem: string | null;
   readonly onRecord: () => void;
   readonly onReset: () => void;
 }) => {
-  const global = SHORTCUTS[id].scope === "global";
-  const now = row.keys.length === 0 ? "none" : row.keys.join(" or ");
+  const removed = row.keys.length === 0;
+  const now = removed ? "none" : row.keys.join(" or ");
 
   return (
     <div
-      className="border-foreground/[0.06] flex flex-col border-b py-1 last:border-b-0"
+      className="border-foreground/[0.06] flex flex-col border-b py-1.5 last:border-b-0"
       data-shortcut={id}
     >
-      <div className="flex min-h-7 items-center gap-2">
-        <dt className="min-w-0 flex-1 text-sm leading-snug">
+      <div className="flex min-h-7 items-center gap-3">
+        <dt className="text-foreground min-w-0 flex-1 text-sm leading-snug">
           {row.label}
-          {global ? (
-            <span className="text-muted-foreground ml-1.5 text-xs whitespace-nowrap">
-              in every app
-            </span>
-          ) : null}
         </dt>
-        <dd className="flex shrink-0 items-center gap-0.5">
+        <dd className="flex shrink-0 items-center gap-1">
           {changed && !recording ? (
             <Button
               aria-label={`Reset ${row.label} to its default`}
@@ -176,27 +212,26 @@ const EditableRow = ({
             }
             aria-pressed={recording}
             className={cn(
-              "hover:bg-muted focus-visible:ring-ring/50 flex min-h-6 items-center gap-1 rounded-md px-1 outline-none focus-visible:ring-2",
-              recording && "ring-primary bg-muted ring-2"
+              "focus-visible:ring-ring/50 inline-flex h-6 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+              keyButtonStyle({ changed, recording, removed, unavailable })
             )}
             onClick={onRecord}
             type="button"
           >
-            {recording ? (
-              <span className="text-xs font-medium">Press keys…</span>
-            ) : (
-              <KeyCaps row={row} />
-            )}
+            <KeyButtonContent keys={row.keys} recording={recording} />
           </button>
         </dd>
       </div>
       {recording ? (
-        <p className="text-muted-foreground pb-1 text-xs leading-snug">
+        <p className="text-muted-foreground pt-1 pb-0.5 text-xs leading-snug">
           {recordingHint(id)}
         </p>
       ) : null}
       {problem === null ? null : (
-        <p className="text-destructive pb-1 text-xs leading-snug" role="alert">
+        <p
+          className="text-destructive pt-1 pb-0.5 text-xs leading-snug"
+          role="alert"
+        >
           {problem}
         </p>
       )}
@@ -204,11 +239,25 @@ const EditableRow = ({
   );
 };
 
+/** A built-in shortcut: plain muted text with no button box, so it reads as fixed at a glance. */
 const FixedRow = ({ row }: { readonly row: ShortcutRow }) => (
-  <div className="border-foreground/[0.06] flex min-h-7 items-center gap-3 border-b py-1 last:border-b-0">
-    <dt className="min-w-0 flex-1 text-sm leading-snug">{row.label}</dt>
-    <dd className="flex shrink-0 items-center gap-1 pr-1">
-      <KeyCaps row={row} />
+  <div className="border-foreground/[0.06] flex min-h-7 items-center gap-3 border-b py-1.5 last:border-b-0">
+    <dt className="text-muted-foreground min-w-0 flex-1 text-sm leading-snug">
+      {row.label}
+    </dt>
+    <dd className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+      {row.keys.map((keys, index) => (
+        <Fragment key={keys}>
+          {index > 0 && row.keys.length === 2 ? (
+            <span aria-hidden="true" className="text-muted-foreground/45">
+              ·
+            </span>
+          ) : null}
+          <kbd className="font-sans font-normal whitespace-nowrap select-none">
+            {keys}
+          </kbd>
+        </Fragment>
+      ))}
     </dd>
   </div>
 );
@@ -333,46 +382,68 @@ export const ShortcutSheet = ({
                 {problem.message}
               </p>
             )}
-            <p className="text-muted-foreground pt-1 text-xs leading-snug">
-              Click a shortcut to change it, for example when another app uses
-              the same keys.
+            <p className="text-muted-foreground pt-1 pb-2 text-xs leading-snug">
+              Click a boxed key to change it. Plain keys are built in.
             </p>
-            {shortcutSheet(isMac, view.keys).map((group) => (
-              <section
-                aria-label={group.title}
-                className="pt-2"
-                key={group.title}
-              >
-                <h3 className="text-muted-foreground pb-1 text-xs font-medium">
-                  {group.title}
-                </h3>
-                <dl className="flex flex-col">
-                  {group.rows.map((row) => {
-                    const { id } = row;
+            {shortcutSheet(isMac, view.keys).map((group) => {
+              const prominent = group.prominent === true;
 
-                    return id === undefined ? (
-                      <FixedRow key={row.label} row={row} />
-                    ) : (
-                      <EditableRow
-                        changed={changedIds.includes(id)}
-                        id={id}
-                        key={id}
-                        onRecord={() => {
-                          setProblem(null);
-                          setRecording(recording === id ? null : id);
-                        }}
-                        onReset={() => {
-                          reset(id);
-                        }}
-                        problem={problemFor(id)}
-                        recording={recording === id}
-                        row={row}
-                      />
-                    );
-                  })}
-                </dl>
-              </section>
-            ))}
+              return (
+                <section
+                  aria-label={group.title}
+                  className={prominent ? "pt-1.5 pb-1" : "pt-3.5"}
+                  key={group.title}
+                >
+                  <div className="flex items-baseline justify-between gap-2 pb-1.5">
+                    <h3
+                      className={cn(
+                        "scroll-mt-13 text-xs font-medium",
+                        prominent ? "text-foreground" : "text-muted-foreground"
+                      )}
+                    >
+                      {group.title}
+                    </h3>
+                    {group.note === undefined ? null : (
+                      <span className="text-muted-foreground text-xs">
+                        {group.note}
+                      </span>
+                    )}
+                  </div>
+                  <dl
+                    className={cn(
+                      "flex flex-col",
+                      prominent &&
+                        "bg-muted/45 dark:bg-foreground/[0.04] border-foreground/10 -mx-2 rounded-lg border px-2 py-0.5"
+                    )}
+                  >
+                    {group.rows.map((row) => {
+                      const { id } = row;
+
+                      return id === undefined ? (
+                        <FixedRow key={row.label} row={row} />
+                      ) : (
+                        <EditableRow
+                          changed={changedIds.includes(id)}
+                          id={id}
+                          key={id}
+                          onRecord={() => {
+                            setProblem(null);
+                            setRecording(recording === id ? null : id);
+                          }}
+                          onReset={() => {
+                            reset(id);
+                          }}
+                          problem={problemFor(id)}
+                          recording={recording === id}
+                          row={row}
+                          unavailable={view.unavailable.includes(id)}
+                        />
+                      );
+                    })}
+                  </dl>
+                </section>
+              );
+            })}
           </div>
           {/* A fade at the foot says the list goes on below. */}
           <div
