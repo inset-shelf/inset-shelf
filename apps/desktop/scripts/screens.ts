@@ -12268,6 +12268,113 @@ const SPACE_SCENES: readonly Scene[] = [
   },
 ];
 
+/** Long enough for a menu's fade (duration-100) to have played out, and for one that came back to have faded in. */
+const PAST_FADE = 400;
+
+/** Opens a menu from its button, then clicks that button again and waits past the fade. */
+const clickTwice =
+  (opens: (page: Page) => Promise<void>, button: (page: Page) => Locator) =>
+  async (page: Page): Promise<void> => {
+    await opens(page);
+    await button(page).click();
+    await page.getByRole("menu").waitFor();
+    await button(page).click();
+    await page.waitForTimeout(PAST_FADE);
+  };
+
+/**
+ * The owner's report: a second click on details' ⋯ played the menu's
+ * entrance again and left it open. A click on the button of an open menu
+ * closes it for good and leaves focus on the button; the next click opens it
+ * again, and Return and Escape still open and close it from the keyboard.
+ */
+const clickAgainClosesCheck = (
+  button: (page: Page) => Locator,
+  where: string
+) =>
+  async function check(page: Page): Promise<string | null> {
+    const focusedOnButton = async (): Promise<boolean> =>
+      await button(page).evaluate(
+        (element) => element === document.activeElement
+      );
+
+    if ((await page.getByRole("menu").count()) > 0) {
+      return `a second click on ${where} left its menu open`;
+    }
+
+    if (!(await focusedOnButton())) {
+      return `focus left ${where} once a click on it closed its menu`;
+    }
+
+    await button(page).click();
+    await page.waitForTimeout(PAST_FADE);
+
+    if ((await page.getByRole("menu").count()) === 0) {
+      return `a third click on ${where} didn't open its menu again`;
+    }
+
+    await page.keyboard.press("Escape");
+    await menuClosed(page);
+
+    if (!(await focusedOnButton())) {
+      return `Escape in the menu of ${where} left focus off the button`;
+    }
+
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(PAST_FADE);
+
+    if ((await page.getByRole("menu").count()) === 0) {
+      return `Return on ${where} didn't open its menu`;
+    }
+
+    await page.keyboard.press("Escape");
+    await menuClosed(page);
+
+    return null;
+  };
+
+const detailsMore = (page: Page) =>
+  page
+    .locator("[data-details-view]")
+    .getByRole("button", { exact: true, name: "More" });
+
+const addToItem = (page: Page) =>
+  page.getByRole("button", { name: "Add to item" });
+
+const MENU_TOGGLE_SCENES: readonly Scene[] = [
+  {
+    act: clickTwice(async (page) => {
+      await details(page, 10);
+    }, detailsMore),
+    check: clickAgainClosesCheck(detailsMore, "details' ⋯"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-details",
+    page: "shelf",
+  },
+  {
+    act: clickTwice(
+      async (page) => {
+        await item(page, ENTRY_A).waitFor();
+      },
+      (page) => moreOn(page, ENTRY_A)
+    ),
+    check: clickAgainClosesCheck((page) => moreOn(page, ENTRY_A), "a row's ⋯"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-row",
+    page: "shelf",
+  },
+  {
+    // A menu's own trigger, which closed on a second click already.
+    act: clickTwice(async (page) => {
+      await details(page, 10);
+    }, addToItem),
+    check: clickAgainClosesCheck(addToItem, "details' Add to item"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-add",
+    page: "shelf",
+  },
+];
+
 const SCENES: readonly Scene[] = [
   {
     check: async (page) => {
@@ -15924,6 +16031,7 @@ const SCENES: readonly Scene[] = [
   ...POLISH_SCENES,
   ...TRAILING_SCENES,
   ...SPACE_SCENES,
+  ...MENU_TOGGLE_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
