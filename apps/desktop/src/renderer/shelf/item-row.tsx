@@ -1278,13 +1278,13 @@ const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
     />
   );
 
-/** A chip on a row's picture, which reads on any picture: its +N, and the tile ⋯ sits on. */
+/** A chip on a row's picture, which reads on any picture: its +N, and the tile ⋯ sits on. Its corner is the picture's less the 2 px it sits inside. */
 const PICTURE_CHIP =
   "bg-background/85 text-foreground rounded-sm shadow-xs backdrop-blur-sm";
 
 /**
  * ⋯, which opens the item's menu under it: shown on the open row, on hover
- * or focus, and as a tick once copied. Over a picture it sits on a chip 4 px
+ * or focus, and as a tick once copied. Over a picture it sits on a chip 2 px
  * inside the picture's top-right corner, as +N sits inside its bottom-right;
  * on a row without one, its icon sits 8 px from the card's top and right.
  */
@@ -1302,7 +1302,7 @@ const MoreButton = ({
   <span
     className={cn(
       "absolute z-10 flex",
-      onPicture ? "top-1.5 right-1.5" : "top-px right-px",
+      onPicture ? "top-1 right-1" : "top-px right-px",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -1475,7 +1475,7 @@ const TrailingPreview = ({
         <span
           className={cn(
             PICTURE_CHIP,
-            "absolute right-1 bottom-1 px-1 text-xs font-medium tabular-nums"
+            "absolute right-0.5 bottom-0.5 px-1 text-xs font-medium tabular-nums"
           )}
         >
           +{preview.more}
