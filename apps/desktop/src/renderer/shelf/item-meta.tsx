@@ -24,7 +24,7 @@ import { insetUrl } from "@shared/inset-url";
 import type { Pin, Step, WindowRef } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import { windowName } from "@shared/window-title";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -186,35 +186,42 @@ export const StepChecklist = ({
 }: {
   readonly steps: readonly Step[];
   readonly onToggle: (step: Step) => void;
-}) => (
-  <ul aria-label="Next steps" className="flex flex-col">
-    {filledSteps(steps).map((step) => (
-      <li
-        className="flex min-h-6 items-start gap-2 py-0.5"
-        data-step-id={step.id}
-        key={step.id}
-      >
-        <Checkbox
-          aria-label={step.text}
-          checked={step.done}
-          className="mt-0.5 size-3.5"
-          onCheckedChange={() => {
-            onToggle(step);
-          }}
-        />
-        {/* Two lines in the row; details show the whole step. */}
-        <Truncated
-          className={cn(
-            "min-w-0 text-sm leading-snug break-words",
-            step.done && "text-muted-foreground line-through"
-          )}
-          lines={2}
-          text={step.text}
-        />
-      </li>
-    ))}
-  </ul>
-);
+}) => {
+  const list = useId();
+
+  return (
+    <ul aria-label="Next steps" className="flex flex-col">
+      {filledSteps(steps).map((step) => (
+        <li
+          className="flex min-h-6 items-start gap-2 py-0.5"
+          data-step-id={step.id}
+          key={step.id}
+        >
+          <Checkbox
+            aria-label={step.text}
+            checked={step.done}
+            className="mt-0.5 size-3.5"
+            id={`${list}-${step.id}`}
+            onCheckedChange={() => {
+              onToggle(step);
+            }}
+          />
+          {/* Two lines in the row; details show the whole step. */}
+          <label className="min-w-0" htmlFor={`${list}-${step.id}`}>
+            <Truncated
+              className={cn(
+                "text-sm leading-snug break-words",
+                step.done && "text-muted-foreground line-through"
+              )}
+              lines={2}
+              text={step.text}
+            />
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 /** The labelled pins under an image, as "1 · label"; unlabelled pins are left out. */
 export const PinLegend = ({
