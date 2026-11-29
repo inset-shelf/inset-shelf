@@ -1448,6 +1448,71 @@ describe("Copy and Save in the drawing window", () => {
     png: PNG,
   };
 
+  it("copies an annotated image as Copy gives it while its picture is all it holds, and the picture alone once it holds more", async () => {
+    const app = await setup(dir);
+    const asked: string[] = [];
+
+    const saves = savesReading(app, {
+      copies: {
+        copy: async (id) => {
+          asked.push(`copy ${id}`);
+
+          return await Promise.resolve({ ok: true });
+        },
+        copyOwnPicture: async () => await Promise.resolve({ ok: true }),
+        copyPicture: async (id, attachmentId) => {
+          asked.push(`picture ${id} ${attachmentId}`);
+
+          return await Promise.resolve({ ok: true });
+        },
+      },
+    });
+
+    const file = await app.store.writeAttachment(new Uint8Array([1, 2, 3]));
+
+    const id = app.controller.apply({
+      context: null,
+      image: { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
+      pins: [],
+      source: null,
+      type: "addImage",
+      via: "screenshot",
+    });
+
+    const annotate = async () => {
+      const item = id === null ? undefined : app.controller.item(id);
+
+      if (item?.kind !== "image") {
+        throw new Error("no image");
+      }
+
+      saves.open(onRow(item), await saves.opening(item));
+      await saves.save(copying);
+    };
+
+    await annotate();
+
+    if (id === null) {
+      throw new Error("not added");
+    }
+
+    app.controller.apply({
+      attachments: [
+        {
+          addedAt: "2026-11-21T10:00:00.000Z",
+          file: { bytes: 3, name: "Quote.pdf", stored: `${uuid(70)}.pdf` },
+          id: AttachmentIdSchema.parse(uuid(71)),
+          kind: "file",
+        },
+      ],
+      id,
+      type: "attach",
+    });
+    await annotate();
+
+    expect(asked).toStrictEqual([`copy ${id}`, `picture ${id} ${id}`]);
+  });
+
   it("copies a new drawing as the item it made, which Copy may check off, and one made for an item's details as a picture alone", async () => {
     const app = await setup(dir);
     const made: (string | null)[] = [];
