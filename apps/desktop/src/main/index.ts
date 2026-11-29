@@ -86,7 +86,7 @@ import { createDrawingWindow } from "./drawing-window";
 import { e2eEnv, e2eLog } from "./e2e-log";
 import { exportFileName } from "./export-name";
 import { createDragStaging, exportImage } from "./exports";
-import { frontWindow } from "./front-window";
+import { frontWindow, frontWindowId } from "./front-window";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
 import {
@@ -239,6 +239,10 @@ const selectionProblem = (result: SelectionResult): string | null => {
     return result.restored
       ? "That selection is marked private, such as a password, so it wasn’t captured."
       : "That selection is marked private, such as a password, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the private selection.";
+  }
+
+  if (result.kind === "moved") {
+    return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
   }
 
   if (result.unchecked) {
@@ -833,6 +837,7 @@ const start = async (): Promise<void> => {
         },
         copy: keyMonitor.copy,
         content: clipboardContent,
+        front: frontWindowId,
         holds: holdsAgainIn,
         readSelection,
         restore: gate.restore,
@@ -871,7 +876,11 @@ const start = async (): Promise<void> => {
 
       const problem = selectionProblem(result);
 
-      if (result.kind === "concealed" || result.kind === "unverified") {
+      if (
+        result.kind === "concealed" ||
+        result.kind === "unverified" ||
+        result.kind === "moved"
+      ) {
         // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
         controller.setStatus({ problem: null });
 

@@ -79,6 +79,7 @@ const fakeClipboard = (
       text: (await read[0]?.["text/plain"]?.text()) ?? "",
     }),
     holds: async (saved, current) => await sameClipboard(saved, current),
+    front: async () => await Promise.resolve(1),
     now: () => time,
     readable: readableClipboard,
     readSelection: async () => {
@@ -863,5 +864,41 @@ describe("captureSelection without the clipboard's change counter", () => {
       unchecked: false,
     });
     expect(clip.restoredWith).toHaveLength(0);
+  });
+});
+
+describe("captureSelection when focus moves", () => {
+  it("copies nothing when another window came to the front while the clipboard was read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let fronts = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        // Double Shift was pressed in window 1; by the time the snapshot was read, window 2 is in front.
+        front: async () => {
+          fronts += 1;
+
+          return await Promise.resolve(fronts === 1 ? 1 : 2);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.content()).toBe("earlier");
+  });
+
+  it("copies as usual when the window in front can't be read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => await Promise.reject(new Error("unavailable")),
+      })
+    ).resolves.toMatchObject({ kind: "text", text: "x" });
   });
 });

@@ -22,6 +22,21 @@ import { readWebAreas } from "./page-address";
 import type { WebArea } from "./page-address";
 import { t3ThreadTitle } from "./t3-threads";
 
+/** The id of the window in front, to tell whether focus moved; null when it can't be read. */
+export const frontWindowId = async (): Promise<number | null> => {
+  try {
+    // Neither permission is needed for the id, and asking for neither keeps the call quick.
+    const front = await activeWindow({
+      accessibilityPermission: false,
+      screenRecordingPermission: false,
+    });
+
+    return front?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export interface FrontWindow {
   readonly bounds: Rect<"screen"> | null;
   readonly context: ItemContext | null;

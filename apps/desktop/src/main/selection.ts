@@ -28,6 +28,8 @@ export interface SelectionDeps<S> {
   readonly readSelection: () => Promise<CopiedSelection>;
   /** Sends the copy shortcut to the app in front. */
   readonly copy: () => void;
+  /** The id of the window in front, to tell whether focus moved before the copy; null when unknown. */
+  readonly front: () => Promise<number | null>;
   /**
    * Whether the clipboard, read as `current`, holds `saved`'s content again: put back, or still empty for an
    * empty one. It judges that read and makes none of its own, which a hold starting meanwhile would spoil.
@@ -86,6 +88,8 @@ export type SelectionResult =
       readonly source: string | null;
     })
   | (PutBackResult & { readonly kind: "none" })
+  /** The window in front changed before the copy could be sent, so nothing was copied and the clipboard was left alone. */
+  | (PutBackResult & { readonly kind: "moved" })
   /** Another app held the clipboard, so the selection couldn't be copied. Left alone if it held it from the start. */
   | (PutBackResult & { readonly kind: "busy" })
   /**
@@ -410,6 +414,9 @@ const putBackOnce = async <S>(
 export const captureSelection = async <S>(
   deps: SelectionDeps<S>
 ): Promise<SelectionResult> => {
+  // Where focus was when Double Shift was pressed, sampled alongside the snapshot.
+  const frontAtStart = deps.front().catch(() => null);
+
   // A clipboard that can't be read can't be put back: it is left alone rather than emptied.
   let saved: S | null;
 
@@ -436,6 +443,17 @@ export const captureSelection = async <S>(
 
   if (saved === null) {
     return { kind: "busy", restored: true, unchecked: false };
+  }
+
+  // The snapshot can take a while (another app's hold, the counter helper starting): if the user moved
+  // to another window meanwhile, the copy would take that window's selection instead.
+  const [started, current] = await Promise.all([
+    frontAtStart,
+    deps.front().catch(() => null),
+  ]);
+
+  if (started !== null && current !== null && started !== current) {
+    return { kind: "moved", restored: true, unchecked: false };
   }
 
   deps.clear();
