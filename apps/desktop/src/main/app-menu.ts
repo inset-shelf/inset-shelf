@@ -43,6 +43,8 @@ export interface AppMenuActions {
   readonly gettingStarted: () => void;
   /** Help › Show Me Around: the spotlight walkthrough of the shelf. */
   readonly showMeAround: () => void;
+  /** Help › What's New: the latest release's changes come back on the shelf. */
+  readonly whatsNew: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
   readonly checkForUpdates: () => void;
@@ -295,6 +297,7 @@ export const appMenuTemplate = (
       },
       { click: actions.gettingStarted, label: "Getting Started" },
       { click: actions.showMeAround, label: "Show Me Around" },
+      { click: actions.whatsNew, label: "What’s New" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },
       // Elsewhere About is part of Settings instead of a system message box.

@@ -22,6 +22,7 @@ import {
   PinIcon,
   Route01Icon,
   Settings02Icon,
+  SparklesIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -81,6 +82,7 @@ const ICONS: Record<MenuIcon, typeof Copy01Icon> = {
   open: ArrowUpRight01Icon,
   settings: Settings02Icon,
   tour: Route01Icon,
+  whatsNew: SparklesIcon,
   windowLink: AppWindowIcon,
 };
 

@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createTutorialStore, freshRecord } from "./store";
 import type { TutorialRecord } from "./store";
 import { createTutorial } from "./tutorial";
-import type { TutorialDeps } from "./tutorial";
+import type { TutorialDeps, TutorialWhatsNew } from "./tutorial";
+import { compareVersions, releaseBefore, releasesBetween } from "./versions";
 
 const TASKS: readonly TutorialTask[] = [
   {
@@ -95,6 +96,7 @@ const setUp = async (
     readonly stuck?: ReadonlySet<string>;
     /** A removal waits for this, as a queued delete does. */
     readonly removing?: Promise<unknown>;
+    readonly whatsNew?: TutorialWhatsNew;
   } = {}
 ) => {
   const store = options.store ?? memoryStore();
@@ -150,6 +152,7 @@ const setUp = async (
     warn: (message) => {
       log.push(`warn ${message}`);
     },
+    whatsNew: options.whatsNew ?? null,
   };
 
   const tutorial = createTutorial(deps);
@@ -632,5 +635,247 @@ describe(createTutorialStore, () => {
     await store.write(freshRecord());
 
     await expect(store.read()).resolves.toStrictEqual(freshRecord());
+  });
+});
+
+const release = (
+  version: string,
+  steps = 1
+): TutorialWhatsNew["releases"][number] => ({
+  changes: [{ text: `What ${version} brings.`, title: `New in ${version}` }],
+  spotlight: Array.from({ length: steps }, (_, at) => ({
+    anchor: `anchor-${version}-${at}`,
+    id: `step-${version}-${at}`,
+    text: "Here.",
+    title: "New",
+  })),
+  version,
+});
+
+const RELEASES = [release("0.3.0"), release("0.2.0", 0), release("0.1.5")];
+
+const notesAt = (current: string): TutorialWhatsNew => ({
+  current,
+  releases: RELEASES,
+  title: "What’s new",
+});
+
+/** The versions the What's new card lists, or null when it is closed. */
+const shownVersions = (tutorial: {
+  view: (page: string) => {
+    whatsNew: { releases: readonly { version: string }[] } | null;
+  };
+}) =>
+  tutorial.view("shelf").whatsNew?.releases.map((each) => each.version) ?? null;
+
+describe("What's new", () => {
+  it("skips a fresh install, which has Getting started", async () => {
+    const store = memoryStore();
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect({
+      seen: store.saved()?.notesSeen,
+      shown: shownVersions(tutorial),
+    }).toStrictEqual({ seen: "0.3.0", shown: null });
+  });
+
+  it("shows every release since the one last seen, newest first, in place of the checklist", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect({
+      checklist: tutorial.view("shelf").checklist,
+      elsewhere: tutorial.view("picker").whatsNew,
+      shown: shownVersions(tutorial),
+    }).toStrictEqual({
+      checklist: null,
+      elsewhere: null,
+      shown: ["0.3.0", "0.2.0"],
+    });
+  });
+
+  it("shows only the current release to a record from before What's new", async () => {
+    const store = memoryStore(freshRecord());
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
+  });
+
+  it("stays until closed, across restarts, then gives the checklist back", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+    const first = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(first.tutorial)).toStrictEqual(["0.3.0"]);
+
+    const again = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    again.act("shelf", { kind: "dismissWhatsNew" });
+    await again.tutorial.settled();
+
+    expect({
+      checklist: again.tutorial.view("shelf").checklist?.title,
+      seen: store.saved()?.notesSeen,
+      shown: shownVersions(again.tutorial),
+    }).toStrictEqual({
+      checklist: "Getting started",
+      seen: "0.3.0",
+      shown: null,
+    });
+
+    const later = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(later.tutorial)).toBeNull();
+  });
+
+  it("doesn't open by itself with tips off, and doesn't come up later when they go on", async () => {
+    const store = memoryStore({
+      ...freshRecord(),
+      notesSeen: "0.2.0",
+      tips: false,
+    });
+
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(tutorial)).toBeNull();
+
+    tutorial.setTips(true);
+    await tutorial.settled();
+
+    const later = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(later.tutorial)).toBeNull();
+  });
+
+  it("comes back from Help › What's New with the newest release once closed", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.3.0" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    tutorial.showWhatsNew();
+
+    expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
+  });
+
+  it("walks the shown releases' new controls, and has no Show Me without any", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
+
+    const { act, tutorial } = await setUp({
+      store,
+      whatsNew: notesAt("0.3.0"),
+    });
+
+    expect(tutorial.view("shelf").whatsNew?.tour).toBeTruthy();
+
+    act("shelf", { kind: "whatsNewTour" });
+
+    expect(
+      tutorial.view("shelf").spotlight?.steps.map((step) => step.id)
+    ).toStrictEqual(["step-0.3.0-0"]);
+
+    const quiet = await setUp({
+      store: memoryStore({ ...freshRecord(), notesSeen: "0.1.5" }),
+      whatsNew: notesAt("0.2.0"),
+    });
+
+    expect(quiet.tutorial.view("shelf").whatsNew?.tour).toBeFalsy();
+
+    quiet.act("shelf", { kind: "whatsNewTour" });
+
+    expect(quiet.tutorial.view("shelf").spotlight).toBeNull();
+  });
+
+  it("shows the current release to an install that ran before but lost its record", async () => {
+    const store = memoryStore();
+
+    const { tutorial } = await setUp({
+      firstRun: false,
+      store,
+      whatsNew: notesAt("0.3.0"),
+    });
+
+    expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
+  });
+
+  it("keeps a folded card folded for its release only, and unfolds it from the menu", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
+    const first = await setUp({ store, whatsNew: notesAt("0.2.0") });
+
+    first.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
+    await first.tutorial.settled();
+
+    const again = await setUp({ store, whatsNew: notesAt("0.2.0") });
+
+    expect(again.tutorial.view("shelf").whatsNew?.collapsed).toBeTruthy();
+
+    again.act("shelf", { kind: "dismissWhatsNew" });
+    await again.tutorial.settled();
+
+    const next = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
+
+    next.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
+    next.tutorial.showWhatsNew();
+
+    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
+  });
+
+  it("counts each menu request, so the page can bring the card into view", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(tutorial.view("shelf").whatsNew?.request).toBe(0);
+
+    tutorial.showWhatsNew();
+    tutorial.showWhatsNew();
+
+    expect(tutorial.view("shelf").whatsNew?.request).toBe(2);
+  });
+
+  it("keeps What's new seen through Reset Tutorial", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.3.0" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    tutorial.reset();
+    await tutorial.settled();
+
+    expect(store.saved()?.notesSeen).toBe("0.3.0");
+  });
+
+  it("shows nothing after a downgrade", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.3.0" });
+    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.2.0") });
+
+    expect({
+      seen: store.saved()?.notesSeen,
+      shown: shownVersions(tutorial),
+    }).toStrictEqual({
+      seen: "0.3.0",
+      shown: null,
+    });
+  });
+});
+
+describe(compareVersions, () => {
+  it("orders by number, not text, and ignores a v and a pre-release tag", () => {
+    expect([
+      compareVersions("0.10.0", "0.9.9") > 0,
+      compareVersions("v1.2.3", "1.2.3"),
+      compareVersions("1.2.3-beta.1", "1.2.3"),
+      compareVersions("1.2", "1.2.1") < 0,
+    ]).toStrictEqual([true, 0, 0, true]);
+  });
+
+  it("picks the releases in a range, newest first, and the one before", () => {
+    expect({
+      before: releaseBefore(RELEASES, "0.3.0"),
+      between: releasesBetween(RELEASES, "0.1.5", "0.3.0").map(
+        (each) => each.version
+      ),
+      none: releaseBefore(RELEASES, "0.1.5"),
+    }).toStrictEqual({
+      before: "0.2.0",
+      between: ["0.3.0", "0.2.0"],
+      none: "0.0.0",
+    });
   });
 });
