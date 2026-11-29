@@ -202,6 +202,8 @@ export interface QuitHold {
   readonly request: (finish: () => void) => void;
   /** The shelf prompt's answer; Cancel and Quit without saving act even while a Retry runs. */
   readonly answer: (answer: QuitAnswer) => void;
+  /** A quit or restart is waiting on the page, the disk or the user's answer. */
+  readonly pending: () => boolean;
   /** `finish` has run, so a quit that comes back through the OS goes straight on. */
   readonly exiting: () => boolean;
   /** `finish` failed to quit (a rejected update restart): the app keeps running, and the next quit starts over. */
@@ -438,6 +440,7 @@ export const createQuitHold = (deps: QuitHoldDeps): QuitHold => {
       }
     },
     exiting: () => phase.kind === "exiting",
+    pending: () => phase.kind !== "idle" && phase.kind !== "exiting",
     pageEnded: () => {
       pageEnds += 1;
 

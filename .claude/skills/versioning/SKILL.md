@@ -5,7 +5,7 @@ description: How Inset Shelf picks its next version number (major, minor or patc
 
 # Versioning and releases
 
-Inset Shelf follows [Semantic Versioning 2.0.0](https://semver.org): `MAJOR.MINOR.PATCH`, for example `0.2.0`. Commit messages already follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:`, …), and the commit types since the last tag decide the bump.
+Inset Shelf uses `MAJOR.MINOR.PATCH` version numbers in the style of [Semantic Versioning](https://semver.org), for example `0.2.0`, but **bends the rules on purpose**: it is a desktop app that updates itself, and nobody pins a version range. The number tells users how much a release matters, not whether an API stays compatible. So a small new feature goes in a PATCH, and MINOR is kept for releases worth a headline. Commit messages still follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:`, …), but the commit type alone does not decide the bump; the size of the change does.
 
 ## The one hard rule
 
@@ -19,14 +19,15 @@ Inset Shelf follows [Semantic Versioning 2.0.0](https://semver.org): `MAJOR.MINO
 
 Only `apps/desktop/package.json`'s `version` is a release version. `apps/web` and `packages/ui` are private workspace packages; leave their versions alone.
 
-For a desktop app, the "public API" SemVer talks about is what users and their machines rely on: the shelf's controls and shortcuts, saved settings and shelf data, the update feed, and the supported operating systems.
+The test for MINOR: **would you lead the release notes or the What's new entry with it?** If yes, it is MINOR. If it is a fix or one more small thing among several, it is PATCH. When in doubt between the two, choose PATCH.
 
-| Change since the last release | Commit type | Before 1.0.0 | From 1.0.0 |
-| --- | --- | --- | --- |
-| Something users relied on stops working or works differently: a removed control or shortcut, settings or saved data that don't carry over, a dropped OS version, an update path that needs a manual reinstall | `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer | **MINOR** | **MAJOR** |
-| Something new users can do, or a noticeably changed behaviour that doesn't break anything | `feat:` | **MINOR** | **MINOR** |
-| Bug fixes, security fixes, performance, dependency updates that ship in the app | `fix:`, `perf:`, `deps` | **PATCH** | **PATCH** |
-| Nothing in the shipped app changes: docs, CI, tests, the website, refactors | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:` | no release | no release |
+| Change since the last release | Typical commit | Bump |
+| --- | --- | --- |
+| Something users relied on stops working or works differently: a removed control or shortcut, settings or saved data that don't carry over, a dropped OS version, an update path that needs a manual reinstall | `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer | **MINOR** (MAJOR only if it is also a redesign or forces users to migrate) |
+| A headline capability, or a noticeably changed behaviour of the shelf | a bigger `feat:` | **MINOR** |
+| Bug fixes, security fixes, performance, dependency updates, and small or incremental features | `fix:`, `perf:`, `deps`, small `feat:` | **PATCH** |
+| Nothing in the shipped app changes: docs, CI, tests, the website, refactors | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:` | no release |
+| The first public release, and later only a redesign or a change that forces users to migrate |  | **MAJOR** |
 
 Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
 
@@ -39,9 +40,9 @@ LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)" || { echo
 git log --oneline "$LAST..origin/main"
 ```
 
-### Before 1.0.0
+### Moving to 1.0.0
 
-SemVer says anything may change while the major version is 0. This project uses the common convention (npm's and Cargo's caret ranges read it the same way): a breaking change bumps MINOR, everything else follows the table. Moving to `1.0.0` is the user's decision, made when they consider the app stable; suggest it, never do it on your own.
+The first public release is `1.0.0`. Moving there is the user's decision, made when they consider the app stable; suggest it, never do it on your own. Until then the major number stays `0`. After `1.0.0` the major number changes only for a redesign or a change that forces users to migrate, and breaking changes bump MINOR.
 
 ### What this project doesn't use
 
@@ -53,7 +54,7 @@ SemVer says anything may change while the major version is 0. This project uses 
 A release is worth it when users get something from it. Not every merge needs one.
 
 - **Release soon:** a security fix, a crash or data-loss fix, or a broken update path. Make it a patch release on its own, without waiting for features.
-- **Release when ready:** one or more `feat:` changes that are finished and tested, or a useful batch of fixes.
+- **Release when ready:** one or more finished and tested features, or a useful batch of small ones, or a useful batch of fixes.
 - **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own.
 
 Before proposing a tag, check that:

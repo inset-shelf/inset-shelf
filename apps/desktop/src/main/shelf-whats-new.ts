@@ -24,9 +24,9 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
       {
         text: mac
-          ? "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready."
-          : "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the notification area icon’s menu, then Download and Restart when you’re ready.",
-        title: "Updates when you choose",
+          ? "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu checks any time."
+          : "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the notification area icon’s menu checks any time.",
+        title: "Updates, your choice",
       },
       {
         text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
