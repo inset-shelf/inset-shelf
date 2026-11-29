@@ -6,8 +6,13 @@ import type {
   ShotPlaced,
   ShotSaveTo,
 } from "@shared/contracts";
-import { attachmentIn } from "@shared/entry";
-import { PICTURE_KIND } from "@shared/shelf";
+import {
+  attachmentIn,
+  ENTRY_KIND,
+  entryName,
+  hasWords,
+  viaOf,
+} from "@shared/entry";
 import type {
   Attachment,
   AttachmentId,
@@ -187,27 +192,20 @@ const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
 /**
  * What the card calls the item the shelf shows its screenshot on, under its
- * only Retry: a text item's words; a picture's or file's title or note; else a
- * file's name, or a picture's kind and the time it came ("Screenshot 14:02").
+ * only Retry: its words, else its name (`entryName`). A name that only says
+ * how it came takes the time it came too ("Screenshot 14:02").
  */
 export const cardLabel = (item: ShelfItem): string => {
-  if (item.kind === "text") {
-    return item.text;
-  }
+  const name = entryName(item);
+  const kind = ENTRY_KIND[viaOf(item)];
 
-  const own = [item.title ?? "", item.note].find((each) => each.trim() !== "");
-
-  if (own !== undefined) {
-    return own;
-  }
-
-  if (item.kind === "file") {
-    return item.file.name;
+  if (hasWords(item) || name !== kind) {
+    return name;
   }
 
   const at = new Date(item.createdAt);
 
-  return `${PICTURE_KIND[item.via]} ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+  return `${kind} ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
 };
 
 const excerpt = (text: string): string => {

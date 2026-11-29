@@ -18,7 +18,7 @@ import type {
   ScreenshotView,
   ShotSaveTo,
 } from "@shared/contracts";
-import { pictureEntry } from "@shared/fixtures/entries";
+import { fileEntry, pictureEntry } from "@shared/fixtures/entries";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -3367,6 +3367,36 @@ describe(cardLabel, () => {
         ({ item }) => cardLabel(item)
       )
     ).toStrictEqual(["Login error", "the red banner", `Screenshot ${time}`]);
+  });
+
+  it("names a picture by all its words, title and caption alike", () => {
+    expect(cardLabel(picture("the red banner", "Login error").item)).toBe(
+      "Login error\nthe red banner"
+    );
+  });
+
+  it("names a picture added from a file by that file's name, with no time", () => {
+    const item = pictureEntry({
+      createdAt: "2026-11-25T13:02:00.000Z",
+      fileName: "floor-plan.png",
+      id: uuid(41),
+      sectionId: uuid(1),
+      via: "paste",
+    });
+
+    expect(cardLabel(item)).toBe("floor-plan.png");
+  });
+
+  it("names a file with no words by its name", () => {
+    expect(
+      cardLabel(
+        fileEntry({
+          file: { bytes: 10, name: "offer.pdf", stored: `${uuid(60)}.pdf` },
+          id: uuid(42),
+          sectionId: uuid(1),
+        })
+      )
+    ).toBe("offer.pdf");
   });
 });
 
