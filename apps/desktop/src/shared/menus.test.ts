@@ -138,6 +138,14 @@ describe(sectionMenu, () => {
     });
   });
 
+  it("marks clearing checked items in red, as it removes them", () => {
+    expect(
+      sectionMenu(later, doc).find(
+        (entry) => entry.kind === "choice" && entry.label === "Clear Checked"
+      )
+    ).toMatchObject({ destructive: true });
+  });
+
   it("clears only a section with checked items", () => {
     const clear = (section: typeof inbox) =>
       sectionMenu(section, doc).find(

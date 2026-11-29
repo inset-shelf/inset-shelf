@@ -210,6 +210,7 @@ export const sectionMenu = (
   },
   {
     choice: { kind: "clearDone", sectionId: section.id },
+    destructive: true,
     enabled: doc.items.some(
       (item) => item.sectionId === section.id && item.done
     ),

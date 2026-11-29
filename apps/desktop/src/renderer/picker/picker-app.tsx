@@ -164,13 +164,18 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
   const count = picked.length;
 
   return (
-    <main className="bg-background flex h-svh flex-col overflow-hidden">
+    <main
+      aria-label={
+        view.target.kind === "item"
+          ? `Link Windows to ${view.target.label}`
+          : undefined
+      }
+      className="bg-background flex h-svh flex-col overflow-hidden"
+    >
       <WindowHeader>
-        {view.target.kind === "new" ? (
-          <WindowTitle>New Window Link</WindowTitle>
-        ) : (
-          <WindowTitle detail={view.target.label}>Link Windows</WindowTitle>
-        )}
+        <WindowTitle>
+          {view.target.kind === "new" ? "New Window Link" : "Link Windows"}
+        </WindowTitle>
       </WindowHeader>
       <div className="shelf-list min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
         {state.kind === "loading" ? (
@@ -262,16 +267,11 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
           <HugeiconsIcon data-icon="inline-start" icon={Refresh01Icon} />
           Refresh
         </Button>
-        {/* The picked cards show their order and Link counts them: the line speaks only before a pick, or of a problem. */}
         <p
           aria-live="polite"
-          className={cn(
-            "min-w-0 flex-1 truncate text-xs",
-            problem === null ? "text-muted-foreground" : "text-destructive"
-          )}
+          className="text-destructive min-w-0 flex-1 truncate text-xs"
         >
-          {problem ??
-            (count === 0 ? "Pick the windows to link, in any order" : null)}
+          {problem}
         </p>
         <Button
           onClick={() => {

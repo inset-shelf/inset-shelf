@@ -27,6 +27,10 @@ export const withoutFromHere = (query: string): string =>
     .filter((word) => word !== "" && word.toLocaleLowerCase() !== FROM_HERE)
     .join(" ");
 
+/** Whether `from:here` is the whole search, in any case and spacing: the chip's × then clears it alone. */
+export const onlyFromHere = (query: string): boolean =>
+  parseSearch(query).here && withoutFromHere(query) === "";
+
 /** "2 open items from GitHub · inset/shelf #482", for the chip's and the menu's tooltip. */
 export const hereText = (here: ShelfHere): string =>
   tooltipText(
