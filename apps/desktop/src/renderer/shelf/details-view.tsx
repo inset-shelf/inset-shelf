@@ -1,3 +1,4 @@
+import type { File01Icon } from "@hugeicons/core-free-icons";
 import {
   AppWindowIcon,
   ArrowDown02Icon,
@@ -8,12 +9,10 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   CheckListIcon,
-  File01Icon,
   Location01Icon,
   MoreHorizontalIcon,
   PaintBrush01Icon,
   PlusSignIcon,
-  StickyNote01Icon,
   TextAlignLeftIcon,
   TextIcon,
   Unlink03Icon,
@@ -24,7 +23,6 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import { insetUrl } from "@shared/inset-url";
 import {
   attachmentName,
   DESCRIPTION_MAX,
@@ -32,13 +30,11 @@ import {
   STEP_TEXT_MAX,
   TEXT_MAX,
   TITLE_MAX,
+  titleOf,
   withPinLabel,
 } from "@shared/shelf";
 import type {
-  AttachedImage,
   AttachmentId,
-  FileItem,
-  ImageItem,
   Pin,
   ShelfItem,
   ShelfOp,
@@ -66,7 +62,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Truncated } from "@/shared/clamp";
-import { PinGlyph, PinMarker } from "@/shared/pin-marker";
+import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
@@ -74,8 +70,14 @@ import {
   AttachmentCount,
   AttachmentGrid,
   AttachMenuItems,
+  OWN_TILE,
+  tileKey,
 } from "./attachment-strip";
-import type { AttachmentAdders, AttachmentHandlers } from "./attachment-strip";
+import type {
+  AttachmentAdders,
+  AttachmentHandlers,
+  GridTile,
+} from "./attachment-strip";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import {
   dueLabel,
@@ -138,6 +140,8 @@ export interface DetailsProps {
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
   readonly onOpenImage: () => void;
+  /** A system drag of the entry's own picture or file. */
+  readonly onDragOut: () => void;
   /** The image in the drawing window with the Pin tool picked. */
   readonly onOpenPins: () => void;
   readonly onMenu: (anchor: MenuAnchor) => void;
@@ -257,45 +261,6 @@ const Field = ({
     </div>
     {children}
   </section>
-);
-
-const percent = (value: number, total: number): string =>
-  `${(value / total) * 100}%`;
-
-/** The image, large, with its numbered pins; a double-click opens it to annotate. */
-const ImagePreview = ({
-  item,
-  onOpenImage,
-}: {
-  readonly item: ImageItem;
-  readonly onOpenImage: () => void;
-}) => (
-  <button
-    aria-label="Annotate this image"
-    className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block w-full overflow-hidden rounded-lg outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:ring-1 after:ring-inset focus-visible:ring-3"
-    onClick={onOpenImage}
-    title="Annotate and place pins"
-    type="button"
-  >
-    <img
-      alt={item.title ?? item.note}
-      className="block h-auto w-full"
-      draggable={false}
-      height={item.image.heightPx}
-      src={insetUrl.attachment(item.image.file)}
-      width={item.image.widthPx}
-    />
-    {item.pins.map((pin, index) => (
-      <PinMarker
-        height={20}
-        // oxlint-disable-next-line react/no-array-index-key -- a pin's place is its number.
-        key={index}
-        left={percent(pin.x, item.image.widthPx)}
-        number={index + 1}
-        top={percent(pin.y, item.image.heightPx)}
-      />
-    ))}
-  </button>
 );
 
 /**
@@ -1016,41 +981,130 @@ const PinLabels = ({
   </Field>
 );
 
+/** A tile's pins; a file has none. */
+const tilePins = (tile: GridTile): readonly Pin[] => {
+  const shown = tile.kind === "own" ? tile.item : tile.attachment;
+
+  return shown.kind === "image" ? shown.pins : [];
+};
+
 /**
- * The item's attachments, and under them the pin labels of the picture
- * whose tile last had the keyboard or a click.
+ * The entry's own picture or file, then its attachments, and under them the
+ * pin labels of the picture whose tile last had the keyboard or a click; the
+ * entry's own until another is picked.
  */
 const AttachmentsField = ({
   attachments: handlers,
   item,
   onApply,
+  onDragOut,
+  onOpenImage,
+  onOpenPins,
   onUndoable,
-}: Pick<DetailsProps, "attachments" | "item" | "onApply" | "onUndoable">) => {
-  const [picked, setPicked] = useState<AttachmentId | null>(null);
+}: Pick<
+  DetailsProps,
+  | "attachments"
+  | "item"
+  | "onApply"
+  | "onDragOut"
+  | "onOpenImage"
+  | "onOpenPins"
+  | "onUndoable"
+>) => {
+  const [picked, setPicked] = useState(OWN_TILE);
 
-  const pinned = item.attachments.find(
-    (attachment): attachment is AttachedImage =>
-      attachment.id === picked &&
-      attachment.kind === "image" &&
-      attachment.pins.length > 0
+  const tiles: readonly GridTile[] = [
+    ...(item.kind === "text" ? [] : [{ item, kind: "own" } as const]),
+    ...item.attachments.map(
+      (attachment) => ({ attachment, kind: "attachment" }) as const
+    ),
+  ];
+
+  const pinned = tiles.find(
+    (tile) => tileKey(tile) === picked && tilePins(tile).length > 0
   );
 
-  if (item.attachments.length === 0) {
+  if (tiles.length === 0) {
     return null;
   }
+
+  const pinLabels = (tile: GridTile) => {
+    const pins = tilePins(tile);
+
+    if (tile.kind === "own") {
+      return (
+        <PinLabels
+          onEdited={(index, label) => {
+            onUndoable({ attachmentId: null, index, kind: "pinLabel", label });
+          }}
+          onOpenPins={onOpenPins}
+          onSave={(next) => {
+            onApply({ id: item.id, pins: next, type: "setPins" });
+          }}
+          pins={pins}
+        />
+      );
+    }
+
+    const { attachment } = tile;
+
+    return (
+      <PinLabels
+        label={`Pins on ${attachmentName(attachment)}`}
+        onEdited={(index, label) => {
+          onUndoable({
+            attachmentId: attachment.id,
+            index,
+            kind: "pinLabel",
+            label,
+          });
+        }}
+        onOpenPins={() => {
+          if (attachment.kind === "image") {
+            handlers.open(attachment, true);
+          }
+        }}
+        onSave={(next) => {
+          onApply({
+            attachmentId: attachment.id,
+            id: item.id,
+            pins: next,
+            type: "setAttachmentPins",
+          });
+        }}
+        pins={pins}
+      />
+    );
+  };
 
   return (
     <>
       <Field
-        action={<AttachmentCount count={item.attachments.length} />}
+        action={
+          item.attachments.length === 0 ? null : (
+            <AttachmentCount count={item.attachments.length} />
+          )
+        }
         icon={Attachment01Icon}
         label="Attachments"
       >
         <AttachmentGrid
-          active={pinned?.id ?? null}
-          attachments={item.attachments}
+          active={pinned === undefined ? null : tileKey(pinned)}
           handlers={{
-            ...handlers,
+            dragOut: (tile) => {
+              if (tile.kind === "own") {
+                onDragOut();
+              } else {
+                handlers.dragOut(tile.attachment);
+              }
+            },
+            open: (tile) => {
+              if (tile.kind === "own") {
+                onOpenImage();
+              } else if (tile.attachment.kind === "image") {
+                handlers.open(tile.attachment);
+              }
+            },
             remove: (attachment) => {
               onApply({
                 attachmentId: attachment.id,
@@ -1064,67 +1118,20 @@ const AttachmentsField = ({
               });
             },
           }}
-          onPick={(attachment) => {
-            setPicked(attachment.id);
+          onPick={(tile) => {
+            setPicked(tileKey(tile));
           }}
+          tiles={tiles}
         />
       </Field>
-      {pinned === undefined ? null : (
-        <PinLabels
-          label={`Pins on ${pinned.name}`}
-          onEdited={(index, label) => {
-            onUndoable({
-              attachmentId: pinned.id,
-              index,
-              kind: "pinLabel",
-              label,
-            });
-          }}
-          onOpenPins={() => {
-            handlers.open(pinned, true);
-          }}
-          onSave={(pins) => {
-            onApply({
-              attachmentId: pinned.id,
-              id: item.id,
-              pins,
-              type: "setAttachmentPins",
-            });
-          }}
-          pins={pinned.pins}
-        />
-      )}
+      {pinned === undefined ? null : pinLabels(pinned)}
     </>
   );
 };
 
-const FileLine = ({ item }: { readonly item: FileItem }) => (
-  <p
-    className={cn(
-      SURFACE,
-      "flex min-w-0 items-center gap-2 px-3 py-2.5 text-sm"
-    )}
-  >
-    <HugeiconsIcon
-      className="text-muted-foreground shrink-0"
-      icon={File01Icon}
-      size={16}
-    />
-    <Truncated text={item.file.name} />
-  </p>
-);
-
 type ContentProps = Pick<
   DetailsProps,
-  | "editing"
-  | "item"
-  | "onApply"
-  | "onEdit"
-  | "onOpenImage"
-  | "onOpenPins"
-  | "onOpenLink"
-  | "onStopEditing"
-  | "onUndoable"
+  "editing" | "item" | "onApply" | "onEdit" | "onOpenLink" | "onStopEditing"
 >;
 
 /** A text item is its text: shown as in the list, edited in place with Return. */
@@ -1135,7 +1142,7 @@ const TextContent = ({
   onEdit,
   onOpenLink,
   onStopEditing,
-}: Omit<ContentProps, "item" | "onOpenImage" | "onOpenPins" | "onUndoable"> & {
+}: Omit<ContentProps, "item"> & {
   readonly item: TextItem;
 }) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
@@ -1180,9 +1187,13 @@ const TextContent = ({
   );
 };
 
-/** The item's own content at the top: its words, or its image or file with title, pins and note. */
+/**
+ * The item's words at the top, in one box for every kind: a text item's
+ * text, or the caption copied with an image or a file, whose picture or file
+ * is the first tile in Attachments.
+ */
 const Content = (props: ContentProps) => {
-  const { editing, item, onApply, onOpenImage } = props;
+  const { editing, item, onApply } = props;
 
   if (item.kind === "text") {
     return (
@@ -1198,99 +1209,79 @@ const Content = (props: ContentProps) => {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {item.kind === "image" ? (
-        <ImagePreview item={item} onOpenImage={onOpenImage} />
-      ) : (
-        <FileLine item={item} />
-      )}
-      <Field icon={TextIcon} label="Title">
-        <FieldBox field="Title">
-          <AutoText
-            label="Title"
-            max={TITLE_MAX}
-            multiline={false}
-            onSave={(title) => {
-              onApply({ id: item.id, title, type: "setTitle" });
-            }}
-            placeholder="Shown as the main line"
-            value={item.title ?? ""}
-          />
-        </FieldBox>
-      </Field>
-      <Field
-        action={
-          <span className="text-muted-foreground/80 text-xs">
-            {item.kind === "image"
-              ? "Copied with the image"
-              : "Copied with the file"}
-          </span>
+    <FieldBox field="Caption">
+      <AutoText
+        autoFocus={editing}
+        key={editing ? "editing" : "note"}
+        label={
+          item.kind === "image"
+            ? "Caption, copied with the image"
+            : "Caption, copied with the file"
         }
-        icon={StickyNote01Icon}
-        label="Caption"
-      >
-        <FieldBox field="Caption">
-          <AutoText
-            autoFocus={editing}
-            key={editing ? "editing" : "note"}
-            label={
-              item.kind === "image"
-                ? "Caption, copied with the image"
-                : "Caption, copied with the file"
-            }
-            max={TEXT_MAX}
-            multiline
-            onSave={(note) => {
-              onApply({ id: item.id, note, type: "editNote" });
-            }}
-            placeholder="A line to paste along with it"
-            value={item.note}
-          />
-        </FieldBox>
-      </Field>
-      {item.kind === "image" && item.pins.length > 0 ? (
-        <PinLabels
-          onEdited={(index, label) => {
-            props.onUndoable({
-              attachmentId: null,
-              index,
-              kind: "pinLabel",
-              label,
-            });
-          }}
-          onOpenPins={props.onOpenPins}
-          onSave={(pins) => {
-            onApply({ id: item.id, pins, type: "setPins" });
-          }}
-          pins={item.pins}
-        />
-      ) : null}
-    </div>
+        max={TEXT_MAX}
+        multiline
+        onSave={(note) => {
+          onApply({ id: item.id, note, type: "editNote" });
+        }}
+        placeholder="Add a caption"
+        value={item.note}
+      />
+    </FieldBox>
   );
 };
 
-const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
-  description: "Description",
-  due: "Due",
-  steps: "Next steps",
-};
+/** A field that shows once it holds something; until then Add to item offers it. */
+type OptionalField = DetailField | "title";
 
-const FIELD_KEY: Readonly<Record<DetailField, string>> = {
-  description: "CommandOrControl+D",
-  due: "Shift+CommandOrControl+D",
-  steps: "Shift+CommandOrControl+S",
-};
+interface FieldSpec {
+  readonly field: OptionalField;
+  readonly label: string;
+  readonly icon: typeof File01Icon;
+  /** The kinds of item that have it. */
+  readonly kinds: readonly ShelfItem["kind"][];
+  readonly holds: (item: ShelfItem) => boolean;
+  readonly shortcut?: string;
+}
 
-const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
-  description: TextAlignLeftIcon,
-  due: Calendar03Icon,
-  steps: CheckListIcon,
-};
+const EVERY_KIND = ["text", "image", "file"] as const;
 
-const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
+/** The optional fields, in the order details show them and Add to item offers them. A text item is its text, so it has no title. */
+const FIELDS: readonly FieldSpec[] = [
+  {
+    field: "title",
+    holds: (item) => titleOf(item) !== null,
+    icon: TextIcon,
+    kinds: ["image", "file"],
+    label: "Title",
+  },
+  {
+    field: "description",
+    holds: (item) => item.description !== "",
+    icon: TextAlignLeftIcon,
+    kinds: EVERY_KIND,
+    label: "Description",
+    shortcut: "CommandOrControl+D",
+  },
+  {
+    field: "steps",
+    holds: (item) => item.steps.length > 0,
+    icon: CheckListIcon,
+    kinds: EVERY_KIND,
+    label: "Next steps",
+    shortcut: "Shift+CommandOrControl+S",
+  },
+  {
+    field: "due",
+    holds: (item) => item.due !== null,
+    icon: Calendar03Icon,
+    kinds: EVERY_KIND,
+    label: "Due",
+    shortcut: "Shift+CommandOrControl+D",
+  },
+];
 
 /**
- * The one Add menu, after the last field it adds to (Linked windows), so
+ * The one Add menu, after the last part it adds to (Attachments), so
  * details read top to bottom: the item, its fields, then Add to item for the
  * next one. A dashed card as wide as the fields, so it reads as the item's,
  * not as part of the field above it.
@@ -1306,11 +1297,11 @@ const AddMenu = ({
   DetailsProps,
   "attachments" | "item" | "onLinkWindow" | "onOpenPins"
 > & {
-  readonly addable: readonly DetailField[];
-  readonly onAdd: (field: DetailField) => void;
+  readonly addable: readonly FieldSpec[];
+  readonly onAdd: (field: OptionalField) => void;
 }) => {
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
-  const chosen = useRef<DetailField | null>(null);
+  const chosen = useRef<OptionalField | null>(null);
 
   return (
     <DropdownMenu modal={false}>
@@ -1338,16 +1329,16 @@ const AddMenu = ({
           }
         }}
       >
-        {addable.map((field) => (
+        {addable.map((spec) => (
           <DropdownMenuItem
-            key={field}
+            key={spec.field}
             onSelect={() => {
-              chosen.current = field;
+              chosen.current = spec.field;
             }}
-            shortcut={FIELD_KEY[field]}
+            shortcut={spec.shortcut}
           >
-            <HugeiconsIcon icon={FIELD_ICON[field]} />
-            {FIELD_LABEL[field]}
+            <HugeiconsIcon icon={spec.icon} />
+            {spec.label}
           </DropdownMenuItem>
         ))}
         {addable.length > 0 ? <DropdownMenuSeparator /> : null}
@@ -1615,7 +1606,9 @@ const WindowsField = ({
  */
 export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
-  const [added, setAdded] = useState<ReadonlySet<DetailField>>(new Set());
+  // Fields opened from Add or typed in: one stays when its words are cleared, until details close.
+  const [added, setAdded] = useState<ReadonlySet<OptionalField>>(new Set());
+  const [titleFocus, setTitleFocus] = useState(0);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [stepsFocus, setStepsFocus] = useState(0);
   const [dueOpen, setDueOpen] = useState(false);
@@ -1644,10 +1637,20 @@ export const DetailsView = (props: DetailsProps) => {
     setDueOpen(false);
   }
 
-  const shown: Readonly<Record<DetailField, boolean>> = {
-    description: item.description !== "" || added.has("description"),
-    due: item.due !== null || added.has("due"),
-    steps: steps.length > 0 || added.has("steps"),
+  const current = { ...item, steps: [...steps] };
+
+  const applies = FIELDS.filter((spec) => spec.kinds.includes(item.kind));
+
+  const shown = new Set(
+    applies.flatMap((spec) =>
+      spec.holds(current) || added.has(spec.field) ? [spec.field] : []
+    )
+  );
+
+  const keep = (field: OptionalField): void => {
+    setAdded((fields) =>
+      fields.has(field) ? fields : new Set([...fields, field])
+    );
   };
 
   // Steps added here and never typed in: only these go when left blank, so Add step stays the one way to add one. A step that held words stays once cleared, and ⌘Z in it brings them back.
@@ -1672,10 +1675,12 @@ export const DetailsView = (props: DetailsProps) => {
     props.onApply({ id: item.id, steps: [...next], type: "setSteps" });
   };
 
-  const open = (field: DetailField): void => {
-    setAdded((current) => new Set([...current, field]));
+  const open = (field: OptionalField): void => {
+    keep(field);
 
-    if (field === "description") {
+    if (field === "title") {
+      setTitleFocus((seq) => seq + 1);
+    } else if (field === "description") {
       setDescriptionFocus((seq) => seq + 1);
     } else if (field === "steps") {
       if (steps.length === 0) {
@@ -1756,19 +1761,29 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onApply={props.onApply}
           onEdit={props.onEdit}
-          onOpenImage={props.onOpenImage}
           onOpenLink={props.onOpenLink}
-          onOpenPins={props.onOpenPins}
           onStopEditing={props.onStopEditing}
-          onUndoable={props.onUndoable}
         />
-        <AttachmentsField
-          attachments={props.attachments}
-          item={item}
-          onApply={props.onApply}
-          onUndoable={props.onUndoable}
-        />
-        {shown.description ? (
+        {shown.has("title") ? (
+          <Field icon={TextIcon} label="Title">
+            <FieldBox field="Title">
+              <AutoText
+                autoFocus={titleFocus > 0}
+                key={titleFocus}
+                label="Title"
+                max={TITLE_MAX}
+                multiline={false}
+                onSave={(title) => {
+                  keep("title");
+                  props.onApply({ id: item.id, title, type: "setTitle" });
+                }}
+                placeholder="Shown as the main line"
+                value={titleOf(item) ?? ""}
+              />
+            </FieldBox>
+          </Field>
+        ) : null}
+        {shown.has("description") ? (
           <Field icon={TextAlignLeftIcon} label="Description">
             <FieldBox field="Description">
               <AutoText
@@ -1778,6 +1793,7 @@ export const DetailsView = (props: DetailsProps) => {
                 max={DESCRIPTION_MAX}
                 multiline
                 onSave={(description) => {
+                  keep("description");
                   props.onApply({
                     description,
                     id: item.id,
@@ -1790,7 +1806,7 @@ export const DetailsView = (props: DetailsProps) => {
             </FieldBox>
           </Field>
         ) : null}
-        {shown.steps ? (
+        {shown.has("steps") ? (
           <Field
             action={
               <span className="text-muted-foreground text-xs tabular-nums">
@@ -1829,7 +1845,7 @@ export const DetailsView = (props: DetailsProps) => {
             </div>
           </Field>
         ) : null}
-        {shown.due ? (
+        {shown.has("due") ? (
           <DueField
             item={item}
             now={now}
@@ -1846,8 +1862,17 @@ export const DetailsView = (props: DetailsProps) => {
             onUndoable={props.onUndoable}
           />
         )}
+        <AttachmentsField
+          attachments={props.attachments}
+          item={item}
+          onApply={props.onApply}
+          onDragOut={props.onDragOut}
+          onOpenImage={props.onOpenImage}
+          onOpenPins={props.onOpenPins}
+          onUndoable={props.onUndoable}
+        />
         <AddMenu
-          addable={FIELDS.filter((field) => !shown[field])}
+          addable={applies.filter((spec) => !shown.has(spec.field))}
           attachments={props.attachments}
           item={item}
           onAdd={open}

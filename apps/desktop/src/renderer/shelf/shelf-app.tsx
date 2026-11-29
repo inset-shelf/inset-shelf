@@ -1719,6 +1719,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     };
   }, []);
 
+  // A system drag of an item's own picture or file, from its row or its details.
+  const dragOut = (id: ItemId): void => {
+    flushEdits();
+    drag.startDragOut(id);
+    api.startDrag(id);
+  };
+
   // What every row asks of the shelf, by item: one object for the list, so a row re-renders only when its own data changes.
   const rowActions = useRowActions({
     attachments: attachmentHandlers,
@@ -1747,11 +1754,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     },
     discardChanges,
-    dragImage: (id) => {
-      flushEdits();
-      drag.startDragOut(id);
-      api.startDrag(id);
-    },
+    dragImage: dragOut,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
     edit: (id) => {
@@ -1860,6 +1863,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               },
               detailsItem.id
             );
+          }}
+          onDragOut={() => {
+            dragOut(detailsItem.id);
           }}
           onOpenImage={() => {
             api.openImage(detailsItem.id);

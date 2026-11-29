@@ -2015,7 +2015,7 @@ export const itemText = (item: ShelfItem): string => {
 };
 
 /** An image's or file's own title; text items are their text. */
-const titleOf = (item: ShelfItem): string | null =>
+export const titleOf = (item: ShelfItem): string | null =>
   item.kind === "text" ? null : item.title;
 
 /** Whether an item holds any metadata worth copying with it. */
