@@ -1041,6 +1041,25 @@ describe("the quit hold", () => {
     });
   });
 
+  it("reports a quit as pending while it waits for the user, and not once it has finished", async () => {
+    const shelf = setup();
+
+    expect(shelf.hold.pending()).toBeFalsy();
+
+    shelf.disk.full = true;
+    shelf.compose("one");
+    shelf.quit();
+    await settled();
+
+    expect(shelf.hold.pending()).toBeTruthy();
+
+    shelf.disk.full = false;
+    shelf.hold.answer("retry");
+    await settled();
+
+    expect(shelf.hold.pending()).toBeFalsy();
+  });
+
   it("locks the drawing from the first wait while the prompt, a Retry or main's dialog is up, and unlocks it on Cancel", async () => {
     const shelf = setup();
 

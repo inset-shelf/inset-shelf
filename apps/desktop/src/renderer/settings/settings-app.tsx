@@ -294,8 +294,9 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               Only if you turn it on under General.
             </AccessRow>
             <AccessRow title="Network">
-              Inset Shelf contacts the network only when you check for updates:
-              GitHub Releases. No telemetry, analytics or crash reports.
+              Inset Shelf contacts the network only to look for updates, when it
+              starts and when you check: GitHub Releases. No telemetry,
+              analytics or crash reports.
             </AccessRow>
             <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
               <p className="text-muted-foreground text-xs leading-snug">

@@ -30,7 +30,7 @@ Every window runs with context isolation and the sandbox on, without Node integr
 
 ## Network use
 
-The app contacts only GitHub Releases, and only when you choose **Check for updates**. Downloading and installing an update are separate actions you start. There is no telemetry, analytics or crash reporting. The documentation site sends no data to third parties.
+The app contacts only GitHub Releases, when the app starts and when you choose **Check for updates**. Nothing is downloaded or installed unless you choose **Update** in the dialog that appears when a new version is found, or **Download Update** in the menu. There is no telemetry, analytics or crash reporting. The documentation site sends no data to third parties.
 
 ## Data at rest
 

@@ -1,13 +1,13 @@
 ---
 title: Updates and versions
-description: The app never updates on its own. You check, download and restart.
+description: The app checks for an update when it starts. You choose whether to download and install it.
 ---
 
 Every build of Inset Shelf is a versioned release on [GitHub](https://github.com/levinbaenninger/inset-shelf/releases), such as `v0.1.15`. The newest one is marked **Latest**, and the download links on this site always fetch it.
 
 ## How the app updates
 
-The app never checks for updates on its own, not at launch and not later. Until you ask, it contacts nothing. Each step is yours to take, from the menu bar icon's menu or the **Inset Shelf** menu:
+The app asks GitHub for the latest release once when it starts, and again whenever you choose **Check for Updates…**. When a newer version exists at launch, a dialog offers **Update** or **Continue with Current Version**. Nothing is downloaded or installed until you choose. **Update** downloads the new version and then restarts the app to install it, asking about unsaved work first. If you continue, the update stays available from the menu bar icon's menu or the **Inset Shelf** menu:
 
 1. **Check for Updates…** asks GitHub for the latest release and tells you whether there is a newer one.
 2. **Download Update to v…** appears when there is. Nothing is downloaded until you choose it.

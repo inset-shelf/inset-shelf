@@ -104,6 +104,10 @@ import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
 import {
+  createLaunchUpdateCheck,
+  updatePromptText,
+} from "./launch-update-check";
+import {
   answerMenuKeys,
   createMenuOpenTracker,
   holdMenuBarKeys,
@@ -2366,6 +2370,7 @@ const start = async (): Promise<void> => {
   };
 
   const updater = createUpdater();
+  const launchCheck = createLaunchUpdateCheck();
 
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
@@ -2374,6 +2379,31 @@ const start = async (): Promise<void> => {
         // and the next Restart or quit runs the save checks again.
         updater.restart(quitHold.resume);
       });
+    }
+  };
+
+  let installAfterDownload = false;
+
+  const offerUpdate = async (version: string): Promise<void> => {
+    const text = updatePromptText(app.getVersion(), version);
+
+    if (isMac) {
+      app.focus({ steal: true });
+    }
+
+    const { response } = await dialog.showMessageBox({
+      buttons: [...text.buttons],
+      cancelId: 1,
+      defaultId: 0,
+      detail: text.detail,
+      message: text.message,
+      noLink: true,
+      type: "info",
+    });
+
+    if (response === 0) {
+      installAfterDownload = true;
+      updater.download();
     }
   };
 
@@ -2549,10 +2579,28 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshAppMenu();
 
-    const notice = updateNotice(previous, next);
+    const quiet = launchCheck.active();
+    const offered = launchCheck.observe(next);
+    const notice = quiet ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
+    }
+
+    if (offered !== null) {
+      void offerUpdate(offered);
+    }
+
+    // The user chose to update: once the download is ready, restart into it.
+    // A Quit the user already chose keeps its own outcome: the update then waits for Restart.
+    if (installAfterDownload && next.kind === "ready") {
+      installAfterDownload = false;
+
+      if (!quitHold.pending() && !quitHold.exiting()) {
+        restartToUpdate();
+      }
+    } else if (next.kind === "error") {
+      installAfterDownload = false;
     }
   });
   controller.subscribe(() => {
@@ -2800,6 +2848,13 @@ const start = async (): Promise<void> => {
 
   startScreenshots();
   updater.start();
+
+  // The packaged end-to-end build has no business reaching GitHub.
+  if (e2eEnv("INSET_USER_DATA_DIR") === undefined) {
+    launchCheck.begin();
+    updater.check();
+  }
+
   e2eLog("launch");
 
   // Like any app's window, the shelf opens when the app starts.
