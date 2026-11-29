@@ -5,6 +5,7 @@ import {
   NO_META,
 } from "@shared/shelf";
 import type { ShelfDoc } from "@shared/shelf";
+import type { MenuItem } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appMenuTemplate } from "./app-menu";
@@ -229,6 +230,30 @@ describe(appMenuTemplate, () => {
       accelerator: "Space",
       registerAccelerator: false,
     });
+  });
+
+  it("runs Check Off when chosen, but not for a Space the page let through", () => {
+    const item = vi.fn<(action: string) => void>();
+    const items = submenu(appMenuTemplate(state, { ...actions, item }), "Item");
+    const checkOff = items.find((entry) => entry.label === "Check Off");
+    const open = items.find((entry) => entry.label === "Open");
+
+    const click = (
+      entry: (typeof items)[number] | undefined,
+      triggeredByAccelerator: boolean
+    ): void => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the Item menu's clicks never read their menu item.
+      const menuItem = {} as MenuItem;
+
+      entry?.click?.(menuItem, undefined, { triggeredByAccelerator });
+    };
+
+    click(checkOff, true);
+    expect(item).not.toHaveBeenCalled();
+
+    click(checkOff, false);
+    click(open, true);
+    expect(item.mock.calls).toStrictEqual([["toggleDone"], ["open"]]);
   });
 
   it("shows Float on Top as a checkbox in the Window menu", () => {

@@ -218,6 +218,7 @@ const ITEM_CHOICES = new Set<MenuChoice["kind"]>([
   "copyDetails",
   "copy",
   "copyWithLink",
+  "copySource",
   "open",
   "openSource",
   "setColor",
@@ -235,6 +236,7 @@ type ItemChoice = Extract<
       | "copyDetails"
       | "copy"
       | "copyWithLink"
+      | "copySource"
       | "open"
       | "openSource"
       | "setColor"
@@ -968,16 +970,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** ⌥⌘C and Copy with Link: the item as text, with its link or every detail. */
+  /** ⌥⌘C, Copy with Link and Copy Source: the item as text, with its link, every detail, or only where it came from. */
   const copyAsText = async (
     id: ItemId,
-    kind: "copyDetails" | "copyWithLink"
+    kind: "copyDetails" | "copyWithLink" | "copySource"
   ): Promise<void> => {
     if (await requestCopy(async () => await api[kind](id))) {
       setCopiedId(id);
 
       if (kind === "copyDetails") {
         noticeToast("Copied with details");
+      } else if (kind === "copySource") {
+        noticeToast("Copied source");
       }
     }
   };
@@ -1249,7 +1253,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "copyDetails":
-      case "copyWithLink": {
+      case "copyWithLink":
+      case "copySource": {
         void copyAsText(choice.id, choice.kind);
         break;
       }
@@ -1655,6 +1660,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       onPointerDownCapture={onPanelPointerDown}
     >
       <h1 className="sr-only">Inset Shelf</h1>
+      {/* The search field fills the header, so this strip above it moves the window too. */}
+      <div
+        aria-hidden="true"
+        className="drag-region flex h-3 shrink-0 items-end justify-center"
+      >
+        <span className="bg-foreground/15 h-1 w-9 rounded-full" />
+      </div>
       {detailsItem === undefined ? null : (
         <DetailsView
           banner={
@@ -1723,7 +1735,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        <header className="drag-region flex h-12 shrink-0 items-center gap-1 px-2">
+        <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
           <SearchBar
             inputRef={searchRef}
             onChange={setQuery}

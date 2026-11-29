@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { ActionResult } from "@shared/contracts";
 import {
   itemDetailsText,
+  itemSourceText,
   itemsAsList,
   itemTextWithLink,
   listHtmlWithImage,
@@ -48,6 +49,8 @@ export interface CopyCommands {
   /** ⌥⌘C, Copy with Details. */
   readonly copyDetails: (id: ItemId) => Promise<ActionResult>;
   readonly copyWithLink: (id: ItemId) => Promise<ActionResult>;
+  /** Copy Source: where the item came from, unabridged. */
+  readonly copySource: (id: ItemId) => Promise<ActionResult>;
   /** ⇧⌘C, Copy as List, and ⌘C with several items picked. */
   readonly copyList: (ids: readonly ItemId[]) => Promise<ActionResult>;
   /** The screenshot card's Copy: its own picture, so no save is waited for. */
@@ -229,6 +232,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
       await deps.gate.copyOwn({
         "image/png": new Blob([png], { type: "image/png" }),
       }),
+    copySource: async (id) => await copyText(id, itemSourceText),
     copyWithLink: async (id) => await copyText(id, itemTextWithLink),
   };
 };

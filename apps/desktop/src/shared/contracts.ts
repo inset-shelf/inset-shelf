@@ -204,6 +204,8 @@ export const shelfContract = defineContract({
     ),
     /** The item's words and the page it came from, as text, with its metadata when it has any. */
     copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
+    /** The window title, app and address the item came from, whole, as text. */
+    copySource: invoke(ItemIdSchema, out<ActionResult>()),
     /** The item's title, words, page and every piece of metadata, as text. */
     copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
     /** File › New Window Link…: the picker, in its own window; picking makes a note. */

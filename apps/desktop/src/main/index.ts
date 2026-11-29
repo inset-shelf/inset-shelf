@@ -840,6 +840,21 @@ const start = async (): Promise<void> => {
 
   let capturingSelection = false;
 
+  // Set once the shelf's IPC server exists; menus built before then only reach it later.
+  let sendCommand: ((command: ShelfCommand) => void) | null = null;
+
+  /** Double Shift with nothing to capture: the shelf opens ready for a note, or hides. */
+  const toggleShelfForNote = async (): Promise<void> => {
+    if (shelf.isFocused()) {
+      shelf.hide();
+
+      return;
+    }
+
+    await showShelf();
+    sendCommand?.({ kind: "newNote" });
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
@@ -849,7 +864,7 @@ const start = async (): Promise<void> => {
 
     // Inside the shelf, double Shift only hides it: copying would capture Inset's own text.
     if (!selectionCapture || shelf.isFocused()) {
-      void toggleShelf();
+      void toggleShelfForNote();
 
       return;
     }
@@ -927,7 +942,7 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
-        void toggleShelf();
+        void toggleShelfForNote();
 
         return;
       }
@@ -1353,9 +1368,6 @@ const start = async (): Promise<void> => {
     pickerServer.emit("view", view);
   };
 
-  // Set once the shelf's IPC server exists; menus built before then only reach it later.
-  let sendCommand: ((command: ShelfCommand) => void) | null = null;
-
   /** Window › Float on Top; the menu bar and the shelf's ⋯ show the status. */
   const setFloatOnTop = (on: boolean): void => {
     shelf.setFloatOnTop(on);
@@ -1779,6 +1791,7 @@ const start = async (): Promise<void> => {
       copy: copies.copy,
       copyDetails: copies.copyDetails,
       copyList: copies.copyList,
+      copySource: copies.copySource,
       copyWithLink: copies.copyWithLink,
       linkWindows: (id) => {
         openPicker(id);
@@ -1992,8 +2005,10 @@ const start = async (): Promise<void> => {
             return;
           }
 
+          // The card never takes the keyboard: the shelf does, so the note under the picture can be typed at once.
           if (shelf.isVisible()) {
             controller.focus(id);
+            shelf.focus();
           }
 
           notify(`Added to ${activeSectionName()}`);

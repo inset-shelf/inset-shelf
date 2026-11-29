@@ -23,6 +23,7 @@ import { insetUrl } from "@shared/inset-url";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
+  sourceLines,
   STEP_TEXT_MAX,
   TEXT_MAX,
   TITLE_MAX,
@@ -1039,7 +1040,7 @@ const DetailsHeader = ({
 }: Pick<DetailsProps, "onBack" | "onHide" | "onMenu"> & {
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) => (
-  <header className="drag-region flex h-12 shrink-0 items-center gap-1 px-2">
+  <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -1191,7 +1192,7 @@ const addedText = (item: ShelfItem): string => {
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
 
-/** Where the item came from and the links copied with it; nothing when there are neither. */
+/** Where the item came from and the links copied with it, the source whole (title, app, address); nothing when there are neither. */
 const SourceField = ({
   item,
   onOpenLink,
@@ -1212,6 +1213,19 @@ const SourceField = ({
               }}
             />
           </div>
+        )}
+        {sourceLines(item.context).length === 0 ? null : (
+          // The line above is shortened to fit: here the whole window title, app and address, to read or select.
+          <ul aria-label="Whole source" className="flex flex-col gap-0.5">
+            {sourceLines(item.context).map((line) => (
+              <li
+                className="text-muted-foreground text-xs leading-snug break-all select-text"
+                key={line}
+              >
+                {line}
+              </li>
+            ))}
+          </ul>
         )}
         {item.kind === "text" && item.links.length > 0 ? (
           <LinkList links={item.links} onOpenLink={onOpenLink} />
