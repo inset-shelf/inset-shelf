@@ -219,6 +219,24 @@ const applyOp = (doc, op) => {
       return updateItem(doc, op.id, (item) => ({ ...item, pins: op.pins }));
     }
 
+    case "setAttachmentPins": {
+      return updateItem(doc, op.id, (item) => {
+        const attachments = item.attachments ?? [];
+
+        if (attachments.some((entry) => entry.id === op.attachmentId)) {
+          return {
+            ...item,
+            attachments: attachments.map((entry) =>
+              entry.id === op.attachmentId ? { ...entry, pins: op.pins } : entry
+            ),
+          };
+        }
+
+        // An image's own picture is not in its attachments; it answers to its own id.
+        return item.kind === "image" ? { ...item, pins: op.pins } : item;
+      });
+    }
+
     case "editText": {
       return updateItem(doc, op.id, (item) => {
         if (item.kind === "text") {

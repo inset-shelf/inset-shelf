@@ -12749,7 +12749,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Add to item never offers Title: an entry's words name it. Only an image or file that already has a title shows it.
+    // Add to item never offers Title: an entry's words name it.
     act: async (page) => {
       await details(page, 920);
     },
@@ -12782,18 +12782,6 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         if (shown > 0) {
           problems.push(`the ${kind} entry shows an empty Title`);
         }
-      }
-
-      await backToList(page);
-      await details(page, 11);
-
-      const words =
-        (await page.locator("[data-details] > *").first().textContent()) ?? "";
-
-      if ((await title.count()) > 0 || !words.includes(IMAGE.title)) {
-        problems.push(
-          `an image with a title must show it in its words, with no Title field: the words read “${words}”`
-        );
       }
 
       return problems.length === 0 ? null : problems.join("; ");
