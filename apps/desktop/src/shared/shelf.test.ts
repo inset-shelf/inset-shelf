@@ -7,10 +7,12 @@ import {
   itemsAsList,
   listHtmlWithImage,
   itemText,
+  itemSourceText,
   itemTextWithLink,
   parseShelfDocument,
   emptyShelf,
   ItemIdSchema,
+  NO_META,
   parseComposer,
   SectionIdSchema,
   ShelfDocSchema,
@@ -24,6 +26,7 @@ import type {
   ImageItem,
   OpEnv,
   ShelfDoc,
+  ShelfItem,
   ShelfOp,
   MainOp,
   Removed,
@@ -1004,5 +1007,45 @@ describe(fitText, () => {
 
   it("cuts longer text to the limit, ending in an ellipsis", () => {
     expect(fitText("Quotes", 5)).toBe("Quot…");
+  });
+});
+
+describe(itemSourceText, () => {
+  it("copies the whole window title, the app and the address, once each", () => {
+    const item: ShelfItem = {
+      ...NO_META,
+      color: null,
+      context: null,
+      createdAt: "2026-10-22T10:00:00.000Z",
+      done: false,
+      html: null,
+      id: ItemIdSchema.parse(uuid(10)),
+      kind: "text",
+      links: [],
+      sectionId: INBOX,
+      text: "Some words",
+      via: "typed",
+    };
+
+    expect(
+      itemSourceText({
+        ...item,
+        context: {
+          app: "Safari",
+          appLink: null,
+          title: "Fix flaky upload test · Pull Request #482 · inset/shelf",
+          url: "https://github.com/inset/shelf/pull/482",
+        },
+      })
+    ).toBe(
+      "Fix flaky upload test · Pull Request #482 · inset/shelf\nSafari\nhttps://github.com/inset/shelf/pull/482"
+    );
+    expect(
+      itemSourceText({
+        ...item,
+        context: { app: "Finder", appLink: null, title: "Finder", url: null },
+      })
+    ).toBe("Finder");
+    expect(itemSourceText({ ...item, context: null })).toBe("");
   });
 });

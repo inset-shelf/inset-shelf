@@ -20,7 +20,7 @@ import { cn } from "@inset/ui/lib/utils";
 import { COLOR_HEX } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
 import { insetUrl } from "@shared/inset-url";
-import { itemText, TEXT_MAX } from "@shared/shelf";
+import { itemText, sourceLines, TEXT_MAX } from "@shared/shelf";
 import type {
   FileItem,
   ImageItem,
@@ -144,9 +144,15 @@ export const SourceLine = ({
   // A desktop app it came from opens again (elsewhere than macOS, only at a link); else the page does.
   const app = openingApp(context, isMac);
 
+  // The line is cut short to fit; a hover shows the whole title, app and address.
+  const whole = sourceLines(context).join("\n");
+
   if (context.url === null && app === null) {
     return label === "" ? null : (
-      <p className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+      <p
+        className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs"
+        title={whole}
+      >
         {service === null ? null : (
           <HugeiconsIcon className="shrink-0" icon={icon} size={12} />
         )}
@@ -160,7 +166,7 @@ export const SourceLine = ({
       className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
       {...coach("item-source")}
       onClick={onOpenLink}
-      title={app === null ? (context.url ?? undefined) : `Open ${app}`}
+      title={app === null ? whole : `${whole}\n\nOpen ${app}`}
       type="button"
     >
       <HugeiconsIcon className="shrink-0" icon={icon} size={12} />

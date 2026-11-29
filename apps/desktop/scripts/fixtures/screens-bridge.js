@@ -292,6 +292,7 @@ if (page === "shelf") {
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),
       copyWithLink: logged("copyWithLink", copied),
+      copySource: logged("copySource", copied),
       getView: () => Promise.resolve(view),
       // `tutorial`: the in-app tutorial's view for this page; without it the page shows none.
       getTutorial: resolved(data.tutorial),

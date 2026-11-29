@@ -134,7 +134,13 @@ const itemSubmenu = (
     registerAccelerator = true
   ): MenuItemConstructorOptions => ({
     ...keys,
-    click: () => {
+    click: (_item, _window, event) => {
+      // macOS still runs a key it is told not to register, when a text field lets it through:
+      // Space in a caption would check the item off. The page answers these keys itself.
+      if (!registerAccelerator && event.triggeredByAccelerator === true) {
+        return;
+      }
+
       actions.item(action);
     },
     label,

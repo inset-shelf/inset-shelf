@@ -191,6 +191,25 @@ describe(itemMenu, () => {
     });
   });
 
+  it("offers Copy Source only for an item that knows where it came from", () => {
+    const sourced: ImageItem = {
+      ...image,
+      context: {
+        app: "IntelliJ IDEA",
+        appLink: null,
+        title: "PaymentReconciliationService.java – backend",
+        url: null,
+      },
+    };
+
+    expect(labels(itemMenu(sourced, doc)).slice(0, 3)).toStrictEqual([
+      "Copy",
+      "Copy Source",
+      "---",
+    ]);
+    expect(labels(itemMenu(image, doc))).not.toContain("Copy Source");
+  });
+
   it("offers Details on the row, not in the details the item is open in", () => {
     const [item] = doc.items;
 

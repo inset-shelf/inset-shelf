@@ -1,6 +1,6 @@
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
-import { hasDetails } from "./shelf";
+import { hasDetails, sourceLines } from "./shelf";
 import type {
   ItemColor,
   ItemId,
@@ -39,6 +39,8 @@ export type MenuChoice =
   | { readonly kind: "whatsNew" }
   | { readonly kind: "copy"; readonly id: ItemId }
   | { readonly kind: "copyWithLink"; readonly id: ItemId }
+  /** The window title, app and address an item came from, whole, as text. */
+  | { readonly kind: "copySource"; readonly id: ItemId }
   | { readonly kind: "copyDetails"; readonly id: ItemId }
   /** The details view: every field, for editing. */
   | { readonly kind: "details"; readonly id: ItemId }
@@ -308,6 +310,20 @@ const copyWithLink = (item: ShelfItem): readonly MenuEntry[] =>
         },
       ];
 
+/** Shown where the item knows where it came from: its whole window title, app and address. */
+const copySource = (item: ShelfItem): readonly MenuEntry[] =>
+  sourceLines(item.context).length === 0
+    ? []
+    : [
+        {
+          choice: { id: item.id, kind: "copySource" },
+          enabled: true,
+          icon: "copy",
+          kind: "choice",
+          label: "Copy Source",
+        },
+      ];
+
 /** ⌥⌘C in every Inset app; shown only where it copies more than Copy does. */
 const copyDetails = (
   item: ShelfItem,
@@ -388,6 +404,7 @@ export const itemMenu = (
   },
   ...copyDetails(item, keys),
   ...copyWithLink(item),
+  ...copySource(item),
   SEPARATOR,
   ...(place === "details"
     ? []

@@ -1556,6 +1556,26 @@ export const itemTextWithLink = (item: ShelfItem): string =>
     ? withDetails(withUrl(titled(item), item), detailLines(item))
     : withUrl(itemText(item), item);
 
+/**
+ * Where an item came from, unabridged: the window's whole title, the app and
+ * the page's address, one per line, as Copy Source copies them. Empty when the
+ * item has no source.
+ */
+export const sourceLines = (context: ItemContext | null): readonly string[] =>
+  context === null
+    ? []
+    : [
+        ...new Set(
+          [context.title, context.app, context.url].flatMap((part) =>
+            part === null || part.trim() === "" ? [] : [part.trim()]
+          )
+        ),
+      ];
+
+/** Copy Source: the item's source, one part per line. */
+export const itemSourceText = (item: ShelfItem): string =>
+  sourceLines(item.context).join("\n");
+
 /** Copy with Details: the title, the words, the page, and every piece of metadata. */
 export const itemDetailsText = (item: ShelfItem): string =>
   withDetails(withUrl(titled(item), item), detailLines(item, true));
