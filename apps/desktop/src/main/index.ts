@@ -75,6 +75,7 @@ import {
   sameClipboard,
 } from "./clipboard-match";
 import { readUnconcealed } from "./clipboard-privacy";
+import { createSequenceReader, sequenceCommand } from "./clipboard-sequence";
 import { chatGptThreadLink } from "./codex-threads";
 import { createCopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
@@ -261,6 +262,11 @@ const withFormats = (
 const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
   withFormats(await clipboard.read());
 
+/** The clipboard's change counter, so a read's private-mark check and its data are known to be one copy. */
+const clipboardSequence = createSequenceReader(
+  sequenceCommand(process.platform, process.env.SystemRoot)
+);
+
 /**
  * The clipboard as it is, to be put back. A clipboard a password manager marked private (concealed or
  * transient) is not copied: the capture ends here, and the clipboard is left untouched. Rewriting it would
@@ -269,7 +275,7 @@ const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
  * restore that a newer copy is there, so it is left alone.
  */
 const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
-  const contents = await readUnconcealed(readClipboard);
+  const contents = await readUnconcealed(readClipboard, clipboardSequence.read);
 
   if (contents === null) {
     throw new ClipboardChangedError();
@@ -280,7 +286,7 @@ const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
 
 /** The copied selection, from one read checked for the private marks (selection.ts). */
 const readSelection = async (): Promise<CopiedSelection> => {
-  const contents = await readUnconcealed(readClipboard);
+  const contents = await readUnconcealed(readClipboard, clipboardSequence.read);
 
   if (contents === null) {
     return { html: "", source: "", text: "" };
@@ -1457,6 +1463,7 @@ const start = async (): Promise<void> => {
   const exitNow = (): void => {
     keyMonitor.stop();
     screenshots.stop();
+    clipboardSequence.stop();
     staging.clear();
     globalShortcut.unregisterAll();
     app.exit(0);

@@ -304,6 +304,52 @@ describe(captureSelection, () => {
     expect(clip.restoredWith).toHaveLength(0);
   });
 
+  it("leaves a newer copy alone when it arrives on the retry after a held baseline read", async () => {
+    const clip = fakeClipboard("earlier", "x", "<i>x</i>");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The original reads fine; the baseline is held, then another app copies while it is read again.
+          // The newer copy has the capture's text and HTML, so only the change signal tells it apart.
+          if (snapshots === 2) {
+            return HELD_READ;
+          }
+
+          return snapshots === 3
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ kind: "text", restored: false, text: "x" });
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("does not write again when the clipboard changes while a put back is looked at", async () => {
+    // The first put back is swallowed by another app's hold, so the capture is still there to retry over.
+    const clip = fakeClipboard("earlier", "x", "", "", 1);
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // 1: the original, 2: the baseline, 3: the look after the first put back sees a newer copy land.
+          return snapshots === 3
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ restored: false, unchecked: false });
+    expect(clip.restoredWith).toHaveLength(1);
+  });
+
   it("does not retry when the clipboard cannot be checked for a newer copy", async () => {
     const clip = fakeClipboard("earlier", "x", "", "", 1);
 

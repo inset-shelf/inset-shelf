@@ -196,6 +196,90 @@ describe(readUnconcealed, () => {
     await expect(readUnconcealed(read)).resolves.toBeNull();
   });
 
+  it("reads once when the change counter held still", async () => {
+    let lists = 0;
+
+    const read = liveClipboard({ "text/plain": "notes" }, () => {
+      lists += 1;
+    });
+
+    const contents = await readUnconcealed(
+      read,
+      async () => await Promise.resolve(7)
+    );
+
+    const text = contents?.[0]?.["text/plain"];
+
+    expect(text instanceof Blob ? await text.text() : null).toBe("notes");
+    expect(lists).toBe(1);
+  });
+
+  it("refuses private data read under an unmarked list when the change counter moved", async () => {
+    // A private copy lands between the list and its data, and an unmarked copy with the same formats
+    // replaces it before anything is listed again: only the counter shows the clipboard changed.
+    let sequence = 1;
+
+    const read = async () =>
+      await Promise.resolve([
+        {
+          getType: async () => {
+            // The private copy, then the unmarked one: two changes while the data is read.
+            sequence += 2;
+
+            return await Promise.resolve(new Blob(["hunter2"]));
+          },
+          types: ["text/plain"],
+        },
+      ]);
+
+    await expect(
+      readUnconcealed(read, async () => await Promise.resolve(sequence))
+    ).resolves.toBeNull();
+  });
+
+  it("falls back to reading twice when the change counter can't be read after", async () => {
+    let calls = 0;
+    let lists = 0;
+
+    const read = liveClipboard({ "text/plain": "notes" }, () => {
+      lists += 1;
+    });
+
+    const contents = await readUnconcealed(read, async () => {
+      calls += 1;
+
+      return await Promise.resolve(calls === 1 ? 7 : null);
+    });
+
+    expect(contents).not.toBeNull();
+    expect(lists).toBe(3);
+  });
+
+  it("compares large data without holding it whole", async () => {
+    const big = new Uint8Array(3 * 1024 * 1024 + 5).fill(7);
+    const changed = Uint8Array.from(big);
+
+    changed[changed.length - 1] = 8;
+
+    let reads = 0;
+
+    const read = async () =>
+      await Promise.resolve([
+        {
+          getType: async () => {
+            reads += 1;
+
+            return await Promise.resolve(
+              new Blob([reads === 1 ? big : changed])
+            );
+          },
+          types: ["image/png"],
+        },
+      ]);
+
+    await expect(readUnconcealed(read)).resolves.toBeNull();
+  });
+
   it("returns null when the clipboard changed while it was read", async () => {
     const read = liveClipboard({ "text/plain": "notes" }, (reads, set) => {
       if (reads === 1) {

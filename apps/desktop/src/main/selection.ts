@@ -127,6 +127,37 @@ const readSnapshot = async <S>(
 };
 
 /**
+ * As readSnapshot, but a read that saw the clipboard change on the way is never retried into a snapshot to
+ * judge: another app copied something newer, which is all a put back needs to know to leave it alone.
+ */
+const readUnlessNewer = async <S>(
+  deps: SelectionDeps<S>,
+  until: number,
+  retryMs: number
+): Promise<S | "newer" | null> => {
+  const read = await deps
+    .snapshot()
+    .then((snapshot) => ({ snapshot }))
+    .catch(newerOrNull);
+
+  if (read === "newer") {
+    return "newer";
+  }
+
+  if (read !== null && deps.readable(read.snapshot)) {
+    return read.snapshot;
+  }
+
+  if (deps.now() >= until) {
+    return null;
+  }
+
+  await deps.wait(retryMs);
+
+  return await readUnlessNewer(deps, until, retryMs);
+};
+
+/**
  * Waits for the copied text. Nothing there yet is waited for a moment (the
  * app is still copying, or nothing was selected); a clipboard another app
  * holds, which reads as nothing too, is waited for until `until`.
@@ -203,7 +234,12 @@ const baseline = async <S>(
     return { kind: "read", snapshot: first };
   }
 
-  const later = await readSnapshot(deps, until, RESTORE_RETRY_MS);
+  // A change seen on any retry is a newer copy too: the restore ends here, whatever a later read holds.
+  const later = await readUnlessNewer(deps, until, RESTORE_RETRY_MS);
+
+  if (later === "newer") {
+    return { kind: "newer" };
+  }
 
   if (later === null) {
     return { kind: "held" };
@@ -226,7 +262,12 @@ const look = async <S>(
   copied: S | null,
   until: number
 ): Promise<Look> => {
-  const current = await readSnapshot(deps, until, RESTORE_RETRY_MS);
+  const current = await readUnlessNewer(deps, until, RESTORE_RETRY_MS);
+
+  // The clipboard changed while it was looked at: something newer is there, never written over.
+  if (current === "newer") {
+    return "changed";
+  }
 
   if (current === null) {
     return "held";

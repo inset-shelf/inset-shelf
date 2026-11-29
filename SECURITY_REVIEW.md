@@ -12,7 +12,7 @@ Why: colleagues testing the app were uneasy about the access it asks for and abo
 | Screen Recording | Window links: `desktopCapturer` thumbnails of other apps' windows | Onboarding |
 | Apple Events | Page address of the capture source | macOS prompt |
 | Desktop / Documents folders | Screenshot cards watch the screenshot folder | macOS prompt |
-| Clipboard | Reads and restores the whole clipboard around Double Shift; a JXA watcher polls it for screenshots | None (no OS gate) |
+| Clipboard | Reads and restores the whole clipboard around Double Shift, with a helper (`osascript` on macOS, Windows PowerShell) that reads only the clipboard's change counter; a JXA watcher polls it for screenshots | None (no OS gate) |
 | Other apps' private data | Reads `~/.codex/session_index.jsonl` and T3 Code's SQLite (`~/.t3/userdata/*.sqlite`) to find chat titles | None |
 | Login item | Optional, user setting | Settings |
 | Network | Only the updater: GitHub Releases feed, checked on launch and every 4 h, downloads automatically | None |
@@ -87,3 +87,8 @@ Severity: **High**: a realistic path to code running with the app's grants, or d
   - Double Shift copies nothing while a password is on the clipboard.
   - The `preview` feed is retired.
   - The site CSP keeps `'unsafe-inline'`.
+
+- Pullfrog review of PR 34 (2026-11-29), third round. Fixed:
+  - **Privacy check and payload from different copies** (high). Electron fetches each format's data after the format list was checked for the private marks. Double Shift now reads the system's clipboard change counter (NSPasteboard `changeCount`, `GetClipboardSequenceNumber`) before the list and after the data, and keeps the read only when the counter held still. A long-lived helper answers counter requests and reads nothing else from the clipboard. Until it has started, or if it fails, the read falls back to the double read checked between unmarked lists.
+  - **Restore retry wrote over a newer copy** (medium). A clipboard change seen on a retry of the post-copy read, or while a put back is checked, now ends the restore instead of being retried away.
+  - **Memory of the double read** (low). The two reads are compared by size, then 1 MiB at a time, instead of base64-encoding every format twice.
