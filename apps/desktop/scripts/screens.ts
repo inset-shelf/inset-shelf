@@ -11081,8 +11081,8 @@ const moreOn = (page: Page, n: number) =>
 /** How far a row's picture sits inside the card's border: a field's inset (release/r9/spec.md). */
 const ROW_INSET = 6;
 
-/** How far ⋯'s tile sits inside its picture's top-right corner, as the picture's +N sits inside its bottom-right. */
-const TILE_INSET = 4;
+/** How far ⋯'s tile and the picture's +N sit inside their corners of the picture, so each chip's corner curves evenly inside the picture's. */
+const TILE_INSET = 2;
 
 /** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
 const MORE_INSET = 8;
@@ -11161,6 +11161,24 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
         problems.push(
           `row ${n}'s ⋯ must sit on a tile ${TILE_INSET} px inside its picture's top-right corner: ${JSON.stringify(corner)}`
         );
+      }
+
+      const count = PREVIEWS.get(n) ?? "";
+
+      if (count !== "") {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const badge = await boxOf(preview(page, n).getByText(count));
+
+        const low = {
+          bottom: picture.bottom - badge.bottom,
+          right: picture.right - badge.right,
+        };
+
+        if (Object.values(low).some((gap) => Math.abs(gap - TILE_INSET) > 1)) {
+          problems.push(
+            `row ${n}'s ${count} must sit ${TILE_INSET} px inside its picture's bottom-right corner: ${JSON.stringify(low)}`
+          );
+        }
       }
     } else {
       const corner = {
