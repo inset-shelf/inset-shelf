@@ -61,18 +61,22 @@ Before proposing a tag, check that:
 1. `version` in `apps/desktop/package.json` is bumped as above, in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
 2. `apps/desktop/src/main/shelf-whats-new.ts` has an entry for that version, newest first, written for the person using the app, with spotlight steps for any new control on the shelf. `shelf-whats-new.test.ts` fails without it.
 3. CI passed for that commit on `main`, including the macOS and Windows packages.
-4. No tag for that version exists yet: `git ls-remote --tags origin "v$VERSION"` prints nothing.
+4. No tag for that version exists yet, on GitHub or locally: `git ls-remote --tags origin "v$VERSION"` and `git tag -l "v$VERSION"` both print nothing.
 
 ## Making the release (only after the user agreed)
 
+Every step stops the release when it fails, so nothing is pushed unless the tag was just made on the approved commit:
+
 ```sh
 APPROVED=<the full SHA the user agreed to>
-git fetch origin main --tags
+git fetch origin main --tags || { echo "Fetch failed: origin/main may be stale"; exit 1; }
 # main moved since the agreement: stop and ask again for the new commit.
 test "$(git rev-parse origin/main)" = "$APPROVED" || { echo "origin/main is no longer $APPROVED"; exit 1; }
-VERSION="$(git show "$APPROVED:apps/desktop/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
-git tag -a "v$VERSION" "$APPROVED" -m "Inset Shelf v$VERSION"
-git push origin "v$VERSION"
+VERSION="$(git show "$APPROVED:apps/desktop/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')" || { echo "No version at $APPROVED"; exit 1; }
+# A tag of that name already here (local or fetched) means this version was tagged before: stop.
+git tag -a "v$VERSION" "$APPROVED" -m "Inset Shelf v$VERSION" || { echo "Couldn't create v$VERSION at $APPROVED"; exit 1; }
+test "$(git rev-parse "v$VERSION^{commit}")" = "$APPROVED" || { echo "v$VERSION doesn't point at $APPROVED"; exit 1; }
+git push origin "refs/tags/v$VERSION"
 ```
 
 The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
