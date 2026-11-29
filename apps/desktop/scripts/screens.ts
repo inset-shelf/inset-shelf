@@ -13602,6 +13602,68 @@ const R12_DETAILS_SCENES: readonly Scene[] = [
   },
 ];
 
+const R12_MENU_SCENES: readonly Scene[] = [
+  {
+    // A typed note with a picture attached and no source: ⌘O in its menu annotates that picture.
+    act: async (page) => {
+      await openMenuOn(page, 906);
+    },
+    check: async (page) => {
+      const annotate = page.getByRole("menuitem", { name: /^Annotate/u });
+
+      if ((await annotate.count()) !== 1) {
+        return "the menu of a note with a picture attached and no source offers no Annotate";
+      }
+
+      const before = await callCount(page);
+
+      await annotate.click();
+      await page.waitForTimeout(100);
+
+      const opened = await opensSince(page, before);
+
+      return isDeepStrictEqual(opened, [
+        {
+          arg: {
+            attachmentId: uuid(940),
+            id: uuid(906),
+            pinMode: false,
+            row: true,
+          },
+          call: "openAttachment",
+        },
+      ])
+        ? null
+        : `Annotate in the note's menu sent ${JSON.stringify(opened)}, not openAttachment for its picture`;
+    },
+    data: { view: ROW_ATTACH_VIEW },
+    name: "r12-menu-annotate",
+    page: "shelf",
+  },
+  {
+    // An image entry's menu edits its words as every entry's does: Edit, not Edit Caption.
+    act: async (page) => {
+      await openMenuOn(page, 11);
+    },
+    check: async (page) => {
+      const entries = await page
+        .getByRole("menuitem")
+        .evaluateAll((items) =>
+          items.map((each) => (each.textContent ?? "").trim())
+        );
+
+      const edits = entries.filter((entry) => entry.startsWith("Edit"));
+
+      return edits.length === 1 && !edits[0]?.startsWith("Edit Caption")
+        ? null
+        : `the image entry's menu edits with ${JSON.stringify(edits)}, not Edit`;
+    },
+    data: { view: shelfView() },
+    name: "r12-menu-edit",
+    page: "shelf",
+  },
+];
+
 const SCENES: readonly Scene[] = [
   {
     check: async (page) => {
@@ -17260,6 +17322,7 @@ const SCENES: readonly Scene[] = [
   ...FILE_ORIGIN_SCENES,
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
+  ...R12_MENU_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
