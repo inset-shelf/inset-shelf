@@ -639,6 +639,41 @@ export type RecordedKeys =
   | { readonly kind: "remove" }
   | { readonly kind: "keys"; readonly binding: string };
 
+/** The modifiers held for a press, as the shortcut writes them. */
+const pressedModifiers = (
+  press: RecordedPress,
+  key: string,
+  scope: ShortcutScope,
+  mac: boolean
+): ReadonlySet<Modifier> => {
+  const modifiers = new Set<Modifier>();
+
+  // Windows menu keys can't tell Ctrl+Plus from Ctrl+Shift+Plus; a + typed with Shift (US ⇧=) is Ctrl+Plus.
+  const typedPlus = !mac && scope === "app" && key === "Plus";
+
+  if (press.shiftKey && !typedPlus) {
+    modifiers.add("Shift");
+  }
+
+  if (press.altKey) {
+    modifiers.add("Alt");
+  }
+
+  const primary = mac ? press.metaKey : press.ctrlKey;
+  const secondary = mac ? press.ctrlKey : press.metaKey;
+
+  if (primary) {
+    modifiers.add(scope === "app" ? "CommandOrControl" : primaryOf(mac));
+  }
+
+  if (secondary) {
+    // ⌃ on a Mac; the Windows key elsewhere, which no shortcut may use.
+    modifiers.add(mac ? "Control" : "Command");
+  }
+
+  return modifiers;
+};
+
 /**
  * What a key press means while a shortcut is being recorded: Escape alone
  * stops, ⌫ alone removes the shortcut, anything else with its modifiers is
@@ -666,30 +701,7 @@ export const recordPress = (
   }
 
   const key = pressedKey(press) ?? press.key;
-  const modifiers = new Set<Modifier>();
-
-  // Windows menu keys can't tell Ctrl+Plus from Ctrl+Shift+Plus; a + typed with Shift (US ⇧=) is Ctrl+Plus.
-  const typedPlus = !mac && scope === "app" && key === "Plus";
-
-  if (press.shiftKey && !typedPlus) {
-    modifiers.add("Shift");
-  }
-
-  if (press.altKey) {
-    modifiers.add("Alt");
-  }
-
-  const primary = mac ? press.metaKey : press.ctrlKey;
-  const secondary = mac ? press.ctrlKey : press.metaKey;
-
-  if (primary) {
-    modifiers.add(scope === "app" ? "CommandOrControl" : primaryOf(mac));
-  }
-
-  if (secondary) {
-    // ⌃ on a Mac; the Windows key elsewhere, which no shortcut may use.
-    modifiers.add(mac ? "Control" : "Command");
-  }
+  const modifiers = pressedModifiers(press, key, scope, mac);
 
   return { binding: writeCombination({ key, modifiers }), kind: "keys" };
 };
