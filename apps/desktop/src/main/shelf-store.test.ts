@@ -22,7 +22,9 @@ import {
   WindowIdSchema,
 } from "@shared/shelf";
 import type { Attachment, ShelfDoc, WindowRef } from "@shared/shelf";
+import { parseShelfDocument } from "@shared/shelf-formats";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { createShelfController } from "./shelf-controller";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
@@ -849,6 +851,20 @@ describe("attachments on an item (format 4)", () => {
     });
   });
 
+  it("reads fixtures/shelf-v3.json as fixtures/shelf-v5-from-v3.json holds it, which the e2e upgrade check also reads", async () => {
+    const v3Text = await readFile(V3_FIXTURE, "utf-8");
+
+    const golden = await readFile(
+      path.join(
+        import.meta.dirname,
+        "../shared/fixtures/shelf-v5-from-v3.json"
+      ),
+      "utf-8"
+    );
+
+    expect(parseShelfDocument(v3Text)).toStrictEqual(JSON.parse(golden));
+  });
+
   it("keeps where a note's attached file was on disk, through a save and a reopen", async () => {
     const origin = "/Users/someone/Quotes/File 1.pdf";
 
@@ -989,5 +1005,90 @@ describe("the tidy-up and shelves an older build set aside", () => {
     const store = await openShelfStore(dir, options);
 
     expect(store.recovered).toBeNull();
+  });
+});
+
+/** Every entry checked off, or back on. */
+const checkedOff = (doc: ShelfDoc): ShelfDoc => ({
+  ...doc,
+  items: doc.items.map((item) => ({ ...item, done: !item.done })),
+});
+
+/** The version a shelf file says it is, read as it is on disk. */
+const SavedVersionSchema = z.object({ schemaVersion: z.number() });
+
+describe("a version 4 profile opened as version 5", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shelf-store-v5-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  const V4_FIXTURE = path.join(
+    import.meta.dirname,
+    "../shared/fixtures/shelf-v4.json"
+  );
+
+  const FULL = "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215";
+
+  const shelfFile = async () =>
+    await readFile(path.join(dir, "shelf.json"), "utf-8");
+
+  it("keeps every file it names on disk when it opens, saves, reopens and saves again, writes nothing until a change, and keeps all 13 of a full image's pictures and files", async () => {
+    const v4Text = await readFile(V4_FIXTURE, "utf-8");
+    const named = [...new Set(v4Text.match(/[0-9a-f-]{36}\.[a-z0-9]{1,8}/gu))];
+
+    await writeFile(path.join(dir, "shelf.json"), v4Text);
+    await mkdir(path.join(dir, "attachments"));
+    await Promise.all(
+      named.map(async (name) => {
+        await writeFile(path.join(dir, "attachments", name), name);
+      })
+    );
+
+    const before = await attachmentsIn(dir);
+    const store = await openShelfStore(dir, options);
+    const opened = { files: await attachmentsIn(dir), text: await shelfFile() };
+
+    await store.save(checkedOff(store.initial));
+
+    const saved = {
+      files: await attachmentsIn(dir),
+      version: SavedVersionSchema.parse(JSON.parse(await shelfFile()))
+        .schemaVersion,
+    };
+
+    const reopened = await openShelfStore(dir, options);
+    const afterReopen = await attachmentsIn(dir);
+
+    // A second save leaves the version 4 text nowhere, so the tidy-up reads only version 5.
+    await reopened.save(checkedOff(reopened.initial));
+
+    const last = await openShelfStore(dir, options);
+
+    expect({
+      afterLast: await attachmentsIn(dir),
+      afterReopen,
+      before,
+      full: last.initial.items.find((item) => item.id === FULL)?.attachments
+        .length,
+      named: [...new Set(last.initial.items.flatMap(storedFilesOf))].toSorted(),
+      opened,
+      saved,
+      same: last.initial,
+    }).toStrictEqual({
+      afterLast: named.toSorted(),
+      afterReopen: named.toSorted(),
+      before: named.toSorted(),
+      full: 13,
+      named: named.toSorted(),
+      opened: { files: named.toSorted(), text: v4Text },
+      saved: { files: named.toSorted(), version: 5 },
+      same: store.initial,
+    });
   });
 });

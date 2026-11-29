@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CodePlaceSchema, isCapturedText } from "./code-place";
 import { textEntry } from "./fixtures/entries";
 import v3 from "./fixtures/shelf-v3.json";
+import v4 from "./fixtures/shelf-v4.json";
 import {
   applyOp,
   copiedNote,
@@ -1699,5 +1700,141 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
       own: removeFrom(holding, image.id, image.own) === holding,
       theFile: removeFrom(holding, image.id, attached.id).items[0]?.attachments,
     }).toStrictEqual({ lastOfSpaces: true, own: true, theFile: [] });
+  });
+});
+
+/** A shelf with one note of these words holding one file. */
+const holdingFile = (text: string): ShelfDoc => ({
+  ...emptyShelf(INBOX),
+  items: [
+    textEntry({
+      attachments: [fileAt(70)],
+      id: uuid(80),
+      sectionId: INBOX,
+      text,
+    }),
+  ],
+});
+
+const editNote80 = (doc: ShelfDoc, text: string) =>
+  applyOp(
+    doc,
+    { id: ItemIdSchema.parse(uuid(80)), text, type: "editText" },
+    env(),
+    []
+  ).doc;
+
+/** Whether an edit and a new note of these words are asked for as the page asks. */
+const askedFor = (text: string) =>
+  [
+    { id: uuid(80), text, type: "editText" },
+    { text, type: "compose" },
+  ].map((op) => ShelfOpSchema.safeParse(op).success);
+
+describe("an entry's words beside its attachments", () => {
+  it("clears a note's words when it holds an attachment, and keeps them when it holds none", () => {
+    const cleared = editNote80(holdingFile("Chairs"), "   ");
+
+    const bare = {
+      ...emptyShelf(INBOX),
+      items: [textEntry({ id: uuid(80), sectionId: INBOX, text: "Chairs" })],
+    };
+
+    expect({
+      bare: editNote80(bare, "   ").items[0],
+      cleared: cleared.items[0],
+      saved: ShelfDocSchema.safeParse(cleared).success,
+    }).toMatchObject({
+      bare: { text: "Chairs" },
+      cleared: { attachments: [fileAt(70)], text: "" },
+      saved: true,
+    });
+  });
+
+  it("takes words as long as an older shelf's title, a newline and its caption", () => {
+    const longest = "w".repeat(20_301);
+    const edited = editNote80(holdingFile("Chairs"), longest);
+
+    expect({
+      edited: edited.items[0],
+      over: askedFor(`${longest}w`),
+      saved: ShelfDocSchema.safeParse(edited).success,
+      within: askedFor(longest),
+    }).toMatchObject({
+      edited: { text: longest },
+      over: [false, false],
+      saved: true,
+      within: [true, true],
+    });
+  });
+
+  it("adds nothing for a selection whose kept words are only spaces", () => {
+    const doc = emptyShelf(INBOX);
+
+    expect(
+      applyOp(
+        doc,
+        {
+          context: null,
+          html: null,
+          text: `${" ".repeat(TEXT_MAX)}word`,
+          type: "addText",
+          via: "selection",
+        },
+        env(),
+        []
+      ).doc
+    ).toBe(doc);
+  });
+});
+
+describe("an entry an older shelf filled past 12", () => {
+  const v4Text = JSON.stringify(v4);
+  const FULL = ItemIdSchema.parse("5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215");
+  const LAST = AttachmentIdSchema.parse("5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5629");
+  const opened = parseShelfDocument(v4Text) ?? never();
+
+  const full = (doc: ShelfDoc) =>
+    doc.items.find((item) => item.id === FULL) ?? never();
+
+  it("takes no more attachments", () => {
+    expect(
+      applyOp(
+        opened,
+        { attachments: [fileAt(90), fileAt(92)], id: FULL, type: "attach" },
+        env(),
+        []
+      ).doc
+    ).toBe(opened);
+  });
+
+  it("takes back an attachment removed from it, in its place", () => {
+    const index = full(opened).attachments.findIndex(
+      (attachment) => attachment.id === LAST
+    );
+
+    const attachment = full(opened).attachments[index] ?? never();
+
+    const removed = applyOp(
+      opened,
+      { attachmentId: LAST, id: FULL, type: "removeAttachment" },
+      env(),
+      []
+    ).doc;
+
+    const back = applyOp(
+      removed,
+      { attachment, id: FULL, index, type: "insertAttachment" },
+      env(),
+      []
+    ).doc;
+
+    expect({
+      back: full(back),
+      removed: full(removed).attachments.length,
+    }).toStrictEqual({
+      back: full(opened),
+      removed: full(opened).attachments.length - 1,
+    });
   });
 });

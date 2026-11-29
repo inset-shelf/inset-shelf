@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import v4 from "@shared/fixtures/shelf-v4.json";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -41,7 +42,7 @@ const attachedFile = (n: number): Attachment => ({
  */
 const setup = (
   held: number,
-  overrides: Partial<Pick<AttachmentDeps, "clipboard">> = {}
+  overrides: Partial<Pick<AttachmentDeps, "clipboard" | "item">> = {}
 ) => {
   let next = 10;
   const stored: string[] = [];
@@ -105,7 +106,7 @@ const setup = (
       await Promise.resolve();
     },
     isStaged: (file) => file.startsWith("/tmp/Inset Shelf/"),
-    item: controller.item,
+    item: overrides.item ?? controller.item,
     newAttachmentId: () => AttachmentIdSchema.parse(uuid((next += 1))),
     now: () => new Date("2026-11-21T09:00:00.000Z"),
     readImage: (file) => (/\.(?:png|jpg)$/iu.test(file) ? PICTURE : null),
@@ -552,5 +553,26 @@ describe(createAttachments, () => {
     expect(item?.kind === "image" ? imageFileName(item) : null).toBe(
       "Checkout regression.png"
     );
+  });
+
+  it("attaches nothing to an entry an older shelf filled past 12, and deletes what was stored for it", () => {
+    const full = parseShelfDocument(JSON.stringify(v4))?.items.find(
+      (item) => item.id === "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215"
+    );
+
+    const { attachments, deleted } = setup(0, { item: () => full });
+
+    const uploads = [90, 92].map((n) => ({
+      file: { bytes: 3, name: `New ${n}.pdf`, stored: `${uuid(n)}.pdf` },
+      kind: "file" as const,
+    }));
+
+    expect({
+      outcome: attachments.attachTo(ItemIdSchema.parse(uuid(99)), uploads),
+      deleted,
+    }).toStrictEqual({
+      deleted: [`${uuid(90)}.pdf`, `${uuid(92)}.pdf`],
+      outcome: { attached: [], problems: [], refused: 2 },
+    });
   });
 });

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import type { z } from "zod";
 
 import v3 from "./fixtures/shelf-v3.json";
+import v4 from "./fixtures/shelf-v4.json";
 import {
+  copiedNote,
   storedFilesOf,
   emptyShelf,
   ATTACHMENTS_MAX,
@@ -453,5 +455,308 @@ describe("migration to version 3", () => {
     const again = parseShelfDocument(JSON.stringify(doc));
 
     expect(again).toStrictEqual(doc);
+  });
+});
+
+/** The ids and files in fixtures/shelf-v4.json. */
+const u4 = (n: number) => `5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5${n}`;
+
+const png4 = (n: number) => ({
+  file: `${u4(n)}.png`,
+  heightPx: 600,
+  pixelsPerDip: 2,
+  widthPx: 960,
+});
+
+type ItemV4 = (typeof v4.items)[number];
+
+const STORED_NAME = /[0-9a-f-]{36}\.[a-z0-9]{1,8}/gu;
+
+/** Every file a stored entry names, each once, in order. */
+const namedIn = (item: ItemV4): readonly string[] =>
+  [...new Set(JSON.stringify(item).match(STORED_NAME))].toSorted();
+
+const rawV4 = (n: number): ItemV4 => {
+  const found = v4.items.find((item) => item.id === u4(n));
+
+  if (found === undefined) {
+    throw new Error(`no entry ${n}`);
+  }
+
+  return found;
+};
+
+/** What every entry keeps as it was: where it sits, when it came, its colour, context and metadata. */
+const keptOf = (n: number) => {
+  const { color, context, createdAt, description, done, due, id } = rawV4(n);
+  const { sectionId, steps, windows } = rawV4(n);
+
+  return {
+    color,
+    context,
+    createdAt,
+    description,
+    done,
+    due,
+    id,
+    sectionId,
+    steps,
+    windows,
+  };
+};
+
+/** An image's own picture as its first attachment: its id, added when the entry was. */
+const ownPicture = (
+  n: number,
+  fields: Partial<z.input<typeof AttachedImageSchema>>
+) => ({
+  addedAt: rawV4(n).createdAt,
+  id: u4(n),
+  image: png4(n + 100),
+  kind: "image",
+  pins: [],
+  ...fields,
+});
+
+const WORDLESS = { captured: null, html: null, links: [], text: "" };
+
+const worded = (text: string) => ({
+  captured: text,
+  html: null,
+  links: [],
+  text,
+});
+
+describe("migration to version 5: every entry is words plus attachments", () => {
+  const v4Text = `${JSON.stringify(v4, null, 2)}\n`;
+  const migrated = parseShelfDocument(v4Text);
+
+  const read = (n: number) => migrated?.items.find((item) => item.id === u4(n));
+
+  it("reads a version 4 shelf as version 5, an image's or file's own picture or file first among its attachments, its title and caption as its words", () => {
+    const title = "T".repeat(300);
+    const caption = "c".repeat(20_000);
+
+    expect(migrated?.schemaVersion).toBe(5);
+    expect(
+      [201, 202, 203, 204, 215, 206, 207, 208, 209, 220, 221, 222, 223].map(
+        read
+      )
+    ).toStrictEqual([
+      {
+        ...keptOf(201),
+        ...worded("Login screen\nSpacing and the error text"),
+        attachments: [
+          ownPicture(201, {
+            name: "Screenshot",
+            pins: [
+              { label: "Too close", x: 10, y: 20 },
+              { x: 30, y: 40 },
+            ],
+          }),
+        ],
+        via: "screenshot",
+      },
+      {
+        ...keptOf(202),
+        ...WORDLESS,
+        attachments: [
+          ownPicture(202, { extension: ".PNG", name: "floor-plan" }),
+        ],
+        via: "file",
+      },
+      {
+        ...keptOf(203),
+        ...worded("Check the total"),
+        attachments: [
+          {
+            addedAt: rawV4(203).createdAt,
+            file: {
+              bytes: 52_000,
+              name: "Offer 2026-114.pdf",
+              stored: `${u4(303)}.pdf`,
+            },
+            id: u4(203),
+            kind: "file",
+            origin: "/Users/someone/Quotes/Offer 2026-114.pdf",
+          },
+        ],
+        via: "file",
+      },
+      {
+        ...keptOf(204),
+        ...worded("Budget for Friday"),
+        attachments: [
+          {
+            addedAt: rawV4(204).createdAt,
+            file: {
+              bytes: 8000,
+              name: "budget.xlsx",
+              stored: `${u4(304)}.xlsx`,
+            },
+            id: u4(204),
+            kind: "file",
+          },
+        ],
+        via: "file",
+      },
+      {
+        ...keptOf(215),
+        ...worded("Every page of the offer"),
+        attachments: [
+          ownPicture(215, { id: u4(211), name: "Screenshot" }),
+          ...rawV4(215).attachments,
+        ],
+        via: "screenshot",
+      },
+      {
+        ...keptOf(206),
+        ...worded("Read the attached quote"),
+        attachments: rawV4(206).attachments,
+        captured: null,
+        via: "typed",
+      },
+      {
+        ...keptOf(207),
+        ...worded("Quote"),
+        attachments: rawV4(207).attachments,
+        captured: null,
+        via: "typed",
+      },
+      {
+        ...keptOf(208),
+        ...worded("*a*\n# x\n1. y"),
+        attachments: [ownPicture(208, { name: "Pasted image" })],
+        via: "paste",
+      },
+      {
+        ...keptOf(209),
+        ...WORDLESS,
+        attachments: [
+          ownPicture(209, {
+            name: "Drawing",
+            scene: { base: png4(310), file: `${u4(311)}.json` },
+          }),
+        ],
+        via: "drawing",
+      },
+      {
+        ...keptOf(220),
+        ...WORDLESS,
+        attachments: [
+          ownPicture(220, {
+            display: "DELL U2720Q",
+            name: "Screen area",
+            pins: [{ x: 100, y: 100 }],
+          }),
+        ],
+        via: "area",
+      },
+      {
+        ...keptOf(221),
+        ...worded(`${title}\n${caption}`),
+        attachments: [ownPicture(221, { name: "Screenshot" })],
+        via: "screenshot",
+      },
+      {
+        ...keptOf(222),
+        ...WORDLESS,
+        attachments: [ownPicture(222, { name: "Screenshot" })],
+        via: "screenshot",
+      },
+      {
+        ...keptOf(223),
+        ...worded("   "),
+        attachments: [],
+        captured: null,
+        via: "typed",
+      },
+    ]);
+  });
+
+  it("keeps every file each entry names: its picture, the marks and the picture under them, its file, its windows' pictures and every attachment's", () => {
+    expect(
+      migrated?.items.map((item) => [...storedFilesOf(item)].toSorted())
+    ).toStrictEqual(v4.items.map(namedIn));
+    expect(read(215)?.attachments).toHaveLength(13);
+  });
+
+  it("gives an image's or file's own attachment the entry's id while it is free, else the first free id that differs from it in its last digit, and every attachment of an entry an id of its own", () => {
+    const ids = migrated?.items.map((item) =>
+      item.attachments.map((attachment) => attachment.id)
+    );
+
+    expect({
+      distinct: ids?.every((list) => new Set(list).size === list.length),
+      first: ids?.map((list) => list[0] ?? null),
+    }).toStrictEqual({
+      distinct: true,
+      first: [
+        u4(201),
+        u4(202),
+        u4(203),
+        u4(204),
+        u4(211),
+        u4(206),
+        rawV4(207).attachments[0]?.id,
+        u4(208),
+        u4(209),
+        u4(220),
+        u4(221),
+        u4(222),
+        null,
+      ],
+    });
+  });
+
+  it("reads the same file the same way every time, as a shelf this build saves and reads back as it was", () => {
+    expect({
+      again: parseShelfDocument(v4Text),
+      saved: ShelfDocSchema.safeParse(migrated).success,
+      savedAndRead: parseShelfDocument(JSON.stringify(migrated)),
+    }).toStrictEqual({ again: migrated, saved: true, savedAndRead: migrated });
+  });
+
+  it("reads every older format as a version 5 shelf it can save, a first-format note of spaces as it was", () => {
+    const first = {
+      activeSectionId: uuid(1),
+      items: [
+        {
+          createdAt: "2026-10-22T17:35:59.435Z",
+          done: false,
+          id: uuid(20),
+          kind: "text",
+          sectionId: uuid(1),
+          text: "   ",
+          via: "typed",
+        },
+      ],
+      schemaVersion: 1,
+      sections: [{ id: uuid(1), name: "Inbox" }],
+    };
+
+    const docs = [JSON.stringify(first), `${JSON.stringify(v3)}\n`, v4Text].map(
+      parseShelfDocument
+    );
+
+    expect(docs[0]?.items[0]).toMatchObject({ text: "   " });
+    expect({
+      read: docs.map((doc) => doc?.schemaVersion),
+      saved: docs.map((doc) => ShelfDocSchema.safeParse(doc).success),
+      savedAndRead: docs.map((doc) => parseShelfDocument(JSON.stringify(doc))),
+    }).toStrictEqual({
+      read: [5, 5, 5],
+      saved: [true, true, true],
+      savedAndRead: docs,
+    });
+  });
+
+  it("copies a caption that reads as Markdown as the same text it was", () => {
+    const item = read(208);
+
+    expect(item === undefined ? null : copiedNote(item)).toStrictEqual({
+      html: null,
+      text: "*a*\n# x\n1. y",
+    });
   });
 });
