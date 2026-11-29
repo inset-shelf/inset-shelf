@@ -1284,9 +1284,10 @@ const PICTURE_CHIP =
 
 /**
  * ⋯, which opens the item's menu under it: shown on the open row, on hover
- * or focus, and as a tick once copied. Over a picture it sits on a chip 2 px
- * inside the picture's top-right corner, as +N sits inside its bottom-right;
- * on a row without one, its icon sits 8 px from the card's top and right.
+ * or focus, and as a tick once copied. Over a picture its target fills the
+ * picture's top-right corner, and its chip sits 2 px inside that corner, as
+ * +N does in the bottom-right; on a row without a picture, its icon sits
+ * 8 px from the card's top and right.
  */
 const MoreButton = ({
   copied,
@@ -1302,7 +1303,7 @@ const MoreButton = ({
   <span
     className={cn(
       "absolute z-10 flex",
-      onPicture ? "top-1 right-1" : "top-px right-px",
+      onPicture ? "top-1.5 right-1.5" : "top-px right-px",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -1330,7 +1331,7 @@ const MoreButton = ({
             <span
               className={cn(
                 PICTURE_CHIP,
-                "group-hover/button:bg-muted flex h-4 items-center px-0.5"
+                "group-hover/button:bg-muted mt-px mr-px ml-auto flex h-4 items-center self-start px-0.5"
               )}
             >
               <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
