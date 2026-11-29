@@ -17,6 +17,64 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
+        title: "Faster note capture",
+      },
+      {
+        text: "A grab strip above the header gives you more room to move the shelf window.",
+        title: "Easier to drag",
+      },
+      {
+        text: "Copy Source in an item’s menu copies its full window title, app, and address. Hover an item’s source line — or open Details — to see them in full.",
+        title: "Full source & Copy Source",
+      },
+      {
+        text: mac
+          ? "Typing Space, Return, or Backspace in a caption no longer triggers item actions, and opening a long note for editing keeps your scroll position."
+          : "Opening a long note for editing now keeps your scroll position instead of jumping to the end.",
+        title: "Steadier note & caption editing",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "composer",
+        id: "quick-note-capture",
+        text: "Double Shift with nothing selected opens the shelf with this note field focused, ready to type.",
+        title: "Faster note capture",
+      },
+      {
+        anchor: "item-source",
+        id: "copy-source",
+        text: "Hover an item’s source to see the full title, app, and address, or use Copy Source in its menu.",
+        title: "Full source & Copy Source",
+      },
+    ],
+    version: "0.3.1",
+  },
+  {
+    changes: [
+      {
+        text: mac
+          ? "Open Keyboard Shortcuts (⌘/, Help › Keyboard Shortcuts, or the ⋯ menu), click any boxed key and press the new one — or double-tap ⇧, ⌃, ⌥ or ⌘ for global shortcuts. Press ⌫ to remove a shortcut, or Reset to restore defaults."
+          : "Open Keyboard Shortcuts (Ctrl+/, or in the ⋯ menu), click any boxed key and press the new one — or double-tap Shift, Ctrl or Alt for global shortcuts. Press Backspace to remove a shortcut, or Reset to restore defaults.",
+        title: "Custom keyboard shortcuts",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "shelf-menu",
+        id: "custom-shortcuts",
+        text: mac
+          ? "Open Keyboard Shortcuts here (or press ⌘/) to change or reset any shortcut."
+          : "Open Keyboard Shortcuts here (or press Ctrl+/) to change or reset any shortcut.",
+        title: "Keyboard Shortcuts",
+      },
+    ],
+    version: "0.3.0",
+  },
+  {
+    changes: [
+      {
         text: mac
           ? "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
           : "After each update, this card lists what changed. What’s New in the ⋯ menu, or the notification area icon’s menu, brings it back.",
