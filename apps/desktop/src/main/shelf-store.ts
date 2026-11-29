@@ -11,13 +11,9 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  storedFilesOf,
-  AttachmentFileSchema,
-  emptyShelf,
-  parseShelfDocument,
-} from "@shared/shelf";
+import { storedFilesOf, AttachmentFileSchema, emptyShelf } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
+import { parseShelfDocument } from "@shared/shelf-formats";
 
 import { FsErrorSchema, saveErrorText } from "./save-error";
 

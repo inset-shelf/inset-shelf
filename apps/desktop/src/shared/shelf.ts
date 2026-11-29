@@ -61,9 +61,6 @@ export const AttachmentFileSchema = z.string().regex(ATTACHMENT_FILE);
 const Pixel = z.number().int().min(0).max(100_000);
 const Extent = z.number().int().min(1).max(100_000);
 
-/** The single pin of shelves before version 3, which now becomes the first of `pins`. */
-const LegacyPinSchema = z.object({ x: Pixel, y: Pixel });
-
 export const PIN_LABEL_MAX = 120;
 export const PINS_MAX = 99;
 
@@ -264,18 +261,6 @@ const TextFields = {
   via: z.enum(["typed", "selection"]),
 };
 
-/** An image as shelves before version 3 kept it: one pin at most. */
-const ImageFieldsV2 = {
-  image: ImageSchema,
-  kind: z.literal("image"),
-  note: z.string().max(TEXT_MAX),
-  /** Relative to the image; null when the area was dragged without a pin. */
-  pin: LegacyPinSchema.nullable(),
-  /** The display an area or pin was captured on. */
-  source: z.string().max(200).nullable(),
-  via: z.enum(["area", "pin", "paste", "drawing", "screenshot"]),
-};
-
 /** A picture with its pins and the marks kept beside it: an image item's, or an attached image's. */
 const PictureFields = {
   image: ImageSchema,
@@ -468,10 +453,10 @@ interface ShelfReferences {
   readonly items: readonly { readonly sectionId: SectionId }[];
 }
 
-const activeExists = (doc: ShelfReferences): boolean =>
+export const activeExists = (doc: ShelfReferences): boolean =>
   doc.sections.some((section) => section.id === doc.activeSectionId);
 
-const itemsBelong = (doc: ShelfReferences): boolean => {
+export const itemsBelong = (doc: ShelfReferences): boolean => {
   const ids = new Set(doc.sections.map((section) => section.id));
 
   return doc.items.every((item) => ids.has(item.sectionId));
@@ -488,167 +473,6 @@ export const ShelfDocSchema = z
   .refine(itemsBelong, "Every item must belong to a section.");
 
 export type ShelfDoc = z.output<typeof ShelfDocSchema>;
-
-/** The third format: everything but attachments. */
-const ShelfDocV3Schema = z
-  .object({
-    activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ ...ItemBase, ...MetaFieldsV3, ...TextFields }),
-        z.object({ ...ItemBase, ...MetaFieldsV3, ...ImageFields }),
-        z.object({
-          ...ItemBase,
-          ...MetaFieldsV3,
-          ...FileFieldsV2,
-          title: z.string().max(TITLE_MAX).nullable(),
-        }),
-      ])
-    ),
-    schemaVersion: z.literal(3),
-    sections: z.array(SectionSchema).min(1),
-  })
-  .refine(activeExists)
-  .refine(itemsBelong);
-
-type ShelfDocV3 = z.output<typeof ShelfDocV3Schema>;
-
-type ItemV3 = ShelfDocV3["items"][number];
-
-/** The second format: one pin per image, no titles or other metadata. */
-const ShelfDocV2Schema = z
-  .object({
-    activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ ...ItemBase, ...TextFields }),
-        z.object({ ...ItemBase, ...ImageFieldsV2 }),
-        z.object({ ...ItemBase, ...FileFieldsV2 }),
-      ])
-    ),
-    schemaVersion: z.literal(2),
-    sections: z.array(SectionSchema).min(1),
-  })
-  .refine(activeExists)
-  .refine(itemsBelong);
-
-type ItemV2 = z.output<typeof ShelfDocV2Schema>["items"][number];
-
-/** The first shelf format: no source context, colours or files. */
-const ShelfDocV1Schema = z
-  .object({
-    activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ ...ItemBaseV1, ...TextFields }),
-        z.object({
-          ...ItemBaseV1,
-          ...ImageFieldsV2,
-          via: z.enum(["area", "pin", "paste"]),
-        }),
-      ])
-    ),
-    schemaVersion: z.literal(1),
-    sections: z.array(SectionSchema).min(1),
-  })
-  .refine(activeExists)
-  .refine(itemsBelong);
-
-/** Text that holds valid JSON, parsed. */
-const JsonTextSchema = z
-  .string()
-  .transform((text, ctx): z.core.util.JSONType => {
-    try {
-      return z.json().parse(JSON.parse(text));
-    } catch {
-      ctx.addIssue({ code: "custom", message: "not valid JSON" });
-
-      return z.NEVER;
-    }
-  });
-
-const NO_META_V3 = { description: "", due: null, steps: [], windows: [] };
-
-/** A version 2 item with empty metadata; an image's one pin becomes pin 1. */
-const upgradeItemV2 = (item: ItemV2): ItemV3 => {
-  if (item.kind === "image") {
-    const { pin, ...rest } = item;
-
-    return {
-      ...rest,
-      ...NO_META_V3,
-      pins: pin === null ? [] : [{ x: pin.x, y: pin.y }],
-      title: null,
-    };
-  }
-
-  if (item.kind === "file") {
-    return { ...item, ...NO_META_V3, title: null };
-  }
-
-  return { ...item, ...NO_META_V3 };
-};
-
-const upgradeV2 = (doc: z.output<typeof ShelfDocV2Schema>): ShelfDocV3 => ({
-  ...doc,
-  items: doc.items.map(upgradeItemV2),
-  schemaVersion: 3,
-});
-
-/** Every version 3 item as it was, with no attachments; a selection as captured as it stands. */
-const upgradeV3 = (doc: ShelfDocV3): ShelfDoc => ({
-  ...doc,
-  items: doc.items.map((item) =>
-    item.kind === "text"
-      ? { ...item, attachments: [], captured: capturedOf(item) }
-      : { ...item, attachments: [] }
-  ),
-  schemaVersion: 4,
-});
-
-/** Reads a stored shelf in any known format, upgrading older ones; null when it is neither. */
-export const parseShelfDocument = (raw: string): ShelfDoc | null => {
-  const json = JsonTextSchema.safeParse(raw);
-
-  if (!json.success) {
-    return null;
-  }
-
-  const { data } = json;
-  const current = ShelfDocSchema.safeParse(data);
-
-  if (current.success) {
-    return current.data;
-  }
-
-  const third = ShelfDocV3Schema.safeParse(data);
-
-  if (third.success) {
-    return upgradeV3(third.data);
-  }
-
-  const second = ShelfDocV2Schema.safeParse(data);
-
-  if (second.success) {
-    return upgradeV3(upgradeV2(second.data));
-  }
-
-  const first = ShelfDocV1Schema.safeParse(data);
-
-  return first.success
-    ? upgradeV3(
-        upgradeV2({
-          ...first.data,
-          items: first.data.items.map((item) => ({
-            ...item,
-            color: null,
-            context: null,
-          })),
-          schemaVersion: 2,
-        })
-      )
-    : null;
-};
 
 /** A picture's file, then its marks' file and the picture under them, when kept. */
 const pictureFiles = ({ image, scene }: Picture): readonly string[] => {

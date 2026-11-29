@@ -5,10 +5,10 @@ import {
   AttachmentIdSchema,
   emptyShelf,
   ItemIdSchema,
-  parseShelfDocument,
   SectionIdSchema,
 } from "@shared/shelf";
 import type { Attachment } from "@shared/shelf";
+import { parseShelfDocument } from "@shared/shelf-formats";
 import { describe, expect, it } from "vite-plus/test";
 
 import { addedNotice } from "./added-file";

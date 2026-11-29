@@ -13,7 +13,6 @@ import {
   itemsAsList,
   itemTextWithLink,
   parseComposer,
-  parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
   WindowIdSchema,
@@ -25,6 +24,7 @@ import type {
   ShelfItem,
   WindowRef,
 } from "./shelf";
+import { parseShelfDocument } from "./shelf-formats";
 
 const uuid = (n: number) =>
   `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
