@@ -7686,6 +7686,46 @@ const opensSince = async (page: Page, from: number) => {
     .map((each) => ({ arg: each.arg, call: each.call }));
 };
 
+let extensionless = false;
+
+/** The app's own modules import without extensions, as its bundler allows; Node finds them once this has run. */
+const importsWithoutExtensions = (): void => {
+  if (extensionless) {
+    return;
+  }
+
+  extensionless = true;
+  registerHooks({
+    resolve: (specifier, context, next) => {
+      try {
+        return next(specifier, context);
+      } catch (error) {
+        if (specifier.startsWith(".")) {
+          return next(`${specifier}.ts`, context);
+        }
+
+        throw error;
+      }
+    },
+  });
+};
+
+/** The attachment id an image's or file's own picture or file answers to, by the shelf's own rule (src/shared/entry.ts). */
+const ownIdOf = async (entry: {
+  readonly id: string;
+  readonly attachments: readonly { readonly id: string }[];
+}): Promise<string> => {
+  importsWithoutExtensions();
+
+  const { ownAttachmentId } = await import("../src/shared/entry.ts");
+  const { ItemIdSchema } = await import("../src/shared/shelf.ts");
+
+  return ownAttachmentId({
+    attachments: entry.attachments,
+    id: ItemIdSchema.parse(entry.id),
+  });
+};
+
 /** The open row's own picture, the button that holds it whole. */
 const openRowPicture = (page: Page, n: number) =>
   item(page, n).locator("button:has(> img)");
@@ -7753,7 +7793,8 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         return isDeepStrictEqual(opened, [
           {
             arg: {
-              attachmentId: uuid(902),
+              // An attachment already holds 902, so the own picture answers to another id.
+              attachmentId: await ownIdOf(ATTACH_IMAGE),
               id: uuid(902),
               pinMode: false,
               row: true,
@@ -12059,20 +12100,7 @@ const ignore = (): void => undefined;
  * hands them every such key a page leaves unhandled, as macOS does.
  */
 const macMenuKeys = async () => {
-  // The main process's modules import without extensions, as its bundler allows.
-  registerHooks({
-    resolve: (specifier, context, next) => {
-      try {
-        return next(specifier, context);
-      } catch (error) {
-        if (specifier.startsWith(".")) {
-          return next(`${specifier}.ts`, context);
-        }
-
-        throw error;
-      }
-    },
-  });
+  importsWithoutExtensions();
 
   const { appMenuTemplate } = await import("../src/main/app-menu.ts");
 
