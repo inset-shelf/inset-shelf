@@ -1,0 +1,75 @@
+---
+name: versioning
+description: How Inset Shelf picks its next version number (major, minor or patch), when a change is worth a release, and how a release tag is made. Use when bumping `version` in apps/desktop/package.json, writing a What's new entry, preparing or discussing a release, or when anyone mentions a tag, a release or a version number.
+---
+
+# Versioning and releases
+
+Inset Shelf follows [Semantic Versioning 2.0.0](https://semver.org): `MAJOR.MINOR.PATCH`, for example `0.2.0`. Commit messages already follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:`, …), and the commit types since the last tag decide the bump.
+
+## The one hard rule
+
+**Never create or push a tag without the user's explicit agreement in the current conversation.** A pushed `v*` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
+
+- Propose the tag, the exact commit and the version, then wait for a clear "yes". Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
+- Tag only the **latest commit of `origin/main`**, after `git fetch origin main`. Never tag a feature branch, an older commit or a commit that isn't pushed.
+- Never move, delete or re-push an existing tag. If a release is broken, fix it on `main` and release the next patch version.
+
+## Which number to bump
+
+Only `apps/desktop/package.json`'s `version` is a release version. `apps/web` and `packages/ui` are private workspace packages; leave their versions alone.
+
+For a desktop app, the "public API" SemVer talks about is what users and their machines rely on: the shelf's controls and shortcuts, saved settings and shelf data, the update feed, and the supported operating systems.
+
+| Change since the last release | Commit type | Before 1.0.0 | From 1.0.0 |
+| --- | --- | --- | --- |
+| Something users relied on stops working or works differently: a removed control or shortcut, settings or saved data that don't carry over, a dropped OS version, an update path that needs a manual reinstall | `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer | **MINOR** | **MAJOR** |
+| Something new users can do, or a noticeably changed behaviour that doesn't break anything | `feat:` | **MINOR** | **MINOR** |
+| Bug fixes, security fixes, performance, dependency updates that ship in the app | `fix:`, `perf:`, `deps` | **PATCH** | **PATCH** |
+| Nothing in the shipped app changes: docs, CI, tests, the website, refactors | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:` | no release | no release |
+
+Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
+
+Find what changed since the last release:
+
+```sh
+git fetch origin main --tags
+git log --oneline "$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)..origin/main"
+```
+
+### Before 1.0.0
+
+SemVer says anything may change while the major version is 0. This project uses the common convention (npm's and Cargo's caret ranges read it the same way): a breaking change bumps MINOR, everything else follows the table. Moving to `1.0.0` is the user's decision, made when they consider the app stable; suggest it, never do it on your own.
+
+### What this project doesn't use
+
+- **Pre-release versions** (`1.0.0-beta.1`) and **build metadata** (`1.0.0+42`). The What's new test only accepts `X.Y.Z`, the release workflow reads `latest*.yml` (electron-builder writes `beta*.yml` for a beta), and the Latest promotion skips pre-releases. Adding a beta channel means changing all three first.
+- **A "build" number.** In SemVer the third number is PATCH. Builds from `main` before versioned releases were numbered `0.1.<run number>`; that scheme is retired, and versions must stay above `0.1.x` so installed apps see them as newer.
+
+## When to release
+
+A release is worth it when users get something from it. Not every merge needs one.
+
+- **Release soon:** a security fix, a crash or data-loss fix, or a broken update path. Make it a patch release on its own, without waiting for features.
+- **Release when ready:** one or more `feat:` changes that are finished and tested, or a useful batch of fixes.
+- **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own.
+
+Before proposing a tag, check that:
+
+1. `version` in `apps/desktop/package.json` is bumped as above, in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
+2. `apps/desktop/src/main/shelf-whats-new.ts` has an entry for that version, newest first, written for the person using the app, with spotlight steps for any new control on the shelf. `shelf-whats-new.test.ts` fails without it.
+3. CI passed for that commit on `main`, including the macOS and Windows packages.
+4. No tag for that version exists yet: `git ls-remote --tags origin "v$VERSION"` prints nothing.
+
+## Making the release (only after the user agreed)
+
+```sh
+git fetch origin main --tags
+VERSION="$(git show origin/main:apps/desktop/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+git tag -a "v$VERSION" origin/main -m "Inset Shelf v$VERSION"
+git push origin "v$VERSION"
+```
+
+Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
+
+If pushing a tag is blocked in this environment (cloud sessions may only push their working branch), don't look for another way. Give the user the commands above to run themselves.
