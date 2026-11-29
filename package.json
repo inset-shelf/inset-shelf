@@ -11,8 +11,8 @@
     "typecheck": "vp run -r typecheck"
   },
   "devDependencies": {
-    "@shadcn/lint": "^0.2.4",
-    "ultracite": "8.1.1",
+    "@shadcn/lint": "^0.2.5",
+    "ultracite": "8.3.1",
     "vite-plus": "catalog:"
   },
   "packageManager": "pnpm@12.14.0"
