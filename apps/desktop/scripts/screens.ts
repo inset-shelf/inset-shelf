@@ -10775,7 +10775,7 @@ const POLISH_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The Getting started ⋯ menu, marked the same way, its Remove Examples in the destructive red.
+    // The Getting started ⋯ menu, marked the same way, its Remove Examples in the destructive red, at rest and highlighted.
     act: async (page) => {
       await page.getByRole("button", { name: "Getting started menu" }).click();
       await page.getByRole("menuitem", { name: "Remove Examples" }).waitFor();
@@ -10785,6 +10785,15 @@ const POLISH_SCENES: readonly Scene[] = [
         menuHasIcons,
         async (on) =>
           await inRed(on.getByRole("menuitem", { name: "Remove Examples" })),
+        // Highlighted by the keys or the pointer, on its red tint, it still reads.
+        async (on) => {
+          const entry = on.getByRole("menuitem", { name: "Remove Examples" });
+
+          await entry.focus();
+          await on.waitForTimeout(200);
+
+          return await inRed(entry);
+        },
       ]),
     data: {
       tutorial: tutorialView({ done: 0, examples: true }),
