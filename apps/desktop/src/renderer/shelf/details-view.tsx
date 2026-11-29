@@ -28,6 +28,7 @@ import {
   attachmentName,
   entryAttachments,
   firstPicture,
+  hasWords,
   viaOf,
   wordsOf,
 } from "@shared/entry";
@@ -1104,6 +1105,7 @@ const Content = ({
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
   const words = asWords(item);
+  const said = hasWords(item);
   const code = isCodeCapture(words, use(KnownEditors));
 
   return editing ? (
@@ -1129,16 +1131,12 @@ const Content = ({
         const point = editPoint(wordsClick(event));
 
         if (point !== null) {
-          setCaretAt(words.text === "" ? null : point);
+          setCaretAt(said ? point : null);
           onEdit();
         }
       }}
     >
-      {words.text === "" ? (
-        <p className="text-muted-foreground/70 text-sm leading-snug">
-          Add a note…
-        </p>
-      ) : (
+      {said ? (
         <Markdown
           className="text-sm leading-snug break-words"
           code={code}
@@ -1146,6 +1144,10 @@ const Content = ({
           onOpenLink={onOpenLink}
           text={words.text}
         />
+      ) : (
+        <p className="text-muted-foreground/70 text-sm leading-snug">
+          Add a note…
+        </p>
       )}
     </div>
   );
