@@ -66,6 +66,6 @@ export const updatePromptText = (
   version: string
 ): UpdatePromptText => ({
   buttons: ["Update", "Continue with Current Version"],
-  detail: `You have version ${current}. Update now to download it and restart Inset Shelf, or continue and update later from Check for Updates….`,
+  detail: `You have version ${current}. Update now to download it and restart Inset Shelf, or continue and choose Download Update in the menu later.`,
   message: `Version ${version} is available`,
 });

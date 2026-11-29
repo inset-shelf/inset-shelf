@@ -2445,9 +2445,13 @@ const start = async (): Promise<void> => {
     }
 
     // The user chose to update: once the download is ready, restart into it.
+    // A Quit the user already chose keeps its own outcome: the update then waits for Restart.
     if (installAfterDownload && next.kind === "ready") {
       installAfterDownload = false;
-      restartToUpdate();
+
+      if (!quitHold.pending() && !quitHold.exiting()) {
+        restartToUpdate();
+      }
     } else if (next.kind === "error") {
       installAfterDownload = false;
     }
