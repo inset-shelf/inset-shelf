@@ -148,6 +148,31 @@ describe(createAttachments, () => {
     expect(op).not.toHaveProperty("origin");
   });
 
+  it.each([
+    "/Users/me/Quotes/offer.pdf",
+    "C:\\Users\\someone\\Quotes\\offer.pdf",
+    "/Users/me/Quotes/offer.png",
+  ])("attaches a file with the path it came from: %s", async (origin) => {
+    const { attachments, controller, id } = setup(0);
+
+    await attachments.attachFilesTo(id, [origin]);
+
+    expect(controller.item(id)?.attachments[0]?.origin).toBe(origin);
+  });
+
+  it("attaches a pasted picture, and a file whose path reads odd, with no path", async () => {
+    const { attachments, controller, id } = setup(0);
+
+    await attachments.pasteImageTo(id, PICTURE.png);
+    await attachments.attachFilesTo(id, [`/${"a".repeat(5000)}.txt`]);
+
+    expect(
+      controller
+        .item(id)
+        ?.attachments.map((attachment) => "origin" in attachment)
+    ).toStrictEqual([false, false]);
+  });
+
   it("attaches dropped pictures and files in order, a picture under its name without the extension", async () => {
     const { attachments, controller, id, stored } = setup(0);
 
@@ -164,6 +189,7 @@ describe(createAttachments, () => {
         file: { bytes: 2048, name: "Quote.pdf", stored: stored[1] },
         id: uuid(15),
         kind: "file",
+        origin: "/Users/someone/Documents/Quote.pdf",
       },
       outcome: { attached: [uuid(14), uuid(15)], problems: [], refused: 0 },
       picture: {
@@ -177,6 +203,7 @@ describe(createAttachments, () => {
         },
         kind: "image",
         name: "Screenshot 2026-11-21 at 09.00.00",
+        origin: "/Users/someone/Desktop/Screenshot 2026-11-21 at 09.00.00.png",
         pins: [],
       },
     });
