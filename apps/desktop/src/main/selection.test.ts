@@ -920,6 +920,34 @@ describe("captureSelection when focus moves", () => {
     expect(clip.content()).toBe("newer copy");
   });
 
+  it("copies nothing when focus moves while the clipboard counter is checked", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let focus = 1;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        // The front window is read as the lookup answers, after the counter query has begun.
+        front: async () => {
+          await Promise.resolve();
+
+          return focus;
+        },
+        unchanged: async () => {
+          // The user switches windows while the counter query is pending.
+          focus = 2;
+
+          return await Promise.resolve(true);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+  });
+
   it("copies nothing when it can't tell the clipboard is unchanged", async () => {
     const clip = fakeClipboard("earlier", "x");
 

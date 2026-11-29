@@ -413,22 +413,30 @@ const putBackOnce = async <S>(
  * helper starting): if the user moved to another window meanwhile, the copy would take that window's
  * selection instead. And another app may have copied meanwhile: clearing would erase that newer copy, and
  * the restore would put the older snapshot back over it. Either way the capture ends without a write.
+ *
+ * Both are checked over the same moment, right before the copy: the counter query and the window lookup run
+ * together, the lookup started last, so neither can go stale while the other is awaited. Neither system has
+ * a way to check both at once, so a change in the few milliseconds after the faster one answers can't be seen.
  */
 const beforeCopy = async <S>(
   deps: SelectionDeps<S>,
   saved: S,
   frontAtStart: Promise<number | null>
 ): Promise<SelectionResult | null> => {
-  const [started, current] = await Promise.all([
+  const still = deps.unchanged(saved).catch(() => false);
+  const front = deps.front().catch(() => null);
+
+  const [started, current, unchanged] = await Promise.all([
     frontAtStart,
-    deps.front().catch(() => null),
+    front,
+    still,
   ]);
 
   if (started !== null && current !== null && started !== current) {
     return { kind: "moved", restored: true, unchecked: false };
   }
 
-  if (!(await deps.unchanged(saved).catch(() => false))) {
+  if (!unchanged) {
     return { kind: "busy", restored: true, unchecked: false };
   }
 
