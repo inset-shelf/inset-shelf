@@ -45,7 +45,7 @@ export type MenuChoice =
   | { readonly kind: "copyDetails"; readonly id: ItemId }
   /** The details view: every field, for editing. */
   | { readonly kind: "details"; readonly id: ItemId }
-  /** Opens an image large, ready to draw on. */
+  /** Opens the entry's picture large, ready to draw on (`openTarget`). */
   | { readonly kind: "open"; readonly id: ItemId }
   /** Opens the page or desktop app an item came from. */
   | { readonly kind: "openSource"; readonly id: ItemId }
