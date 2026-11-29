@@ -372,3 +372,26 @@ describe("Shift with punctuation on Windows", () => {
     ).toBeFalsy();
   });
 });
+
+describe("Recording Ctrl+Plus on Windows", () => {
+  it("records a + typed with Shift as Ctrl+Plus, which the menu matcher runs", () => {
+    const typed = {
+      altKey: false,
+      code: "Equal",
+      ctrlKey: true,
+      key: "+",
+      metaKey: false,
+      shiftKey: true,
+    };
+
+    const recorded = recordPress(typed, "app", false);
+
+    expect(recorded).toStrictEqual({
+      binding: "CommandOrControl+Plus",
+      kind: "keys",
+    });
+    expect(
+      changeShortcut({}, "newNote", "CommandOrControl+Plus", false).ok
+    ).toBeTruthy();
+  });
+});

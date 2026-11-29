@@ -668,7 +668,10 @@ export const recordPress = (
   const key = pressedKey(press) ?? press.key;
   const modifiers = new Set<Modifier>();
 
-  if (press.shiftKey) {
+  // Windows menu keys can't tell Ctrl+Plus from Ctrl+Shift+Plus; a + typed with Shift (US ⇧=) is Ctrl+Plus.
+  const typedPlus = !mac && scope === "app" && key === "Plus";
+
+  if (press.shiftKey && !typedPlus) {
     modifiers.add("Shift");
   }
 
