@@ -69,26 +69,30 @@ export const originName = (origin: string): string =>
 /**
  * The folder the file was in, written from the home folder as "~" (~/Projects
  * on a Mac, ~\Documents on Windows), so it never names the user; else as it
- * is. Windows tells no capitals apart in a path, a Mac's names here do.
+ * is. Names compare composed, as a Mac's disk does, which hands over either
+ * spelling of an accent. Windows tells no capitals apart in a path, a Mac's
+ * names here do.
  */
 export const shownFolder = (origin: string, home: string | null): string => {
   const folder = originFolder(origin);
   const form = formOf(folder);
-  const root = home?.replace(/[\\/]+$/u, "") ?? "";
+  const root = (home ?? "").replace(/[\\/]+$/u, "").normalize("NFC");
 
   if (form === null || root === "" || formOf(root) !== form) {
     return folder;
   }
 
+  const composed = folder.normalize("NFC");
+
   const fold = (path: string) =>
     form === "windows" ? path.toLowerCase() : path;
 
   const inHome =
-    fold(folder) === fold(root) ||
-    (SEPARATORS[form].test(folder.charAt(root.length)) &&
-      fold(folder).startsWith(fold(root)));
+    fold(composed.slice(0, root.length)) === fold(root) &&
+    (composed.length === root.length ||
+      SEPARATORS[form].test(composed.charAt(root.length)));
 
-  return inHome ? `~${folder.slice(root.length)}` : folder;
+  return inHome ? `~${composed.slice(root.length)}` : folder;
 };
 
 /** What shows a file in its folder, named for the app that does it. */
