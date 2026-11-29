@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ClipboardChangedError } from "./clipboard-changed";
 import { readableClipboard, sameClipboard } from "./clipboard-match";
 import { ConcealedClipboardError } from "./clipboard-privacy";
+import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { captureSelection } from "./selection";
 import type { SelectionDeps } from "./selection";
 
@@ -797,5 +798,70 @@ describe("captureSelection with a private clipboard", () => {
       kind: "text",
       text: "Total ignores the discount",
     });
+  });
+});
+
+describe("captureSelection without the clipboard's change counter", () => {
+  it("leaves an unverifiable clipboard alone and copies nothing", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () =>
+          await Promise.reject(new UnverifiedClipboardError()),
+      })
+    ).resolves.toStrictEqual({
+      kind: "unverified",
+      restored: true,
+      unchecked: false,
+      which: "original",
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("refuses a selection it can't verify and puts the original clipboard back", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () =>
+          await Promise.reject(new UnverifiedClipboardError()),
+      })
+    ).resolves.toStrictEqual({
+      kind: "unverified",
+      restored: true,
+      unchecked: false,
+      which: "selection",
+    });
+    expect(clip.restoredWith).toStrictEqual([clip.snapshot]);
+    expect(clip.content()).toBe("earlier");
+  });
+
+  it("keeps a verified capture but stops restoring once the clipboard can't be checked", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The original reads fine; the post-copy read can't be verified.
+          return snapshots === 1
+            ? await clip.deps.snapshot()
+            : await Promise.reject(new UnverifiedClipboardError());
+        },
+      })
+    ).resolves.toMatchObject({
+      kind: "text",
+      restored: false,
+      text: "x",
+      unchecked: false,
+    });
+    expect(clip.restoredWith).toHaveLength(0);
   });
 });

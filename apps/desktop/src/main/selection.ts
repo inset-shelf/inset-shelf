@@ -1,5 +1,6 @@
 import { ClipboardChangedError } from "./clipboard-changed";
 import { ConcealedClipboardError } from "./clipboard-privacy";
+import { UnverifiedClipboardError } from "./clipboard-unverified";
 
 /** What a copy of the selection put on the clipboard, all from one read: "" for any part it hasn't. */
 export interface CopiedSelection {
@@ -11,14 +12,18 @@ export interface CopiedSelection {
 
 /** S is whatever the clipboard returns as a full copy of its content; it only goes back in. */
 export interface SelectionDeps<S> {
-  /** Throws ConcealedClipboardError on a private clipboard, ClipboardChangedError when it changed while read. */
+  /**
+   * Throws ConcealedClipboardError on a private clipboard, ClipboardChangedError when it changed while read,
+   * UnverifiedClipboardError when it couldn't be checked for a change.
+   */
   readonly snapshot: () => Promise<S>;
   readonly restore: (snapshot: S) => Promise<void>;
   readonly clear: () => void;
   /**
    * The copied text, HTML and source page, from one read checked for the private marks, so none of them
-   * can come from a newer copy than the check saw. Throws ConcealedClipboardError on a private selection;
-   * "" text when the clipboard changed while it was read.
+   * can come from a newer copy than the check saw. Throws ConcealedClipboardError on a private selection,
+   * UnverifiedClipboardError when the read couldn't be checked for a change; "" text when the clipboard
+   * changed while it was read.
    */
   readonly readSelection: () => Promise<CopiedSelection>;
   /** Sends the copy shortcut to the app in front. */
@@ -90,11 +95,28 @@ export type SelectionResult =
   | (PutBackResult & {
       readonly kind: "concealed";
       readonly which: "original" | "selection";
+    })
+  /**
+   * The clipboard couldn't be checked for a change while it was read (no change counter), so nothing read
+   * from it can be known free of a private copy: the capture stopped, as for a private clipboard.
+   */
+  | (PutBackResult & {
+      readonly kind: "unverified";
+      readonly which: "original" | "selection";
     });
 
-/** A failed read is no snapshot, except for a private clipboard, which ends the capture. */
-const orNull = (error: Error): null => {
+/** The read errors that end the capture at once: "concealed" or "unverified", else null. */
+const refusal = (error: Error): "concealed" | "unverified" | null => {
   if (error instanceof ConcealedClipboardError) {
+    return "concealed";
+  }
+
+  return error instanceof UnverifiedClipboardError ? "unverified" : null;
+};
+
+/** A failed read is no snapshot, except for a private or unverifiable clipboard, which ends the capture. */
+const orNull = (error: Error): null => {
+  if (refusal(error) !== null) {
     throw error;
   }
 
@@ -398,9 +420,11 @@ export const captureSelection = async <S>(
       SNAPSHOT_RETRY_MS
     );
   } catch (error) {
-    if (error instanceof ConcealedClipboardError) {
+    const refused = error instanceof Error ? refusal(error) : null;
+
+    if (refused !== null) {
       return {
-        kind: "concealed",
+        kind: refused,
         restored: true,
         unchecked: false,
         which: "original",
@@ -425,17 +449,19 @@ export const captureSelection = async <S>(
   try {
     polled = await pollText(deps, copiedAt + POLL_MS * POLL_LIMIT, until);
   } catch (error) {
-    if (!(error instanceof ConcealedClipboardError)) {
+    const refused = error instanceof Error ? refusal(error) : null;
+
+    if (refused === null) {
       throw error;
     }
 
-    // The clipboard was cleared for the copy and now holds a private selection: it goes back to what
+    // The clipboard was cleared for the copy and now holds a private (or unverifiable) selection: it goes back to what
     // it held, as one write, without waiting out a hold. One look says whether it took: a failed write,
     // or a clipboard still private or unreadable, may still hold the private selection.
     const restored = await putBackOnce(deps, saved);
 
     return {
-      kind: "concealed",
+      kind: refused,
       restored,
       unchecked: false,
       which: "selection",
@@ -457,14 +483,20 @@ export const captureSelection = async <S>(
   try {
     ended = await restoreAfter(deps, saved, { html, text }, until);
   } catch (error) {
-    if (!(error instanceof ConcealedClipboardError)) {
+    const refused = error instanceof Error ? refusal(error) : null;
+
+    if (refused === null) {
       throw error;
     }
 
     // A password manager wrote a private item meanwhile: it is the user's newer copy, so the restore
-    // stops and leaves it. The capture is kept: it came from a read that saw no private mark before or
-    // after it, so it was copied before the private item.
-    ended = { restored: true, unchecked: false };
+    // stops and leaves it. Or the clipboard can't be checked any more, so a newer copy can't be told
+    // apart: the restore stops without writing. The capture is kept either way: it came from a read the
+    // change counter vouched for, made before either.
+    ended =
+      refused === "concealed"
+        ? { restored: true, unchecked: false }
+        : { restored: false, unchecked: false };
   }
 
   if (text.trim() === "") {

@@ -7,6 +7,7 @@ import {
   rawFormat,
   readUnconcealed,
 } from "./clipboard-privacy";
+import { UnverifiedClipboardError } from "./clipboard-unverified";
 
 const DWORD = (value: number): Buffer => {
   const buffer = Buffer.alloc(4);
@@ -130,101 +131,53 @@ const concealed = {
   "text/plain": "hunter2",
 };
 
+/** A change counter that stays at `value`, or moves by one each time `bump()` is called. */
+const counter = (initial = 7) => {
+  let value = initial;
+
+  return {
+    bump: () => {
+      value += 1;
+    },
+    read: async () => await Promise.resolve(value),
+  };
+};
+
 describe(readUnconcealed, () => {
-  it("returns every format of an unmarked clipboard", async () => {
-    const read = liveClipboard({ "text/plain": "notes" }, () => {});
-    const contents = await readUnconcealed(read);
-    const text = contents?.[0]?.["text/plain"];
-
-    expect(text instanceof Blob ? await text.text() : null).toBe("notes");
-  });
-
-  it("refuses a private clipboard", async () => {
-    await expect(
-      readUnconcealed(liveClipboard(concealed, () => {}))
-    ).rejects.toBeInstanceOf(ConcealedClipboardError);
-  });
-
-  it("refuses data a password manager copied after the marks were checked", async () => {
-    // The list was unmarked; the private copy lands before its data is read.
-    const read = liveClipboard(
-      { "text/html": "<i>notes</i>", "text/plain": "notes" },
-      (reads, set) => {
-        if (reads === 1) {
-          set(concealed);
-        }
-      }
-    );
-
-    await expect(readUnconcealed(read)).rejects.toBeInstanceOf(
-      ConcealedClipboardError
-    );
-  });
-
-  it("refuses private data read in between two unmarked lists of the same formats", async () => {
-    // The list is unmarked; a private copy lands before its data is read, and an unmarked copy with the
-    // same formats replaces it before the clipboard is listed again.
-    let current = "notes";
-    let lists = 0;
-    let dataReads = 0;
-
-    const read = async () => {
-      lists += 1;
-
-      if (lists === 1) {
-        current = "hunter2";
-      }
-
-      return await Promise.resolve([
-        {
-          getType: async () => {
-            dataReads += 1;
-
-            const value = current;
-
-            if (dataReads === 1) {
-              current = "notes";
-            }
-
-            return await Promise.resolve(new Blob([value]));
-          },
-          types: ["text/plain"],
-        },
-      ]);
-    };
-
-    await expect(readUnconcealed(read)).resolves.toBeNull();
-  });
-
-  it("reads once when the change counter held still", async () => {
+  it("returns every format of an unmarked clipboard, from one read", async () => {
     let lists = 0;
 
     const read = liveClipboard({ "text/plain": "notes" }, () => {
       lists += 1;
     });
 
-    const contents = await readUnconcealed(
-      read,
-      async () => await Promise.resolve(7)
-    );
-
+    const contents = await readUnconcealed(read, counter().read);
     const text = contents?.[0]?.["text/plain"];
 
     expect(text instanceof Blob ? await text.text() : null).toBe("notes");
     expect(lists).toBe(1);
   });
 
+  it("refuses a private clipboard", async () => {
+    await expect(
+      readUnconcealed(
+        liveClipboard(concealed, () => {}),
+        counter().read
+      )
+    ).rejects.toBeInstanceOf(ConcealedClipboardError);
+  });
+
   it("refuses private data read under an unmarked list when the change counter moved", async () => {
     // A private copy lands between the list and its data, and an unmarked copy with the same formats
     // replaces it before anything is listed again: only the counter shows the clipboard changed.
-    let sequence = 1;
+    const sequence = counter();
 
     const read = async () =>
       await Promise.resolve([
         {
           getType: async () => {
-            // The private copy, then the unmarked one: two changes while the data is read.
-            sequence += 2;
+            sequence.bump();
+            sequence.bump();
 
             return await Promise.resolve(new Blob(["hunter2"]));
           },
@@ -232,62 +185,36 @@ describe(readUnconcealed, () => {
         },
       ]);
 
+    await expect(readUnconcealed(read, sequence.read)).resolves.toBeNull();
+  });
+
+  it("refuses a read the change counter can't vouch for before it", async () => {
+    const read = liveClipboard({ "text/plain": "notes" }, () => {});
+
     await expect(
-      readUnconcealed(read, async () => await Promise.resolve(sequence))
-    ).resolves.toBeNull();
+      readUnconcealed(read, async () => await Promise.resolve(null))
+    ).rejects.toBeInstanceOf(UnverifiedClipboardError);
   });
 
-  it("falls back to reading twice when the change counter can't be read after", async () => {
+  it("refuses a read the change counter can't vouch for after it", async () => {
     let calls = 0;
-    let lists = 0;
+    const read = liveClipboard({ "text/plain": "notes" }, () => {});
 
-    const read = liveClipboard({ "text/plain": "notes" }, () => {
-      lists += 1;
-    });
+    await expect(
+      readUnconcealed(read, async () => {
+        calls += 1;
 
-    const contents = await readUnconcealed(read, async () => {
-      calls += 1;
-
-      return await Promise.resolve(calls === 1 ? 7 : null);
-    });
-
-    expect(contents).not.toBeNull();
-    expect(lists).toBe(3);
+        return await Promise.resolve(calls === 1 ? 7 : null);
+      })
+    ).rejects.toBeInstanceOf(UnverifiedClipboardError);
   });
 
-  it("compares large data without holding it whole", async () => {
-    const big = new Uint8Array(3 * 1024 * 1024 + 5).fill(7);
-    const changed = Uint8Array.from(big);
+  it("refuses a read when the change counter fails", async () => {
+    const read = liveClipboard({ "text/plain": "notes" }, () => {});
 
-    changed[changed.length - 1] = 8;
-
-    let reads = 0;
-
-    const read = async () =>
-      await Promise.resolve([
-        {
-          getType: async () => {
-            reads += 1;
-
-            return await Promise.resolve(
-              new Blob([reads === 1 ? big : changed])
-            );
-          },
-          types: ["image/png"],
-        },
-      ]);
-
-    await expect(readUnconcealed(read)).resolves.toBeNull();
-  });
-
-  it("returns null when the clipboard changed while it was read", async () => {
-    const read = liveClipboard({ "text/plain": "notes" }, (reads, set) => {
-      if (reads === 1) {
-        set({ "text/html": "<i>new</i>", "text/plain": "new" });
-      }
-    });
-
-    await expect(readUnconcealed(read)).resolves.toBeNull();
+    await expect(
+      readUnconcealed(read, async () => await Promise.reject(new Error("gone")))
+    ).rejects.toBeInstanceOf(UnverifiedClipboardError);
   });
 });
 

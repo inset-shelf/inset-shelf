@@ -221,6 +221,16 @@ const trayIconPath = (): string => {
 
 /** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
 const selectionProblem = (result: SelectionResult): string | null => {
+  if (result.kind === "unverified") {
+    if (result.which === "original") {
+      return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";
+    }
+
+    return result.restored
+      ? "Inset couldn't check that selection for passwords, so it wasn’t captured."
+      : "Inset couldn't check that selection for passwords, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the selection.";
+  }
+
   if (result.kind === "concealed") {
     if (result.which === "original") {
       return "The clipboard holds something marked private, such as a password, so Inset left it alone and copied nothing. Try again once it has cleared.";
@@ -861,7 +871,7 @@ const start = async (): Promise<void> => {
 
       const problem = selectionProblem(result);
 
-      if (result.kind === "concealed") {
+      if (result.kind === "concealed" || result.kind === "unverified") {
         // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
         controller.setStatus({ problem: null });
 

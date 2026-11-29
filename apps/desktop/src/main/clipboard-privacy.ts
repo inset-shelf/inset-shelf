@@ -1,5 +1,7 @@
 import type { ClipboardBookmark } from "electron";
 
+import { UnverifiedClipboardError } from "./clipboard-unverified";
+
 /**
  * Password managers mark what they put on the clipboard so that clipboard managers and history skip it.
  * Inset Shelf honours the marks: a clipboard marked so is neither read nor rewritten, and a selection
@@ -128,10 +130,6 @@ export class ConcealedClipboardError extends Error {
   }
 }
 
-/** A read's formats, item by item, to tell whether the clipboard changed between two reads. */
-const formatsOf = (items: readonly MarkedItem[]): string =>
-  items.map((item) => item.types.join("\n")).join("\0");
-
 type Contents = readonly Record<string, Blob | ClipboardBookmark>[];
 
 /** Every format's data of one read. Electron fetches each from the clipboard as it is when asked for. */
@@ -147,72 +145,6 @@ const dataOf = async (items: readonly MarkedItem[]): Promise<Contents> =>
       )
     )
   );
-
-/** How much of two Blobs is held in memory at once while they are compared. */
-const CHUNK_BYTES = 1024 * 1024;
-
-/** Whether two Blobs hold the same bytes, compared a chunk at a time so a large image is never copied whole. */
-const sameBlob = async (a: Blob, b: Blob): Promise<boolean> => {
-  if (a === b) {
-    return true;
-  }
-
-  if (a.size !== b.size) {
-    return false;
-  }
-
-  for (let start = 0; start < a.size; start += CHUNK_BYTES) {
-    const end = Math.min(start + CHUNK_BYTES, a.size);
-
-    // oxlint-disable-next-line no-await-in-loop -- one chunk pair at a time keeps the memory bounded.
-    const [left, right] = await Promise.all([
-      a.slice(start, end).arrayBuffer(),
-      b.slice(start, end).arrayBuffer(),
-    ]);
-
-    if (!Buffer.from(left).equals(Buffer.from(right))) {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-const sameValue = async (
-  a: Blob | ClipboardBookmark | undefined,
-  b: Blob | ClipboardBookmark | undefined
-): Promise<boolean> => {
-  if (a instanceof Blob || b instanceof Blob) {
-    return a instanceof Blob && b instanceof Blob && (await sameBlob(a, b));
-  }
-
-  return JSON.stringify(a) === JSON.stringify(b);
-};
-
-/** Whether two reads of the same formats hold the same data, format by format, one format at a time. */
-const sameData = async (a: Contents, b: Contents): Promise<boolean> => {
-  if (a.length !== b.length) {
-    return false;
-  }
-
-  for (const [index, entry] of a.entries()) {
-    const other = b[index] ?? {};
-    const types = Object.keys(entry);
-
-    if (types.length !== Object.keys(other).length) {
-      return false;
-    }
-
-    for (const type of types) {
-      // oxlint-disable-next-line no-await-in-loop -- one format at a time keeps the memory bounded.
-      if (!(await sameValue(entry[type], other[type]))) {
-        return false;
-      }
-    }
-  }
-
-  return true;
-};
 
 /** The format list of a read, refused when it carries a private mark. */
 const unmarked = async (
@@ -230,51 +162,32 @@ const unmarked = async (
 /** The clipboard's change counter (NSPasteboard's changeCount, Windows' clipboard sequence number); null when unknown. */
 export type ClipboardSequence = () => Promise<number | null>;
 
-const noSequence: ClipboardSequence = async () => await Promise.resolve(null);
-
 /**
  * Every format of one clipboard read, with its data, accepted only when the clipboard held still while it
  * was read. Electron takes the format list at once but fetches each format's data later, so a password
- * manager's copy made in between would be read under an unmarked list.
+ * manager's copy made in between would be read under an unmarked list. The system's change counter
+ * (`sequence`) is read before the format list and after the last format's data, and the read is kept only
+ * when it is the same: the marks checked and the data kept are then from one and the same copy.
  *
- * With the system's change counter (`sequence`), the read is kept only when the counter is the same before
- * the format list and after the last format's data: the marks checked and the data kept are then from one
- * and the same copy. A counter that moved means a newer copy: null.
- *
- * Without it (the counter couldn't be read), the data is read twice, each time between two format lists
- * checked for the private marks, and kept only when every list is the same and both reads match byte for
- * byte: data a private copy put there would have to be read twice under unmarked lists.
- *
- * Throws ConcealedClipboardError on a private clipboard; null when the clipboard changed while it was read.
+ * Throws ConcealedClipboardError on a private clipboard, UnverifiedClipboardError when the counter
+ * couldn't be read before or after; null when the clipboard changed while it was read.
  */
 export const readUnconcealed = async (
   read: () => Promise<readonly MarkedItem[]>,
-  sequence: ClipboardSequence = noSequence
+  sequence: ClipboardSequence
 ): Promise<Contents | null> => {
   const before = await sequence().catch(() => null);
-  const first = await unmarked(read);
-  const contents = await dataOf(first);
 
-  if (before !== null) {
-    const after = await sequence().catch(() => null);
-
-    if (after !== null) {
-      return after === before ? contents : null;
-    }
+  if (before === null) {
+    throw new UnverifiedClipboardError();
   }
 
-  const middle = await unmarked(read);
+  const contents = await dataOf(await unmarked(read));
+  const after = await sequence().catch(() => null);
 
-  if (formatsOf(middle) !== formatsOf(first)) {
-    return null;
+  if (after === null) {
+    throw new UnverifiedClipboardError();
   }
 
-  const again = await dataOf(middle);
-  const last = await unmarked(read);
-
-  if (formatsOf(last) !== formatsOf(first)) {
-    return null;
-  }
-
-  return (await sameData(contents, again)) ? contents : null;
+  return after === before ? contents : null;
 };
