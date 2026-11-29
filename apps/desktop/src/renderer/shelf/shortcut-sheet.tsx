@@ -26,7 +26,8 @@ const api = shelfBridge();
 
 /** A message under a row: why its keys were refused, or that another app holds them. */
 interface RowProblem {
-  readonly id: ShortcutId;
+  /** Null when the message is about the whole list (Reset All). */
+  readonly id: ShortcutId | null;
   readonly message: string;
 }
 
@@ -256,9 +257,7 @@ export const ShortcutSheet = ({
     void (async () => {
       const result = await api.resetShortcut(id);
 
-      setProblem(
-        result.ok || id === null ? null : { id, message: result.message }
-      );
+      setProblem(result.ok ? null : { id, message: result.message });
     })();
   };
 
@@ -326,6 +325,14 @@ export const ShortcutSheet = ({
             </Dialog.Close>
           </div>
           <div className="px-3.5 pt-2 pb-4">
+            {problem?.id === null && (
+              <p
+                className="text-destructive pt-1 text-xs leading-snug"
+                role="alert"
+              >
+                {problem.message}
+              </p>
+            )}
             <p className="text-muted-foreground pt-1 text-xs leading-snug">
               Click a shortcut to change it, for example when another app uses
               the same keys.

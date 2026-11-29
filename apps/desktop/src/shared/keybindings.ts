@@ -248,6 +248,19 @@ const writeCombination = (combination: Combination): string =>
     combination.key,
   ].join("+");
 
+/** Windows reports the shifted character (< for Shift+,), so such a menu key can't be told apart. */
+const shiftedPunctuationProblem = (
+  combination: Combination,
+  scope: ShortcutScope,
+  mac: boolean
+): string | null =>
+  scope === "app" &&
+  !mac &&
+  combination.modifiers.has("Shift") &&
+  (PUNCTUATION.has(combination.key) || combination.key === "Plus")
+    ? `Shift can’t go with ${combination.key} on Windows. Use Alt, or another key.`
+    : null;
+
 /** Why a binding can't be used for this scope, or null when it can. */
 const fitProblem = (
   binding: string,
@@ -273,6 +286,12 @@ const fitProblem = (
   }
 
   const { modifiers } = combination;
+
+  const shifted = shiftedPunctuationProblem(combination, scope, mac);
+
+  if (shifted !== null) {
+    return shifted;
+  }
 
   if (scope === "app") {
     return modifiers.has("CommandOrControl") &&
@@ -424,6 +443,11 @@ const holderOf = (
 
   if (reserved !== undefined) {
     return reserved.label;
+  }
+
+  // The drawing's Duplicate always answers to ⌘D, so no other action may take it.
+  if (id !== "description" && identity("CommandOrControl+D", mac) === wanted) {
+    return "Duplicate in the drawing";
   }
 
   const other = SHORTCUT_IDS.find((candidate) => {

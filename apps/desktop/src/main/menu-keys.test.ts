@@ -227,3 +227,26 @@ describe(menuEntryForKey, () => {
     ).toBe("On");
   });
 });
+
+describe("Plus", () => {
+  it("matches Ctrl+Plus, which Windows reports as + with Shift", () => {
+    const accelerator = parseAccelerator("CommandOrControl+Plus");
+
+    expect(accelerator).not.toBeNull();
+    expect(
+      accelerator !== null &&
+        matchesAccelerator(
+          {
+            alt: false,
+            control: true,
+            isAutoRepeat: false,
+            key: "+",
+            meta: false,
+            shift: true,
+            type: "keyDown",
+          },
+          accelerator
+        )
+    ).toBeTruthy();
+  });
+});

@@ -44,11 +44,13 @@ export const createGlobalShortcuts = (
 
   const take = (): void => {
     release();
-    failed = [];
 
+    // While paused nothing is tried, so the last known failures stay shown.
     if (paused || keys === null) {
       return;
     }
+
+    failed = [];
 
     const taps = new Map<TapModifier, () => void>();
 

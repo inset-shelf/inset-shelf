@@ -170,13 +170,13 @@ describe(changeShortcut, () => {
   });
 
   it("lets a shortcut take keys another one gave up", () => {
-    const freed = changeShortcut({}, "description", "CommandOrControl+E", true);
+    const freed = changeShortcut({}, "find", "CommandOrControl+G", true);
 
     expect(
       changeShortcut(
         freed.ok ? freed.overrides : {},
         "newNote",
-        "CommandOrControl+D",
+        "CommandOrControl+F",
         true
       )
     ).toMatchObject({ ok: true });
@@ -345,5 +345,30 @@ describe(stepTaps, () => {
     expect(
       fired([...tap("ShiftLeft", 0), ...tap("AltLeft", 200)])
     ).toStrictEqual([]);
+  });
+});
+
+describe("Shift with punctuation on Windows", () => {
+  it("refuses it, since the shifted character can't be matched", () => {
+    expect(
+      changeShortcut({}, "newNote", "Shift+CommandOrControl+,", false).ok
+    ).toBeFalsy();
+    expect(
+      changeShortcut({}, "newNote", "Shift+CommandOrControl+,", true).ok
+    ).toBeTruthy();
+  });
+
+  it("keeps ⌘D for the drawing's Duplicate", () => {
+    expect(
+      changeShortcut({}, "newNote", "CommandOrControl+D", true).ok
+    ).toBeFalsy();
+    expect(
+      changeShortcut(
+        { description: null },
+        "newNote",
+        "CommandOrControl+D",
+        true
+      ).ok
+    ).toBeFalsy();
   });
 });

@@ -51,7 +51,6 @@ export const shortcutSheet = (
     };
   };
 
-  const { description } = keys;
   const click = mac ? "⌘-click" : "Ctrl+click";
   const rangeClick = mac ? "⇧-click" : "Shift+click";
 
@@ -134,9 +133,9 @@ export const shortcutSheet = (
           keys: [k("Up"), k("Down"), k("Left"), k("Right")],
           label: `Nudge 1 px (${k("Shift")} for 10 px)`,
         },
-        // The drawing's Duplicate is Description's key, as in Excalidraw.
+        // Duplicate is ⌘D in the drawing whatever Description's keys are, as in Excalidraw.
         {
-          keys: description === null ? [] : [k(description)],
+          keys: [k("CommandOrControl+D")],
           label: "Duplicate the selection",
         },
         {

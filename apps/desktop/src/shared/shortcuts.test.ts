@@ -38,6 +38,6 @@ describe(shortcutSheet, () => {
     expect(rows.find((row) => row.id === "newNote")?.keys).toStrictEqual([]);
     expect(
       rows.find((row) => row.label === "Duplicate the selection")?.keys
-    ).toStrictEqual(["⌘E"]);
+    ).toStrictEqual(["⌘D"]);
   });
 });

@@ -155,3 +155,21 @@ describe(removeShelfExamples, () => {
     expect(failing.items.size).toBe(0);
   });
 });
+
+describe("Inset Shelf's tutorial with the user's own keys", () => {
+  it("teaches the keys the user chose", () => {
+    const keys = resolveShortcuts(
+      { captureSelection: "DoubleControl", newDrawing: null },
+      true
+    );
+
+    const tasks = shelfTasks(true, keys);
+    const save = tasks.find((task) => task.id === SHELF_TASK_IDS.doubleShift);
+    const draw = tasks.find((task) => task.id === SHELF_TASK_IDS.pinOrSketch);
+
+    expect(save?.how).toContain("tap Control twice (⌃ ⌃)");
+    expect(save?.how).not.toContain("Shift");
+    expect(draw?.how.startsWith("+ › New Drawing")).toBeTruthy();
+    expect(draw?.keys).toBeNull();
+  });
+});

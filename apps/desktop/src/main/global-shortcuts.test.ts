@@ -102,4 +102,18 @@ describe(createGlobalShortcuts, () => {
     expect(shortcuts.available("Alt+Command+L")).toBeTruthy();
     expect(shortcuts.available("DoubleAlt")).toBeTruthy();
   });
+
+  it("keeps reporting a failed key while paused, and re-checks it after", () => {
+    const { shortcuts } = setup(["Control+Alt+S"]);
+
+    shortcuts.apply(resolveShortcuts({}, true));
+    shortcuts.pause(true);
+    shortcuts.apply(resolveShortcuts({ newNote: "CommandOrControl+Y" }, true));
+
+    expect(shortcuts.unavailable()).toStrictEqual(["toggleShelf"]);
+
+    shortcuts.pause(false);
+
+    expect(shortcuts.unavailable()).toStrictEqual(["toggleShelf"]);
+  });
 });

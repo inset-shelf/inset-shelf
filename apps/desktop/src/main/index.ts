@@ -28,6 +28,7 @@ import {
   GLOBAL_SHORTCUT_IDS,
   resetShortcut,
   resolveShortcuts,
+  SHORTCUTS,
   tapOf,
 } from "@shared/keybindings";
 import type {
@@ -640,7 +641,7 @@ const start = async (): Promise<void> => {
           },
         }),
       seed: () =>
-        shelfExamples(isMac).flatMap((example) => {
+        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
           const id = controller.apply({
             context: example.context,
             html: null,
@@ -653,7 +654,7 @@ const start = async (): Promise<void> => {
         }),
     },
     firstRun: async () => await Promise.resolve(!ranBefore),
-    hints: shelfHints(isMac),
+    hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
       emitTutorial();
@@ -671,7 +672,7 @@ const start = async (): Promise<void> => {
       nodeStoreFs
     ),
     doneText: checklistDoneText(isMac),
-    tasks: shelfTasks(isMac),
+    tasks: () => shelfTasks(isMac, currentShortcuts()),
     title: CHECKLIST_TITLE,
     whatsNew: {
       current: app.getVersion(),
@@ -1020,15 +1021,18 @@ const start = async (): Promise<void> => {
     unavailable: globalKeys.unavailable(),
   });
 
-  // Recording in Keyboard Shortcuts ends with the window: the global keys come back.
-  shelf.dialogParent.on("blur", () => {
-    globalKeys.pause(false);
-  });
-
   // Set once the menu and the shelf's IPC server exist: they show the keys too.
   let shortcutsChanged = (): void => {
     refreshTray();
   };
+
+  // Recording in Keyboard Shortcuts ends with the window: the global keys come back.
+  shelf.dialogParent.on("blur", () => {
+    if (globalKeys.paused()) {
+      globalKeys.pause(false);
+      shortcutsChanged();
+    }
+  });
 
   /**
    * Keeps a change from Keyboard Shortcuts: saved, then every menu, the
@@ -1925,6 +1929,12 @@ const start = async (): Promise<void> => {
       getShortcuts: shortcutsView,
       recordingShortcut: (on) => {
         globalKeys.pause(on);
+
+        if (!on) {
+          // The keys are tried again: the sheet and the tray learn which ones work.
+          shortcutsChanged();
+        }
+
         e2eLog("recordingShortcut", { on });
       },
       setShortcut: async ({ binding, id }) =>
@@ -2452,7 +2462,12 @@ const start = async (): Promise<void> => {
             field: (field) => {
               // The drawing window has no fields: its ⌘D duplicates the selection, as in Excalidraw.
               if (drawing.isFocused()) {
-                if (field === "description") {
+                // Only ⌘D duplicates: Description's own keys, once moved, do nothing here.
+                if (
+                  field === "description" &&
+                  currentShortcuts().description ===
+                    SHORTCUTS.description.default
+                ) {
                   drawingServer.emit("edit", "duplicate");
                 }
               } else {
@@ -2524,6 +2539,7 @@ const start = async (): Promise<void> => {
 
   refreshAppMenu();
   shortcutsChanged = () => {
+    emitTutorial();
     refreshAppMenu();
     refreshTray();
     shelfServer.emit("shortcuts", shortcutsView());
