@@ -1278,23 +1278,24 @@ const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
     />
   );
 
-/** ⋯, which opens the item's menu under it: shown on the open row, on hover or focus, and as a tick once copied. */
+/**
+ * ⋯, which opens the item's menu under it: shown on the open row, on hover
+ * or focus, and as a tick once copied. It sits in the card's top-right
+ * corner, a field's inset from its edges, in a picture's corner where the
+ * row has one.
+ */
 const MoreButton = ({
   copied,
   onOpen,
-  over,
   shown,
 }: {
   readonly copied: boolean;
   readonly onOpen: RowHandlers["onContextMenu"];
-  /** A picture takes the row's end: ⋯ shows over it, at the same place as on every other row. */
-  readonly over: boolean;
   readonly shown: boolean;
 }) => (
   <span
     className={cn(
-      "-my-0.5 shrink-0",
-      over && "relative z-10 flex w-[calc(var(--preview)-0.75rem)] justify-end",
+      "absolute top-1.5 right-1.5 z-10 flex",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -1326,7 +1327,7 @@ const MoreButton = ({
   </span>
 );
 
-/** How wide a closed row's picture is, narrower in a shelf dragged under 330 px; set on the row, so ⋯'s column over it takes the same width. */
+/** How much of a closed row's end its picture takes, narrower in a shelf dragged under 330 px; set on the row, so the words leave it that room. */
 const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
 
 /** While ⋯ shows over the picture, the picture fades and blurs toward it, at the row's top right, so ⋯ reads on any picture; its far corner stays clear. */
@@ -1414,7 +1415,7 @@ const previewFace = (
 
 /**
  * A closed row's picture (row-parts.ts RowPreview): it fills the row's
- * trailing end, flush with the card's edges inside its border, and counts
+ * trailing end, a field's inset inside the card's edges, and counts
  * the attachments it stands for. A click selects the row, as on its words.
  */
 const TrailingPreview = ({
@@ -1440,7 +1441,7 @@ const TrailingPreview = ({
     <button
       aria-label={label}
       className={cn(
-        "bg-muted border-foreground/10 focus-visible:ring-ring/50 absolute inset-y-0 right-0 flex w-(--preview) items-center justify-center overflow-hidden border-l outline-none focus-visible:ring-3 focus-visible:ring-inset",
+        "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 absolute inset-y-1.5 right-1.5 flex w-[calc(var(--preview)-0.375rem)] items-center justify-center overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 focus-visible:ring-inset",
         onDragStart !== undefined && "cursor-grab active:cursor-grabbing"
       )}
       data-row-keys
@@ -1682,8 +1683,7 @@ const RowView = (props: RowViewProps) => {
           : "border-foreground/10 hover:border-foreground/20",
         props.picked && "bg-primary/10",
         props.dragging && "opacity-40",
-        // The card's corners clip the picture at its end.
-        preview !== null && cn(PREVIEW_ROOM, "overflow-hidden"),
+        preview !== null && PREVIEW_ROOM,
         DROP_LOOK[props.dropLook]
       )}
       data-item-id={item.id}
@@ -1783,10 +1783,14 @@ const RowView = (props: RowViewProps) => {
           />
         ) : null}
       </div>
+      {/* The words keep clear of the picture ⋯ shows over, or of ⋯ alone (24 px) on a row without one. */}
+      <span
+        aria-hidden="true"
+        className="w-[calc(var(--preview,2.25rem)-0.75rem)] shrink-0"
+      />
       <MoreButton
         copied={copied}
         onOpen={props.onContextMenu}
-        over={preview !== null}
         shown={selected || copied}
       />
       {preview === null ? null : (
