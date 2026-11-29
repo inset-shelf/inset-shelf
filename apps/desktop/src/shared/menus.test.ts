@@ -229,6 +229,7 @@ describe(itemMenu, () => {
         context: {
           app: "Safari",
           appLink: null,
+          code: null,
           title: "Status",
           url: "https://status.example.com/",
         },
@@ -246,6 +247,7 @@ describe(itemMenu, () => {
         context: {
           app: "Safari",
           appLink: null,
+          code: null,
           title: "Status",
           url: "https://status.example.com/",
         },
