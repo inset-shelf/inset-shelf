@@ -1718,19 +1718,19 @@ const RowView = (props: RowViewProps) => {
   const rowRef = useRef<HTMLLIElement>(null);
   const [descriptionLines, setDescriptionLines] = useState(0);
   const lastFocused = useRef<EventTarget | null>(null);
-  const shown = useRef({ editing, selected });
+  const wasSelected = useRef(selected);
 
   useRevealOnOpen(rowRef, selected && !editing);
 
-  // Opening or closing the row can take away the control that had the keyboard, such as its first line or its picture: the keyboard stays in the row.
+  // Opening the row can take away the control that had the keyboard, such as its first line or its picture: the keyboard stays in the row. A row that closes leaves it to whatever opened instead.
   useLayoutEffect(() => {
-    const before = shown.current;
+    const opened = selected && !wasSelected.current;
     const last = lastFocused.current;
 
-    shown.current = { editing, selected };
+    wasSelected.current = selected;
 
     if (
-      (before.editing !== editing || before.selected !== selected) &&
+      opened &&
       last instanceof Node &&
       !last.isConnected &&
       (document.activeElement === null ||
