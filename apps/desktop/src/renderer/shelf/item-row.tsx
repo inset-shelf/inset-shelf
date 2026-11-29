@@ -1278,24 +1278,31 @@ const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
     />
   );
 
+/** A chip on a row's picture, which reads on any picture: its +N, and the tile ⋯ sits on. */
+const PICTURE_CHIP =
+  "bg-background/85 text-foreground rounded-sm shadow-xs backdrop-blur-sm";
+
 /**
  * ⋯, which opens the item's menu under it: shown on the open row, on hover
- * or focus, and as a tick once copied. It sits in the card's top-right
- * corner, a field's inset from its edges, in a picture's corner where the
- * row has one.
+ * or focus, and as a tick once copied. Over a picture it sits on a chip 4 px
+ * inside the picture's top-right corner, as +N sits inside its bottom-right;
+ * on a row without one, its icon sits 8 px from the card's top and right.
  */
 const MoreButton = ({
   copied,
   onOpen,
+  onPicture,
   shown,
 }: {
   readonly copied: boolean;
   readonly onOpen: RowHandlers["onContextMenu"];
+  readonly onPicture: boolean;
   readonly shown: boolean;
 }) => (
   <span
     className={cn(
-      "absolute top-1.5 right-1.5 z-10 flex",
+      "absolute z-10 flex",
+      onPicture ? "top-1.5 right-1.5" : "top-px right-px",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -1319,7 +1326,13 @@ const MoreButton = ({
           size="icon-xs"
           variant="ghost"
         >
-          <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
+          {onPicture ? (
+            <span className={cn(PICTURE_CHIP, "flex h-4 items-center px-0.5")}>
+              <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
+            </span>
+          ) : (
+            <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
+          )}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="left">{copied ? "Copied" : "More"}</TooltipContent>
@@ -1329,10 +1342,6 @@ const MoreButton = ({
 
 /** How much of a closed row's end its picture takes, narrower in a shelf dragged under 330 px; set on the row, so the words leave it that room. */
 const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
-
-/** While ⋯ shows over the picture, the picture fades and blurs toward it, at the row's top right, so ⋯ reads on any picture; its far corner stays clear. */
-const VEIL =
-  "bg-background/70 pointer-events-none absolute inset-0 backdrop-blur-sm transition-opacity mask-radial-at-top-right mask-radial-from-40% mask-radial-to-100%";
 
 /** What a row's picture shows, what it is called, and what it does besides selecting the row. */
 interface PreviewFace {
@@ -1422,12 +1431,9 @@ const TrailingPreview = ({
   onContextMenu,
   onSelect,
   preview,
-  veiled,
   ...handlers
 }: {
   readonly preview: RowPreview;
-  /** ⋯ shows as a tick: the veil stays, as ⋯ does. */
-  readonly veiled: boolean;
 } & Pick<
   RowHandlers,
   "attachments" | "onContextMenu" | "onDragImage" | "onOpen" | "onSelect"
@@ -1460,17 +1466,13 @@ const TrailingPreview = ({
       type="button"
     >
       {face}
-      <span
-        aria-hidden="true"
-        className={cn(
-          VEIL,
-          veiled
-            ? "opacity-100"
-            : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-        )}
-      />
       {preview.more === 0 ? null : (
-        <span className="bg-background/85 text-foreground absolute right-1 bottom-1 rounded-sm px-1 text-xs font-medium tabular-nums backdrop-blur-sm">
+        <span
+          className={cn(
+            PICTURE_CHIP,
+            "absolute right-1 bottom-1 px-1 text-xs font-medium tabular-nums"
+          )}
+        >
           +{preview.more}
         </span>
       )}
@@ -1791,6 +1793,7 @@ const RowView = (props: RowViewProps) => {
       <MoreButton
         copied={copied}
         onOpen={props.onContextMenu}
+        onPicture={preview !== null}
         shown={selected || copied}
       />
       {preview === null ? null : (
@@ -1801,7 +1804,6 @@ const RowView = (props: RowViewProps) => {
           onOpen={props.onOpen}
           onSelect={props.onSelect}
           preview={preview}
-          veiled={copied}
         />
       )}
     </li>
