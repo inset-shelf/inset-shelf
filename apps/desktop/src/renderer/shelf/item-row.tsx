@@ -1441,7 +1441,7 @@ const TrailingPreview = ({
     <button
       aria-label={label}
       className={cn(
-        "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 absolute inset-y-1.5 right-1.5 flex w-[calc(var(--preview)-0.375rem)] items-center justify-center overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 focus-visible:ring-inset",
+        "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 absolute inset-y-1.5 right-1.5 flex w-[calc(var(--preview)-0.375rem)] items-center justify-center overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3",
         onDragStart !== undefined && "cursor-grab active:cursor-grabbing"
       )}
       data-row-keys
