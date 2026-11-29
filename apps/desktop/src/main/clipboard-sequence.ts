@@ -18,7 +18,8 @@ const input = $.NSFileHandle.fileHandleWithStandardInput;
 const output = $.NSFileHandle.fileHandleWithStandardOutput;
 for (;;) {
   const data = input.availableData;
-  if (data.length === 0) { break; }
+  // JXA bridges 64-bit NSUInteger as a string ("0" on EOF).
+  if (Number(data.length) === 0) { break; }
   const line = String($.NSPasteboard.generalPasteboard.changeCount) + "\\n";
   output.writeData($(line).dataUsingEncoding($.NSUTF8StringEncoding));
 }

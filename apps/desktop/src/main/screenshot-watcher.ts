@@ -29,10 +29,11 @@ ObjC.bindFunction("getppid", ["int", []]);
 function run() {
   var board = $.NSPasteboard.generalPasteboard;
   var out = $.NSFileHandle.fileHandleWithStandardOutput;
-  var last = board.changeCount;
+  // JXA bridges 64-bit NSInteger as a string; convert so JSON emits a number.
+  var last = Number(board.changeCount);
   while ($.getppid() !== 1) {
     delay(0.3);
-    var count = board.changeCount;
+    var count = Number(board.changeCount);
     if (count !== last) {
       last = count;
       // Each item's own types: the board's list adds converted and legacy names.
