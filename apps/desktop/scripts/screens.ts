@@ -11112,6 +11112,9 @@ const legibleOnPixels = async (
 };
 
 /** ⋯ shows over row n's picture, inside it, and reads on the pixels under it. */
+/** How much the pixels around a focused picture must change for its ring to count as shown. */
+const FOCUS_RING_CONTRAST = 1.3;
+
 const moreOverPicture = async (
   page: Page,
   n: number
@@ -11144,6 +11147,95 @@ const moreOverPicture = async (
   return await legibleOnPixels(page, [
     { at: more.locator("svg"), min: MARK_CONTRAST, what: "⋯ over the picture" },
   ]);
+};
+
+/**
+ * How far the keyboard's ring around row n's picture stands out: the WCAG
+ * contrast, at its strongest, between the inset just left of the picture
+ * with the picture focused and the same pixels once it lets go.
+ */
+const pictureRingContrast = async (page: Page, n: number): Promise<number> => {
+  const picture = preview(page, n);
+  const box = await boxOf(picture);
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: ROW_INSET / 2,
+    x: box.left - ROW_INSET / 2,
+    y: box.top,
+  };
+
+  const ringShot = await page.screenshot({ clip });
+
+  await picture.evaluate((element) => {
+    if (element instanceof HTMLElement) {
+      element.blur();
+    }
+  });
+
+  const bareShot = await page.screenshot({ clip });
+
+  const { bare, ringed: lit } = z
+    .object({ bare: z.array(z.number()), ringed: z.array(z.number()) })
+    .parse(
+      await page.evaluate(
+        async (shots) => {
+          // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+          const pixelsOf = async (data: string): Promise<number[]> => {
+            const response = await fetch(`data:image/png;base64,${data}`);
+            const bitmap = await createImageBitmap(await response.blob());
+            const canvas = document.createElement("canvas");
+
+            const context = canvas.getContext("2d", {
+              willReadFrequently: true,
+            });
+
+            if (context === null) {
+              throw new Error("no 2D canvas");
+            }
+
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            context.drawImage(bitmap, 0, 0);
+
+            return [
+              ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+            ].map((each) => each / 255);
+          };
+
+          return {
+            bare: await pixelsOf(shots.bare),
+            ringed: await pixelsOf(shots.ringed),
+          };
+        },
+        {
+          bare: bareShot.toString("base64"),
+          ringed: ringShot.toString("base64"),
+        }
+      )
+    );
+
+  let best = 1;
+
+  for (let index = 0; index < bare.length; index += 4) {
+    const a = luminance([
+      lit[index] ?? 0,
+      lit[index + 1] ?? 0,
+      lit[index + 2] ?? 0,
+      1,
+    ]);
+
+    const b = luminance([
+      bare[index] ?? 0,
+      bare[index + 1] ?? 0,
+      bare[index + 2] ?? 0,
+      1,
+    ]);
+
+    best = Math.max(best, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+  }
+
+  return best;
 };
 
 /** The pointer rests on row n's words. */
@@ -11247,6 +11339,27 @@ const TRAILING_SCENES: readonly Scene[] = [
     name: "trailing-focus",
     height: KINDS_HEIGHT,
     page: "shelf",
+  },
+  {
+    // The keyboard on a picture rings it in the inset around it, where the picture can't cover the ring.
+    act: async (page) => {
+      await preview(page, 1102).focus();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const ratio = await pictureRingContrast(page, 1102);
+
+      console.log(`  the picture's focus ring: ${ratio.toFixed(2)}:1`);
+
+      return ratio >= FOCUS_RING_CONTRAST
+        ? null
+        : `the focused picture's ring must show around it: ${ratio.toFixed(2)}:1, under ${FOCUS_RING_CONTRAST}:1`;
+    },
+    data: { view: kindsView() },
+    name: "trailing-focus-picture",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
   },
   {
     // Open, the screenshot keeps its first line on top and shows its whole picture under it, in place of the one at its end.
