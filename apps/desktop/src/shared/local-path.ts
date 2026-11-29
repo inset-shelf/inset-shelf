@@ -53,11 +53,12 @@ const UNSAFE_NAME_CHARS = /[<>:"|?*\\/\u0000-\u001F\u007F]/u;
 const TRAILING_DOTS_AND_SPACES = /[.\s]+$/u;
 
 /**
- * Names Windows keeps for devices, alone or before any extension ("NUL", "nul.txt", "COM1.tar.gz"):
- * Explorer can't treat a file so named as a regular file.
+ * Names Windows keeps for devices, alone or before any extension ("NUL", "nul.txt", "COM1.tar.gz"), also
+ * with spaces before the extension ("NUL .txt"), which Windows trims from the stem: Explorer can't treat
+ * a file so named as a regular file. As CPython's ntpath.isreserved checks them.
  */
 const RESERVED_DEVICE_NAME =
-  /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu;
+  /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/iu;
 
 /**
  * A name a stored file keeps and is written under when dragged out: one path

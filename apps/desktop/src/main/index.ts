@@ -67,6 +67,7 @@ import type {
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
 import { gatedLookups } from "./chat-lookups";
+import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
   holdsAgainIn,
@@ -264,13 +265,14 @@ const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
  * The clipboard as it is, to be put back. A clipboard a password manager marked private (concealed or
  * transient) is not copied: the capture ends here, and the clipboard is left untouched. Rewriting it would
  * be the only way to keep it, and a rewrite without the marks would let clipboard managers record the
- * password. A clipboard that changed while it was read is no snapshot, and is read again.
+ * password. A clipboard that changed while it was read is no snapshot: ClipboardChangedError tells the
+ * restore that a newer copy is there, so it is left alone.
  */
 const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
   const contents = await readUnconcealed(readClipboard);
 
   if (contents === null) {
-    throw new Error("The clipboard changed while it was read.");
+    throw new ClipboardChangedError();
   }
 
   return contents;

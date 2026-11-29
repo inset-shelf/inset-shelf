@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { ClipboardChangedError } from "./clipboard-changed";
 import { readableClipboard, sameClipboard } from "./clipboard-match";
 import { ConcealedClipboardError } from "./clipboard-privacy";
 import { captureSelection } from "./selection";
@@ -281,6 +282,26 @@ describe(captureSelection, () => {
     ).resolves.toMatchObject({ restored: false, text: "x" });
     expect(clip.restoredWith).toHaveLength(1);
     expect(clip.html()).toBe("<i>x</i>");
+  });
+
+  it("leaves a newer copy alone when it arrives during the post-copy baseline read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The first read is the original clipboard; the next sees another app copy while it reads.
+          return snapshots === 2
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ kind: "text", restored: false, text: "x" });
+    expect(clip.restoredWith).toHaveLength(0);
   });
 
   it("does not retry when the clipboard cannot be checked for a newer copy", async () => {

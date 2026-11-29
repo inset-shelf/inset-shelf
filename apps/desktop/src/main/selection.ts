@@ -1,3 +1,4 @@
+import { ClipboardChangedError } from "./clipboard-changed";
 import { ConcealedClipboardError } from "./clipboard-privacy";
 
 /** What a copy of the selection put on the clipboard, all from one read: "" for any part it hasn't. */
@@ -10,6 +11,7 @@ export interface CopiedSelection {
 
 /** S is whatever the clipboard returns as a full copy of its content; it only goes back in. */
 export interface SelectionDeps<S> {
+  /** Throws ConcealedClipboardError on a private clipboard, ClipboardChangedError when it changed while read. */
   readonly snapshot: () => Promise<S>;
   readonly restore: (snapshot: S) => Promise<void>;
   readonly clear: () => void;
@@ -99,6 +101,10 @@ const orNull = (error: Error): null => {
   return null;
 };
 
+/** As orNull, but a clipboard that changed while it was read holds a newer copy, never to be put back over. */
+const newerOrNull = (error: Error): "newer" | null =>
+  error instanceof ClipboardChangedError ? "newer" : orNull(error);
+
 /** A snapshot that could be read, waiting for another app to let go of the clipboard; null if it doesn't by `until`. */
 const readSnapshot = async <S>(
   deps: SelectionDeps<S>,
@@ -178,11 +184,20 @@ const baseline = async <S>(
   copied: { readonly html: string; readonly text: string },
   until: number
 ): Promise<Baseline<S>> => {
-  const first = await deps.snapshot().catch(orNull);
+  const read = await deps
+    .snapshot()
+    .then((snapshot) => ({ snapshot }))
+    .catch(newerOrNull);
 
-  if (first === null) {
+  if (read === "newer") {
+    return { kind: "newer" };
+  }
+
+  if (read === null) {
     return { kind: "unread" };
   }
+
+  const first = read.snapshot;
 
   if (deps.readable(first)) {
     return { kind: "read", snapshot: first };

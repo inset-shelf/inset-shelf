@@ -158,6 +158,10 @@ describe("Windows device names", () => {
         "COM1",
         "lpt9.log",
         "COM¹",
+        "NUL .txt",
+        "con  .tar.gz",
+        "CONIN$",
+        "conout$.log",
       ])
     ).toStrictEqual([]);
   });
@@ -179,7 +183,16 @@ describe("Windows device names", () => {
       safeFileName("PRN"),
       safeFileName("com1.tar.gz"),
       safeFileName("aux."),
-    ]).toStrictEqual(["_NUL.txt", "_PRN", "_com1.tar.gz", "_aux"]);
+      safeFileName("NUL .txt"),
+      safeFileName("PRN "),
+    ]).toStrictEqual([
+      "_NUL.txt",
+      "_PRN",
+      "_com1.tar.gz",
+      "_aux",
+      "_NUL .txt",
+      "_PRN",
+    ]);
   });
 });
 

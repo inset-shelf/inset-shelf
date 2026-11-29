@@ -132,23 +132,11 @@ export class ConcealedClipboardError extends Error {
 const formatsOf = (items: readonly MarkedItem[]): string =>
   items.map((item) => item.types.join("\n")).join("\0");
 
-/**
- * Every format of one clipboard read, with its data, checked for the private marks both before the data is
- * read and after. The clipboard can change between listing its formats and reading their data, so a
- * password manager's copy made meanwhile would be read under an unmarked list: the second check, which must
- * see the same formats unmarked, catches it. Throws ConcealedClipboardError on a private clipboard; null
- * when the clipboard changed while it was read, so nothing read can be trusted to belong together.
- */
-export const readUnconcealed = async (
-  read: () => Promise<readonly MarkedItem[]>
-): Promise<readonly Record<string, Blob | ClipboardBookmark>[] | null> => {
-  const items = await read();
+type Contents = readonly Record<string, Blob | ClipboardBookmark>[];
 
-  if (await itemsConcealed(items)) {
-    throw new ConcealedClipboardError();
-  }
-
-  const contents = await Promise.all(
+/** Every format's data of one read. Electron fetches each from the clipboard as it is when asked for. */
+const dataOf = async (items: readonly MarkedItem[]): Promise<Contents> =>
+  await Promise.all(
     items.map(async (item) =>
       Object.fromEntries(
         await Promise.all(
@@ -160,11 +148,67 @@ export const readUnconcealed = async (
     )
   );
 
-  const after = await read();
+const bytesOf = async (value: Blob | ClipboardBookmark): Promise<string> =>
+  value instanceof Blob
+    ? Buffer.from(await value.arrayBuffer()).toString("base64")
+    : JSON.stringify(value);
 
-  if (await itemsConcealed(after)) {
+/** Whether two reads of the same formats hold the same data, format by format. */
+const sameData = async (a: Contents, b: Contents): Promise<boolean> => {
+  const flat = async (contents: Contents): Promise<string[]> =>
+    await Promise.all(
+      contents.flatMap((entry) =>
+        Object.entries(entry).map(
+          async ([type, value]) => `${type}\0${await bytesOf(value)}`
+        )
+      )
+    );
+
+  const [left, right] = await Promise.all([flat(a), flat(b)]);
+
+  return left.length === right.length && left.every((x, i) => x === right[i]);
+};
+
+/** The format list of a read, refused when it carries a private mark. */
+const unmarked = async (
+  read: () => Promise<readonly MarkedItem[]>
+): Promise<readonly MarkedItem[]> => {
+  const items = await read();
+
+  if (await itemsConcealed(items)) {
     throw new ConcealedClipboardError();
   }
 
-  return formatsOf(after) === formatsOf(items) ? contents : null;
+  return items;
+};
+
+/**
+ * Every format of one clipboard read, with its data, accepted only when the clipboard held still while it
+ * was read. Electron takes the format list at once but fetches each format's data later, so a password
+ * manager's copy made in between would be read under an unmarked list. The data is therefore read twice,
+ * each time between two format lists checked for the private marks, and kept only when every list is the
+ * same and both reads match byte for byte: data a private copy put there would have to be read twice
+ * under unmarked lists. Electron exposes no clipboard change counter (NSPasteboard's changeCount, Windows'
+ * clipboard sequence number), which would close the window completely. Throws ConcealedClipboardError on a
+ * private clipboard; null when the clipboard changed while it was read.
+ */
+export const readUnconcealed = async (
+  read: () => Promise<readonly MarkedItem[]>
+): Promise<Contents | null> => {
+  const first = await unmarked(read);
+  const contents = await dataOf(first);
+  const middle = await unmarked(read);
+
+  if (formatsOf(middle) !== formatsOf(first)) {
+    return null;
+  }
+
+  const again = await dataOf(middle);
+  const last = await unmarked(read);
+
+  if (formatsOf(last) !== formatsOf(first)) {
+    return null;
+  }
+
+  return (await sameData(contents, again)) ? contents : null;
 };

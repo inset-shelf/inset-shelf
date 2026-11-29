@@ -161,6 +161,41 @@ describe(readUnconcealed, () => {
     );
   });
 
+  it("refuses private data read in between two unmarked lists of the same formats", async () => {
+    // The list is unmarked; a private copy lands before its data is read, and an unmarked copy with the
+    // same formats replaces it before the clipboard is listed again.
+    let current = "notes";
+    let lists = 0;
+    let dataReads = 0;
+
+    const read = async () => {
+      lists += 1;
+
+      if (lists === 1) {
+        current = "hunter2";
+      }
+
+      return await Promise.resolve([
+        {
+          getType: async () => {
+            dataReads += 1;
+
+            const value = current;
+
+            if (dataReads === 1) {
+              current = "notes";
+            }
+
+            return await Promise.resolve(new Blob([value]));
+          },
+          types: ["text/plain"],
+        },
+      ]);
+    };
+
+    await expect(readUnconcealed(read)).resolves.toBeNull();
+  });
+
   it("returns null when the clipboard changed while it was read", async () => {
     const read = liveClipboard({ "text/plain": "notes" }, (reads, set) => {
       if (reads === 1) {
