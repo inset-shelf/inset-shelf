@@ -12614,68 +12614,52 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // An image or file entry with no title offers Title in Add to item, which opens it with the keyboard in it; a text entry has none to offer.
+    // Add to item never offers Title: an entry's words name it. Only an image or file that already has a title shows it.
     act: async (page) => {
       await details(page, 920);
     },
     check: async (page) => {
       const problems: string[] = [];
-      const image = await addEntries(page);
+      const title = page.getByRole("textbox", { exact: true, name: "Title" });
 
-      if (
-        (await page
-          .getByRole("textbox", { exact: true, name: "Title" })
-          .count()) > 0
-      ) {
-        problems.push("the image entry shows an empty Title");
-      }
+      for (const [n, kind] of [
+        [920, "image"],
+        [922, "file"],
+        [921, "text"],
+      ] as const) {
+        if (n !== 920) {
+          // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+          await backToList(page);
+          // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+          await details(page, n);
+        }
 
-      if (!image.includes("Title")) {
-        problems.push(
-          `the image entry's Add to item offers ${JSON.stringify(image)}`
-        );
-      }
+        // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+        const [offered, shown] = await Promise.all([
+          addEntries(page),
+          title.count(),
+        ]);
 
-      await chooseInAdd(page, /^Title/u);
-      // The field takes the keyboard once the menu has faded out.
-      await page
-        .waitForFunction(
-          "document.activeElement?.getAttribute('aria-label') === 'Title'",
-          null,
-          { timeout: 1500 }
-        )
-        .catch(() => null);
+        if (offered.includes("Title")) {
+          problems.push(`the ${kind} entry's Add to item offers Title`);
+        }
 
-      if ((await focusedLabel(page)) !== "Title") {
-        problems.push(
-          `Title from Add to item left the keyboard on “${await focusedLabel(page)}”`
-        );
+        if (shown > 0) {
+          problems.push(`the ${kind} entry shows an empty Title`);
+        }
       }
 
       await backToList(page);
-      await details(page, 922);
+      await details(page, 11);
 
-      const file = await addEntries(page);
-
-      if (!file.includes("Title")) {
-        problems.push(
-          `the file entry's Add to item offers ${JSON.stringify(file)}`
-        );
-      }
-
-      await backToList(page);
-      await details(page, 921);
-
-      const text = await addEntries(page);
-
-      if (text.includes("Title")) {
-        problems.push("a text entry's Add to item offers Title");
+      if ((await title.count()) !== 1) {
+        problems.push("an image with a title must still show it");
       }
 
       return problems.length === 0 ? null : problems.join("; ");
     },
     data: { view: UNIFORM_VIEW },
-    name: "shelf-uniform-details-add-title",
+    name: "shelf-uniform-details-no-title-to-add",
     page: "shelf",
   },
   {
