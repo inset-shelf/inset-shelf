@@ -10,6 +10,7 @@ import {
   textMark,
 } from "./code-place";
 import { isValidDay, matchesDue, parseSearch } from "./due";
+import { OriginSchema, shownFolder } from "./file-origin";
 import { copiedCode, copiedWords, fencedCode, noteTree } from "./shown-note";
 import type { Copied } from "./shown-note";
 import {
@@ -430,6 +431,8 @@ export const FileItemSchema = z.object({
   ...ItemBase,
   ...MetaFields,
   ...FileFieldsV2,
+  /** Where the file was when it was added, absolute, so its folder can be found again. Shelves from before it, and files that came with no path, have none. */
+  origin: OriginSchema.optional().catch(undefined),
   title: z.string().max(TITLE_MAX).nullable(),
 });
 
@@ -858,6 +861,8 @@ export type MainOp =
       readonly type: "addFile";
       readonly file: StoredFile;
       readonly context: ItemContext | null;
+      /** The path the file was added from (OriginSchema). */
+      readonly origin?: string;
     }
   /** An annotated image takes the place of the old one, with the marks drawn into it, if any; the old files go once this is saved. */
   | {
@@ -1758,7 +1763,7 @@ export const applyOp = (
     }
 
     case "addFile": {
-      return addItem(doc, {
+      const item: FileItem = {
         ...NO_META,
         color: null,
         context: op.context,
@@ -1770,7 +1775,12 @@ export const applyOp = (
         note: "",
         sectionId: doc.activeSectionId,
         title: null,
-      });
+      };
+
+      return addItem(
+        doc,
+        op.origin === undefined ? item : { ...item, origin: op.origin }
+      );
     }
 
     case "editText": {
@@ -1849,9 +1859,13 @@ const KIND_TEXT: Record<ShelfItem["kind"], (item: ShelfItem) => string> = {
 };
 
 /** Everything a search looks at: the item's words, its metadata, where it and its windows came from, and its attachments' names and pin labels. */
-const searchableText = (item: ShelfItem): string =>
+const searchableText = (item: ShelfItem, home: string | null): string =>
   [
     KIND_TEXT[item.kind](item),
+    // The folder a file came from as its row writes it, from home: never the home folder's own parts.
+    item.kind === "file" && item.origin !== undefined
+      ? shownFolder(item.origin, home)
+      : "",
     item.description,
     ...item.steps.map((step) => step.text),
     ...item.windows.flatMap((window) => [
@@ -1884,7 +1898,9 @@ export const groupItems = (
   query: string,
   now: Date = new Date(),
   /** An item shown whatever the search: the one being typed in, whose words may stop matching. */
-  keep: ItemId | null = null
+  keep: ItemId | null = null,
+  /** The user's home folder, which a file's folder is searched from as "~". */
+  home: string | null = null
 ): readonly ItemGroup[] => {
   const { due, terms } = parseSearch(query);
   const filtering = terms.length > 0 || due !== null;
@@ -1898,7 +1914,7 @@ export const groupItems = (
       return false;
     }
 
-    const text = searchableText(item).toLocaleLowerCase();
+    const text = searchableText(item, home).toLocaleLowerCase();
 
     return terms.every((term) => text.includes(term));
   };
@@ -2046,11 +2062,12 @@ const windowLine = (window: WindowRef): string => {
  * An item's metadata as plain-text lines, in the order details shows them:
  * labelled pins, description, steps as a Markdown checklist, the due day and
  * the linked windows. `full` (Copy with Details) adds each window's own
- * description and where the item came from. Empty when there is none.
+ * description and where the item came from, a file's folder from `home` as
+ * "~". Empty when there is none.
  */
 export const detailLines = (
   item: ShelfItem,
-  full = false
+  full: { readonly home: string } | null = null
 ): readonly string[] => {
   const steps = item.steps.filter((step) => step.text.trim() !== "");
   const pins = item.kind === "image" ? item.pins : [];
@@ -2066,12 +2083,12 @@ export const detailLines = (
     ...(item.windows.length === 0 ? [] : ["Windows:"]),
     ...item.windows.flatMap((window) => [
       `- ${windowLine(window)}`,
-      ...(full && window.description.trim() !== ""
+      ...(full !== null && window.description.trim() !== ""
         ? [`  ${window.description.trim()}`]
         : []),
     ]),
     // A code capture's details open with where it came from (codeSource).
-    ...(full &&
+    ...(full !== null &&
     source !== null &&
     (source.app ?? source.title) !== null &&
     codeSource(item) === null
@@ -2086,6 +2103,10 @@ export const detailLines = (
             .filter((part) => part !== null && part !== "")
             .join(" · ")}`,
         ]
+      : []),
+    // The folder from home, never the whole path: the text leaves the app.
+    ...(full !== null && item.kind === "file" && item.origin !== undefined
+      ? [`From: ${shownFolder(item.origin, full.home)}`]
       : []),
   ];
 };
@@ -2130,10 +2151,10 @@ const detailsWords = (item: ShelfItem): string => {
     : `${source}\n\n${fencedCode(item.text, codeLanguage(item))}`;
 };
 
-/** Copy with Details: the title, the words, the page, every piece of metadata, and the attachments by name. */
-export const itemDetailsText = (item: ShelfItem): string =>
+/** Copy with Details: the title, the words, the page, every piece of metadata, and the attachments by name. `home` is the user's home folder. */
+export const itemDetailsText = (item: ShelfItem, home: string): string =>
   withDetails(withUrl(detailsWords(item), item), [
-    ...detailLines(item, true),
+    ...detailLines(item, { home }),
     ...(hasAttachments(item) ? ["Attachments:"] : []),
     ...attachmentNames(item).map((name) => `- ${name}`),
   ]);
@@ -2210,8 +2231,8 @@ const namedPictureHtml = (
 };
 
 /** Copy with Details' words and metadata as HTML: a note's words as the shelf renders them, code under where it came from, then its page and metadata. */
-const detailsHeadHtml = (item: ShelfItem): string => {
-  const details = detailLines(item, true);
+const detailsHeadHtml = (item: ShelfItem, home: string): string => {
+  const details = detailLines(item, { home });
   const shown = shownNote(item);
   const source = codeSource(item);
 
@@ -2238,10 +2259,11 @@ const detailsHeadHtml = (item: ShelfItem): string => {
 export const itemDetailsHtml = (
   item: ShelfItem,
   own: InlinePicture | "missing" | null,
-  attached: InlinePictures
+  attached: InlinePictures,
+  home: string
 ): string =>
   [
-    detailsHeadHtml(item),
+    detailsHeadHtml(item, home),
     ...(own === null || item.kind !== "image"
       ? []
       : [

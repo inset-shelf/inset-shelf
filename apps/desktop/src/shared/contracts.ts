@@ -315,6 +315,8 @@ export const shelfContract = defineContract({
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
     openSettings: send(z.void()),
+    /** Show in Finder or File Explorer in a file's details: main shows the file at the path it was added from, by the item's id alone. */
+    showFile: send(ItemIdSchema),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
     pasteImage: send(

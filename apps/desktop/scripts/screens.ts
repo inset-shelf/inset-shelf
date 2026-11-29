@@ -12827,6 +12827,304 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
   },
 ];
 
+// Where a file came from (release/r11): its folder on the row's second line, and in details' Source with Show in Finder.
+
+/** Where each system keeps the home folder main reports; no part of it may show on the page. */
+const ORIGIN_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Users/anna",
+  windows: "C:\\Users\\anna",
+};
+
+/** A near folder, and one deep enough that the narrowest shelf shows only its end, as each system writes them. */
+const ORIGIN_FOLDERS: Readonly<
+  Record<Platform, { readonly near: string; readonly far: string }>
+> = {
+  macos: {
+    far: "/Users/anna/Documents/Kunden/Rieder Immobilien AG/Angebote 2026/Endfassung",
+    near: "/Users/anna/Projects/Handover",
+  },
+  windows: {
+    far: "C:\\Users\\anna\\Documents\\Kunden\\Rieder Immobilien AG\\Angebote 2026\\Endfassung",
+    near: "C:\\Users\\anna\\Documents\\Handover",
+  },
+};
+
+/** The folders as the shelf writes them, from home. */
+const ORIGIN_SHOWN: Readonly<
+  Record<Platform, { readonly near: string; readonly far: string }>
+> = {
+  macos: {
+    far: "~/Documents/Kunden/Rieder Immobilien AG/Angebote 2026/Endfassung",
+    near: "~/Projects/Handover",
+  },
+  windows: {
+    far: "~\\Documents\\Kunden\\Rieder Immobilien AG\\Angebote 2026\\Endfassung",
+    near: "~\\Documents\\Handover",
+  },
+};
+
+const ORIGIN_ACTION: Readonly<Record<Platform, string>> = {
+  macos: "Show in Finder",
+  windows: "Show in File Explorer",
+};
+
+const originItem = (
+  n: number,
+  folder: string,
+  separator: string,
+  name: string
+) => ({
+  ...base(n, 10 + n - 1200),
+  file: { bytes: 2_480_000, name, stored: `${uuid(n)}.pdf` },
+  kind: "file",
+  note: "",
+  origin: `${folder}${separator}${name}`,
+  title: null,
+});
+
+const originView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const folders = ORIGIN_FOLDERS[platform];
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        originItem(1200, folders.near, separator, "keys.pdf"),
+        originItem(1201, folders.far, separator, "quote-2026-114.pdf"),
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** No part of the home folder shows on the page, in its words or in a tooltip. */
+const noHomeShown = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const home = ORIGIN_HOME[platform];
+
+  const shown = await page.evaluate(() => [
+    document.body.textContent,
+    ...[...document.querySelectorAll("[title]")].map(
+      (each) => each.getAttribute("title") ?? ""
+    ),
+  ]);
+
+  const named = shown.find((each) => each.includes(home));
+
+  return named === undefined
+    ? null
+    : `the page shows the home folder ${home}: “${named}”`;
+};
+
+const OriginLineSchema = z
+  .object({
+    cut: z.boolean(),
+    endShows: z.boolean(),
+    height: z.number(),
+    startShows: z.boolean(),
+    title: z.string().nullable(),
+  })
+  .nullable();
+
+/**
+ * Row n's folder on its second line: one line high, whether it shows cut,
+ * whether its first and last characters lie inside its box, and its
+ * tooltip.
+ */
+const originLine = async (page: Page, n: number, folder: string) =>
+  OriginLineSchema.parse(
+    await item(page, n).evaluate((row, words) => {
+      const text = [...row.querySelectorAll("*")]
+        .flatMap((each) =>
+          [...each.childNodes].filter(
+            (node) => node.nodeType === Node.TEXT_NODE
+          )
+        )
+        .find((node) => node.textContent === words);
+
+      const box = text?.parentElement?.closest("[title], span");
+
+      if (text === undefined || box === null || box === undefined) {
+        return null;
+      }
+
+      const bounds = box.getBoundingClientRect();
+
+      const inside = (start: number) => {
+        const range = new Range();
+
+        range.setStart(text, start);
+        range.setEnd(text, start + 1);
+
+        const { left, right } = range.getBoundingClientRect();
+
+        return left >= bounds.left - 0.5 && right <= bounds.right + 0.5;
+      };
+
+      return {
+        cut: box.scrollWidth > box.clientWidth,
+        endShows: inside(words.length - 1),
+        height: bounds.height,
+        startShows: inside(0),
+        title: box.getAttribute("title"),
+      };
+    }, folder)
+  );
+
+/**
+ * The near folder shows whole on its row's second line, before the file's
+ * size. The far one stays on one line and loses its start, never its end,
+ * and its tooltip gives it whole. No part of home shows.
+ */
+const originRows = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const { far, near: close } = ORIGIN_SHOWN[platform];
+
+  const [whole, cut] = await Promise.all([
+    originLine(page, 1200, close),
+    originLine(page, 1201, far),
+  ]);
+
+  if (whole === null || cut === null) {
+    return `a row's second line doesn't say the folder its file came from: ${JSON.stringify({ cut, whole })}`;
+  }
+
+  if (whole.cut || !whole.startShows || !whole.endShows) {
+    return `“${close}” must show whole: ${JSON.stringify(whole)}`;
+  }
+
+  const sized = await item(page, 1200)
+    .getByText("· 2.5 MB", { exact: true })
+    .isVisible();
+
+  if (!sized) {
+    return "the file's size must follow its folder on the second line";
+  }
+
+  if (cut.height > 17) {
+    return `“${far}” must keep to one line: ${cut.height.toFixed(1)} px high`;
+  }
+
+  if (!cut.cut || cut.startShows || !cut.endShows) {
+    return `“${far}” must lose its start, never its end: ${JSON.stringify(cut)}`;
+  }
+
+  if (cut.title?.startsWith(`${far} · `) !== true) {
+    return `the cut line's tooltip must give the folder whole, not “${cut.title}”`;
+  }
+
+  return await noHomeShown(page, platform);
+};
+
+/** Details' Source gives the folder whole with the action that shows the file, which asks main by the item's id alone. */
+const originDetails = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const view = page.locator("[data-details-view]");
+  const folder = ORIGIN_SHOWN[platform].near;
+
+  if (!(await view.getByText(folder, { exact: true }).isVisible())) {
+    return `details' Source must say “${folder}”`;
+  }
+
+  const action = view.getByRole("button", {
+    exact: true,
+    name: ORIGIN_ACTION[platform],
+  });
+
+  if (!(await action.isVisible())) {
+    return `details' Source has no ${ORIGIN_ACTION[platform]}`;
+  }
+
+  const home = await noHomeShown(page, platform);
+
+  if (home !== null) {
+    return home;
+  }
+
+  await action.click();
+
+  const all = await calls(page);
+
+  const sent = all.filter(
+    (call) => call.call === "showFile" || call.call === "openLink"
+  );
+
+  return isDeepStrictEqual(sent, [{ arg: uuid(1200), call: "showFile" }])
+    ? null
+    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its id alone, not ${JSON.stringify(sent)}`;
+};
+
+const FILE_ORIGIN_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform): Scene[] => [
+  // No layoutCheck: it measures each box inside a card unclipped, and the far folder runs past the card's start by design.
+  {
+    check: async (page) => await originRows(page, platform),
+    data: { view: originView(platform) },
+    name: `file-origin-row-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+  {
+    act: async (page) => {
+      await searchFor(page, "handover");
+    },
+    // Only the folder holds "handover": the file is keys.pdf.
+    check: async (page) => {
+      const folder = ORIGIN_SHOWN[platform].near;
+
+      const marked = await page.evaluate(
+        (id) =>
+          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
+            range instanceof Range &&
+            range.startContainer.parentElement?.closest(
+              `[data-item-id="${id}"]`
+            )
+              ? [
+                  {
+                    in: range.startContainer.textContent ?? "",
+                    words: range.toString(),
+                  },
+                ]
+              : []
+          ),
+        uuid(1200)
+      );
+
+      return marked.some(
+        (each) => each.in === folder && each.words.toLowerCase() === "handover"
+      )
+        ? null
+        : `a search for the folder a file came from must mark it in “${folder}”, not ${JSON.stringify(marked)}`;
+    },
+    data: { view: originView(platform) },
+    name: `file-origin-search-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+  },
+  {
+    act: async (page) => {
+      await details(page, 1200);
+    },
+    check: async (page) => await originDetails(page, platform),
+    data: { view: originView(platform) },
+    layoutCheck: true,
+    name: `file-origin-details-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+]);
+
 const SCENES: readonly Scene[] = [
   {
     check: async (page) => {
@@ -16485,6 +16783,7 @@ const SCENES: readonly Scene[] = [
   ...SPACE_SCENES,
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
+  ...FILE_ORIGIN_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {

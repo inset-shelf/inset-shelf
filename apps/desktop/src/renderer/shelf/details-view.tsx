@@ -9,6 +9,7 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   CheckListIcon,
+  Folder01Icon,
   Location01Icon,
   MoreHorizontalIcon,
   PaintBrush01Icon,
@@ -23,6 +24,7 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
+import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   attachmentName,
   DESCRIPTION_MAX,
@@ -86,7 +88,7 @@ import {
   reopenLabel,
   WindowThumb,
 } from "./item-meta";
-import { LinkList, SourceLine, TextEditor } from "./item-row";
+import { HomeFolder, LinkList, SourceLine, TextEditor } from "./item-row";
 import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
@@ -136,6 +138,8 @@ export interface DetailsProps {
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
   readonly onOpenLink: (url?: string) => void;
+  /** Show in Finder or File Explorer: the file at the path it was added from. */
+  readonly onShowFile: () => void;
   /** All the item's windows when none is given. */
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
@@ -1519,18 +1523,44 @@ const addedText = (item: ShelfItem): string => {
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
 
-/** Where the item came from and the links copied with it; nothing when there are neither. */
+/** The folder a file came from, whole, from home as "~". */
+const FolderLine = ({ origin }: { readonly origin: string }) => (
+  <p className="text-muted-foreground flex min-w-0 items-start gap-1 text-xs">
+    <HugeiconsIcon className="mt-0.5 shrink-0" icon={Folder01Icon} size={12} />
+    <span className="min-w-0 wrap-anywhere">
+      {shownFolder(origin, use(HomeFolder))}
+    </span>
+  </p>
+);
+
+/** Where the item came from (for a file, its folder, with Show in Finder) and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
+  onShowFile,
 }: {
   readonly item: ShelfItem;
   readonly onOpenLink: (url?: string) => void;
-}) =>
-  item.context === null &&
-  (item.kind !== "text" || item.links.length === 0) ? null : (
-    <Field icon={ArrowUpRight01Icon} label="Source">
+  readonly onShowFile: () => void;
+}) => {
+  const origin = item.kind === "file" ? item.origin : undefined;
+
+  return item.context === null &&
+    origin === undefined &&
+    (item.kind !== "text" || item.links.length === 0) ? null : (
+    <Field
+      action={
+        origin === undefined ? null : (
+          <Button onClick={onShowFile} size="xs" variant="quiet">
+            {showFileAction(isMac)}
+          </Button>
+        )
+      }
+      icon={ArrowUpRight01Icon}
+      label="Source"
+    >
       <div className="flex flex-col gap-1">
+        {origin === undefined ? null : <FolderLine origin={origin} />}
         {item.context === null ? null : (
           <div className="flex min-w-0">
             <SourceLine
@@ -1551,6 +1581,7 @@ const SourceField = ({
       </div>
     </Field>
   );
+};
 
 /** The item's linked windows, each to reopen, describe, move or remove; Reopen all when there are several. */
 const WindowsField = ({
@@ -1879,7 +1910,11 @@ export const DetailsView = (props: DetailsProps) => {
           onLinkWindow={props.onLinkWindow}
           onOpenPins={props.onOpenPins}
         />
-        <SourceField item={item} onOpenLink={props.onOpenLink} />
+        <SourceField
+          item={item}
+          onOpenLink={props.onOpenLink}
+          onShowFile={props.onShowFile}
+        />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
         <footer className="text-muted-foreground mt-auto pt-2 text-xs">
           {addedText(item)}

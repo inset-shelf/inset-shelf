@@ -18,6 +18,7 @@ import {
   AttachedImageSchema,
   AttachmentSchema,
   ContextSchema,
+  FileItemSchema,
   ItemIdSchema,
   parseComposer,
   SectionIdSchema,
@@ -1738,5 +1739,84 @@ describe("a capture's words, known again when its file is opened", () => {
     expect(asCaptured(without(undefined))).toBeFalsy();
     expect(asCaptured(without("../../etc"))).toBeFalsy();
     expect(without(42).items[0]?.context?.code).toMatchObject({ file });
+  });
+});
+
+describe("a file entry's origin", () => {
+  const PLAN = { bytes: 10, name: "a.pdf", stored: `${uuid(70)}.pdf` };
+
+  const added = (origin?: string) => {
+    const op: MainOp = { context: null, file: PLAN, type: "addFile" };
+
+    return apply(emptyShelf(INBOX), [
+      origin === undefined ? op : { ...op, origin },
+    ]).doc;
+  };
+
+  /** A file entry as a shelf saved before origins kept it. */
+  const OLD = {
+    attachments: [],
+    color: null,
+    context: null,
+    createdAt: "2026-10-22T10:00:00.000Z",
+    description: "",
+    done: false,
+    due: null,
+    file: PLAN,
+    id: uuid(71),
+    kind: "file",
+    note: "",
+    sectionId: uuid(1),
+    steps: [],
+    title: null,
+    windows: [],
+  };
+
+  it("loads a file entry from before origins as it was", () => {
+    expect(FileItemSchema.parse(OLD)).toStrictEqual(OLD);
+  });
+
+  it.each([
+    "/Users/someone/Projects/a.pdf",
+    "C:\\Users\\someone\\Documents\\a.pdf",
+  ])("keeps the path %s was added from, through a save", (origin) => {
+    const doc = added(origin);
+
+    expect(doc.items[0]).toMatchObject({ kind: "file", origin });
+    expect(parseShelfDocument(JSON.stringify(doc))?.items[0]).toStrictEqual(
+      doc.items[0]
+    );
+  });
+
+  it("adds no origin to a file added without one", () => {
+    expect(added().items[0]).not.toHaveProperty("origin");
+  });
+
+  it.each([
+    ["a relative path", "Projects/a.pdf"],
+    ["a path longer than the shelf keeps", `/${"a".repeat(5000)}`],
+    ["a number", 42],
+  ])("drops an origin that reads odd, keeping the file: %s", (_, odd) => {
+    const { origin, ...rest } = FileItemSchema.parse({ ...OLD, origin: odd });
+
+    expect(origin).toBeUndefined();
+    expect(rest).toStrictEqual(OLD);
+  });
+
+  it("is found by the folder it came from, never by the home folder's own parts", () => {
+    const doc = added("/Users/someone/Projects/Office move/a.pdf");
+    const home = "/Users/someone";
+
+    const found = (query: string) =>
+      groupItems(doc, query, new Date(), null, home).flatMap(
+        (group) => group.items
+      ).length;
+
+    expect([
+      found("office move"),
+      found("~/projects"),
+      found("someone"),
+      found("users"),
+    ]).toStrictEqual([1, 1, 0, 0]);
   });
 });

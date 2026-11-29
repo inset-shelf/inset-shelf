@@ -616,8 +616,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const fromHere = useFromHere(view.here, query, setQuery);
   const now = useNow();
   const [editingId, setEditingId] = useState<ItemId | null>(null);
+
   // The item being typed in stays shown while its words stop matching the search.
-  const groups = fromHere(groupItems(doc, query, now, editingId));
+  const groups = fromHere(
+    groupItems(doc, query, now, editingId, view.home ?? null)
+  );
+
   const { collapsed, setOpen } = useCollapsedSections();
   // A search shows its matches in folded sections too.
   const searching = query.trim() !== "";
@@ -1889,6 +1893,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           }}
           onOpenLink={(url) => {
             api.openLink({ id: detailsItem.id, url });
+          }}
+          onShowFile={() => {
+            api.showFile(detailsItem.id);
           }}
           onReopenWindow={(window) => {
             reopenWindow(detailsItem.id, window);
