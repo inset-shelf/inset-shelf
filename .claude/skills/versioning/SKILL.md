@@ -11,7 +11,7 @@ Inset Shelf follows [Semantic Versioning 2.0.0](https://semver.org): `MAJOR.MINO
 
 **Never create or push a tag without the user's explicit agreement in the current conversation.** A pushed `v*` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
 
-- Propose the tag, the exact commit and the version, then wait for a clear "yes". Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
+- Propose the tag, the exact commit (its full SHA) and the version, then wait for a clear "yes". The agreement is for that SHA only. Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
 - Tag only the **latest commit of `origin/main`**, after `git fetch origin main`. Never tag a feature branch, an older commit or a commit that isn't pushed.
 - Never move, delete or re-push an existing tag. If a release is broken, fix it on `main` and release the next patch version.
 
@@ -34,7 +34,9 @@ Find what changed since the last release:
 
 ```sh
 git fetch origin main --tags
-git log --oneline "$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)..origin/main"
+# --tags: the release tags are lightweight. Stop if there is none, rather than log all of history.
+LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)" || { echo "No release tag found"; exit 1; }
+git log --oneline "$LAST..origin/main"
 ```
 
 ### Before 1.0.0
@@ -64,12 +66,15 @@ Before proposing a tag, check that:
 ## Making the release (only after the user agreed)
 
 ```sh
+APPROVED=<the full SHA the user agreed to>
 git fetch origin main --tags
-VERSION="$(git show origin/main:apps/desktop/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
-git tag -a "v$VERSION" origin/main -m "Inset Shelf v$VERSION"
+# main moved since the agreement: stop and ask again for the new commit.
+test "$(git rev-parse origin/main)" = "$APPROVED" || { echo "origin/main is no longer $APPROVED"; exit 1; }
+VERSION="$(git show "$APPROVED:apps/desktop/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+git tag -a "v$VERSION" "$APPROVED" -m "Inset Shelf v$VERSION"
 git push origin "v$VERSION"
 ```
 
-Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
+The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
 
 If pushing a tag is blocked in this environment (cloud sessions may only push their working branch), don't look for another way. Give the user the commands above to run themselves.
