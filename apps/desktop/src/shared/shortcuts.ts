@@ -15,8 +15,6 @@ export interface ShortcutGroup {
   readonly title: string;
   /** Short context shown beside the heading (for example "Works in every app"). */
   readonly note?: string;
-  /** Framed as the primary section at the top of the sheet. */
-  readonly prominent?: boolean;
   readonly rows: readonly ShortcutRow[];
 }
 
@@ -63,7 +61,6 @@ export const shortcutSheet = (
   return [
     {
       note: "Works in every app",
-      prominent: true,
       rows: [own("captureSelection"), own("toggleShelf")],
       title: "Global",
     },

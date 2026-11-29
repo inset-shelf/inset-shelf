@@ -13,14 +13,15 @@ const pickSeveral = (mac: boolean) =>
     .find((row) => row.label === "Pick several items")?.keys;
 
 describe(shortcutSheet, () => {
-  it("puts the global shortcuts first in their own section", () => {
-    const [first] = shortcutSheet(true, resolveShortcuts({}, true));
+  it("puts the global shortcuts first in their own section on macOS and Windows", () => {
+    for (const mac of [true, false]) {
+      const [first] = shortcutSheet(mac, resolveShortcuts({}, mac));
 
-    expect(first?.title).toBe("Global");
-    expect(first?.prominent).toBeTruthy();
-    expect(
-      first?.rows.flatMap((row) => (row.id === undefined ? [] : [row.id]))
-    ).toStrictEqual([...GLOBAL_SHORTCUT_IDS]);
+      expect(first?.title).toBe("Global");
+      expect(
+        first?.rows.flatMap((row) => (row.id === undefined ? [] : [row.id]))
+      ).toStrictEqual([...GLOBAL_SHORTCUT_IDS]);
+    }
   });
 
   it("writes the clicks that pick several items as each system names them", () => {

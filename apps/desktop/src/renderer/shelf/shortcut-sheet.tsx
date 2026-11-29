@@ -113,29 +113,46 @@ const useRecorder = (
   }, [id]);
 };
 
-const keyButtonStyle = (state: {
+type KeyButtonState =
+  | "default"
+  | "changed"
+  | "removed"
+  | "unavailable"
+  | "recording";
+
+const KEY_BUTTON_TONE: Readonly<Record<KeyButtonState, string>> = {
+  changed:
+    "border-pin/45 bg-pin/14 text-pin-ink hover:border-pin/70 hover:bg-pin/20 dark:bg-pin/22 dark:hover:bg-pin/28",
+  default:
+    "bg-foreground/4 dark:bg-foreground/8 border-foreground/28 hover:border-foreground/50 hover:bg-foreground/8 dark:hover:bg-foreground/14 text-foreground",
+  recording:
+    "border-pin bg-pin/14 text-pin-ink ring-pin/30 dark:bg-pin/22 ring-2",
+  removed:
+    "border-foreground/28 text-muted-foreground hover:border-foreground/50 hover:text-foreground border-dashed bg-transparent font-normal",
+  unavailable:
+    "border-destructive/50 bg-destructive/10 text-destructive hover:border-destructive/75 dark:bg-destructive/18",
+};
+
+/** Precedence: recording > unavailable > removed (also changed) > changed > default. */
+const keyButtonState = (flags: {
   readonly changed: boolean;
   readonly recording: boolean;
   readonly removed: boolean;
   readonly unavailable: boolean;
-}): string => {
-  if (state.recording) {
-    return "border-pin bg-pin/12 text-pin-ink ring-pin/30 ring-2";
+}): KeyButtonState => {
+  if (flags.recording) {
+    return "recording";
   }
 
-  if (state.unavailable) {
-    return "border-destructive/50 bg-destructive/10 text-destructive hover:border-destructive/75";
+  if (flags.unavailable) {
+    return "unavailable";
   }
 
-  if (state.removed) {
-    return "border-foreground/25 text-muted-foreground hover:border-foreground/45 hover:text-foreground border-dashed bg-transparent font-normal";
+  if (flags.removed) {
+    return "removed";
   }
 
-  if (state.changed) {
-    return "border-pin/45 bg-pin/10 text-pin-ink hover:border-pin/70 hover:bg-pin/15";
-  }
-
-  return "bg-background dark:bg-foreground/[0.08] border-foreground/22 hover:border-foreground/45 hover:bg-muted/60 dark:hover:bg-foreground/[0.14] text-foreground";
+  return flags.changed ? "changed" : "default";
 };
 
 const KeyButtonContent = ({
@@ -212,8 +229,10 @@ const EditableRow = ({
             }
             aria-pressed={recording}
             className={cn(
-              "focus-visible:ring-ring/50 inline-flex h-6 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
-              keyButtonStyle({ changed, recording, removed, unavailable })
+              "focus-visible:ring-ring/50 inline-flex h-6 min-w-8 shrink-0 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+              KEY_BUTTON_TONE[
+                keyButtonState({ changed, recording, removed, unavailable })
+              ]
             )}
             onClick={onRecord}
             type="button"
@@ -240,27 +259,32 @@ const EditableRow = ({
 };
 
 /** A built-in shortcut: plain muted text with no button box, so it reads as fixed at a glance. */
-const FixedRow = ({ row }: { readonly row: ShortcutRow }) => (
-  <div className="border-foreground/[0.06] flex min-h-7 items-center gap-3 border-b py-1.5 last:border-b-0">
-    <dt className="text-muted-foreground min-w-0 flex-1 text-sm leading-snug">
-      {row.label}
-    </dt>
-    <dd className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
-      {row.keys.map((keys, index) => (
-        <Fragment key={keys}>
-          {index > 0 && row.keys.length === 2 ? (
-            <span aria-hidden="true" className="text-muted-foreground/45">
-              ·
-            </span>
-          ) : null}
-          <kbd className="font-sans font-normal whitespace-nowrap select-none">
-            {keys}
-          </kbd>
-        </Fragment>
-      ))}
-    </dd>
-  </div>
-);
+const FixedRow = ({ row }: { readonly row: ShortcutRow }) => {
+  // Pairs (← · Esc, L · A) take a dot; longer groups (the four nudge arrows) stay compact without dots.
+  const dotBetween = row.keys.length === 2;
+
+  return (
+    <div className="border-foreground/[0.06] flex min-h-7 items-center gap-3 border-b py-1.5 last:border-b-0">
+      <dt className="text-muted-foreground min-w-0 flex-1 text-sm leading-snug">
+        {row.label}
+      </dt>
+      <dd className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+        {row.keys.map((key, index) => (
+          <Fragment key={key}>
+            {dotBetween && index > 0 ? (
+              <span aria-hidden="true" className="text-muted-foreground/45">
+                ·
+              </span>
+            ) : null}
+            <kbd className="font-sans font-normal whitespace-nowrap select-none">
+              {key}
+            </kbd>
+          </Fragment>
+        ))}
+      </dd>
+    </div>
+  );
+};
 
 /**
  * Keyboard Shortcuts (⌘/, Ctrl+/ on Windows): every key the shelf answers,
@@ -386,19 +410,24 @@ export const ShortcutSheet = ({
               Click a boxed key to change it. Plain keys are built in.
             </p>
             {shortcutSheet(isMac, view.keys).map((group) => {
-              const prominent = group.prominent === true;
+              const isGlobal =
+                group.rows.length > 0 &&
+                group.rows.every(
+                  (row) =>
+                    row.id !== undefined && SHORTCUTS[row.id].scope === "global"
+                );
 
               return (
                 <section
                   aria-label={group.title}
-                  className={prominent ? "pt-1.5 pb-1" : "pt-3.5"}
+                  className={isGlobal ? "pt-1.5 pb-1" : "pt-3.5"}
                   key={group.title}
                 >
                   <div className="flex items-baseline justify-between gap-2 pb-1.5">
                     <h3
                       className={cn(
                         "scroll-mt-13 text-xs font-medium",
-                        prominent ? "text-foreground" : "text-muted-foreground"
+                        isGlobal ? "text-foreground" : "text-muted-foreground"
                       )}
                     >
                       {group.title}
@@ -412,8 +441,8 @@ export const ShortcutSheet = ({
                   <dl
                     className={cn(
                       "flex flex-col",
-                      prominent &&
-                        "bg-muted/45 dark:bg-foreground/[0.04] border-foreground/10 -mx-2 rounded-lg border px-2 py-0.5"
+                      isGlobal &&
+                        "bg-muted/45 dark:bg-foreground/4 border-foreground/10 -mx-2 rounded-lg border px-2 py-0.5"
                     )}
                   >
                     {group.rows.map((row) => {
