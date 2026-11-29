@@ -3725,6 +3725,244 @@ const checkCopyDetails = async (): Promise<void> => {
   }
 };
 
+// Plain Copy of an entry with pictures and files (src/main/copy-commands.ts): read back from the pasteboard by its own items, which Electron's read folds into one.
+
+const COPY_FILES_NOTE = "Two files to send";
+const COPY_PICTURES_NOTE = "Two pasted pictures";
+const COPY_FILE_ENTRY = "Quote 2026-115.pdf";
+const COPY_SHOT_WORDS = "Login screen spacing";
+
+/**
+ * A version 4 shelf, written whole here so it stays one and opens through
+ * its upgrade: a note with two files, one named with a space, a note with
+ * two pasted pictures, a file entry and a screenshot entry with words.
+ */
+const seedCopyShelf = (): void => {
+  const dir = attachmentsDir();
+  const at = new Date().toISOString();
+
+  mkdirSync(dir, { recursive: true });
+
+  /** A file in the data folder, named as the shelf names them, holding `bytes`. */
+  const stored = (n: number, extension: string, bytes: Buffer) => {
+    const name = `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${200 + n}.${extension}`;
+
+    writeFileSync(path.join(dir, name), bytes);
+
+    return { bytes: bytes.length, stored: name };
+  };
+
+  const pdf = Buffer.from("%PDF-1.4\n");
+
+  const attachedFile = (
+    n: number,
+    name: string,
+    extension: string,
+    bytes: Buffer
+  ) => ({
+    addedAt: at,
+    file: { name, ...stored(n, extension, bytes) },
+    id: `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${300 + n}`,
+    kind: "file",
+  });
+
+  /** A 64×48 PNG in the data folder. */
+  const picture = (n: number) => {
+    const { stored: file } = stored(n, "png", TINY_PNG);
+
+    execFileSync("sips", ["-z", "48", "64", path.join(dir, file)], {
+      stdio: "ignore",
+    });
+
+    return { file, heightPx: 48, pixelsPerDip: 1, widthPx: 64 };
+  };
+
+  const pasted = (n: number) => ({
+    addedAt: at,
+    id: `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${300 + n}`,
+    image: picture(n),
+    kind: "image",
+    name: "Pasted image",
+    pins: [],
+  });
+
+  const base = (n: number) => ({
+    attachments: [],
+    color: null,
+    context: null,
+    createdAt: at,
+    description: "",
+    done: false,
+    due: null,
+    id: seedId(n),
+    sectionId: SEED_SECTION,
+    steps: [],
+    windows: [],
+  });
+
+  const note = (n: number, text: string, attachments: readonly unknown[]) => ({
+    ...base(n),
+    attachments,
+    html: null,
+    kind: "text",
+    links: [],
+    text,
+    via: "typed",
+  });
+
+  writeFileSync(
+    path.join(userData, "shelf.json"),
+    `${JSON.stringify({
+      activeSectionId: SEED_SECTION,
+      items: [
+        note(1, COPY_FILES_NOTE, [
+          attachedFile(1, "Offer 2026-114.pdf", "pdf", pdf),
+          attachedFile(2, "floor plan.png", "png", TINY_PNG),
+        ]),
+        note(2, COPY_PICTURES_NOTE, [pasted(3), pasted(4)]),
+        {
+          ...base(3),
+          file: { name: COPY_FILE_ENTRY, ...stored(5, "pdf", pdf) },
+          kind: "file",
+          note: "",
+          title: null,
+        },
+        {
+          ...base(4),
+          image: picture(6),
+          kind: "image",
+          note: COPY_SHOT_WORDS,
+          pins: [],
+          source: null,
+          title: null,
+          via: "screenshot",
+        },
+      ],
+      schemaVersion: 4,
+      sections: [{ id: SEED_SECTION, name: "Inbox" }],
+    })}\n`
+  );
+};
+
+/** The general pasteboard as apps read it: each of its own items' types, the file URLs on it in order, and its plain text. */
+const pastedFiles = () =>
+  z
+    .object({
+      items: z.array(z.array(z.string())),
+      paths: z.array(z.string()),
+      text: z.string(),
+      types: z.array(z.string()),
+    })
+    .parse(
+      JSON.parse(
+        jxa(`ObjC.import("AppKit");
+          const b = $.NSPasteboard.generalPasteboard;
+          const own = b.pasteboardItems;
+          const items = Array.from({ length: Number(own.count) }, (_, i) => ObjC.deepUnwrap(own.objectAtIndex(i).types) || []);
+          const urls = b.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true }));
+          const paths = urls.isNil() ? [] : Array.from({ length: Number(urls.count) }, (_, i) => ObjC.unwrap(urls.objectAtIndex(i).path));
+          const s = b.stringForType($.NSPasteboardTypeString);
+          JSON.stringify({ items, paths, text: s.isNil() ? "" : ObjC.unwrap(s), types: ObjC.deepUnwrap(b.types) || [] });`)
+      )
+    );
+
+/** Selects the row named `name` and copies it with Edit › Copy; what the pasteboard then holds, once the app says it copied. */
+const copyRow = async (name: string) => {
+  pbcopy(CLIPBOARD_SENTINEL);
+
+  const mark = events().length;
+  const selected = await clickElement("AXButton", name);
+
+  await delay(400);
+  menuItem("Edit", "Copy");
+
+  const copied = await waitFor("copied", mark);
+
+  await delay(300);
+
+  const board = pastedFiles();
+
+  console.log(
+    `  ${name}: ${board.items.length} items (${board.items.map((types) => types.join(" ")).join(" · ")}), files ${JSON.stringify(board.paths.map((file) => path.basename(file)))}`
+  );
+
+  return {
+    ...board,
+    copied: selected && copied !== undefined,
+    /** Pasteboard items that hold a file: one per file, whether the words share the first one's or have their own. */
+    fileItems: board.items.filter((types) => types.includes("public.file-url"))
+      .length,
+    names: board.paths.map((file) => path.basename(file)),
+    onDisk:
+      board.paths.length > 0 && board.paths.every((file) => existsSync(file)),
+  };
+};
+
+/** Plain Copy of each seeded entry, read back from the pasteboard. */
+const checkCopyAttachments = async (): Promise<void> => {
+  enableWebAccessibility();
+  showShelfFromTray();
+  await windowShows(COPY_FILES_NOTE, 10);
+
+  const files = await copyRow(COPY_FILES_NOTE);
+
+  record(
+    "copy attachments: a note with two files puts each file on a pasteboard item of its own",
+    files.copied && files.fileItems === 2,
+    `${files.items.length} items, ${files.fileItems} with a file`
+  );
+  record(
+    "copy attachments: both staged files paste in order, the space kept",
+    isDeepStrictEqual(files.names, ["Offer 2026-114.pdf", "floor plan.png"]) &&
+      files.onDisk,
+    JSON.stringify(files.paths)
+  );
+  record(
+    "copy attachments: the plain text is the note's words",
+    files.text === COPY_FILES_NOTE,
+    JSON.stringify(files.text)
+  );
+
+  const pictures = await copyRow(COPY_PICTURES_NOTE);
+
+  record(
+    "copy attachments: two pictures named alike go as files named apart",
+    pictures.copied &&
+      pictures.fileItems === 2 &&
+      isDeepStrictEqual(pictures.names, [
+        "Pasted image.png",
+        "Pasted image 2.png",
+      ]) &&
+      pictures.onDisk &&
+      pictures.text === COPY_PICTURES_NOTE,
+    `${pictures.fileItems} items with a file, ${JSON.stringify(pictures.names)}, ${JSON.stringify(pictures.text)}`
+  );
+
+  const file = await copyRow(COPY_FILE_ENTRY);
+
+  record(
+    "copy attachments: a file entry copies as one item, its staged file and its name",
+    file.copied &&
+      file.items.length === 1 &&
+      isDeepStrictEqual(file.names, [COPY_FILE_ENTRY]) &&
+      file.onDisk &&
+      file.text === COPY_FILE_ENTRY,
+    `${file.items.length} items, ${JSON.stringify(file.names)}, ${JSON.stringify(file.text)}`
+  );
+
+  const shot = await copyRow(COPY_SHOT_WORDS);
+
+  record(
+    "copy attachments: a screenshot with words copies as a PNG and its words",
+    shot.copied &&
+      shot.types.includes("public.png") &&
+      shot.paths.length === 0 &&
+      shot.text === COPY_SHOT_WORDS,
+    `types ${shot.types.join(", ")}, ${JSON.stringify(shot.text)}`
+  );
+  shelfShot("copy-attachments");
+};
+
 // Say why (src/shared/pill.ts): a second Double Shift opens a field in the capture notice; Return saves it.
 
 /** What the source app's text view holds now. */
@@ -4281,6 +4519,14 @@ const SEEDED_TRIALS = new Map(
       seed: () => {
         seedShelf([seedText(1, DROP_TARGET), seedText(2, CLOSED_TARGET)]);
       },
+    },
+    "copy-attachments": {
+      run: async (app) => {
+        await checkCopyAttachments();
+
+        return app;
+      },
+      seed: seedCopyShelf,
     },
     "copy-details": {
       run: async (app) => {

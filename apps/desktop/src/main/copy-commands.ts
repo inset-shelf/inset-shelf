@@ -1,21 +1,22 @@
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
-import { attachmentIn, ownAttachment } from "@shared/entry";
+import { attachmentIn, entryAttachments, hasWords } from "@shared/entry";
 import {
   copiedNote,
   copiesAsShown,
-  hasAttachments,
+  htmlWithPicture,
+  inlineKey,
   itemDetailsHtml,
   itemDetailsText,
   itemsAsList,
   itemTextWithLink,
-  listHtmlWithImage,
+  lonePicture,
 } from "@shared/shelf";
 import type {
+  AttachedImage,
   Attachment,
   AttachmentId,
-  FileItem,
   InlinePicture,
   InlinePictures,
   ItemId,
@@ -25,10 +26,21 @@ import type {
 } from "@shared/shelf";
 
 import type { ClipboardData, CopyGate, Payload } from "./copy-gate";
+import { attachedFileName } from "./export-name";
 
 /** The macOS pasteboard type for a file, which Electron reaches through its raw formats. */
 const MAC_FILE_URL =
   'electron application/osclipboard;format="public.file-url"';
+
+/**
+ * How a Mac copy of several files lays them out. True: the first through
+ * MAC_FILE_URL, on the pasteboard item that holds the words, and the rest
+ * through a URI list, one item each, as Finder copies files. False, the
+ * fallback should a real pasteboard keep fewer files: every file through the
+ * URI list, after an item of the words' own. One file always goes through
+ * MAC_FILE_URL.
+ */
+const MAC_FIRST_FILE_RAW = true;
 
 /** An image item's PNG with its pins drawn in. */
 export interface ExportedPng {
@@ -103,6 +115,87 @@ const itemIn = (doc: ShelfDoc, id: ItemId): ShelfItem | undefined =>
 const htmlBlob = (value: string): Blob =>
   new Blob([value], { type: "text/html" });
 
+const pngBlob = (png: Buffer): Blob => new Blob([png], { type: "image/png" });
+
+/** Words as Copy gives them: text, and the HTML the shelf renders when there is any. */
+const wordsData = (words: ReturnType<typeof copiedNote>): ClipboardData =>
+  words.html === null
+    ? { "text/plain": text(words.text) }
+    : { "text/html": htmlBlob(words.html), "text/plain": text(words.text) };
+
+/** The name a picture or file is copied out under: a file's own, a picture's as a PNG. */
+const copiedName = (attachment: Attachment): string =>
+  attachment.kind === "file"
+    ? attachment.file.name
+    : attachedFileName(attachment);
+
+/** A name as Finder and File Explorer compare them: case and how an accent is spelled don't count. */
+const sameName = (name: string): string => name.normalize("NFC").toLowerCase();
+
+/** `stem 2.ext`, or the first number after it whose name isn't taken. */
+const numbered = (
+  taken: ReadonlySet<string>,
+  stem: string,
+  extension: string,
+  n = 2
+): string => {
+  const name = `${stem} ${n}${extension}`;
+
+  return taken.has(sameName(name))
+    ? numbered(taken, stem, extension, n + 1)
+    : name;
+};
+
+/**
+ * Each of `things` under a name of its own, so a paste into one folder
+ * replaces none: the first to have a name keeps it, and the rest take
+ * " 2", " 3" before the extension, the first number no other name has.
+ */
+const uniqueNames = <T>(
+  things: readonly T[],
+  nameOf: (thing: T) => string
+): readonly (readonly [T, string])[] => {
+  const taken = new Set(things.map((thing) => sameName(nameOf(thing))));
+  const kept = new Set<string>();
+
+  return things.map((thing) => {
+    const name = nameOf(thing);
+
+    if (!kept.has(sameName(name))) {
+      kept.add(sameName(name));
+
+      return [thing, name];
+    }
+
+    const dot = name.lastIndexOf(".");
+
+    const unique =
+      dot > 0
+        ? numbered(taken, name.slice(0, dot), name.slice(dot))
+        : numbered(taken, name, "");
+
+    taken.add(sameName(unique));
+
+    return [thing, unique];
+  });
+};
+
+const uriList = (urls: readonly string[]): Blob =>
+  new Blob([urls.join("\r\n")], { type: "text/uri-list" });
+
+/** Files as Finder and File Explorer copy them, by URL. On Windows a URI list becomes a file drop list (CF_HDROP). */
+const filesData = (urls: readonly string[], mac: boolean): ClipboardData => {
+  const [first, ...rest] = urls;
+
+  if (!mac || first === undefined || (rest.length > 0 && !MAC_FIRST_FILE_RAW)) {
+    return { "text/uri-list": uriList(urls) };
+  }
+
+  return rest.length === 0
+    ? { [MAC_FILE_URL]: new Blob([first]) }
+    : { [MAC_FILE_URL]: new Blob([first]), "text/uri-list": uriList(rest) };
+};
+
 export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   /**
    * Exports pictures for copied HTML in order, scaled down, until the HTML
@@ -149,119 +242,144 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   ): InlinePictures =>
     new Map(
       items.flatMap((item) =>
-        item.attachments.flatMap((attachment) => {
+        entryAttachments(item).flatMap((attachment) => {
           const picture =
             attachment.kind === "image"
               ? inline(attachment, attachment.name)
               : undefined;
 
-          return picture === undefined ? [] : [[attachment.id, picture]];
+          return picture === undefined
+            ? []
+            : [[inlineKey(item, attachment), picture]];
         })
       )
     );
 
-  /** Copy with Details: plain text, and HTML for a note the shelf renders or an item with attachments, their pictures inside it. */
+  /** Copy with Details: plain text, and HTML for words the shelf renders or an entry with pictures or files, its pictures inside it. */
   const detailsData = (item: ShelfItem): Payload => {
     const plain = text(itemDetailsText(item, deps.home));
 
-    if (!copiesAsShown(item) && !hasAttachments(item)) {
+    if (!copiesAsShown(item) && entryAttachments(item).length === 0) {
       return { data: { "text/plain": plain } };
     }
-
-    const inline = inliner();
-
-    const own =
-      item.kind === "image"
-        ? (inline(item, item.note.trim() === "" ? "Image" : item.note) ?? null)
-        : null;
 
     return {
       data: {
         "text/html": htmlBlob(
-          itemDetailsHtml(
-            item,
-            own,
-            attachedPictures([item], inline),
-            deps.home
-          )
+          itemDetailsHtml(item, attachedPictures([item], inliner()), deps.home)
         ),
         "text/plain": plain,
       },
     };
   };
 
-  const fileData = (item: FileItem): Payload => {
-    const file = deps.stageAttachment(
-      item.id,
-      ownAttachment(item),
-      item.file.name
-    );
-
-    if (file === null) {
-      return { problem: "The file can’t be read." };
-    }
-
-    const url = pathToFileURL(file).href;
-
-    // A named copy goes on the clipboard as a file, so it pastes into Finder, Explorer or Mail as itself.
-    return {
-      data: {
-        // On Windows a URI list becomes a file drop list (CF_HDROP).
-        ...(deps.mac
-          ? { [MAC_FILE_URL]: new Blob([url]) }
-          : { "text/uri-list": new Blob([url], { type: "text/uri-list" }) }),
-        "text/plain": text(item.file.name),
-      },
-    };
-  };
-
-  const itemData = (item: ShelfItem): Payload => {
-    if (item.kind === "text") {
-      const words = copiedNote(item);
-
-      return {
-        data:
-          words.html === null
-            ? { "text/plain": text(words.text) }
-            : {
-                "text/html": htmlBlob(words.html),
-                "text/plain": text(words.text),
-              },
-      };
-    }
-
-    if (item.kind === "file") {
-      return fileData(item);
-    }
-
-    const exported = deps.exportImage(item);
+  /**
+   * One picture with the words: the picture as itself, so it pastes as one,
+   * and the words as text beside it, in HTML with the picture inside it when
+   * the shelf renders them, so apps that paste formatting keep both.
+   */
+  const pictureData = (item: ShelfItem, picture: AttachedImage): Payload => {
+    const exported = deps.exportImage(picture);
 
     if (exported === null) {
       return { problem: "The image can’t be read." };
     }
 
-    const image = new Blob([exported.png], { type: "image/png" });
+    const image = pngBlob(exported.png);
 
-    // The note travels as text next to the image, so a chat box can take both.
+    if (!hasWords(item)) {
+      return { data: { "image/png": image } };
+    }
+
+    const words = copiedNote(item);
+
+    const inline =
+      words.html === null ? undefined : inliner()(picture, picture.name);
+
     return {
-      data:
-        item.note.trim() === ""
-          ? { "image/png": image }
-          : { "image/png": image, "text/plain": text(item.note) },
+      data: {
+        ...wordsData(
+          words.html === null || inline === undefined || inline === "missing"
+            ? words
+            : { ...words, html: htmlWithPicture(words.html, inline) }
+        ),
+        "image/png": image,
+      },
     };
   };
 
   /**
-   * Items as one numbered list, with the first image (pins drawn in) in its
-   * HTML, so apps that paste formatting show the picture with the words and
-   * the rest keep the words. Without any words, the image alone.
+   * Pictures and files as files, under names that differ, and the words as
+   * text, else the files' names. No HTML: an app that takes it would paste
+   * the words and leave the files.
+   */
+  const filesPayload = (
+    item: ShelfItem,
+    attachments: readonly Attachment[]
+  ): Payload => {
+    const staged = uniqueNames(attachments, copiedName).map(
+      ([attachment, name]) => ({
+        attachment,
+        file: deps.stageAttachment(item.id, attachment, name),
+        name,
+      })
+    );
+
+    const unread = staged.find(({ file }) => file === null);
+
+    if (unread !== undefined) {
+      return {
+        problem:
+          unread.attachment.kind === "file"
+            ? "The file can’t be read."
+            : "The image can’t be read.",
+      };
+    }
+
+    const urls = staged.flatMap(({ file }) =>
+      file === null ? [] : [pathToFileURL(file).href]
+    );
+
+    return {
+      data: {
+        ...filesData(urls, deps.mac),
+        "text/plain": text(
+          hasWords(item)
+            ? copiedNote(item).text
+            : staged.map(({ name }) => name).join("\n")
+        ),
+      },
+    };
+  };
+
+  /**
+   * Plain Copy: the entry's words, with its pictures and files. One picture
+   * goes as a picture; any file, or several pictures, go as files.
+   */
+  const entryPayload = (item: ShelfItem): Payload => {
+    const attachments = entryAttachments(item);
+    const [first, ...more] = attachments;
+
+    if (first === undefined) {
+      return { data: wordsData(copiedNote(item)) };
+    }
+
+    return first.kind === "image" && more.length === 0
+      ? pictureData(item, first)
+      : filesPayload(item, attachments);
+  };
+
+  /**
+   * Entries as one numbered list, each one's pictures under its line in the
+   * HTML, and the first lone picture (pins drawn in) after it, so apps that
+   * paste formatting show the pictures with the words and the rest keep the
+   * words. Without any line, that picture alone.
    */
   const listData = (items: readonly ShelfItem[]): Payload => {
-    const list = itemsAsList(items, attachedPictures(items, inliner()));
-    const firstImage = items.find((item) => item.kind === "image");
-
-    const exported =
-      firstImage === undefined ? null : deps.exportImage(firstImage);
+    const listed = items.filter((item) => lonePicture(item) === null);
+    const list = itemsAsList(listed, attachedPictures(listed, inliner()));
+    const lone = items.map(lonePicture).find((picture) => picture !== null);
+    const exported = lone === undefined ? null : deps.exportImage(lone);
 
     if (list.count === 0) {
       return exported === null
@@ -274,12 +392,12 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     }
 
     const html =
-      exported === null || firstImage === undefined
+      exported === null || lone === undefined
         ? list.html
-        : listHtmlWithImage(list.html, {
-            alt: firstImage.note.trim() === "" ? "Image" : firstImage.note,
+        : htmlWithPicture(list.html, {
+            alt: lone.name,
             base64: exported.png.toString("base64"),
-            width: exported.widthPx / firstImage.image.pixelsPerDip,
+            width: exported.widthPx / lone.image.pixelsPerDip,
           });
 
     const data: ClipboardData = {
@@ -309,7 +427,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
       const result = await deps.gate.copy([id], (doc) => {
         copied = itemIn(doc, id);
 
-        return copied === undefined ? GONE : itemData(copied);
+        return copied === undefined ? GONE : entryPayload(copied);
       });
 
       if (result.ok && copied !== undefined) {
