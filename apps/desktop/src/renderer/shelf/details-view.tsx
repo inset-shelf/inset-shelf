@@ -1238,31 +1238,23 @@ const Content = (props: ContentProps) => {
 type OptionalField = DetailField | "title";
 
 interface FieldSpec {
-  readonly field: OptionalField;
+  readonly field: DetailField;
   readonly label: string;
   readonly icon: typeof File01Icon;
-  /** The kinds of item that have it. */
-  readonly kinds: readonly ShelfItem["kind"][];
   readonly holds: (item: ShelfItem) => boolean;
   readonly shortcut?: string;
 }
 
-const EVERY_KIND = ["text", "image", "file"] as const;
-
-/** The optional fields, in the order details show them and Add to item offers them. A text item is its text, so it has no title. */
+/**
+ * The optional fields, in the order details show them and Add to item
+ * offers them. Title is not one: an entry's words name it, so only an image
+ * or file that already has a title shows it.
+ */
 const FIELDS: readonly FieldSpec[] = [
-  {
-    field: "title",
-    holds: (item) => titleOf(item) !== null,
-    icon: TextIcon,
-    kinds: ["image", "file"],
-    label: "Title",
-  },
   {
     field: "description",
     holds: (item) => item.description !== "",
     icon: TextAlignLeftIcon,
-    kinds: EVERY_KIND,
     label: "Description",
     shortcut: "CommandOrControl+D",
   },
@@ -1270,7 +1262,6 @@ const FIELDS: readonly FieldSpec[] = [
     field: "steps",
     holds: (item) => item.steps.length > 0,
     icon: CheckListIcon,
-    kinds: EVERY_KIND,
     label: "Next steps",
     shortcut: "Shift+CommandOrControl+S",
   },
@@ -1278,7 +1269,6 @@ const FIELDS: readonly FieldSpec[] = [
     field: "due",
     holds: (item) => item.due !== null,
     icon: Calendar03Icon,
-    kinds: EVERY_KIND,
     label: "Due",
     shortcut: "Shift+CommandOrControl+D",
   },
@@ -1302,10 +1292,10 @@ const AddMenu = ({
   "attachments" | "item" | "onLinkWindow" | "onOpenPins"
 > & {
   readonly addable: readonly FieldSpec[];
-  readonly onAdd: (field: OptionalField) => void;
+  readonly onAdd: (field: DetailField) => void;
 }) => {
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
-  const chosen = useRef<OptionalField | null>(null);
+  const chosen = useRef<DetailField | null>(null);
 
   return (
     <DropdownMenu modal={false}>
@@ -1639,7 +1629,6 @@ export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
   // Fields opened from Add or typed in: one stays when its words are cleared, until details close.
   const [added, setAdded] = useState<ReadonlySet<OptionalField>>(new Set());
-  const [titleFocus, setTitleFocus] = useState(0);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [stepsFocus, setStepsFocus] = useState(0);
   const [dueOpen, setDueOpen] = useState(false);
@@ -1670,13 +1659,15 @@ export const DetailsView = (props: DetailsProps) => {
 
   const current = { ...item, steps: [...steps] };
 
-  const applies = FIELDS.filter((spec) => spec.kinds.includes(item.kind));
-
-  const shown = new Set(
-    applies.flatMap((spec) =>
+  const shown = new Set<OptionalField>(
+    FIELDS.flatMap((spec) =>
       spec.holds(current) || added.has(spec.field) ? [spec.field] : []
     )
   );
+
+  if (titleOf(item) !== null || added.has("title")) {
+    shown.add("title");
+  }
 
   const keep = (field: OptionalField): void => {
     setAdded((fields) =>
@@ -1706,12 +1697,10 @@ export const DetailsView = (props: DetailsProps) => {
     props.onApply({ id: item.id, steps: [...next], type: "setSteps" });
   };
 
-  const open = (field: OptionalField): void => {
+  const open = (field: DetailField): void => {
     keep(field);
 
-    if (field === "title") {
-      setTitleFocus((seq) => seq + 1);
-    } else if (field === "description") {
+    if (field === "description") {
       setDescriptionFocus((seq) => seq + 1);
     } else if (field === "steps") {
       if (steps.length === 0) {
@@ -1799,8 +1788,6 @@ export const DetailsView = (props: DetailsProps) => {
           <Field icon={TextIcon} label="Title">
             <FieldBox field="Title">
               <AutoText
-                autoFocus={titleFocus > 0}
-                key={titleFocus}
                 label="Title"
                 max={TITLE_MAX}
                 multiline={false}
@@ -1903,7 +1890,7 @@ export const DetailsView = (props: DetailsProps) => {
           onUndoable={props.onUndoable}
         />
         <AddMenu
-          addable={applies.filter((spec) => !shown.has(spec.field))}
+          addable={FIELDS.filter((spec) => !shown.has(spec.field))}
           attachments={props.attachments}
           item={item}
           onAdd={open}
