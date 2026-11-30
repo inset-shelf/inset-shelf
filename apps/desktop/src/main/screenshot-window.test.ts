@@ -217,7 +217,7 @@ const makeView = (overrides: Partial<ScreenshotView> = {}): ScreenshotView => ({
   sections: [{ id: SECTION_ID, name: "Inbox" }],
   seq: 1,
   shortcuts: {
-    attachFiles: "Shift+CommandOrControl+A",
+    attachFiles: "Shift+CommandOrControl+U",
     description: "CommandOrControl+D",
     due: "Shift+CommandOrControl+D",
     newDrawing: "Alt+CommandOrControl+N",

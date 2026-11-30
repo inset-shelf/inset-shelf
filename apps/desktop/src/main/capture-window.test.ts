@@ -197,7 +197,7 @@ const makeView = (overrides: Partial<CaptureView> = {}): CaptureView => ({
   selection: null,
   seq: 1,
   shortcuts: {
-    attachFiles: "Shift+CommandOrControl+A",
+    attachFiles: "Shift+CommandOrControl+U",
     description: "CommandOrControl+D",
     due: "Shift+CommandOrControl+D",
     newDrawing: "Alt+CommandOrControl+N",

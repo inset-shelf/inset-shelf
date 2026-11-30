@@ -25,6 +25,7 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           capture: path.resolve(preload, "capture.ts"),
+          archive: path.resolve(preload, "archive.ts"),
           drawing: path.resolve(preload, "drawing.ts"),
           onboarding: path.resolve(preload, "onboarding.ts"),
           picker: path.resolve(preload, "picker.ts"),
@@ -47,6 +48,7 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           capture: path.resolve(renderer, "capture.html"),
+          archive: path.resolve(renderer, "archive.html"),
           drawing: path.resolve(renderer, "drawing.html"),
           onboarding: path.resolve(renderer, "onboarding.html"),
           picker: path.resolve(renderer, "picker.html"),

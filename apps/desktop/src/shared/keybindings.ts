@@ -23,6 +23,7 @@ export const SHORTCUT_IDS = [
   "copyDetails",
   "copyAsList",
   "open",
+  "openArchive",
   "previousSection",
   "nextSection",
   "description",
@@ -48,7 +49,7 @@ export interface ShortcutDefinition {
 
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   attachFiles: {
-    default: "Shift+CommandOrControl+A",
+    default: "Shift+CommandOrControl+U",
     label: "Attach files",
     scope: "app",
   },
@@ -102,6 +103,11 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   open: {
     default: "CommandOrControl+O",
     label: "Open, or annotate an image",
+    scope: "app",
+  },
+  openArchive: {
+    default: "Shift+CommandOrControl+A",
+    label: "Open Archive",
     scope: "app",
   },
   previousSection: {
@@ -402,6 +408,7 @@ const mapShortcuts = (
   newWindowLink: pick("newWindowLink"),
   nextSection: pick("nextSection"),
   open: pick("open"),
+  openArchive: pick("openArchive"),
   previousSection: pick("previousSection"),
   settings: pick("settings"),
   shortcuts: pick("shortcuts"),

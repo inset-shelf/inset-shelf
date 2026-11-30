@@ -44,6 +44,7 @@ const actions: AppMenuActions = {
   newNote: vi.fn<() => void>(),
   newDrawing: vi.fn<() => void>(),
   newSection: vi.fn<() => void>(),
+  openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
@@ -84,7 +85,7 @@ const appMenuLabels = (setUpPermissions: boolean) =>
 
 const clearItem = (current: ShelfDoc) =>
   submenu(appMenuTemplate({ ...state, doc: current }, actions), "Edit").find(
-    (item) => item.label === "Clear Checked Items"
+    (item) => item.label === "Archive Checked Items"
   );
 
 describe(appMenuTemplate, () => {
@@ -115,6 +116,11 @@ describe(appMenuTemplate, () => {
         checked: false,
         label: "Later",
         type: "radio",
+      },
+      { type: "separator" },
+      {
+        accelerator: "Shift+CommandOrControl+A",
+        label: "Archive",
       },
     ]);
   });
@@ -200,7 +206,7 @@ describe(appMenuTemplate, () => {
       submenu(appMenuTemplate(state, actions, true), "File")
     ).toContainEqual(
       expect.objectContaining({
-        accelerator: "Shift+CommandOrControl+A",
+        accelerator: "Shift+CommandOrControl+U",
         click: actions.attachFiles,
         label: "Attach Files…",
       })

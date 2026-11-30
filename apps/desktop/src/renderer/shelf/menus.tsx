@@ -1,5 +1,6 @@
 import {
   AppWindowIcon,
+  ArchiveIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   ArrowUpRight01Icon,
@@ -69,6 +70,7 @@ type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
 const ICONS: Record<MenuIcon, typeof Copy01Icon> = {
   addHere: InboxDownloadIcon,
   annotate: PaintBrush01Icon,
+  archive: ArchiveIcon,
   check: CheckmarkCircle02Icon,
   checklist: CheckListIcon,
   clear: CleanIcon,

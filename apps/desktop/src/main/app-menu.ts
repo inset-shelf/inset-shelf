@@ -1,5 +1,6 @@
 import type { DetailField, ItemAction } from "@shared/contracts";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
+import { isArchived } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
 import type { MenuItemConstructorOptions } from "electron";
 
@@ -50,6 +51,7 @@ export interface AppMenuActions {
   readonly showMeAround: () => void;
   /** Help › What's New: the latest release's changes come back on the shelf. */
   readonly whatsNew: () => void;
+  readonly openArchive: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
   readonly checkForUpdates: () => void;
@@ -183,6 +185,7 @@ const itemSubmenu = (
     ),
     entry("nextSection", "Move to Next Section", keyOf(state, "nextSection")),
     SEPARATOR,
+    entry("archive", "Archive", { accelerator: "A" }, false),
     entry("remove", "Delete", { accelerator: "Backspace" }, false),
   ];
 };
@@ -299,14 +302,28 @@ export const appMenuTemplate = (
       {
         click: actions.clearDone,
         enabled: state.doc.items.some(
-          (item) => item.sectionId === state.doc.activeSectionId && item.done
+          (item) =>
+            !isArchived(item) &&
+            item.sectionId === state.doc.activeSectionId &&
+            item.done
         ),
-        label: "Clear Checked Items",
+        label: "Archive Checked Items",
       },
     ],
   },
   { label: "Item", submenu: itemSubmenu(state, actions) },
-  { label: "View", submenu: sectionItems(state, actions) },
+  {
+    label: "View",
+    submenu: [
+      ...sectionItems(state, actions),
+      SEPARATOR,
+      {
+        ...keyOf(state, "openArchive"),
+        click: actions.openArchive,
+        label: "Archive",
+      },
+    ],
+  },
   {
     label: "Window",
     submenu: [

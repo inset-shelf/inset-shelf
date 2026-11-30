@@ -10,6 +10,7 @@ import {
 } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import {
+  archiveContract,
   captureContract,
   drawingContract,
   onboardingContract,
@@ -26,6 +27,7 @@ import type {
   CaptureDraft,
   CaptureSubmitResult,
   CaptureView,
+  ArchiveView,
   NoticeTone,
   Permission,
   PickerView,
@@ -54,6 +56,8 @@ import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
+  archivedItems,
+  isArchived,
   ItemIdSchema,
   parseComposer,
   resolveSectionId,
@@ -103,6 +107,7 @@ import type {
 
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
+import { createArchiveWindow } from "./archive-window";
 import { nextStash, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 import { createCaptureWindow } from "./capture-window";
@@ -901,6 +906,20 @@ const start = async (): Promise<void> => {
   };
 
   let screenshotContents: WebContents | null = null;
+
+  const archiveWindow = createArchiveWindow({
+    handOff: focusShelf,
+    preload: preloadPath("archive"),
+    url: pageUrl("archive"),
+  });
+
+  let archiveQuerySeq = 0;
+  let archiveQuery: ArchiveView["initialQuery"] = null;
+
+  const archiveView = (): ArchiveView => ({
+    doc: controller.view().doc,
+    initialQuery: archiveQuery,
+  });
 
   const screenshotCard = createScreenshotWindow({
     hasOtherVisibleWindow: () =>
@@ -1716,8 +1735,8 @@ const start = async (): Promise<void> => {
     return result;
   };
 
-  /** Drags an image (with its pin drawn in) or a file out of the shelf as a named file. */
-  const dragOut = async (id: ItemId): Promise<void> => {
+  /** Drags an image (with its pin drawn in) or a file out of a window as a named file. */
+  const dragOut = async (id: ItemId, contents: WebContents): Promise<void> => {
     const item = controller.item(id);
 
     if (item?.kind === "file") {
@@ -1727,7 +1746,7 @@ const start = async (): Promise<void> => {
         try {
           const file = staging.copy(id, item.file.name, stored);
 
-          shelf.webContents.startDrag({
+          contents.startDrag({
             file,
             icon: await app.getFileIcon(file, { size: "normal" }),
           });
@@ -1746,7 +1765,7 @@ const start = async (): Promise<void> => {
       item?.kind === "image" && file !== null ? exportImage(item, file) : null;
 
     if (item?.kind === "image" && exported !== null) {
-      shelf.webContents.startDrag({
+      contents.startDrag({
         file: staging.write(id, exportFileName(item.note), exported.png),
         icon: exported.image.resize({ width: 128 }),
       });
@@ -1806,10 +1825,12 @@ const start = async (): Promise<void> => {
     onCopied: (ids, kind) => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
-      // Checked off as the items are now: one checked off while the copy waited stays checked.
+      // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
-          if (controller.item(id)?.done === false) {
+          const item = controller.item(id);
+
+          if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
           }
         }
@@ -2423,6 +2444,128 @@ const start = async (): Promise<void> => {
     });
   };
 
+  const openItemLink = ({
+    id,
+    url,
+  }: {
+    readonly id: ItemId;
+    readonly url?: string;
+  }): void => {
+    const item = controller.item(id);
+    const fromApp = openingApp(item?.context ?? null, isMac);
+
+    // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
+    if (url === undefined && fromApp !== null) {
+      void openInApp(
+        fromApp,
+        item?.context ?? null,
+        settings.current().chatLookups
+      );
+
+      return;
+    }
+
+    // Only the item's own page or a link in it opens, and only as a web page (http or https).
+    const target =
+      url === undefined
+        ? (item?.context?.url ?? null)
+        : itemAddresses(item, url).find((known) => known === url);
+
+    if (target !== undefined && target !== null && isPageAddress(target)) {
+      void shell.openExternal(target);
+    }
+  };
+
+  const reopenItemWindows = ({
+    id,
+    windowId,
+  }: {
+    readonly id: ItemId;
+    readonly windowId?: WindowRef["id"];
+  }): void => {
+    const windows = controller.item(id)?.windows ?? [];
+
+    for (const window of windows) {
+      if (windowId === undefined || window.id === windowId) {
+        reopenWindow(window);
+      }
+    }
+  };
+
+  const runNativeEdit = (
+    contents: WebContents,
+    action: "copy" | "undo" | "redo" | "selectAll"
+  ): void => {
+    if (action === "copy") {
+      gate.copySelection(contents);
+    } else if (action === "selectAll") {
+      contents.selectAll();
+    } else if (action === "redo") {
+      contents.redo();
+    } else {
+      contents.undo();
+    }
+  };
+
+  const archiveServer = serveContract(
+    archiveContract,
+    {
+      apply: (op) => {
+        // Only the emptied items' staged copies go: a file copied from the shelf may still be on the clipboard.
+        const emptied =
+          op.type === "emptyArchive"
+            ? archivedItems(controller.view().doc).map((item) => item.id)
+            : [];
+
+        controller.apply(op);
+
+        if (op.type === "remove") {
+          staging.clear(op.id);
+        }
+
+        for (const id of emptied) {
+          staging.clear(id);
+        }
+      },
+      close: () => {
+        archiveWindow.close();
+      },
+      copy: copies.copy,
+      copyDetails: copies.copyDetails,
+      copyList: copies.copyList,
+      copySource: copies.copySource,
+      copyWithLink: copies.copyWithLink,
+      getView: archiveView,
+      menuOpen: (open) => {
+        menus.set(archiveWindow.webContents, open);
+      },
+      nativeEdit: (action) => {
+        runNativeEdit(archiveWindow.webContents, action);
+      },
+      openLink: openItemLink,
+      reopenWindow: reopenItemWindows,
+      startDrag: (id) => {
+        void dragOut(id, archiveWindow.webContents);
+      },
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => archiveWindow.webContents,
+    }
+  );
+
+  const openArchive = (query?: string): void => {
+    if (query !== undefined) {
+      archiveQuerySeq += 1;
+      archiveQuery = { query, seq: archiveQuerySeq };
+      archiveServer.emit("view", archiveView());
+    }
+
+    archiveWindow.open();
+  };
+
   const shelfServer = serveContract(
     shelfContract,
     {
@@ -2452,15 +2595,7 @@ const start = async (): Promise<void> => {
       newWindowLink: () => {
         openPicker(null);
       },
-      reopenWindow: ({ id, windowId }) => {
-        const windows = controller.item(id)?.windows ?? [];
-
-        for (const window of windows) {
-          if (windowId === undefined || window.id === windowId) {
-            reopenWindow(window);
-          }
-        }
-      },
+      reopenWindow: reopenItemWindows,
       dismissProblem: () => {
         controller.setStatus({ problem: null });
       },
@@ -2502,15 +2637,7 @@ const start = async (): Promise<void> => {
           resetShortcut(settings.current().shortcuts, id, isMac)
         ),
       nativeEdit: (action) => {
-        if (action === "copy") {
-          gate.copySelection(shelf.webContents);
-        } else if (action === "selectAll") {
-          shelf.webContents.selectAll();
-        } else if (action === "redo") {
-          shelf.webContents.redo();
-        } else {
-          shelf.webContents.undo();
-        }
+        runNativeEdit(shelf.webContents, action);
       },
       newDrawing,
       openHelp,
@@ -2524,30 +2651,9 @@ const start = async (): Promise<void> => {
         // oxlint-disable-next-line no-use-before-define -- the onboarding is made once the quit path it reopens through exists.
         onboarding.open("accessibility");
       },
-      openLink: ({ id, url }) => {
-        const item = controller.item(id);
-        const fromApp = openingApp(item?.context ?? null, isMac);
-
-        // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
-        if (url === undefined && fromApp !== null) {
-          void openInApp(
-            fromApp,
-            item?.context ?? null,
-            settings.current().chatLookups
-          );
-
-          return;
-        }
-
-        // Only the item's own page or a link in it opens, and only as a web page (http or https).
-        const target =
-          url === undefined
-            ? (item?.context?.url ?? null)
-            : itemAddresses(item, url).find((known) => known === url);
-
-        if (target !== undefined && target !== null && isPageAddress(target)) {
-          void shell.openExternal(target);
-        }
+      openLink: openItemLink,
+      openArchive: (query) => {
+        openArchive(query);
       },
       openSettings: () => {
         settingsWindow.open();
@@ -2589,7 +2695,7 @@ const start = async (): Promise<void> => {
         tutorial.showWhatsNew();
       },
       startDrag: (id) => {
-        void dragOut(id);
+        void dragOut(id, shelf.webContents);
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -3351,7 +3457,10 @@ const start = async (): Promise<void> => {
       doc.sections,
       doc.activeSectionId,
       doc.items.some(
-        (item) => item.done && item.sectionId === doc.activeSectionId
+        (item) =>
+          !isArchived(item) &&
+          item.done &&
+          item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
       updater.state(),
@@ -3381,7 +3490,17 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "clearDone" });
             },
             item: (action) => {
-              void commandShelf({ action, kind: "item" });
+              // The Archive copies its own selection; the shelf would show itself and copy something else.
+              if (
+                archiveWindow.isFocused() &&
+                (action === "copyDetails" ||
+                  action === "copyWithLink" ||
+                  action === "copyList")
+              ) {
+                archiveServer.emit("command", { kind: action });
+              } else {
+                void commandShelf({ action, kind: "item" });
+              }
             },
             closeWindow: () => {
               if (captureWindow.isFocused()) {
@@ -3396,6 +3515,8 @@ const start = async (): Promise<void> => {
                 onboarding.close();
               } else if (picker.isFocused()) {
                 picker.close();
+              } else if (archiveWindow.isFocused()) {
+                archiveWindow.close();
               } else if (settingsWindow.isFocused()) {
                 settingsWindow.close();
               } else {
@@ -3410,20 +3531,32 @@ const start = async (): Promise<void> => {
                 captureWindow.webContents.copy();
               } else if (screenshotCard.isFocused()) {
                 screenshotCard.webContents.copy();
+              } else if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "copy" });
               } else {
                 sendCommand?.({ kind: "copy" });
               }
             },
             // The shelf knows what is picked: the picked items, else the section's open ones.
             copyAsList: () => {
-              void commandShelf({ action: "copyList", kind: "item" });
+              if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "copyList" });
+              } else {
+                void commandShelf({ action: "copyList", kind: "item" });
+              }
             },
             find: () => {
-              void commandShelf({ kind: "find" });
+              if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "find" });
+              } else {
+                void commandShelf({ kind: "find" });
+              }
             },
             selectAll: () => {
               if (shelf.isFocused()) {
                 sendCommand?.({ kind: "selectAll" });
+              } else if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "selectAll" });
               } else {
                 // Settings and the drawing's text field keep their own Select All.
                 BrowserWindow.getFocusedWindow()?.webContents.selectAll();
@@ -3502,6 +3635,9 @@ const start = async (): Promise<void> => {
               controller.apply({ id, type: "selectSection" });
             },
             setFloatOnTop,
+            openArchive: () => {
+              openArchive();
+            },
             openSettings: settingsWindow.open,
             restartToUpdate,
             redo: () => {
@@ -3537,6 +3673,8 @@ const start = async (): Promise<void> => {
                 captureWindow.webContents.undo();
               } else if (screenshotCard.isFocused()) {
                 screenshotCard.webContents.undo();
+              } else if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "undo" });
               } else {
                 sendCommand?.({ kind: "undo" });
               }
@@ -3617,6 +3755,7 @@ const start = async (): Promise<void> => {
   controller.subscribe(() => {
     shelfServer.emit("view", controller.view());
     refreshFloatingViews();
+    archiveServer.emit("view", archiveView());
     refreshTray();
     refreshAppMenu();
   });
@@ -3682,6 +3821,11 @@ const start = async (): Promise<void> => {
         break;
       }
 
+      case "openArchive": {
+        openArchive();
+        break;
+      }
+
       case "openSettings": {
         settingsWindow.open();
         break;
@@ -3728,6 +3872,7 @@ const start = async (): Promise<void> => {
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
           keys: {
+            openArchive: currentShortcuts().openArchive,
             settings: currentShortcuts().settings,
             shortcuts: currentShortcuts().shortcuts,
             toggleShelf: globalKeys.unavailable().includes("toggleShelf")
@@ -3823,6 +3968,7 @@ const start = async (): Promise<void> => {
 
   await Promise.all([
     shelf.load(),
+    archiveWindow.load(),
     toast.load(),
     captureWindow.load(),
     screenshotCard.load(),
