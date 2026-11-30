@@ -1,0 +1,10 @@
+/** The page's next click after one on a closed row's picture. */
+export interface NextClick {
+  /** How many clicks the system counts it as (the event's `detail`): by time and place alone, whatever the keyboard did in between. */
+  readonly count: number;
+  /** The row the first click opened is still the open one. */
+  readonly rowOpen: boolean;
+}
+
+/** Whether that click is the second of a double-click on the row's picture, which opens it. */
+export const secondClickOpens = (click: NextClick): boolean => click.count >= 2;

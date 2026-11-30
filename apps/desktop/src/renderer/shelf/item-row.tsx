@@ -99,6 +99,7 @@ import {
   rowParts,
 } from "./row-parts";
 import type { KindPart, RowLinks, RowOpen, RowPreview } from "./row-parts";
+import { secondClickOpens } from "./second-click";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
 import type { ItemDrag } from "./use-item-drag";
@@ -1434,16 +1435,25 @@ const previewFace = (
  * A double-click on a closed row's picture opens what its double-click
  * does, if anything. Its first click opens the row, which takes the picture
  * away and can move the rows under the pointer, so the page catches the
- * second click wherever it lands; any other click ends the wait.
+ * second click wherever it lands; any other click ends the wait
+ * (second-click.ts).
  */
-const openOnSecondClick = (open: (() => void) | undefined): void => {
+const openOnSecondClick = (
+  row: Element | null,
+  open: (() => void) | undefined
+): void => {
   const waiting = new AbortController();
   const options = { capture: true, signal: waiting.signal };
 
   document.addEventListener(
     "click",
     (event) => {
-      if (event.detail < 2) {
+      const second = secondClickOpens({
+        count: event.detail,
+        rowOpen: row?.getAttribute("aria-current") === "true",
+      });
+
+      if (!second) {
         waiting.abort();
 
         return;
@@ -1500,8 +1510,11 @@ const TrailingPreview = ({
       data-row-keys
       data-row-preview
       draggable={onDragStart !== undefined}
-      onClick={() => {
-        openOnSecondClick(onDoubleClick);
+      onClick={(event) => {
+        openOnSecondClick(
+          event.currentTarget.closest("[data-item-id]"),
+          onDoubleClick
+        );
         onSelect();
       }}
       onContextMenu={contextMenuAt(onContextMenu)}
