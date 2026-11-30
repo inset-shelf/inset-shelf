@@ -17,8 +17,9 @@ import {
   isSnip,
   parseClipboardChange,
   sightSnip,
+  snipPicture,
 } from "./screenshot-clipboard";
-import type { SnipSeen, SnipSighting } from "./screenshot-clipboard";
+import type { SnipSeen, SnipShown, SnipSighting } from "./screenshot-clipboard";
 
 /**
  * Prints the clipboard's types, as JSON, each time it changes; it stops on
@@ -405,7 +406,7 @@ export interface ScreenshotEvents {
   readonly onSaved: (image: NativeImage, file: string) => void;
 }
 
-/** A sighting with its picture: the card that shows the clipboard's half is known by it. */
+/** A sighting with its image: the card that shows a snip is known by it. */
 interface Sighted extends SnipSighting {
   readonly image: NativeImage;
 }
@@ -459,13 +460,22 @@ export const createScreenshotWatcher = ({
   // Files shown, and files being read: Windows reports one file several times.
   const seen = new Set<string>();
   const reading = new Set<string>();
-  // The last Windows screenshot whose other half, the clipboard's or the folder's, hasn't come.
-  let waiting: Sighted | null = null;
+  // The screenshots shown lately: a Windows snip is sighted more than once.
+  let recent: readonly SnipShown<Sighted>[] = [];
 
-  const sight = (next: Sighted): SnipSeen<Sighted> => {
-    const sighted = sightSnip(waiting, next);
+  const sight = (
+    from: SnipSighting["from"],
+    at: number,
+    image: NativeImage
+  ): SnipSeen<Sighted> => {
+    const sighted = sightSnip(recent, {
+      at,
+      from,
+      image,
+      picture: snipPicture(image.getSize()),
+    });
 
-    ({ waiting } = sighted);
+    ({ recent } = sighted);
 
     return sighted;
   };
@@ -501,7 +511,7 @@ export const createScreenshotWatcher = ({
     if (
       image !== null &&
       running &&
-      sight({ at, from: "clipboard", image }).card === "show"
+      sight("clipboard", at, image).card === "show"
     ) {
       onScreenshot(image, null);
     }
@@ -529,7 +539,7 @@ export const createScreenshotWatcher = ({
         seen.add(file);
 
         // Only a Windows snip is ever sighted on the clipboard, so on macOS every file shows.
-        const snip = sight({ at, from: "file", image });
+        const snip = sight("file", at, image);
 
         if (snip.card === "show") {
           onScreenshot(image, file);

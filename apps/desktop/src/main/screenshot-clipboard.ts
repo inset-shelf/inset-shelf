@@ -39,54 +39,93 @@ const SNIPPING_TOOL =
 /**
  * Snipping Tool made the change: a new snip (Win+Shift+S, or the Print
  * Screen key where it opens Snipping Tool). Windows tells a snip from an
- * image copied in an app by nothing else: both bring the same formats. Every
- * snip changes the clipboard a second time under no owner, and that change
- * is none.
+ * image copied in an app by nothing else: both bring the same formats. One
+ * snip changes the clipboard more than once: a second time under no owner,
+ * which is none, or under Snipping Tool again, which `sightSnip` joins.
  */
 export const isSnip = (change: ClipboardChange): boolean =>
   change.owner !== null && SNIPPING_TOOL.test(change.owner);
 
-/** How far apart a snip can reach the clipboard and the Screenshots folder. */
+/** How far apart one snip's sightings can come, on the clipboard and in the Screenshots folder. */
 export const SNIP_PAIR_MS = 3000;
 
-/** A Windows screenshot as it was noticed: where, and when. */
+/**
+ * Names a snip's picture by its size in pixels, which a snip's clipboard
+ * image and its file share. Their pixels are not compared: nothing measured
+ * says the two decode alike, and a mismatch would show a second card.
+ */
+export const snipPicture = ({
+  height,
+  width,
+}: {
+  readonly height: number;
+  readonly width: number;
+}): string => `${width}x${height}`;
+
+/** A Windows screenshot as it was noticed: where, when, and which picture (`snipPicture`). */
 export interface SnipSighting {
   readonly from: "clipboard" | "file";
   readonly at: number;
+  readonly picture: string;
+}
+
+/** A snip whose card was shown, by the sighting that showed it. */
+export interface SnipShown<S extends SnipSighting> {
+  readonly shown: S;
+  /** Its file has come. A snip has one, so a second file is another screenshot. */
+  readonly saved: boolean;
 }
 
 /**
- * What the card does for a sighting: `show` a new screenshot; or, for the
- * other half of the snip it shows already, `name` it after the file that
- * just came, or `keep` it as it is, named after its file.
+ * What the card does for a sighting: `show` a new screenshot; or, for one
+ * more sighting of a snip it shows already, `name` it after the file that
+ * just came (`of` is the sighting that showed it), or `keep` it as it is.
  */
-export type SnipCard = "show" | "name" | "keep";
-
 export type SnipSeen<S extends SnipSighting> =
-  | { readonly card: "show"; readonly waiting: S }
-  /** `of` is the clipboard's half, which the card shows. */
-  | { readonly card: "name"; readonly waiting: null; readonly of: S }
-  | { readonly card: "keep"; readonly waiting: null };
+  | { readonly card: "show"; readonly recent: readonly SnipShown<S>[] }
+  | {
+      readonly card: "name";
+      readonly recent: readonly SnipShown<S>[];
+      readonly of: S;
+    }
+  | { readonly card: "keep"; readonly recent: readonly SnipShown<S>[] };
 
 /**
- * One card per snip. With Snipping Tool's "Automatically save screenshots"
- * on, a snip reaches the clipboard and the Screenshots folder, in either
- * order: a sighting from the other place, soon after one still `waiting` for
- * its other half, is the same snip. Each sighting pairs once.
+ * One card per snip. A snip changes the clipboard once or twice under
+ * Snipping Tool and, with its "Automatically save screenshots" on, makes one
+ * file, in any order: a sighting of the same picture soon after a snip's
+ * card was shown is that snip again. `recent` holds the snips shown lately.
  */
 export const sightSnip = <S extends SnipSighting>(
-  waiting: S | null,
+  recent: readonly SnipShown<S>[],
   next: S
 ): SnipSeen<S> => {
-  if (
-    waiting === null ||
-    waiting.from === next.from ||
-    Math.abs(next.at - waiting.at) > SNIP_PAIR_MS
-  ) {
-    return { card: "show", waiting: next };
+  // A file is read until it decodes, so its sighting can come after newer ones: it forgets none of them.
+  const live = recent.filter((snip) => next.at - snip.shown.at <= SNIP_PAIR_MS);
+
+  const same = live.findLast(
+    (snip) =>
+      snip.shown.picture === next.picture &&
+      Math.abs(next.at - snip.shown.at) <= SNIP_PAIR_MS &&
+      !(snip.saved && next.from === "file")
+  );
+
+  if (same === undefined) {
+    return {
+      card: "show",
+      recent: [...live, { saved: next.from === "file", shown: next }],
+    };
   }
 
-  return next.from === "file"
-    ? { card: "name", of: waiting, waiting: null }
-    : { card: "keep", waiting: null };
+  if (next.from === "clipboard") {
+    return { card: "keep", recent: live };
+  }
+
+  return {
+    card: "name",
+    of: same.shown,
+    recent: live.map((snip) =>
+      snip === same ? { ...snip, saved: true } : snip
+    ),
+  };
 };
