@@ -126,14 +126,45 @@ const wordsData = (words: ReturnType<typeof copiedNote>): ClipboardData =>
 /** A name as Finder and File Explorer compare them: case and how an accent is spelled don't count. */
 const sameName = (name: string): string => name.normalize("NFC").toLowerCase();
 
-/** `stem 2.ext`, or the first number after it whose name isn't taken. */
+/** The longest name a folder holds, in UTF-8 bytes as macOS counts it: never fewer than the UTF-16 units Windows counts. */
+const NAME_MAX_BYTES = 255;
+
+const characters = new Intl.Segmenter();
+
+/** As much of `stem` as `bytes` hold, cut between whole characters. */
+const cutTo = (stem: string, bytes: number): string => {
+  let kept = "";
+
+  for (const { segment } of characters.segment(stem)) {
+    if (Buffer.byteLength(kept + segment) > bytes) {
+      break;
+    }
+
+    kept += segment;
+  }
+
+  return kept;
+};
+
+/**
+ * `stem 2.ext`, or the first number after it whose name isn't taken. A stem
+ * too long for the number and the extension is cut to fit them, and an
+ * extension that leaves it no room is cut as part of the stem.
+ */
 const numbered = (
   taken: ReadonlySet<string>,
   stem: string,
   extension: string,
   n = 2
 ): string => {
-  const name = `${stem} ${n}${extension}`;
+  const end = ` ${n}${extension}`;
+  const room = NAME_MAX_BYTES - Buffer.byteLength(end);
+
+  if (room <= 0) {
+    return numbered(taken, `${stem}${extension}`, "", n);
+  }
+
+  const name = `${cutTo(stem, room)}${end}`;
 
   return taken.has(sameName(name))
     ? numbered(taken, stem, extension, n + 1)
