@@ -12,7 +12,15 @@ import {
   viewerImageRect,
   viewerWindowSize,
   WINDOWS_FRAME_INSET_DIP,
+  workAreaOf,
 } from "./geometry";
+import type { Rect } from "./geometry";
+
+const within = (inner: Rect<"screen">, outer: Rect<"screen">): boolean =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
 
 describe(dockShelf, () => {
   const work = rect<"screen">(0, 25, 1440, 850);
@@ -94,6 +102,39 @@ describe(dockShelf, () => {
     expect(dockShelf(null, work)).toStrictEqual(rect(1092, 140, 340, 620));
   });
 
+  it("docks beside a window half off the left edge", () => {
+    expect(dockShelf(rect<"screen">(-400, 100, 800, 600), work)).toStrictEqual(
+      rect(408, 90, 340, 620)
+    );
+  });
+
+  it("docks beside a window on a display left of the main one", () => {
+    expect(
+      dockShelf(
+        rect<"screen">(-1800, 100, 800, 600),
+        rect<"screen">(-1920, 0, 1920, 1040)
+      )
+    ).toStrictEqual(rect(-992, 90, 340, 620));
+  });
+
+  it.each([
+    [
+      "a minimized Windows window, parked off every display",
+      rect<"screen">(-32_000, -32_000, 160, 28),
+    ],
+    ["a window left of the work area", rect<"screen">(-2000, 100, 800, 600)],
+    ["a window right of the work area", rect<"screen">(33_000, 100, 800, 600)],
+    ["a window above the work area", rect<"screen">(100, -5000, 800, 600)],
+    ["a window below the work area", rect<"screen">(100, 5000, 800, 600)],
+  ])("stays inside the work area beside %s", (_name, target) => {
+    const desktop = rect<"screen">(0, 0, 1920, 1032);
+
+    expect(
+      within(dockShelf(target, desktop, WINDOWS_FRAME_INSET_DIP), desktop)
+    ).toBeTruthy();
+    expect(within(dockShelf(target, work), work)).toBeTruthy();
+  });
+
   it("opens at one height however it was opened", () => {
     const heights = [
       null,
@@ -164,6 +205,50 @@ describe(dockedBeside, () => {
 
   it("rejects a shelf that isn't beside the window", () => {
     expect(dockedBeside(rect(950, 90, 340, 620), target, work)).toBeFalsy();
+  });
+});
+
+describe(workAreaOf, () => {
+  const main = rect<"screen">(0, 0, 1920, 1032);
+  const left = rect<"screen">(-1920, 0, 1920, 1080);
+
+  it("is none for a minimized Windows window, parked off every display", () => {
+    expect(
+      workAreaOf(rect(-32_000, -32_000, 160, 28), [main, left])
+    ).toBeNull();
+  });
+
+  it("is none for a window that only touches a display's edge", () => {
+    expect(workAreaOf(rect(1920, 100, 800, 600), [main])).toBeNull();
+  });
+
+  it("is none for a window without a size", () => {
+    expect(workAreaOf(rect(100, 100, 0, 0), [main])).toBeNull();
+  });
+
+  it("is the display a window half off its left edge shows on", () => {
+    expect(workAreaOf(rect(-400, 100, 800, 600), [main])).toStrictEqual(main);
+  });
+
+  it("is the display left of the main one for a window there", () => {
+    expect(workAreaOf(rect(-1800, 100, 800, 600), [main, left])).toStrictEqual(
+      left
+    );
+  });
+
+  it("is the display that holds most of a window across two", () => {
+    expect(workAreaOf(rect(-600, 100, 800, 600), [main, left])).toStrictEqual(
+      left
+    );
+    expect(workAreaOf(rect(-200, 100, 800, 600), [main, left])).toStrictEqual(
+      main
+    );
+  });
+
+  it("is the display a maximized window fills, though its border overhangs the next", () => {
+    expect(workAreaOf(rect(-8, -8, 1936, 1048), [left, main])).toStrictEqual(
+      main
+    );
   });
 });
 
