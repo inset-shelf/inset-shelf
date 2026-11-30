@@ -546,6 +546,39 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
+/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
+const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+  const picture = nativeImage.createFromBuffer(Buffer.from(png));
+
+  if (picture.isEmpty()) {
+    return false;
+  }
+
+  const { width } = picture.getSize();
+
+  const { response } = await dialog.showMessageBox({
+    buttons: ["Save", "Discard"],
+    cancelId: 1,
+    defaultId: 0,
+    detail:
+      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+    message: "Save this screenshot?",
+    noLink: true,
+    type: "question",
+  });
+
+  return response === 0;
+};
+
+/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
+const keepConfirmed = async (
+  png: Uint8Array | null
+): Promise<Uint8Array | null> =>
+  png !== null && process.platform === "win32" && !(await confirmSnip(png))
+    ? null
+    : png;
+
 const start = async (): Promise<void> => {
   await app.whenReady();
 
@@ -1257,7 +1290,7 @@ const start = async (): Promise<void> => {
       captureWindow.hide({ returnFocus: false });
       shelf.hide();
 
-      const png = await takeScreenshots.take();
+      const png = await keepConfirmed(await takeScreenshots.take());
 
       const image =
         png === null ? null : nativeImage.createFromBuffer(Buffer.from(png));
