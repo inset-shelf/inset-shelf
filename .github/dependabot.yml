@@ -15,7 +15,5 @@ updates:
       npm:
         update-types: [minor, patch]
     ignore:
-      # Node's types follow the Node that runs the app: Electron's bundled Node and CI's
-      # node-version. Raise the major by hand when both move.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
