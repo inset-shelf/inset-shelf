@@ -102,7 +102,13 @@ const changes = ({ commits, repoUrl, since, version }: Common): string => {
 
   return [
     since === undefined ? "## Changes" : `## Changes since ${since}`,
-    ...(sections.length === 0 ? ["No changes to the app."] : sections),
+    ...(sections.length > 0
+      ? sections
+      : [
+          commits.length === 0
+            ? "No changes to the app."
+            : "Internal changes only, such as refactors and build changes.",
+        ]),
     ...(since === undefined
       ? []
       : [

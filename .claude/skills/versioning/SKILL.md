@@ -34,7 +34,7 @@ The test for MINOR: **would you lead the release notes or the What's new entry w
 | Something users relied on stops working or works differently: a removed control or shortcut, settings or saved data that don't carry over, a dropped OS version, an update path that needs a manual reinstall | `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer | **MINOR** (MAJOR only if it is also a redesign or forces users to migrate) |
 | A headline capability, or a noticeably changed behaviour of the shelf | a bigger `feat:` | **MINOR** |
 | Bug fixes, security fixes, performance, dependency updates, and small or incremental features | `fix:`, `perf:`, `deps`, small `feat:` | **PATCH** |
-| Nothing in the shipped app changes: docs, CI, tests, the website, refactors | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:` | no release |
+| Nothing users notice: docs, CI, tests and the website, which never reach the app, and refactors or build changes, which reach nightly users but call for no stable release on their own | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:`, `build:` | no stable release |
 | The first public release, and later only a redesign or a change that forces users to migrate |  | **MAJOR** |
 
 Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
@@ -64,7 +64,7 @@ Don't tag a stable release for each merged PR. Every merge that changes the app 
 
 - **Release soon:** a security fix, a crash or data-loss fix, or a broken update path. Make it a patch release on its own, without waiting for features.
 - **Release when ready:** one or more finished and tested features, or a useful batch of small ones, or a useful batch of fixes, ideally after nightly users have run them for a few days.
-- **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own, and no nightly is built either.
+- **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own. Docs, CI, tests and the website build no nightly either, but a refactor or build change that touches the app does, and its notes say "Internal changes only".
 
 Before proposing a tag, check that:
 

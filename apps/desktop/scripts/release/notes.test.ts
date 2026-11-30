@@ -128,20 +128,27 @@ describe(releaseNotes, () => {
     expect(notes.match(/^- /gmu)).toHaveLength(1);
   });
 
-  it("says so when no app change is in the range", () => {
-    const notes = releaseNotes({
-      channel: "nightly",
-      commits: [commit("docs: typo (#62)")],
-      repoUrl,
-      sha: "4e5d672f9781ea9029efb538c86fdb7a9f10add2",
-      since: "v0.3.1",
-      version: "0.3.2-nightly.20261130.12",
-    });
+  it.each([
+    { range: [], says: "No changes to the app." },
+    {
+      range: [commit("refactor(shelf): split the store (#62)")],
+      says: "Internal changes only, such as refactors and build changes.",
+    },
+  ])(
+    "says $says when no feature, fix or dependency update is in the range",
+    ({ range, says }) => {
+      const notes = releaseNotes({
+        channel: "nightly",
+        commits: range,
+        repoUrl,
+        sha: "4e5d672f9781ea9029efb538c86fdb7a9f10add2",
+        since: "v0.3.1",
+        version: "0.3.2-nightly.20261130.12",
+      });
 
-    expect(notes).toContain(
-      "## Changes since v0.3.1\n\nNo changes to the app."
-    );
-  });
+      expect(notes).toContain(`## Changes since v0.3.1\n\n${says}`);
+    }
+  );
 
   it("opens a stable release with its What's new, showing Windows text only where it differs, and ends with the downloads", () => {
     const notes = stable();
