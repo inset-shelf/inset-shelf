@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import type { ActionResult } from "@shared/contracts";
+import type { CopyResult } from "@shared/contracts";
 import { firstPicture } from "@shared/entry";
 import { addAttached, fileEntry, pictureEntry } from "@shared/fixtures/entries";
 import {
@@ -53,7 +53,7 @@ interface Items {
 interface EntryPoint {
   /** Whether it copies shelf items, and so waits for the disk; the screenshot card and a new drawing carry their own picture. */
   readonly waitsForSave: boolean;
-  readonly run: (commands: CopyCommands, items: Items) => Promise<ActionResult>;
+  readonly run: (commands: CopyCommands, items: Items) => Promise<CopyResult>;
 }
 
 /**

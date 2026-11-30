@@ -1,4 +1,4 @@
-import type { ActionResult } from "@shared/contracts";
+import type { ActionResult, CopyResult } from "@shared/contracts";
 import type { ItemId, ShelfDoc } from "@shared/shelf";
 import type { ClipboardItem, WebContents } from "electron";
 
@@ -30,15 +30,6 @@ export type ClipboardContents = ConstructorParameters<typeof ClipboardItem>[0];
 export type Payload =
   | { readonly data: ClipboardData }
   | { readonly problem: string };
-
-/**
- * How a copy of shelf items ended. `superseded`: a copy started after it
- * wrote the clipboard first, so this one wrote nothing. No failure: the
- * clipboard holds what the user copied last.
- */
-export type CopyResult =
-  | ActionResult
-  | { readonly ok: true; readonly superseded: true };
 
 /** Electron's clipboard, as far as the gate uses it; `Item` is its ClipboardItem. */
 export interface ClipboardWriter<Item> {
@@ -216,7 +207,7 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
       // Asked at its turn: a newer copy still on its way to the clipboard when this one was ready has landed by now.
       return await inTurn(async () =>
         ticket < wrote
-          ? { ok: true, superseded: true }
+          ? { ok: false, superseded: true }
           : await put(built.data, ticket)
       );
     },
