@@ -1451,6 +1451,7 @@ const openOnSecondClick = (
       const second = secondClickOpens({
         count: event.detail,
         rowOpen: row?.getAttribute("aria-current") === "true",
+        selectionMoved: false,
       });
 
       if (!second) {

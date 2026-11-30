@@ -11904,6 +11904,49 @@ const TRAILING_SCENES: readonly Scene[] = [
     height: KINDS_HEIGHT,
     page: "shelf",
   },
+  {
+    // A selection that moves ends the double-click even when it comes back. A click on a closed row's picture, Down then Up, then a click at the same spot the system still counts as a second: it opens no picture, on a row that is open again.
+    check: async (page) => {
+      const before = await callCount(page);
+      const at = await boxOf(preview(page, 1102));
+      const x = (at.left + at.right) / 2;
+      const y = (at.top + at.bottom) / 2;
+
+      await page.mouse.click(x, y);
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) === "true") {
+        return "Down must move the selection off row 1102 before the second click";
+      }
+
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) !== "true") {
+        return "Up must bring the selection back to row 1102 before the second click";
+      }
+
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(300);
+
+      const sent = await calls(page, before);
+
+      const opened = sent.filter(
+        (each) => each.call === "openImage" || each.call === "openAttachment"
+      );
+
+      return opened.length === 0
+        ? null
+        : `a click after the selection left row 1102 and came back must open no picture: sent ${JSON.stringify(opened)}`;
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click-reselected",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
   // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
   ...(["click", "Enter"] as const).flatMap((how) =>
     [1103, 1104].map((n): Scene => ({
