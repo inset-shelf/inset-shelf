@@ -6,7 +6,7 @@ Select text in any app and tap Shift twice. Inset Shelf saves it beside the wind
 
 The Mac app and Windows installer check for an update when they start, and ask before installing one. **Check for Updates…** checks again any time. Your items and attachments stay on your computer.
 
-See the [privacy page](https://inset-shelf.levexis.workers.dev/privacy) for what the app can access and why, and [SECURITY.md](SECURITY.md) to verify a download or report a vulnerability.
+The [privacy page](https://inset-shelf.levexis.workers.dev/privacy) lists what the app can access and why. To check a download, see [Check a download](https://inset-shelf.levexis.workers.dev/docs/install#check-a-download).
 
 ## Development
 
