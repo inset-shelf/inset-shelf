@@ -22,7 +22,7 @@ Commit messages follow Conventional Commits, with a scope where one fits (`feat(
 ## More context
 
 - Running the apps, the desktop screenshot tests (`vp run screens`), the real-macOS verification script and the release pipeline: [CONTRIBUTING.md](CONTRIBUTING.md).
-- The website's build and Cloudflare deploy: [apps/web/README.md](apps/web/README.md).
+- Website work, including its build, its Cloudflare deploy and the app windows it draws: [apps/web/README.md](apps/web/README.md).
 
 ## Versions and releases
 
