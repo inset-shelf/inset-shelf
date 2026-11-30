@@ -359,6 +359,29 @@ const shelfOnScreen = (): boolean =>
     (window) => window.owner === processName && window.width >= 300
   );
 
+/**
+ * Brings the app under test forward, as a Dock click would, unless one of
+ * `allowed` is in front already. Another app can keep the front for a moment,
+ * or take it back, so the front is asked for and read again for 3 s; false
+ * when it is still another app's.
+ */
+const bringForward = (allowed: readonly string[], attempts = 6): boolean => {
+  if (allowed.includes(frontmost())) {
+    return true;
+  }
+
+  if (attempts <= 0) {
+    return false;
+  }
+
+  osa(
+    `tell application "System Events" to set frontmost of process "${processName}" to true`
+  );
+  execFileSync("sleep", ["0.5"]);
+
+  return bringForward(allowed, attempts - 1);
+};
+
 /** True when the tray took the click; false when the shelf was shown or hidden with the shortcut instead. */
 const trayItem = (item: string): boolean => {
   try {
@@ -381,19 +404,17 @@ const trayItem = (item: string): boolean => {
     // A menu bar hider or a full menu bar leaves the tray out of reach: the global shortcut shows and hides the shelf too.
     console.log(`  tray out of reach: "${item}" with the shortcut`);
 
-    // The key guard refuses the shortcut while another app is in front (the shelf hands focus back when it hides): bring the app under test forward first, as a Dock click would.
-    if (!["source", processName].includes(frontmost())) {
-      osa(
-        `tell application "System Events" to set frontmost of process "${processName}" to true`
-      );
-      execFileSync("sleep", ["0.5"]);
-    }
+    // The key guard refuses the shortcut while another app is in front (the shelf hands focus back when it hides): bring the app under test forward first.
+    bringForward(["source", processName]);
 
     if (
       shelfOnScreen() !== visible &&
       !guardedKeys(toggleKeys, ["source", processName])
     ) {
-      throw error;
+      throw new Error(
+        `The tray is out of reach and ${frontmost()} kept the front, so the shortcut could not ${visible ? "show" : "hide"} the shelf. Run the trial while no other app takes the front.`,
+        { cause: error }
+      );
     }
 
     // The shortcut hides only a shelf with the keyboard: the first press on an unfocused one focuses it.
