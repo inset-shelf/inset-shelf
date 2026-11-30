@@ -117,6 +117,9 @@ const copied =
 /** Each count of unsent text edits the page told main, in order. */
 globalThis.__drafts = [];
 
+/** How many times the shelf asked main to hide it. */
+globalThis.__hides = 0;
+
 /** Each time the page told main a menu opened (true) or the last one closed (false). */
 globalThis.__menuOpen = [];
 
@@ -339,6 +342,10 @@ if (page === "shelf") {
         globalThis.__drafts.push(count);
       },
       settled: logged("settled", nothing),
+      // Counted apart, so scenes that compare what the page asked for stay exact.
+      hide: () => {
+        globalThis.__hides += 1;
+      },
       copy: logged("copy", copied),
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),

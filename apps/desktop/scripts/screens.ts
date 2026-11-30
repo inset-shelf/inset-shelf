@@ -2670,6 +2670,93 @@ const liveEditCheck = async (page: Page): Promise<string | null> => {
   return await liveRenameCheck(page);
 };
 
+/** A screenshot with no words yet, its picture alone. */
+const WORDLESS_SHOT = {
+  ...IMAGE,
+  ...base(930, 5),
+  ...cameWith(""),
+  attachments: [heldPicture({ image: LOGIN, n: 930 })],
+};
+
+const ESCAPE_VIEW = shelfView({
+  ...MENU_DOC,
+  items: [WORDLESS_SHOT, ...MENU_DOC.items],
+});
+
+/** An entry that had words as its edit began: the file, "Floor plan, level 3". */
+const WORDED_FILE = 13;
+
+/**
+ * Starts editing entry n's words, in its row or in details, types, waits
+ * past the pause so some words reach main, types more and presses Escape.
+ */
+const escapeWhileTyping =
+  (n: number, where: "row" | "details") =>
+  async (page: Page): Promise<void> => {
+    const said = n === WORDED_FILE;
+
+    if (where === "row") {
+      await select(page, n);
+      await page.keyboard.press("Enter");
+    } else {
+      await details(page, n);
+      await page
+        .locator("[data-details]")
+        .getByText(said ? "Floor plan, level 3" : "Add a note…", {
+          exact: true,
+        })
+        .click();
+    }
+
+    await page.waitForFunction(
+      "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+    );
+    await page.keyboard.press("End");
+    await page.keyboard.type(said ? " v2" : "Login looks");
+    await page.waitForTimeout(400);
+    await page.keyboard.type(said ? " final" : " off");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  };
+
+/** The words the page last sent for entry n, or null when it sent none. */
+const wordsSent = async (page: Page, n: number): Promise<string | null> => {
+  const ops = await applied(page);
+
+  let words: string | null = null;
+
+  for (const op of ops) {
+    if (op.type === "editText" && op.id === uuid(n)) {
+      words = op.text ?? null;
+    }
+  }
+
+  return words;
+};
+
+const hides = async (page: Page): Promise<number> =>
+  Number(await page.evaluate("globalThis.__hides"));
+
+/** Escape in an entry that had no words keeps what was typed, the words still waiting for their pause too, and hides the shelf, as a caption's Escape did. */
+const escapeKeepsCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, 930);
+  const hid = await hides(page);
+
+  return words === "Login looks off" && hid === 1
+    ? null
+    : `Escape in a screenshot with no words left them ${JSON.stringify(words)} and hid the shelf ${hid} times, not "Login looks off" and once`;
+};
+
+/** Escape in an entry that had words puts them back, and the shelf stays. */
+const escapeRevertsCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, WORDED_FILE);
+  const hid = await hides(page);
+
+  return words === "Floor plan, level 3" && hid === 0
+    ? null
+    : `Escape in a file with words left them ${JSON.stringify(words)} and hid the shelf ${hid} times, not "Floor plan, level 3" and never`;
+};
+
 /** Main's view once a quit is held: the shelf as it was, with the prompt. */
 const QUIT_HELD_VIEW = {
   ...shelfView(MENU_DOC),
@@ -15331,6 +15418,34 @@ const SCENES: readonly Scene[] = [
     check: liveEditCheck,
     data: { echo: "later", view: shelfView(MENU_DOC) },
     name: "shelf-inline-live-edit",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(930, "row"),
+    check: escapeKeepsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-row",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(930, "details"),
+    check: escapeKeepsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-details",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(WORDED_FILE, "row"),
+    check: escapeRevertsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-words-row",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(WORDED_FILE, "details"),
+    check: escapeRevertsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-words-details",
     page: "shelf",
   },
   {
