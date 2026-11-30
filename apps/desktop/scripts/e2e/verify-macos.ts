@@ -1852,7 +1852,7 @@ const inShelf = (body: string): string => {
 };
 
 /**
- * The screenshots the shelf window shows: an image item's picture is a
+ * The screenshots the shelf window shows: an entry's own picture is a
  * button named "Select: Screenshot" closed and "Open: Screenshot" open, an
  * attached one's tile a button named
  * as macOS names a screenshot ("Screenshot 2026-11-26 at 10.33.02 · Picture").
@@ -3208,7 +3208,7 @@ const attachmentsOf = (id: string): unknown[] =>
     .catch([])
     .parse(items().find((item) => item.id === id)?.attachments);
 
-const imageItems = (): number =>
+const screenshotEntries = (): number =>
   items().filter((item) => item.via === "screenshot").length;
 
 /** A screenshot to the clipboard: true once its card shows, with its picture to drag. */
@@ -3291,7 +3291,7 @@ const dropCardOnShelf = async (): Promise<void> => {
     fateText(notice)
   );
 
-  const before = imageItems();
+  const before = screenshotEntries();
 
   record("card-drop: a second screenshot shows its card", await newCard());
   record(
@@ -3300,8 +3300,8 @@ const dropCardOnShelf = async (): Promise<void> => {
   );
   record(
     "card-drop: that drop is one new image row",
-    await waitUntil(() => imageItems() === before + 1, 8000),
-    `${imageItems() - before} new`
+    await waitUntil(() => screenshotEntries() === before + 1, 8000),
+    `${screenshotEntries() - before} new`
   );
   record(
     "card-drop: the card goes once that row is saved",
@@ -3318,9 +3318,9 @@ const dropCardOnShelf = async (): Promise<void> => {
   );
   record(
     "card-drop: one more image row, and the closed row holds nothing",
-    (await waitUntil(() => imageItems() === before + 2, 8000)) &&
+    (await waitUntil(() => screenshotEntries() === before + 2, 8000)) &&
       attachmentsOf(seedId(2)).length === 0,
-    `${imageItems() - before} new; closed row holds ${attachmentsOf(seedId(2)).length}`
+    `${screenshotEntries() - before} new; closed row holds ${attachmentsOf(seedId(2)).length}`
   );
 
   const details =
