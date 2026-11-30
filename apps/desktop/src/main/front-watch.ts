@@ -12,7 +12,9 @@ import type { ItemContext } from "@shared/shelf";
  * caller that knows the window just changed has it read at once. Nothing
  * is read while recall can't show, and the costly page address only in an app
  * where it could match: there it is asked on every read, since two pages of
- * one app can share a title.
+ * one app can share a title. No read waits for another: of two, the one
+ * begun later tells what is in front, and the other reports nothing once
+ * that one has seen a window.
  */
 
 /** A window must stay in front this long, with no click or key, before it is read. */
@@ -50,7 +52,7 @@ export interface FrontWatch {
   readonly activity: (kind: Activity) => void;
   /**
    * Reads the front window now, with no pause to wait out: the caller knows
-   * it has just changed. During a read, it reads again once that one is done.
+   * it has just changed.
    */
   readonly look: () => void;
   readonly start: () => void;
@@ -68,9 +70,10 @@ const samePage = (a: PlaceSource, b: PlaceSource): boolean =>
 
 /** One run of the watch, from a start to its stop. A read belongs to the run it began in. */
 interface Run {
-  reading: boolean;
-  /** Told to look during a read, which may have seen the window from before. */
-  again: boolean;
+  /** How many reads began. */
+  begun: number;
+  /** The newest read, by when it began, that saw a window in front. */
+  seen: number;
   last: PlaceSource | null;
 }
 
@@ -82,48 +85,41 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
   const read = async (): Promise<void> => {
     const mine = run;
 
-    if (mine === null || mine.reading || !deps.allowed()) {
+    if (mine === null || !deps.allowed()) {
       return;
     }
 
-    mine.reading = true;
+    mine.begun += 1;
 
-    try {
-      const cheap = await deps.probe(false);
+    const turn = mine.begun;
+    const cheap = await deps.probe(false);
 
-      // Inset in front: nothing new. Stopped since, or started anew: what this read finds is of a watch that is over.
-      if (cheap === null || run !== mine) {
-        return;
-      }
+    // Inset in front: nothing new. Stopped since, or started anew: what this read finds is of a watch that is over. A read begun later saw a window already: this one is of before.
+    if (cheap === null || run !== mine || turn < mine.seen) {
+      return;
+    }
 
-      // An app the shelf holds a page from is told apart by its address, since a web app can keep one title on every page. Any other app is the same window while its title stays, and is never asked.
-      const addressed = deps.wantsAddress(cheap.source.app);
+    mine.seen = turn;
 
-      const front =
-        addressed && deps.allowed() ? await deps.probe(true) : cheap;
+    // An app the shelf holds a page from is told apart by its address, since a web app can keep one title on every page. Any other app is the same window while its title stays, and is never asked.
+    const addressed = deps.wantsAddress(cheap.source.app);
+    const front = addressed && deps.allowed() ? await deps.probe(true) : cheap;
+    const same = addressed ? samePage : sameWindow;
 
-      const same = addressed ? samePage : sameWindow;
+    // The address can take a while, and a read begun meanwhile has seen the window in front since.
+    if (
+      front === null ||
+      run !== mine ||
+      turn !== mine.seen ||
+      (mine.last !== null && same(mine.last, front.source))
+    ) {
+      return;
+    }
 
-      if (
-        front === null ||
-        run !== mine ||
-        (mine.last !== null && same(mine.last, front.source))
-      ) {
-        return;
-      }
+    mine.last = front.source;
 
-      mine.last = front.source;
-
-      if (deps.allowed()) {
-        deps.onArrived(front);
-      }
-    } finally {
-      mine.reading = false;
-
-      if (mine.again && run === mine) {
-        mine.again = false;
-        void read();
-      }
+    if (deps.allowed()) {
+      deps.onArrived(front);
     }
   };
 
@@ -158,18 +154,14 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
       }
     },
     look: () => {
-      if (run?.reading === true) {
-        run.again = true;
-      } else {
-        void read();
-      }
+      void read();
     },
     start: () => {
       if (run !== null) {
         return;
       }
 
-      run = { again: false, last: null, reading: false };
+      run = { begun: 0, last: null, seen: 0 };
       poll();
     },
     stop: () => {
