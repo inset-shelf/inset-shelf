@@ -92,7 +92,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     api.typing(typing);
   }, [typing]);
 
-  const captioned = text.trim() !== "";
+  // An open picker holds the card as a caption does: a newer screenshot must not close it.
+  const captioned = menuOpen || text.trim() !== "";
 
   useEffect(() => {
     api.captioned(captioned);

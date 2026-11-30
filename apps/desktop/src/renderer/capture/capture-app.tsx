@@ -78,6 +78,8 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
+  // Counts the user's own edits, so a save that finishes later can tell the note was left alone.
+  const edits = useRef(0);
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const [dueMenuOpen, setDueMenuOpen] = useState(false);
@@ -259,6 +261,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     const images = files.filter((file) => file.type.startsWith("image/"));
     const sentNote = text.trim();
+    const editsAtSend = edits.current;
 
     const results = await Promise.all(
       images.map(async (file) => {
@@ -279,9 +282,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     if (failed !== undefined && !failed.ok) {
       setError(failed.message);
-    } else if (results.length > 0) {
+    } else if (results.length > 0 && edits.current === editsAtSend) {
       // The note is now the picture's caption; words typed while it saved stay.
-      setText((current) => (current.trim() === sentNote ? "" : current));
+      setText("");
     }
   };
 
@@ -503,6 +506,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           void handleSubmit(markdown, sectionId);
         }}
         onTextChange={(next) => {
+          edits.current += 1;
           setText(next);
 
           if (error !== null) {
