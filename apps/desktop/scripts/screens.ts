@@ -1076,6 +1076,95 @@ const shotAdded = async (page: Page): Promise<void> => {
   await page.waitForTimeout(500);
 };
 
+/** How far a notice stops short of each side of the shelf: the toaster's offset. */
+const NOTICE_INSET = 8;
+
+const NoticeLineSchema = z.object({
+  clipped: z.boolean(),
+  height: z.number(),
+  left: z.number(),
+  line: z.number(),
+  right: z.number(),
+  text: z.string(),
+  undo: z.boolean(),
+});
+
+/**
+ * The newest notice with Undo reads on one line: what happened and the
+ * entry's words, cut short before they wrap, with Undo beside them on that
+ * line, in a pill centred in the shelf and inset from both its sides.
+ * `starts` is how the line begins; `cut` says the words are long enough
+ * that they must be cut.
+ */
+const undoNoticeOnOneLine = async (
+  page: Page,
+  starts: string,
+  cut: boolean
+): Promise<string | null> => {
+  const notice = page.locator("[data-sonner-toast]").first();
+
+  const shown = NoticeLineSchema.parse(
+    await notice.evaluate((toast) => {
+      const content = toast.querySelector("[data-content]");
+      const title = toast.querySelector("[data-title]");
+      const undo = toast.querySelector("[data-button]");
+
+      if (content === null || title === null || undo === null) {
+        throw new Error("the notice has no words or no Undo");
+      }
+
+      const box = toast.getBoundingClientRect();
+      const words = content.getBoundingClientRect();
+      const button = undo.getBoundingClientRect();
+      const middle = (words.top + words.bottom) / 2;
+
+      return {
+        clipped: [content, ...content.querySelectorAll("*")].some(
+          (each) =>
+            each.scrollWidth > each.clientWidth + 1 ||
+            each.scrollHeight > each.clientHeight + 1
+        ),
+        height: words.height,
+        left: box.left,
+        line: Number(getComputedStyle(title).lineHeight.replace("px", "")),
+        right: window.innerWidth - box.right,
+        text: content.textContent ?? "",
+        undo:
+          undo.textContent === "Undo" &&
+          button.left >= words.right &&
+          button.right <= box.right &&
+          button.top < middle &&
+          button.bottom > middle,
+      };
+    })
+  );
+
+  console.log(
+    `  the notice: “${shown.text}”, ${shown.height.toFixed(1)} px tall for ${shown.line} px lines, ${shown.left.toFixed(1)} px from the shelf's left and ${shown.right.toFixed(1)} px from its right`
+  );
+
+  if (!shown.text.startsWith(starts)) {
+    return `the notice must begin “${starts}”, not “${shown.text}”`;
+  }
+
+  if (shown.height > shown.line + 1) {
+    return `the notice's words must read on one line of ${shown.line} px, not ${shown.height.toFixed(1)} px`;
+  }
+
+  if (cut && !shown.clipped) {
+    return "the entry's long words must be cut short on the notice's one line";
+  }
+
+  if (!shown.undo) {
+    return "Undo must sit after the words on the notice's line, inside the pill";
+  }
+
+  return Math.min(shown.left, shown.right) >= NOTICE_INSET - 0.5 &&
+    Math.abs(shown.left - shown.right) <= 1
+    ? null
+    : `the notice must be centred, ${NOTICE_INSET} px or more inside each side of the shelf: ${shown.left.toFixed(1)} and ${shown.right.toFixed(1)}`;
+};
+
 /** The notice's Show, which brings the item it names into view. */
 const noticeShow = (page: Page) =>
   page
@@ -8310,6 +8399,20 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "attach-row-drop-undo",
     },
     {
+      // A drop's notice names the item on the same line as its Undo, at the shelf's narrowest.
+      act: async (page) => {
+        await select(page, 906);
+        await dropFilesOn(page, `[data-item-id="${uuid(906)}"]`);
+        await page.getByText("Attached 1 file").first().waitFor();
+        await page.waitForTimeout(300);
+      },
+      check: async (page) =>
+        await undoNoticeOnOneLine(page, "Attached 1 file to “Chair arm", false),
+      data: { filePaths: true, view: ROW_ATTACH_VIEW },
+      name: "attach-row-drop-notice-narrow",
+      width: NARROWEST,
+    },
+    {
       act: async (page) => {
         // A click on the closed row's picture opens the row and leaves the keyboard in it.
         await preview(page, 906).click();
@@ -8454,6 +8557,12 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         await page.getByText(/Removed “/u).waitFor();
       },
       check: async (page) => {
+        const line = await undoNoticeOnOneLine(page, "Removed “Angebot", true);
+
+        if (line !== null) {
+          return line;
+        }
+
         const tile = page.locator("[data-attachment-grid] [data-tile]").first();
         const tips = page.getByRole("tooltip");
 
@@ -14322,9 +14431,28 @@ const SCENES: readonly Scene[] = [
       await page.locator("[data-sonner-toast]").first().waitFor();
       await page.waitForTimeout(500);
     },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
     data: { view: shelfView() },
     name: "shelf-notice-undo",
     page: "shelf",
+  },
+  {
+    // At the shelf's narrowest, the long entry's words are cut, and the notice still reads on one line.
+    act: async (page) => {
+      await select(page, 10);
+      await item(page, 10).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-narrow",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    width: NARROWEST,
   },
   {
     act: async (page) => {
