@@ -12005,6 +12005,55 @@ const TRAILING_SCENES: readonly Scene[] = [
     height: KINDS_HEIGHT,
     page: "shelf",
   },
+  {
+    // A double-click takes both clicks on one row. A click on a closed row's picture, Down to the next row, then a click the system still counts as a second: it opens no picture, and lands on the picture under it as a first click does.
+    check: async (page) => {
+      const before = await callCount(page);
+      const first = await boxOf(preview(page, 1102));
+
+      await page.mouse.click(
+        (first.left + first.right) / 2,
+        (first.top + first.bottom) / 2
+      );
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) === "true") {
+        return "Down must move the selection off row 1102 before the second click";
+      }
+
+      const again = await boxOf(preview(page, 1102));
+
+      await page.mouse.move(
+        (again.left + again.right) / 2,
+        (again.top + again.bottom) / 2
+      );
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(300);
+
+      const [sent, selected] = await Promise.all([
+        calls(page, before),
+        item(page, 1102).getAttribute("aria-current"),
+      ]);
+
+      const opened = sent.filter(
+        (each) => each.call === "openImage" || each.call === "openAttachment"
+      );
+
+      if (opened.length > 0) {
+        return `a click after the selection moved to another row must open no picture: sent ${JSON.stringify(opened)}`;
+      }
+
+      return selected === "true"
+        ? null
+        : "a click after the selection moved to another row must reach the picture under it, which opens its row";
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click-other-row",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
   // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
   ...(["click", "Enter"] as const).flatMap((how) =>
     [1103, 1104].map((n): Scene => ({

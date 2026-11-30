@@ -3027,6 +3027,8 @@ const start = async (): Promise<void> => {
   let shelfLeft: ShelfLeft | null = null;
 
   shelf.onBlur(() => {
+    shelfHere.left();
+
     const at = performance.now();
 
     // The shell has it until a window of the user's is seen with it: the press on the icon is the focus going to the taskbar.
