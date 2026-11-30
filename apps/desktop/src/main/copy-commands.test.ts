@@ -511,8 +511,7 @@ const OTHER_WRITES: readonly (readonly [
   [
     "Double Shift emptying the clipboard for the selection in front",
     async (shelf) => {
-      shelf.gate.clearForSelection();
-      await Promise.resolve();
+      await shelf.gate.clearForSelection();
     },
     [],
   ],

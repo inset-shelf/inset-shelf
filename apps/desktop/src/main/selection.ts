@@ -2,7 +2,8 @@
 export interface SelectionDeps<S> {
   readonly snapshot: () => Promise<S>;
   readonly restore: (snapshot: S) => Promise<void>;
-  readonly clear: () => void;
+  /** Empties the clipboard, once a copy of the shelf's still on its way there has landed. */
+  readonly clear: () => Promise<void>;
   readonly readText: () => Promise<string>;
   /** The HTML the app copied next to the text, or "" when it copied none. */
   readonly readHtml: () => Promise<string>;
@@ -398,7 +399,7 @@ export const captureSelection = async <S>(
     return { kind: "busy", restored: true, unchecked: false };
   }
 
-  deps.clear();
+  await deps.clear();
   deps.copy();
 
   const copiedAt = deps.now();
