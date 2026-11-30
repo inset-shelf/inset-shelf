@@ -458,7 +458,13 @@ export const captureContract = defineContract({
     selectSection: send(SectionIdSchema),
     setHasDraft: send(z.boolean()),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
-    stashDraft: send(CaptureActionInput),
+    stashDraft: send(
+      z.object({
+        draft: CaptureDraftInput,
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      })
+    ),
     /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
     takeScreenshot: invoke(
       z.object({

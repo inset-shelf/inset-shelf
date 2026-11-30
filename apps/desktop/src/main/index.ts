@@ -1068,33 +1068,41 @@ const start = async (): Promise<void> => {
   };
 
   // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
-  let draftReply: ((draft: PageDraft) => void) | null = null;
+  let draftReply:
+    | ((reply: {
+        readonly draft: PageDraft;
+        readonly sectionId: SectionId | undefined;
+      }) => void)
+    | null = null;
 
   /**
    * A new selection is about to replace an open capture that holds a draft: the page hands the draft over and
-   * it waits in the stash, behind the selection, for the next empty open. A page that doesn't answer in time
-   * leaves the capture as it was.
+   * it waits in the stash, behind the selection, for the next empty open. False when the page didn't answer in
+   * time: the open capture, with its draft, stays as it is and the selection does not replace it.
    */
-  const stashOpenDraft = async (): Promise<void> => {
+  const stashOpenDraft = async (): Promise<boolean> => {
     if (
       pendingCapture === null ||
       !captureWindow.isVisible() ||
       !captureWindow.hasDraft()
     ) {
-      return;
+      return true;
     }
 
     const { seq } = pendingCapture;
 
     // oxlint-disable-next-line promise/avoid-new -- the answer comes by an IPC event, not a promise.
-    const draft = await new Promise<PageDraft | null>((resolve) => {
+    const reply = await new Promise<{
+      readonly draft: PageDraft;
+      readonly sectionId: SectionId | undefined;
+    } | null>((resolve) => {
       const timer = setTimeout(() => {
         resolve(null);
       }, 500);
 
-      draftReply = (reply) => {
+      draftReply = (answer) => {
         clearTimeout(timer);
-        resolve(reply);
+        resolve(answer);
       };
 
       sendCaptureCommand?.({ kind: "stashDraft" });
@@ -1102,9 +1110,13 @@ const start = async (): Promise<void> => {
 
     draftReply = null;
 
-    if (draft !== null && pendingCapture?.seq === seq) {
-      stashDraft(draft);
+    if (reply === null || pendingCapture?.seq !== seq) {
+      return false;
     }
+
+    stashDraft(reply.draft, reply.sectionId);
+
+    return true;
   };
 
   /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
@@ -1414,7 +1426,12 @@ const start = async (): Promise<void> => {
 
       const { context } = await front;
 
-      await stashOpenDraft();
+      if (!(await stashOpenDraft())) {
+        // The open capture keeps its draft; it comes forward instead of being replaced.
+        captureWindow.focus();
+
+        return;
+      }
 
       openCapture({
         context,
@@ -3072,9 +3089,9 @@ const start = async (): Promise<void> => {
         controller.apply({ id, type: "selectSection" });
       },
       setHasDraft: captureWindow.setHasDraft,
-      stashDraft: ({ draft, seq }) => {
+      stashDraft: ({ draft, sectionId, seq }) => {
         if (pendingCapture?.seq === seq) {
-          draftReply?.(draft);
+          draftReply?.({ draft, sectionId });
         }
       },
       // `draft` is the raw text (its #tag too) and details, kept aside; `note` and `sectionId` are what is saved.
