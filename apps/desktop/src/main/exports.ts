@@ -129,15 +129,39 @@ const removeFolder = async (folder: string): Promise<void> => {
  */
 export const createClipboardStaging = (tempDir: string) => {
   const root = path.join(tempDir, "Inset Shelf Clipboard");
-  // Copies staged that the clipboard doesn't name yet.
-  const onTheirWay = new Set<string>();
+  // Copies still staging their files, by the order they started in.
+  const staging = new Map<string, number>();
+  let opened = 0;
+
+  /**
+   * The copy whose files the clipboard names: the last to start of those
+   * that reached it, since none reaches it after a copy started later
+   * (copy-gate.ts). The order they settle in doesn't count.
+   */
+  let named: { readonly folder: string; readonly started: number } | null =
+    null;
+
+  let swept = Promise.resolve();
+
+  /** Removes every copy's folder, an earlier session's too, but the one the clipboard names and those still staging. */
+  const sweep = async (): Promise<void> => {
+    const folders = await readdir(root).catch(() => []);
+
+    await Promise.all(
+      folders
+        .map((name) => path.join(root, name))
+        .filter((folder) => folder !== named?.folder && !staging.has(folder))
+        .map(removeFolder)
+    );
+  };
 
   return {
     /** A folder of its own for one copy's files. */
     open: (): string => {
       const folder = path.join(root, randomUUID());
 
-      onTheirWay.add(folder);
+      opened += 1;
+      staging.set(folder, opened);
 
       return folder;
     },
@@ -158,12 +182,14 @@ export const createClipboardStaging = (tempDir: string) => {
       return file;
     },
     /**
-     * The copy reached the clipboard, which names its files now, so every
-     * copy before it goes, an earlier session's too; or it never will, and
-     * its own files go. A copy still on its way keeps its files.
+     * The copy reached the clipboard, so the folders of the copies before it
+     * go, one sweep at a time; or it never will, and its own files go. A copy
+     * still staging keeps its files either way.
      */
     settle: async (folder: string, reached: boolean): Promise<void> => {
-      onTheirWay.delete(folder);
+      const started = staging.get(folder) ?? 0;
+
+      staging.delete(folder);
 
       if (!reached) {
         await removeFolder(folder);
@@ -171,14 +197,12 @@ export const createClipboardStaging = (tempDir: string) => {
         return;
       }
 
-      const folders = await readdir(root).catch(() => []);
+      if (started > (named?.started ?? 0)) {
+        named = { folder, started };
+      }
 
-      await Promise.all(
-        folders
-          .map((name) => path.join(root, name))
-          .filter((other) => other !== folder && !onTheirWay.has(other))
-          .map(removeFolder)
-      );
+      swept = swept.then(sweep);
+      await swept;
     },
   };
 };
