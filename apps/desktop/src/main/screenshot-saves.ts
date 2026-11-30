@@ -8,7 +8,6 @@ import type {
 } from "@shared/contracts";
 import { attachmentIn, ENTRY_KIND, entryName, hasWords } from "@shared/entry";
 import type {
-  Attachment,
   AttachmentId,
   ItemId,
   ShelfImage,
@@ -142,14 +141,6 @@ interface Placement extends ShotPlace {
   readonly to: ShotSaveTo;
 }
 
-/** The card's screenshot in an item: its picture there. */
-const within = (
-  item: ShelfItem | undefined,
-  placed: Placement
-): Attachment | undefined =>
-  (item === undefined ? null : attachmentIn(item, placed.attachment)) ??
-  undefined;
-
 /** A place the shelf shows the screenshot in now, and the item that holds it there. */
 interface Shown {
   readonly at: Placement;
@@ -234,7 +225,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     for (const at of now.places) {
       const holder = deps.item(at.item);
 
-      if (holder !== undefined && within(holder, at) !== undefined) {
+      if (
+        holder !== undefined &&
+        attachmentIn(holder, at.attachment) !== null
+      ) {
         return { at, holder };
       }
     }
@@ -244,7 +238,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
   /** A write landed the screenshot where it is. */
   const landed = (at: Placement): boolean =>
-    within(deps.stored(at.item), at) !== undefined;
+    attachmentIn(deps.stored(at.item), at.attachment) !== null;
 
   /**
    * A place an add made can still hold the screenshot without the user's
@@ -253,7 +247,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    */
   const kept = (now: Held): boolean =>
     now.places.some((at) =>
-      deps.comesBack(at.item).some((item) => within(item, at) !== undefined)
+      deps
+        .comesBack(at.item)
+        .some((item) => attachmentIn(item, at.attachment) !== null)
     );
 
   /**
@@ -592,13 +588,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       }
 
       const result = deps.attach(image, id);
-      const holder = deps.item(id);
       const first = result.attached.at(0);
 
       const tile =
-        holder === undefined || first === undefined
-          ? null
-          : attachmentIn(holder, first);
+        first === undefined ? null : attachmentIn(deps.item(id), first);
 
       if (tile === null) {
         return {

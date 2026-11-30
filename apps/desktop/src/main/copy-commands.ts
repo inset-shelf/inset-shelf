@@ -42,7 +42,7 @@ const MAC_FILE_URL =
  */
 const MAC_FIRST_FILE_RAW = true;
 
-/** An image item's PNG with its pins drawn in. */
+/** A picture's PNG with its pins drawn in. */
 export interface ExportedPng {
   readonly png: Buffer;
   readonly widthPx: number;
@@ -122,12 +122,6 @@ const wordsData = (words: ReturnType<typeof copiedNote>): ClipboardData =>
   words.html === null
     ? { "text/plain": text(words.text) }
     : { "text/html": htmlBlob(words.html), "text/plain": text(words.text) };
-
-/** The name a picture or file is copied out under: a file's own, a picture's as a PNG. */
-const copiedName = (attachment: Attachment): string =>
-  attachment.kind === "file"
-    ? attachment.file.name
-    : attachedFileName(attachment);
 
 /** A name as Finder and File Explorer compare them: case and how an accent is spelled don't count. */
 const sameName = (name: string): string => name.normalize("NFC").toLowerCase();
@@ -317,7 +311,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     item: ShelfItem,
     attachments: readonly Attachment[]
   ): Payload => {
-    const staged = uniqueNames(attachments, copiedName).map(
+    const staged = uniqueNames(attachments, attachedFileName).map(
       ([attachment, name]) => ({
         attachment,
         file: deps.stageAttachment(item.id, attachment, name),
@@ -386,7 +380,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         ? { problem: "There is nothing to copy." }
         : {
             data: {
-              "image/png": new Blob([exported.png], { type: "image/png" }),
+              "image/png": pngBlob(exported.png),
             },
           };
     }
@@ -472,7 +466,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
       }
 
       const result = await deps.gate.copyOwn({
-        "image/png": new Blob([exported.png], { type: "image/png" }),
+        "image/png": pngBlob(exported.png),
       });
 
       if (result.ok && copied !== null) {
@@ -483,10 +477,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     },
     copyPicture: async (id, attachmentId) =>
       await deps.gate.copy([id], (doc) => {
-        const item = itemIn(doc, id);
-
-        const attachment =
-          item === undefined ? null : attachmentIn(item, attachmentId);
+        const attachment = attachmentIn(itemIn(doc, id), attachmentId);
 
         if (attachment?.kind !== "image") {
           return { problem: "This picture is no longer on the shelf." };
@@ -498,7 +489,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
           ? { problem: "The image can’t be read." }
           : {
               data: {
-                "image/png": new Blob([exported.png], { type: "image/png" }),
+                "image/png": pngBlob(exported.png),
               },
             };
       }),

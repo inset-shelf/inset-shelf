@@ -205,8 +205,7 @@ const attachedImage = (
   item: ShelfItem | undefined,
   attachmentId: AttachmentId
 ): AttachedImage | undefined => {
-  const attachment =
-    item === undefined ? null : attachmentIn(item, attachmentId);
+  const attachment = attachmentIn(item, attachmentId);
 
   return attachment?.kind === "image" ? attachment : undefined;
 };

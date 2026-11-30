@@ -485,12 +485,6 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
-/** The name an attachment drags out under: a file's own, a picture's after its name. */
-const dragName = (attachment: Attachment): string =>
-  attachment.kind === "file"
-    ? attachment.file.name
-    : attachedFileName(attachment);
-
 const start = async (): Promise<void> => {
   await app.whenReady();
 
@@ -1403,7 +1397,7 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** A picture pasted or dropped in without a file (copied from a page) becomes an image item. */
+  /** A picture pasted or dropped in without a file (copied from a page) becomes an entry that holds it. */
   const pasteImage = async (bytes: Uint8Array): Promise<void> => {
     const image = nativeImage.createFromBuffer(Buffer.from(bytes));
 
@@ -2106,14 +2100,14 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** An item's picture as the shelf holds it now, its own one too. */
+  /** An item's picture as the shelf holds it now. */
   const pictureAt = (
     target: Extract<DrawingTarget, { readonly kind: "attachment" }>
   ): { readonly picture: Picture; readonly pins: readonly Pin[] } | null => {
-    const item = controller.item(target.id);
-
-    const attachment =
-      item === undefined ? null : attachmentIn(item, target.attachmentId);
+    const attachment = attachmentIn(
+      controller.item(target.id),
+      target.attachmentId
+    );
 
     return attachment?.kind === "image"
       ? { picture: attachment, pins: attachment.pins }
@@ -2226,15 +2220,12 @@ const start = async (): Promise<void> => {
     id: ItemId,
     attachmentId: AttachmentId
   ): Promise<void> => {
-    const item = controller.item(id);
-
-    const attachment =
-      item === undefined ? null : attachmentIn(item, attachmentId);
+    const attachment = attachmentIn(controller.item(id), attachmentId);
 
     const staged =
-      item === undefined || attachment === null
+      attachment === null
         ? null
-        : stageAttachment(id, attachment, dragName(attachment));
+        : stageAttachment(id, attachment, attachedFileName(attachment));
 
     if (staged !== null) {
       shelf.webContents.startDrag({
@@ -2319,12 +2310,10 @@ const start = async (): Promise<void> => {
     }): void => {
       void contained(
         async () => {
-          const item = controller.item(id);
-
-          const origin =
-            item === undefined
-              ? undefined
-              : attachmentIn(item, attachmentId)?.origin;
+          const origin = attachmentIn(
+            controller.item(id),
+            attachmentId
+          )?.origin;
 
           if (origin === undefined) {
             return;

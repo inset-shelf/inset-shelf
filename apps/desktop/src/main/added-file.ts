@@ -1,6 +1,6 @@
 import path from "node:path";
 
-/** Pictures become image items, shown in the shelf; anything else is kept as a file. */
+/** Pictures are kept as pictures, shown in the shelf; anything else is kept as a file. */
 const IMAGE_EXTENSIONS = new Set([
   "bmp",
   "gif",

@@ -1,4 +1,4 @@
-import type { AttachedImage } from "@shared/shelf";
+import type { Attachment } from "@shared/shelf";
 
 const FIRST_PRINTABLE = 0x20;
 
@@ -24,6 +24,8 @@ const pngNamed = (base: string, extension = ".png"): string =>
 export const ownFileName = (name: string, extension?: string): string =>
   pngNamed(fileSafe(name), extension);
 
-/** The file a picture attached to an item drags out as. */
-export const attachedFileName = (attachment: AttachedImage): string =>
-  ownFileName(attachment.name, attachment.extension);
+/** The file an item's picture or file drags and copies out as: a file under its own name, a picture as a PNG after its name. */
+export const attachedFileName = (attachment: Attachment): string =>
+  attachment.kind === "file"
+    ? attachment.file.name
+    : ownFileName(attachment.name, attachment.extension);
