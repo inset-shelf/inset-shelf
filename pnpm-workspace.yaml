@@ -21,3 +21,4 @@ peerDependencyRules:
     - vite
   allowedVersions:
     vite: "*"
+savePrefix: ""
