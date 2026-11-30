@@ -181,6 +181,67 @@ describe(createClipboardStaging, () => {
     });
   });
 
+  it.each([
+    ["the older first", [0, 1]],
+    ["the newer first", [1, 0]],
+  ] as const)(
+    "keeps the files the clipboard names when two copies that both reached it settle together, %s, and removes the older copy's",
+    async (_order, order) => {
+      const { clipboard } = stagings();
+      const folders = [clipboard.open(), clipboard.open()] as const;
+
+      await clipboard.write(folders[0], "a.png", PNG);
+
+      const named = await clipboard.write(folders[1], "b.png", PNG);
+
+      await Promise.all(
+        order.map(async (at) => {
+          await clipboard.settle(folders[at], true);
+        })
+      );
+      expect({
+        named: existsSync(named),
+        older: existsSync(folders[0]),
+      }).toStrictEqual({ named: true, older: false });
+    }
+  );
+
+  it("keeps the newer copy's files when the older copy, which reached the clipboard before it, settles only after it", async () => {
+    const { clipboard } = stagings();
+    const older = clipboard.open();
+    const newer = clipboard.open();
+
+    await clipboard.write(older, "a.png", PNG);
+
+    const named = await clipboard.write(newer, "b.png", PNG);
+
+    await clipboard.settle(newer, true);
+    await clipboard.settle(older, true);
+    expect({
+      named: existsSync(named),
+      older: existsSync(older),
+    }).toStrictEqual({ named: true, older: false });
+  });
+
+  it("leaves an older copy still staging its files alone when a newer one reaches the clipboard, until it stands back and removes its own", async () => {
+    const { clipboard } = stagings();
+    const older = clipboard.open();
+    const newer = clipboard.open();
+    const staging = await clipboard.write(older, "a.png", PNG);
+    const named = await clipboard.write(newer, "b.png", PNG);
+
+    await clipboard.settle(newer, true);
+
+    const meanwhile = existsSync(staging);
+
+    await clipboard.settle(older, false);
+    expect({
+      meanwhile,
+      named: existsSync(named),
+      older: existsSync(older),
+    }).toStrictEqual({ meanwhile: true, named: true, older: false });
+  });
+
   it("is no dragged copy, so a file pasted from the clipboard into another entry is not skipped as a drag back onto the shelf", async () => {
     const { clipboard, drags } = stagings();
     const copied = await clipboard.write(clipboard.open(), "Offer.png", PNG);
