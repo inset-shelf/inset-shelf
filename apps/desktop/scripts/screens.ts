@@ -11521,8 +11521,8 @@ const ROW_INSET = 6;
 /** How far ⋯'s tile and the picture's +N sit inside their corners of the picture, so each chip's corner curves evenly inside the picture's. */
 const TILE_INSET = 2;
 
-/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
-const MORE_INSET = 8;
+/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture: its 24 px target 8 px inside the border, level with the tick. */
+const MORE_INSET = 15;
 
 /** ⋯'s click target. */
 const MORE_TARGET = 24;
@@ -11628,6 +11628,125 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
           `row ${n}'s ⋯ must sit ${MORE_INSET} px from the card's top and right edges: ${JSON.stringify(corner)}`
         );
       }
+    }
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** The rows of kindsView without a picture, where ⋯ sits in the card's own corner. */
+const BARE_ROWS = [...SECOND_LINES.keys()].filter((n) => !PREVIEWS.has(n));
+
+/** The least room ⋯'s background keeps to the card's border, its rounded corner included, on a row without a picture. */
+const MORE_GAP = 6;
+
+const MoreGapSchema = z.object({
+  corner: z.number(),
+  painted: z.boolean(),
+  right: z.number(),
+  top: z.number(),
+});
+
+/**
+ * On a row without a picture, ⋯'s background under the pointer keeps
+ * clear of the card: its gaps to the inside of the card's top and right
+ * border, and the least gap from its own rounded corner to the card's.
+ */
+const moreClearOfCard = async (
+  page: Page,
+  rows: readonly number[]
+): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of rows) {
+    const more = moreOn(page, n);
+
+    // oxlint-disable-next-line no-await-in-loop -- one row's ⋯ under the pointer at a time.
+    await more.hover();
+    // oxlint-disable-next-line no-await-in-loop -- its background fades in.
+    await page.waitForTimeout(300);
+
+    const gaps = MoreGapSchema.parse(
+      // oxlint-disable-next-line no-await-in-loop -- read while this row's ⋯ is under the pointer.
+      await more.evaluate((button) => {
+        const card = button.closest("[data-item-id]");
+
+        if (card === null) {
+          throw new Error("⋯ is outside its row");
+        }
+
+        const own = getComputedStyle(button);
+        const its = getComputedStyle(card);
+        const border = Number(its.borderTopWidth.replace("px", ""));
+
+        // The background shows inside ⋯'s own border when it clips there.
+        const clip =
+          own.backgroundClip === "padding-box"
+            ? Number(own.borderTopWidth.replace("px", ""))
+            : 0;
+
+        const box = button.getBoundingClientRect();
+        const cardBox = card.getBoundingClientRect();
+
+        const top = box.top + clip - (cardBox.top + border);
+        const right = cardBox.right - border - (box.right - clip);
+
+        const radius = Math.max(
+          0,
+          Number(own.borderTopRightRadius.replace("px", "")) - clip
+        );
+
+        const cardRadius = Math.max(
+          0,
+          Number(its.borderTopRightRadius.replace("px", "")) - border
+        );
+
+        // How far a point, counted in from the inside of the card's top and right border, lies from that border, its rounded corner included.
+        const fromBorder = (inX: number, inY: number): number =>
+          inX < cardRadius && inY < cardRadius
+            ? cardRadius - Math.hypot(cardRadius - inX, cardRadius - inY)
+            : Math.min(inX, inY);
+
+        let corner = Number.POSITIVE_INFINITY;
+
+        for (let degree = 0; degree <= 90; degree += 1) {
+          const angle = (degree * Math.PI) / 180;
+
+          corner = Math.min(
+            corner,
+            fromBorder(
+              right + radius - radius * Math.cos(angle),
+              top + radius - radius * Math.sin(angle)
+            )
+          );
+        }
+
+        const colour = own.backgroundColor;
+
+        return {
+          corner,
+          painted: !/^rgba\(.*,\s*0\)$|^transparent$/u.test(colour),
+          right,
+          top,
+        };
+      })
+    );
+
+    console.log(
+      `  row ${n}: ⋯'s background ${gaps.top.toFixed(1)} px inside the card's top border, ${gaps.right.toFixed(1)} px inside its right, ${gaps.corner.toFixed(1)} px from its rounded corner`
+    );
+
+    if (!gaps.painted) {
+      problems.push(`row ${n}'s ⋯ shows no background under the pointer`);
+    }
+
+    if (
+      Math.min(gaps.top, gaps.right, gaps.corner) < MORE_GAP ||
+      Math.abs(gaps.top - gaps.right) > 1
+    ) {
+      problems.push(
+        `row ${n}'s ⋯ background must keep ${MORE_GAP} px or more inside the card's top and right border and its corner, as far from each: ${JSON.stringify(gaps)}`
+      );
     }
   }
 
@@ -12155,6 +12274,47 @@ const TRAILING_SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
     width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // ⋯ under the pointer on a row without a picture: its background clear of the card's border and corner.
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-narrow",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // The open row, where ⋯ always shows.
+    act: async (page) => {
+      await select(page, 1100);
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, [1100]),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-open",
+    height: KINDS_HEIGHT,
+    page: "shelf",
   },
   {
     // The light screenshot: the hardest picture for ⋯ in the dark theme.
