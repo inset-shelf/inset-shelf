@@ -13113,7 +13113,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
   },
 ];
 
-// Where a file came from (release/r11): its folder on the row's second line, and in details' Source with Show in Finder.
+// Where a file came from (release/r11): its folder on the row's second line, and in details' Source as a link that shows the file in Finder or File Explorer.
 
 /** Where each system keeps the home folder main reports; no part of it may show on the page. */
 const ORIGIN_HOME: Readonly<Record<Platform, string>> = {
@@ -13223,13 +13223,13 @@ const OriginLineSchema = z
   .nullable();
 
 /**
- * Row n's folder on its second line: one line high, whether it shows cut,
+ * A folder's line inside `scope`: how high it is, whether it shows cut,
  * whether its first and last characters lie inside its box, and its
  * tooltip.
  */
-const originLine = async (page: Page, n: number, folder: string) =>
+const originLine = async (scope: Locator, folder: string) =>
   OriginLineSchema.parse(
-    await item(page, n).evaluate((row, words) => {
+    await scope.evaluate((row, words) => {
       const text = [...row.querySelectorAll("*")]
         .flatMap((each) =>
           [...each.childNodes].filter(
@@ -13279,8 +13279,8 @@ const originRows = async (
   const { far, near: close } = ORIGIN_SHOWN[platform];
 
   const [whole, cut] = await Promise.all([
-    originLine(page, 1200, close),
-    originLine(page, 1201, far),
+    originLine(item(page, 1200), close),
+    originLine(item(page, 1201), far),
   ]);
 
   if (whole === null || cut === null) {
@@ -13314,49 +13314,129 @@ const originRows = async (
   return await noHomeShown(page, platform);
 };
 
-/** Details' Source gives the folder whole with the action that shows the file, which asks main by the item's id alone. */
-const originDetails = async (
+/** Details' Source, where a file's folder shows. */
+const detailsSource = (page: Page) =>
+  page
+    .locator("[data-details-view]")
+    .getByRole("region", { exact: true, name: "Source" });
+
+/**
+ * Details' Source shows the folder a file came from as its link, as a page's
+ * source is one: named and titled for what it does, with no button beside
+ * Source's label. A click, and Return on it, each ask main to show the file
+ * by its ids alone.
+ */
+const folderLinkProblem = async (
   page: Page,
-  platform: Platform
+  platform: Platform,
+  folder: string,
+  ids: { readonly attachmentId: string; readonly id: string }
 ): Promise<string | null> => {
-  const view = page.locator("[data-details-view]");
-  const folder = ORIGIN_SHOWN[platform].near;
+  const source = detailsSource(page);
+  const action = ORIGIN_ACTION[platform];
 
-  if (!(await view.getByText(folder, { exact: true }).isVisible())) {
-    return `details' Source must say “${folder}”`;
+  const beside = await source
+    .locator(":scope > div")
+    .first()
+    .getByRole("button")
+    .allTextContents();
+
+  if (beside.length > 0) {
+    return `Source must hold no button beside its label, the folder is the link: ${JSON.stringify(beside)}`;
   }
 
-  const action = view.getByRole("button", {
-    exact: true,
-    name: ORIGIN_ACTION[platform],
-  });
+  const link = source.getByRole("button", { exact: true, name: action });
 
-  if (!(await action.isVisible())) {
-    return `details' Source has no ${ORIGIN_ACTION[platform]}`;
+  if ((await link.count()) !== 1) {
+    return `details' Source must hold one link named “${action}”, not ${await link.count()}`;
   }
 
-  const home = await noHomeShown(page, platform);
+  const [words, title] = await Promise.all([
+    link.textContent(),
+    link.getAttribute("title"),
+  ]);
 
-  if (home !== null) {
-    return home;
+  if (words !== folder) {
+    return `the link named “${action}” must read the folder “${folder}”, not “${words}”`;
   }
 
-  await action.click();
+  if (title !== action) {
+    return `the folder link's tooltip must be “${action}”, not “${title}”`;
+  }
 
-  const all = await calls(page);
+  const earlier = await calls(page);
 
-  const sent = all.filter(
+  await link.click();
+  await link.focus();
+  await page.keyboard.press("Enter");
+
+  const since = await calls(page, earlier.length);
+
+  const sent = since.filter(
     (call) => call.call === "showAttachmentFile" || call.call === "openLink"
   );
 
-  return isDeepStrictEqual(sent, [
-    {
-      arg: { attachmentId: uuid(1200), id: uuid(1200) },
-      call: "showAttachmentFile",
-    },
-  ])
+  const shown = { arg: ids, call: "showAttachmentFile" };
+
+  return isDeepStrictEqual(sent, [shown, shown])
     ? null
-    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its ids alone, not ${JSON.stringify(sent)}`;
+    : `a click and Return on the folder link must each ask main to show the file by its ids alone, not ${JSON.stringify(sent)}`;
+};
+
+/** Details' Source shows the near folder whole as the link that shows the file. */
+const originDetails = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> =>
+  (await noHomeShown(page, platform)) ??
+  (await folderLinkProblem(page, platform, ORIGIN_SHOWN[platform].near, {
+    attachmentId: uuid(1200),
+    id: uuid(1200),
+  }));
+
+/**
+ * The far folder's link in details stays on one line, as a page's source
+ * does, and loses its start, never its end; its tooltip gives the folder
+ * whole, then what a click does.
+ */
+const originDetailsFar = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const { far } = ORIGIN_SHOWN[platform];
+  const action = ORIGIN_ACTION[platform];
+
+  const link = detailsSource(page).getByRole("button", {
+    exact: true,
+    name: action,
+  });
+
+  if ((await link.count()) !== 1) {
+    return `details' Source must hold one link named “${action}”, not ${await link.count()}`;
+  }
+
+  const [line, title] = await Promise.all([
+    originLine(link, far),
+    link.getAttribute("title"),
+  ]);
+
+  if (line === null) {
+    return `the link named “${action}” doesn't say “${far}”`;
+  }
+
+  if (line.height > 17) {
+    return `“${far}” must keep to one line: ${line.height.toFixed(1)} px high`;
+  }
+
+  if (!line.cut || line.startShows || !line.endShows) {
+    return `“${far}” must lose its start, never its end: ${JSON.stringify(line)}`;
+  }
+
+  if (title !== `${far}\n${action}`) {
+    return `the cut link's tooltip must give the folder whole, then “${action}”, not “${title}”`;
+  }
+
+  return await noHomeShown(page, platform);
 };
 
 const FILE_ORIGIN_SCENES: readonly Scene[] = (
@@ -13416,6 +13496,18 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
     data: { view: originView(platform) },
     layoutCheck: true,
     name: `file-origin-details-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+  // No layoutCheck: it measures each box unclipped, and the far folder runs past the link's start by design.
+  {
+    act: async (page) => {
+      await details(page, 1201);
+    },
+    check: async (page) => await originDetailsFar(page, platform),
+    data: { view: originView(platform) },
+    name: `file-origin-details-far-${platform}`,
     page: "shelf",
     platforms: [platform],
     width: NARROWEST,
@@ -13657,47 +13749,26 @@ const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
 
 const R12_DETAILS_SCENES: readonly Scene[] = [
   ...(["macos", "windows"] as const).map((platform): Scene => ({
-    // A note's attached file shows the folder it came from in Source, with the action that shows it, which asks main by its ids.
+    // A note's attached file shows the folder it came from in Source, as the link that shows it, which asks main by its ids.
     act: async (page) => {
       await details(page, 1310);
     },
     check: async (page) => {
-      const view = page.locator("[data-details-view]");
-      const folder = R12_FOLDER_SHOWN[platform];
-
-      if (!(await view.getByText(folder, { exact: true }).isVisible())) {
-        return `details' Source must say “${folder}”, where the attached file came from`;
-      }
-
-      const action = view.getByRole("button", {
-        exact: true,
-        name: ORIGIN_ACTION[platform],
-      });
-
-      if (!(await action.isVisible())) {
-        return `details' Source has no ${ORIGIN_ACTION[platform]}`;
-      }
-
       const shown = (await page.locator("body").textContent()) ?? "";
 
       if (shown.includes(R12_HOME[platform])) {
         return `the page shows the home folder ${R12_HOME[platform]}`;
       }
 
-      await action.click();
-
-      const all = await calls(page);
-
-      const sent = all.filter((call) => call.call === "showAttachmentFile");
-
-      return isDeepStrictEqual(sent, [
+      return await folderLinkProblem(
+        page,
+        platform,
+        R12_FOLDER_SHOWN[platform],
         {
-          arg: { attachmentId: uuid(962), id: uuid(1310) },
-          call: "showAttachmentFile",
-        },
-      ])
-        ? null
-        : `${ORIGIN_ACTION[platform]} must ask main to show the attached file by its ids, not ${JSON.stringify(sent)}`;
+          attachmentId: uuid(962),
+          id: uuid(1310),
+        }
+      );
     },
     data: {
       view: {
