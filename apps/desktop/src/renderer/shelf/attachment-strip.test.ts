@@ -1,4 +1,3 @@
-import { entryAttachments, ownAttachmentId } from "@shared/entry";
 import { fileEntry, pictureEntry, textEntry } from "@shared/fixtures/entries";
 import type { ShelfItem } from "@shared/shelf";
 import { createElement } from "react";
@@ -61,17 +60,17 @@ describe(AttachmentCount, () => {
 });
 
 describe(AttachmentGrid, () => {
-  it("shows an image's own picture as a tile with no remove, while its other files have one", () => {
+  it("shows a former image's picture as a tile, and offers to remove either of its two attachments", () => {
     const item = pictureEntry({
       attachments: [attachedFile(1)],
       pins: [{ x: 1, y: 1 }],
     });
 
     expect(grid(item)).toContain('aria-label="Screenshot · Picture, 1 pin"');
-    expect(removable(item)).toStrictEqual(["File 1.pdf"]);
+    expect(removable(item)).toStrictEqual(["Screenshot", "File 1.pdf"]);
   });
 
-  it("keeps a file entry's own file", () => {
+  it("keeps a wordless file entry's one file", () => {
     expect(removable(fileEntry())).toStrictEqual([]);
   });
 
@@ -88,13 +87,13 @@ describe(AttachmentGrid, () => {
 describe(pickedAttachment, () => {
   it("is the tile picked, else the first, so a removed one hands over to it", () => {
     const item = pictureEntry({ attachments: [attachedFile(1)] });
-    const [own, file] = entryAttachments(item);
+    const [own, file] = item.attachments;
 
     expect([
       pickedAttachment(item, file?.id ?? null),
       pickedAttachment(item, null),
       pickedAttachment(pictureEntry(), file?.id ?? null)?.id,
       pickedAttachment(textEntry(), null),
-    ]).toStrictEqual([file, own, ownAttachmentId(pictureEntry()), null]);
+    ]).toStrictEqual([file, own, pictureEntry().attachments[0]?.id, null]);
   });
 });

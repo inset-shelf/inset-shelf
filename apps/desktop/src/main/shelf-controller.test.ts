@@ -1,6 +1,10 @@
 import { once } from "node:events";
 
-import { textEntry } from "@shared/fixtures/entries";
+import {
+  addAttached,
+  pictureAttachment,
+  textEntry,
+} from "@shared/fixtures/entries";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -81,6 +85,14 @@ const image = {
   widthPx: 10,
 };
 
+/** The picture an area capture adds as an entry of its own. */
+const AREA = AttachmentIdSchema.parse(uuid(80));
+
+const ADD_AREA = addAttached(
+  [pictureAttachment({ id: AREA, image, name: "Screen area" })],
+  "area"
+);
+
 /** A window linked to an item, for the undo of its removal. */
 const linked = (n: number): WindowRef => ({
   app: "Safari",
@@ -106,14 +118,7 @@ describe(createShelfController, () => {
   it("saves additions at once and note edits after a pause", async () => {
     const { controller, saved, timers } = setup();
 
-    const id = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     await controller.flush();
     expect(saved).toHaveLength(1);
@@ -122,34 +127,27 @@ describe(createShelfController, () => {
       throw new Error("no id");
     }
 
-    controller.apply({ id, note: "a", type: "editNote" });
-    controller.apply({ id, note: "ab", type: "editNote" });
+    controller.apply({ id, text: "a", type: "editText" });
+    controller.apply({ id, text: "ab", type: "editText" });
     expect(timers).toStrictEqual([
       expect.objectContaining({ ms: EDIT_SAVE_DELAY_MS }),
     ]);
 
     await controller.flush();
-    expect(saved.at(-1)?.items[0]).toMatchObject({ note: "ab" });
+    expect(saved.at(-1)?.items[0]).toMatchObject({ text: "ab" });
     expect(saved).toHaveLength(2);
   });
 
   it("copies what was just typed while its save still waits for a pause", () => {
     const { controller, timers } = setup();
 
-    const id = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("no id");
     }
 
-    controller.apply({ id, note: "Call Rieder", type: "editNote" });
+    controller.apply({ id, text: "Call Rieder", type: "editText" });
     controller.apply({
       description: "Before Friday",
       id,
@@ -167,14 +165,7 @@ describe(createShelfController, () => {
   it("deletes an image file only once it falls off the undo list", async () => {
     const { controller, deleted } = setup();
 
-    const first = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const first = controller.apply(ADD_AREA);
 
     const notes = Array.from({ length: UNDO_MAX }, (_, n) =>
       controller.apply({ text: `note ${n}`, type: "compose" })
@@ -336,9 +327,7 @@ describe(createShelfController, () => {
     disk.dispatchEvent(new Event("written"));
 
     await expect(persisting).resolves.toStrictEqual({ ok: true });
-    expect(
-      saved.map((doc) => doc.items[0]?.kind === "text" && doc.items[0].text)
-    ).toStrictEqual(["one"]);
+    expect(saved.map((doc) => doc.items[0]?.text)).toStrictEqual(["one"]);
     expect(controller.item(id)).toMatchObject({ text: "one more" });
   });
 
@@ -511,7 +500,7 @@ describe(createShelfController, () => {
 const textOf = (doc: ShelfDoc | undefined, id: string) => {
   const item = doc?.items.find((candidate) => candidate.id === id);
 
-  return item?.kind === "text" ? item.text : undefined;
+  return item?.text;
 };
 
 const DISK_FULL: WriteResult = { message: "The disk is full.", ok: false };
@@ -913,14 +902,7 @@ describe("Discard changes and each item's saved version", () => {
   it("keeps an image's saved picture when the drawing made since is discarded", async () => {
     const { controller, deleted, disk } = onDisk();
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -929,9 +911,10 @@ describe("Discard changes and each item's saved version", () => {
     await controller.flush();
     disk.full = true;
     controller.apply({
+      attachmentId: AREA,
       id,
       image: { ...image, file: `${uuid(91)}.png` },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     await controller.flush();
     controller.discard(id);
@@ -940,21 +923,14 @@ describe("Discard changes and each item's saved version", () => {
     await controller.flush();
 
     expect(deleted).toStrictEqual([`${uuid(91)}.png`]);
-    expect(controller.item(id)).toMatchObject({ image });
+    expect(controller.item(id)?.attachments[0]).toMatchObject({ image });
   });
 
   it("keeps the saved picture Discard puts back while a Retry holding the new drawing is on its way", async () => {
     const { controller, deleted, disk, hold } = onDisk();
     const drawn = { ...image, file: `${uuid(91)}.png` };
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -962,7 +938,12 @@ describe("Discard changes and each item's saved version", () => {
 
     await controller.flush();
     disk.full = true;
-    controller.apply({ id, image: drawn, type: "replaceImage" });
+    controller.apply({
+      attachmentId: AREA,
+      id,
+      image: drawn,
+      type: "replaceAttachmentImage",
+    });
     await controller.flush();
     disk.full = false;
 
@@ -979,9 +960,15 @@ describe("Discard changes and each item's saved version", () => {
     controller.apply({ text: "Anything", type: "compose" });
     await controller.flush();
 
-    expect({ afterDiscard, deleted, shown: controller.item(id) }).toMatchObject(
-      { afterDiscard: [], deleted: [drawn.file], shown: { image } }
-    );
+    expect({
+      afterDiscard,
+      deleted,
+      shown: controller.item(id)?.attachments,
+    }).toMatchObject({
+      afterDiscard: [],
+      deleted: [drawn.file],
+      shown: [{ image }],
+    });
   });
 
   it("keeps what the user kept when the file can't be renamed back, and the write replacing the discarded words fails", async () => {
@@ -1257,14 +1244,7 @@ describe("an item deleted while a picture's replacement is still to be written",
   it("keeps the files of an annotated item deleted before the next write, so Undo brings it back whole", async () => {
     const { controller, deleted, disk } = onDisk();
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -1274,9 +1254,10 @@ describe("an item deleted while a picture's replacement is still to be written",
     await controller.flush();
     disk.full = true;
     controller.apply({
+      attachmentId: AREA,
       id,
       image: { ...image, file: `${uuid(91)}.png` },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     await controller.flush();
     controller.apply({ id, type: "remove" });
@@ -1288,7 +1269,7 @@ describe("an item deleted while a picture's replacement is still to be written",
     expect({
       back: controller.item(id)?.attachments.length,
       deleted,
-    }).toStrictEqual({ back: 1, deleted: [image.file] });
+    }).toStrictEqual({ back: 2, deleted: [image.file] });
   });
 
   it("keeps the files of an item whose attached picture was annotated, when it is deleted before the next write", async () => {

@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { z } from "zod";
 
+import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import v3 from "./fixtures/shelf-v3.json";
 import v4 from "./fixtures/shelf-v4.json";
 import {
+  AttachmentIdSchema,
   copiedNote,
+  ItemIdSchema,
   storedFilesOf,
   emptyShelf,
-  ATTACHMENTS_MAX,
+  ATTACHMENTS_KEPT_MAX,
   SectionIdSchema,
   ShelfDocSchema,
 } from "./shelf";
-import type { ImageItem, AttachedImageSchema } from "./shelf";
-import { parseShelfDocument } from "./shelf-formats";
+import type { AttachedImageSchema } from "./shelf";
+import type { ImageItemV4Schema } from "./shelf-formats";
+import {
+  entryWords,
+  FileItemV4Schema,
+  ownAttachmentId,
+  parseShelfDocument,
+  upgradeItemV4,
+} from "./shelf-formats";
 
 const uuid = (n: number) =>
   `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
@@ -68,7 +78,7 @@ describe(parseShelfDocument, () => {
   it("upgrades the first format and keeps every item as it was", () => {
     const doc = parseShelfDocument(JSON.stringify(firstFormat));
 
-    expect(doc?.schemaVersion).toBe(4);
+    expect(doc?.schemaVersion).toBe(5);
     expect(doc?.items).toMatchObject([
       {
         attachments: [],
@@ -82,13 +92,20 @@ describe(parseShelfDocument, () => {
         windows: [],
       },
       {
-        attachments: [],
+        attachments: [
+          {
+            display: "Built-in Retina Display",
+            id: uuid(21),
+            name: "Pinned spot",
+            pins: [{ x: 480, y: 300 }],
+          },
+        ],
         color: null,
         context: null,
         done: true,
         id: uuid(21),
-        pins: [{ x: 480, y: 300 }],
-        title: null,
+        text: "",
+        via: "pin",
       },
     ]);
     expect(ShelfDocSchema.safeParse(doc).success).toBeTruthy();
@@ -113,7 +130,9 @@ describe(parseShelfDocument, () => {
     };
 
     const shelfWith = (
-      fields: Partial<Pick<ImageItem, "image" | "scene">>
+      fields: Partial<
+        Pick<z.input<typeof ImageItemV4Schema>, "image" | "scene">
+      >
     ) => ({
       activeSectionId: uuid(1),
       items: [
@@ -143,10 +162,19 @@ describe(parseShelfDocument, () => {
       sections: [{ id: uuid(1), name: "Inbox" }],
     });
 
-    it("reads an image saved before marks were kept exactly as it was, with no scene", () => {
-      const old = shelfWith({});
+    it("reads an image saved before marks were kept with no scene", () => {
+      const read = parseShelfDocument(JSON.stringify(shelfWith({})));
 
-      expect(parseShelfDocument(JSON.stringify(old))).toStrictEqual(old);
+      expect(read?.items[0]?.attachments).toStrictEqual([
+        {
+          addedAt: "2026-10-22T17:40:00.000Z",
+          id: uuid(21),
+          image: base,
+          kind: "image",
+          name: "Screen area",
+          pins: [{ x: 480, y: 300 }],
+        },
+      ]);
     });
 
     it("keeps the marks' file and the picture under them through a save and a read, and names all three files", () => {
@@ -159,11 +187,16 @@ describe(parseShelfDocument, () => {
       const [item] = read?.items ?? [];
 
       expect({
+        again: parseShelfDocument(JSON.stringify(read)),
         files: item === undefined ? [] : storedFilesOf(item),
-        read,
-      }).toStrictEqual({
+        picture: item?.attachments[0],
+      }).toMatchObject({
+        again: read,
         files: [`${uuid(51)}.png`, `${uuid(52)}.json`, `${uuid(50)}.png`],
-        read: kept,
+        picture: {
+          image: { ...base, file: `${uuid(51)}.png` },
+          scene: { base, file: `${uuid(52)}.json` },
+        },
       });
     });
 
@@ -236,7 +269,6 @@ const shelfWithAttachments = (attachments: readonly unknown[]) =>
         captured: null,
         html: null,
         id: uuid(20),
-        kind: "text",
         links: [],
         sectionId: uuid(1),
         steps: [],
@@ -245,36 +277,29 @@ const shelfWithAttachments = (attachments: readonly unknown[]) =>
         windows: [],
       },
     ],
-    schemaVersion: 4,
+    schemaVersion: 5,
     sections: [{ id: uuid(1), name: "Inbox" }],
   });
 
-describe("attachments on an item (format 4)", () => {
+describe("attachments on an entry", () => {
   /** A shelf as a version 3 build wrote it: every field spelled out, pretty-printed. */
   const v3Text = `${JSON.stringify(v3, null, 2)}\n`;
 
-  it("reads a version 3 shelf as version 4, every item as it was with an empty attachment list", () => {
+  it("reads a version 3 shelf as version 5, a selection as captured as it stands, and keeps every file it names", () => {
     const doc = parseShelfDocument(v3Text);
 
-    expect(doc).toStrictEqual({
-      ...v3,
-      items: v3.items.map((item) => {
-        const read = {
-          ...item,
-          attachments: [],
-          context:
-            item.context === null ? null : { ...item.context, code: null },
-        };
-
-        // A selection a version 3 build kept reads as captured as it stands.
-        return item.kind === "text"
-          ? {
-              ...read,
-              captured: item.via === "selection" ? item.text : null,
-            }
-          : read;
-      }),
-      schemaVersion: 4,
+    expect({
+      captured: doc?.items
+        .filter((item) => item.via === "typed" || item.via === "selection")
+        .map((item) => item.captured),
+      version: doc?.schemaVersion,
+    }).toStrictEqual({
+      captured: v3.items.flatMap((item) =>
+        item.kind === "text"
+          ? [item.via === "selection" ? item.text : null]
+          : []
+      ),
+      version: 5,
     });
     expect(doc === null ? [] : doc.items.map(storedFilesOf)).toStrictEqual([
       [`${uuid8(501)}.png`],
@@ -344,8 +369,8 @@ describe("attachments on an item (format 4)", () => {
     ]);
   });
 
-  it(`holds at most ${ATTACHMENTS_MAX}, each id once, and only files the app named`, () => {
-    const full = Array.from({ length: ATTACHMENTS_MAX }, (_, at) =>
+  it(`holds at most ${ATTACHMENTS_KEPT_MAX}, each id once, and only files the app named`, () => {
+    const full = Array.from({ length: ATTACHMENTS_KEPT_MAX }, (_, at) =>
       attachedFile(30 + at * 2)
     );
 
@@ -424,29 +449,29 @@ describe("migration to version 3", () => {
   it("turns one pin into pin 1, no pin into none, and keeps every field", () => {
     const doc = parseShelfDocument(JSON.stringify(secondFormat));
 
-    expect(doc?.schemaVersion).toBe(4);
+    expect(doc?.schemaVersion).toBe(5);
     expect(doc?.items).toMatchObject([
       {
-        attachments: [],
+        attachments: [
+          {
+            display: "Built-in Retina Display",
+            pins: [{ x: 480, y: 300 }],
+          },
+        ],
         color: "blue",
         description: "",
         due: null,
-        note: "The button",
-        pins: [{ x: 480, y: 300 }],
-        source: "Built-in Retina Display",
         steps: [],
-        title: null,
+        text: "The button",
         windows: [],
       },
-      { attachments: [], done: true, pins: [] },
+      { attachments: [{ pins: [] }], done: true, text: "" },
       {
-        attachments: [],
-        file: { name: "notes.txt" },
-        note: "read later",
-        title: null,
+        attachments: [{ file: { name: "notes.txt" } }],
+        text: "read later",
       },
     ]);
-    expect(doc?.items[0]).not.toHaveProperty("pin");
+    expect(doc?.items[0]?.attachments[0]).not.toHaveProperty("pin");
     expect(ShelfDocSchema.safeParse(doc).success).toBeTruthy();
   });
 
@@ -758,5 +783,205 @@ describe("migration to version 5: every entry is words plus attachments", () => 
       html: null,
       text: "*a*\n# x\n1. y",
     });
+  });
+});
+
+/** Ids and files of the entries fixtures/entries.ts builds. */
+const zero = (n: number): string =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const ZERO_PICTURE = {
+  file: `${zero(50)}.png`,
+  heightPx: 600,
+  pixelsPerDip: 2,
+  widthPx: 960,
+};
+
+const zeroFile = (n: number, id = zero(400 + n)) => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  file: { bytes: 3, name: `File ${n}.pdf`, stored: `${zero(300 + n)}.pdf` },
+  id,
+  kind: "file" as const,
+});
+
+describe(entryWords, () => {
+  it("joins a title over a caption, each kept as it was written", () => {
+    expect([
+      entryWords(null, "", "Screenshot"),
+      entryWords(null, "  Spacing  ", "Screenshot"),
+      entryWords("Login", "", "Screenshot"),
+      entryWords("Login", "Spacing\nthe button", "Screenshot"),
+      entryWords("Login", "Login", "Screenshot"),
+    ]).toStrictEqual([
+      "",
+      "  Spacing  ",
+      "Login",
+      "Login\nSpacing\nthe button",
+      "Login",
+    ]);
+  });
+
+  it("counts a blank title, a blank caption and a title that only repeats the picture's or file's name as none", () => {
+    expect([
+      entryWords("   ", "Spacing", "Screenshot"),
+      entryWords("floor-plan", "", "floor-plan"),
+      entryWords("floor-plan", "Level 3", "floor-plan"),
+      entryWords("Plan", " \n ", "plan.pdf"),
+    ]).toStrictEqual(["Spacing", "", "Level 3", "Plan"]);
+  });
+
+  it("keeps the longest title and caption whole", () => {
+    const words = entryWords("t".repeat(300), "c".repeat(20_000), "Screenshot");
+
+    expect(words).toHaveLength(20_301);
+  });
+});
+
+const taken = (...all: string[]) => all.map((one) => ({ id: one }));
+
+describe(ownAttachmentId, () => {
+  const id = ItemIdSchema.parse(zero(5));
+
+  it("is the entry's own id while no attachment has it", () => {
+    expect(ownAttachmentId({ attachments: [], id })).toBe(id);
+  });
+
+  it("is the first free id that differs in its last digit when an attachment has the entry's id", () => {
+    expect([
+      ownAttachmentId({ attachments: taken(id), id }),
+      ownAttachmentId({
+        attachments: taken(
+          id,
+          "00000000-0000-4000-8000-000000000000",
+          "00000000-0000-4000-8000-000000000001"
+        ),
+        id,
+      }),
+    ]).toStrictEqual([
+      "00000000-0000-4000-8000-000000000000",
+      "00000000-0000-4000-8000-000000000002",
+    ]);
+  });
+
+  it("gives a full image whose attachment shares its id an id no attachment has", () => {
+    const full = pictureEntry({
+      attachments: [
+        zeroFile(0, zero(1)),
+        ...Array.from({ length: 11 }, (_, n) => zeroFile(n + 1)),
+      ],
+    });
+
+    const all = full.attachments.map((attachment) => attachment.id);
+
+    expect({
+      distinct: new Set(all).size,
+      own: all[0],
+    }).toStrictEqual({
+      distinct: 13,
+      own: AttachmentIdSchema.parse("00000000-0000-4000-8000-000000000000"),
+    });
+  });
+});
+
+describe(upgradeItemV4, () => {
+  it("puts an image's own picture and a file entry's own file first among their attachments, under their own id, and keeps a note's as they are", () => {
+    const shot = pictureEntry({
+      attachments: [zeroFile(1)],
+      fileName: "floor plan",
+      extension: ".PNG",
+      pins: [{ label: "Door", x: 1, y: 2 }],
+      scene: { base: null, file: `${zero(70)}.json` },
+      source: "Studio Display",
+    });
+
+    const plan = fileEntry({ origin: "/Users/someone/Plans/plan.pdf" });
+
+    expect({
+      file: plan.attachments,
+      image: shot.attachments,
+      note: textEntry({ attachments: [zeroFile(2)] }).attachments,
+    }).toStrictEqual({
+      file: [
+        {
+          addedAt: "2026-11-05T10:00:00.000Z",
+          file: { bytes: 10, name: "plan.pdf", stored: `${zero(60)}.pdf` },
+          id: zero(1),
+          kind: "file",
+          origin: "/Users/someone/Plans/plan.pdf",
+        },
+      ],
+      image: [
+        {
+          addedAt: "2026-11-05T10:00:00.000Z",
+          display: "Studio Display",
+          extension: ".PNG",
+          id: zero(1),
+          image: ZERO_PICTURE,
+          kind: "image",
+          name: "floor plan",
+          pins: [{ label: "Door", x: 1, y: 2 }],
+          scene: { base: null, file: `${zero(70)}.json` },
+        },
+        zeroFile(1),
+      ],
+      note: [zeroFile(2)],
+    });
+  });
+
+  it("names an image's own picture by how it came, and leaves out what it doesn't have", () => {
+    expect(pictureEntry({ via: "area" }).attachments[0]).toStrictEqual({
+      addedAt: "2026-11-05T10:00:00.000Z",
+      id: zero(1),
+      image: ZERO_PICTURE,
+      kind: "image",
+      name: "Screen area",
+      pins: [],
+    });
+  });
+
+  it("reads a file, and a picture added from a file, as come from a file", () => {
+    expect([
+      textEntry().via,
+      textEntry({ via: "selection" }).via,
+      pictureEntry({ via: "drawing" }).via,
+      pictureEntry({ fileName: "floor plan", via: "paste" }).via,
+      fileEntry().via,
+    ]).toStrictEqual(["typed", "selection", "drawing", "file", "file"]);
+  });
+});
+
+describe("a version 4 file entry's origin", () => {
+  /** A file entry as a shelf saved before origins kept it. */
+  const OLD = {
+    attachments: [],
+    color: null,
+    context: null,
+    createdAt: "2026-10-22T10:00:00.000Z",
+    description: "",
+    done: false,
+    due: null,
+    file: { bytes: 10, name: "a.pdf", stored: `${uuid(70)}.pdf` },
+    id: uuid(71),
+    kind: "file",
+    note: "",
+    sectionId: uuid(1),
+    steps: [],
+    title: null,
+    windows: [],
+  };
+
+  it("reads a file entry from before origins as it was", () => {
+    expect(FileItemV4Schema.parse(OLD)).toStrictEqual(OLD);
+  });
+
+  it.each([
+    ["a relative path", "Projects/a.pdf"],
+    ["a path longer than the shelf keeps", `/${"a".repeat(5000)}`],
+    ["a number", 42],
+  ])("drops an origin that reads odd, keeping the file: %s", (_, odd) => {
+    const { origin, ...rest } = FileItemV4Schema.parse({ ...OLD, origin: odd });
+
+    expect(origin).toBeUndefined();
+    expect(rest).toStrictEqual(OLD);
   });
 });

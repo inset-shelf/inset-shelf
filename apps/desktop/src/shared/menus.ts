@@ -5,7 +5,7 @@ import {
   isCodeCapture,
 } from "./code-editors";
 import type { CodeEditor } from "./code-editors";
-import { openTarget, viaOf } from "./entry";
+import { openTarget } from "./entry";
 import { hasAttachments, hasDetails } from "./shelf";
 import type {
   ItemColor,
@@ -281,8 +281,7 @@ const copyDetails = (
   hasDetails(item) ||
   hasAttachments(item) ||
   (item.context?.url ?? null) !== null ||
-  (viaOf(item) === "selection" &&
-    isCodeCapture({ context: item.context, via: "selection" }, editors))
+  isCodeCapture(item, editors)
     ? [
         {
           accelerator: "Alt+CommandOrControl+C",

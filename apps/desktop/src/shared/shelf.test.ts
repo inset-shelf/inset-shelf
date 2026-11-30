@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { CodePlaceSchema, isCapturedText } from "./code-place";
-import { textEntry } from "./fixtures/entries";
+import { addAttached, pictureAttachment, textEntry } from "./fixtures/entries";
 import v3 from "./fixtures/shelf-v3.json";
 import v4 from "./fixtures/shelf-v4.json";
 import {
@@ -16,11 +16,11 @@ import {
   itemTextWithLink,
   emptyShelf,
   ATTACHMENTS_MAX,
+  AttachedFileSchema,
   AttachedImageSchema,
   AttachmentIdSchema,
   AttachmentSchema,
   ContextSchema,
-  FileItemSchema,
   ItemIdSchema,
   parseComposer,
   SectionIdSchema,
@@ -63,7 +63,7 @@ const never = (): never => {
 
 /** What Copy gives for a text item, null for any other. */
 const copiedText = (item: ShelfItem | undefined) =>
-  item?.kind === "text" ? copiedNote(item) : null;
+  item === undefined ? null : copiedNote(item);
 
 interface Applied {
   readonly doc: ShelfDoc;
@@ -117,6 +117,36 @@ describe(parseComposer, () => {
   });
 });
 
+const pictureAt = (n: number) => ({
+  file: `${uuid(n)}.png`,
+  heightPx: 600,
+  pixelsPerDip: 2,
+  widthPx: 960,
+});
+
+const attachedImage = (
+  n: number,
+  fields: Partial<z.input<typeof AttachedImageSchema>> = {}
+) => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  id: uuid(n),
+  image: pictureAt(n + 1),
+  kind: "image",
+  name: "Screenshot 2026-11-20 at 10.00.00",
+  pins: [],
+  ...fields,
+});
+
+const attachedFile = (n: number, stored = `${uuid(n + 1)}.pdf`) => ({
+  addedAt: "2026-11-20T10:01:00.000Z",
+  file: { bytes: 2048, name: "Quote.pdf", stored },
+  id: uuid(n),
+  kind: "file",
+});
+
+const fileAt = (n: number) => AttachmentSchema.parse(attachedFile(n));
+const imageAt = (n: number) => AttachmentSchema.parse(attachedImage(n));
+
 describe(applyOp, () => {
   const start = emptyShelf(INBOX);
 
@@ -128,7 +158,6 @@ describe(applyOp, () => {
     expect(doc.items).toMatchObject([
       {
         done: false,
-        kind: "text",
         sectionId: INBOX,
         text: "Ask about the discount",
         via: "typed",
@@ -241,31 +270,17 @@ describe(applyOp, () => {
     expect(cleared.discarded).toBe(1);
   });
 
-  it("adds images with an optional pin and edits their note", () => {
-    const image = {
-      file: `${uuid(50)}.png`,
-      heightPx: 600,
-      pixelsPerDip: 2,
-      widthPx: 960,
-    };
-
+  it("adds an entry holding a pinned picture and no words, and takes words for it", () => {
     const { doc } = apply(start, [
-      {
-        image,
-        pins: [{ x: 480, y: 300 }],
-        source: "Built-in Retina Display",
-        context: null,
-        type: "addImage",
-        via: "pin",
-      },
+      addAttached([pictureAttachment({ pins: [{ x: 480, y: 300 }] })], "pin"),
     ]);
 
     const [item] = doc.items;
 
     expect(item).toMatchObject({
-      kind: "image",
-      note: "",
-      pins: [{ x: 480, y: 300 }],
+      attachments: [{ pins: [{ x: 480, y: 300 }] }],
+      captured: null,
+      text: "",
       via: "pin",
     });
 
@@ -275,10 +290,10 @@ describe(applyOp, () => {
 
     expect(
       apply(doc, [
-        { id: item.id, note: "Total ignores the discount", type: "editNote" },
+        { id: item.id, text: "Total ignores the discount", type: "editText" },
       ]).doc.items[0]
     ).toMatchObject({
-      note: "Total ignores the discount",
+      text: "Total ignores the discount",
     });
   });
 
@@ -296,15 +311,8 @@ describe(applyOp, () => {
     ).toHaveLength(0);
   });
 
-  it("keeps a note on an attached file", () => {
-    const { doc } = apply(start, [
-      {
-        context: null,
-        file: { bytes: 19, name: "Report.txt", stored: `${uuid(60)}.txt` },
-        type: "addFile",
-      },
-    ]);
-
+  it("keeps words beside an added file", () => {
+    const { doc } = apply(start, [addAttached([fileAt(60)], "file")]);
     const id = doc.items[0]?.id;
 
     if (id === undefined) {
@@ -312,33 +320,22 @@ describe(applyOp, () => {
     }
 
     const edited = apply(doc, [
-      { id, note: "Numbers for Friday", type: "editNote" },
+      { id, text: "Numbers for Friday", type: "editText" },
     ]).doc;
 
     expect(edited.items[0]).toMatchObject({
-      kind: "file",
-      note: "Numbers for Friday",
+      attachments: [fileAt(60)],
+      text: "Numbers for Friday",
+      via: "file",
     });
     expect(ShelfDocSchema.safeParse(edited).success).toBeTruthy();
   });
 
-  it("replaces an image in place and discards the old file", () => {
-    const image = {
-      file: `${uuid(50)}.png`,
-      heightPx: 600,
-      pixelsPerDip: 2,
-      widthPx: 960,
-    };
+  it("replaces an entry's picture in place and discards the old file", () => {
+    const shot = pictureAttachment({ pins: [{ x: 480, y: 300 }] });
 
     const { doc } = apply(start, [
-      {
-        context: null,
-        image,
-        pins: [{ x: 480, y: 300 }],
-        source: null,
-        type: "addImage",
-        via: "pin",
-      },
+      addAttached([shot], "pin"),
       {
         context: null,
         html: null,
@@ -354,29 +351,34 @@ describe(applyOp, () => {
       throw new Error("missing item");
     }
 
-    const annotated = { ...image, file: `${uuid(51)}.png` };
+    const annotated = { ...shot.image, file: `${uuid(51)}.png` };
 
-    const result = applyOp(
-      doc,
-      { id: first.id, image: annotated, type: "replaceImage" },
-      env(),
-      []
-    );
+    const replace = (image: typeof annotated) =>
+      applyOp(
+        doc,
+        {
+          attachmentId: shot.id,
+          id: first.id,
+          image,
+          type: "replaceAttachmentImage",
+        },
+        env(),
+        []
+      );
+
+    const result = replace(annotated);
 
     expect(result.doc.items.map((item) => item.id)).toStrictEqual(
       doc.items.map((item) => item.id)
     );
-    expect(result.doc.items[0]).toMatchObject({
-      image: annotated,
-      pins: [{ x: 480, y: 300 }],
-    });
+    expect(result.doc.items[0]?.attachments).toMatchObject([
+      { image: annotated, pins: [{ x: 480, y: 300 }] },
+    ]);
     expect(result.discarded).toStrictEqual([first]);
-    expect(
-      applyOp(doc, { id: first.id, image, type: "replaceImage" }, env(), []).doc
-    ).toBe(doc);
+    expect(replace(shot.image).doc).toBe(doc);
   });
 
-  it("keeps the marks drawn into a replaced image, and drops them when the image goes back to the bare picture", () => {
+  it("keeps the marks drawn into a replaced picture, and drops them when the picture goes back to the bare one", () => {
     const image = {
       file: `${uuid(50)}.png`,
       heightPx: 600,
@@ -384,17 +386,8 @@ describe(applyOp, () => {
       widthPx: 960,
     };
 
-    const { doc } = apply(start, [
-      {
-        context: null,
-        image,
-        pins: [],
-        source: null,
-        type: "addImage",
-        via: "area",
-      },
-    ]);
-
+    const shot = pictureAttachment({ image });
+    const { doc } = apply(start, [addAttached([shot], "area")]);
     const [first] = doc.items;
 
     if (first === undefined) {
@@ -406,14 +399,25 @@ describe(applyOp, () => {
 
     const marked = applyOp(
       doc,
-      { id: first.id, image: annotated, scene, type: "replaceImage" },
+      {
+        attachmentId: shot.id,
+        id: first.id,
+        image: annotated,
+        scene,
+        type: "replaceAttachmentImage",
+      },
       env(),
       []
     );
 
     const bare = applyOp(
       marked.doc,
-      { id: first.id, image, type: "replaceImage" },
+      {
+        attachmentId: shot.id,
+        id: first.id,
+        image,
+        type: "replaceAttachmentImage",
+      },
       env(),
       []
     );
@@ -425,7 +429,7 @@ describe(applyOp, () => {
     }).toStrictEqual({
       bare: first,
       discarded: [`${uuid(51)}.png`, `${uuid(52)}.json`, `${uuid(50)}.png`],
-      marked: { ...first, image: annotated, scene },
+      marked: { ...first, attachments: [{ ...shot, image: annotated, scene }] },
     });
   });
 });
@@ -477,9 +481,7 @@ describe(groupItems, () => {
   });
 
   it("keeps the item being typed in when its words stop matching", () => {
-    const typing = filled.items.find(
-      (item) => item.kind === "text" && item.text.startsWith("Check")
-    );
+    const typing = filled.items.find((item) => item.text.startsWith("Check"));
 
     expect(
       groupItems(filled, "discount", new Date(), typing?.id ?? null).map(
@@ -508,7 +510,7 @@ describe("selections with links", () => {
 
     const [item] = doc.items;
 
-    expect(item?.kind === "text" ? item.links : null).toStrictEqual([
+    expect(item?.links ?? null).toStrictEqual([
       { text: "PR", url: "https://github.com/a/b/pull/1" },
     ]);
     expect(parseShelfDocument(JSON.stringify(doc))?.items[0]).toStrictEqual(
@@ -633,30 +635,14 @@ describe("selections with links", () => {
       .object({ items: z.array(z.looseObject({ html: z.unknown() })) })
       .parse(JSON.parse(file));
 
-    // An older build keeps only the fields it knows, and saves the shelf so.
-    const older = parseShelfDocument(
-      JSON.stringify({
-        ...edited,
-        items: edited.items.map((item) =>
-          Object.fromEntries(
-            Object.entries(item).filter(
-              ([key]) => key !== "captured" && key !== "capturedHtml"
-            )
-          )
-        ),
-      })
-    );
-
     const [back] = apply(edited, [{ id, text: "bold text", type: "editText" }])
       .doc.items;
 
     expect({
       back: copiedText(back),
-      older: copiedText(older?.items[0]),
       saved: saved.items[0]?.html,
     }).toStrictEqual({
       back: { html: "<b>bold</b> text", text: "bold text" },
-      older: { html: null, text: "bold words" },
       saved: null,
     });
   });
@@ -682,7 +668,7 @@ describe("selections with links", () => {
       { id: item.id, text: "plain", type: "editText" },
     ]).doc.items;
 
-    expect(edited?.kind === "text" ? copiedNote(edited) : null).toStrictEqual({
+    expect(edited === undefined ? null : copiedNote(edited)).toStrictEqual({
       html: "<p>plain</p>",
       text: "plain",
     });
@@ -729,7 +715,7 @@ const copiedAfter = (file: string, edit: string) => {
   const [edited] = apply(added, [{ id: item.id, text: edit, type: "editText" }])
     .doc.items;
 
-  return edited?.kind === "text" ? copiedNote(edited) : null;
+  return edited === undefined ? null : copiedNote(edited);
 };
 
 describe("a code capture's copy", () => {
@@ -740,7 +726,7 @@ describe("a code capture's copy", () => {
       "<span>def __init__</span>"
     );
 
-    expect(item.kind === "text" ? copiedNote(item) : null).toStrictEqual({
+    expect(copiedNote(item)).toStrictEqual({
       html: '<pre><code class="language-py">def __init__(self):\n    pass\n</code></pre>',
       text: "def __init__(self):\n    pass\n",
     });
@@ -826,9 +812,7 @@ describe("sections", () => {
     expect(doc.sections.map((section) => section.name)).toStrictEqual([
       "Inbox",
     ]);
-    expect(
-      doc.items.map((item) => item.kind === "text" && item.text)
-    ).toStrictEqual(["first"]);
+    expect(doc.items.map((item) => item.text)).toStrictEqual(["first"]);
     expect(doc.activeSectionId).toBe(INBOX);
     expect(discarded).toBe(2);
     expect(ShelfDocSchema.safeParse(doc).success).toBeTruthy();
@@ -1063,36 +1047,6 @@ describe(fitText, () => {
   });
 });
 
-const pictureAt = (n: number) => ({
-  file: `${uuid(n)}.png`,
-  heightPx: 600,
-  pixelsPerDip: 2,
-  widthPx: 960,
-});
-
-const attachedImage = (
-  n: number,
-  fields: Partial<z.input<typeof AttachedImageSchema>> = {}
-) => ({
-  addedAt: "2026-11-20T10:00:00.000Z",
-  id: uuid(n),
-  image: pictureAt(n + 1),
-  kind: "image",
-  name: "Screenshot 2026-11-20 at 10.00.00",
-  pins: [],
-  ...fields,
-});
-
-const attachedFile = (n: number, stored = `${uuid(n + 1)}.pdf`) => ({
-  addedAt: "2026-11-20T10:01:00.000Z",
-  file: { bytes: 2048, name: "Quote.pdf", stored },
-  id: uuid(n),
-  kind: "file",
-});
-
-const fileAt = (n: number) => AttachmentSchema.parse(attachedFile(n));
-const imageAt = (n: number) => AttachmentSchema.parse(attachedImage(n));
-
 const idsOf = (doc: ShelfDoc) =>
   doc.items.flatMap((item) => item.attachments.map((a) => a.id));
 
@@ -1288,7 +1242,7 @@ const codeContext = (file: string, root: string | null) => ({
 });
 
 describe("where in the code an item came from", () => {
-  it("reads a version 4 shelf saved before it with no place in the code", () => {
+  it("reads a version 4 shelf saved before it with no place in the code, as version 5", () => {
     const savedBefore = {
       ...v3,
       items: v3.items.map((item) => ({ ...item, attachments: [] })),
@@ -1297,7 +1251,7 @@ describe("where in the code an item came from", () => {
 
     const doc = parseShelfDocument(JSON.stringify(savedBefore));
 
-    expect(doc?.schemaVersion).toBe(4);
+    expect(doc?.schemaVersion).toBe(5);
     expect(doc?.items.map((item) => item.context?.code)).toStrictEqual(
       v3.items.map((item) => (item.context === null ? undefined : null))
     );
@@ -1363,7 +1317,7 @@ const asCaptured = (doc: ShelfDoc): boolean => {
   const place = item?.context?.code ?? null;
 
   return (
-    item?.kind === "text" && place !== null && isCapturedText(place, item.text)
+    item !== undefined && place !== null && isCapturedText(place, item.text)
   );
 };
 
@@ -1450,39 +1404,24 @@ describe("a capture's words, known again when its file is opened", () => {
   });
 });
 
-describe("a file entry's origin", () => {
+describe("an added file's origin", () => {
   const PLAN = { bytes: 10, name: "a.pdf", stored: `${uuid(70)}.pdf` };
 
   const added = (origin?: string) => {
-    const op: MainOp = { context: null, file: PLAN, type: "addFile" };
+    const attached = AttachedFileSchema.parse({
+      addedAt: "2026-10-22T10:00:00.000Z",
+      file: PLAN,
+      id: uuid(71),
+      kind: "file",
+    });
 
     return apply(emptyShelf(INBOX), [
-      origin === undefined ? op : { ...op, origin },
+      addAttached(
+        [origin === undefined ? attached : { ...attached, origin }],
+        "file"
+      ),
     ]).doc;
   };
-
-  /** A file entry as a shelf saved before origins kept it. */
-  const OLD = {
-    attachments: [],
-    color: null,
-    context: null,
-    createdAt: "2026-10-22T10:00:00.000Z",
-    description: "",
-    done: false,
-    due: null,
-    file: PLAN,
-    id: uuid(71),
-    kind: "file",
-    note: "",
-    sectionId: uuid(1),
-    steps: [],
-    title: null,
-    windows: [],
-  };
-
-  it("loads a file entry from before origins as it was", () => {
-    expect(FileItemSchema.parse(OLD)).toStrictEqual(OLD);
-  });
 
   it.each([
     "/Users/someone/Projects/a.pdf",
@@ -1490,25 +1429,14 @@ describe("a file entry's origin", () => {
   ])("keeps the path %s was added from, through a save", (origin) => {
     const doc = added(origin);
 
-    expect(doc.items[0]).toMatchObject({ kind: "file", origin });
+    expect(doc.items[0]?.attachments).toMatchObject([{ origin }]);
     expect(parseShelfDocument(JSON.stringify(doc))?.items[0]).toStrictEqual(
       doc.items[0]
     );
   });
 
   it("adds no origin to a file added without one", () => {
-    expect(added().items[0]).not.toHaveProperty("origin");
-  });
-
-  it.each([
-    ["a relative path", "Projects/a.pdf"],
-    ["a path longer than the shelf keeps", `/${"a".repeat(5000)}`],
-    ["a number", 42],
-  ])("drops an origin that reads odd, keeping the file: %s", (_, odd) => {
-    const { origin, ...rest } = FileItemSchema.parse({ ...OLD, origin: odd });
-
-    expect(origin).toBeUndefined();
-    expect(rest).toStrictEqual(OLD);
+    expect(added().items[0]?.attachments[0]).not.toHaveProperty("origin");
   });
 
   it("is found by the folder it came from, never by the home folder's own parts", () => {
@@ -1529,7 +1457,7 @@ describe("a file entry's origin", () => {
   });
 });
 
-/** The one entry these ops make, and its id, which its own picture or file answers to. */
+/** The one entry these ops make, and its first attachment's id. */
 const made = (ops: readonly (ShelfOp | MainOp)[]) => {
   const { doc } = apply(emptyShelf(INBOX), ops);
   const [item] = doc.items;
@@ -1538,7 +1466,7 @@ const made = (ops: readonly (ShelfOp | MainOp)[]) => {
     throw new Error("missing item");
   }
 
-  return { doc, id: item.id, own: AttachmentIdSchema.parse(item.id) };
+  return { doc, first: item.attachments[0]?.id ?? never(), id: item.id };
 };
 
 const removeFrom = (doc: ShelfDoc, id: string, attachmentId: string) =>
@@ -1553,40 +1481,21 @@ const removeFrom = (doc: ShelfDoc, id: string, attachmentId: string) =>
     []
   ).doc;
 
-describe("an image's or file's own picture or file, by its attachment id", () => {
-  const picture = (n: number) => ({
-    file: `${uuid(n)}.png`,
-    heightPx: 600,
-    pixelsPerDip: 2,
-    widthPx: 960,
-  });
+describe("an entry that came as a picture or a file", () => {
+  const image = pictureAt;
 
-  const shot: MainOp = {
-    context: null,
-    image: picture(50),
-    pins: [],
-    source: null,
-    type: "addImage",
-    via: "screenshot",
-  };
+  const shot = addAttached([pictureAttachment({ image: image(50) })]);
+  const plan = addAttached([fileAt(60)], "file");
 
-  const plan: MainOp = {
-    context: null,
-    file: { bytes: 19, name: "plan.pdf", stored: `${uuid(60)}.pdf` },
-    type: "addFile",
-  };
+  it("takes words for it, and an edit that empties them leaves it with none", () => {
+    const pictured = made([shot]);
 
-  it("takes an image's or file's words in place of its title and caption, and an emptied edit clears them", () => {
-    const image = made([shot]);
-
-    const titled = apply(image.doc, [
-      { id: image.id, title: "Login", type: "setTitle" },
-      { id: image.id, note: "Spacing", type: "editNote" },
-      { id: image.id, text: "Login\nSpacing fixed", type: "editText" },
+    const worded = apply(pictured.doc, [
+      { id: pictured.id, text: "Login\nSpacing fixed", type: "editText" },
     ]).doc;
 
-    const emptied = apply(titled, [
-      { id: image.id, text: "  ", type: "editText" },
+    const emptied = apply(worded, [
+      { id: pictured.id, text: "  ", type: "editText" },
     ]).doc;
 
     const file = made([plan]);
@@ -1598,39 +1507,42 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
     expect({
       emptied: emptied.items[0],
       noted: noted.items[0],
-      titled: titled.items[0],
-      valid: [titled, emptied, noted].map(
+      valid: [worded, emptied, noted].map(
         (doc) => ShelfDocSchema.safeParse(doc).success
       ),
+      worded: worded.items[0],
     }).toMatchObject({
-      emptied: { note: "", title: null },
-      noted: { note: "Numbers for Friday", title: null },
-      titled: { note: "Login\nSpacing fixed", title: null },
+      emptied: { text: "" },
+      noted: { text: "Numbers for Friday" },
       valid: [true, true, true],
+      worded: { text: "Login\nSpacing fixed" },
     });
   });
 
   it("asks for words in an edit, never for some, and keeps a note's words when an edit holds only spaces", () => {
-    const note = made([{ text: "Chairs", type: "compose" }]);
+    const { doc } = apply(emptyShelf(INBOX), [
+      { text: "Chairs", type: "compose" },
+    ]);
+
+    const id = doc.items[0]?.id ?? never();
 
     expect({
-      kept: apply(note.doc, [{ id: note.id, text: "   ", type: "editText" }])
-        .doc.items[0],
+      kept: apply(doc, [{ id, text: "   ", type: "editText" }]).doc.items[0],
       schema: ShelfOpSchema.safeParse({
-        id: note.id,
+        id,
         text: "",
         type: "editText",
       }).success,
     }).toMatchObject({ kept: { text: "Chairs" }, schema: true });
   });
 
-  it("pins and annotates an image's own picture by its id, and leaves a file's own file alone", () => {
-    const image = made([shot]);
+  it("pins and annotates its picture by its id, and leaves a file alone", () => {
+    const pictured = made([shot]);
 
-    const pinned = apply(image.doc, [
+    const pinned = apply(pictured.doc, [
       {
-        attachmentId: image.own,
-        id: image.id,
+        attachmentId: pictured.first,
+        id: pictured.id,
         pins: [{ label: " Too close ", x: 10, y: 20 }],
         type: "setAttachmentPins",
       },
@@ -1639,9 +1551,9 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
     const annotated = applyOp(
       pinned,
       {
-        attachmentId: image.own,
-        id: image.id,
-        image: picture(51),
+        attachmentId: pictured.first,
+        id: pictured.id,
+        image: image(51),
         type: "replaceAttachmentImage",
       },
       env(),
@@ -1651,12 +1563,12 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
     const file = made([plan]);
 
     expect({
-      annotated: annotated.doc.items[0],
+      annotated: annotated.doc.items[0]?.attachments,
       discarded: annotated.discarded.flatMap(storedFilesOf),
       file: applyOp(
         file.doc,
         {
-          attachmentId: file.own,
+          attachmentId: file.first,
           id: file.id,
           pins: [{ x: 1, y: 1 }],
           type: "setAttachmentPins",
@@ -1665,22 +1577,23 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
         []
       ).doc.items[0],
     }).toStrictEqual({
-      annotated: {
-        ...image.doc.items[0],
-        image: picture(51),
-        pins: [{ label: "Too close", x: 10, y: 20 }],
-      },
+      annotated: [
+        pictureAttachment({
+          image: image(51),
+          pins: [{ label: "Too close", x: 10, y: 20 }],
+        }),
+      ],
       discarded: [`${uuid(50)}.png`],
       file: file.doc.items[0],
     });
   });
 
-  it("never removes an entry's own picture or file, nor the last attachment of an entry with no words, and removes a captionless image's one attached file", () => {
-    const image = made([shot]);
+  it("never removes the last attachment of an entry with no words, and removes either of two", () => {
+    const pictured = made([shot]);
     const attached = fileAt(70);
 
-    const holding = apply(image.doc, [
-      { attachments: [attached], id: image.id, type: "attach" },
+    const holding = apply(pictured.doc, [
+      { attachments: [attached], id: pictured.id, type: "attach" },
     ]).doc;
 
     const spaces = {
@@ -1695,11 +1608,21 @@ describe("an image's or file's own picture or file, by its attachment id", () =>
       ],
     };
 
+    const withoutPicture = removeFrom(holding, pictured.id, pictured.first);
+
     expect({
       lastOfSpaces: removeFrom(spaces, uuid(80), attached.id) === spaces,
-      own: removeFrom(holding, image.id, image.own) === holding,
-      theFile: removeFrom(holding, image.id, attached.id).items[0]?.attachments,
-    }).toStrictEqual({ lastOfSpaces: true, own: true, theFile: [] });
+      lastOne:
+        removeFrom(withoutPicture, pictured.id, attached.id) === withoutPicture,
+      thePicture: withoutPicture.items[0]?.attachments,
+      theFile: removeFrom(holding, pictured.id, attached.id).items[0]
+        ?.attachments,
+    }).toStrictEqual({
+      lastOfSpaces: true,
+      lastOne: true,
+      theFile: [pictureAttachment({ image: image(50) })],
+      thePicture: [attached],
+    });
   });
 });
 

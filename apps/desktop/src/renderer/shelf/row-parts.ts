@@ -1,11 +1,4 @@
-import {
-  attachmentCount,
-  entryAttachments,
-  firstPicture,
-  leadAttachment,
-  SECOND_LINE,
-  viaOf,
-} from "@shared/entry";
+import { firstPicture, leadAttachment, SECOND_LINE } from "@shared/entry";
 import type { KindPart } from "@shared/entry";
 import type {
   AttachedImage,
@@ -206,7 +199,11 @@ const previewOf = (item: ShelfItem): RowPreview | null => {
   const attachment = leadAttachment(item);
 
   if (attachment !== null) {
-    return { attachment, kind: "attachment", more: attachmentCount(item) - 1 };
+    return {
+      attachment,
+      kind: "attachment",
+      more: item.attachments.length - 1,
+    };
   }
 
   const [window] = item.windows;
@@ -221,7 +218,7 @@ export const kindLine = (
   item: ShelfItem,
   now: Date,
   home: string | null
-): readonly KindPart[] => SECOND_LINE[viaOf(item)](item, now, home);
+): readonly KindPart[] => SECOND_LINE[item.via](item, now, home);
 
 const stepList = (
   steps: readonly Step[],
@@ -244,7 +241,7 @@ const openOf = (
   checkedAtOpen: ReadonlySet<string>
 ): RowOpen => ({
   description: item.description.trim() !== "",
-  links: item.kind === "text" && item.links.length > 0,
+  links: item.links.length > 0,
   pins: rowList(labelledPins(item), ROW_CAPS.pins),
   steps: stepList(item.steps, checkedAtOpen),
   windows: item.windows.length,
@@ -276,7 +273,7 @@ export const rowParts = (
   const picture = open ? firstPicture(item) : null;
 
   const tiles = open
-    ? entryAttachments(item).filter((each) => each.id !== picture?.id)
+    ? item.attachments.filter((each) => each.id !== picture?.id)
     : [];
 
   return {

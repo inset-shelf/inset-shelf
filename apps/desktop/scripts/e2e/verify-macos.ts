@@ -187,6 +187,9 @@ const ShelfFileSchema = z.looseObject({
   activeSectionId: z.string(),
   items: z.array(
     z.looseObject({
+      attachments: z
+        .array(z.looseObject({ id: z.string(), kind: z.string() }))
+        .optional(),
       context: z
         .looseObject({
           app: z.string().nullable(),
@@ -205,7 +208,6 @@ const ShelfFileSchema = z.looseObject({
       description: z.string().optional(),
       done: z.boolean(),
       id: z.string(),
-      kind: z.string(),
       text: z.string().optional(),
       via: z.string().optional(),
     })
@@ -713,10 +715,7 @@ const checkComposer = async (): Promise<void> => {
   record(
     "Return adds a typed note",
     items().some(
-      (item) =>
-        item.kind === "text" &&
-        item.text === "Ask about step four" &&
-        item.via === "typed"
+      (item) => item.text === "Ask about step four" && item.via === "typed"
     )
   );
   typeIntoShelf("# Prompts");
@@ -819,13 +818,10 @@ const checkSelection = async (): Promise<void> => {
 
   record(
     "double Shift saves the selection",
-    added?.via === "selection" &&
-      items().some((item) => item.kind === "text" && item.text === text)
+    added?.via === "selection" && items().some((item) => item.text === text)
   );
 
-  const saved = items().find(
-    (item) => item.kind === "text" && item.text === text
-  );
+  const saved = items().find((item) => item.text === text);
 
   record(
     "the selection keeps the app and window it came from",
@@ -1125,8 +1121,7 @@ const captureCode = async (
   }
 
   // The event comes with the item in memory; the shelf file is written after it.
-  const saved = () =>
-    items().find((item) => item.kind === "text" && item.text === text);
+  const saved = () => items().find((item) => item.text === text);
 
   await waitUntil(() => saved() !== undefined, 4000);
 
@@ -1752,9 +1747,9 @@ const seedText = (
   description: "",
   done: false,
   due: null,
+  captured: null,
   html: null,
   id: seedId(n),
-  kind: "text",
   links: [],
   sectionId: SEED_SECTION,
   steps: [],
@@ -1769,7 +1764,7 @@ const seedShelf = (seeded: readonly unknown[]): void => {
     `${JSON.stringify({
       activeSectionId: SEED_SECTION,
       items: seeded,
-      schemaVersion: 4,
+      schemaVersion: 5,
       sections: [{ id: SEED_SECTION, name: "Inbox" }],
     })}\n`
   );
@@ -1855,7 +1850,7 @@ const shelfMtime = (): number => {
   return existsSync(file) ? statSync(file).mtimeMs : 0;
 };
 
-/** A picture as the shelf file holds it: an image item, or an attached image. */
+/** A picture as the shelf file holds it, among an entry's attachments. */
 const StoredPictureSchema = z.looseObject({
   image: z.looseObject({ file: z.string() }),
   kind: z.literal("image"),
@@ -1864,10 +1859,7 @@ const StoredPictureSchema = z.looseObject({
 /** For each picture file the shelf file names: whether the data folder holds it. */
 const picturesOnDisk = (): boolean[] =>
   items()
-    .flatMap((item) => [
-      item,
-      ...z.array(z.unknown()).catch([]).parse(item.attachments),
-    ])
+    .flatMap((item) => item.attachments ?? [])
     .flatMap((each) => {
       const picture = StoredPictureSchema.safeParse(each);
 
@@ -1877,20 +1869,16 @@ const picturesOnDisk = (): boolean[] =>
 
 const REROUTE_TARGET = "Card target note";
 
-/**
- * Each place the shelf file holds a picture in: `own` for an image item,
- * else the id of the item it is attached to.
- */
-const picturePlaces = (): string[] =>
-  items().flatMap((item) => [
-    ...(item.kind === "image" ? ["own"] : []),
-    ...z
-      .array(z.looseObject({ kind: z.string() }))
-      .catch([])
-      .parse(item.attachments)
+/** Each place the shelf file holds a picture in: the entry that holds it, and its attachment id. */
+const picturePlaces = (): {
+  readonly item: string;
+  readonly attachment: string;
+}[] =>
+  items().flatMap((item) =>
+    (item.attachments ?? [])
       .filter((attachment) => attachment.kind === "image")
-      .map(() => item.id),
-  ]);
+      .map((attachment) => ({ attachment: attachment.id, item: item.id }))
+  );
 
 /** The screenshot card's window: the app's window on the floating layer. */
 const cardWindow = () =>
@@ -2175,13 +2163,23 @@ const rerouteDirection = async (first: "shelf" | "item"): Promise<void> => {
     return;
   }
 
-  // The one place the other add puts it: on the seeded note, or as an item of its own. A picture on any other item fails this.
-  const place = first === "shelf" ? seedId(1) : "own";
+  // The one place the other add puts it: on the seeded note, or as the first attachment of an entry of its own that came as a screenshot. A picture on any other entry fails this.
+  const placed = (): boolean => {
+    const places = picturePlaces();
+    const [held] = places;
+    const holder = items().find((item) => item.id === held?.item);
 
-  const settled = await waitUntil(
-    () => isDeepStrictEqual(picturePlaces(), [place]),
-    10_000
-  );
+    if (places.length !== 1 || held === undefined || holder === undefined) {
+      return false;
+    }
+
+    return first === "shelf"
+      ? held.item === seedId(1)
+      : holder.via === "screenshot" &&
+          holder.attachments?.[0]?.id === held.attachment;
+  };
+
+  const settled = await waitUntil(placed, 10_000);
 
   record(
     `${label}: the shelf file holds the screenshot once, ${first === "shelf" ? "as an attachment of the note" : "as an item of its own"}`,
@@ -2237,6 +2235,9 @@ const checkReroute = async (app: ChildProcess): Promise<ChildProcess> => {
 // The v3 upgrade (src/shared/shelf.ts upgradeV3): the file becomes v4 the first time the shelf changes (README.md, Attachments).
 
 const V3_FIXTURE = path.join(root, "src/shared/fixtures/shelf-v3.json");
+
+/** The v3 fixture as the shelf reads it, written by src/shared/shelf-formats.ts's own tests. */
+const V5_FROM_V3 = path.join(root, "src/shared/fixtures/shelf-v5-from-v3.json");
 
 /** A 1×1 PNG: the fixture's pictures need real bytes, not their sizes. */
 const TINY_PNG = Buffer.from(
@@ -2313,12 +2314,11 @@ const sectionShows = async (
   return missing;
 };
 
-/** The fixture's items, as the app should write them: each as it was, with no attachments. */
+/** The fixture's items, as the app should write them: each image's picture and file's file first among its attachments, its title and caption as its words. */
 const upgradedItems = (): unknown[] =>
   z
     .object({ items: z.array(z.looseObject({})) })
-    .parse(JSON.parse(readFileSync(V3_FIXTURE, "utf-8")))
-    .items.map((item) => ({ ...item, attachments: [] }));
+    .parse(JSON.parse(readFileSync(V5_FROM_V3, "utf-8"))).items;
 
 const schemaVersion = (): number | null =>
   z
@@ -2328,8 +2328,8 @@ const schemaVersion = (): number | null =>
 
 /**
  * C2: a v3 shelf opens with every item, still v3 on disk; the first change
- * writes it as v4 with every item as it was and no file lost; a relaunch on
- * the v4 file keeps them all.
+ * writes it as v5, every item as src/shared/fixtures/shelf-v5-from-v3.json
+ * holds it and no file lost; a relaunch on the v5 file keeps them all.
  */
 const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   const seeded = readFileSync(path.join(userData, "shelf.json"), "utf-8");
@@ -2363,7 +2363,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   );
   shelfShot("upgrade-inbox");
 
-  const written = await waitUntil(() => schemaVersion() === 4, 6000);
+  const written = await waitUntil(() => schemaVersion() === 5, 6000);
 
   const doc = z
     .object({
@@ -2381,7 +2381,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   ).length;
 
   record(
-    "upgrade: the first change (the active section) writes the file as v4",
+    "upgrade: the first change (the active section) writes the file as v5",
     written &&
       doc.activeSectionId !==
         z.object({ activeSectionId: z.string() }).parse(JSON.parse(seeded))
@@ -2389,7 +2389,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     `schemaVersion ${schemaVersion() ?? "unreadable"}`
   );
   record(
-    "upgrade: every v3 item is written as it was, with no attachments",
+    "upgrade: every v3 item is written as the shelf reads it, an image's picture and a file's file its first attachment",
     kept === expected.length && doc.items.length === expected.length,
     `${kept} of ${expected.length} equal, ${doc.items.length} items`
   );
@@ -2399,7 +2399,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     changedFiles().join(", ")
   );
 
-  // A relaunch on the v4 file: the launch's tidy-up deletes files no shelf names.
+  // A relaunch on the v5 file: the launch's tidy-up deletes files no shelf names.
   quitApp(app);
   await exited(app);
 
@@ -2415,9 +2415,9 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     ...(await sectionShows("Inbox")),
   ];
 
-  shelfShot("upgrade-inbox-v4");
+  shelfShot("upgrade-inbox-v5");
   record(
-    "upgrade: after a relaunch on the v4 file every item shows and every file is kept",
+    "upgrade: after a relaunch on the v5 file every item shows and every file is kept",
     after.length === 0 && changedFiles().length === 0,
     [...after, ...changedFiles()].join(", ")
   );
@@ -3149,7 +3149,7 @@ const attachmentsOf = (id: string): unknown[] =>
     .parse(items().find((item) => item.id === id)?.attachments);
 
 const imageItems = (): number =>
-  items().filter((item) => item.kind === "image").length;
+  items().filter((item) => item.via === "screenshot").length;
 
 /** A screenshot to the clipboard: true once its card shows, with its picture to drag. */
 const newCard = async (): Promise<boolean> => {
@@ -3970,8 +3970,7 @@ const sourceText = (): string =>
   jxa(`const area = Application("System Events").processes.byName("source").windows().flatMap((w) => w.entireContents()).find((e) => { try { return e.role() === "AXTextArea"; } catch { return false; } });
     area ? String(area.value()) : "";`);
 
-const itemWith = (text: string) =>
-  items().filter((item) => item.kind === "text" && item.text === text);
+const itemWith = (text: string) => items().filter((item) => item.text === text);
 
 const RETURN = "36";
 const ESCAPE = "53";
@@ -4291,6 +4290,8 @@ const checkSayWhy = async (): Promise<void> => {
 const RECALL_SECTION = "8d4c6a3e-2f1b-4c5d-9e8f-7a6b5c4d3e21";
 
 const recallItem = (n: number, title: string, done: boolean) => ({
+  attachments: [],
+  captured: `${title} item ${n}`,
   color: null,
   context: { app: "source", appLink: null, title, url: null },
   createdAt: "2026-11-25T09:00:00.000Z",
@@ -4299,7 +4300,6 @@ const recallItem = (n: number, title: string, done: boolean) => ({
   due: null,
   html: null,
   id: `8d4c6a3e-2f1b-4c5d-9e8f-7a6b5c4d3e${String(30 + n)}`,
-  kind: "text",
   links: [],
   sectionId: RECALL_SECTION,
   steps: [],
@@ -4320,7 +4320,7 @@ const seedRecallShelf = (): void => {
         recallItem(3, "Recall B", false),
         recallItem(4, "Recall C", false),
       ],
-      schemaVersion: 3,
+      schemaVersion: 5,
       sections: [{ id: RECALL_SECTION, name: "Inbox" }],
     })}\n`
   );
@@ -4407,9 +4407,7 @@ const checkRecall = async (app: ChildProcess): Promise<ChildProcess> => {
     typeIntoShelf("Typed beside Recall A");
     await delay(800);
 
-    const typed = items().find(
-      (item) => item.kind === "text" && item.text === "Typed beside Recall A"
-    );
+    const typed = items().find((item) => item.text === "Typed beside Recall A");
 
     record(
       "recall: a note typed under the from-here chip carries the window's source",

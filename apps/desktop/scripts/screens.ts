@@ -292,6 +292,72 @@ const base = (n: number, minutes: number, section = OFFICE) => ({
   sectionId: section,
 });
 
+/** Words an entry came with, as an older image's or file's title and caption became (src/shared/shelf-formats.ts): copied back unread while they stand. */
+const cameWith = (text: string) => ({
+  captured: text === "" ? null : text,
+  html: null,
+  links: [],
+  text,
+});
+
+/** A picture an entry holds, under id uuid(n). */
+const heldPicture = ({
+  display,
+  image,
+  n,
+  name = "Screenshot",
+  origin,
+  pins = [],
+}: {
+  readonly display?: string;
+  readonly image: typeof LOGIN;
+  readonly n: number;
+  readonly name?: string;
+  readonly origin?: string;
+  readonly pins?: readonly {
+    readonly label?: string;
+    readonly x: number;
+    readonly y: number;
+  }[];
+}) => {
+  const picture = {
+    addedAt: ago(60),
+    id: uuid(n),
+    image,
+    kind: "image" as const,
+    name,
+    pins,
+  };
+
+  const shown = display === undefined ? picture : { ...picture, display };
+
+  return origin === undefined ? shown : { ...shown, origin };
+};
+
+/** A file an entry holds, under id uuid(n). */
+const heldFile = ({
+  bytes,
+  n,
+  name,
+  origin,
+  stored,
+}: {
+  readonly bytes: number;
+  readonly n: number;
+  readonly name: string;
+  readonly origin?: string;
+  readonly stored: string;
+}) => {
+  const held = {
+    addedAt: ago(60),
+    file: { bytes, name, stored },
+    id: uuid(n),
+    kind: "file" as const,
+  };
+
+  return origin === undefined ? held : { ...held, origin };
+};
+
 /** The item with every field filled in and a long text: the layout check. */
 const FULL = {
   ...base(10, 50),
@@ -307,7 +373,6 @@ const FULL = {
     "Chairs are CHF 280 over and delivery adds CHF 980 we never planned for. Marco signs off on anything above the cap.",
   due: isoDay(0),
   html: null,
-  kind: "text",
   links: [],
   steps: [
     step(1, "Ask Rieder whether 21 November is possible", true),
@@ -325,22 +390,33 @@ const FULL = {
   ],
 };
 
+/** The sign-in screenshot's words, as an older shelf's title over its caption. */
+const LOGIN_TITLE = "Login screen: three things to fix before release";
+const LOGIN_NOTE = "Spacing, the button and the error text";
+
+const LOGIN_PINS = [
+  { label: "Title too close to the field", x: 760, y: 380 },
+  { label: "Error text says nothing useful", x: 820, y: 780 },
+  { x: 1210, y: 900 },
+];
+
+const LOGIN_DISPLAY = "Built-in Retina Display";
+
 const IMAGE = {
   ...base(11, 40),
+  ...cameWith(`${LOGIN_TITLE}\n${LOGIN_NOTE}`),
+  attachments: [
+    heldPicture({
+      display: LOGIN_DISPLAY,
+      image: LOGIN,
+      n: 11,
+      pins: LOGIN_PINS,
+    }),
+  ],
   due: isoDay(-2),
-  image: LOGIN,
-  kind: "image",
   description:
     "Design review found three problems on the sign-in screen. All three block the release build.",
-  note: "Spacing, the button and the error text",
-  pins: [
-    { label: "Title too close to the field", x: 760, y: 380 },
-    { label: "Error text says nothing useful", x: 820, y: 780 },
-    { x: 1210, y: 900 },
-  ],
-  source: "Built-in Retina Display",
   steps: [step(6, "File the bug", true), step(7, "Ask design about spacing")],
-  title: "Login screen: three things to fix before release",
   via: "screenshot",
   windows: [windowRef(2), windowRef(3)],
 };
@@ -352,21 +428,22 @@ const ITEMS = [
     ...base(12, 30),
     due: isoDay(1),
     html: null,
-    kind: "text",
     links: [],
     text: "Book the movers for Monday",
     via: "typed",
   },
   {
     ...base(13, 25),
-    file: {
-      bytes: 2_480_000,
-      name: "floor-plan-level-3.pdf",
-      stored: `${uuid(500)}.pdf`,
-    },
-    kind: "file",
-    note: "",
-    title: "Floor plan, level 3",
+    ...cameWith("Floor plan, level 3"),
+    attachments: [
+      heldFile({
+        bytes: 2_480_000,
+        n: 13,
+        name: "floor-plan-level-3.pdf",
+        stored: `${uuid(500)}.pdf`,
+      }),
+    ],
+    via: "file",
     windows: [windowRef(4)],
   },
   {
@@ -378,7 +455,6 @@ const ITEMS = [
       url: "https://github.com/inset/shelf/pull/482",
     },
     html: null,
-    kind: "text",
     links: [],
     steps: [
       step(8, "Reproduce"),
@@ -392,7 +468,6 @@ const ITEMS = [
     ...base(15, 15),
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: "Ask building management for early keys",
     via: "typed",
@@ -401,7 +476,6 @@ const ITEMS = [
     ...base(16, 10, INBOX),
     due: isoDay(5),
     html: null,
-    kind: "text",
     links: [],
     text: "Call Marco about the **budget cap**",
     via: "typed",
@@ -411,7 +485,7 @@ const ITEMS = [
 const DOC = {
   activeSectionId: OFFICE,
   items: ITEMS,
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [
     { id: OFFICE, name: "Office move" },
     { id: INBOX, name: "Inbox" },
@@ -443,7 +517,7 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
@@ -733,7 +807,6 @@ const exampleItem = (
   ...base(901 + index, 10 - index, INBOX),
   context,
   html: null,
-  kind: "text",
   links: [],
   text,
   via: "typed",
@@ -760,7 +833,7 @@ const EXAMPLE_DOC = {
       }
     ),
   ],
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
@@ -2218,7 +2291,6 @@ const keepDraftsCheck = async (page: Page): Promise<string | null> => {
 const NEW_CAPTURE = {
   ...base(20, 2),
   html: null,
-  kind: "text",
   links: [],
   text: "Call the caretaker about the spare keys",
   via: "typed",
@@ -2377,7 +2449,7 @@ const DRAFT_FILE = {
   description: "Ask facilities where the second exit goes",
   due: isoDay(3),
   steps: [step(11, "Print two copies for the movers")],
-  title: "Floor plan, level 3, with the new desks",
+  text: "Floor plan, level 3, with the new desks",
 };
 
 const DETAILS_DISCARD_VIEW = {
@@ -2429,7 +2501,7 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
       due: 1,
       steps: 1,
     }) ||
-    !drafted.includes(DRAFT_FILE.title)
+    !drafted.includes(DRAFT_FILE.text)
   ) {
     return `the file's details show ${JSON.stringify({ ...draft, words: drafted })}, not the draft with its Not saved banner`;
   }
@@ -2449,7 +2521,7 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
     steps: 0,
   }) &&
     words.includes("Floor plan, level 3") &&
-    !words.includes(DRAFT_FILE.title)
+    !words.includes(DRAFT_FILE.text)
     ? null
     : `after Discard changes the open details show ${JSON.stringify({ ...saved, words })}, not the saved file with no banner`;
 };
@@ -3543,7 +3615,6 @@ const STRESS_TEXT = {
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
   html: null,
-  kind: "text",
   links: [{ text: LONG_PAGE, url: LONG_URL }],
   steps: LONG_STEPS,
   text: LONG_TITLE,
@@ -3554,19 +3625,22 @@ const STRESS_TEXT = {
 /** An image with every badge, pins with long labels and a long title. */
 const STRESS_IMAGE = {
   ...base(711, 45, STRESS_A),
+  ...cameWith(`Anmeldeseite: ${LONG_PIN}\n${LONG_TITLE}`),
+  attachments: [
+    heldPicture({
+      display: LONG_APP,
+      image: LOGIN,
+      n: 711,
+      pins: [
+        { label: LONG_PIN, x: 760, y: 380 },
+        { label: LONG_WORD, x: 820, y: 780 },
+        { x: 1210, y: 900 },
+      ],
+    }),
+  ],
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
-  image: LOGIN,
-  kind: "image",
-  note: LONG_TITLE,
-  pins: [
-    { label: LONG_PIN, x: 760, y: 380 },
-    { label: LONG_WORD, x: 820, y: 780 },
-    { x: 1210, y: 900 },
-  ],
-  source: LONG_APP,
   steps: LONG_STEPS,
-  title: `Anmeldeseite: ${LONG_PIN}`,
   via: "screenshot",
   windows: [longWindow(3, LONG_DESCRIPTION), longWindow(4)],
 };
@@ -3574,11 +3648,17 @@ const STRESS_IMAGE = {
 /** A file without a title or a source, so its badges share the file name's line. */
 const STRESS_FILE = {
   ...base(712, 40, STRESS_A),
+  ...cameWith(LONG_DESCRIPTION),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000_000,
+      n: 712,
+      name: LONG_FILE,
+      stored: `${uuid(713)}.pdf`,
+    }),
+  ],
   due: isoDay(-400),
-  file: { bytes: 2_480_000_000, name: LONG_FILE, stored: `${uuid(713)}.pdf` },
-  kind: "file",
-  note: LONG_DESCRIPTION,
-  title: null,
+  via: "file",
   windows: [longWindow(0), longWindow(1)],
 };
 
@@ -3588,10 +3668,16 @@ const STRESS_ITEMS = [
   STRESS_FILE,
   {
     ...base(714, 35, STRESS_A),
-    file: { bytes: 18_000, name: LONG_FILE, stored: `${uuid(715)}.pdf` },
-    kind: "file",
-    note: "",
-    title: LONG_TITLE,
+    ...cameWith(LONG_TITLE),
+    attachments: [
+      heldFile({
+        bytes: 18_000,
+        n: 714,
+        name: LONG_FILE,
+        stored: `${uuid(715)}.pdf`,
+      }),
+    ],
+    via: "file",
     windows: [],
   },
   {
@@ -3603,7 +3689,6 @@ const STRESS_ITEMS = [
       url: null,
     },
     html: null,
-    kind: "text",
     links: [],
     text: LONG_WORD,
     via: "selection",
@@ -3613,7 +3698,6 @@ const STRESS_ITEMS = [
     context: { app: "Safari", appLink: null, title: null, url: LONG_URL },
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: `Zwischenablage wiederhergestellt: ${LONG_URL}`,
     via: "selection",
@@ -3622,7 +3706,6 @@ const STRESS_ITEMS = [
     ...base(718, 20, STRESS_B),
     due: isoDay(0),
     html: null,
-    kind: "text",
     links: [],
     text: `**${LONG_WORD}** und ${LONG_WORD}`,
     via: "typed",
@@ -3632,7 +3715,7 @@ const STRESS_ITEMS = [
 const STRESS_DOC = {
   activeSectionId: STRESS_A,
   items: STRESS_ITEMS,
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [
     { id: STRESS_A, name: SECTION_PHRASE },
     { id: STRESS_B, name: SECTION_WORD },
@@ -3682,7 +3765,14 @@ const CROWDED_DOC = {
   items: [
     {
       ...STRESS_IMAGE,
-      pins: MANY_PINS,
+      attachments: [
+        heldPicture({
+          display: LONG_APP,
+          image: LOGIN,
+          n: 711,
+          pins: MANY_PINS,
+        }),
+      ],
       steps: Array.from({ length: 20 }, (_, index) =>
         step(80 + index, index % 3 === 0 ? LONG_STEP : `Step ${index + 1}`)
       ),
@@ -3694,7 +3784,6 @@ const CROWDED_DOC = {
     {
       ...base(719, 50, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the lift for the delivery day",
       via: "typed",
@@ -3785,7 +3874,6 @@ const EDIT_DOC = {
     {
       ...base(720, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the movers for Monday morning",
       via: "typed",
@@ -3793,20 +3881,16 @@ const EDIT_DOC = {
     {
       ...base(721, 25, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Pack the office before the move:\n\n- Desks and **chairs**\n- Lamps from the `storage` room\n- The [floor plan](https://rieder-moebel.ch/plan) for the movers",
       via: "typed",
     },
     {
-      ...IMAGE,
       ...base(722, 20, STRESS_A),
-      image: LOGIN,
-      kind: "image",
-      note: "Spacing, the button and the error text all need work before the release build goes out",
-      pins: [],
-      source: null,
-      title: null,
+      ...cameWith(
+        "Spacing, the button and the error text all need work before the release build goes out"
+      ),
+      attachments: [heldPicture({ image: LOGIN, n: 722 })],
       via: "screenshot",
     },
   ],
@@ -3819,7 +3903,6 @@ const WRAP_DOC: typeof EDIT_DOC = {
     {
       ...base(723, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "check the flaky login test and ask anna about the retry budget before friday and also write down which retries we allow per request so the budget stays visible",
       via: "typed",
@@ -4323,7 +4406,6 @@ const NINE_DOC = {
     {
       ...base(720, 40, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Ask the caretaker for the keys",
       via: "typed",
@@ -4331,7 +4413,6 @@ const NINE_DOC = {
     {
       ...base(721, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: NINE_LINES,
       via: "typed",
@@ -4339,7 +4420,6 @@ const NINE_DOC = {
     {
       ...base(722, 20, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the lift for the delivery day",
       via: "typed",
@@ -4347,7 +4427,6 @@ const NINE_DOC = {
     {
       ...base(723, 10, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Order boxes for the archive",
       via: "typed",
@@ -4365,15 +4444,13 @@ const ONE_OVER_DOC = {
         { length: 11 },
         (_, line) => `Zeile ${line + 1} der Beschreibung`
       ).join("\n"),
-      image: LOGIN,
-      kind: "image",
-      note: Array.from(
-        { length: 11 },
-        (_, line) => `Zeile ${line + 1} der Notiz`
-      ).join("\n"),
-      pins: [],
-      source: null,
-      title: null,
+      ...cameWith(
+        Array.from(
+          { length: 11 },
+          (_, line) => `Zeile ${line + 1} der Notiz`
+        ).join("\n")
+      ),
+      attachments: [heldPicture({ image: LOGIN, n: 726 })],
       via: "screenshot",
     },
   ],
@@ -4386,7 +4463,6 @@ const CODE_DOC = {
     {
       ...base(727, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: [
         "Vor dem Umzug sichern:",
@@ -4407,7 +4483,6 @@ const MANY_WINDOWS_DOC = {
     {
       ...base(724, 5, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Every window of the office move",
       via: "typed",
@@ -4426,7 +4501,6 @@ const LINK_BELOW_DOC = {
     {
       ...base(725, 5, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: `${"Die Bildschirmaufnahme und Systemaudio fehlen in der Quartalsübersicht, und die Zwischenablage wurde wiederhergestellt. ".repeat(4)}Siehe [das Protokoll](https://intranet.rieder-moebel.ch/protokoll).`,
       via: "typed",
@@ -7087,22 +7161,24 @@ const ATTACH_TEXT = {
   ...base(901, 45),
   attachments: TWELVE,
   html: null,
-  kind: "text",
   links: [],
   text: "Movers' damage report: photos of every scratch, and the forms they sent",
   via: "typed",
 };
 
+/** A full image from an older shelf: its own picture first, then the twelve it held. */
 const ATTACH_IMAGE = {
-  ...IMAGE,
   ...base(902, 44),
-  attachments: TWELVE,
-  image: LOGIN,
-  kind: "image",
-  note: "The sign-in screen with the problems marked",
-  pins: IMAGE.pins,
-  source: IMAGE.source,
-  title: null,
+  ...cameWith("The sign-in screen with the problems marked"),
+  attachments: [
+    heldPicture({
+      display: LOGIN_DISPLAY,
+      image: LOGIN,
+      n: 912,
+      pins: LOGIN_PINS,
+    }),
+    ...TWELVE,
+  ],
   via: "screenshot",
 };
 
@@ -7117,7 +7193,6 @@ const ATTACH_LONG = {
   ...base(904, 40),
   attachments: LONG_NAMES,
   html: null,
-  kind: "text",
   links: [],
   text: "The files Rieder sent with the quote",
   via: "typed",
@@ -7131,7 +7206,6 @@ const ATTACH_MISSING = {
     attachedImage(30, "Deleted by hand", `${uuid(999)}.png`),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "A picture whose file was deleted outside the app",
   via: "typed",
@@ -7141,7 +7215,6 @@ const ATTACH_TWO = {
   ...base(906, 30),
   attachments: [attachedImage(40, "Before"), attachedFile(41, "after.pdf")],
   html: null,
-  kind: "text",
   links: [],
   text: "Chair arm, before and after the repair",
   via: "typed",
@@ -7156,7 +7229,6 @@ const ATTACH_PAIR = {
     attachedFile(44, "after.pdf"),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "Chair arm, before and after the repair",
   via: "typed",
@@ -7177,7 +7249,6 @@ const ATTACH_PINNED = {
     attachedFile(51, "receipt.pdf"),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "The checkout total doesn't match the quote",
   via: "typed",
@@ -7741,22 +7812,6 @@ const importsWithoutExtensions = (): void => {
   });
 };
 
-/** The attachment id an image's or file's own picture or file answers to, by the shelf's own rule (src/shared/entry.ts). */
-const ownIdOf = async (entry: {
-  readonly id: string;
-  readonly attachments: readonly { readonly id: string }[];
-}): Promise<string> => {
-  importsWithoutExtensions();
-
-  const { ownAttachmentId } = await import("../src/shared/entry.ts");
-  const { ItemIdSchema } = await import("../src/shared/shelf.ts");
-
-  return ownAttachmentId({
-    attachments: entry.attachments,
-    id: ItemIdSchema.parse(entry.id),
-  });
-};
-
 /** The open row's own picture, the button that holds it whole. */
 const openRowPicture = (page: Page, n: number) =>
   item(page, n).locator("button:has(> img)");
@@ -7837,7 +7892,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
           {
             arg: {
               // An attachment already holds 902, so the own picture answers to another id.
-              attachmentId: await ownIdOf(ATTACH_IMAGE),
+              attachmentId: uuid(912),
               id: uuid(902),
               pinMode: false,
               row: true,
@@ -8777,13 +8832,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
             : [];
         });
 
-        const others = sent.filter((each) =>
-          JSON.stringify(each.arg).includes('"setPins"')
-        );
-
-        return pins.length >= 2 &&
-          pins.every((id) => id === uuid(950)) &&
-          others.length === 0
+        return pins.length >= 2 && pins.every((id) => id === uuid(950))
           ? null
           : `a label on an attached picture, then ⌘Z, sent ${JSON.stringify(sent)}`;
       },
@@ -8821,7 +8870,6 @@ const codeItem = (
   ...base(760, 5),
   context: { app, appLink: null, code, title, url: null },
   html: null,
-  kind: "text",
   links: [],
   text: "The pill counts done items as open",
   via: "selection",
@@ -10065,7 +10113,6 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
               ...base(60, 20),
               captured: "Bold plan",
               html: "<b>Bold</b> plan",
-              kind: "text",
               links: [],
               text: "Bold plan",
               via: "selection",
@@ -10075,7 +10122,6 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
               captured: "Bold plan",
               capturedHtml: "<b>Bold</b> plan",
               html: null,
-              kind: "text",
               links: [],
               text: "Bold plan, edited",
               via: "selection",
@@ -10391,7 +10437,10 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         ...DOC,
         items: ITEMS.map((each) =>
           each.id === uuid(13)
-            ? { ...each, note: "Pallets for the move" }
+            ? {
+                ...each,
+                ...cameWith("Floor plan, level 3\nPallets for the move"),
+              }
             : each
         ),
       }),
@@ -10448,7 +10497,10 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         ...DOC,
         items: ITEMS.map((each) =>
           each.id === uuid(13)
-            ? { ...each, note: "Pallets for the move" }
+            ? {
+                ...each,
+                ...cameWith("Floor plan, level 3\nPallets for the move"),
+              }
             : each
         ),
       }),
@@ -11219,68 +11271,71 @@ const KINDS = [
     ...base(1100, 60),
     due: isoDay(1),
     html: null,
-    kind: "text",
     links: [],
     text: "Book the movers for Monday",
     via: "typed",
   },
   // Code, its lines kept and wrapped in monospace.
   { ...snippetMac, ...base(1101, 55), context: snippetMac.context },
-  // A screenshot with no title or note: "Screenshot", then its display.
+  // A screenshot with no words: "Screenshot", then its display.
   {
     ...base(1102, 50),
-    image: LOGIN,
-    kind: "image",
-    note: "",
-    pins: [{ x: 760, y: 380 }],
-    source: "Built-in Retina Display",
-    title: null,
+    ...cameWith(""),
+    attachments: [
+      heldPicture({
+        display: LOGIN_DISPLAY,
+        image: LOGIN,
+        n: 1102,
+        pins: [{ x: 760, y: 380 }],
+      }),
+    ],
     via: "screenshot",
   },
   // A pasted picture, tall and dark: "Pasted image".
   {
     ...base(1103, 45),
-    image: DARK_PORTRAIT,
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: "asdf",
+    ...cameWith("asdf"),
+    attachments: [
+      heldPicture({ image: DARK_PORTRAIT, n: 1103, name: "Pasted image" }),
+    ],
     via: "paste",
   },
   // A file: its size, and its tile at the row's end.
   {
     ...base(1104, 40),
-    file: {
-      bytes: 2_480_000,
-      name: "floor-plan-level-3.pdf",
-      stored: `${uuid(1104)}.pdf`,
-    },
-    kind: "file",
-    note: "",
-    title: null,
+    ...cameWith(""),
+    attachments: [
+      heldFile({
+        bytes: 2_480_000,
+        n: 1104,
+        name: "floor-plan-level-3.pdf",
+        stored: `${uuid(1104)}.pdf`,
+      }),
+    ],
+    via: "file",
   },
   // A drawing: "Drawing".
   {
     ...base(1105, 35),
-    image: {
-      file: png(105),
-      heightPx: 720,
-      pixelsPerDip: 1,
-      widthPx: 1152,
-    },
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: "Reception sign sketch",
+    ...cameWith("Reception sign sketch"),
+    attachments: [
+      heldPicture({
+        image: {
+          file: png(105),
+          heightPx: 720,
+          pixelsPerDip: 1,
+          widthPx: 1152,
+        },
+        n: 1105,
+        name: "Drawing",
+      }),
+    ],
     via: "drawing",
   },
   // A linked window: its app, and the window's picture.
   {
     ...base(1106, 30),
     html: null,
-    kind: "text",
     links: [],
     text: "Office move budget",
     via: "typed",
@@ -11295,7 +11350,6 @@ const KINDS = [
       attachedImage(2, "Chair arm"),
     ],
     html: null,
-    kind: "text",
     links: [],
     steps: [step(1100, "Send the form to Rieder")],
     text: "Movers' damage report",
@@ -11312,7 +11366,6 @@ const KINDS = [
     },
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: "Ask building management for early keys",
     via: "selection",
@@ -12506,12 +12559,13 @@ const MENU_TOGGLE_SCENES: readonly Scene[] = [
 const UNIFORM_IMAGE = {
   ...IMAGE,
   ...base(920, 22),
-  attachments: [attachedFile(70, "spacing-notes.pdf")],
+  ...cameWith(""),
+  attachments: [
+    heldPicture({ display: LOGIN_DISPLAY, image: LOGIN, n: 920 }),
+    attachedFile(70, "spacing-notes.pdf"),
+  ],
   description: IMAGE.description,
-  note: "",
-  pins: [],
   steps: [step(20, "Ask design about spacing")],
-  title: null,
   windows: [windowRef(2)],
 };
 
@@ -12521,7 +12575,6 @@ const UNIFORM_TEXT = {
   attachments: [attachedImage(71, "Sign-in screen")],
   description: IMAGE.description,
   html: null,
-  kind: "text",
   links: [],
   steps: [step(21, "Ask design about spacing")],
   text: "Login screen: three things to fix before release",
@@ -12532,14 +12585,16 @@ const UNIFORM_TEXT = {
 /** A file entry with no title, no caption and nothing else. */
 const UNIFORM_FILE = {
   ...base(922, 20),
-  file: {
-    bytes: 2_480_000,
-    name: "floor-plan-level-3.pdf",
-    stored: `${uuid(501)}.pdf`,
-  },
-  kind: "file",
-  note: "",
-  title: null,
+  ...cameWith(""),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000,
+      n: 922,
+      name: "floor-plan-level-3.pdf",
+      stored: `${uuid(501)}.pdf`,
+    }),
+  ],
+  via: "file",
 };
 
 const UNIFORM_VIEW = attachView([
@@ -12998,11 +13053,17 @@ const originItem = (
   name: string
 ) => ({
   ...base(n, 10 + n - 1200),
-  file: { bytes: 2_480_000, name, stored: `${uuid(n)}.pdf` },
-  kind: "file",
-  note: "",
-  origin: `${folder}${separator}${name}`,
-  title: null,
+  ...cameWith(""),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000,
+      n,
+      name,
+      origin: `${folder}${separator}${name}`,
+      stored: `${uuid(n)}.pdf`,
+    }),
+  ],
+  via: "file",
 });
 
 const originView = (platform: Platform) => {
@@ -13273,7 +13334,6 @@ const R12_NOTE_SHOT = {
     attachedFile(61, "spacing-notes.pdf"),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "Send the sign-in fixes to design",
   via: "typed",
@@ -13326,7 +13386,7 @@ const R12_ROW_SCENES: readonly Scene[] = [
 
       const said = (await words.textContent()) ?? "";
 
-      if (!said.includes(IMAGE.title) || !said.includes(IMAGE.note)) {
+      if (!said.includes(LOGIN_TITLE) || !said.includes(LOGIN_NOTE)) {
         return `the open screenshot entry's words read “${said}”, not its title and caption`;
       }
 
@@ -13413,12 +13473,10 @@ const R12_ROW_SCENES: readonly Scene[] = [
 
       const ops = await applied(page);
 
-      const sent = ops.filter(
-        (op) => op.type === "editText" || op.type === "editNote"
-      );
+      const sent = ops.filter((op) => op.type === "editText");
 
       return sent.length > 0 &&
-        sent.every((op) => op.type === "editText" && op.id === uuid(1104)) &&
+        sent.every((op) => op.id === uuid(1104)) &&
         sent.at(-1)?.text === "Pallets for the move"
         ? null
         : `the file's new words sent ${JSON.stringify(sent)}, not editText with them`;
@@ -13478,7 +13536,6 @@ const r12NoteFile = (platform: Platform) => {
       },
     ],
     html: null,
-    kind: "text",
     links: [],
     text: "Hand the keys over on Friday",
     via: "typed",
@@ -13564,7 +13621,7 @@ const R12_DETAILS_SCENES: readonly Scene[] = [
       const words =
         (await page.locator("[data-details] > *").first().textContent()) ?? "";
 
-      if (!words.includes(IMAGE.title) || !words.includes(IMAGE.note)) {
+      if (!words.includes(LOGIN_TITLE) || !words.includes(LOGIN_NOTE)) {
         return `details' words box reads “${words}”, not the title and the caption`;
       }
 
@@ -14948,7 +15005,6 @@ const SCENES: readonly Scene[] = [
               {
                 ...base(60, 0),
                 html: null,
-                kind: "text",
                 links: [],
                 text: "Order the name plates",
                 via: "typed",
@@ -16306,7 +16362,7 @@ const SCENES: readonly Scene[] = [
       for (const quitting of [true, false]) {
         // oxlint-disable-next-line no-await-in-loop -- lock, then unlock.
         await page.evaluate(
-          `globalThis.__emit("view", ${JSON.stringify({ ...drawingView(IMAGE.pins, false), quitting })})`
+          `globalThis.__emit("view", ${JSON.stringify({ ...drawingView(LOGIN_PINS, false), quitting })})`
         );
         // oxlint-disable-next-line no-await-in-loop -- each push renders before the next.
         await page.waitForTimeout(100);
@@ -16319,7 +16375,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `locking and unlocking the page reported ${after - before} changes and left ${pins} of 3 pins`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pins",
     page: "drawing",
   },
@@ -16340,7 +16396,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the selected pin's line must read “${line}”`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pin-selected",
     page: "drawing",
     platforms: ["macos", "windows"],
@@ -16399,7 +16455,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `saveForQuit with a pin removed sent ${JSON.stringify(sent)}, not one save of 2 pins`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pin-focus",
     page: "drawing",
   },
@@ -16432,7 +16488,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `one Undo after holding →: ${undone}, not ${before}`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-held-nudge",
     page: "drawing",
   },
@@ -16728,7 +16784,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the confirm said ${JSON.stringify(said)}, not ${JSON.stringify(expected)}`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-confirm-image-on-shelf",
     page: "drawing",
   },
@@ -16791,7 +16847,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the arrow showed handles ${JSON.stringify(ends)}, not its two ends`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-select-handles",
     page: "drawing",
   },

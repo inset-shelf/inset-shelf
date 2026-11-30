@@ -2,6 +2,8 @@ import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
+import { firstPicture } from "@shared/entry";
+import { addAttached, fileEntry, pictureEntry } from "@shared/fixtures/entries";
 import {
   AttachmentIdSchema,
   emptyShelf,
@@ -13,10 +15,10 @@ import type {
   AttachedImage,
   Attachment,
   AttachmentId,
-  ImageItem,
   ItemId,
   Picture,
   ShelfDoc,
+  ShelfItem,
 } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -31,14 +33,20 @@ import type { SaveResult, StoreFs, WriteResult } from "./shelf-store";
 const uuid = (n: number) =>
   `5b2e8c1a-7d3f-4c62-8e1b-2a9f0c4d6e${String(n).padStart(2, "0")}`;
 
+const never = (): never => {
+  throw new Error("missing");
+};
+
 interface Items {
   readonly text: ItemId;
   readonly image: ItemId;
+  /** The picture the image entry holds. */
+  readonly shot: AttachmentId;
   /** A file item with a picture attached to it. */
   readonly file: ItemId;
   readonly picture: AttachmentId;
   /** The image as a new drawing hands it over, just added. */
-  readonly drawing: ImageItem;
+  readonly drawing: Picture;
 }
 
 interface EntryPoint {
@@ -163,6 +171,8 @@ const setup = async (
     readonly save?: (doc: ShelfDoc) => Promise<SaveResult>;
     readonly readOnly?: boolean;
     readonly mac?: boolean;
+    /** Entries an older shelf held, read as this build reads them. */
+    readonly older?: readonly ShelfItem[];
   } = {}
 ) => {
   const disk = { full: false };
@@ -206,7 +216,10 @@ const setup = async (
       newSectionId: () => SectionIdSchema.parse(uuid((next += 1))),
       now: () => new Date("2026-11-05T10:00:00.000Z"),
     },
-    initial: emptyShelf(SectionIdSchema.parse(uuid(1))),
+    initial: {
+      ...emptyShelf(SectionIdSchema.parse(uuid(1))),
+      items: [...(store.older ?? [])],
+    },
     restore: async () => await Promise.resolve(false),
     save: store.save ?? save,
     setTimer: (run) => {
@@ -286,28 +299,45 @@ const setup = async (
     controller.apply({ text: "Call Rieder", type: "compose" })
   );
 
+  const shot = AttachmentIdSchema.parse(uuid(88));
+
   const image = added(
-    controller.apply({
-      context: null,
-      image: {
-        file: `${uuid(90)}.png`,
-        heightPx: 10,
-        pixelsPerDip: 1,
-        widthPx: 40,
-      },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    })
+    controller.apply(
+      addAttached(
+        [
+          {
+            addedAt: "2026-11-05T10:00:00.000Z",
+            id: shot,
+            image: {
+              file: `${uuid(90)}.png`,
+              heightPx: 10,
+              pixelsPerDip: 1,
+              widthPx: 40,
+            },
+            kind: "image",
+            name: "Screen area",
+            pins: [],
+          },
+        ],
+        "area"
+      )
+    )
   );
 
   const file = added(
-    controller.apply({
-      context: null,
-      file: { bytes: 3, name: "plan.pdf", stored: `${uuid(91)}.pdf` },
-      type: "addFile",
-    })
+    controller.apply(
+      addAttached(
+        [
+          {
+            addedAt: "2026-11-05T10:00:00.000Z",
+            file: { bytes: 3, name: "plan.pdf", stored: `${uuid(91)}.pdf` },
+            id: AttachmentIdSchema.parse(uuid(89)),
+            kind: "file",
+          },
+        ],
+        "file"
+      )
+    )
   );
 
   controller.apply({
@@ -322,9 +352,9 @@ const setup = async (
   await controller.flush();
   events.length = 0;
 
-  const drawing = controller.item(image);
+  const drawing = firstPicture(controller.item(image) ?? never());
 
-  if (drawing?.kind !== "image") {
+  if (drawing === null) {
     throw new Error("no image");
   }
 
@@ -367,7 +397,7 @@ const setup = async (
       return undefined;
     }
 
-    return item.kind === "text" ? item.text : item.note;
+    return item.text;
   };
 
   return {
@@ -378,7 +408,7 @@ const setup = async (
     events,
     holdNextSave,
     exports,
-    items: { drawing, file, image, picture: picture.id, text },
+    items: { drawing, file, image, picture: picture.id, shot, text },
     pngs,
     savedText,
     staged,
@@ -417,32 +447,6 @@ const fileNamed = (n: number, name: string): Attachment => ({
   kind: "file",
 });
 
-const addFile = (shelf: Shelf, n: number, name: string): ItemId =>
-  added(
-    shelf.controller.apply({
-      context: null,
-      file: { bytes: 3, name, stored: `${uuid(n)}.pdf` },
-      type: "addFile",
-    })
-  );
-
-const addScreenshot = (shelf: Shelf, n: number): ItemId =>
-  added(
-    shelf.controller.apply({
-      context: null,
-      image: {
-        file: `${uuid(n)}.png`,
-        heightPx: 10,
-        pixelsPerDip: 1,
-        widthPx: 40,
-      },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    })
-  );
-
 const attach = (
   shelf: Shelf,
   id: ItemId,
@@ -460,6 +464,8 @@ const attach = (
  */
 const PLAIN_COPIES: readonly {
   readonly entry: string;
+  /** Entries an older shelf held, on the shelf from the start. */
+  readonly older?: readonly ShelfItem[];
   readonly make: (shelf: Shelf) => ItemId;
   readonly mac: Readonly<Record<string, string>>;
   readonly windows: Readonly<Record<string, string>>;
@@ -477,17 +483,23 @@ const PLAIN_COPIES: readonly {
     windows: { "image/png": "PNG" },
   },
   {
-    entry: "one picture with words that have no HTML",
+    entry: "one picture with words that have no HTML: an older image's caption",
     mac: { "image/png": "PNG", "text/plain": "Spacing is off" },
-    make: (shelf) => {
-      shelf.controller.apply({
-        id: shelf.items.image,
+    make: () => ItemIdSchema.parse(uuid(54)),
+    older: [
+      pictureEntry({
+        id: uuid(54),
+        image: {
+          file: `${uuid(55)}.png`,
+          heightPx: 10,
+          pixelsPerDip: 1,
+          widthPx: 40,
+        },
         note: "Spacing is off",
-        type: "editNote",
-      });
-
-      return shelf.items.image;
-    },
+        sectionId: uuid(1),
+        via: "area",
+      }),
+    ],
     windows: { "image/png": "PNG", "text/plain": "Spacing is off" },
   },
   {
@@ -507,7 +519,12 @@ const PLAIN_COPIES: readonly {
   {
     entry: "one file with no words",
     mac: { [MAC_FILE]: stagedUrl("offer.pdf"), "text/plain": "offer.pdf" },
-    make: (shelf) => addFile(shelf, 92, "offer.pdf"),
+    make: (shelf) =>
+      added(
+        shelf.controller.apply(
+          addAttached([fileNamed(92, "offer.pdf")], "file")
+        )
+      ),
     windows: {
       "text/plain": "offer.pdf",
       "text/uri-list": uriList("offer.pdf"),
@@ -575,7 +592,7 @@ describe(createCopyCommands, () => {
       text: "Call Rieder at 9",
       type: "editText",
     });
-    controller.apply({ id: items.file, note: "Floor 3", type: "editNote" });
+    controller.apply({ id: items.file, text: "Floor 3", type: "editText" });
 
     const results = [];
 
@@ -651,7 +668,7 @@ describe(createCopyCommands, () => {
       await setup();
 
     disk.full = true;
-    controller.apply({ id: items.image, note: "Floor plan", type: "editNote" });
+    controller.apply({ id: items.image, text: "Floor plan", type: "editText" });
     await controller.flush();
     events.length = 0;
 
@@ -838,7 +855,7 @@ describe(createCopyCommands, () => {
     });
     timers.shift()?.();
     await held.started;
-    controller.apply({ id: items.image, note: "Floor plan", type: "editNote" });
+    controller.apply({ id: items.image, text: "Floor plan", type: "editText" });
 
     const copying = commands.copy(items.text);
 
@@ -872,7 +889,7 @@ describe(createCopyCommands, () => {
     });
 
     // Later, from the item's menu, with another item open, after the disk has room again.
-    controller.apply({ id: items.image, note: "Floor plan", type: "editNote" });
+    controller.apply({ id: items.image, text: "Floor plan", type: "editText" });
     disk.full = false;
     events.length = 0;
 
@@ -881,7 +898,7 @@ describe(createCopyCommands, () => {
     const draft = controller.item(items.text);
 
     expect({
-      draft: draft?.kind === "text" ? draft.text : null,
+      draft: draft?.text ?? null,
       events,
       notSaved: controller.view().notSaved,
       refused,
@@ -1019,9 +1036,10 @@ describe(createCopyCommands, () => {
               type: "setDescription",
             }
           : {
+              attachmentId: items.shot,
               id: items.image,
               pins: [{ label: "Check header", x: 1, y: 1 }],
-              type: "setPins",
+              type: "setAttachmentPins",
             }
       );
 
@@ -1064,8 +1082,9 @@ describe(createCopyCommands, () => {
       { ...copy, expected: copy.mac, mac: true, platform: "macOS" },
       { ...copy, expected: copy.windows, mac: false, platform: "Windows" },
     ])
-  )("copies $entry with ⌘C on $platform", async ({ expected, mac, make }) => {
-    const shelf = await setup({ mac });
+  )("copies $entry with ⌘C on $platform", async (copy) => {
+    const { expected, mac, make, older } = copy;
+    const shelf = await setup({ mac, older });
     const id = make(shelf);
 
     await expect(shelf.commands.copy(id)).resolves.toStrictEqual({ ok: true });
@@ -1075,29 +1094,60 @@ describe(createCopyCommands, () => {
     expect(shelf.copied).toStrictEqual(["item:1"]);
   });
 
-  it("copies an image or file entry by its title over its caption, and names its own picture or file among its attachments", async () => {
-    const shelf = await setup();
-    const { commands, controller, items, written } = shelf;
-    const bare = addScreenshot(shelf, 93);
-    const titled = addFile(shelf, 94, "offer.pdf");
-    const captioned = addFile(shelf, 95, "quote.pdf");
+  it("copies an older image or file entry by its title over its caption, and names its own picture or file among its attachments", async () => {
+    const sectionId = uuid(1);
 
-    controller.apply({
-      id: items.image,
-      title: "Login screen",
-      type: "setTitle",
-    });
-    controller.apply({
-      id: items.image,
-      note: "  Spacing is off  ",
-      type: "editNote",
-    });
-    controller.apply({ id: titled, title: "Rieder offer", type: "setTitle" });
-    controller.apply({ id: captioned, note: "Signed copy", type: "editNote" });
+    const olderPicture = {
+      file: `${uuid(56)}.png`,
+      heightPx: 10,
+      pixelsPerDip: 1,
+      widthPx: 40,
+    };
 
-    await commands.copy(items.image);
-    await commands.copyWithLink(items.image);
-    await commands.copyDetails(items.image);
+    const shelf = await setup({
+      older: [
+        pictureEntry({
+          id: uuid(50),
+          image: olderPicture,
+          note: "  Spacing is off  ",
+          sectionId,
+          title: "Login screen",
+          via: "area",
+        }),
+        pictureEntry({ id: uuid(51), image: olderPicture, sectionId }),
+        fileEntry({
+          file: { bytes: 3, name: "offer.pdf", stored: `${uuid(57)}.pdf` },
+          id: uuid(52),
+          sectionId,
+          title: "Rieder offer",
+        }),
+        fileEntry({
+          file: { bytes: 3, name: "quote.pdf", stored: `${uuid(58)}.pdf` },
+          id: uuid(53),
+          note: "Signed copy",
+          sectionId,
+        }),
+      ],
+    });
+
+    const { commands, written } = shelf;
+
+    const [image, bare, titled, captioned] = [50, 51, 52, 53].map((n) =>
+      ItemIdSchema.parse(uuid(n))
+    );
+
+    if (
+      image === undefined ||
+      bare === undefined ||
+      titled === undefined ||
+      captioned === undefined
+    ) {
+      throw new Error("missing entries");
+    }
+
+    await commands.copy(image);
+    await commands.copyWithLink(image);
+    await commands.copyDetails(image);
     await commands.copyWithLink(bare);
     await commands.copyWithLink(titled);
     await commands.copyDetails(titled);

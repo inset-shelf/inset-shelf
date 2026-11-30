@@ -1,4 +1,4 @@
-import { entryAttachments } from "@shared/entry";
+import { firstPicture } from "@shared/entry";
 import { fileEntry, pictureEntry, textEntry } from "@shared/fixtures/entries";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -133,17 +133,17 @@ describe(rowParts, () => {
       rowParts(attached(2), false).strip,
     ]).toStrictEqual([
       {
-        attachment: entryAttachments(pictureEntry())[0],
+        attachment: pictureEntry().attachments[0],
         kind: "attachment",
         more: 0,
       },
-      { attachment: entryAttachments(shot)[0], kind: "attachment", more: 3 },
+      { attachment: shot.attachments[0], kind: "attachment", more: 3 },
       { attachment: mixed.attachments[3], kind: "attachment", more: 3 },
       { attachment: attached(2).attachments[0], kind: "attachment", more: 1 },
       { kind: "window", more: 0, window: linked.windows[0] },
       null,
       {
-        attachment: entryAttachments(fileEntry())[0],
+        attachment: fileEntry().attachments[0],
         kind: "attachment",
         more: 0,
       },
@@ -155,7 +155,7 @@ describe(rowParts, () => {
   it("open, shows the first picture large and the other attachments as tiles", () => {
     const files = attached(12).attachments;
     const shot = pictureEntry({ attachments: files });
-    const [own] = entryAttachments(shot);
+    const [own] = shot.attachments;
 
     const noted = textEntry({
       attachments: [
@@ -409,7 +409,7 @@ describe("an open row's caps", () => {
   it("shows every part it has whatever the others hold", () => {
     const crowded = pictureEntry({
       description: "Why it matters",
-      pins: labelled(30).pins,
+      pins: firstPicture(labelled(30))?.pins ?? [],
       steps: Array.from({ length: 20 }, (_, n) => step(10 + n, `Step ${n}`)),
       windows: Array.from({ length: 10 }, (_, n) => windowRef(n)),
     });

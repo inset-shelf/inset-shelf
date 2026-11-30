@@ -22,16 +22,12 @@ import type { CodeEditor } from "@shared/code-editors";
 import { COLOR_HEX } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
 import {
-  attachmentCount,
   attachmentName,
   cameAsPicture,
   ENTRY_KIND,
-  entryAttachments,
   entryName,
   firstPicture,
   hasWords,
-  viaOf,
-  wordsOf,
 } from "@shared/entry";
 import type { KindPart } from "@shared/entry";
 import { fileSizeText, whenText } from "@shared/format";
@@ -42,7 +38,6 @@ import type {
   ItemContext,
   ShelfItem,
   Step,
-  TextItem,
   WindowRef,
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
@@ -340,7 +335,7 @@ const LinkRow = ({
 }: {
   /** On one line where the row is long already: its site shows beside the words when it fits whole, and not at all when it doesn't. */
   readonly fold: boolean;
-  readonly link: TextItem["links"][number];
+  readonly link: ShelfItem["links"][number];
   readonly onOpenLink: (url: string) => void;
   /** The site already shows on the source line above: it isn't named again. */
   readonly siteShown: boolean;
@@ -397,7 +392,7 @@ export const LinkList = ({
 }: {
   /** Each link on one line. */
   readonly fold?: boolean;
-  readonly links: TextItem["links"];
+  readonly links: ShelfItem["links"];
   readonly onOpenLink: (url: string) => void;
   /** The page the source line above names: a link on the same site doesn't name it again. */
   readonly sourceUrl?: string | null;
@@ -556,7 +551,7 @@ const percent = (value: number, total: number): string =>
 
 /** What the foot says after the time, by how the entry came: from a selection, a file's size, or what kind of picture and the display it was taken on. Empty for a typed note. */
 const metaRest = (item: ShelfItem): string => {
-  const via = viaOf(item);
+  const { via } = item;
 
   if (via === "typed") {
     return "";
@@ -567,7 +562,7 @@ const metaRest = (item: ShelfItem): string => {
   }
 
   if (via === "file") {
-    const [first] = entryAttachments(item);
+    const [first] = item.attachments;
 
     if (first === undefined) {
       return "";
@@ -616,10 +611,6 @@ const FootWords = ({ item }: { readonly item: ShelfItem }) => {
   );
 };
 
-/** Whether an entry's words are code (code-editors.ts isCodeCapture), which only a note's can be. */
-const isCode = (item: ShelfItem, editors: readonly CodeEditor[]): boolean =>
-  item.kind === "text" && isCodeCapture(item, editors);
-
 /**
  * Edits an entry's words in place, with their Markdown formatted as it is
  * typed; ⌘↩ or Return saves, ⇧↩ adds a line or list item, Escape keeps the
@@ -639,8 +630,8 @@ export const TextEditor = ({
   /** Where a click started the edit: the caret goes there, else to the end. */
   readonly caretAt?: ScreenPoint | null;
 }) => {
-  const code = isCode(item, use(KnownEditors));
-  const text = wordsOf(item);
+  const code = isCodeCapture(item, use(KnownEditors));
+  const { text } = item;
   // Escape throws the edit away; the blur that follows must not save it.
   const cancelled = useRef(false);
   const live = useRef<LiveEdit | null>(null);
@@ -650,7 +641,7 @@ export const TextEditor = ({
     const current =
       live.current ??
       liveEdits.open({
-        allowEmpty: attachmentCount(item) > 0,
+        allowEmpty: item.attachments.length > 0,
         code,
         original: text,
         owner: item.id,
@@ -841,9 +832,9 @@ const TextBody = ({
   | "onStopEditing"
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
-  const code = isCode(item, use(KnownEditors));
+  const code = isCodeCapture(item, use(KnownEditors));
   const named = useNamed(!hasWords(item), editing);
-  const text = wordsOf(item);
+  const { text } = item;
   const words = cn(WORDS, item.done && DONE);
 
   if (!selected && !editing) {
@@ -950,7 +941,7 @@ const TextBody = ({
       ) : (
         shown
       )}
-      {links === "none" || editing || item.kind !== "text" ? null : (
+      {links === "none" || editing ? null : (
         <LinkList
           fold={links === "folded"}
           links={item.links}

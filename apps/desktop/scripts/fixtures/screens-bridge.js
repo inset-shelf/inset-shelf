@@ -138,12 +138,8 @@ const removedAttachments = new Map();
 
 const attachmentKey = (op) => `${op.id}/${op.attachmentId}`;
 
-/** Whether an entry says anything in words: a note's text, or an image's or file's title and caption. */
-const hasWords = (item) =>
-  (item.kind === "text"
-    ? item.text
-    : `${item.title ?? ""}${item.note}`
-  ).trim() !== "";
+/** Whether an entry says anything in words. */
+const hasWords = (item) => item.text.trim() !== "";
 
 /** An item's attachments after a removal or a restore, as src/shared/shelf.ts and the controller change them. */
 const changeAttachments = (doc, op) =>
@@ -152,11 +148,9 @@ const changeAttachments = (doc, op) =>
 
     if (op.type === "removeAttachment") {
       const index = list.findIndex((entry) => entry.id === op.attachmentId);
-      // An image's or file's own picture or file is not in the list, and is never removed.
-      const holds = list.length + (item.kind === "text" ? 0 : 1);
 
       // An entry with no words keeps the last thing it holds.
-      if (index === -1 || (!hasWords(item) && holds === 1)) {
+      if (index === -1 || (!hasWords(item) && list.length === 1)) {
         return item;
       }
 
@@ -215,45 +209,26 @@ const applyOp = (doc, op) => {
       return updateItem(doc, op.id, (item) => ({ ...item, steps: op.steps }));
     }
 
-    case "setPins": {
-      return updateItem(doc, op.id, (item) => ({ ...item, pins: op.pins }));
-    }
-
     case "setAttachmentPins": {
-      return updateItem(doc, op.id, (item) => {
-        const attachments = item.attachments ?? [];
-
-        if (attachments.some((entry) => entry.id === op.attachmentId)) {
-          return {
-            ...item,
-            attachments: attachments.map((entry) =>
-              entry.id === op.attachmentId ? { ...entry, pins: op.pins } : entry
-            ),
-          };
-        }
-
-        // An image's own picture is not in its attachments; it answers to its own id.
-        return item.kind === "image" ? { ...item, pins: op.pins } : item;
-      });
+      return updateItem(doc, op.id, (item) => ({
+        ...item,
+        attachments: (item.attachments ?? []).map((entry) =>
+          entry.id === op.attachmentId ? { ...entry, pins: op.pins } : entry
+        ),
+      }));
     }
 
     case "editText": {
       return updateItem(doc, op.id, (item) => {
-        if (item.kind === "text") {
-          return op.text.trim() === "" ? item : { ...item, text: op.text };
+        if (op.text.trim() !== "") {
+          return { ...item, text: op.text };
         }
 
-        // An image's or file's words are its caption, and an edit takes the place of its title.
-        return {
-          ...item,
-          note: op.text.trim() === "" ? "" : op.text,
-          title: null,
-        };
+        // Words that say nothing are none on an entry that holds an attachment, and change nothing on one that holds nothing else.
+        return (item.attachments ?? []).length === 0
+          ? item
+          : { ...item, text: "" };
       });
-    }
-
-    case "editNote": {
-      return updateItem(doc, op.id, (item) => ({ ...item, note: op.note }));
     }
 
     case "describeWindow": {
@@ -276,13 +251,6 @@ const applyOp = (doc, op) => {
 
     case "remove": {
       return { ...doc, items: doc.items.filter((item) => item.id !== op.id) };
-    }
-
-    case "setTitle": {
-      return updateItem(doc, op.id, (item) => ({
-        ...item,
-        title: op.title.trim() === "" ? null : op.title.trim(),
-      }));
     }
 
     default: {

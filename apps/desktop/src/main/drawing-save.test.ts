@@ -7,14 +7,15 @@ import { setImmediate } from "node:timers/promises";
 import type { QuitPrompt } from "@shared/contracts";
 import { parseSceneFile } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
-import { ownAttachmentId } from "@shared/entry";
+import { ENTRY_KIND, firstPicture } from "@shared/entry";
+import { addAttached, pictureAttachment } from "@shared/fixtures/entries";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
-import type { ShelfItem } from "@shared/shelf";
+import type { ShelfImage, ShelfItem } from "@shared/shelf";
 import {
   afterEach,
   beforeEach,
@@ -311,13 +312,34 @@ const HELLO: readonly StrokeMark[] = [
 const REDRAWN = new Uint8Array([137, 80, 78, 71, 2]);
 
 /** Annotate on an item's own picture, opened from its row. */
+const never = (): never => {
+  throw new Error("missing");
+};
+
+/** The picture an entry that came as a picture holds. */
+const pictureOf = (item: ShelfItem) => firstPicture(item) ?? never();
+
+/** Annotate on an entry's own picture, from its row. */
 const onRow = (item: ShelfItem) =>
   ({
-    attachmentId: ownAttachmentId(item),
+    attachmentId: pictureOf(item).id,
     id: item.id,
     kind: "attachment",
     row: true,
   }) as const;
+
+/** The operation that adds a picture as an entry of its own, as a capture does. */
+const addPicture = (image: ShelfImage, via: "area" | "screenshot") =>
+  addAttached(
+    [
+      pictureAttachment({
+        id: AttachmentIdSchema.parse(uuid(98)),
+        image,
+        name: ENTRY_KIND[via],
+      }),
+    ],
+    via
+  );
 
 /** The marks a scene file on the disk holds. */
 const keptMarks = async (
@@ -328,16 +350,14 @@ const keptMarks = async (
     new Uint8Array(await readFile(app.store.attachmentPath(file) ?? ""))
   );
 
-/** The item after a relaunch, the files left beside it, and what Annotate opens it on. */
+/** The entry's picture after a relaunch, the files left beside it, and what Annotate opens it on. */
 const relaunched = async (app: Awaited<ReturnType<typeof setup>>) => {
   const { files, items } = await app.reopened();
-  const [item] = items;
-
-  if (item?.kind !== "image") {
-    throw new Error("no image");
-  }
+  const entry = items[0] ?? never();
+  const item = pictureOf(entry);
 
   return {
+    entry,
     files: [...files].toSorted(),
     item,
     kept:
@@ -353,14 +373,9 @@ const annotating = async (app: Awaited<ReturnType<typeof setup>>) => {
   const original = new Uint8Array([1, 2, 3]);
   const file = await app.store.writeAttachment(original);
 
-  const id = app.controller.apply({
-    context: null,
-    image: { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
-    pins: [],
-    source: null,
-    type: "addImage",
-    via: "area",
-  });
+  const id = app.controller.apply(
+    addPicture({ file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 }, "area")
+  );
 
   if (id === null) {
     throw new Error("not added");
@@ -374,11 +389,11 @@ const annotating = async (app: Awaited<ReturnType<typeof setup>>) => {
   const reopen = async () => {
     const item = app.controller.item(id);
 
-    if (item?.kind !== "image") {
+    if (item === undefined) {
       throw new Error("no image");
     }
 
-    const opening = await saves.opening(item);
+    const opening = await saves.opening(pictureOf(item));
 
     saves.open(onRow(item), opening);
 
@@ -390,12 +405,7 @@ const annotating = async (app: Awaited<ReturnType<typeof setup>>) => {
   /** The image as the next launch opens it: its picture's bytes and its pins. */
   const reopened = async () => {
     const { files, items } = await app.reopened();
-    const [image] = items;
-
-    if (image?.kind !== "image") {
-      throw new Error("no image");
-    }
-
+    const image = pictureOf(items[0] ?? never());
     const at = app.store.attachmentPath(image.image.file) ?? "";
 
     return {
@@ -421,14 +431,9 @@ const annotating = async (app: Awaited<ReturnType<typeof setup>>) => {
 const cardShot = async (app: Awaited<ReturnType<typeof setup>>) => {
   const file = await app.store.writeAttachment(new Uint8Array([1, 2, 3]));
 
-  const id = app.controller.apply({
-    context: null,
-    image: { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
-    pins: [],
-    source: null,
-    type: "addImage",
-    via: "screenshot",
-  });
+  const id = app.controller.apply(
+    addPicture({ file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 }, "screenshot")
+  );
 
   if (id === null) {
     throw new Error("not added");
@@ -461,13 +466,13 @@ const cardShot = async (app: Awaited<ReturnType<typeof setup>>) => {
   const annotate = async (screenshot: boolean) => {
     const item = app.controller.item(id);
 
-    if (item?.kind !== "image") {
+    if (item === undefined) {
       throw new Error("no image");
     }
 
     saves.open(
       screenshot ? { ...onRow(item), screenshot } : onRow(item),
-      await saves.opening(item)
+      await saves.opening(pictureOf(item))
     );
   };
 
@@ -524,12 +529,12 @@ describe(createDrawingSaves, () => {
       afterWrite: { ...app.window },
       cancelled,
       finished: app.finished,
-      items: items.map((item) => item.kind),
+      items: items.map((item) => item.via),
     }).toStrictEqual({
       afterWrite: { dirty: true, visible: true },
       cancelled: { dirty: true, visible: true },
       finished: ["quit"],
-      items: ["image"],
+      items: ["drawing"],
     });
   });
 
@@ -801,14 +806,9 @@ describe(createDrawingSaves, () => {
 
     const file = await other.writeAttachment(original);
 
-    const id = app.controller.apply({
-      context: null,
-      image: { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = app.controller.apply(
+      addPicture({ file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 }, "area")
+    );
 
     if (id === null) {
       throw new Error("not added");
@@ -848,11 +848,11 @@ describe(createDrawingSaves, () => {
 
     const item = app.controller.item(id);
 
-    if (item?.kind !== "image") {
+    if (item === undefined) {
       throw new Error("no image");
     }
 
-    saves.open(onRow(item), await saves.opening(item));
+    saves.open(onRow(item), await saves.opening(pictureOf(item)));
     saves.forQuit(new AbortController().signal);
     app.disk.full = true;
     await saves.save({
@@ -1100,7 +1100,7 @@ describe(createDrawingSaves, () => {
 
       const first = await relaunched(app);
 
-      saves.open(onRow(first.item), first.opening);
+      saves.open(onRow(first.entry), first.opening);
       await saves.save({
         copy: false,
         forQuit: false,
@@ -1118,7 +1118,7 @@ describe(createDrawingSaves, () => {
         scene: first.item.scene?.base,
         second: await relaunched(app).then(({ kept }) => kept),
       }).toStrictEqual({
-        items: [first.item.id],
+        items: [first.entry.id],
         opening: { bytes: null, marks: HELLO, picture: null },
         scene: null,
         second: HELLO.slice(0, 1),
@@ -1393,12 +1393,12 @@ describe("drawing on an item's attachments", () => {
 
     expect({
       attachments: items.map((item) => item.attachments.length),
-      kinds: items.map((item) => item.kind),
+      vias: items.map((item) => item.via),
       notices: note.notices,
       saved,
     }).toStrictEqual({
-      attachments: [ATTACHMENTS_MAX, 0],
-      kinds: ["text", "image"],
+      attachments: [ATTACHMENTS_MAX, 1],
+      vias: ["typed", "drawing"],
       notices: [
         `The item already holds ${ATTACHMENTS_MAX} attachments, so the drawing was saved as its own item.`,
       ],
@@ -1425,7 +1425,7 @@ describe("drawing on an item's attachments", () => {
     await Promise.all(app.pageSaves);
     const { items } = await app.reopened();
 
-    expect(items.map((item) => item.kind)).toStrictEqual(["text", "image"]);
+    expect(items.map((item) => item.via)).toStrictEqual(["typed", "drawing"]);
   });
 });
 
@@ -1470,23 +1470,21 @@ describe("Copy and Save in the drawing window", () => {
 
     const file = await app.store.writeAttachment(new Uint8Array([1, 2, 3]));
 
-    const id = app.controller.apply({
-      context: null,
-      image: { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    });
+    const id = app.controller.apply(
+      addPicture(
+        { file, heightPx: 3, pixelsPerDip: 1, widthPx: 4 },
+        "screenshot"
+      )
+    );
 
     const annotate = async () => {
       const item = id === null ? undefined : app.controller.item(id);
 
-      if (item?.kind !== "image") {
+      if (item === undefined) {
         throw new Error("no image");
       }
 
-      saves.open(onRow(item), await saves.opening(item));
+      saves.open(onRow(item), await saves.opening(pictureOf(item)));
       await saves.save(copying);
     };
 
@@ -1510,7 +1508,10 @@ describe("Copy and Save in the drawing window", () => {
     });
     await annotate();
 
-    expect(asked).toStrictEqual([`copy ${id}`, `picture ${id} ${id}`]);
+    expect(asked).toStrictEqual([
+      `copy ${id}`,
+      `picture ${id} ${AttachmentIdSchema.parse(uuid(98))}`,
+    ]);
   });
 
   it("copies a new drawing as the item it made, which Copy may check off, and one made for an item's details as a picture alone", async () => {

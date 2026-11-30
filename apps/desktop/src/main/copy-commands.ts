@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
-import { attachmentIn, entryAttachments, hasWords } from "@shared/entry";
+import { attachmentIn, hasWords } from "@shared/entry";
 import {
   copiedNote,
   copiesAsShown,
@@ -242,7 +242,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   ): InlinePictures =>
     new Map(
       items.flatMap((item) =>
-        entryAttachments(item).flatMap((attachment) => {
+        item.attachments.flatMap((attachment) => {
           const picture =
             attachment.kind === "image"
               ? inline(attachment, attachment.name)
@@ -259,7 +259,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   const detailsData = (item: ShelfItem): Payload => {
     const plain = text(itemDetailsText(item, deps.home));
 
-    if (!copiesAsShown(item) && entryAttachments(item).length === 0) {
+    if (!copiesAsShown(item) && item.attachments.length === 0) {
       return { data: { "text/plain": plain } };
     }
 
@@ -357,7 +357,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
    * goes as a picture; any file, or several pictures, go as files.
    */
   const entryPayload = (item: ShelfItem): Payload => {
-    const attachments = entryAttachments(item);
+    const { attachments } = item;
     const [first, ...more] = attachments;
 
     if (first === undefined) {

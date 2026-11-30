@@ -6,7 +6,7 @@ import {
   pathInProject,
 } from "./code-place";
 import type { CodePlace } from "./code-place";
-import type { TextItem } from "./shelf";
+import type { ShelfItem } from "./shelf";
 import { cleanTitle } from "./window-title";
 
 /**
@@ -557,7 +557,7 @@ const titleFile = (
  * prose.
  */
 const codeFile = (
-  { context, via }: Pick<TextItem, "context" | "via">,
+  { context, via }: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[]
 ): CodeFile | null => {
   if (via !== "selection" || context === null) {
@@ -583,7 +583,7 @@ const codeFile = (
 
 /** Whether a text item is code (`codeFile`), which reads and edits with every line's whitespace kept. */
 export const isCodeCapture = (
-  item: Pick<TextItem, "context" | "via">,
+  item: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): boolean => codeFile(item, editors) !== null;
 
@@ -593,7 +593,7 @@ export const isCodeCapture = (
  * sure (`CodeFile`), or whose extension names no language.
  */
 export const codeLanguage = (
-  item: Pick<TextItem, "context" | "via">,
+  item: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): string | null => {
   const file = codeFile(item, editors);

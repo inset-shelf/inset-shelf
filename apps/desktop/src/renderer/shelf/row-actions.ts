@@ -24,9 +24,7 @@ import type { DraggedWords, ItemDrag } from "./use-item-drag";
  */
 /** What dragging an entry out carries: a note's words as Copy gives them, HTML included; else its words or its name. */
 const draggedWords = (item: ShelfItem): DraggedWords =>
-  item.kind === "text" && hasWords(item)
-    ? copiedNote(item)
-    : { html: null, text: entryName(item) };
+  hasWords(item) ? copiedNote(item) : { html: null, text: entryName(item) };
 
 export interface RowActions {
   readonly attachments: (id: ItemId) => AttachmentHandlers;

@@ -179,20 +179,27 @@ const setup = () => {
   });
 
   const shotSaves = createShotSaves<CardShot>({
-    // As index.ts wires it: the item, and its own picture's attachment id.
+    // As index.ts wires it: the entry, and its picture's attachment id.
     addItem: (image) => {
+      const attachment = AttachmentIdSchema.parse(uuid((next += 1)));
+
       const id = controller.apply({
+        attachments: [
+          {
+            addedAt: new Date(NOW).toISOString(),
+            id: attachment,
+            image,
+            kind: "image",
+            name: "Screenshot",
+            pins: [],
+          },
+        ],
         context: null,
-        image,
-        pins: [],
-        source: null,
-        type: "addImage",
+        type: "addAttached",
         via: "screenshot",
       });
 
-      return id === null
-        ? null
-        : { attachment: AttachmentIdSchema.parse(id), item: id };
+      return id === null ? null : { attachment, item: id };
     },
     attach: (image, id) => {
       // A deleted item or a full one takes nothing, as attachResult in attachments.ts says it.
@@ -303,7 +310,7 @@ const setup = () => {
   const holds = (doc: ShelfDoc) => ({
     attached:
       doc.items.find((each) => each.id === note)?.attachments.length ?? 0,
-    items: doc.items.filter((each) => each.kind === "image").length,
+    items: doc.items.filter((each) => each.via === "screenshot").length,
   });
 
   return {
@@ -356,7 +363,9 @@ const setup = () => {
       run?.();
     },
     images: () =>
-      controller.snapshot().doc.items.filter((each) => each.kind === "image"),
+      controller
+        .snapshot()
+        .doc.items.filter((each) => each.via === "screenshot"),
     /** How many attachments an item holds now. */
     attachmentsOn: (id: ItemId) => controller.item(id)?.attachments.length,
     note,
@@ -843,7 +852,7 @@ const PIN = { label: "the red banner", x: 40, y: 60 };
 const writeOnRow = async (card: ReturnType<typeof setup>) => {
   const row = rowOf(card);
 
-  card.controller.apply({ id: row, note: "the red banner", type: "editNote" });
+  card.controller.apply({ id: row, text: "the red banner", type: "editText" });
   await card.controller.flush();
 
   return row;
@@ -875,7 +884,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // A drop on the note that reached main after the card went.
     await dropOn(card, card.note);
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.shown()).toStrictEqual({ attached: 0, items: 1 });
     expect(card.view()).toBeNull();
     expect(card.saved).toStrictEqual(["shelf"]);
@@ -906,14 +915,14 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // A drop on the note while the card still offered Retry for the row.
     await dropOn(card, card.note);
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.notices).toStrictEqual([SHOT_STAYS]);
 
     card.failWrites({ ok: true });
 
     await expect(card.saves.addToShelf(1)).resolves.toBe(row);
     expect(card.disk().at(-1)).toStrictEqual({ attached: 0, items: 1 });
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
   });
 
   it("never takes off an attachment the user drew on, and Retry saves it with their marks", async () => {
@@ -1016,8 +1025,8 @@ describe("a screenshot the user or a later write touched in its place", () => {
 
     card.controller.apply({
       id: row,
-      note: "the red banner",
-      type: "editNote",
+      text: "the red banner",
+      type: "editText",
     });
     card.controller.apply({ id: row, type: "remove" });
     card.failWrites({ ok: true });
@@ -1025,7 +1034,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // The user's own Undo of their own delete: both now hold the picture, and nothing written is lost.
     card.controller.apply({ type: "undoRemove" });
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.shown()).toStrictEqual({ attached: 1, items: 1 });
   });
 });
@@ -1158,7 +1167,7 @@ describe("a save that gave up waiting while its write was still on its way", () 
     const row = rowOf(card);
 
     expect(retried).toStrictEqual({
-      attachment: AttachmentIdSchema.parse(row),
+      attachment: card.controller.item(row)?.attachments[0]?.id,
       item: row,
     });
   });
@@ -2962,13 +2971,9 @@ describe("a write that landed while the user had the screenshot off the shelf", 
 /** The scale of every picture of the screenshot the shelf shows, as a row or on the note. */
 const scales = (card: ReturnType<typeof setup>) =>
   [
-    ...card.images(),
+    ...card.images().flatMap((each) => each.attachments),
     ...(card.controller.item(card.note)?.attachments ?? []),
-  ].flatMap((each) =>
-    each.kind === "image" && each.image !== null
-      ? [each.image.pixelsPerDip]
-      : []
-  );
+  ].flatMap((each) => (each.kind === "image" ? [each.image.pixelsPerDip] : []));
 
 /** A card whose drop on the note gave up waiting, with the tile then removed in details: the write that holds the tile is still on its way, until `end`. */
 const tileOffWhileItsWriteIsHeld = async () => {

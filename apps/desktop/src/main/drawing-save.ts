@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { ActionResult, DrawingOnShelf } from "@shared/contracts";
 import { parseSceneFile, sceneFileText } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
-import { attachmentCount, attachmentIn, ownAttachmentId } from "@shared/entry";
+import { attachmentIn } from "@shared/entry";
 import { ATTACHMENTS_MAX, clampPins } from "@shared/shelf";
 import type {
   AttachedImage,
@@ -200,7 +200,7 @@ const whenStopped = async (stop: AbortSignal): Promise<typeof STOPPED> => {
   return STOPPED;
 };
 
-/** The picture an item holds under this id, its own one too, if it is a picture. */
+/** The picture an item holds under this id, if it is a picture. */
 const attachedImage = (
   item: ShelfItem | undefined,
   attachmentId: AttachmentId
@@ -407,19 +407,27 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
           return { message: "There is nothing to save.", ok: false };
         }
 
-        const id = deps.controller.apply({
-          context: null,
+        const fresh: AttachedImage = {
+          addedAt: deps.now().toISOString(),
+          id: deps.newAttachmentId(),
           image: drawn.image,
+          kind: "image",
+          name: DRAWING_NAME,
           pins: [...pins],
-          scene: drawn.scene,
-          source: null,
-          type: "addImage",
+        };
+
+        const id = deps.controller.apply({
+          attachments: [
+            drawn.scene === undefined
+              ? fresh
+              : { ...fresh, scene: drawn.scene },
+          ],
+          context: null,
+          type: "addAttached",
           via: "drawing",
         });
 
-        const item = id === null ? undefined : deps.controller.item(id);
-
-        if (item === undefined) {
+        if (id === null) {
           return { message: "The drawing could not be added.", ok: false };
         }
 
@@ -430,7 +438,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
         return {
           lands: "row",
           own: true,
-          placed: { attachmentId: ownAttachmentId(item), id: item.id },
+          placed: { attachmentId: fresh.id, id },
           rev: deps.controller.snapshot().rev,
           shot: false,
           via: "drawing",
@@ -563,7 +571,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
 
     return put.lands === "row" &&
       item !== undefined &&
-      attachmentCount(item) === 1
+      item.attachments.length === 1
       ? await deps.copies.copy(put.placed.id)
       : await deps.copies.copyPicture(put.placed.id, put.placed.attachmentId);
   };

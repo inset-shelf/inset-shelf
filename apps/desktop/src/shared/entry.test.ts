@@ -1,21 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  attachmentCount,
   attachmentIn,
   cameAsPicture,
-  entryAttachments,
   entryName,
-  entryWords,
   hasWords,
   leadAttachment,
   openTarget,
-  ownAttachmentId,
   SECOND_LINE,
-  viaOf,
 } from "./entry";
 import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
-import { AttachmentIdSchema, ItemIdSchema } from "./shelf";
+import { AttachmentIdSchema } from "./shelf";
 import type { ShelfItem } from "./shelf";
 
 const uuid = (n: number): string =>
@@ -42,149 +37,12 @@ const attachedPicture = (n: number) => ({
   pins: [],
 });
 
-const ids = (item: ShelfItem) =>
-  entryAttachments(item).map((attachment) => attachment.id);
-
-describe(entryWords, () => {
-  it("joins a title over a caption, each kept as it was written", () => {
-    expect([
-      entryWords(null, "", "Screenshot"),
-      entryWords(null, "  Spacing  ", "Screenshot"),
-      entryWords("Login", "", "Screenshot"),
-      entryWords("Login", "Spacing\nthe button", "Screenshot"),
-      entryWords("Login", "Login", "Screenshot"),
-    ]).toStrictEqual([
-      "",
-      "  Spacing  ",
-      "Login",
-      "Login\nSpacing\nthe button",
-      "Login",
-    ]);
-  });
-
-  it("counts a blank title, a blank caption and a title that only repeats the picture's or file's name as none", () => {
-    expect([
-      entryWords("   ", "Spacing", "Screenshot"),
-      entryWords("floor-plan", "", "floor-plan"),
-      entryWords("floor-plan", "Level 3", "floor-plan"),
-      entryWords("Plan", " \n ", "plan.pdf"),
-    ]).toStrictEqual(["Spacing", "", "Level 3", "Plan"]);
-  });
-
-  it("keeps the longest title and caption whole", () => {
-    const words = entryWords("t".repeat(300), "c".repeat(20_000), "Screenshot");
-
-    expect(words).toHaveLength(20_301);
-  });
-});
-
-const taken = (...all: string[]) => all.map((one) => ({ id: one }));
-
-describe(ownAttachmentId, () => {
-  const id = ItemIdSchema.parse("00000000-0000-4000-8000-000000000005");
-
-  it("is the entry's own id while no attachment has it", () => {
-    expect(ownAttachmentId({ attachments: [], id })).toBe(id);
-  });
-
-  it("is the first free id that differs in its last digit when an attachment has the entry's id", () => {
-    expect([
-      ownAttachmentId({ attachments: taken(id), id }),
-      ownAttachmentId({
-        attachments: taken(
-          id,
-          "00000000-0000-4000-8000-000000000000",
-          "00000000-0000-4000-8000-000000000001"
-        ),
-        id,
-      }),
-    ]).toStrictEqual([
-      "00000000-0000-4000-8000-000000000000",
-      "00000000-0000-4000-8000-000000000002",
-    ]);
-  });
-
-  it("gives a full image whose attachment shares its id an id no attachment has", () => {
-    const full = pictureEntry({
-      attachments: [
-        attachedFile(0, uuid(1)),
-        ...Array.from({ length: 11 }, (_, n) => attachedFile(n + 1)),
-      ],
-    });
-
-    const all = ids(full);
-
-    expect({
-      distinct: new Set(all).size,
-      own: all[0],
-    }).toStrictEqual({
-      distinct: 13,
-      own: AttachmentIdSchema.parse("00000000-0000-4000-8000-000000000000"),
-    });
-  });
-});
-
-describe(entryAttachments, () => {
-  it("reads an image's own picture and a file entry's own file as their first attachment, under their own id, and a note's as they are", () => {
-    const shot = pictureEntry({
-      attachments: [attachedFile(1)],
-      fileName: "floor plan",
-      extension: ".PNG",
-      pins: [{ label: "Door", x: 1, y: 2 }],
-      scene: { base: null, file: `${uuid(70)}.json` },
-      source: "Studio Display",
-    });
-
-    const plan = fileEntry({ origin: "/Users/someone/Plans/plan.pdf" });
-
-    expect({
-      file: entryAttachments(plan),
-      image: entryAttachments(shot),
-      note: entryAttachments(textEntry({ attachments: [attachedFile(2)] })),
-    }).toStrictEqual({
-      file: [
-        {
-          addedAt: "2026-11-05T10:00:00.000Z",
-          file: plan.file,
-          id: uuid(1),
-          kind: "file",
-          origin: "/Users/someone/Plans/plan.pdf",
-        },
-      ],
-      image: [
-        {
-          addedAt: "2026-11-05T10:00:00.000Z",
-          display: "Studio Display",
-          extension: ".PNG",
-          id: uuid(1),
-          image: shot.image,
-          kind: "image",
-          name: "floor plan",
-          pins: [{ label: "Door", x: 1, y: 2 }],
-          scene: { base: null, file: `${uuid(70)}.json` },
-        },
-        attachedFile(1),
-      ],
-      note: [attachedFile(2)],
-    });
-  });
-
-  it("names an image's own picture by how it came, and leaves out what it doesn't have", () => {
-    expect(entryAttachments(pictureEntry({ via: "area" }))[0]).toStrictEqual({
-      addedAt: "2026-11-05T10:00:00.000Z",
-      id: uuid(1),
-      image: pictureEntry().image,
-      kind: "image",
-      name: "Screen area",
-      pins: [],
-    });
-  });
-
-  it("finds and counts an entry's own picture with its attachments", () => {
+describe(attachmentIn, () => {
+  it("finds an entry's attachment by its id, an older image's own picture too", () => {
     const shot = pictureEntry({ attachments: [attachedFile(1)] });
 
     expect({
-      count: [attachmentCount(shot), attachmentCount(textEntry())],
+      count: [shot.attachments.length, textEntry().attachments.length],
       own: attachmentIn(shot, AttachmentIdSchema.parse(uuid(1)))?.kind,
       unknown: attachmentIn(shot, AttachmentIdSchema.parse(uuid(9))),
     }).toStrictEqual({ count: [2, 0], own: "image", unknown: null });
@@ -224,16 +82,6 @@ describe("an entry's words and name", () => {
 });
 
 describe("how an entry came, and what ⌘O does", () => {
-  it("reads a file, and a picture added from a file, as come from a file", () => {
-    expect([
-      viaOf(textEntry()),
-      viaOf(textEntry({ via: "selection" })),
-      viaOf(pictureEntry({ via: "drawing" })),
-      viaOf(pictureEntry({ fileName: "floor plan", via: "paste" })),
-      viaOf(fileEntry()),
-    ]).toStrictEqual(["typed", "selection", "drawing", "file", "file"]);
-  });
-
   it("leads with the first picture, else the first attachment", () => {
     const picture = attachedPicture(1);
 
@@ -305,7 +153,7 @@ describe("a row's second line, by how the entry came", () => {
 
   /** The line as it shows, the parts a search marks in brackets. */
   const shown = (item: ShelfItem, home: string | null = null): string =>
-    SECOND_LINE[viaOf(item)](item, now, home)
+    SECOND_LINE[item.via](item, now, home)
       .map((part) => (part.searched ? `[${part.text}]` : part.text))
       .join(" · ");
 

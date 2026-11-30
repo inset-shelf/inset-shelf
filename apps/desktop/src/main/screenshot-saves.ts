@@ -6,13 +6,7 @@ import type {
   ShotPlaced,
   ShotSaveTo,
 } from "@shared/contracts";
-import {
-  attachmentIn,
-  ENTRY_KIND,
-  entryName,
-  hasWords,
-  viaOf,
-} from "@shared/entry";
+import { attachmentIn, ENTRY_KIND, entryName, hasWords } from "@shared/entry";
 import type {
   Attachment,
   AttachmentId,
@@ -197,7 +191,7 @@ const twoDigits = (value: number): string => String(value).padStart(2, "0");
  */
 export const cardLabel = (item: ShelfItem): string => {
   const name = entryName(item);
-  const kind = ENTRY_KIND[viaOf(item)];
+  const kind = ENTRY_KIND[item.via];
 
   if (hasWords(item) || name !== kind) {
     return name;

@@ -9,14 +9,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import {
-  attachmentCount,
-  attachmentIn,
-  attachmentName,
-  entryAttachments,
-  hasWords,
-  ownAttachmentId,
-} from "@shared/entry";
+import { attachmentIn, attachmentName, hasWords } from "@shared/entry";
 import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX } from "@shared/shelf";
@@ -346,14 +339,9 @@ const focusAfterRemoval = (tile: HTMLElement): void => {
   movedByApp.delete(next);
 };
 
-/**
- * Whether details offer to remove an attachment. An image's or file's own
- * picture or file is the entry itself while it is stored apart, and an entry
- * with no words keeps its last attachment, since it would hold nothing.
- */
-const removable = (item: ShelfItem, attachment: Attachment): boolean =>
-  !(item.kind !== "text" && attachment.id === ownAttachmentId(item)) &&
-  (hasWords(item) || attachmentCount(item) > 1);
+/** Whether details offer to remove an attachment: an entry with no words keeps its last one, since it would hold nothing. */
+const removable = (item: ShelfItem): boolean =>
+  hasWords(item) || item.attachments.length > 1;
 
 /** The tile picked in details, else the first: a picked tile that was removed hands over to it. */
 export const pickedAttachment = (
@@ -361,7 +349,7 @@ export const pickedAttachment = (
   picked: AttachmentId | null
 ): Attachment | null =>
   (picked === null ? null : attachmentIn(item, picked)) ??
-  entryAttachments(item)[0] ??
+  item.attachments[0] ??
   null;
 
 /**
@@ -388,9 +376,9 @@ export const AttachmentGrid = ({
 }) => (
   // Each tile keeps a 4 px margin inside its button, where its remove badge sits on the corner.
   <ul className="-m-1 flex flex-wrap" data-attachment-grid>
-    {entryAttachments(item).map((attachment) => {
+    {item.attachments.map((attachment) => {
       const label = attachmentLabel(attachment);
-      const canRemove = removable(item, attachment);
+      const canRemove = removable(item);
 
       const remove = (event: KeyboardEvent | MouseEvent): void => {
         event.preventDefault();

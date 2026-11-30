@@ -1898,9 +1898,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               detailsItem.id
             );
           }}
-          onDragAttachment={(attachmentId) => {
-            dragAttachment(detailsItem.id, attachmentId);
-          }}
           onOpenAttachment={(attachmentId, pinMode) => {
             api.openAttachment({ attachmentId, id: detailsItem.id, pinMode });
           }}

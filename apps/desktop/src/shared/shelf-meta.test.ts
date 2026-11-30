@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
+import {
+  addAttached,
+  fileEntry,
+  pictureAttachment,
+  pictureEntry,
+  textEntry,
+} from "./fixtures/entries";
 import {
   AttachmentIdSchema,
   applyOp,
@@ -50,6 +56,9 @@ const IMAGE = {
   widthPx: 960,
 };
 
+/** The picture the sample's second entry holds. */
+const SHOT = AttachmentIdSchema.parse(uuid(99));
+
 const windowRef = (n: number, url: string | null = null): WindowRef => ({
   app: "Safari",
   appPath: "/Applications/Safari.app",
@@ -93,14 +102,7 @@ const withItems = (): Sample => {
 
   const { doc } = applyOp(
     withNote,
-    {
-      context: null,
-      image: IMAGE,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    },
+    addAttached([pictureAttachment({ id: SHOT, image: IMAGE })]),
     e,
     []
   );
@@ -115,27 +117,6 @@ const withItems = (): Sample => {
 };
 
 describe("metadata operations", () => {
-  it("sets and clears a title on images and files only", () => {
-    const { doc, image, note } = withItems();
-
-    const titled = applyOp(
-      doc,
-      { id: image.id, title: "  Login screen ", type: "setTitle" },
-      env(),
-      []
-    ).doc;
-
-    expect(titled.items[1]).toMatchObject({ title: "Login screen" });
-    expect(
-      applyOp(titled, { id: image.id, title: " ", type: "setTitle" }, env(), [])
-        .doc.items[1]
-    ).toMatchObject({ title: null });
-    expect(
-      applyOp(doc, { id: note.id, title: "x", type: "setTitle" }, env(), []).doc
-        .items[0]
-    ).not.toHaveProperty("title");
-  });
-
   it("ticks one step and keeps the rest", () => {
     const { doc, note } = withItems();
 
@@ -157,30 +138,31 @@ describe("metadata operations", () => {
     ]);
   });
 
-  it("keeps pins on the image and drops empty labels", () => {
+  it("keeps pins on the picture and drops empty labels", () => {
     const { doc, image } = withItems();
 
     const next = applyOp(
       doc,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [
           { label: " Save ", x: 10, y: 10 },
           { label: "", x: 5000, y: -0 },
         ],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
     ).doc;
 
-    expect(next.items[1]).toMatchObject({
+    expect(next.items[1]?.attachments[0]).toMatchObject({
       pins: [
         { label: "Save", x: 10, y: 10 },
         { x: 959, y: 0 },
       ],
     });
-    expect(next.items[1]).not.toHaveProperty("pins.1.label");
+    expect(next.items[1]?.attachments[0]).not.toHaveProperty("pins.1.label");
   });
 
   it("moves, describes and removes linked windows by id", () => {
@@ -236,7 +218,7 @@ describe("metadata operations", () => {
     );
   });
 
-  it("names the windows' pictures among an item's files, but an annotation discards only the old image", () => {
+  it("names the windows' pictures among an entry's files, but an annotation discards only the old picture", () => {
     const { doc, image } = withItems();
 
     const linked = applyOp(
@@ -252,22 +234,27 @@ describe("metadata operations", () => {
       throw new Error("missing item");
     }
 
-    expect(storedFilesOf(item)).toStrictEqual([IMAGE.file, `${uuid(33)}.png`]);
+    expect(storedFilesOf(item)).toStrictEqual([`${uuid(33)}.png`, IMAGE.file]);
 
     const replaced = applyOp(
       linked,
       {
+        attachmentId: SHOT,
         id: image.id,
         image: { ...IMAGE, file: `${uuid(51)}.png` },
-        type: "replaceImage",
+        type: "replaceAttachmentImage",
       },
       env(),
       []
     );
 
-    expect(replaced.discarded.flatMap(storedFilesOf)).toStrictEqual([
-      IMAGE.file,
-    ]);
+    const kept = new Set(replaced.doc.items.flatMap(storedFilesOf));
+
+    expect(
+      replaced.discarded
+        .flatMap(storedFilesOf)
+        .filter((file) => !kept.has(file))
+    ).toStrictEqual([IMAGE.file]);
   });
 });
 
@@ -297,9 +284,10 @@ describe("search", () => {
     next = applyOp(
       next,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [{ label: "Totals", x: 1, y: 1 }],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
@@ -377,12 +365,13 @@ describe("copying", () => {
               type: "setDescription",
             }
           : {
+              attachmentId: SHOT,
               id: image.id,
               pins: [
                 { x: 1, y: 1 },
                 { label: "Check <header> & footer", x: 2, y: 2 },
               ],
-              type: "setPins",
+              type: "setAttachmentPins",
             },
         env(),
         []
@@ -420,16 +409,14 @@ describe("copying", () => {
   it("omits images with only blank details and unlabelled pins from lists", () => {
     const { image, note } = withItems();
 
-    if (image.kind !== "image") {
-      throw new Error("not an image");
-    }
-
     const item = {
       ...image,
+      attachments: [
+        pictureAttachment({ id: SHOT, image: IMAGE, pins: [{ x: 1, y: 1 }] }),
+      ],
       description: " \n ",
-      note: " \n ",
-      pins: [{ x: 1, y: 1 }],
       steps: [{ done: false, id: uuid(80), text: " \n " }],
+      text: " \n ",
     };
 
     expect(itemsAsList([item])).toStrictEqual({ count: 0, html: "", text: "" });
@@ -498,12 +485,12 @@ describe("copying", () => {
     );
   });
 
-  it("copies an image's title, and its labelled pins, even without other metadata", () => {
+  it("copies a picture's words, and its labelled pins, even without other metadata", () => {
     const { doc, image } = withItems();
 
     const { doc: titled } = applyOp(
       doc,
-      { id: image.id, title: "Login screen", type: "setTitle" },
+      { id: image.id, text: "Login screen", type: "editText" },
       env(),
       []
     );
@@ -511,12 +498,13 @@ describe("copying", () => {
     const { doc: pinned } = applyOp(
       titled,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [
           { label: "Title too close", x: 1, y: 1 },
           { x: 2, y: 2 },
         ],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
@@ -856,12 +844,18 @@ describe("an item from a code editor", () => {
 const fromFolder = (origin: string): ShelfItem => {
   const { doc } = applyOp(
     emptyShelf(INBOX),
-    {
-      context: null,
-      file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
-      origin,
-      type: "addFile",
-    },
+    addAttached(
+      [
+        {
+          addedAt: "2026-11-05T10:00:00.000Z",
+          file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
+          id: AttachmentIdSchema.parse(uuid(61)),
+          kind: "file",
+          origin,
+        },
+      ],
+      "file"
+    ),
     env(),
     []
   );

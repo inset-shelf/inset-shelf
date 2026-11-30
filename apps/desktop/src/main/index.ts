@@ -24,7 +24,7 @@ import type {
   ShotSaveTo,
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
-import { attachmentIn, ownAttachmentId } from "@shared/entry";
+import { attachmentIn, ENTRY_KIND } from "@shared/entry";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import type { OnboardingView } from "@shared/onboarding";
@@ -37,6 +37,7 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  AttachedImage,
   Attachment,
   AttachmentId,
   ItemContext,
@@ -83,7 +84,7 @@ import type {
 import { addedNotice, noticeText } from "./added-file";
 import type { AddedNotice } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
-import { attachResult, createAttachments } from "./attachments";
+import { attachResult, createAttachments, PASTED_NAME } from "./attachments";
 import type { AttachOutcome, DecodedImage } from "./attachments";
 import {
   clipboardContent,
@@ -104,7 +105,7 @@ import { createDrawingSaves, sameTarget } from "./drawing-save";
 import type { DrawingTarget } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
 import { e2eLog } from "./e2e-log";
-import { attachedFileName, imageFileName } from "./export-name";
+import { attachedFileName } from "./export-name";
 import { createDragStaging, createShotStaging, exportImage } from "./exports";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow } from "./front-window";
@@ -400,10 +401,6 @@ const itemAddresses = (
 
   const page = item.context?.url ?? null;
 
-  if (item.kind !== "text") {
-    return page === null ? [] : [page];
-  }
-
   const written =
     asked !== undefined && item.text.includes(asked) ? [asked] : [];
 
@@ -488,16 +485,11 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
-/** The name an attachment drags out under: a file's own, an image item's own picture after its file or caption, any other picture after its name. */
-const dragName = (item: ShelfItem, attachment: Attachment): string => {
-  if (attachment.kind === "file") {
-    return attachment.file.name;
-  }
-
-  return item.kind === "image" && attachment.id === ownAttachmentId(item)
-    ? imageFileName(item)
+/** The name an attachment drags out under: a file's own, a picture's after its name. */
+const dragName = (attachment: Attachment): string =>
+  attachment.kind === "file"
+    ? attachment.file.name
     : attachedFileName(attachment);
-};
 
 const start = async (): Promise<void> => {
   await app.whenReady();
@@ -874,11 +866,7 @@ const start = async (): Promise<void> => {
 
     // An item from a code editor opens its file there again, by an address only main builds.
     if (url === undefined && context !== null && context.code !== null) {
-      await openCodeItem(
-        context.app,
-        context.code,
-        item?.kind === "text" ? item.text : null
-      );
+      await openCodeItem(context.app, context.code, item?.text ?? null);
 
       return;
     }
@@ -922,9 +910,7 @@ const start = async (): Promise<void> => {
 
   // Pictures and files attached to an item after capture (attachments.ts).
   const attachments = createAttachments({
-    apply: (op) => {
-      controller.apply(op);
-    },
+    apply: (op) => controller.apply(op),
     clipboard: async () => {
       const upload = await readClipboardUpload();
 
@@ -955,27 +941,32 @@ const start = async (): Promise<void> => {
     writeAttachment: async (png) => await store.writeAttachment(png),
   });
 
-  /** Makes the card's screenshot an item in the section new items go to; the trials' log and the tutorial's screenshot step hear of it. */
+  /** Makes the card's screenshot an entry in the section new entries go to, its picture named "Screenshot"; the trials' log and the tutorial's screenshot step hear of it. */
   const addShotItem = (image: ShelfImage) => {
-    const id = controller.apply({
-      context: null,
+    const attachment: AttachedImage = {
+      addedAt: new Date().toISOString(),
+      id: AttachmentIdSchema.parse(randomUUID()),
       image,
+      kind: "image",
+      name: ENTRY_KIND.screenshot,
       pins: [],
-      source: null,
-      type: "addImage",
+    };
+
+    const id = controller.apply({
+      attachments: [attachment],
+      context: null,
+      type: "addAttached",
       via: "screenshot",
     });
 
-    const item = id === null ? undefined : controller.item(id);
-
-    if (item === undefined) {
+    if (id === null) {
       return null;
     }
 
-    e2eLog("itemAdded", { itemId: item.id, kind: "image", via: "screenshot" });
+    e2eLog("itemAdded", { attachments: 1, itemId: id, via: "screenshot" });
     tutorial.complete(SHELF_TASK_IDS.screenshot);
 
-    return { attachment: ownAttachmentId(item), item: item.id };
+    return { attachment: attachment.id, item: id };
   };
 
   /** The screenshot attached to an item, named as the system names a screenshot. */
@@ -1143,43 +1134,28 @@ const start = async (): Promise<void> => {
     return notice;
   };
 
-  /** Adds files in the order given; the last one added is shown, and a notice says how it went. Resolves to how many were added, and the notice. */
+  /** Adds files in the order given as new entries; the last entry made is shown, and a notice says how it went. Resolves to how many files were added, and the notice. */
   const addFiles = async (
     paths: readonly string[]
   ): Promise<{
     readonly added: number;
     readonly notice: AddedNotice | null;
   }> => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter((filePath) => !staging.contains(filePath));
-    const prepared = await Promise.all(outside.map(attachments.prepareItem));
-    let lastId: ItemId | null = null;
-    let added = 0;
+    const { added, entries, problems, tried } =
+      await attachments.newEntries(paths);
 
-    for (const op of prepared) {
-      if (!("problem" in op)) {
-        const id = controller.apply(op);
+    const last = entries.at(-1);
 
-        if (id !== null) {
-          lastId = id;
-          added += 1;
-        }
-      }
+    if (last !== undefined) {
+      e2eLog("itemAdded", {
+        attachments: controller.item(last)?.attachments.length ?? 0,
+        itemId: last,
+        via: "added",
+      });
+      controller.focus(last);
     }
 
-    if (lastId !== null) {
-      e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
-      controller.focus(lastId);
-    }
-
-    const notice =
-      outside.length > 0
-        ? await noticeAdded(
-            added,
-            outside.length,
-            prepared.flatMap((op) => ("problem" in op ? [op.problem] : []))
-          )
-        : null;
+    const notice = tried > 0 ? await noticeAdded(added, tried, problems) : null;
 
     return { added, notice };
   };
@@ -1319,7 +1295,7 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
+      e2eLog("itemAdded", { attachments: 0, itemId: id, via: "selection" });
       tutorial.complete(SHELF_TASK_IDS.doubleShift);
 
       if (shelf.isVisible()) {
@@ -1453,21 +1429,28 @@ const start = async (): Promise<void> => {
     }
 
     const id = controller.apply({
-      image: {
-        file: written.file,
-        heightPx: height,
-        pixelsPerDip: 1,
-        widthPx: width,
-      },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "paste",
+      attachments: [
+        {
+          addedAt: new Date().toISOString(),
+          id: AttachmentIdSchema.parse(randomUUID()),
+          image: {
+            file: written.file,
+            heightPx: height,
+            pixelsPerDip: 1,
+            widthPx: width,
+          },
+          kind: "image",
+          name: PASTED_NAME,
+          pins: [],
+        },
+      ],
       context: null,
+      type: "addAttached",
+      via: "paste",
     });
 
     if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via: "paste" });
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via: "paste" });
       controller.focus(id);
     }
 
@@ -1549,7 +1532,11 @@ const start = async (): Promise<void> => {
         "copied",
         first === undefined
           ? { kind: "list" }
-          : { itemId: first.id, kind: first.kind }
+          : {
+              attachments: first.attachments.length,
+              itemId: first.id,
+              via: first.via,
+            }
       );
     },
     stageAttachment: (id, attachment, name) =>
@@ -1669,7 +1656,11 @@ const start = async (): Promise<void> => {
         await showShelf();
 
         if (id !== null) {
-          e2eLog("itemAdded", { itemId: id, kind: "text", via: "windowLink" });
+          e2eLog("itemAdded", {
+            attachments: 0,
+            itemId: id,
+            via: "windowLink",
+          });
           controller.focus(id, { edit: true });
         }
       } else {
@@ -1768,7 +1759,7 @@ const start = async (): Promise<void> => {
 
   const drawingSaves = createDrawingSaves({
     added: (id, via) => {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via });
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via });
     },
     clearStaging: (id) => {
       staging.clear(id);
@@ -2243,7 +2234,7 @@ const start = async (): Promise<void> => {
     const staged =
       item === undefined || attachment === null
         ? null
-        : stageAttachment(id, attachment, dragName(item, attachment));
+        : stageAttachment(id, attachment, dragName(attachment));
 
     if (staged !== null) {
       shelf.webContents.startDrag({

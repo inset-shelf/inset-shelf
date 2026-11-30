@@ -102,14 +102,11 @@ export interface ShelfController {
 }
 
 /** Typing saves after a pause; everything else at once. */
-const TYPED: ReadonlySet<string> = new Set([
+const TYPED: ReadonlySet<string> = new Set<(ShelfOp | MainOp)["type"]>([
   "editText",
-  "editNote",
-  "setTitle",
   "setDescription",
   "setSteps",
   "describeWindow",
-  "setPins",
   "setAttachmentPins",
 ]);
 

@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { fileEntry, textEntry } from "@shared/fixtures/entries";
-import v3 from "@shared/fixtures/shelf-v3.json";
 import {
   AttachmentIdSchema,
   emptyShelf,
@@ -120,9 +119,9 @@ describe(openShelfStore, () => {
 
     const again = await openShelfStore(dir, options);
 
-    expect(
-      again.initial.items.map((item) => item.kind === "text" && item.text)
-    ).toStrictEqual(["keep"]);
+    expect(again.initial.items.map((item) => item.text)).toStrictEqual([
+      "keep",
+    ]);
   });
 
   it("keeps the shelf from before each write and renames it back on request, on a disk too full to write", async () => {
@@ -149,9 +148,7 @@ describe(openShelfStore, () => {
     expect({
       names: names.filter((name) => name.startsWith("shelf")),
       restored,
-      texts: reopened.initial.items.map(
-        (item) => item.kind === "text" && item.text
-      ),
+      texts: reopened.initial.items.map((item) => item.text),
     }).toStrictEqual({
       names: ["shelf.json"],
       restored: true,
@@ -175,9 +172,7 @@ describe(openShelfStore, () => {
     expect({
       names: names.filter((name) => name.startsWith("shelf")),
       result,
-      texts: reopened.initial.items.map(
-        (item) => item.kind === "text" && item.text
-      ),
+      texts: reopened.initial.items.map((item) => item.text),
     }).toStrictEqual({
       names: ["shelf.json"],
       result: { dropped: true, ok: false },
@@ -196,9 +191,9 @@ describe(openShelfStore, () => {
 
     const reopened = await openShelfStore(dir, options);
 
-    expect(
-      reopened.initial.items.map((item) => item.kind === "text" && item.text)
-    ).toStrictEqual(["kept"]);
+    expect(reopened.initial.items.map((item) => item.text)).toStrictEqual([
+      "kept",
+    ]);
   });
 
   it("sets an unreadable file aside and says so", async () => {
@@ -433,8 +428,9 @@ const controllerOn = (store: ShelfStore) => {
   });
 };
 
+/** Each entry's words, else how it came. */
 const texts = (doc: ShelfDoc): string[] =>
-  doc.items.map((entry) => (entry.kind === "text" ? entry.text : entry.kind));
+  doc.items.map((entry) => (entry.text === "" ? entry.via : entry.text));
 
 describe("the store under Discard changes and failing file operations (red-team round 8)", () => {
   let dir = "";
@@ -647,12 +643,23 @@ describe("the store under Discard changes and failing file operations (red-team 
     const after = await store.writeAttachment(new Uint8Array([4, 5, 6]));
     const image = { heightPx: 3, pixelsPerDip: 1, widthPx: 4 };
 
+    const shot = AttachmentIdSchema.parse(
+      "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1d90"
+    );
+
     const id = controller.apply({
+      attachments: [
+        {
+          addedAt: "2026-11-20T10:00:00.000Z",
+          id: shot,
+          image: { ...image, file: before },
+          kind: "image",
+          name: "Screen area",
+          pins: [],
+        },
+      ],
       context: null,
-      image: { ...image, file: before },
-      pins: [],
-      source: null,
-      type: "addImage",
+      type: "addAttached",
       via: "area",
     });
 
@@ -663,9 +670,10 @@ describe("the store under Discard changes and failing file operations (red-team 
     await controller.flush();
     deny = true;
     controller.apply({
+      attachmentId: shot,
       id,
       image: { ...image, file: after },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     const replaced = await controller.flush();
 
@@ -680,7 +688,7 @@ describe("the store under Discard changes and failing file operations (red-team 
       replaced,
     }).toStrictEqual({
       later: { ok: true },
-      reopened: ["image", "written afterwards"],
+      reopened: ["area", "written afterwards"],
       replaced: { ok: true },
     });
   });
@@ -792,7 +800,7 @@ describe("attachments on an item (format 4)", () => {
     "../shared/fixtures/shelf-v3.json"
   );
 
-  it("opens a version 3 shelf as version 4 without writing it, keeps it as the previous version on the first save, and reads it again when that is put back", async () => {
+  it("opens a version 3 shelf as version 5 without writing it, keeps it as the previous version on the first save, and reads it again when that is put back", async () => {
     const v3Text = await readFile(V3_FIXTURE, "utf-8");
     const named = v3Text.match(/[0-9a-f-]{36}\.(?:png|json|pdf)/gu) ?? [];
 
@@ -824,25 +832,7 @@ describe("attachments on an item (format 4)", () => {
       restored,
       untouched,
     }).toStrictEqual({
-      initial: {
-        ...v3,
-        items: v3.items.map((item) => {
-          const read = {
-            ...item,
-            attachments: [],
-            context:
-              item.context === null ? null : { ...item.context, code: null },
-          };
-
-          return item.kind === "text"
-            ? {
-                ...read,
-                captured: item.via === "selection" ? item.text : null,
-              }
-            : read;
-        }),
-        schemaVersion: 4,
-      },
+      initial: parseShelfDocument(v3Text),
       kept: [...new Set(named)].toSorted(),
       prev: v3Text,
       reopened: store.initial,

@@ -36,6 +36,8 @@ export interface E2eDetails {
   /** The work area of the display the shelf opened on. */
   readonly workArea?: Rectangle;
   readonly itemId?: string;
+  /** How many pictures and files an entry added or copied holds. */
+  readonly attachments?: number;
   readonly kind?: string;
   readonly via?: string;
   readonly text?: string;

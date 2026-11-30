@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ENTRY_KIND } from "./entry";
 import { OriginSchema } from "./file-origin";
 import {
   activeExists,
@@ -21,7 +22,14 @@ import {
   StoredFileSchema,
   WindowRefSchema,
 } from "./shelf";
-import type { ShelfDoc } from "./shelf";
+import type {
+  AttachedImage,
+  Attachment,
+  AttachmentId,
+  ItemId,
+  ShelfDoc,
+  ShelfItem,
+} from "./shelf";
 import { LINKS_MAX } from "./web-source";
 
 /*
@@ -142,36 +150,54 @@ const capturedOf = (item: {
   readonly via: "typed" | "selection";
 }): string | null => (item.via === "selection" ? item.text : null);
 
+/** A note in the fourth format: its words, and a selection's as captured. */
+export const TextItemV4Schema = z
+  .object({
+    ...ItemBase,
+    ...MetaFieldsV4,
+    ...TextFields,
+    captured: z.string().max(TEXT_MAX_V4).nullable().optional(),
+    capturedHtml: z.string().max(HTML_MAX).optional(),
+  })
+  // A shelf saved before `captured` reads a selection as captured as it stands.
+  .transform((item) => ({
+    ...item,
+    captured: item.captured === undefined ? capturedOf(item) : item.captured,
+  }));
+
+/** An image in the fourth format: a picture of its own, with a title and a caption. */
+export const ImageItemV4Schema = z.object({
+  ...ItemBase,
+  ...MetaFieldsV4,
+  ...ImageFields,
+});
+
+/** A file in the fourth format: a file of its own, with a title and a caption. */
+export const FileItemV4Schema = z.object({
+  ...ItemBase,
+  ...MetaFieldsV4,
+  ...FileFieldsV2,
+  origin: OriginSchema.optional().catch(undefined),
+  title: z.string().max(TITLE_MAX_V4).nullable(),
+});
+
+const ItemV4Schema = z.discriminatedUnion("kind", [
+  TextItemV4Schema,
+  ImageItemV4Schema,
+  FileItemV4Schema,
+]);
+
+type ItemV4 = z.output<typeof ItemV4Schema>;
+
+type ImageItemV4 = z.output<typeof ImageItemV4Schema>;
+
+type FileItemV4 = z.output<typeof FileItemV4Schema>;
+
 /** The fourth format: attachments on every item, and an image or a file as an item of its own. */
 const ShelfDocV4Schema = z
   .object({
     activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z
-          .object({
-            ...ItemBase,
-            ...MetaFieldsV4,
-            ...TextFields,
-            captured: z.string().max(TEXT_MAX_V4).nullable().optional(),
-            capturedHtml: z.string().max(HTML_MAX).optional(),
-          })
-          // A shelf saved before `captured` reads a selection as captured as it stands.
-          .transform((item) => ({
-            ...item,
-            captured:
-              item.captured === undefined ? capturedOf(item) : item.captured,
-          })),
-        z.object({ ...ItemBase, ...MetaFieldsV4, ...ImageFields }),
-        z.object({
-          ...ItemBase,
-          ...MetaFieldsV4,
-          ...FileFieldsV2,
-          origin: OriginSchema.optional().catch(undefined),
-          title: z.string().max(TITLE_MAX_V4).nullable(),
-        }),
-      ])
-    ),
+    items: z.array(ItemV4Schema),
     schemaVersion: z.literal(4),
     sections: z.array(SectionSchema).min(1),
   })
@@ -297,8 +323,135 @@ const upgradeV3 = (doc: ShelfDocV3): ShelfDocV4 => ({
   schemaVersion: 4,
 });
 
-/** A version 4 shelf in the current format, which is still version 4. */
-const upgradeV4 = (doc: ShelfDocV4): ShelfDoc => doc;
+const HEX_DIGITS = "0123456789abcdef".split("");
+
+/**
+ * The attachment id an older image's picture or file's file takes: the
+ * entry's own id, unless one of its attachments already has it, else the
+ * first free id of those that differ from it only in their last digit. 15
+ * candidates for at most 12 attachments, so one is always free.
+ */
+export const ownAttachmentId = (item: {
+  readonly id: ItemId;
+  readonly attachments: readonly { readonly id: string }[];
+}): AttachmentId => {
+  const taken = new Set(item.attachments.map((attachment) => attachment.id));
+  const stem = item.id.slice(0, -1);
+  const last = item.id.slice(-1);
+
+  const others = HEX_DIGITS.flatMap((digit) =>
+    digit === last ? [] : [`${stem}${digit}`]
+  );
+
+  return AttachmentIdSchema.parse(
+    [item.id, ...others].find((id) => !taken.has(id)) ?? item.id
+  );
+};
+
+/**
+ * An older image's or file's words: its title over its caption, each only
+ * when it says something. A title that only repeats its own picture's or
+ * file's name counts as none, and a caption that repeats the title shows
+ * once.
+ */
+export const entryWords = (
+  title: string | null,
+  note: string,
+  ownName: string
+): string => {
+  const named =
+    title === null || title.trim() === "" || title === ownName ? null : title;
+
+  const noted = note.trim() === "" ? null : note;
+
+  if (named === null) {
+    return noted ?? "";
+  }
+
+  return noted === null || noted === named ? named : `${named}\n${noted}`;
+};
+
+const ownName = (item: ImageItemV4 | FileItemV4): string =>
+  item.kind === "file"
+    ? item.file.name
+    : (item.fileName ?? ENTRY_KIND[item.via]);
+
+/** An older image's picture, or a file entry's file, as its first attachment, added when the entry was. */
+const ownAttachment = (item: ImageItemV4 | FileItemV4): Attachment => {
+  const base = { addedAt: item.createdAt, id: ownAttachmentId(item) };
+
+  if (item.kind === "file") {
+    return item.origin === undefined
+      ? { ...base, file: item.file, kind: "file" }
+      : { ...base, file: item.file, kind: "file", origin: item.origin };
+  }
+
+  const picture: AttachedImage = {
+    ...base,
+    image: item.image,
+    kind: "image",
+    name: ownName(item),
+    pins: item.pins,
+  };
+
+  const drawn =
+    item.scene === undefined ? picture : { ...picture, scene: item.scene };
+
+  const spelled =
+    item.extension === undefined
+      ? drawn
+      : { ...drawn, extension: item.extension };
+
+  return item.source === null ? spelled : { ...spelled, display: item.source };
+};
+
+/**
+ * A version 4 entry as words plus attachments. A note stays as it was. An
+ * image's picture or a file's file becomes its first attachment, its title
+ * and caption its words, and a picture added from a file came as a file.
+ */
+export const upgradeItemV4 = (item: ItemV4): ShelfItem => {
+  if (item.kind === "text") {
+    const { kind: _note, ...note } = item;
+
+    return note;
+  }
+
+  const { color, context, createdAt, description, done, due, id } = item;
+  const { sectionId, steps, windows } = item;
+  const text = entryWords(item.title, item.note, ownName(item));
+
+  return {
+    attachments: [ownAttachment(item), ...item.attachments],
+    captured: text === "" ? null : text,
+    color,
+    context,
+    createdAt,
+    description,
+    done,
+    due,
+    html: null,
+    id,
+    links: [],
+    sectionId,
+    steps,
+    text,
+    via:
+      item.kind === "file" || item.fileName !== undefined ? "file" : item.via,
+    windows,
+  };
+};
+
+/** A version 4 shelf as version 5; null when it would be one this build can't save. */
+const upgradeV4 = (doc: ShelfDocV4): ShelfDoc | null => {
+  const fifth = ShelfDocSchema.safeParse({
+    ...doc,
+    items: doc.items.map(upgradeItemV4),
+    schemaVersion: 5,
+  });
+
+  return fifth.success ? fifth.data : null;
+};
 
 const upgraded = (data: z.core.util.JSONType): ShelfDoc | null => {
   const fourth = ShelfDocV4Schema.safeParse(data);

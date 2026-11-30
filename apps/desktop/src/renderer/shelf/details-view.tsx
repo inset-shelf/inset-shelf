@@ -23,15 +23,7 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import {
-  attachmentCount,
-  attachmentName,
-  entryAttachments,
-  firstPicture,
-  hasWords,
-  viaOf,
-  wordsOf,
-} from "@shared/entry";
+import { attachmentName, firstPicture, hasWords } from "@shared/entry";
 import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
@@ -46,7 +38,6 @@ import type {
   ShelfItem,
   ShelfOp,
   Step,
-  TextItem,
   WindowRef,
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
@@ -148,8 +139,6 @@ export interface DetailsProps {
     attachmentId: AttachmentId,
     pinMode: boolean
   ) => void;
-  /** A system drag of one of the entry's pictures or files. */
-  readonly onDragAttachment: (attachmentId: AttachmentId) => void;
   readonly onMenu: (anchor: MenuAnchor) => void;
   readonly onHide: () => void;
   /** A failed save's banner, under the header. */
@@ -1015,7 +1004,7 @@ const AttachmentsField = ({
   return (
     <>
       <Field
-        action={<AttachmentCount count={attachmentCount(item)} />}
+        action={<AttachmentCount count={item.attachments.length} />}
         icon={Attachment01Icon}
         label="Attachments"
       >
@@ -1072,25 +1061,6 @@ const AttachmentsField = ({
   );
 };
 
-/**
- * The entry as the words editor reads it. An image's or file's title and
- * caption are its words, and its own picture or file is attached, so an
- * edit that empties them is kept.
- */
-const asWords = (item: ShelfItem): TextItem =>
-  item.kind === "text"
-    ? item
-    : {
-        ...item,
-        attachments: [...entryAttachments(item)],
-        captured: null,
-        html: null,
-        kind: "text",
-        links: [],
-        text: wordsOf(item),
-        via: "typed",
-      };
-
 /** The entry's words at the top: shown as in the list, edited in place with Return; "Add a note…" when it has none. */
 const Content = ({
   editing,
@@ -1104,16 +1074,15 @@ const Content = ({
   "editing" | "item" | "onApply" | "onEdit" | "onOpenLink" | "onStopEditing"
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
-  const words = asWords(item);
   const said = hasWords(item);
-  const code = isCodeCapture(words, use(KnownEditors));
+  const code = isCodeCapture(item, use(KnownEditors));
 
   return editing ? (
     // The same card as the words read in, so starting an edit moves nothing.
     <div className={cn(SURFACE, "px-3 py-2.5")}>
       <TextEditor
         caretAt={caretAt}
-        item={words}
+        item={item}
         onDone={onStopEditing}
         onSave={(text) => {
           onApply({ id: item.id, text, type: "editText" });
@@ -1142,7 +1111,7 @@ const Content = ({
           code={code}
           interactive
           onOpenLink={onOpenLink}
-          text={words.text}
+          text={item.text}
         />
       ) : (
         <p className="text-muted-foreground/70 text-sm leading-snug">
@@ -1422,7 +1391,7 @@ const DueField = ({
 const addedText = (item: ShelfItem): string => {
   const created = new Date(item.createdAt);
 
-  const from = viaOf(item) === "selection" ? " · from a selection" : "";
+  const from = item.via === "selection" ? " · from a selection" : "";
 
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
@@ -1453,7 +1422,7 @@ const SourceField = ({
 
   return item.context === null &&
     origin === undefined &&
-    (item.kind !== "text" || item.links.length === 0) ? null : (
+    item.links.length === 0 ? null : (
     <Field
       action={
         origin === undefined || picked === null ? null : (
@@ -1483,7 +1452,7 @@ const SourceField = ({
             />
           </div>
         )}
-        {item.kind === "text" && item.links.length > 0 ? (
+        {item.links.length > 0 ? (
           <LinkList
             links={item.links}
             onOpenLink={onOpenLink}

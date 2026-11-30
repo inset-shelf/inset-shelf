@@ -226,9 +226,7 @@ const setup = () => {
   };
 
   const texts = (): readonly string[] =>
-    onDisk
-      .at(-1)
-      ?.items.map((item) => (item.kind === "text" ? item.text : "")) ?? [];
+    onDisk.at(-1)?.items.map((item) => item.text) ?? [];
 
   return {
     /** Answers main's own dialog. */

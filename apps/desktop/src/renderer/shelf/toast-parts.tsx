@@ -1,4 +1,4 @@
-import { entryName, hasWords, wordsOf } from "@shared/entry";
+import { entryName, hasWords } from "@shared/entry";
 import type { ShelfItem } from "@shared/shelf";
 
 import { Markdown } from "./markdown";
@@ -20,7 +20,7 @@ export const Excerpt = ({ item }: { readonly item: ShelfItem }) =>
       className="line-clamp-1 break-words"
       interactive={false}
       onOpenLink={ignoreLink}
-      text={wordsOf(item)}
+      text={item.text}
     />
   ) : (
     <span className="line-clamp-1 break-words">{entryName(item)}</span>

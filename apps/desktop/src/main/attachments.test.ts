@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { entryName } from "@shared/entry";
 import v4 from "@shared/fixtures/shelf-v4.json";
 import {
   ATTACHMENTS_MAX,
@@ -8,14 +9,14 @@ import {
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
-import type { Attachment } from "@shared/shelf";
+import type { Attachment, ShelfItem } from "@shared/shelf";
 import { parseShelfDocument } from "@shared/shelf-formats";
 import { describe, expect, it } from "vite-plus/test";
 
 import { addedNotice } from "./added-file";
 import { attachResult, createAttachments } from "./attachments";
 import type { AttachmentDeps, DecodedImage } from "./attachments";
-import { attachedFileName, imageFileName } from "./export-name";
+import { attachedFileName } from "./export-name";
 import { selectionProblem, warningToUser } from "./selection-problem";
 import { createShelfController } from "./shelf-controller";
 
@@ -95,9 +96,7 @@ const setup = (
   };
 
   const attachments = createAttachments({
-    apply: (op) => {
-      controller.apply(op);
-    },
+    apply: (op) => controller.apply(op),
     clipboard: overrides.clipboard ?? (async () => await Promise.resolve(null)),
     copyAttachment: async (_from, extension) => await storeAs(extension),
     decodeImage: (bytes) => (bytes[0] === 137 ? PICTURE : null),
@@ -128,25 +127,54 @@ const setup = (
   return { attachments, controller, deleted, id, names, stored };
 };
 
+const never = (): never => {
+  throw new Error("missing");
+};
+
+/** The entry one added file makes. */
+const addedEntry = async (
+  attachments: ReturnType<typeof setup>["attachments"],
+  controller: ReturnType<typeof setup>["controller"],
+  file: string
+): Promise<ShelfItem> => {
+  const { entries, problems } = await attachments.newEntries([file]);
+  const [problem] = problems;
+
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
+
+  return controller.item(entries[0] ?? never()) ?? never();
+};
+
+/** The file a picture drags out as; null for a file. */
+const draggedAs = (attachment: Attachment | undefined): string | null =>
+  attachment?.kind === "image" ? attachedFileName(attachment) : null;
+
 describe(createAttachments, () => {
   it.each([
     "/Users/someone/Projects/notes.txt",
     "C:\\Users\\someone\\Documents\\notes.txt",
   ])("adds a file with the path it came from: %s", async (origin) => {
-    const { attachments } = setup(0);
+    const { attachments, controller } = setup(0);
+    const { entries } = await attachments.newEntries([origin]);
 
-    await expect(attachments.prepareItem(origin)).resolves.toMatchObject({
-      origin,
-      type: "addFile",
-    });
+    expect(controller.item(entries[0] ?? never())?.attachments).toMatchObject([
+      { kind: "file", origin },
+    ]);
   });
 
   it("adds a file whose path reads odd without one", async () => {
-    const { attachments } = setup(0);
-    const op = await attachments.prepareItem(`/${"a".repeat(5000)}.txt`);
+    const { attachments, controller } = setup(0);
 
-    expect(op).toMatchObject({ type: "addFile" });
-    expect(op).not.toHaveProperty("origin");
+    const { entries } = await attachments.newEntries([
+      `/${"a".repeat(5000)}.txt`,
+    ]);
+
+    const [file] = controller.item(entries[0] ?? never())?.attachments ?? [];
+
+    expect(file).toMatchObject({ kind: "file" });
+    expect(file).not.toHaveProperty("origin");
   });
 
   it.each([
@@ -437,23 +465,16 @@ describe(createAttachments, () => {
     async (name) => {
       const { attachments, controller, id } = setup(0);
       const file = `/Users/someone/Desktop/${name}.png`;
-      const op = await attachments.prepareItem(file);
-
-      if ("problem" in op) {
-        throw new Error(op.problem);
-      }
-
-      const added = controller.item(controller.apply(op) ?? id);
+      const added = await addedEntry(attachments, controller, file);
 
       await attachments.attachFilesTo(id, [file]);
 
       const [attached] = controller.item(id)?.attachments ?? [];
 
       expect({
-        attachedDragsOutAs:
-          attached?.kind === "image" ? attachedFileName(attached) : null,
-        itemDragsOutAs: added?.kind === "image" ? imageFileName(added) : null,
-        itemReads: added?.kind === "image" ? added.title : null,
+        attachedDragsOutAs: draggedAs(attached),
+        itemDragsOutAs: draggedAs(added.attachments[0]),
+        itemReads: entryName(added),
       }).toStrictEqual({
         attachedDragsOutAs: `${name}.png`,
         itemDragsOutAs: `${name}.png`,
@@ -473,24 +494,17 @@ describe(createAttachments, () => {
     async (name, dragged) => {
       const { attachments, controller, id } = setup(0);
       const file = `/Users/someone/Desktop/${name}`;
-      const op = await attachments.prepareItem(file);
-
-      if ("problem" in op) {
-        throw new Error(op.problem);
-      }
-
-      const added = controller.item(controller.apply(op) ?? id);
+      const added = await addedEntry(attachments, controller, file);
 
       await attachments.attachFilesTo(id, [file]);
 
       const [attached] = controller.item(id)?.attachments ?? [];
 
       expect({
-        attachedDragsOutAs:
-          attached?.kind === "image" ? attachedFileName(attached) : null,
+        attachedDragsOutAs: draggedAs(attached),
         attachedReads: attached?.kind === "image" ? attached.name : null,
-        itemDragsOutAs: added?.kind === "image" ? imageFileName(added) : null,
-        itemReads: added?.kind === "image" ? added.title : null,
+        itemDragsOutAs: draggedAs(added.attachments[0]),
+        itemReads: entryName(added),
       }).toStrictEqual({
         attachedDragsOutAs: dragged,
         attachedReads: name.slice(0, name.lastIndexOf(".")),
@@ -505,13 +519,8 @@ describe(createAttachments, () => {
     async (suffix) => {
       const { attachments, controller, id } = setup(0);
       const file = `/Volumes/Long/${"a".repeat(255)}.${suffix}`;
-      const op = await attachments.prepareItem(file);
 
-      if ("problem" in op) {
-        throw new Error(op.problem);
-      }
-
-      controller.apply(op);
+      await addedEntry(attachments, controller, file);
       await attachments.attachFilesTo(id, [file]);
 
       const { doc } = controller.snapshot();
@@ -520,38 +529,23 @@ describe(createAttachments, () => {
     }
   );
 
-  it("drags a screenshot out under its note, as before, whatever it is titled", async () => {
+  it("drags a picture out under its own name, whatever words its entry holds", async () => {
     const { attachments, controller } = setup(0);
-    const picked = await attachments.prepareItem("/Users/someone/shot.png");
 
-    if ("problem" in picked || picked.type !== "addImage") {
-      throw new Error("not a picture");
-    }
+    const added = await addedEntry(
+      attachments,
+      controller,
+      "/Users/someone/shot.png"
+    );
 
-    const shot = controller.apply({
-      context: null,
-      image: picked.image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    });
-
-    if (shot === null) {
-      throw new Error("not added");
-    }
-
-    controller.apply({ id: shot, title: "Overview", type: "setTitle" });
     controller.apply({
-      id: shot,
-      note: "Checkout regression",
-      type: "editNote",
+      id: added.id,
+      text: "Overview\nCheckout regression",
+      type: "editText",
     });
 
-    const item = controller.item(shot);
-
-    expect(item?.kind === "image" ? imageFileName(item) : null).toBe(
-      "Checkout regression.png"
+    expect(draggedAs(controller.item(added.id)?.attachments[0])).toBe(
+      "shot.png"
     );
   });
 

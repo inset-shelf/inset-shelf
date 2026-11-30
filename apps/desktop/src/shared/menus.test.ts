@@ -11,13 +11,8 @@ import {
   shelfMenu,
 } from "./menus";
 import type { MenuEntry, MenuKeyPress } from "./menus";
-import {
-  AttachmentIdSchema,
-  emptyShelf,
-  ItemIdSchema,
-  SectionIdSchema,
-} from "./shelf";
-import type { ImageItem, ShelfDoc, ShelfItem } from "./shelf";
+import { AttachmentIdSchema, emptyShelf, SectionIdSchema } from "./shelf";
+import type { ShelfDoc, ShelfItem } from "./shelf";
 
 const uuid = (n: number) =>
   `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
@@ -174,11 +169,12 @@ describe(itemMenu, () => {
     });
   });
 
-  it("lets an image be opened and shows its colour in the swatch row", () => {
+  it("lets an image be opened, copies it with its picture listed, and shows its colour in the swatch row", () => {
     const entries = itemMenu(image, { ...doc, items: [image] });
 
-    expect(labels(entries).slice(0, 5)).toStrictEqual([
+    expect(labels(entries).slice(0, 6)).toStrictEqual([
       "Copy",
+      "Copy with Details",
       "---",
       "Details",
       "Annotate",
@@ -344,7 +340,7 @@ describe(itemMenu, () => {
   it("offers Copy with Details for a code capture with nothing more, which it copies under its file, and not for prose from the same editor", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -380,7 +376,7 @@ describe(itemMenu, () => {
   it("opens a text item where it came from: its desktop app, else its page", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -408,7 +404,7 @@ describe(itemMenu, () => {
   it("offers ChatGPT elsewhere than macOS for an item kept without a link, found by its title", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -440,7 +436,7 @@ describe(itemMenu, () => {
   it("offers a desktop app elsewhere than macOS only with a link to open at", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -479,7 +475,7 @@ describe(itemMenu, () => {
   it("offers to open a code item's file in its editor, and nothing new for an item from the same editor without one", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -521,7 +517,7 @@ describe(itemMenu, () => {
   it("says a code file is shown in its folder when no address opens it, and offers nothing for an app it does not know", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -588,7 +584,7 @@ const press = (
 });
 
 describe(menuChoiceForKey, () => {
-  const described: ImageItem = { ...image, description: "Three problems" };
+  const described: ShelfItem = { ...image, description: "Three problems" };
   const shelf = { ...doc, items: [...doc.items, described] };
   const menu = itemMenu(described, shelf);
   const { id } = described;
@@ -670,7 +666,7 @@ describe(menuChoiceForKey, () => {
   });
 
   it("ignores a key its menu doesn't show", () => {
-    const plain = { ...image, id: ItemIdSchema.parse(uuid(12)) };
+    const plain = textEntry({ id: uuid(12), sectionId: INBOX });
 
     expect(
       menuChoiceForKey(
