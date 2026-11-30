@@ -361,6 +361,24 @@ if (page === "onboarding") {
   );
 }
 
+if (page === "settings") {
+  let { view } = data;
+
+  // A change is saved and pushed back, as main does.
+  globalThis.insetSettings = withFallback(
+    {
+      getView: () => Promise.resolve(view),
+      on,
+      update: (change) => {
+        globalThis.__calls.push({ arg: change, call: "update" });
+        view = { ...view, settings: { ...view.settings, ...change } };
+        globalThis.__emit("view", view);
+      },
+    },
+    nothing
+  );
+}
+
 if (page === "drawing") {
   globalThis.__dirty = [];
   globalThis.insetDrawing = withFallback(
