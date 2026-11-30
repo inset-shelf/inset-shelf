@@ -1460,7 +1460,7 @@ describe(createCopyCommands, () => {
     });
   });
 
-  it("leaves a note copied while an entry's files were still being staged on the clipboard: the entry's copy, ready later, writes nothing, removes its staged files and is no failure", async () => {
+  it("leaves a note copied while an entry's files were still being staged on the clipboard: the entry's copy, ready later, writes nothing, removes its staged files, and is neither a copy nor a failure", async () => {
     const shelf = await setup();
 
     shelf.staging.hold = true;
@@ -1474,15 +1474,15 @@ describe(createCopyCommands, () => {
     const older = await files;
 
     expect({
-      copied: shelf.copied,
-      older: older.ok,
+      checked: shelf.checked,
+      older,
       settled: shelf.settled,
       staged: shelf.staged,
       words,
       written: shelf.written.length,
     }).toStrictEqual({
-      copied: ["item:1", "item:1"],
-      older: true,
+      checked: [shelf.items.text],
+      older: { ok: false, superseded: true },
       settled: [["/tmp/staged/1", false]],
       staged: ["plan.pdf", "Screenshot 70.png"],
       words: { ok: true },
@@ -1510,11 +1510,19 @@ describe(createCopyCommands, () => {
       shelf.staging.hold = false;
       shelf.staging.next.dispatchEvent(new Event("go"));
 
-      await expect(files).resolves.toMatchObject({ ok: true });
+      await expect(files).resolves.toStrictEqual({
+        ok: false,
+        superseded: true,
+      });
       expect({
         after: shelf.written.length - written,
+        checked: shelf.checked,
         settled: shelf.settled,
-      }).toStrictEqual({ after: 0, settled: [["/tmp/staged/1", false]] });
+      }).toStrictEqual({
+        after: 0,
+        checked: [],
+        settled: [["/tmp/staged/1", false]],
+      });
     }
   );
 
@@ -1595,6 +1603,39 @@ describe(createCopyCommands, () => {
       checked: [shelf.items.file],
       refused: { message: "Couldn’t copy: The clipboard is busy", ok: false },
       settled: [["/tmp/staged/1", true]],
+      written: 1,
+    });
+  });
+
+  it("checks off nothing for a list whose save ended after a newer copy reached the clipboard", async () => {
+    const shelf = await setup();
+    const held = shelf.holdNextSave();
+
+    shelf.controller.apply({
+      id: shelf.items.text,
+      text: "Call Rieder at 9",
+      type: "editText",
+    });
+
+    const list = shelf.commands.copyList([shelf.items.text]);
+
+    await held.started;
+
+    const picture = await shelf.commands.copy(shelf.items.image);
+
+    held.release({ ok: true });
+
+    expect({
+      checked: shelf.checked,
+      copied: shelf.copied,
+      list: await list,
+      picture,
+      written: shelf.written.length,
+    }).toStrictEqual({
+      checked: [shelf.items.image],
+      copied: ["item:1"],
+      list: { ok: false, superseded: true },
+      picture: { ok: true },
       written: 1,
     });
   });
