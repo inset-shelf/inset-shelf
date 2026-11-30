@@ -1,17 +1,27 @@
 # Contributing to Inset Shelf
 
-For a bug, open an issue with the app version, operating system, and the shortest sequence that shows the problem. For a feature, describe what you were trying to do and where the current workflow fell short. Use sample text and files when sharing captures. Report suspected vulnerabilities through the [security policy](SECURITY.md).
+[Open an issue](https://github.com/levinbaenninger/inset-shelf/issues/new/choose) for a bug or a feature idea.
+
+- For a bug, give the app version, your operating system, and the shortest steps that show the problem.
+- For a feature, say what you tried to do and where the app fell short.
+- Use sample text and files in anything you share.
+
+Report a security problem privately, as the [security policy](SECURITY.md) describes.
 
 ## Run the project
 
-Install [Vite+](https://viteplus.dev) and run `vp install` in the repository root. The workspace uses Node 24 and pnpm 12. To start the desktop app, run `vp run dev` in `apps/desktop`. To start the website, run the same command in `apps/web`. Both use the components in `packages/ui`.
+1. Install [Vite+](https://viteplus.dev). It provides Node 24 and pnpm 12.
+2. Run `vp install` in the repository root.
+3. Run `vp run dev` in `apps/desktop` for the desktop app, or in `apps/web` for the website.
+
+Both apps use the components in `packages/ui`.
 
 ## Open a pull request
 
-Only repository collaborators can open pull requests. Anyone can [report a bug or suggest a feature](https://github.com/levinbaenninger/inset-shelf/issues/new/choose).
+Only repository collaborators can open pull requests.
 
-1. Create a branch from `main` in this repository and make your change.
-2. Run the checks from the repository root.
+1. Create a branch from `main` and make your change.
+2. Run the checks from the repository root:
 
    ```sh
    vp check
@@ -20,20 +30,28 @@ Only repository collaborators can open pull requests. Anyone can [report a bug o
    vp run build
    ```
 
-3. Open a PR against `main`. Describe the user-visible change, the commands you ran, and which platform you tried. For capture or clipboard changes, the [desktop verification instructions](#verify-on-the-real-macos-desktop) describe the permissions and clipboard effects of the macOS test.
-4. Before merge, bring the branch up to date with `main`, resolve review conversations, and obtain one approving review. Pushing code changes dismisses earlier approvals. The macOS and Windows packages and the Cloudflare website preview must pass for the latest commit, including on docs-only changes.
+3. Open a pull request against `main`. Describe the change users will see, the commands you ran, and the platform you tried it on.
 
-Contributions to the project's own code use the [MIT license](LICENSE). When bringing in third-party code or assets, identify their source and include their license notices. The [code of conduct](CODE_OF_CONDUCT.md) applies to issues and pull requests.
+Before a pull request can merge:
+
+- The branch is up to date with `main`.
+- Every review conversation is resolved.
+- It has one approving review. A push with code changes dismisses earlier approvals.
+- The macOS package, the Windows package and the Cloudflare preview of the website pass for the latest commit. They run on docs-only changes too.
+
+Your contributions use the [MIT license](LICENSE). If you add third-party code or assets, name their source and include their license notices. The [code of conduct](CODE_OF_CONDUCT.md) applies to issues and pull requests.
 
 ## Test the desktop app
 
-In `apps/desktop`, `vp run screens` builds, then renders the shelf, the window-link picker, the drawing window, the setup window and the tutorial's checklist, tips and walkthrough in their main states, light and dark, in Playwright's Chromium with a fake preload bridge and sample data. It writes PNGs to `apps/desktop/release/screens/` and fails a scene that overflows at 360×620 or whose check fails (the `#` section, layered `Esc`, `⌘Z` after removing a step). `SCREENS=details` renders only the scenes with that word in their name.
+`vp run screens` in `apps/desktop` builds the app and takes screenshots of its windows. Each window is shown in its main states, in light and dark mode, with sample data. The PNGs go to `apps/desktop/release/screens/`.
 
-To build installers on your machine, run `vp run package:mac` on macOS or `vp run package:win` on Windows in `apps/desktop`. The files land in `apps/desktop/release/`.
+A scene fails when it overflows the 360×620 shelf or when its own check fails. To render only some scenes, set `SCREENS` to a word in their names, for example `SCREENS=details`.
 
-### Verify on the real macOS desktop
+To build installers, run `vp run package:mac` on macOS or `vp run package:win` on Windows in `apps/desktop`. They go to `apps/desktop/release/`.
 
-`apps/desktop/scripts/e2e/verify-macos.ts` drives the real app from outside with real Shift taps, clicks and drags, and with the real clipboard. It opens its own small text app as "the app in front" and sends keys only while that app is in front.
+### Test on a real Mac
+
+For a change to capture or the clipboard, run `scripts/e2e/verify-macos.ts`. It drives the real app from outside, with real Shift taps, clicks, drags and the real clipboard.
 
 ```sh
 cd apps/desktop
@@ -41,16 +59,25 @@ node scripts/e2e/verify-macos.ts dev       # builds, then tests out/ with Electr
 vp run package:e2e && node scripts/e2e/verify-macos.ts packaged
 ```
 
-The script takes over the mouse and keyboard for about three minutes and overwrites the clipboard. At the end it puts back plain text it found there, but not images or files. The terminal needs **Accessibility** access, Xcode command line tools must be installed for `swiftc`, and the app under test needs **Screen & System Audio Recording** access. It writes every result and the event log to a temporary folder and prints the path.
+Before you run it:
+
+- Give your terminal **Accessibility** access.
+- Give the app under test **Screen & System Audio Recording** access.
+- Install the Xcode command line tools. The script needs `swiftc`.
+
+The script controls the mouse and keyboard for about three minutes. It overwrites your clipboard and restores only plain text afterwards, not images or files. It prints the path of a temporary folder that holds every result and the event log.
 
 ## Release
 
-`.github/workflows/release.yml` publishes builds to GitHub Releases.
+Only a maintainer can release. Follow the [versioning skill](.agents/skills/versioning/SKILL.md) to pick the version.
 
-Only a pushed `v*` tag signs and publishes a release; pushes to `main` and pull requests build and test without secrets. To release, set `version` in `apps/desktop/package.json` (for example `0.2.0`) and add that version's entry to `apps/desktop/src/main/shelf-whats-new.ts`: what changed, and spotlight steps for any new control on the shelf. The tests fail while the version has no entry. Merge it to `main`, then tag that exact merged commit, not whatever your checkout points at, as in the [versioning skill](.claude/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed): `git tag -a v0.2.0 <sha> -m "Inset Shelf v0.2.0" && git push origin v0.2.0`. The workflow fails when the tag and the version differ. The release stays a draft until every file is uploaded. A last job, which runs for one tag at a time, then marks the highest published `vX.Y.Z` as **Latest**, so re-running an old tag or two tags publishing at once never moves it back. Earlier builds from `main` were numbered `0.1.<run number>`, so the first tagged release must be at least `0.2.0` for installed apps to see it as newer.
+1. In a pull request, set `version` in `apps/desktop/package.json`.
+2. In the same pull request, add an entry for that version to `apps/desktop/src/main/shelf-whats-new.ts`. Say what changed, and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
+3. Merge the pull request to `main`.
+4. Tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
 
-Installed apps read `latest-mac.yml` and `latest.yml` from `/releases/latest/download` when the user checks for updates. CI rewrites the files they name into full links to their own release, so a feed an app has read stays valid after a newer release replaces it. Each release also carries `SHA256SUMS.txt` and the installers as `Inset-Shelf-mac-arm64.dmg`, `Inset-Shelf-mac-x64.dmg` and `Inset-Shelf-win-x64.exe`, which `/releases/latest/download/<name>` always serves from the newest release.
+The pushed `v*` tag starts `.github/workflows/release.yml`. It builds, signs and publishes the release, then marks the newest version as **Latest**. Pushes to `main` and pull requests only build and test, without secrets. The workflow's comments explain the update feed and the Latest promotion.
 
-The `preview` release (**Legacy update feed**) is no longer updated. Apps installed before versioned releases still read it, so they need one manual install of a current build.
+The macOS release job signs with the certificate in the `MAC_SIGNING_P12_BASE64` and `MAC_SIGNING_P12_PASSWORD` secrets, and fails without them. A local `vp run package:mac` signs with that certificate when `~/Library/Keychains/inset-signing.keychain-db` exists, and signs ad hoc otherwise.
 
-The macOS job signs with the shared certificate from the `MAC_SIGNING_P12_BASE64` and `MAC_SIGNING_P12_PASSWORD` secrets, through `apps/desktop/scripts/import-signing-key.sh` and the `apps/desktop/scripts/sign-mac.ts` hook, and fails without them. The CI workflow has no secrets and signs ad hoc. A local `vp run package:mac` signs with the certificate when its keychain (`~/Library/Keychains/inset-signing.keychain-db`) is on the machine, and ad hoc otherwise.
+Keep the `preview` release (**Legacy update feed**). Apps installed before versioned releases still read it.
