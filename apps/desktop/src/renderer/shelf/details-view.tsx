@@ -48,6 +48,7 @@ import { keyText } from "@shared/shortcut";
 import { appName, windowName } from "@shared/window-title";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1026,7 +1027,8 @@ const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
  * The entry's own picture or file, then its attachments, and under them the
  * pin labels of the picture whose tile last had the keyboard or a click; the
  * entry's own until another is picked. Tab goes from a picture's tile to its
- * labels, then on to the next tile (tile-tab.ts).
+ * labels, then on to the next tile, and Shift+Tab back the same way
+ * (tile-tab.ts).
  */
 const AttachmentsField = ({
   attachments: handlers,
@@ -1083,14 +1085,36 @@ const AttachmentsField = ({
         tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
           tabStopsIn
         ),
+        withPins: tiles.flatMap((tile, index) =>
+          tilePins(tile).length > 0 ? [index] : []
+        ),
       },
       tabsFrom(event.target, event.shiftKey),
       event.shiftKey
     );
 
-    if (next !== null) {
-      event.preventDefault();
-      next.focus();
+    if (next === null) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if ("stop" in next) {
+      next.stop.focus();
+
+      return;
+    }
+
+    const hidden = tiles[next.labelsOf];
+
+    if (hidden !== undefined) {
+      // The labels have to be on the page before one of them can take the keyboard.
+      flushSync(() => {
+        setPicked(tileKey(hidden));
+      });
+      tabStopsIn(labels.current)
+        .at(next.end === "last" ? -1 : 0)
+        ?.focus();
     }
   };
 

@@ -84,26 +84,34 @@ const walk = (start: string, back: boolean, presses: number): string[] => {
 
 describe(tabTarget, () => {
   it("goes from the entry's own picture to its pin labels, though another tile follows it", () => {
-    expect(tabTarget(OWN_THEN_FILE, "own", false)).toBe("Move pins");
+    expect(tabTarget(OWN_THEN_FILE, "own", false)).toStrictEqual({
+      stop: "Move pins",
+    });
   });
 
   it("goes from the last pin label on to the tile after the picture's", () => {
-    expect(tabTarget(OWN_THEN_FILE, "label 2", false)).toBe("file");
-    expect(tabTarget(PICTURE_BETWEEN, "label 2", false)).toBe("file");
+    expect(tabTarget(OWN_THEN_FILE, "label 2", false)).toStrictEqual({
+      stop: "file",
+    });
+    expect(tabTarget(PICTURE_BETWEEN, "label 2", false)).toStrictEqual({
+      stop: "file",
+    });
   });
 
   it("goes back from the first of the pin labels to their picture's tile, not to the last tile", () => {
-    expect(tabTarget(OWN_THEN_FILE, "Move pins", true)).toBe("own");
-    expect(tabTarget(PICTURE_BETWEEN, "Move pins", true)).toBe(
-      "remove picture"
-    );
+    expect(tabTarget(OWN_THEN_FILE, "Move pins", true)).toStrictEqual({
+      stop: "own",
+    });
+    expect(tabTarget(PICTURE_BETWEEN, "Move pins", true)).toStrictEqual({
+      stop: "remove picture",
+    });
   });
 
   it("passes an attached picture's × before its pin labels", () => {
     expect(tabTarget(PICTURE_BETWEEN, "picture", false)).toBeNull();
-    expect(tabTarget(PICTURE_BETWEEN, "remove picture", false)).toBe(
-      "Move pins"
-    );
+    expect(tabTarget(PICTURE_BETWEEN, "remove picture", false)).toStrictEqual({
+      stop: "Move pins",
+    });
   });
 
   it("leaves Tab to the page between the labels, between other tiles and out of Attachments", () => {
