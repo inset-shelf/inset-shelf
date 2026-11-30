@@ -453,19 +453,22 @@ const pictureFiles = ({ image, scene }: Picture): readonly string[] => {
     : [image.file, scene.file, scene.base.file];
 };
 
-const attachmentFiles = (attachment: Attachment): readonly string[] =>
+/** The stored files an attachment keeps: a file's own, or a picture's with its marks. */
+export const attachmentFiles = (attachment: Attachment): readonly string[] =>
   attachment.kind === "file"
     ? [attachment.file.stored]
     : pictureFiles(attachment);
+
+/** A linked window's stored picture, when it has one. */
+export const windowFiles = (window: WindowRef): readonly string[] =>
+  window.thumb === null ? [] : [window.thumb.file];
 
 /**
  * Every stored file an entry keeps next to the shelf: its windows' pictures,
  * and its attachments' pictures, marks and files.
  */
 export const storedFilesOf = (item: ShelfItem): readonly string[] => [
-  ...item.windows.flatMap((window) =>
-    window.thumb === null ? [] : [window.thumb.file]
-  ),
+  ...item.windows.flatMap(windowFiles),
   ...item.attachments.flatMap(attachmentFiles),
 ];
 

@@ -1,5 +1,11 @@
 import type { NotSavedItem, ShelfStatus, ShelfView } from "@shared/contracts";
-import { applyOp, storedFilesOf, UNDO_MAX } from "@shared/shelf";
+import {
+  applyOp,
+  attachmentFiles,
+  storedFilesOf,
+  UNDO_MAX,
+  windowFiles,
+} from "@shared/shelf";
 import type {
   Attachment,
   ItemId,
@@ -340,15 +346,19 @@ export const createShelfController = (
       setStatus({ saveError: null });
     }
 
-    // A file the saved shelf, the shown shelf, a Discard's saved version or a deleted item Undo can still bring back names stays: Discard changes can bring back an image's old picture while this write was on its way.
-    const used = new Set(
-      [
+    // A file the saved shelf, the shown shelf, a Discard's saved version or anything Undo can still bring back (a deleted item, a removed attachment or window) names stays: Discard changes can bring back an image's old picture while this write was on its way.
+    const used = new Set([
+      ...[
         ...snapshot.items,
         ...doc.items,
         ...[...kept.values()].map((e) => e.item),
         ...pending.map((removed) => removed.item),
-      ].flatMap(storedFilesOf)
-    );
+      ].flatMap(storedFilesOf),
+      ...removedAttachments.flatMap((removed) =>
+        attachmentFiles(removed.attachment)
+      ),
+      ...removedWindows.flatMap((removed) => windowFiles(removed.window)),
+    ]);
 
     await Promise.all(
       deletable
