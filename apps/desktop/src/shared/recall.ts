@@ -217,8 +217,11 @@ export const hereOf = (
 
 /** One opening of the shelf beside a window open items came from: what the shelf is told, and the window's source, which stays in main. */
 export interface Opening {
+  /** The open items from the window when the shelf opened. One deleted since stays named, so Undo brings it back. */
   readonly here: ShelfHere;
   readonly context: ItemContext;
+  /** The window's source as read before its address was: a note typed under the chip then holds that one. */
+  readonly earlier: readonly ItemContext[];
   /** The items the shelf held when it opened, so a note typed since is told from an older item with the same source. */
   readonly before: ReadonlySet<ItemId>;
 }
@@ -231,20 +234,29 @@ export const openingOf = (
 ): Opening => ({
   before: new Set(doc.items.map((item) => item.id)),
   context,
+  earlier: [],
   here,
 });
 
 /** Made under this opening with its window's source: a note typed under the chip. No rule has to match it again, so a site's home page keeps it too. */
-const madeHere = (item: ShelfItem, opening: Opening): boolean =>
-  !opening.before.has(item.id) &&
-  item.context !== null &&
-  item.context.app === opening.context.app &&
-  item.context.appLink === opening.context.appLink &&
-  item.context.title === opening.context.title &&
-  item.context.url === opening.context.url;
+const madeHere = (item: ShelfItem, opening: Opening): boolean => {
+  const { context } = item;
 
-/** The shelf's here for this opening: its items, and each note typed under the chip since, checked ones too, and each open item from the window since. */
-export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
+  return (
+    !opening.before.has(item.id) &&
+    context !== null &&
+    [opening.context, ...opening.earlier].some(
+      (source) =>
+        context.app === source.app &&
+        context.appLink === source.appLink &&
+        context.title === source.title &&
+        context.url === source.url
+    )
+  );
+};
+
+/** Every item this opening names: its own, deleted ones too, and each note typed under the chip since, checked ones too, and each open item from the window since. */
+const namedBy = (opening: Opening, doc: ShelfDoc): ShelfHere => {
   const kept = new Set(opening.here.ids);
   const typed = doc.items.filter((item) => madeHere(item, opening));
 
@@ -260,6 +272,14 @@ export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
     : { ...opening.here, ids: [...opening.here.ids, ...since] };
 };
 
+/** The shelf's here for this opening: the items it names that are on the shelf now, so the chip counts no deleted one. */
+export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
+  const here = namedBy(opening, doc);
+  const held = new Set(doc.items.map((item) => item.id));
+
+  return { ...here, ids: here.ids.filter((id) => held.has(id)) };
+};
+
 /** `read` can answer a rule `known` has no part for: a page's address, or an app's own link. */
 const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
   (read.url !== null && known.url === null) ||
@@ -270,9 +290,11 @@ const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
  * that is still its window, null once it is another. An opening made from a
  * read without the page's address names its items by title, and two tabs can
  * share one. A read that has the address is of the opening's window only
- * when every item the chip names is from that page: the opening takes the
- * address then, and the chip stays as the shelf was told it. A page only
- * some of them are from is another window, with a chip of its own.
+ * when every item the chip names that is still on the shelf is from that
+ * page: the opening takes the address then, and names what it named. A page
+ * only some of them are from is another window, with a chip of its own. So
+ * is any page once every item the chip named is deleted: nothing is left to
+ * tell the page by.
  */
 export const openingAt = (
   opening: Opening,
@@ -287,13 +309,21 @@ export const openingAt = (
     return opening;
   }
 
-  // Named before the source changes: only the old one tells a note typed under it, checked since, as made here.
-  const here = hereWith(opening, doc);
-  const named = new Set(here.ids);
+  const named = new Set(namedBy(opening, doc).ids);
+  const left = doc.items.filter((item) => named.has(item.id));
 
-  return doc.items.every((item) => !named.has(item.id) || fromHere(item, front))
-    ? { ...opening, context: front, here }
-    : null;
+  if (
+    (named.size > 0 && left.length === 0) ||
+    !left.every((item) => fromHere(item, front))
+  ) {
+    return null;
+  }
+
+  return {
+    ...opening,
+    context: front,
+    earlier: [...opening.earlier, opening.context],
+  };
 };
 
 /**
