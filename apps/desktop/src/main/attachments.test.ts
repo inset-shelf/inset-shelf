@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { entryName } from "@shared/entry";
+import { attachmentName, entryName } from "@shared/entry";
 import v4 from "@shared/fixtures/shelf-v4.json";
 import {
   ATTACHMENTS_MAX,
@@ -13,7 +13,7 @@ import type { Attachment, ShelfItem } from "@shared/shelf";
 import { parseShelfDocument } from "@shared/shelf-formats";
 import { describe, expect, it } from "vite-plus/test";
 
-import { addedNotice } from "./added-file";
+import { addedNotice, noticeText } from "./added-file";
 import { attachResult, createAttachments } from "./attachments";
 import type { AttachmentDeps, DecodedImage } from "./attachments";
 import { attachedFileName } from "./export-name";
@@ -43,7 +43,9 @@ const attachedFile = (n: number): Attachment => ({
  */
 const setup = (
   held: number,
-  overrides: Partial<Pick<AttachmentDeps, "clipboard" | "item">> = {}
+  overrides: Partial<
+    Pick<AttachmentDeps, "apply" | "clipboard" | "item" | "stat">
+  > = {}
 ) => {
   let next = 10;
   const stored: string[] = [];
@@ -96,7 +98,7 @@ const setup = (
   };
 
   const attachments = createAttachments({
-    apply: (op) => controller.apply(op),
+    apply: overrides.apply ?? ((op) => controller.apply(op)),
     clipboard: overrides.clipboard ?? (async () => await Promise.resolve(null)),
     copyAttachment: async (_from, extension) => await storeAs(extension),
     decodeImage: (bytes) => (bytes[0] === 137 ? PICTURE : null),
@@ -109,11 +111,13 @@ const setup = (
     newAttachmentId: () => AttachmentIdSchema.parse(uuid((next += 1))),
     now: () => new Date("2026-11-21T09:00:00.000Z"),
     readImage: (file) => (/\.(?:png|jpg)$/iu.test(file) ? PICTURE : null),
-    stat: async (file) =>
-      await Promise.resolve({
-        isFile: !file.endsWith("/"),
-        size: file.includes("huge") ? 300 * 1024 * 1024 : 2048,
-      }),
+    stat:
+      overrides.stat ??
+      (async (file) =>
+        await Promise.resolve({
+          isFile: !file.endsWith("/"),
+          size: file.includes("huge") ? 300 * 1024 * 1024 : 2048,
+        })),
     writeAttachment: async () => await storeAs("png"),
   });
 
@@ -567,6 +571,103 @@ describe(createAttachments, () => {
     }).toStrictEqual({
       deleted: [`${uuid(90)}.pdf`, `${uuid(92)}.pdf`],
       outcome: { attached: [], problems: [], refused: 2 },
+    });
+  });
+});
+
+const offers = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, at) => `/Users/someone/Quotes/Offer ${at + 1}.pdf`
+  );
+
+/** The names each entry the files made holds, in order, and what the notice says. */
+const added = async (
+  paths: readonly string[],
+  overrides: Partial<Pick<AttachmentDeps, "apply" | "stat">> = {}
+) => {
+  const { attachments, controller, deleted, stored } = setup(0, overrides);
+  const made = await attachments.newEntries(paths);
+  const notice = addedNotice(made.added, made.tried, made.problems, "file");
+
+  return {
+    deleted,
+    entries: made.entries.map(
+      (entry) => controller.item(entry)?.attachments.map(attachmentName) ?? []
+    ),
+    notice: { text: noticeText(notice), tone: notice.tone },
+    stored,
+  };
+};
+
+describe("files added to the shelf in one go", () => {
+  it("makes 4 files one entry, and says all 4 were added", async () => {
+    const { entries, notice } = await added(offers(4));
+
+    expect({ entries, notice }).toStrictEqual({
+      entries: [["Offer 1.pdf", "Offer 2.pdf", "Offer 3.pdf", "Offer 4.pdf"]],
+      notice: { text: "Added 4 files", tone: "done" },
+    });
+  });
+
+  it("makes 14 files an entry of 12 and one of 2, in order", async () => {
+    const { entries, notice } = await added(offers(14));
+
+    expect({
+      entries: entries.map((names) => [names[0], names.length]),
+      notice,
+    }).toStrictEqual({
+      entries: [
+        ["Offer 1.pdf", 12],
+        ["Offer 13.pdf", 2],
+      ],
+      notice: { text: "Added 14 files", tone: "done" },
+    });
+  });
+
+  it("says Added 2 of 3 and why when one of 3 can't be read, and makes one entry of the 2", async () => {
+    const { entries, notice } = await added(
+      [
+        "/Users/someone/a.pdf",
+        "/Users/someone/broken.pdf",
+        "/Users/someone/b.pdf",
+      ],
+      {
+        stat: async (file) =>
+          file.endsWith("broken.pdf")
+            ? await Promise.reject(new Error("EIO"))
+            : await Promise.resolve({ isFile: true, size: 2048 }),
+      }
+    );
+
+    expect({ entries, notice }).toStrictEqual({
+      entries: [["a.pdf", "b.pdf"]],
+      notice: {
+        text: "Added 2 of 3. broken.pdf couldn’t be read.",
+        tone: "failed",
+      },
+    });
+  });
+
+  it("deletes what it stored for an entry the shelf refuses, and only that", async () => {
+    let made = 0;
+
+    const { deleted, entries, notice, stored } = await added(offers(14), {
+      apply: () => {
+        made += 1;
+
+        return made === 1 ? ItemIdSchema.parse(uuid(99)) : null;
+      },
+    });
+
+    expect({
+      deleted,
+      entries: entries.length,
+      notice: notice.text,
+    }).toStrictEqual({
+      deleted: stored.slice(12),
+      entries: 1,
+      notice: "Added 12 of 14.",
     });
   });
 });
