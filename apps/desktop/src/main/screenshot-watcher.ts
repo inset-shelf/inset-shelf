@@ -12,7 +12,13 @@ import { z } from "zod";
 
 import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
-import { isScreenshotClipboard } from "./screenshot-clipboard";
+import {
+  isScreenshotClipboard,
+  isSnip,
+  parseClipboardChange,
+  sightSnip,
+} from "./screenshot-clipboard";
+import type { SnipSeen, SnipSighting } from "./screenshot-clipboard";
 
 /**
  * Prints the clipboard's types, as JSON, each time it changes; it stops on
@@ -38,6 +44,195 @@ function run() {
     }
   }
 }
+`;
+
+/**
+ * Prints each change of the Windows clipboard as a line of JSON: Windows'
+ * count of changes, and the full path of the program that owns the clipboard
+ * then, or null. It listens from a window that is never shown, never opens
+ * the clipboard, and stops on its own once Inset Shelf (`pid`) is gone.
+ * Windows PowerShell compiles the C#, so it keeps to C# 5.
+ */
+const windowsClipboardScript = (pid: number): string => String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace InsetShelf
+{
+    public sealed class ClipboardWatch : NativeWindow
+    {
+        const int WM_CLIPBOARDUPDATE = 0x031D;
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const int PATH_CHARS = 32768;
+        static readonly IntPtr HWND_MESSAGE = new IntPtr(-3);
+        static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+        static int parent;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool AddClipboardFormatListener(IntPtr window);
+
+        [DllImport("user32.dll")]
+        static extern uint GetClipboardSequenceNumber();
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetClipboardOwner();
+
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref uint size);
+
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+
+        readonly Stream output = Console.OpenStandardOutput();
+
+        ClipboardWatch()
+        {
+            CreateParams window = new CreateParams();
+            window.Parent = HWND_MESSAGE;
+            CreateHandle(window);
+
+            if (!AddClipboardFormatListener(Handle))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == WM_CLIPBOARDUPDATE)
+            {
+                try
+                {
+                    Report();
+                }
+                catch (Exception)
+                {
+                    Environment.Exit(1);
+                }
+            }
+
+            base.WndProc(ref message);
+        }
+
+        void Report()
+        {
+            uint seq = GetClipboardSequenceNumber();
+            string owner = OwnerPath();
+            string line = "{\"seq\":" + seq.ToString(CultureInfo.InvariantCulture)
+                + ",\"owner\":" + (owner == null ? "null" : Quote(owner)) + "}\n";
+            byte[] bytes = Utf8.GetBytes(line);
+
+            output.Write(bytes, 0, bytes.Length);
+            output.Flush();
+        }
+
+        static string OwnerPath()
+        {
+            IntPtr window = GetClipboardOwner();
+
+            if (window == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            uint id;
+
+            if (GetWindowThreadProcessId(window, out id) == 0 || id == 0)
+            {
+                return null;
+            }
+
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id);
+
+            if (process == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                StringBuilder path = new StringBuilder(PATH_CHARS);
+                uint size = (uint)path.Capacity;
+
+                return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : null;
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        static string Quote(string text)
+        {
+            StringBuilder json = new StringBuilder(text.Length + 2);
+
+            json.Append('"');
+
+            foreach (char each in text)
+            {
+                if (each == '"' || each == '\\')
+                {
+                    json.Append('\\').Append(each);
+                }
+                else if (each < ' ')
+                {
+                    json.Append("\\u").Append(((int)each).ToString("x4", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    json.Append(each);
+                }
+            }
+
+            return json.Append('"').ToString();
+        }
+
+        static void ExitWithParent()
+        {
+            try
+            {
+                Process.GetProcessById(parent).WaitForExit();
+            }
+            catch (Exception)
+            {
+            }
+
+            Environment.Exit(0);
+        }
+
+        public static void Run(int parentId)
+        {
+            parent = parentId;
+
+            Thread wait = new Thread(new ThreadStart(ExitWithParent));
+
+            wait.IsBackground = true;
+            wait.Start();
+
+            ClipboardWatch watch = new ClipboardWatch();
+
+            Application.Run();
+            GC.KeepAlive(watch);
+        }
+    }
+}
+'@
+[InsetShelf.ClipboardWatch]::Run(${pid})
 `;
 
 const IMAGE_FILE = /\.(?:png|jpe?g|heic|tiff?)$/iu;
@@ -112,18 +307,23 @@ const macScreenshotFolder = async (): Promise<string | null> => {
     : location;
 };
 
+const windowsPowerShell = (): string =>
+  path.join(
+    process.env.SystemRoot ?? "C:\\Windows",
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe"
+  );
+
 /** Where Windows saves screenshots, wherever the user moved the Screenshots folder. */
 const windowsScreenshotFolder = async (): Promise<string> => {
-  const folder = await run(
-    path.join(
-      process.env.SystemRoot ?? "C:\\Windows",
-      "System32",
-      "WindowsPowerShell",
-      "v1.0",
-      "powershell.exe"
-    ),
-    ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_FOLDER_SCRIPT]
-  );
+  const folder = await run(windowsPowerShell(), [
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    WINDOWS_FOLDER_SCRIPT,
+  ]);
 
   return folder === ""
     ? path.join(app.getPath("pictures"), "Screenshots")
@@ -184,7 +384,7 @@ const isScreenCapture = async (file: string): Promise<boolean> => {
   return attributes.split("\n").includes(SCREEN_CAPTURE_MARK);
 };
 
-/** One line from the clipboard watcher: the clipboard's types. */
+/** One line from the macOS clipboard watcher: the clipboard's types. */
 const TypesSchema = z.array(z.string());
 
 const parseTypes = (line: string): readonly string[] | null => {
@@ -196,6 +396,19 @@ const parseTypes = (line: string): readonly string[] | null => {
     return null;
   }
 };
+
+/** What the watcher tells of. */
+export interface ScreenshotEvents {
+  /** A new screenshot, and the file it was saved as, if it was. */
+  readonly onScreenshot: (image: NativeImage, file: string | null) => void;
+  /** A screenshot told of without a file, a snip on the Windows clipboard, was then saved as this file. */
+  readonly onSaved: (image: NativeImage, file: string) => void;
+}
+
+/** A sighting with its picture: the card that shows the clipboard's half is known by it. */
+interface Sighted extends SnipSighting {
+  readonly image: NativeImage;
+}
 
 export interface ScreenshotWatcher {
   readonly start: () => void;
@@ -231,12 +444,14 @@ const readScreenshotFile = async (
 /**
  * Notices new screenshots. On macOS: copied to the clipboard (as macOS does
  * when screenshots go there) or saved to the screenshot folder. On Windows:
- * saved to the Screenshots folder, as Snipping Tool (Win+Shift+S) and
- * Win+PrtScn do unless told not to.
+ * copied to the clipboard by Snipping Tool (Win+Shift+S), or saved to the
+ * Screenshots folder, as Win+PrtScn does, and Snipping Tool when told to.
+ * A snip that does both is one screenshot.
  */
-export const createScreenshotWatcher = (
-  onScreenshot: (image: NativeImage, file: string | null) => void
-): ScreenshotWatcher => {
+export const createScreenshotWatcher = ({
+  onSaved,
+  onScreenshot,
+}: ScreenshotEvents): ScreenshotWatcher => {
   let running = false;
   let child: ChildProcess | null = null;
   let folder: FolderFollower | null = null;
@@ -244,6 +459,16 @@ export const createScreenshotWatcher = (
   // Files shown, and files being read: Windows reports one file several times.
   const seen = new Set<string>();
   const reading = new Set<string>();
+  // The last Windows screenshot whose other half, the clipboard's or the folder's, hasn't come.
+  let waiting: Sighted | null = null;
+
+  const sight = (next: Sighted): SnipSeen<Sighted> => {
+    const sighted = sightSnip(waiting, next);
+
+    ({ waiting } = sighted);
+
+    return sighted;
+  };
 
   const onClipboard = async (line: string): Promise<void> => {
     const types = parseTypes(line);
@@ -263,7 +488,27 @@ export const createScreenshotWatcher = (
     }
   };
 
+  const onSnip = async (line: string): Promise<void> => {
+    const at = Date.now();
+    const change = parseClipboardChange(line);
+
+    if (at < ignoreUntil || change === null || !isSnip(change)) {
+      return;
+    }
+
+    const image = await readClipboardImage();
+
+    if (
+      image !== null &&
+      running &&
+      sight({ at, from: "clipboard", image }).card === "show"
+    ) {
+      onScreenshot(image, null);
+    }
+  };
+
   const onFile = async (dir: string, name: string): Promise<void> => {
+    const at = Date.now();
     const file = path.join(dir, name);
 
     if (
@@ -282,7 +527,15 @@ export const createScreenshotWatcher = (
 
       if (image !== null && running) {
         seen.add(file);
-        onScreenshot(image, file);
+
+        // Only a Windows snip is ever sighted on the clipboard, so on macOS every file shows.
+        const snip = sight({ at, from: "file", image });
+
+        if (snip.card === "show") {
+          onScreenshot(image, file);
+        } else if (snip.card === "name") {
+          onSaved(snip.of.image, file);
+        }
       }
     } finally {
       reading.delete(file);
@@ -308,18 +561,37 @@ export const createScreenshotWatcher = (
   };
 
   const watchClipboard = (): void => {
-    child = spawn(
-      "/usr/bin/osascript",
-      ["-l", "JavaScript", "-e", CLIPBOARD_SCRIPT],
-      { stdio: ["ignore", "pipe", "ignore"] }
-    );
+    child = isMac
+      ? spawn(
+          "/usr/bin/osascript",
+          ["-l", "JavaScript", "-e", CLIPBOARD_SCRIPT],
+          { stdio: ["ignore", "pipe", "ignore"] }
+        )
+      : spawn(
+          windowsPowerShell(),
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            // Base64 of UTF-16: the script reaches PowerShell whole, whatever quotes it holds.
+            Buffer.from(
+              windowsClipboardScript(process.pid),
+              "utf16le"
+            ).toString("base64"),
+          ],
+          { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }
+        );
     child.on("exit", () => {
+      child = null;
+    });
+    // PowerShell that can't be started leaves the folder watched, and the app running.
+    child.on("error", () => {
       child = null;
     });
 
     if (child.stdout !== null) {
       createInterface({ input: child.stdout }).on("line", (line) => {
-        void onClipboard(line);
+        void (isMac ? onClipboard(line) : onSnip(line));
       });
     }
   };
@@ -338,10 +610,7 @@ export const createScreenshotWatcher = (
 
       running = true;
 
-      if (isMac) {
-        watchClipboard();
-      }
-
+      watchClipboard();
       void watchFolder();
     },
     stop: () => {
