@@ -158,6 +158,16 @@ export type ActionResult =
       readonly retrySave?: true;
     };
 
+/**
+ * How a copy of shelf items ended. `superseded`: a copy started after it
+ * reached the clipboard first, so this one put nothing there. It is no copy,
+ * and no failure to tell the user of: the clipboard holds what they copied
+ * last.
+ */
+export type CopyResult =
+  | ActionResult
+  | { readonly ok: false; readonly superseded: true };
+
 /** What attaching to an item did: the attachments it put there, and why any or all weren't, or null when all were. */
 export interface AttachResult {
   readonly attached: readonly AttachmentId[];
@@ -274,16 +284,13 @@ export const shelfContract = defineContract({
     apply: send(ShelfOpSchema),
     /** The file dialog, from the "+" in the note field. */
     attachFiles: send(z.void()),
-    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
     /** Items as one numbered list, in the order given, with the first image beside it. */
-    copyList: invoke(
-      z.array(ItemIdSchema).min(1).max(1000),
-      out<ActionResult>()
-    ),
+    copyList: invoke(z.array(ItemIdSchema).min(1).max(1000), out<CopyResult>()),
     /** The item's words and the page it came from, as text, with its metadata when it has any. */
-    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
+    copyWithLink: invoke(ItemIdSchema, out<CopyResult>()),
     /** The item's title, words, page and every piece of metadata, as text. */
-    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
+    copyDetails: invoke(ItemIdSchema, out<CopyResult>()),
     /** File › New Window Link…: the picker, in its own window; picking makes a note. */
     newWindowLink: send(z.void()),
     /** Link Window… in details: the picker, adding to this item. */

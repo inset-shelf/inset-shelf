@@ -3000,10 +3000,15 @@ const quitHeldCheck = async (page: Page): Promise<string | null> => {
 };
 
 /**
- * Round 5: with saves failing, main refuses every copy. Each way to copy in
- * the shelf asks main, then shows the refusal and never "Copied".
+ * Each way to copy in the shelf asks main, and never shows "Copied" for a
+ * copy main says it didn't make. Round 5: with saves failing, main refuses
+ * every copy, and the shelf shows the refusal. `quiet`: main answers that a
+ * newer copy took this one's place, and the shelf shows no notice at all.
  */
-const copyRefusedCheck = async (page: Page): Promise<string | null> => {
+const copyNotMadeCheck = async (
+  page: Page,
+  quiet: boolean
+): Promise<string | null> => {
   const mod = await commandKey(page);
 
   const ways: readonly {
@@ -3139,16 +3144,26 @@ const copyRefusedCheck = async (page: Page): Promise<string | null> => {
     }
 
     if (copiedMarks > 0 || toasts.some((text) => text.startsWith("Copied"))) {
-      return `${way.name} showed Copied although main refused the copy`;
+      return `${way.name} showed Copied although main made no copy`;
     }
 
-    if (!toasts.some((text) => text.includes(NOT_COPIED))) {
+    if (quiet && toasts.length > 0) {
+      return `${way.name} showed a notice for a copy a newer one took the place of (toasts: ${JSON.stringify(toasts)})`;
+    }
+
+    if (!quiet && !toasts.some((text) => text.includes(NOT_COPIED))) {
       return `${way.name} didn't say why nothing was copied (toasts: ${JSON.stringify(toasts)})`;
     }
   }
 
   return null;
 };
+
+const copyRefusedCheck = async (page: Page): Promise<string | null> =>
+  await copyNotMadeCheck(page, false);
+
+const copySupersededCheck = async (page: Page): Promise<string | null> =>
+  await copyNotMadeCheck(page, true);
 
 const BoxSchema = z.object({
   bottom: z.number(),
@@ -16180,6 +16195,25 @@ const SCENES: readonly Scene[] = [
       },
     },
     name: "shelf-copy-save-failed",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A copy a newer one took the place of: B's row shows no Copied mark, and the shelf no notice.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await openAThenMenuOnB(page);
+      await page.keyboard.press(`${mod}+c`);
+      await menuClosed(page);
+    },
+    check: copySupersededCheck,
+    data: {
+      copySuperseded: true,
+      echo: "later",
+      view: shelfView(MENU_DOC),
+    },
+    name: "shelf-copy-superseded",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

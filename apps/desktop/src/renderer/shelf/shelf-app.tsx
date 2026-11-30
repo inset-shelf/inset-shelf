@@ -4,7 +4,7 @@ import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import { CODE_EDITORS } from "@shared/code-editors";
 import type {
-  ActionResult,
+  CopyResult,
   DetailField,
   ItemAction,
   NoticeTone,
@@ -382,10 +382,11 @@ let refusedToast: string | number | undefined;
  * saved first, main copies only once the disk holds it (src/main/copy-gate.ts),
  * and a copy that couldn't be made says why and shows nothing as copied.
  * One refused because its changes aren't saved offers Retry, which saves;
- * then it can be copied again.
+ * then it can be copied again. One a newer copy took the place of shows
+ * nothing at all: the newer copy says what the clipboard holds.
  */
 const requestCopy = async (
-  send: () => Promise<ActionResult>
+  send: () => Promise<CopyResult>
 ): Promise<boolean> => {
   flushEdits();
 
@@ -393,6 +394,10 @@ const requestCopy = async (
 
   if (outcome.ok) {
     return true;
+  }
+
+  if ("superseded" in outcome) {
+    return false;
   }
 
   if (outcome.retrySave === true) {

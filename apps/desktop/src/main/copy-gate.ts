@@ -1,4 +1,4 @@
-import type { ActionResult } from "@shared/contracts";
+import type { ActionResult, CopyResult } from "@shared/contracts";
 import type { ItemId, ShelfDoc } from "@shared/shelf";
 import type { ClipboardItem, WebContents } from "electron";
 
@@ -13,9 +13,10 @@ import type { WriteResult } from "./shelf-store";
  * save already failed is refused at once, with no new write: Retry is the
  * user's to choose (Round 7).
  * The newest copy wins: every write the app starts takes a ticket, in the
- * order the user asked, and a copy that is ready only after a newer one
- * wrote stands back. A newer copy that wrote nothing, still waiting or
- * refused, holds no older one back.
+ * order the user asked, and the clipboard takes one write at a time, so
+ * none lands over another that is still on its way there. A copy whose turn
+ * comes after a newer one was written stands back. A newer copy that wrote
+ * nothing, still waiting, refused or failed, holds no older one back.
  * clipboard-writers.test.ts fails when any other file writes the clipboard.
  */
 
@@ -29,15 +30,6 @@ export type ClipboardContents = ConstructorParameters<typeof ClipboardItem>[0];
 export type Payload =
   | { readonly data: ClipboardData }
   | { readonly problem: string };
-
-/**
- * How a copy of shelf items ended. `superseded`: a copy started after it
- * wrote the clipboard first, so this one wrote nothing. No failure: the
- * clipboard holds what the user copied last.
- */
-export type CopyResult =
-  | ActionResult
-  | { readonly ok: true; readonly superseded: true };
 
 /** Electron's clipboard, as far as the gate uses it; `Item` is its ClipboardItem. */
 export interface ClipboardWriter<Item> {
@@ -90,8 +82,8 @@ export interface CopyGate {
    * is waited for.
    */
   readonly copySelection: (contents: Pick<WebContents, "copy">) => void;
-  /** Double Shift empties the clipboard before it copies the selection in front. */
-  readonly clearForSelection: () => void;
+  /** Double Shift empties the clipboard before it copies the selection in front, once a write still on its way has landed. */
+  readonly clearForSelection: () => Promise<void>;
   /** Then it puts back what the clipboard held. Nothing of the shelf goes on it, so no save is waited for. */
   readonly restore: (saved: readonly ClipboardContents[]) => Promise<void>;
 }
@@ -110,9 +102,11 @@ export const notSaved = (cause: string): ActionResult => ({
 export const DISCARDED = "Its changes were discarded, so nothing was copied.";
 
 export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
-  // Tickets handed out, and the newest one whose write reached the clipboard.
+  // Tickets handed out, and the newest one whose write the clipboard took.
   let taken = 0;
   let wrote = 0;
+  // Settles once the write the clipboard is busy with, and each one waiting behind it, has ended.
+  let turns: Promise<unknown> = Promise.resolve();
 
   const take = (): number => {
     taken += 1;
@@ -120,25 +114,25 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     return taken;
   };
 
-  /** A write that waits for nothing: the newest there is, from the moment it starts. */
-  const writeNow = (): void => {
-    wrote = take();
-    deps.onWrite();
+  /** Runs `write` once every write asked for before it has ended, taken by the clipboard or not. */
+  const inTurn = async <T>(write: () => T | Promise<T>): Promise<T> => {
+    const turn = turns.then(write);
+
+    // A write that failed says so to its own caller; the next one only waits for it to end.
+    turns = turn.catch(() => null);
+
+    return await turn;
   };
 
-  const write = async (
+  /** Only a write the clipboard took counts as written: one it refused holds no older copy back. */
+  const put = async (
     data: ClipboardData,
     ticket: number
-  ): Promise<CopyResult> => {
-    if (ticket < wrote) {
-      return { ok: true, superseded: true };
-    }
-
-    wrote = ticket;
-
+  ): Promise<ActionResult> => {
     try {
       deps.onWrite();
       await deps.clipboard.write([deps.toItem(data)]);
+      wrote = ticket;
 
       return { ok: true };
     } catch (error) {
@@ -146,14 +140,33 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     }
   };
 
+  /**
+   * A write that waits for nothing but its turn. Its ticket and its turn are
+   * taken together, so no newer write is ever ahead of it and it never
+   * stands back.
+   */
+  const writeInTurn = async (
+    write: () => void | Promise<void>
+  ): Promise<void> => {
+    const ticket = take();
+
+    await inTurn(async () => {
+      deps.onWrite();
+      await write();
+      wrote = ticket;
+    });
+  };
+
   return {
-    clearForSelection: () => {
-      writeNow();
-      deps.clipboard.clear();
+    clearForSelection: async () => {
+      await writeInTurn(() => {
+        deps.clipboard.clear();
+      });
     },
     copySelection: (contents) => {
-      writeNow();
-      contents.copy();
+      void writeInTurn(() => {
+        contents.copy();
+      });
     },
     copy: async (ids, payload) => {
       const ticket = take();
@@ -191,22 +204,31 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
         }
       }
 
-      return await write(built.data, ticket);
+      // Asked at its turn: a newer copy still on its way to the clipboard when this one was ready has landed by now.
+      return await inTurn(async () =>
+        ticket < wrote
+          ? { ok: false, superseded: true }
+          : await put(built.data, ticket)
+      );
     },
-    copyOwn: async (data) => await write(data, take()),
-    restore: async (saved) => {
-      writeNow();
+    copyOwn: async (data) => {
+      const ticket = take();
 
+      return await inTurn(async () => await put(data, ticket));
+    },
+    restore: async (saved) => {
       // Electron reads an empty clipboard (or one it can't open) as one item with no formats, which it can't write back.
       const items = saved.filter((entry) => Object.keys(entry).length > 0);
 
-      if (items.length === 0) {
-        deps.clipboard.clear();
+      await writeInTurn(async () => {
+        if (items.length === 0) {
+          deps.clipboard.clear();
 
-        return;
-      }
+          return;
+        }
 
-      await deps.clipboard.write(items.map(deps.toItem));
+        await deps.clipboard.write(items.map(deps.toItem));
+      });
     },
   };
 };

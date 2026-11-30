@@ -84,7 +84,8 @@ const clipboard = (options: {
   const restored: Snapshot[] = [];
 
   const deps: SelectionDeps<Snapshot> = {
-    clear: () => {
+    clear: async () => {
+      await Promise.resolve();
       items = [];
     },
     content: async (snapshot) =>
