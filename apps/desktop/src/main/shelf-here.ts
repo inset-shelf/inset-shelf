@@ -87,6 +87,11 @@ export const createShelfHere = (deps: {
 
   return {
     activity: watch.activity,
+    /**
+     * The shelf lost the keyboard to another window, which is read now: back
+     * in the shelf before the watch settles, only Inset would be seen in front.
+     */
+    left: watch.look,
     /** The shelf opens beside `context`, or beside no window when it is null. */
     opened: (context: ItemContext | null): void => {
       beside(context);

@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import type { PlaceSource } from "@shared/recall";
 import {
   afterEach,
@@ -41,7 +43,7 @@ const NOTES = window("Notes", "Standup");
 const watched = (options: Partial<FrontWatchDeps> = {}) => {
   let front: FrontRead | null = NOTES;
   let idle = 0;
-  let held: Promise<void> | null = null;
+  let held: Promise<unknown> | null = null;
   const reads: boolean[] = [];
   const arrived: PlaceSource[] = [];
 
@@ -78,15 +80,13 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
     arrived,
     /** Reads from now on stay out, each with the window it saw, until the returned call lets them finish. */
     hold: (): (() => Promise<void>) => {
-      let release: () => void = () => {};
+      const gate = new EventTarget();
 
-      held = new Promise((resolve) => {
-        release = resolve;
-      });
+      held = once(gate, "open");
 
       return async () => {
         held = null;
-        release();
+        gate.dispatchEvent(new Event("open"));
         await vi.advanceTimersByTimeAsync(0);
       };
     },

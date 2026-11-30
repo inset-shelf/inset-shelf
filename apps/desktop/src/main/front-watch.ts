@@ -8,7 +8,8 @@ import type { ItemContext } from "@shared/shelf";
  * makes starts with input the key hook already sees: a click, or a shortcut
  * held with Cmd, Ctrl or Alt. A pause after it reads the front window once. A
  * slow poll covers the rest (a swipe between Spaces, an address typed into a
- * browser) while the machine is in use, and waits for the same pause. Nothing
+ * browser) while the machine is in use, and waits for the same pause. A
+ * caller that knows the window just changed has it read at once. Nothing
  * is read while recall can't show, and the costly page address only in an app
  * where it could match: there it is asked on every read, since two pages of
  * one app can share a title.
@@ -47,6 +48,11 @@ export interface FrontWatchDeps {
 export interface FrontWatch {
   /** Input the key hook saw, as a kind only: no key is passed on or kept. */
   readonly activity: (kind: Activity) => void;
+  /**
+   * Reads the front window now, with no pause to wait out: the caller knows
+   * it has just changed. During a read, it reads again once that one is done.
+   */
+  readonly look: () => void;
   readonly start: () => void;
   readonly stop: () => void;
 }
@@ -63,6 +69,8 @@ const samePage = (a: PlaceSource, b: PlaceSource): boolean =>
 /** One run of the watch, from a start to its stop. A read belongs to the run it began in. */
 interface Run {
   reading: boolean;
+  /** Told to look during a read, which may have seen the window from before. */
+  again: boolean;
   last: PlaceSource | null;
 }
 
@@ -111,6 +119,11 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
       }
     } finally {
       mine.reading = false;
+
+      if (mine.again && run === mine) {
+        mine.again = false;
+        void read();
+      }
     }
   };
 
@@ -144,12 +157,19 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
         settle();
       }
     },
+    look: () => {
+      if (run?.reading === true) {
+        run.again = true;
+      } else {
+        void read();
+      }
+    },
     start: () => {
       if (run !== null) {
         return;
       }
 
-      run = { last: null, reading: false };
+      run = { again: false, last: null, reading: false };
       poll();
     },
     stop: () => {

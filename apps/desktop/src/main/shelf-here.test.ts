@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import {
   applyOp,
   emptyShelf,
@@ -90,7 +92,7 @@ const beside = () => {
   const doc = shelf();
   let front: ItemContext | null = null;
   let changes = 0;
-  let held: Promise<void> | null = null;
+  let held: Promise<unknown> | null = null;
 
   const here = createShelfHere({
     changed: () => {
@@ -134,15 +136,13 @@ const beside = () => {
     here,
     /** Reads from now on stay out, each with the window it saw, until the returned call lets them finish. */
     holdReads: (): (() => Promise<void>) => {
-      let release: () => void = () => {};
+      const gate = new EventTarget();
 
-      held = new Promise((resolve) => {
-        release = resolve;
-      });
+      held = once(gate, "open");
 
       return async () => {
         held = null;
-        release();
+        gate.dispatchEvent(new Event("open"));
         await vi.advanceTimersByTimeAsync(0);
       };
     },
