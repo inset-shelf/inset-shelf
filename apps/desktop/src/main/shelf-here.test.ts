@@ -45,6 +45,13 @@ const TWIN: ItemContext = {
   url: "https://inset-shelf.levexis.workers.dev/docs/introduction",
 };
 
+/** A page in Zen the shelf holds no note from. */
+const PRICING: ItemContext = {
+  ...DOCS,
+  title: "Pricing · Inset Shelf",
+  url: "https://inset-shelf.levexis.workers.dev/pricing",
+};
+
 /** The window in front as the shelf's opening reads it: no page address. */
 const cheap = (context: ItemContext): ItemContext => ({
   ...context,
@@ -69,6 +76,9 @@ const ON_TWIN: readonly MainOp[] = [
   note("Where the docs start", TWIN),
   note("The same title, another page", TWIN),
 ];
+
+/** A note from the pricing page: Zen's address is still asked for once the docs page's notes are deleted. */
+const ON_PRICING: readonly MainOp[] = [note("What it costs", PRICING)];
 
 /** The shelf's here over a front window the test changes; null in front is one of Inset's own windows. The shelf holds three notes captured on the docs page, one from nowhere, then `also`. */
 const beside = (also: readonly MainOp[] = []) => {
@@ -369,6 +379,78 @@ describe(createShelfHere, () => {
 
     expect(here.here()?.ids).toStrictEqual([...FROM_DOCS, typed]);
     expect(here.here()?.seq).toBe(chip);
+  });
+
+  it("drops the chip once every note it named is deleted and the docs page's address is read, and a note typed under it gets no source", async () => {
+    const { apply, changes, here, switchTo } = beside(ON_PRICING);
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    for (const id of FROM_DOCS) {
+      apply({ id: ItemIdSchema.parse(id), type: "remove" });
+    }
+
+    await switchTo(DOCS);
+
+    expect(here.here()).toBeNull();
+    expect(here.typed(compose(chip))).toStrictEqual(compose(chip));
+    expect(changes()).toBe(1);
+  });
+
+  it("names only the notes still on the shelf once the docs page's address is read, a checked one typed under the chip too", async () => {
+    const { apply, here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+    const typed = apply(here.typed(compose(chip)));
+
+    expect(typed).not.toBeNull();
+
+    apply({ id: ItemIdSchema.parse(typed), type: "toggleDone" });
+    apply({ id: ItemIdSchema.parse(FROM_DOCS[0]), type: "remove" });
+    await switchTo(DOCS);
+
+    expect(here.here()?.ids).toStrictEqual([...FROM_DOCS.slice(1), typed]);
+    expect(here.here()?.seq).toBe(chip);
+  });
+
+  it("keeps the chip for a checked note typed under it when every note it opened with is deleted", async () => {
+    const { apply, here, switchTo } = beside(ON_PRICING);
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+    const typed = apply(here.typed(compose(chip)));
+
+    expect(typed).not.toBeNull();
+
+    apply({ id: ItemIdSchema.parse(typed), type: "toggleDone" });
+
+    for (const id of FROM_DOCS) {
+      apply({ id: ItemIdSchema.parse(id), type: "remove" });
+    }
+
+    await switchTo(DOCS);
+
+    expect(here.here()?.ids).toStrictEqual([typed]);
+    expect(here.typed(compose(chip))).toMatchObject({ context: DOCS });
+  });
+
+  it("keeps an opening whose chip named no notes when its page's address is read", async () => {
+    const { here, switchTo } = beside();
+
+    here.recalled(cheap(PRICING), { ids: [], label: "Pricing" });
+    const chip = here.here()?.seq;
+
+    await switchTo(PRICING);
+
+    expect(here.here()).toStrictEqual({
+      filter: true,
+      ids: [],
+      label: "Pricing",
+      seq: chip,
+    });
+    expect(here.typed(compose(chip))).toMatchObject({ context: PRICING });
   });
 
   it("leaves the shelf reopened beside T3 Code alone when a read of the docs page begun before it finishes after", async () => {
