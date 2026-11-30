@@ -12,6 +12,10 @@ import type { WriteResult } from "./shelf-store";
  * saved; it copies nothing when the save failed (Round 6). An item whose
  * save already failed is refused at once, with no new write: Retry is the
  * user's to choose (Round 7).
+ * The newest copy wins: every write the app starts takes a ticket, in the
+ * order the user asked, and a copy that is ready only after a newer one
+ * wrote stands back. A newer copy that wrote nothing, still waiting or
+ * refused, holds no older one back.
  * clipboard-writers.test.ts fails when any other file writes the clipboard.
  */
 
@@ -25,6 +29,15 @@ export type ClipboardContents = ConstructorParameters<typeof ClipboardItem>[0];
 export type Payload =
   | { readonly data: ClipboardData }
   | { readonly problem: string };
+
+/**
+ * How a copy of shelf items ended. `superseded`: a copy started after it
+ * wrote the clipboard first, so this one wrote nothing. No failure: the
+ * clipboard holds what the user copied last.
+ */
+export type CopyResult =
+  | ActionResult
+  | { readonly ok: true; readonly superseded: true };
 
 /** Electron's clipboard, as far as the gate uses it; `Item` is its ClipboardItem. */
 export interface ClipboardWriter<Item> {
@@ -64,7 +77,7 @@ export interface CopyGate {
   readonly copy: (
     ids: readonly ItemId[],
     payload: (doc: ShelfDoc) => Payload | Promise<Payload>
-  ) => Promise<ActionResult>;
+  ) => Promise<CopyResult>;
   /**
    * A copy that carries its own picture, not the shelf's items: the
    * screenshot card's, and a new drawing's. A shelf that can't be saved
@@ -97,7 +110,32 @@ export const notSaved = (cause: string): ActionResult => ({
 export const DISCARDED = "Its changes were discarded, so nothing was copied.";
 
 export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
-  const write = async (data: ClipboardData): Promise<ActionResult> => {
+  // Tickets handed out, and the newest one whose write reached the clipboard.
+  let taken = 0;
+  let wrote = 0;
+
+  const take = (): number => {
+    taken += 1;
+
+    return taken;
+  };
+
+  /** A write that waits for nothing: the newest there is, from the moment it starts. */
+  const writeNow = (): void => {
+    wrote = take();
+    deps.onWrite();
+  };
+
+  const write = async (
+    data: ClipboardData,
+    ticket: number
+  ): Promise<CopyResult> => {
+    if (ticket < wrote) {
+      return { ok: true, superseded: true };
+    }
+
+    wrote = ticket;
+
     try {
       deps.onWrite();
       await deps.clipboard.write([deps.toItem(data)]);
@@ -110,14 +148,15 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
 
   return {
     clearForSelection: () => {
-      deps.onWrite();
+      writeNow();
       deps.clipboard.clear();
     },
     copySelection: (contents) => {
-      deps.onWrite();
+      writeNow();
       contents.copy();
     },
     copy: async (ids, payload) => {
+      const ticket = take();
       // Taken before anything waits: a later edit makes a new document and leaves this one as it is.
       const { doc, rev } = deps.snapshot();
       const state = deps.readOnly ? null : deps.copyState(ids, doc);
@@ -152,11 +191,11 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
         }
       }
 
-      return await write(built.data);
+      return await write(built.data, ticket);
     },
-    copyOwn: write,
+    copyOwn: async (data) => await write(data, take()),
     restore: async (saved) => {
-      deps.onWrite();
+      writeNow();
 
       // Electron reads an empty clipboard (or one it can't open) as one item with no formats, which it can't write back.
       const items = saved.filter((entry) => Object.keys(entry).length > 0);

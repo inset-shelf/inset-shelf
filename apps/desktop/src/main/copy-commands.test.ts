@@ -423,6 +423,7 @@ const setup = async (
     copied,
     disk,
     events,
+    gate,
     holdNextSave,
     exports,
     items: { drawing, file, image, picture: picture.id, shot, text },
@@ -1372,6 +1373,128 @@ describe(createCopyCommands, () => {
       ],
       unsaved: false,
       written: 2,
+    });
+  });
+
+  it("leaves a note copied while an entry's files were still being staged on the clipboard: the entry's copy, ready later, writes nothing, removes its staged files and is no failure", async () => {
+    const shelf = await setup();
+
+    shelf.staging.hold = true;
+
+    const files = shelf.commands.copy(shelf.items.file);
+    const words = await shelf.commands.copy(shelf.items.text);
+
+    shelf.staging.hold = false;
+    shelf.staging.next.dispatchEvent(new Event("go"));
+
+    const older = await files;
+
+    expect({
+      copied: shelf.copied,
+      older: older.ok,
+      settled: shelf.settled,
+      staged: shelf.staged,
+      words,
+      written: shelf.written.length,
+    }).toStrictEqual({
+      copied: ["item:1", "item:1"],
+      older: true,
+      settled: [["/tmp/staged/1", false]],
+      staged: ["plan.pdf", "Screenshot 70.png"],
+      words: { ok: true },
+      written: 1,
+    });
+    await expect(formats(shelf.written[0]?.[0])).resolves.toStrictEqual({
+      "text/html": "<p>Call Rieder</p>",
+      "text/plain": "Call Rieder",
+    });
+  });
+
+  it.each<readonly [string, (shelf: Shelf) => Promise<void>]>([
+    [
+      "a screenshot's Copy",
+      async (shelf) => {
+        await shelf.commands.copyScreenshot(new Uint8Array([137, 80, 78, 71]));
+      },
+    ],
+    [
+      "a new drawing's Copy and Save",
+      async (shelf) => {
+        await shelf.commands.copyOwnPicture(shelf.items.drawing, null);
+      },
+    ],
+    [
+      "Edit › Copy in a text field",
+      async (shelf) => {
+        shelf.gate.copySelection({ copy: () => {} });
+        await Promise.resolve();
+      },
+    ],
+    [
+      "Double Shift emptying the clipboard for the selection in front",
+      async (shelf) => {
+        shelf.gate.clearForSelection();
+        await Promise.resolve();
+      },
+    ],
+    [
+      "Double Shift putting back what the clipboard held",
+      async (shelf) => {
+        await shelf.gate.restore([{ "text/plain": new Blob(["before"]) }]);
+      },
+    ],
+  ])(
+    "leaves %s on the clipboard when an entry's files finish staging after it",
+    async (_name, newer) => {
+      const shelf = await setup();
+
+      shelf.staging.hold = true;
+
+      const files = shelf.commands.copy(shelf.items.file);
+
+      await newer(shelf);
+
+      const written = shelf.written.length;
+
+      shelf.staging.hold = false;
+      shelf.staging.next.dispatchEvent(new Event("go"));
+
+      await expect(files).resolves.toMatchObject({ ok: true });
+      expect({
+        after: shelf.written.length - written,
+        settled: shelf.settled,
+      }).toStrictEqual({ after: 0, settled: [["/tmp/staged/1", false]] });
+    }
+  );
+
+  it("still copies an entry's files when a copy started while they were staged was refused, so the clipboard holds what the user copied last that could be", async () => {
+    const shelf = await setup();
+
+    shelf.staging.hold = true;
+
+    const files = shelf.commands.copy(shelf.items.file);
+
+    shelf.disk.full = true;
+    shelf.controller.apply({
+      id: shelf.items.text,
+      text: "Call Rieder at 9",
+      type: "editText",
+    });
+
+    const refused = await shelf.commands.copy(shelf.items.text);
+
+    shelf.staging.hold = false;
+    shelf.staging.next.dispatchEvent(new Event("go"));
+
+    await expect(files).resolves.toStrictEqual({ ok: true });
+    expect({
+      refused: refused.ok,
+      settled: shelf.settled,
+      written: shelf.written.length,
+    }).toStrictEqual({
+      refused: false,
+      settled: [["/tmp/staged/1", true]],
+      written: 1,
     });
   });
 
