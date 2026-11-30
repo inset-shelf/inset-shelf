@@ -93,6 +93,7 @@ import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
+import { tabTarget } from "./tile-tab";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -239,19 +240,27 @@ const FieldBox = ({
   </div>
 );
 
+/** What a part of details takes to put its stops in a Tab order of its caller's. */
+interface TabKeys {
+  readonly ref: RefObject<HTMLElement | null>;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
 /** A labelled part of details; the label is small and quiet, like a section name in the list. */
 const Field = ({
   action,
   children,
   icon,
   label,
+  tab,
 }: {
   readonly label: string;
   readonly icon: typeof File01Icon;
   readonly children: ReactNode;
   readonly action?: ReactNode;
+  readonly tab?: TabKeys;
 }) => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
+  <section {...tab} aria-label={label} className="flex flex-col gap-1.5">
     <div className="flex h-6 items-center gap-1.5">
       <HugeiconsIcon
         className="text-muted-foreground shrink-0"
@@ -934,6 +943,7 @@ const PinLabels = ({
   onOpenPins,
   onSave,
   pins,
+  tab,
 }: {
   readonly pins: readonly Pin[];
   /** The field's name: "Pins" for the item's own picture. */
@@ -942,6 +952,7 @@ const PinLabels = ({
   /** A label typed in, with what it said before, for ⌘Z. */
   readonly onEdited: (index: number, label: string) => void;
   readonly onOpenPins: () => void;
+  readonly tab: TabKeys;
 }) => (
   <Field
     action={
@@ -952,6 +963,7 @@ const PinLabels = ({
     }
     icon={Location01Icon}
     label={label}
+    tab={tab}
   >
     <ol className={cn(SURFACE, "flex flex-col gap-1 p-1.5")}>
       {pins.map((pin, index) => (
@@ -992,10 +1004,29 @@ const tilePins = (tile: GridTile): readonly Pin[] => {
   return shown.kind === "image" ? shown.pins : [];
 };
 
+/** What Tab stops at inside a part of details; a field's place stop is one Tab passes over. */
+const tabStopsIn = (part: Element | null): HTMLElement[] =>
+  part === null
+    ? []
+    : [
+        ...part.querySelectorAll<HTMLElement>(
+          'button:not([tabindex="-1"]), textarea'
+        ),
+      ];
+
+/** Where Tab starts from: after Return or Esc in a label its place stop has the keyboard, and Tab goes on from the label itself. */
+const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
+  back || !target.matches("[data-place-stop]")
+    ? target
+    : (target
+        .closest("[data-field-place]")
+        ?.querySelector<HTMLElement>("textarea") ?? target);
+
 /**
  * The entry's own picture or file, then its attachments, and under them the
  * pin labels of the picture whose tile last had the keyboard or a click; the
- * entry's own until another is picked.
+ * entry's own until another is picked. Tab goes from a picture's tile to its
+ * labels, then on to the next tile (tile-tab.ts).
  */
 const AttachmentsField = ({
   attachments: handlers,
@@ -1016,6 +1047,8 @@ const AttachmentsField = ({
   | "onUndoable"
 >) => {
   const [picked, setPicked] = useState(OWN_TILE);
+  const grid = useRef<HTMLElement>(null);
+  const labels = useRef<HTMLElement>(null);
 
   const tiles: readonly GridTile[] = [
     ...(item.kind === "text" ? [] : [{ item, kind: "own" } as const]),
@@ -1032,6 +1065,37 @@ const AttachmentsField = ({
     return null;
   }
 
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (
+      event.key !== "Tab" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !(event.target instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    const next = tabTarget(
+      {
+        labels: tabStopsIn(labels.current),
+        pinned: pinned === undefined ? null : tiles.indexOf(pinned),
+        tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
+          tabStopsIn
+        ),
+      },
+      tabsFrom(event.target, event.shiftKey),
+      event.shiftKey
+    );
+
+    if (next !== null) {
+      event.preventDefault();
+      next.focus();
+    }
+  };
+
+  const tab = { onKeyDown, ref: labels };
+
   const pinLabels = (tile: GridTile) => {
     const pins = tilePins(tile);
 
@@ -1046,6 +1110,7 @@ const AttachmentsField = ({
             onApply({ id: item.id, pins: next, type: "setPins" });
           }}
           pins={pins}
+          tab={tab}
         />
       );
     }
@@ -1077,6 +1142,7 @@ const AttachmentsField = ({
           });
         }}
         pins={pins}
+        tab={tab}
       />
     );
   };
@@ -1091,6 +1157,7 @@ const AttachmentsField = ({
         }
         icon={Attachment01Icon}
         label="Attachments"
+        tab={{ onKeyDown, ref: grid }}
       >
         <AttachmentGrid
           active={pinned === undefined ? null : tileKey(pinned)}
