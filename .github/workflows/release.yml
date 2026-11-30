@@ -26,9 +26,11 @@ on:
         default: false
 
 # Nightlies wait for each other, and each stable tag gets a group of its own, so
-# a nightly never holds up a stable release. A running release is never cancelled.
+# a nightly never holds up a stable release. Dry runs wait only for dry runs of
+# the same branch, so one never replaces a nightly waiting to start. A running
+# release is never cancelled.
 concurrency:
-  group: release-${{ github.ref_type == 'tag' && github.ref || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
