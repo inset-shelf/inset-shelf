@@ -24,13 +24,19 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
       {
         text: mac
-          ? "End a note with #Section, or press ⌘S (⌘1–9 for the first nine) to pick a section, or create one, without leaving Quick Capture."
-          : "End a note with #Section, or press Ctrl+S (Ctrl+1–9 for the first nine) to pick a section, or create one, without leaving Quick Capture.",
+          ? "Writing a new note, end it with #Section to file it there. With selected text in Quick Capture, use ⌘S (or ⌘1–9 for the first nine) to pick a section, or create one, instead. A #tag there stays in the note."
+          : "Writing a new note, end it with #Section to file it there. With selected text in Quick Capture, use Ctrl+S (or Ctrl+1–9 for the first nine) to pick a section, or create one, instead. A #tag there stays in the note.",
         title: "File straight into a section",
       },
       {
-        text: "Attach files or take a screenshot from Quick Capture. The screenshot preview card now takes a caption and a section too, and a draft in progress comes back if you step away to take one.",
+        text: "Attach files or take a screenshot from Quick Capture. A screenshot saves with your note and details as its caption. If you cancel it or it fails, Quick Capture reopens with your draft. The screenshot preview card takes a caption and a section too.",
         title: "Screenshots and files, with a caption",
+      },
+      {
+        text: mac
+          ? "Archive keeps notes you are done with out of the shelf but searchable. Open it from the shelf header, the app menu, or ⇧⌘A, then restore, copy or delete what is there."
+          : "Archive keeps notes you are done with out of the shelf but searchable. Open it from the shelf header, the notification area icon’s menu, or Shift+Ctrl+A, then restore, copy or delete what is there.",
+        title: "Archive window",
       },
     ],
     spotlight: [],
