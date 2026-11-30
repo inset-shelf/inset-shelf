@@ -190,6 +190,7 @@ import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { t3ThreadTitle } from "./t3-threads";
 import { screenshotTaker } from "./take-screenshot";
+import type { ScreenshotResult } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -573,11 +574,13 @@ const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
 
 /** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
 const keepConfirmed = async (
-  png: Uint8Array | null
-): Promise<Uint8Array | null> =>
-  png !== null && process.platform === "win32" && !(await confirmSnip(png))
-    ? null
-    : png;
+  taken: ScreenshotResult
+): Promise<ScreenshotResult> =>
+  taken.png !== null &&
+  process.platform === "win32" &&
+  !(await confirmSnip(taken.png))
+    ? { png: null, problem: "" }
+    : taken;
 
 const start = async (): Promise<void> => {
   await app.whenReady();
@@ -1290,7 +1293,9 @@ const start = async (): Promise<void> => {
       captureWindow.hide({ returnFocus: false });
       shelf.hide();
 
-      const png = await keepConfirmed(await takeScreenshots.take());
+      const { png, problem } = await keepConfirmed(
+        await takeScreenshots.take()
+      );
 
       const image =
         png === null ? null : nativeImage.createFromBuffer(Buffer.from(png));
@@ -1339,10 +1344,14 @@ const start = async (): Promise<void> => {
         }
       }
 
-      const message = png === null ? "" : "That screenshot could not be saved.";
+      const message =
+        png === null ? problem : "That screenshot could not be saved.";
 
       if (from !== null) {
         reopenAfterShot(from.stash, message);
+      } else if (message !== "") {
+        // Nothing on screen to carry it: the shortcut alone started this.
+        toast.show(message, "failed");
       }
 
       return { message, ok: false };

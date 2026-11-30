@@ -12,7 +12,10 @@ import { z } from "zod";
 import type { ClipboardSequence } from "./clipboard-privacy";
 import { readScreenshotPng } from "./screenshot-clipboard";
 
-const ExitError = z.object({ code: z.number().int() });
+const ExitError = z.object({
+  code: z.number().int(),
+  stderr: z.string().optional(),
+});
 
 // oxlint-disable-next-line strict-void-return -- node types execFile's callback overloads for promisify only loosely.
 const execFileAsync = promisify(execFile);
@@ -27,11 +30,11 @@ type Soon<T> = T | Promise<T>;
 
 export interface ScreenshotTakerSeams {
   readonly platform: NodeJS.Platform;
-  /** Runs a program to its end; its exit code, or null when it could not start. */
+  /** Runs a program to its end; its exit code (null when it could not start) and what it wrote to stderr. */
   readonly run: (
     command: string,
     args: readonly string[]
-  ) => Soon<number | null>;
+  ) => Soon<{ readonly code: number | null; readonly stderr: string }>;
   readonly readFile: (file: string) => Soon<Uint8Array>;
   readonly removeFile: (file: string) => Soon<void>;
   readonly tempPath: () => string;
@@ -45,9 +48,17 @@ export interface ScreenshotTakerSeams {
   readonly now?: () => number;
 }
 
-export interface ScreenshotTaker {
+export interface ScreenshotResult {
   /** The PNG the user selected, or null when they cancelled or it failed. */
-  readonly take: () => Promise<Uint8Array | null>;
+  readonly png: Uint8Array | null;
+  /** Why it failed, in the tool's own words; empty for a cancel, which is no failure. */
+  readonly problem: string;
+}
+
+const CANCELLED: ScreenshotResult = { png: null, problem: "" };
+
+export interface ScreenshotTaker {
+  readonly take: () => Promise<ScreenshotResult>;
 }
 
 export const createScreenshotTaker = (
@@ -55,26 +66,31 @@ export const createScreenshotTaker = (
 ): ScreenshotTaker => {
   const now = seams.now ?? Date.now;
 
-  const takeOnMac = async (): Promise<Uint8Array | null> => {
+  const takeOnMac = async (): Promise<ScreenshotResult> => {
     const file = seams.tempPath();
 
     try {
-      const code = await seams.run("/usr/bin/screencapture", [
+      const { code, stderr } = await seams.run("/usr/bin/screencapture", [
         "-i",
         "-x",
         file,
       ]);
 
+      if (code === null) {
+        return { png: null, problem: "The screenshot tool could not start." };
+      }
+
+      // Esc exits quietly; a tool that can't capture says why on stderr (as when Screen Recording is denied).
       if (code !== 0) {
-        return null;
+        return { png: null, problem: stderr.trim().slice(0, 300) };
       }
 
       // Cancelling (Esc) writes no file.
       const bytes = await seams.readFile(file);
 
-      return bytes.byteLength === 0 ? null : bytes;
+      return bytes.byteLength === 0 ? CANCELLED : { png: bytes, problem: "" };
     } catch {
-      return null;
+      return CANCELLED;
     } finally {
       try {
         await seams.removeFile(file);
@@ -84,12 +100,12 @@ export const createScreenshotTaker = (
     }
   };
 
-  const takeOnWindows = async (): Promise<Uint8Array | null> => {
+  const takeOnWindows = async (): Promise<ScreenshotResult> => {
     const before = await seams.clipboard.sequence();
 
     // Without the counter nothing tells the snip's copy from an image that was already there, or copied later.
     if (before === null) {
-      return null;
+      return CANCELLED;
     }
 
     await seams.openExternal("ms-screenclip:");
@@ -111,13 +127,13 @@ export const createScreenshotTaker = (
         const png = await seams.clipboard.readPng(current);
 
         if (png !== null && png.byteLength > 0) {
-          return png;
+          return { png, problem: "" };
         }
       }
     }
     /* oxlint-enable no-await-in-loop */
 
-    return null;
+    return CANCELLED;
   };
 
   return {
@@ -127,9 +143,9 @@ export const createScreenshotTaker = (
           return await takeOnMac();
         }
 
-        return seams.platform === "win32" ? await takeOnWindows() : null;
+        return seams.platform === "win32" ? await takeOnWindows() : CANCELLED;
       } catch {
-        return null;
+        return CANCELLED;
       }
     },
   };
@@ -163,12 +179,14 @@ export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
       try {
         await execFileAsync(command, [...args]);
 
-        return 0;
+        return { code: 0, stderr: "" };
       } catch (error) {
-        // A non-zero exit carries its code; one that never started carries none.
+        // A non-zero exit carries its code and stderr; one that never started carries none.
         const exit = ExitError.safeParse(error);
 
-        return exit.success ? exit.data.code : null;
+        return exit.success
+          ? { code: exit.data.code, stderr: exit.data.stderr ?? "" }
+          : { code: null, stderr: "" };
       }
     },
     tempPath: () => path.join(tmpdir(), `inset-shot-${randomUUID()}.png`),

@@ -20,7 +20,12 @@ const seams = (
   platform: "darwin",
   readFile: vi.fn<(file: string) => Uint8Array>(() => PNG),
   removeFile: vi.fn<(file: string) => void>(),
-  run: vi.fn<(command: string, args: readonly string[]) => number>(() => 0),
+  run: vi.fn<
+    (
+      command: string,
+      args: readonly string[]
+    ) => { code: number | null; stderr: string }
+  >(() => ({ code: 0, stderr: "" })),
   tempPath: () => "/tmp/inset-shot-abc.png",
   wait: vi.fn<(ms: number) => void>(),
   ...overrides,
@@ -38,8 +43,14 @@ const clock = () => {
   };
 };
 
-const take = async (s: ScreenshotTakerSeams) =>
+const takeResult = async (s: ScreenshotTakerSeams) =>
   await createScreenshotTaker(s).take();
+
+const take = async (s: ScreenshotTakerSeams) => {
+  const { png } = await takeResult(s);
+
+  return png;
+};
 
 describe(createScreenshotTaker, () => {
   it("returns the PNG the macOS selection tool wrote", async () => {
@@ -54,7 +65,35 @@ describe(createScreenshotTaker, () => {
   });
 
   it("is null when the selection is cancelled", async () => {
-    await expect(take(seams({ run: () => 1 }))).resolves.toBeNull();
+    await expect(
+      take(seams({ run: () => ({ code: 1, stderr: "" }) }))
+    ).resolves.toBeNull();
+  });
+
+  it("says why when the selection tool fails", async () => {
+    const stderr = "could not create image from display\n";
+
+    await expect(
+      takeResult(seams({ run: () => ({ code: 1, stderr }) }))
+    ).resolves.toStrictEqual({
+      png: null,
+      problem: "could not create image from display",
+    });
+  });
+
+  it("says nothing for a cancel, which exits without a word", async () => {
+    await expect(
+      takeResult(seams({ run: () => ({ code: 1, stderr: "" }) }))
+    ).resolves.toStrictEqual({ png: null, problem: "" });
+  });
+
+  it("says so when the selection tool cannot start", async () => {
+    const { png, problem } = await takeResult(
+      seams({ run: () => ({ code: null, stderr: "" }) })
+    );
+
+    expect(png).toBeNull();
+    expect(problem).toContain("could not start");
   });
 
   it("is null when no file was written", async () => {
@@ -70,7 +109,7 @@ describe(createScreenshotTaker, () => {
   it("always removes the temp file", async () => {
     const all = [
       seams(),
-      seams({ run: () => 1 }),
+      seams({ run: () => ({ code: 1, stderr: "" }) }),
       seams({ readFile: missing }),
     ];
 
