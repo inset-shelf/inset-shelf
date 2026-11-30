@@ -1623,10 +1623,27 @@ const checkAddedNotice = async (failing: boolean): Promise<void> => {
   enableWebAccessibility();
   showShelfFromTray();
   await delay(800);
+  // Edit › Paste goes to the window with the keyboard: the shelf's only while its app is in front.
+  bringForward([processName]);
 
   const mark = events().length;
 
   menuItem("Edit", "Paste");
+
+  // Main logs the entry before its first write, so a failing disk still shows it: none means the paste never brought the files.
+  const reached = (await waitFor("itemAdded", mark)) !== undefined;
+
+  record(
+    "the paste reaches the shelf",
+    reached,
+    reached
+      ? ""
+      : `${frontmost()} is in front; the clipboard holds ${clipboardEntries()} of ${PASTED_FILES.length + 1} entries`
+  );
+
+  if (!reached) {
+    return;
+  }
 
   if (failing) {
     record(
@@ -2025,6 +2042,8 @@ const dragCard = async (to: string): Promise<string | undefined> => {
 
       return went;
     }
+
+    console.log(`  no drop with ${how}: ${frontmost()} is in front`);
   }
 
   return undefined;
