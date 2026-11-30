@@ -51,7 +51,10 @@ const attachedFile = (n: number): Attachment => ({
 const setup = (
   held: number,
   overrides: Partial<
-    Pick<AttachmentDeps, "apply" | "clipboard" | "isStaged" | "item" | "stat">
+    Pick<
+      AttachmentDeps,
+      "apply" | "clipboard" | "isCopied" | "isStaged" | "item" | "stat"
+    >
   > = {}
 ) => {
   let next = 10;
@@ -113,6 +116,9 @@ const setup = (
       deleted.push(file);
       await Promise.resolve();
     },
+    isCopied:
+      overrides.isCopied ??
+      ((file) => file.startsWith("/tmp/Inset Shelf Clipboard/")),
     isStaged:
       overrides.isStaged ?? ((file) => file.startsWith("/tmp/Inset Shelf/")),
     item: overrides.item ?? controller.item,
@@ -349,6 +355,41 @@ describe(createAttachments, () => {
       names: names(),
       pasted: pasted.attached.length,
     }).toStrictEqual({ dropped: [], names: ["Offer.pdf"], pasted: 1 });
+  });
+
+  it("gives a file or picture pasted from the shelf's own Copy no place it came from, since a later Copy removes that temporary copy, and keeps the place of a file from anywhere else", async () => {
+    const temp = mkdtempSync(path.join(tmpdir(), "inset-attachments-"));
+    const clipboard = createClipboardStaging(temp);
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const folder = clipboard.open();
+    const offer = await clipboard.write(folder, "Offer.pdf", png);
+    const plan = await clipboard.write(folder, "floor plan.png", png);
+
+    const { attachments, controller, id, names } = setup(0, {
+      clipboard: async () =>
+        await Promise.resolve({ kind: "file" as const, path: offer }),
+      isCopied: clipboard.contains,
+    });
+
+    await attachments.pasteImageTo(id, null);
+    await attachments.attachFilesTo(id, [
+      plan,
+      "/Users/someone/Documents/Quote.pdf",
+    ]);
+
+    const { entries } = await attachments.newEntries([offer, plan]);
+
+    expect({
+      added: controller
+        .item(entries[0] ?? never())
+        ?.attachments.map((each) => each.origin),
+      attached: controller.item(id)?.attachments.map((each) => each.origin),
+      names: names(),
+    }).toStrictEqual({
+      added: [undefined, undefined],
+      attached: [undefined, undefined, "/Users/someone/Documents/Quote.pdf"],
+      names: ["Offer.pdf", "floor plan", "Quote.pdf"],
+    });
   });
 
   it("ignores the shelf's own dragged-out copy dropped back, and names what can't be read", async () => {
