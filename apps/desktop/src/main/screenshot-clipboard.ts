@@ -51,14 +51,20 @@ export const isSnip = (change: ClipboardChange): boolean =>
 /**
  * Takes each snip's image off the clipboard, from the Windows helper's lines.
  * The helper names a change's owner when Windows reports the change; `read`
- * gives the image the clipboard holds later, when the line is handled. That
- * image is the snip's only while no other program has changed the clipboard
- * since. The snip's own later changes, under Snipping Tool or no owner, hold
- * its picture still. A change is known by its line alone: one whose line has
- * not come when the read ends is not seen.
+ * gives the image the clipboard holds later, when the line is handled, and
+ * says nothing of which change that image is. So the image is the snip's
+ * only when no other named program's later change is known once `settle`
+ * has waited for its line. The snip's own later changes, under Snipping Tool
+ * or no owner, hold its picture still.
+ *
+ * Three orders no line tells apart. Another program's line that comes later
+ * than `settle` waits: its image is taken for the snip. Another program's
+ * copy after the read, within `settle`: the snip is left. And a copy Windows
+ * names no owner for reads as the snip's own second change.
  */
 export const followSnips = <I>(
-  read: () => Promise<I | null>
+  read: () => Promise<I | null>,
+  settle: () => Promise<void>
 ): ((line: string) => Promise<I | null>) => {
   // Windows' count at the newest change of a named program that is not Snipping Tool.
   let others = -1;
@@ -79,6 +85,12 @@ export const followSnips = <I>(
     }
 
     const image = await read();
+
+    if (image === null) {
+      return null;
+    }
+
+    await settle();
 
     return others > change.seq ? null : image;
   };
