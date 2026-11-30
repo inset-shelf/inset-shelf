@@ -576,10 +576,17 @@ const checkSelection = async (): Promise<void> => {
     input("double-shift");
   });
 
+  // Quick Capture takes the keyboard, so Return is sent without the source-app guard: it saves.
+  const opened = await waitFor("captureShown", mark);
+
+  await delay(600);
+  input("return");
+
   const added = await waitFor("itemAdded", mark);
 
+  record("double Shift opens Quick Capture", opened !== undefined);
   record(
-    "double Shift saves the selection",
+    "Save in Quick Capture saves the selection",
     added?.via === "selection" &&
       items().some((item) => item.kind === "text" && item.text === text)
   );
@@ -608,6 +615,8 @@ const checkSelection = async (): Promise<void> => {
     "right Shift works the same",
     (await waitFor("selection", right)) !== undefined
   );
+  await delay(600);
+  input("escape");
 };
 
 const checkNoFalseTaps = async (): Promise<void> => {
@@ -635,15 +644,14 @@ const checkToggle = async (): Promise<void> => {
   guardedKeys(() => {
     input("double-shift");
   });
-  const shown = await waitFor("shelfShown", before, Date.now() + 4000);
+  const opened = await waitFor("captureShown", before, Date.now() + 4000);
 
-  const toggled =
-    shown !== undefined ||
-    events()
-      .slice(before)
-      .some((event) => event.event === "shelfHidden");
-
-  record("double Shift with nothing selected toggles the shelf", toggled);
+  record(
+    "double Shift with nothing selected opens an empty Quick Capture",
+    opened !== undefined
+  );
+  await delay(600);
+  input("escape");
   record(
     "nothing selected adds no item",
     !events()
@@ -816,6 +824,8 @@ const checkFailedWrite = async (): Promise<void> => {
     input("double-shift");
   });
   await delay(1500);
+  input("return");
+  await delay(1000);
   enableWebAccessibility();
   showShelfFromTray();
   await delay(800);

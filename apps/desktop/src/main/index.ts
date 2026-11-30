@@ -903,7 +903,11 @@ const start = async (): Promise<void> => {
   let cardsHeldUntil = 0;
 
   const screenshots = createScreenshotWatcher((image, file) => {
-    if (!settings.current().screenshotCards || Date.now() < cardsHeldUntil) {
+    if (
+      !settings.current().screenshotCards ||
+      Date.now() < cardsHeldUntil ||
+      screenshotCard.isTyping()
+    ) {
       return;
     }
 
@@ -1010,6 +1014,17 @@ const start = async (): Promise<void> => {
     selection: CapturedSelection | null,
     error?: string
   ): void => {
+    // Nothing new to show: the open capture, with whatever it holds, comes forward instead of an empty one.
+    if (
+      selection === null &&
+      error === undefined &&
+      captureWindow.isVisible()
+    ) {
+      captureWindow.focus();
+
+      return;
+    }
+
     captureSeq += 1;
 
     const stash = selection === null ? captureStash : null;
@@ -1031,6 +1046,7 @@ const start = async (): Promise<void> => {
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
+    e2eLog("captureShown");
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
@@ -1112,7 +1128,9 @@ const start = async (): Promise<void> => {
     }
 
     if (stash !== null && captureStash === stash) {
-      captureStash = null;
+      // The note and details went on the picture; a selection kept in the draft is not on it, so it stays.
+      captureStash =
+        stash.selection === null ? null : { ...stash, details: null, text: "" };
     }
   };
 
@@ -2858,9 +2876,7 @@ const start = async (): Promise<void> => {
         const { lastId, result } = await addFilePaths(paths);
 
         if (result.ok) {
-          pendingCapture = null;
-          captureWindow.hide({ returnFocus: !shelf.isVisible() });
-
+          // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file.
           if (shelf.isVisible()) {
             if (lastId !== null) {
               controller.focus(lastId);
@@ -2989,9 +3005,7 @@ const start = async (): Promise<void> => {
           via: "paste",
         });
 
-        endCapture();
-        captureWindow.hide({ returnFocus: !shelf.isVisible() });
-
+        // The note went on the picture; the page clears it and keeps the details and the selection.
         if (shelf.isVisible()) {
           if (id !== null) {
             controller.focus(id);

@@ -26,6 +26,8 @@ export interface CaptureWindow {
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   readonly fitHeight: (height: number) => void;
   readonly setHasDraft: (hasDraft: boolean) => void;
+  /** Brings the open window forward with its page untouched. */
+  readonly focus: () => void;
   readonly isVisible: () => boolean;
   readonly isFocused: () => boolean;
   readonly view: () => CaptureView | null;
@@ -147,6 +149,18 @@ export const createCaptureWindow = (options: {
           : bounds.y;
 
       window.setBounds({ ...bounds, height: clampedHeight, y: clampedY });
+    },
+    focus: () => {
+      if (window.isDestroyed() || !window.isVisible()) {
+        return;
+      }
+
+      if (isMac) {
+        app.show();
+      }
+
+      window.show();
+      window.focus();
     },
     hide,
     isFocused: () =>

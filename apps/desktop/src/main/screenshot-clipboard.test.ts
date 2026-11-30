@@ -58,12 +58,32 @@ const liveBoard = (onList: (swap: () => void) => void = () => {}) => {
   };
 };
 
+/** An image copied from an app: the picture with its HTML. */
+const appCopy = async () =>
+  await Promise.resolve([
+    {
+      getType: async () => await Promise.resolve(new Blob(["pic"])),
+      types: ["text/html", "image/png"],
+    },
+  ]);
+
+const fixedSequence = async () => await Promise.resolve(41);
+
 describe(readScreenshotPng, () => {
   it("reads the PNG of the change the watcher saw", async () => {
     const board = liveBoard();
     const png = await readScreenshotPng(41, board.read, board.sequence);
 
     await expect(png?.text()).resolves.toBe("shot");
+  });
+
+  it("drops an image copied from an app when only a picture is wanted", async () => {
+    await expect(
+      readScreenshotPng(41, appCopy, fixedSequence, true)
+    ).resolves.toBeNull();
+    await expect(
+      readScreenshotPng(41, appCopy, fixedSequence)
+    ).resolves.not.toBeNull();
   });
 
   it("drops the image when the clipboard changed between the list and the PNG", async () => {

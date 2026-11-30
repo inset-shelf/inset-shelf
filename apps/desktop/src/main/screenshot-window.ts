@@ -39,6 +39,8 @@ export interface ScreenshotWindow {
   readonly hold: () => void;
   /** Typing in the inline composer holds the auto-dismiss timer. */
   readonly typing: (active: boolean) => void;
+  /** Whether a caption is being written: a newer screenshot must not replace the card meanwhile. */
+  readonly isTyping: () => boolean;
   readonly view: () => ScreenshotView | null;
   readonly onView: (listener: (view: ScreenshotView | null) => void) => void;
   readonly allowClose: () => void;
@@ -227,6 +229,7 @@ export const createScreenshotWindow = (options: {
         clearTimeout(timer);
       }
     },
+    isTyping: () => current !== null && typingActive,
     typing: (active) => {
       typingActive = active;
 

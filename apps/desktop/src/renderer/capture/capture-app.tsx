@@ -278,6 +278,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     if (failed !== undefined && !failed.ok) {
       setError(failed.message);
+    } else if (results.length > 0) {
+      // The note is now the picture's caption.
+      setText("");
     }
   };
 
@@ -449,7 +452,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           },
           takeScreenshot,
         }}
-        allowSectionCommand
+        allowSectionCommand={!selectionVisible}
         ariaLabel="Quick capture note"
         autoFocus
         canSubmitEmpty={selectionVisible}

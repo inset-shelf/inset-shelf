@@ -105,6 +105,16 @@ describe(createScreenshotTaker, () => {
     expect(s.openExternal).toHaveBeenCalledWith("ms-screenclip:");
   });
 
+  it("opens no snip on Windows when the clipboard counter can't be read", async () => {
+    const s = seams({
+      clipboard: { readPng: () => PNG, sequence: () => null },
+      platform: "win32",
+    });
+
+    await expect(take(s)).resolves.toBeNull();
+    expect(s.openExternal).not.toHaveBeenCalled();
+  });
+
   it("gives up on Windows after 30 seconds", async () => {
     const { now, wait } = clock();
 

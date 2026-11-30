@@ -87,6 +87,11 @@ export const createScreenshotTaker = (
   const takeOnWindows = async (): Promise<Uint8Array | null> => {
     const before = await seams.clipboard.sequence();
 
+    // Without the counter nothing tells the snip's copy from an image that was already there, or copied later.
+    if (before === null) {
+      return null;
+    }
+
     await seams.openExternal("ms-screenclip:");
 
     // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
@@ -138,7 +143,8 @@ export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
         const blob = await readScreenshotPng(
           expected,
           async () => await clipboard.read(),
-          sequence
+          sequence,
+          true
         );
 
         return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
