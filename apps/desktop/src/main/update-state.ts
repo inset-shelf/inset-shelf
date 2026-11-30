@@ -19,7 +19,9 @@ export type UpdateEvent =
   | { readonly type: "download" }
   | { readonly type: "progress"; readonly percent: number }
   | { readonly type: "downloaded" }
-  | { readonly type: "failed"; readonly message: string };
+  | { readonly type: "failed"; readonly message: string }
+  /** The update channel changed: what was found on the old one no longer applies. */
+  | { readonly type: "reset" };
 
 export type UpdateAction =
   | "checkForUpdates"
@@ -83,6 +85,13 @@ export const updateTransition = (
       // Once an update is ready, the only step left is installing it: when macOS rejects it there,
       // the update has to be checked and downloaded again.
       return { kind: "error", message: event.message };
+    }
+
+    case "reset": {
+      // A check or download under way finishes on the channel it started on.
+      return state.kind === "checking" || state.kind === "downloading"
+        ? state
+        : INITIAL_UPDATE_STATE;
     }
 
     default: {

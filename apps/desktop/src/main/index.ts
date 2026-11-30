@@ -38,6 +38,7 @@ import type {
 } from "@shared/keybindings";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
+import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import { ItemIdSchema, SectionIdSchema, itemText } from "@shared/shelf";
 import type {
@@ -2384,7 +2385,10 @@ const start = async (): Promise<void> => {
     sendCommand(command);
   };
 
-  const updater = createUpdater();
+  const updateChannel = () =>
+    effectiveUpdateChannel(settings.current(), app.getVersion());
+
+  const updater = createUpdater(updateChannel);
   const launchCheck = createLaunchUpdateCheck();
 
   const restartToUpdate = (): void => {
@@ -2596,7 +2600,10 @@ const start = async (): Promise<void> => {
 
     const quiet = launchCheck.active();
     const offered = launchCheck.observe(next);
-    const notice = quiet ? null : updateNotice(previous, next);
+
+    // An update the prompt offers needs no notice as well.
+    const notice =
+      quiet || offered !== null ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
@@ -2791,6 +2798,7 @@ const start = async (): Promise<void> => {
       },
       update: (change) => {
         const before = settings.current().iconIn;
+        const channelBefore = updateChannel();
 
         void (async () => {
           try {
@@ -2810,6 +2818,16 @@ const start = async (): Promise<void> => {
             placeIcon(settings.current().iconIn);
             // Turning into an accessory can send the app's windows away.
             settingsWindow.open();
+          }
+
+          // The user just chose this channel, so look for its newest version now.
+          if (updateChannel() !== channelBefore) {
+            updater.reset();
+
+            if (updater.state().kind === "idle") {
+              launchCheck.begin({ quiet: false });
+              updater.check();
+            }
           }
 
           settingsServer.emit("view", settingsView());
@@ -2866,7 +2884,7 @@ const start = async (): Promise<void> => {
 
   // The packaged end-to-end build has no business reaching GitHub.
   if (e2eEnv("INSET_USER_DATA_DIR") === undefined) {
-    launchCheck.begin();
+    launchCheck.begin({ quiet: true });
     updater.check();
   }
 

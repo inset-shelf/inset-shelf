@@ -71,6 +71,32 @@ describe(updateTransition, () => {
     ).toStrictEqual({ kind: "downloading", percent: 42, version: "0.1.901" });
   });
 
+  it("forgets what the old channel found, so the new one can be checked", () => {
+    for (const from of [
+      available,
+      downloaded,
+      { kind: "upToDate" } as const,
+      { kind: "error", message: "offline" } as const,
+    ]) {
+      expect(run([{ type: "reset" }, { type: "check" }], from)).toStrictEqual(
+        checking
+      );
+    }
+  });
+
+  it("lets a check or download under way finish when the channel changes", () => {
+    const downloading: UpdateState = {
+      kind: "downloading",
+      percent: 30,
+      version: "0.1.901",
+    };
+
+    expect([
+      run([{ type: "reset" }], checking),
+      run([{ type: "reset" }], downloading),
+    ]).toStrictEqual([checking, downloading]);
+  });
+
   it("is up to date when the feed has nothing newer", () => {
     expect(run([{ type: "check" }, { type: "notFound" }])).toStrictEqual({
       kind: "upToDate",

@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { UpdateChannel } from "@shared/settings";
 import { app, autoUpdater as squirrel, BrowserWindow } from "electron";
 import electronUpdater from "electron-updater";
 
 import { listenersAddedBy } from "./added-listeners";
+import { updateFeed } from "./update-feed";
 import { appendCappedLog } from "./update-log";
 import {
   INITIAL_UPDATE_STATE,
@@ -26,6 +28,8 @@ export interface Updater {
   readonly state: () => UpdateState;
   /** A check the user asked for, answered with a notice. */
   readonly check: () => void;
+  /** Forgets what an earlier check found, after the update channel changed. */
+  readonly reset: () => void;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
   /** Quits and installs the downloaded update; `failed` runs if macOS rejects it and the app stays. */
@@ -61,7 +65,8 @@ const closeWindows = (): void => {
 const firstLine = (error: Error): string =>
   error.message.split("\n")[0] ?? "unknown error";
 
-export const createUpdater = (): Updater => {
+/** `channel` is read before each check, so a changed setting applies to the next one. */
+export const createUpdater = (channel: () => UpdateChannel): Updater => {
   const { autoUpdater } = electronUpdater;
   const logFile = path.join(app.getPath("userData"), "updater.log");
 
@@ -114,6 +119,17 @@ export const createUpdater = (): Updater => {
 
       return;
     }
+
+    const feed = updateFeed(channel(), app.getVersion());
+
+    // The channel goes in the feed, not autoUpdater.channel: its setter also allows downgrades.
+    autoUpdater.setFeedURL({
+      channel: feed.channel,
+      provider: "generic",
+      url: feed.url,
+    });
+    autoUpdater.allowDowngrade = feed.allowDowngrade;
+    log("info", `checking ${feed.url} for ${feed.channel}`);
 
     void settleRequest(async () => await autoUpdater.checkForUpdates());
   };
@@ -177,6 +193,9 @@ export const createUpdater = (): Updater => {
   return {
     check,
     download,
+    reset: () => {
+      dispatch({ type: "reset" });
+    },
     restart: (failed) => {
       if (state.kind !== "ready" || installing) {
         return;

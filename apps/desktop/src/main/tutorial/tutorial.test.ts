@@ -701,6 +701,27 @@ describe("What's new", () => {
     expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
   });
 
+  it("shows a nightly build the notes of the release it leads to, and that release nothing new", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+
+    const nightly = await setUp({
+      store,
+      whatsNew: notesAt("0.3.0-nightly.20261130.1"),
+    });
+
+    const shownOnNightly = shownVersions(nightly.tutorial);
+
+    nightly.act("shelf", { kind: "dismissWhatsNew" });
+    await nightly.tutorial.settled();
+
+    const stable = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect({
+      nightly: shownOnNightly,
+      stable: shownVersions(stable.tutorial),
+    }).toStrictEqual({ nightly: ["0.3.0"], stable: null });
+  });
+
   it("stays until closed, across restarts, then gives the checklist back", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
     const first = await setUp({ store, whatsNew: notesAt("0.3.0") });
