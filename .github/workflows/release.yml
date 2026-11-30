@@ -289,10 +289,17 @@ jobs:
   # finishes late or is re-run never moves the feed back. Setting the update
   # channel turns on downgrades in electron-updater, so a feed that went back
   # would downgrade nightly installs. One update runs at a time across all runs.
+  # It also runs when there was nothing to build, so a daily run repairs a feed
+  # an earlier run left behind, but not after a failed or cancelled build.
   nightly-feed:
     name: Update the nightly feed
     needs: [resolve, publish]
-    if: needs.resolve.outputs.dry_run != 'true'
+    if: |
+      !cancelled()
+      && needs.resolve.result == 'success'
+      && needs.resolve.outputs.dry_run != 'true'
+      && (needs.publish.result == 'success'
+        || (needs.publish.result == 'skipped' && needs.resolve.outputs.build != 'true'))
     runs-on: ubuntu-latest
     concurrency:
       group: release-nightly-feed
