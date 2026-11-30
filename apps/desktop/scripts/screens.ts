@@ -1119,10 +1119,12 @@ const undoNoticeOnOneLine = async (
       const middle = (words.top + words.bottom) / 2;
 
       return {
+        // Words only read out, a pixel wide, are not words cut short.
         clipped: [content, ...content.querySelectorAll("*")].some(
           (each) =>
-            each.scrollWidth > each.clientWidth + 1 ||
-            each.scrollHeight > each.clientHeight + 1
+            each.clientWidth > 1 &&
+            (each.scrollWidth > each.clientWidth + 1 ||
+              each.scrollHeight > each.clientHeight + 1)
         ),
         height: words.height,
         left: box.left,
