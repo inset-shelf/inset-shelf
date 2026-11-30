@@ -1127,6 +1127,26 @@ const start = async (): Promise<void> => {
   };
 
   /**
+   * Without Screen Recording, macOS's selection tool exits at once and nothing would show why: ask for it first.
+   * The notice is a toast, which outlives the capture panel when System Settings takes the focus.
+   */
+  const refuseWithoutScreenAccess = (): ActionResult | null => {
+    if (permissions.granted("screen")) {
+      return null;
+    }
+
+    permissions.prompt("screen");
+    permissions.openPane("screen");
+
+    const message =
+      "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
+
+    toast.show(message, "failed");
+
+    return { message, ok: false };
+  };
+
+  /**
    * Hides Quick Capture and the shelf for the selection, then saves the picture with the note and details.
    * On a cancel or failure the shelf comes back if it was open, and Quick Capture reopens from the stash
    * when it was the one asking (and nobody opened it meanwhile).
@@ -1144,19 +1164,10 @@ const start = async (): Promise<void> => {
       return { message: "", ok: false };
     }
 
-    // Without Screen Recording, macOS's selection tool exits at once and nothing would show why: ask for it first.
-    if (!permissions.granted("screen")) {
-      permissions.prompt("screen");
-      permissions.openPane("screen");
+    const refused = refuseWithoutScreenAccess();
 
-      const message =
-        "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
-
-      if (from === null) {
-        toast.show(message, "failed");
-      }
-
-      return { message, ok: false };
+    if (refused !== null) {
+      return refused;
     }
 
     screenshotInFlight = true;
@@ -3010,6 +3021,13 @@ const start = async (): Promise<void> => {
 
         if (screenshotInFlight) {
           return { message: "", ok: false };
+        }
+
+        // Before the draft is put aside: a refusal leaves nothing stashed behind.
+        const refused = refuseWithoutScreenAccess();
+
+        if (refused !== null) {
+          return refused;
         }
 
         return await takeScreenshot({
