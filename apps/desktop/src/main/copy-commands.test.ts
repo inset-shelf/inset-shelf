@@ -269,6 +269,9 @@ const setup = async (
   const unreadable = new Set<string>();
   // While `hold` is set, each staging waits for the test's "go".
   const staging = { hold: false, next: new EventTarget() };
+  // Each copy's folder of staged files, and whether it reached the clipboard.
+  const settled: (readonly [string, boolean])[] = [];
+  let folders = 0;
 
   const commands = createCopyCommands({
     home: "/Users/someone",
@@ -291,14 +294,21 @@ const setup = async (
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
     },
-    stageAttachment: async (_id, _attachment, name) => {
-      staged.push(name);
+    staging: {
+      open: () => `/tmp/staged/${(folders += 1)}`,
+      settle: async (folder, reached) => {
+        settled.push([folder, reached]);
+        await Promise.resolve();
+      },
+      stage: async (_folder, _attachment, name) => {
+        staged.push(name);
 
-      if (staging.hold) {
-        await once(staging.next, "go");
-      }
+        if (staging.hold) {
+          await once(staging.next, "go");
+        }
 
-      return unreadable.has(name) ? null : `/tmp/staged/${name}`;
+        return unreadable.has(name) ? null : `/tmp/staged/${name}`;
+      },
     },
   });
 
@@ -418,6 +428,7 @@ const setup = async (
     items: { drawing, file, image, picture: picture.id, shot, text },
     pngs,
     savedText,
+    settled,
     staged,
     staging,
     timers,
@@ -1328,6 +1339,39 @@ describe(createCopyCommands, () => {
     expect({ staged: shelf.staged, written: shelf.written }).toStrictEqual({
       staged: ["Quote 74.pdf", "Quote 76.pdf"],
       written: [],
+    });
+  });
+
+  it("stages each copy's files in a folder of its own, kept once the clipboard names them and removed when the copy is refused, and leaves them be for a copy without files", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [attachedFile(74), attachedFile(76)]);
+    await shelf.commands.copy(shelf.items.text);
+    await shelf.commands.copyDetails(shelf.items.text);
+    shelf.unreadable.add("Quote 76.pdf");
+    await shelf.commands.copy(shelf.items.text);
+    shelf.unreadable.clear();
+    shelf.disk.full = true;
+    shelf.controller.apply({
+      id: shelf.items.text,
+      text: "Call Rieder at 9",
+      type: "editText",
+    });
+
+    const unsaved = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      settled: shelf.settled,
+      unsaved: unsaved.ok,
+      written: shelf.written.length,
+    }).toStrictEqual({
+      settled: [
+        ["/tmp/staged/1", true],
+        ["/tmp/staged/2", false],
+        ["/tmp/staged/3", false],
+      ],
+      unsaved: false,
+      written: 2,
     });
   });
 

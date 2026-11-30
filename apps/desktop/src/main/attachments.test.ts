@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { attachmentName, entryName } from "@shared/entry";
@@ -11,14 +14,18 @@ import {
 } from "@shared/shelf";
 import type { Attachment, ShelfItem } from "@shared/shelf";
 import { parseShelfDocument } from "@shared/shelf-formats";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { addedNotice, noticeText } from "./added-file";
 import { attachResult, createAttachments } from "./attachments";
 import type { AttachmentDeps, DecodedImage } from "./attachments";
 import { attachedFileName } from "./export-name";
+import { createClipboardStaging, createDragStaging } from "./exports";
 import { selectionProblem, warningToUser } from "./selection-problem";
 import { createShelfController } from "./shelf-controller";
+
+// Staging never draws a picture.
+vi.mock(import("electron"), () => ({}));
 
 const uuid = (n: number) =>
   `7a3c9e1b-2d4f-4a6b-8c0d-1e2f3a4b5c${String(n).padStart(2, "0")}`;
@@ -44,7 +51,7 @@ const attachedFile = (n: number): Attachment => ({
 const setup = (
   held: number,
   overrides: Partial<
-    Pick<AttachmentDeps, "apply" | "clipboard" | "item" | "stat">
+    Pick<AttachmentDeps, "apply" | "clipboard" | "isStaged" | "item" | "stat">
   > = {}
 ) => {
   let next = 10;
@@ -106,7 +113,8 @@ const setup = (
       deleted.push(file);
       await Promise.resolve();
     },
-    isStaged: (file) => file.startsWith("/tmp/Inset Shelf/"),
+    isStaged:
+      overrides.isStaged ?? ((file) => file.startsWith("/tmp/Inset Shelf/")),
     item: overrides.item ?? controller.item,
     newAttachmentId: () => AttachmentIdSchema.parse(uuid((next += 1))),
     now: () => new Date("2026-11-21T09:00:00.000Z"),
@@ -315,6 +323,32 @@ describe(createAttachments, () => {
       attached: landed,
       message: `Attached 2 of 3. An item holds up to ${ATTACHMENTS_MAX}.`,
     });
+  });
+
+  it("attaches a file the shelf's own Copy put on the clipboard when it is pasted into another entry, and still skips a dragged-out copy dropped back", async () => {
+    const temp = mkdtempSync(path.join(tmpdir(), "inset-attachments-"));
+    const drags = createDragStaging(temp);
+    const clipboard = createClipboardStaging(temp);
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const copied = await clipboard.write(clipboard.open(), "Offer.pdf", png);
+
+    const { attachments, id, names } = setup(0, {
+      clipboard: async () =>
+        await Promise.resolve({ kind: "file" as const, path: copied }),
+      isStaged: drags.contains,
+    });
+
+    const pasted = await attachments.pasteImageTo(id, null);
+
+    const dropped = await attachments.attachFilesTo(id, [
+      drags.write("item-1", "Plan.pdf", png),
+    ]);
+
+    expect({
+      dropped: dropped.attached,
+      names: names(),
+      pasted: pasted.attached.length,
+    }).toStrictEqual({ dropped: [], names: ["Offer.pdf"], pasted: 1 });
   });
 
   it("ignores the shelf's own dragged-out copy dropped back, and names what can't be read", async () => {
