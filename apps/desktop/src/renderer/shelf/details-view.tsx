@@ -42,7 +42,7 @@ import type {
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import { appName, windowName } from "@shared/window-title";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,7 +59,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Truncated } from "@/shared/clamp";
+import { TOOLTIP_MAX, Truncated, tooltipText, useCut } from "@/shared/clamp";
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
@@ -1067,11 +1067,18 @@ const Content = ({
   item,
   onApply,
   onEdit,
+  onHide,
   onOpenLink,
   onStopEditing,
 }: Pick<
   DetailsProps,
-  "editing" | "item" | "onApply" | "onEdit" | "onOpenLink" | "onStopEditing"
+  | "editing"
+  | "item"
+  | "onApply"
+  | "onEdit"
+  | "onHide"
+  | "onOpenLink"
+  | "onStopEditing"
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
   const said = hasWords(item);
@@ -1084,6 +1091,7 @@ const Content = ({
         caretAt={caretAt}
         item={item}
         onDone={onStopEditing}
+        onHide={onHide}
         onSave={(text) => {
           onApply({ id: item.id, text, type: "editText" });
         }}
@@ -1396,17 +1404,47 @@ const addedText = (item: ShelfItem): string => {
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
 
-/** The folder a file came from, whole, from home as "~". */
-const FolderLine = ({ origin }: { readonly origin: string }) => (
-  <p className="text-muted-foreground flex min-w-0 items-start gap-1 text-xs">
-    <HugeiconsIcon className="mt-0.5 shrink-0" icon={Folder01Icon} size={12} />
-    <span className="min-w-0 wrap-anywhere">
-      {shownFolder(origin, use(HomeFolder))}
-    </span>
-  </p>
-);
+/**
+ * The folder a file came from, from home as "~", as a link that shows the
+ * file in Finder or File Explorer. On one line it loses its start, never its
+ * end, and its tooltip then gives it whole.
+ */
+const FolderLink = ({
+  onShow,
+  origin,
+}: {
+  readonly origin: string;
+  readonly onShow: () => void;
+}) => {
+  const folder = shownFolder(origin, use(HomeFolder));
+  const action = showFileAction(isMac);
+  const words = useRef<HTMLSpanElement>(null);
+  const cut = useCut(words);
+  const id = useId();
 
-/** Where the item came from (for the picked attachment, its folder, with Show in Finder) and the links copied with it; nothing when there are none. */
+  return (
+    <button
+      aria-describedby={id}
+      aria-label={action}
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
+      onClick={onShow}
+      title={
+        cut
+          ? `${tooltipText(folder, TOOLTIP_MAX - action.length - 1)}\n${action}`
+          : action
+      }
+      type="button"
+    >
+      <HugeiconsIcon className="shrink-0" icon={Folder01Icon} size={12} />
+      {/* Right to left, the line overflows at its start; the folder inside still reads left to right. */}
+      <span className="truncate text-left" dir="rtl" id={id} ref={words}>
+        <bdi dir="ltr">{folder}</bdi>
+      </span>
+    </button>
+  );
+};
+
+/** Where the item came from (for the picked attachment, its folder, which shows it in Finder) and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
@@ -1423,25 +1461,18 @@ const SourceField = ({
   return item.context === null &&
     origin === undefined &&
     item.links.length === 0 ? null : (
-    <Field
-      action={
-        origin === undefined || picked === null ? null : (
-          <Button
-            onClick={() => {
-              onShowFile(picked.id);
-            }}
-            size="xs"
-            variant="quiet"
-          >
-            {showFileAction(isMac)}
-          </Button>
-        )
-      }
-      icon={ArrowUpRight01Icon}
-      label="Source"
-    >
+    <Field icon={ArrowUpRight01Icon} label="Source">
       <div className="flex flex-col gap-1">
-        {origin === undefined ? null : <FolderLine origin={origin} />}
+        {origin === undefined || picked === null ? null : (
+          <div className="flex min-w-0">
+            <FolderLink
+              onShow={() => {
+                onShowFile(picked.id);
+              }}
+              origin={origin}
+            />
+          </div>
+        )}
         {item.context === null ? null : (
           <div className="flex min-w-0">
             <SourceLine
@@ -1672,6 +1703,7 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onApply={props.onApply}
           onEdit={props.onEdit}
+          onHide={props.onHide}
           onOpenLink={props.onOpenLink}
           onStopEditing={props.onStopEditing}
         />

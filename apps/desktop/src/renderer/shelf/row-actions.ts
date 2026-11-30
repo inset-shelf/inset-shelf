@@ -38,6 +38,7 @@ export interface RowActions {
   readonly dropProps: (item: ShelfItem, open: boolean) => Partial<RowDropProps>;
   readonly edit: (id: ItemId) => void;
   readonly editText: (id: ItemId, text: string) => void;
+  readonly hide: () => void;
   readonly openAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly openLink: (id: ItemId, url?: string) => void;
   readonly pick: (id: ItemId, mode: "toggle" | "range") => void;
@@ -77,6 +78,9 @@ export const useRowActions = (actions: RowActions): RowActions => {
       },
       editText: (id, text) => {
         latest.current.editText(id, text);
+      },
+      hide: () => {
+        latest.current.hide();
       },
       openAttachment: (id, attachmentId) => {
         latest.current.openAttachment(id, attachmentId);
@@ -180,6 +184,9 @@ export const bindRow = (
     },
     onEditText: (text) => {
       actions.editText(id, text);
+    },
+    onHide: () => {
+      actions.hide();
     },
     onOpenAttachment: (attachmentId) => {
       actions.openAttachment(id, attachmentId);
