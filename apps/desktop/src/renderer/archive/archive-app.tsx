@@ -990,17 +990,26 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
   const copyCommand = (
     kind: "copy" | "copyDetails" | "copyWithLink" | "copyList"
   ): void => {
+    const several = pickedItems.length > 1;
+
     if (kind === "copy" && inTextContext()) {
       api.nativeEdit("copy");
-    } else if (pickedItems.length > 1) {
-      // Several picked: every copy is a list, as the menu's Copy is.
+    } else if (kind === "copyDetails" || kind === "copyWithLink") {
+      // One note's details or link, as on the shelf: nothing with several picked.
+      if (several || selected === undefined) {
+        return;
+      }
+
+      if (kind === "copyDetails") {
+        copyDetailsOf(selected.id);
+      } else {
+        copyWithLinkOf(selected.id);
+      }
+    } else if (several) {
+      // Copy and Copy as List with several picked copy them as a list.
       copyArchiveList(pickedItems);
     } else if (selected === undefined) {
       // Nothing to copy.
-    } else if (kind === "copyDetails") {
-      copyDetailsOf(selected.id);
-    } else if (kind === "copyWithLink") {
-      copyWithLinkOf(selected.id);
     } else if (kind === "copyList") {
       copyArchiveList([selected]);
     } else {

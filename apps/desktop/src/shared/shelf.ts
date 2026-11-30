@@ -945,7 +945,11 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
       ? [
           {
             ...item,
-            archivedFrom: removed.name,
+            // Already moved here from a deleted section: it keeps that section's name.
+            archivedFrom:
+              item.archivedSectionGone === true
+                ? (item.archivedFrom ?? removed.name)
+                : removed.name,
             archivedSectionGone: true,
             sectionId: activeSectionId,
           },

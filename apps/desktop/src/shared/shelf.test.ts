@@ -1272,6 +1272,46 @@ describe("archive", () => {
     expect(back?.archivedSectionGone).toBeUndefined();
   });
 
+  it("keeps an archived item's first section name when the section it moved to is deleted too", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Later", type: "compose" },
+        { text: "# Work", type: "compose" },
+        { text: "Work note", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, later, work] = filled.sections;
+    const [note] = filled.items;
+
+    if (later === undefined || work === undefined || note === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [note.id], type: "archive" },
+        { id: later.id, type: "selectSection" },
+        { id: work.id, type: "removeSection" },
+        { id: later.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const kept = deleted.items.find((item) => item.id === note.id);
+    const sectionIds = new Set(deleted.sections.map((section) => section.id));
+
+    expect(
+      kept === undefined ? null : archivedSectionName(kept, deleted.sections)
+    ).toBe("Work");
+    expect(kept !== undefined && sectionIds.has(kept.sectionId)).toBeTruthy();
+  });
+
   it("undoes a restore with the item's archive date and section as they were", () => {
     const e = env();
 

@@ -6394,6 +6394,42 @@ const SCENES: readonly Scene[] = [
     name: "archive-tall-image-pins",
     page: "archive",
   },
+  {
+    // Copy with Details and Copy with Link are for one note: with two picked they copy nothing, not a list.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page
+        .getByRole("button", { name: "Book the movers for Monday" })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Login screen: three things to fix before release",
+        })
+        .click({ modifiers: [mod] });
+
+      for (const kind of ["copyDetails", "copyWithLink", "copyList"]) {
+        // oxlint-disable-next-line no-await-in-loop -- each menu command in turn.
+        await page.evaluate(
+          `globalThis.__emit("command", ${JSON.stringify({ kind })})`
+        );
+      }
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const copies = sent
+        .filter((each) => each.call.startsWith("copy"))
+        .map((each) => each.call);
+
+      return isDeepStrictEqual(copies, ["copyList"])
+        ? null
+        : `with two picked only Copy as List may copy, sent ${copies.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-copy-variants-picked",
+    page: "archive",
+  },
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {

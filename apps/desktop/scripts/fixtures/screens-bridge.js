@@ -337,6 +337,9 @@ if (page === "archive") {
       apply: logged("apply", nothing),
       close: logged("close", nothing),
       copy: copied,
+      copyDetails: logged("copyDetails", copied),
+      copyList: logged("copyList", copied),
+      copyWithLink: logged("copyWithLink", copied),
       getView: resolved(data.view),
       menuOpen: (open) => {
         globalThis.__menuOpen.push(open);
