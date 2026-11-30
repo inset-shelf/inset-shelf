@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { CaptureDetails } from "./capture-details";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
 import { defineContract, event, invoke, out, send } from "./ipc";
@@ -11,10 +12,15 @@ import type { OnboardingView } from "./onboarding";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
 import {
+  DESCRIPTION_MAX,
+  DueSchema,
   ItemIdSchema,
   PinsSchema,
+  SECTION_NAME_MAX,
   SectionIdSchema,
   ShelfOpSchema,
+  STEP_TEXT_MAX,
+  STEPS_MAX,
   TEXT_MAX,
   WindowIdSchema,
 } from "./shelf";
@@ -123,7 +129,8 @@ export type ShelfCommand =
   | { readonly kind: "selectAll" }
   /** Edit › Clear Checked Items: the shelf asks first. */
   | { readonly kind: "clearDone" }
-  | { readonly kind: "newNote" }
+  /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
+  | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
   | { readonly kind: "copy" }
@@ -305,7 +312,14 @@ export interface SectionSummary {
   readonly name: string;
 }
 
+/** Raw accelerators (toggleShelf may be a double tap), formatted where shown; null when unset. */
 export interface AddMenuShortcuts {
+  readonly attachFiles: string | null;
+  readonly description: string | null;
+  readonly due: string | null;
+  readonly steps: string | null;
+  readonly takeScreenshot: string | null;
+  readonly toggleShelf: string | null;
   readonly newDrawing: string | null;
   readonly newWindowLink: string | null;
 }
@@ -315,6 +329,12 @@ export interface CaptureSelection {
   readonly context: ItemContext | null;
 }
 
+/** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
+export interface CaptureDraft {
+  readonly text: string;
+  readonly details: CaptureDetails | null;
+}
+
 /** What the floating Quick Capture window shows. */
 export interface CaptureView {
   readonly seq: number;
@@ -322,6 +342,10 @@ export interface CaptureView {
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
+  /** The draft put aside before an attach, drawing, link, or screenshot, put back in the fields. */
+  readonly draft?: CaptureDraft;
+  /** Why the window came back, as after a screenshot that could not be saved. */
+  readonly error?: string;
 }
 
 export type CaptureSubmitResult =
@@ -359,20 +383,66 @@ const LocalPathsInput = z
   .min(1)
   .max(50);
 
+const CaptureDetailsFields = {
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  due: DueSchema.nullable().optional(),
+  steps: z
+    .array(z.string().max(STEP_TEXT_MAX))
+    .max(STEPS_MAX)
+    .readonly()
+    .optional(),
+};
+
+/** What the page holds when an action hides it; main keeps it aside for the next open. */
+const CaptureDraftInput = z.object({
+  details: z.object(CaptureDetailsFields).nullable(),
+  keepSelection: z.boolean(),
+  text: z.string().max(TEXT_MAX),
+});
+
+const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
+
+interface OpenShelfCommand {
+  readonly kind: "openShelf";
+}
+
+/** The menu's Attach Files, New Drawing and New Window Link, run through the page's seq guard. */
+interface CaptureMenuCommand {
+  readonly kind:
+    | "attachFiles"
+    | "description"
+    | "due"
+    | "newDrawing"
+    | "newWindowLink"
+    | "steps"
+    | "takeScreenshot";
+}
+
+/** Something main asks the capture page to do; a new kind is one more `|` member. */
+export type CaptureCommand = OpenShelfCommand | CaptureMenuCommand;
+
 export const captureContract = defineContract({
-  events: { view: event<CaptureView | null>() },
+  events: {
+    command: event<CaptureCommand>(),
+    view: event<CaptureView | null>(),
+  },
   global: "insetCapture",
   methods: {
     /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
     addFiles: invoke(LocalPathsInput, out<ActionResult>()),
-    attachFiles: send(Seq),
+    attachFiles: send(CaptureActionInput),
+    /** Creates the section (or picks it if it exists) and makes it active. */
+    createSection: send(
+      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
+    ),
     dismiss: send(Seq),
     fitHeight: send(z.number().int().min(80).max(700)),
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
-    newDrawing: send(Seq),
-    newWindowLink: send(Seq),
-    openShelf: send(Seq),
+    newDrawing: send(CaptureActionInput),
+    newWindowLink: send(CaptureActionInput),
+    /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
+    openShelf: send(CaptureActionInput),
     pasteImage: invoke(
       z.object({
         bytes: z
@@ -386,8 +456,19 @@ export const captureContract = defineContract({
     ),
     selectSection: send(SectionIdSchema),
     setHasDraft: send(z.boolean()),
+    /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
+    takeScreenshot: invoke(
+      z.object({
+        draft: CaptureDraftInput,
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
     submit: invoke(
       z.object({
+        ...CaptureDetailsFields,
         keepSelection: z.boolean(),
         sectionId: SectionIdSchema,
         seq: Seq,

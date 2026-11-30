@@ -209,6 +209,7 @@ if (page === "shelf") {
 
   /** Keyboard Shortcuts' keys, as main keeps them: `shortcuts` in a scene's data changes some. */
   const DEFAULT_KEYS = {
+    attachFiles: "Shift+CommandOrControl+A",
     captureSelection: "DoubleShift",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
@@ -225,6 +226,7 @@ if (page === "shelf") {
     settings: "CommandOrControl+,",
     shortcuts: "CommandOrControl+/",
     steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
   };
 
@@ -410,6 +412,7 @@ if (page === "drawing") {
 if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
+      createSection: logged("createSection", nothing),
       dismiss: logged("dismiss", nothing),
       fitHeight: nothing,
       getView: resolved(data.view),

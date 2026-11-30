@@ -196,7 +196,16 @@ const makeView = (overrides: Partial<CaptureView> = {}): CaptureView => ({
   sections: [{ id: SECTION_ID, name: "Inbox" }],
   selection: null,
   seq: 1,
-  shortcuts: { newDrawing: "⌥⌘N", newWindowLink: "⇧⌘L" },
+  shortcuts: {
+    attachFiles: "Shift+CommandOrControl+A",
+    description: "CommandOrControl+D",
+    due: "Shift+CommandOrControl+D",
+    newDrawing: "Alt+CommandOrControl+N",
+    newWindowLink: "Shift+CommandOrControl+L",
+    steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
+    toggleShelf: "Control+Alt+S",
+  },
   ...overrides,
 });
 
@@ -388,6 +397,97 @@ describe(createCaptureWindow, () => {
         selection: { context: null, text: "Selected text" },
       })
     );
+
+    for (const fn of record?.listeners.get("blur") ?? []) {
+      fn();
+    }
+
+    expect(capture.isVisible()).toBeTruthy();
+  });
+
+  it("ignores a blur after hide and does not re-notify the view listener", () => {
+    const capture = createCaptureWindow({
+      hasOtherVisibleWindow: () => false,
+      preload: "/preload/capture.cjs",
+      url: "inset://app/capture.html",
+    });
+
+    const [record] = electronState.records;
+    const pushed: (CaptureView | null)[] = [];
+
+    capture.onView((view) => {
+      pushed.push(view);
+    });
+
+    capture.show(makeView());
+    capture.hide({ returnFocus: false });
+
+    for (const fn of record?.listeners.get("blur") ?? []) {
+      fn();
+    }
+
+    expect({
+      appHideCalls: electronState.appHide.mock.calls.length,
+      pushed: pushed.length,
+      view: capture.view(),
+      visible: capture.isVisible(),
+    }).toStrictEqual({
+      appHideCalls: 0,
+      pushed: 2,
+      view: null,
+      visible: false,
+    });
+  });
+
+  it("resets the draft flag on show so an empty capture after a drafted one closes on blur", () => {
+    const capture = createCaptureWindow({
+      hasOtherVisibleWindow: () => false,
+      preload: "/preload/capture.cjs",
+      url: "inset://app/capture.html",
+    });
+
+    const [record] = electronState.records;
+
+    capture.show(makeView());
+    capture.setHasDraft(true);
+    capture.show(makeView({ seq: 2 }));
+
+    for (const fn of record?.listeners.get("blur") ?? []) {
+      fn();
+    }
+
+    expect({
+      view: capture.view(),
+      visible: capture.isVisible(),
+    }).toStrictEqual({ view: null, visible: false });
+  });
+
+  it("survives a blur right after an explicit screenshot-flow hide", () => {
+    const capture = createCaptureWindow({
+      hasOtherVisibleWindow: () => false,
+      preload: "/preload/capture.cjs",
+      url: "inset://app/capture.html",
+    });
+
+    const [record] = electronState.records;
+
+    capture.show(makeView());
+    capture.setHasDraft(true);
+    capture.hide({ returnFocus: false });
+
+    expect(() => {
+      for (const fn of record?.listeners.get("blur") ?? []) {
+        fn();
+      }
+    }).not.toThrow();
+    expect({
+      appHideCalls: electronState.appHide.mock.calls.length,
+      view: capture.view(),
+    }).toStrictEqual({ appHideCalls: 0, view: null });
+
+    // Reopening with a draft afterwards starts clean again.
+    capture.show(makeView({ seq: 2 }));
+    capture.setHasDraft(true);
 
     for (const fn of record?.listeners.get("blur") ?? []) {
       fn();

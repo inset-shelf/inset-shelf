@@ -58,6 +58,7 @@ import { editorWithFocus } from "./markdown-field";
 import type { MarkdownFieldHandle } from "./markdown-field";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
+import { mergeDraft } from "./merge-draft";
 import { QuitPromptDialog } from "./quit-prompt";
 import {
   DueSuggestions,
@@ -1550,6 +1551,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "newNote": {
         closeDetails();
+
+        if (command.text !== undefined) {
+          const { text } = command;
+
+          setDraft((current) => mergeDraft(current, text));
+        }
+
         requestAnimationFrame(focusComposer);
         break;
       }

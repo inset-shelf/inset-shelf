@@ -119,6 +119,23 @@ describe(changeShortcut, () => {
     ).toMatchObject({ ok: false });
   });
 
+  it("takes the Quick Capture defaults without a conflict, and keeps ⌘S for choosing a section", () => {
+    for (const mac of [true, false]) {
+      for (const id of ["attachFiles", "takeScreenshot"] as const) {
+        expect(
+          changeShortcut({}, id, SHORTCUTS[id].default, mac)
+        ).toMatchObject({ ok: true });
+      }
+
+      expect(
+        changeShortcut({}, "newNote", "CommandOrControl+S", mac)
+      ).toStrictEqual({
+        message: `${mac ? "⌘" : "Ctrl+"}S is already used by Choose a section in Quick Capture.`,
+        ok: false,
+      });
+    }
+  });
+
   it("refuses the keys the shelf keeps for itself", () => {
     expect(
       changeShortcut({}, "newNote", "CommandOrControl+C", false)

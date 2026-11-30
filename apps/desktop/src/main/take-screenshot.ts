@@ -1,0 +1,172 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+
+import { clipboard, shell } from "electron";
+import { z } from "zod";
+
+import type { ClipboardSequence } from "./clipboard-privacy";
+import { readScreenshotPng } from "./screenshot-clipboard";
+
+const ExitError = z.object({ code: z.number().int() });
+
+// oxlint-disable-next-line strict-void-return -- node types execFile's callback overloads for promisify only loosely.
+const execFileAsync = promisify(execFile);
+
+const WINDOWS_POLL_MS = 250;
+
+// The snip tool reports no cancel: Quick Capture stays hidden this long, its draft stashed meanwhile.
+const WINDOWS_TIMEOUT_MS = 30_000;
+
+/** Each seam may answer at once or later. */
+type Soon<T> = T | Promise<T>;
+
+export interface ScreenshotTakerSeams {
+  readonly platform: NodeJS.Platform;
+  /** Runs a program to its end; its exit code, or null when it could not start. */
+  readonly run: (
+    command: string,
+    args: readonly string[]
+  ) => Soon<number | null>;
+  readonly readFile: (file: string) => Soon<Uint8Array>;
+  readonly removeFile: (file: string) => Soon<void>;
+  readonly tempPath: () => string;
+  readonly openExternal: (url: string) => Soon<void>;
+  readonly clipboard: {
+    readonly sequence: () => Soon<number | null>;
+    /** The PNG on the clipboard at change `sequence`, or null when it holds none, is private, or moved on. */
+    readonly readPng: (sequence: number) => Soon<Uint8Array | null>;
+  };
+  readonly wait: (ms: number) => Soon<void>;
+  readonly now?: () => number;
+}
+
+export interface ScreenshotTaker {
+  /** The PNG the user selected, or null when they cancelled or it failed. */
+  readonly take: () => Promise<Uint8Array | null>;
+}
+
+export const createScreenshotTaker = (
+  seams: ScreenshotTakerSeams
+): ScreenshotTaker => {
+  const now = seams.now ?? Date.now;
+
+  const takeOnMac = async (): Promise<Uint8Array | null> => {
+    const file = seams.tempPath();
+
+    try {
+      const code = await seams.run("/usr/bin/screencapture", [
+        "-i",
+        "-x",
+        file,
+      ]);
+
+      if (code !== 0) {
+        return null;
+      }
+
+      // Cancelling (Esc) writes no file.
+      const bytes = await seams.readFile(file);
+
+      return bytes.byteLength === 0 ? null : bytes;
+    } catch {
+      return null;
+    } finally {
+      try {
+        await seams.removeFile(file);
+      } catch {
+        // Already gone.
+      }
+    }
+  };
+
+  const takeOnWindows = async (): Promise<Uint8Array | null> => {
+    const before = await seams.clipboard.sequence();
+
+    await seams.openExternal("ms-screenclip:");
+
+    // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
+    const start = now();
+    let seen = before;
+
+    // Each poll waits for the one before: the clipboard is read in turn, not at once.
+    /* oxlint-disable no-await-in-loop */
+    while (now() - start < WINDOWS_TIMEOUT_MS) {
+      await seams.wait(WINDOWS_POLL_MS);
+
+      const current = await seams.clipboard.sequence();
+
+      if (current !== null && current !== seen) {
+        seen = current;
+
+        const png = await seams.clipboard.readPng(current);
+
+        if (png !== null && png.byteLength > 0) {
+          return png;
+        }
+      }
+    }
+    /* oxlint-enable no-await-in-loop */
+
+    return null;
+  };
+
+  return {
+    take: async () => {
+      try {
+        if (seams.platform === "darwin") {
+          return await takeOnMac();
+        }
+
+        return seams.platform === "win32" ? await takeOnWindows() : null;
+      } catch {
+        return null;
+      }
+    },
+  };
+};
+
+/** The app's own taker, on the real platform. */
+export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
+  createScreenshotTaker({
+    clipboard: {
+      readPng: async (expected) => {
+        const blob = await readScreenshotPng(
+          expected,
+          async () => await clipboard.read(),
+          sequence
+        );
+
+        return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
+      },
+      sequence,
+    },
+    openExternal: async (url) => {
+      await shell.openExternal(url);
+    },
+    platform: process.platform,
+    readFile: async (file) => await readFile(file),
+    removeFile: async (file) => {
+      await rm(file, { force: true });
+    },
+    run: async (command, args) => {
+      try {
+        await execFileAsync(command, [...args]);
+
+        return 0;
+      } catch (error) {
+        // A non-zero exit carries its code; one that never started carries none.
+        const exit = ExitError.safeParse(error);
+
+        return exit.success ? exit.data.code : null;
+      }
+    },
+    tempPath: () => path.join(tmpdir(), `inset-shot-${randomUUID()}.png`),
+    wait: async (ms) => {
+      await sleep(ms);
+    },
+  });

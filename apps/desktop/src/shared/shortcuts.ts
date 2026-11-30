@@ -55,6 +55,13 @@ export const shortcutSheet = (
     };
   };
 
+  /** The current keys of a shortcut that is changed elsewhere in the sheet, so no id: it can't be edited twice. */
+  const fixed = (id: ShortcutId, label: string): ShortcutRow => {
+    const binding = keys[id];
+
+    return { keys: binding === null ? [] : [bindingText(binding, mac)], label };
+  };
+
   const click = mac ? "⌘-click" : "Ctrl+click";
   const rangeClick = mac ? "⇧-click" : "Shift+click";
 
@@ -76,6 +83,25 @@ export const shortcutSheet = (
         },
       ],
       title: "Capture",
+    },
+    {
+      rows: [
+        { keys: [k("Enter")], label: "Save" },
+        { keys: [k("Shift+Enter")], label: "New line" },
+        { keys: [k("CommandOrControl+S")], label: "Choose a section" },
+        {
+          keys: [`${k("CommandOrControl+1")}–9`],
+          label: "Choose a section by number",
+        },
+        own("attachFiles"),
+        own("takeScreenshot"),
+        fixed("description", "Add a description"),
+        fixed("steps", "Add next steps"),
+        fixed("due", "Set a due date"),
+        fixed("toggleShelf", "Open Inset Shelf"),
+        { keys: ["Esc"], label: "Clear the text, then close" },
+      ],
+      title: "Quick Capture",
     },
     {
       rows: [

@@ -99,6 +99,8 @@ describe(matchesAccelerator, () => {
 });
 
 const actions: AppMenuActions = {
+  attachFiles: vi.fn<() => void>(),
+  takeScreenshot: vi.fn<() => void>(),
   checkForUpdates: vi.fn<() => void>(),
   downloadUpdate: vi.fn<() => void>(),
   clearDone: vi.fn<() => void>(),

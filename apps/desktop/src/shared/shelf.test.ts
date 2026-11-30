@@ -14,6 +14,7 @@ import {
   ItemIdSchema,
   NO_META,
   parseComposer,
+  sectionTag,
   SectionIdSchema,
   ShelfDocSchema,
   StoredFileSchema,
@@ -96,6 +97,72 @@ describe(parseComposer, () => {
       text: "# Title\nbody",
     });
     expect(parseComposer("  \n ")).toStrictEqual({ kind: "empty" });
+  });
+});
+
+const tagId = (n: number) =>
+  SectionIdSchema.parse(
+    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+  );
+
+describe(sectionTag, () => {
+  const sections = [
+    { id: tagId(1), name: "Work" },
+    { id: tagId(2), name: "Work Stuff" },
+    { id: tagId(3), name: "Ideas" },
+  ];
+
+  it("matches a trailing #Section and strips it", () => {
+    expect(sectionTag("buy milk #Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "buy milk",
+    });
+  });
+
+  it("matches case-insensitively and returns the real name", () => {
+    expect(sectionTag("x #iDeAs", sections)?.name).toBe("Ideas");
+  });
+
+  it("picks the longest matching name", () => {
+    expect(sectionTag("x #Work Stuff", sections)).toStrictEqual({
+      name: "Work Stuff",
+      sectionId: tagId(2),
+      text: "x",
+    });
+    expect(sectionTag("x #Work", sections)?.sectionId).toBe(tagId(1));
+  });
+
+  it("needs whitespace or the start before the #", () => {
+    expect(sectionTag("C#Ideas", sections)).toBeNull();
+    expect(sectionTag("issue#Work", sections)).toBeNull();
+  });
+
+  it("leaves the whole-text # Name command alone", () => {
+    expect(sectionTag("# Ideas", sections)).toBeNull();
+    expect(sectionTag("x # Ideas", sections)).toBeNull();
+  });
+
+  it("ignores unknown names", () => {
+    expect(sectionTag("x #Nope", sections)).toBeNull();
+    expect(sectionTag("x #Ideas more", sections)).toBeNull();
+  });
+
+  it("only looks at the end of the last line", () => {
+    expect(sectionTag("a\nb #Ideas", sections)?.text).toBe("a\nb");
+    expect(sectionTag("a #Ideas\nb", sections)).toBeNull();
+  });
+
+  it("ignores trailing whitespace", () => {
+    expect(sectionTag("x #Ideas  \n ", sections)?.text).toBe("x");
+  });
+
+  it("accepts tag-only text with an empty body", () => {
+    expect(sectionTag("#Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "",
+    });
   });
 });
 

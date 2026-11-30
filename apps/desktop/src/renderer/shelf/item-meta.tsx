@@ -50,8 +50,6 @@ import {
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 
-import { keysText, useShortcuts } from "./use-shortcuts";
-
 const BADGE_TONE: Readonly<Record<DueBucket | "plain", string>> = {
   later: "bg-foreground/[0.06] text-muted-foreground",
   overdue: "bg-destructive/12 text-destructive",
@@ -347,22 +345,33 @@ const WEEK_START = weekStartDay();
 export const DueMenu = ({
   children,
   due,
+  keys,
   now,
+  onCalendarOpenChange,
   onOpenChange,
   onSet,
   open,
 }: {
   readonly children: ReactNode;
   readonly due: string | null;
+  /** The Due shortcut as text, passed in so the capture window needs no shelf bridge. */
+  readonly keys: string | null;
   readonly now: Date;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Pick a date…'s calendar opened or closed, for a window that makes room for it. */
+  readonly onCalendarOpenChange?: (open: boolean) => void;
   readonly onSet: (due: string | null) => void;
 }) => {
   const [calendar, setCalendar] = useState(false);
+
+  const showCalendar = (next: boolean): void => {
+    setCalendar(next);
+    onCalendarOpenChange?.(next);
+  };
+
   // Pick a date… opens the calendar once the menu has closed, so the menu doesn't take focus back to the trigger.
   const pickDate = useRef(false);
-  const dueKeys = keysText(useShortcuts().due);
   const trigger = useRef<HTMLButtonElement>(null);
   // A press outside closed the calendar: the keyboard goes where that press aims, not back to Due.
   const pressedOutside = useRef(false);
@@ -375,7 +384,7 @@ export const DueMenu = ({
   const day = due === null ? undefined : (parseDay(due) ?? undefined);
 
   return (
-    <Popover onOpenChange={setCalendar} open={calendar}>
+    <Popover onOpenChange={showCalendar} open={calendar}>
       <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
         <PopoverAnchor asChild>
           <DropdownMenuTrigger asChild ref={trigger}>
@@ -389,13 +398,13 @@ export const DueMenu = ({
             if (pickDate.current) {
               event.preventDefault();
               pickDate.current = false;
-              setCalendar(true);
+              showCalendar(true);
             }
           }}
         >
           <DropdownMenuLabel className="flex items-center justify-between">
             Due
-            {dueKeys === null ? null : <Kbd>{dueKeys}</Kbd>}
+            {keys === null ? null : <Kbd>{keys}</Kbd>}
           </DropdownMenuLabel>
           {DUE_CHOICES.map((choice) => {
             const choiceDay = dueFor(choice, now);
@@ -497,7 +506,7 @@ export const DueMenu = ({
               onSet(isoDay(picked));
             }
 
-            setCalendar(false);
+            showCalendar(false);
           }}
           selected={day}
           today={now}

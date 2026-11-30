@@ -31,6 +31,46 @@ describe(shortcutSheet, () => {
     ]);
   });
 
+  it("has a Quick Capture group after Capture, its fixed rows showing the current keys", () => {
+    const groups = shortcutSheet(
+      true,
+      resolveShortcuts({ description: "CommandOrControl+E", due: null }, true)
+    );
+
+    const titles = groups.map((group) => group.title);
+
+    const group = groups.find(
+      (candidate) => candidate.title === "Quick Capture"
+    );
+
+    expect(titles.indexOf("Quick Capture")).toBe(titles.indexOf("Capture") + 1);
+    expect(group?.rows.map((row) => row.label)).toStrictEqual([
+      "Save",
+      "New line",
+      "Choose a section",
+      "Choose a section by number",
+      "Attach files",
+      "Take a screenshot",
+      "Add a description",
+      "Add next steps",
+      "Set a due date",
+      "Open Inset Shelf",
+      "Clear the text, then close",
+    ]);
+    expect(
+      group?.rows.find((row) => row.label === "Add a description")
+    ).toStrictEqual({
+      keys: ["⌘E"],
+      label: "Add a description",
+    });
+    expect(
+      group?.rows.find((row) => row.label === "Set a due date")?.keys
+    ).toStrictEqual([]);
+    expect(group?.rows.find((row) => row.label === "Attach files")?.id).toBe(
+      "attachFiles"
+    );
+  });
+
   it("lists every shortcut the user can change once, with the user's keys", () => {
     const rows = shortcutSheet(
       true,

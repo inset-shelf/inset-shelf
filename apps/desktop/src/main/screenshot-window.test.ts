@@ -216,7 +216,16 @@ const makeView = (overrides: Partial<ScreenshotView> = {}): ScreenshotView => ({
   imageUrl: "inset://shot/abc123",
   sections: [{ id: SECTION_ID, name: "Inbox" }],
   seq: 1,
-  shortcuts: { newDrawing: "⌥⌘N", newWindowLink: "⇧⌘L" },
+  shortcuts: {
+    attachFiles: "Shift+CommandOrControl+A",
+    description: "CommandOrControl+D",
+    due: "Shift+CommandOrControl+D",
+    newDrawing: "Alt+CommandOrControl+N",
+    newWindowLink: "Shift+CommandOrControl+L",
+    steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
+    toggleShelf: "Control+Alt+S",
+  },
   widthPx: 600,
   ...overrides,
 });

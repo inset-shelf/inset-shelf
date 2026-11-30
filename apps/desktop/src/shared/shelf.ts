@@ -556,6 +556,43 @@ export const parseComposer = (raw: string): ComposerEntry => {
     : { kind: "section", name: name.slice(0, SECTION_NAME_MAX) };
 };
 
+/**
+ * A trailing "#Section" on a note files it there instead of the active section.
+ * Only existing names match (longest wins); "# Name" is the section command, not a tag.
+ */
+export const sectionTag = (
+  text: string,
+  sections: readonly { readonly id: SectionId; readonly name: string }[]
+): { sectionId: SectionId; name: string; text: string } | null => {
+  const trimmed = text.trim();
+
+  if (parseComposer(trimmed).kind === "section") {
+    return null;
+  }
+
+  const lastLine = trimmed.slice(trimmed.lastIndexOf("\n") + 1).toLowerCase();
+  const byLength = sections.toSorted((a, b) => b.name.length - a.name.length);
+
+  for (const section of byLength) {
+    const tag = `#${section.name.toLowerCase()}`;
+    const start = lastLine.length - tag.length;
+
+    if (
+      section.name !== "" &&
+      lastLine.endsWith(tag) &&
+      (start === 0 || /\s/u.test(lastLine[start - 1] ?? ""))
+    ) {
+      return {
+        name: section.name,
+        sectionId: section.id,
+        text: trimmed.slice(0, trimmed.length - tag.length).trimEnd(),
+      };
+    }
+  }
+
+  return null;
+};
+
 /** Operations the shelf window may request. Images are only added by the main process. */
 export const ShelfOpSchema = z.discriminatedUnion("type", [
   z.object({ text: z.string().max(TEXT_MAX), type: z.literal("compose") }),

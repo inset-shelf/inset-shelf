@@ -1,17 +1,20 @@
 import {
   AppWindowIcon,
-  ArrowDown01Icon,
   Attachment01Icon,
+  Calendar03Icon,
+  CheckListIcon,
+  CropIcon,
   Edit02Icon,
   PlusSignIcon,
   SidebarRightIcon,
-  Tick02Icon,
+  TextAlignLeftIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type { AddMenuShortcuts, SectionSummary } from "@shared/contracts";
-import { DEFAULT_SECTION_NAME, parseComposer, TEXT_MAX } from "@shared/shelf";
+import { bindingText } from "@shared/keybindings";
+import { DEFAULT_SECTION_NAME, parseComposer, sectionTag } from "@shared/shelf";
 import type { SectionId } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -21,9 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -31,6 +32,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
   TooltipContent,
@@ -41,6 +43,9 @@ import { MarkdownField } from "@/shelf/markdown-field";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
 
+import { resolveSubmit } from "./resolve-submit";
+import { SectionPicker } from "./section-picker";
+
 export interface QuickCaptureComposerProps {
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
@@ -48,7 +53,9 @@ export interface QuickCaptureComposerProps {
   readonly shortcuts: AddMenuShortcuts;
   readonly text: string;
   readonly onTextChange: (text: string) => void;
-  readonly onSubmit: (markdown: string) => void;
+  /** `sectionId` is set when a trailing #tag named another section. */
+  readonly onSubmit: (markdown: string, sectionId?: SectionId) => void;
+  readonly onCreateSection?: (name: string) => void;
   readonly onEscape: () => void;
   readonly placeholder: string;
   readonly ariaLabel: string;
@@ -75,74 +82,6 @@ const restoreFieldFocus = (
   event.preventDefault();
   field.current?.focus();
 };
-
-const SectionMenu = ({
-  activeSectionId,
-  activeSectionName,
-  field,
-  onOpenChange,
-  onSelectSection,
-  open,
-  sections,
-}: {
-  readonly sections: readonly SectionSummary[];
-  readonly activeSectionId: SectionId;
-  readonly activeSectionName: string;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onSelectSection: (id: SectionId) => void;
-  readonly field: { readonly current: MarkdownFieldHandle | null };
-}) => (
-  <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
-    <DropdownMenuTrigger asChild>
-      <Button
-        aria-label={`Section: ${activeSectionName}`}
-        className="max-w-44"
-        size="xs"
-        type="button"
-        variant="secondary"
-      >
-        <span className="truncate">{activeSectionName}</span>
-        <HugeiconsIcon
-          className="text-muted-foreground shrink-0"
-          icon={ArrowDown01Icon}
-        />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="start"
-      onCloseAutoFocus={(event) => {
-        restoreFieldFocus(field, event);
-      }}
-    >
-      <DropdownMenuLabel>Section</DropdownMenuLabel>
-      <DropdownMenuSeparator />
-      {sections.map((section, index) => (
-        <DropdownMenuItem
-          data-accelerator={
-            index < 9 ? `CommandOrControl+${index + 1}` : undefined
-          }
-          key={section.id}
-          onSelect={() => {
-            onSelectSection(section.id);
-          }}
-        >
-          <span className="flex size-4 shrink-0 items-center justify-center">
-            {section.id === activeSectionId ? (
-              <HugeiconsIcon icon={Tick02Icon} />
-            ) : null}
-          </span>
-          <span className="min-w-0 flex-1 truncate">{section.name}</span>
-          {index < 9 ? (
-            <DropdownMenuShortcut>
-              {keyText(`CommandOrControl+${index + 1}`, isMac)}
-            </DropdownMenuShortcut>
-          ) : null}
-        </DropdownMenuItem>
-      ))}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
 
 const ComposerAddMenu = ({
   actions,
@@ -173,6 +112,7 @@ const ComposerAddMenu = ({
         onSelect={() => {
           actions.attachFiles();
         }}
+        shortcut={shortcuts.attachFiles ?? undefined}
       >
         <HugeiconsIcon icon={Attachment01Icon} />
         Attach Files
@@ -195,6 +135,49 @@ const ComposerAddMenu = ({
         <HugeiconsIcon icon={AppWindowIcon} />
         New Window Link…
       </DropdownMenuItem>
+      {actions.takeScreenshot === undefined ? null : (
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.takeScreenshot?.();
+          }}
+          shortcut={shortcuts.takeScreenshot ?? undefined}
+        >
+          <HugeiconsIcon icon={CropIcon} />
+          Take Screenshot
+        </DropdownMenuItem>
+      )}
+      {actions.details === undefined ? null : (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              actions.details?.description();
+            }}
+            shortcut={shortcuts.description ?? undefined}
+          >
+            <HugeiconsIcon icon={TextAlignLeftIcon} />
+            Description
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              actions.details?.steps();
+            }}
+            shortcut={shortcuts.steps ?? undefined}
+          >
+            <HugeiconsIcon icon={CheckListIcon} />
+            Next Steps
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              actions.details?.due();
+            }}
+            shortcut={shortcuts.due ?? undefined}
+          >
+            <HugeiconsIcon icon={Calendar03Icon} />
+            Due Date…
+          </DropdownMenuItem>
+        </>
+      )}
     </DropdownMenuContent>
   </DropdownMenu>
 );
@@ -214,25 +197,73 @@ const SectionCommandChip = ({
   </span>
 );
 
-const sectionIndexForKey = (event: KeyboardEvent<HTMLDivElement>): number => {
+const SectionTagChip = ({ name }: { readonly name: string }) => (
+  <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-5 max-w-56 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium">
+    <span className="shrink-0">→</span>
+    <span className="truncate">{name}</span>
+  </span>
+);
+
+const InlineChip = ({
+  existing,
+  sectionName,
+  tagName,
+}: {
+  readonly existing: boolean;
+  readonly sectionName: string | null;
+  readonly tagName: string | null;
+}) => {
+  if (sectionName !== null) {
+    return <SectionCommandChip existing={existing} name={sectionName} />;
+  }
+
+  return tagName === null ? null : <SectionTagChip name={tagName} />;
+};
+
+const commandHeld = (event: KeyboardEvent<HTMLDivElement>): boolean => {
   if (
     event.repeat ||
     event.nativeEvent.isComposing ||
     event.altKey ||
     event.shiftKey
   ) {
-    return -1;
+    return false;
   }
 
-  const command = isMac
+  return isMac
     ? event.metaKey && !event.ctrlKey
     : event.ctrlKey && !event.metaKey;
+};
 
-  if (!command || !/^[1-9]$/u.test(event.key)) {
-    return -1;
-  }
+const isPickerKey = (event: KeyboardEvent<HTMLDivElement>): boolean =>
+  commandHeld(event) && event.key.toLowerCase() === "s";
 
-  return Number(event.key) - 1;
+const sectionIndexForKey = (event: KeyboardEvent<HTMLDivElement>): number =>
+  commandHeld(event) && /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : -1;
+
+const defaultHint = (withSections: boolean): string =>
+  withSections
+    ? `↩ Save · ⇧↩ New line · ${keyText("CommandOrControl+S", isMac)} Section`
+    : "↩ Save · ⇧↩ New line";
+
+/** The "# Name" command or trailing #tag the text currently holds, if sections are enabled. */
+const inspectText = (
+  text: string,
+  sections: readonly SectionSummary[],
+  enabled: boolean
+) => {
+  const entry = enabled ? parseComposer(text) : null;
+  const sectionName = entry?.kind === "section" ? entry.name : null;
+
+  return {
+    existingSection:
+      sectionName !== null &&
+      sections.some(
+        (section) => section.name.toLowerCase() === sectionName.toLowerCase()
+      ),
+    sectionName,
+    tag: enabled ? sectionTag(text, sections) : null,
+  };
 };
 
 /**
@@ -249,8 +280,9 @@ export const QuickCaptureComposer = ({
   className,
   editorClassName,
   fieldRef,
-  footerHint = "↩ Save · ⇧↩ New line",
+  footerHint,
   headerExtra,
+  onCreateSection,
   onEscape,
   onFocusChange,
   onMenuOpenChange,
@@ -309,18 +341,40 @@ export const QuickCaptureComposer = ({
 
   const activeSectionName = activeSection?.name ?? DEFAULT_SECTION_NAME;
 
-  const entry = allowSectionCommand ? parseComposer(text) : null;
-  const isSectionCommand = entry?.kind === "section";
+  const { existingSection, sectionName, tag } = inspectText(
+    text,
+    sections,
+    allowSectionCommand
+  );
 
-  const existingSection =
-    entry?.kind === "section" &&
-    sections.some(
-      (section) => section.name.toLowerCase() === entry.name.toLowerCase()
-    );
+  const isSectionCommand = sectionName !== null;
 
-  const canSubmit = !submitting && (canSubmitEmpty || text.trim() !== "");
+  const submitSections = allowSectionCommand ? sections : [];
+
+  // A #tag alone has nothing to save: Save stays off, as Return does nothing.
+  const canSubmit =
+    !submitting &&
+    (canSubmitEmpty || text.trim() !== "") &&
+    resolveSubmit(text, submitSections, canSubmitEmpty) !== null;
+
+  const submit = (markdown: string): void => {
+    const resolved = resolveSubmit(markdown, submitSections, canSubmitEmpty);
+
+    if (resolved !== null) {
+      onSubmit(resolved.markdown, resolved.sectionId);
+    }
+  };
 
   const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (allowSectionCommand && isPickerKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSectionMenuOpen(true);
+      notifyMenuState(true, addMenuOpen);
+
+      return;
+    }
+
     const index = sectionIndexForKey(event);
 
     if (index < 0) {
@@ -336,6 +390,12 @@ export const QuickCaptureComposer = ({
     event.preventDefault();
     event.stopPropagation();
     onSelectSection(target.id);
+
+    // The picker shows the old section: a pick by number closes it.
+    if (sectionMenuOpen) {
+      setSectionMenuOpen(false);
+      notifyMenuState(false, addMenuOpen);
+    }
   };
 
   return (
@@ -354,10 +414,11 @@ export const QuickCaptureComposer = ({
       onKeyDownCapture={handleKeyDownCapture}
     >
       <div className="flex shrink-0 items-center justify-between gap-2">
-        <SectionMenu
+        <SectionPicker
           activeSectionId={activeSectionId}
           activeSectionName={activeSectionName}
           field={field}
+          onCreateSection={onCreateSection}
           onOpenChange={(open) => {
             setSectionMenuOpen(open);
             notifyMenuState(open, addMenuOpen);
@@ -381,7 +442,12 @@ export const QuickCaptureComposer = ({
                 <HugeiconsIcon icon={SidebarRightIcon} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Open Inset Shelf</TooltipContent>
+            <TooltipContent>
+              Open Inset Shelf
+              {shortcuts.toggleShelf === null ? null : (
+                <Kbd>{bindingText(shortcuts.toggleShelf, isMac)}</Kbd>
+              )}
+            </TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -430,7 +496,7 @@ export const QuickCaptureComposer = ({
             },
             onSubmit: (markdown) => {
               if (canSubmit && (canSubmitEmpty || markdown.trim() !== "")) {
-                onSubmit(markdown.slice(0, TEXT_MAX));
+                submit(markdown);
               }
             },
           }}
@@ -442,25 +508,24 @@ export const QuickCaptureComposer = ({
 
         {allowSectionCommand ? (
           <InputGroupAddon align="inline-end" aria-live="polite">
-            {entry?.kind === "section" ? (
-              <SectionCommandChip
-                existing={existingSection}
-                name={entry.name}
-              />
-            ) : null}
+            <InlineChip
+              existing={existingSection}
+              sectionName={sectionName}
+              tagName={tag?.name ?? null}
+            />
           </InputGroupAddon>
         ) : null}
       </InputGroup>
 
       <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="text-muted-foreground truncate text-xs">
-          {footerHint}
+          {footerHint ?? defaultHint(allowSectionCommand)}
         </span>
         <Button
           disabled={!canSubmit}
           onClick={() => {
             if (canSubmit) {
-              onSubmit(text.slice(0, TEXT_MAX));
+              submit(text);
             }
           }}
           size="xs"
