@@ -520,6 +520,8 @@ export const screenshotContract = defineContract({
     selectSection: send(SectionIdSchema),
     /** Drags the screenshot out as a file. */
     startDrag: send(Seq),
+    /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
+    captioned: send(z.boolean()),
     typing: send(z.boolean()),
   },
   name: "screenshot",

@@ -906,7 +906,7 @@ const start = async (): Promise<void> => {
     if (
       !settings.current().screenshotCards ||
       Date.now() < cardsHeldUntil ||
-      screenshotCard.isTyping()
+      screenshotCard.isCaptioned()
     ) {
       return;
     }
@@ -2723,6 +2723,9 @@ const start = async (): Promise<void> => {
           file,
           icon: current.image.resize({ width: 128 }),
         });
+      },
+      captioned: (on) => {
+        screenshotCard.captioned(on);
       },
       typing: (active) => {
         screenshotCard.typing(active);

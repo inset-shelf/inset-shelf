@@ -114,6 +114,21 @@ const input = (...args: string[]): void => {
   execFileSync(path.join(bin, "input"), args);
 };
 
+/** Return or Escape for Quick Capture: sent only while the app under test is in front, never to another app. */
+const captureKey = (key: "return" | "escape"): boolean => {
+  const front = frontmost();
+
+  if (front !== processName) {
+    console.log(`  skipped ${key}: ${front} is in front`);
+
+    return false;
+  }
+
+  input(key);
+
+  return true;
+};
+
 const pbcopy = (text: string): void => {
   execFileSync("pbcopy", { input: text });
 };
@@ -576,11 +591,13 @@ const checkSelection = async (): Promise<void> => {
     input("double-shift");
   });
 
-  // Quick Capture takes the keyboard, so Return is sent without the source-app guard: it saves.
+  // Quick Capture takes the keyboard, so Return is sent only while the app under test is in front: it saves.
   const opened = await waitFor("captureShown", mark);
 
-  await delay(600);
-  input("return");
+  if (opened !== undefined) {
+    await delay(600);
+    record("Return reaches Quick Capture", captureKey("return"));
+  }
 
   const added = await waitFor("itemAdded", mark);
 
@@ -616,7 +633,7 @@ const checkSelection = async (): Promise<void> => {
     (await waitFor("selection", right)) !== undefined
   );
   await delay(600);
-  input("escape");
+  captureKey("escape");
 };
 
 const checkNoFalseTaps = async (): Promise<void> => {
@@ -650,8 +667,12 @@ const checkToggle = async (): Promise<void> => {
     "double Shift with nothing selected opens an empty Quick Capture",
     opened !== undefined
   );
-  await delay(600);
-  input("escape");
+
+  if (opened !== undefined) {
+    await delay(600);
+    captureKey("escape");
+  }
+
   record(
     "nothing selected adds no item",
     !events()
@@ -824,7 +845,10 @@ const checkFailedWrite = async (): Promise<void> => {
     input("double-shift");
   });
   await delay(1500);
-  input("return");
+  record(
+    "Return reaches Quick Capture for the failed write",
+    captureKey("return")
+  );
   await delay(1000);
   enableWebAccessibility();
   showShelfFromTray();

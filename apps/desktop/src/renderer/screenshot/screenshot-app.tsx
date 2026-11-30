@@ -92,6 +92,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     api.typing(typing);
   }, [typing]);
 
+  const captioned = text.trim() !== "";
+
+  useEffect(() => {
+    api.captioned(captioned);
+  }, [captioned]);
+
   useEffect(() => {
     const onFocus = (): void => {
       fieldRef.current?.focus();

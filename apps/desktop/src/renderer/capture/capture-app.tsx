@@ -258,6 +258,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     }
 
     const images = files.filter((file) => file.type.startsWith("image/"));
+    const sentNote = text.trim();
 
     const results = await Promise.all(
       images.map(async (file) => {
@@ -265,7 +266,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
         return await api.pasteImage({
           bytes,
-          note: text.trim(),
+          note: sentNote,
           sectionId: view.activeSectionId,
           seq: view.seq,
         });
@@ -279,8 +280,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     if (failed !== undefined && !failed.ok) {
       setError(failed.message);
     } else if (results.length > 0) {
-      // The note is now the picture's caption.
-      setText("");
+      // The note is now the picture's caption; words typed while it saved stay.
+      setText((current) => (current.trim() === sentNote ? "" : current));
     }
   };
 
@@ -452,7 +453,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           },
           takeScreenshot,
         }}
-        allowSectionCommand={!selectionVisible}
+        allowSectionCommand
+        typedSectionCommand={!selectionVisible}
         ariaLabel="Quick capture note"
         autoFocus
         canSubmitEmpty={selectionVisible}

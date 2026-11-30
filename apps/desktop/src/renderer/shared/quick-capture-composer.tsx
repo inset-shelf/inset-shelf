@@ -61,6 +61,8 @@ export interface QuickCaptureComposerProps {
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
   readonly allowSectionCommand?: boolean;
+  /** Whether a typed `#Section` alone switches the section; the picker and its keys do not depend on it. */
+  readonly typedSectionCommand?: boolean;
   readonly submitting?: boolean;
   readonly addActions: AddActions;
   readonly onOpenShelf: () => void;
@@ -274,6 +276,7 @@ export const QuickCaptureComposer = ({
   activeSectionId,
   addActions,
   allowSectionCommand = true,
+  typedSectionCommand = allowSectionCommand,
   ariaLabel,
   autoFocus = false,
   canSubmitEmpty = false,
@@ -344,12 +347,12 @@ export const QuickCaptureComposer = ({
   const { existingSection, sectionName, tag } = inspectText(
     text,
     sections,
-    allowSectionCommand
+    typedSectionCommand
   );
 
   const isSectionCommand = sectionName !== null;
 
-  const submitSections = allowSectionCommand ? sections : [];
+  const submitSections = typedSectionCommand ? sections : [];
 
   // A #tag alone has nothing to save: Save stays off, as Return does nothing.
   const canSubmit =
