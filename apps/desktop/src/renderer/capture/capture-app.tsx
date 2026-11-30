@@ -169,8 +169,23 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
   // The shelf key, pressed here, comes by main: only this page holds the draft.
   const onCommand = useEffectEvent((command: CaptureCommand) => {
+    // Its reply names the ask, so it is answered apart from the kinds that need nothing from the command.
+    if (command.kind === "stashDraft") {
+      api.stashDraft({
+        draft: draft(),
+        request: command.request,
+        sectionId: view.activeSectionId,
+        seq: view.seq,
+      });
+
+      return;
+    }
+
     // A Record, so a new kind fails typecheck until it is handled here.
-    const handlers: Record<CaptureCommand["kind"], () => void> = {
+    const handlers: Record<
+      Exclude<CaptureCommand["kind"], "stashDraft">,
+      () => void
+    > = {
       attachFiles: () => {
         api.attachFiles({ draft: draft(), seq: view.seq });
       },
@@ -188,13 +203,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       },
       openShelf: () => {
         api.openShelf({ draft: draft(), seq: view.seq });
-      },
-      stashDraft: () => {
-        api.stashDraft({
-          draft: draft(),
-          sectionId: view.activeSectionId,
-          seq: view.seq,
-        });
       },
       steps: () => {
         addField("steps");

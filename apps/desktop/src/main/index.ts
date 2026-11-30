@@ -1068,6 +1068,9 @@ const start = async (): Promise<void> => {
   };
 
   // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
+  // The ask now waiting, numbered: an answer to an earlier one that came late must not release it.
+  let draftRequest = 0;
+
   let draftReply:
     | ((reply: {
         readonly draft: PageDraft;
@@ -1100,12 +1103,13 @@ const start = async (): Promise<void> => {
         resolve(null);
       }, 500);
 
+      draftRequest += 1;
       draftReply = (answer) => {
         clearTimeout(timer);
         resolve(answer);
       };
 
-      sendCaptureCommand?.({ kind: "stashDraft" });
+      sendCaptureCommand?.({ kind: "stashDraft", request: draftRequest });
     });
 
     draftReply = null;
@@ -3089,8 +3093,9 @@ const start = async (): Promise<void> => {
         controller.apply({ id, type: "selectSection" });
       },
       setHasDraft: captureWindow.setHasDraft,
-      stashDraft: ({ draft, sectionId, seq }) => {
-        if (pendingCapture?.seq === seq) {
+      stashDraft: ({ draft, request, sectionId, seq }) => {
+        // Only the answer to the ask now waiting counts.
+        if (pendingCapture?.seq === seq && request === draftRequest) {
           draftReply?.({ draft, sectionId });
         }
       },

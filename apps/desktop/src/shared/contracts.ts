@@ -414,13 +414,21 @@ interface CaptureMenuCommand {
     | "due"
     | "newDrawing"
     | "newWindowLink"
-    | "stashDraft"
     | "steps"
     | "takeScreenshot";
 }
 
+/** Main asks for the page's draft; the reply names `request`, so a late answer to an earlier ask is not taken for this one. */
+interface StashDraftCommand {
+  readonly kind: "stashDraft";
+  readonly request: number;
+}
+
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
-export type CaptureCommand = OpenShelfCommand | CaptureMenuCommand;
+export type CaptureCommand =
+  | OpenShelfCommand
+  | StashDraftCommand
+  | CaptureMenuCommand;
 
 export const captureContract = defineContract({
   events: {
@@ -461,6 +469,7 @@ export const captureContract = defineContract({
     stashDraft: send(
       z.object({
         draft: CaptureDraftInput,
+        request: z.number().int(),
         sectionId: SectionIdSchema.optional(),
         seq: Seq,
       })
