@@ -44,6 +44,7 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
   let front: FrontRead | null = NOTES;
   let idle = 0;
   let held: Promise<unknown> | null = null;
+  let heldAddress: Promise<unknown> | null = null;
   const reads: boolean[] = [];
   const arrived: PlaceSource[] = [];
 
@@ -61,7 +62,7 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
           ? front
           : { ...front, source: { ...front.source, url: null } };
 
-      await held;
+      await (address ? (heldAddress ?? held) : held);
 
       return seen;
     },
@@ -86,6 +87,18 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
 
       return async () => {
         held = null;
+        gate.dispatchEvent(new Event("open"));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    },
+    /** Reads of a page's address from now on stay out, each with the page it saw, until the returned call lets them finish. A read without it comes back at once. */
+    holdAddress: (): (() => Promise<void>) => {
+      const gate = new EventTarget();
+
+      heldAddress = once(gate, "open");
+
+      return async () => {
+        heldAddress = null;
         gate.dispatchEvent(new Event("open"));
         await vi.advanceTimersByTimeAsync(0);
       };
@@ -355,6 +368,30 @@ describe(createFrontWatch, () => {
       "Notes",
       "Google Chrome",
     ]);
+  });
+
+  it("reports the window it is told to look at while a page's address is still being read, and nothing of that page once the read is done", async () => {
+    const { arrived, holdAddress, set, watch } = watched({
+      wantsAddress: inChrome,
+    });
+
+    watch.start();
+    set(tracker(BOARD));
+
+    const release = holdAddress();
+
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+    set(NOTES);
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(arrived.map((source) => source.app)).toStrictEqual(["Notes"]);
+
+    set(null);
+    await release();
+
+    expect(arrived.map((source) => source.app)).toStrictEqual(["Notes"]);
   });
 
   it("looks at nothing once stopped", async () => {
