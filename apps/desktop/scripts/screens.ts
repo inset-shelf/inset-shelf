@@ -12614,6 +12614,55 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // A press on a picture's tile in details that becomes a drag out opens nothing; Return on the tile after it still opens the picture.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+      const ownDrag = await pressAndDrag(page, own);
+
+      if (!ownDrag.dragged || ownDrag.opened.length > 0) {
+        problems.push(
+          `a drag from the own picture's tile (dragged: ${String(ownDrag.dragged)}) sent ${JSON.stringify(ownDrag.opened)}`
+        );
+      }
+
+      const before = await callCount(page);
+
+      await own.press("Enter");
+      await page.waitForTimeout(100);
+
+      const byKey = await opensSince(page, before);
+
+      if (!isDeepStrictEqual(byKey, [{ arg: uuid(920), call: "openImage" }])) {
+        problems.push(
+          `Return on the own picture's tile after a drag sent ${JSON.stringify(byKey)}`
+        );
+      }
+
+      await backToList(page);
+      await details(page, 921);
+
+      const attachedDrag = await pressAndDrag(
+        page,
+        page.locator("[data-attachment-grid] [data-tile]").first()
+      );
+
+      if (!attachedDrag.dragged || attachedDrag.opened.length > 0) {
+        problems.push(
+          `a drag from an attached picture's tile (dragged: ${String(attachedDrag.dragged)}) sent ${JSON.stringify(attachedDrag.opened)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-tile-drag",
+    page: "shelf",
+  },
+  {
     // Add to item never offers Title: an entry's words name it. Only an image or file that already has a title shows it.
     act: async (page) => {
       await details(page, 920);
