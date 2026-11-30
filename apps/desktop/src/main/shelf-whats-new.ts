@@ -17,6 +17,28 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        text: mac
+          ? "Double Shift with nothing selected, or with text selected, opens a floating Quick Capture window. Type a note, add a Description, Next Steps or Due date, then press Return to save it to the shelf."
+          : "Double Shift with nothing selected, or with text selected, opens a floating Quick Capture window. Type a note, add a Description, Next Steps or Due date, then press Enter to save it to the shelf.",
+        title: "Quick Capture window",
+      },
+      {
+        text: mac
+          ? "End a note with #Section, or press ⌘S (⌘1–9 for the first nine) to pick a section, or create one, without leaving Quick Capture."
+          : "End a note with #Section, or press Ctrl+S (Ctrl+1–9 for the first nine) to pick a section, or create one, without leaving Quick Capture.",
+        title: "File straight into a section",
+      },
+      {
+        text: "Attach files or take a screenshot from Quick Capture. The screenshot preview card now takes a caption and a section too, and a draft in progress comes back if you step away to take one.",
+        title: "Screenshots and files, with a caption",
+      },
+    ],
+    spotlight: [],
+    version: "0.4.0",
+  },
+  {
+    changes: [
+      {
         text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
         title: "Faster note capture",
       },
