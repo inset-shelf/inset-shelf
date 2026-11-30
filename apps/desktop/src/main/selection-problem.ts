@@ -4,6 +4,11 @@ import type { SelectionResult } from "./selection";
 
 /** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
 export const selectionProblem = (result: SelectionResult): string | null => {
+  // The clipboard holds what the user copied in Inset, as they left it.
+  if (result.kind === "superseded") {
+    return null;
+  }
+
   if (result.unchecked) {
     return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
   }

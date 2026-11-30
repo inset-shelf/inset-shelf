@@ -64,7 +64,10 @@ const fakeClipboard = (
       content = "";
       html = "";
       source = "";
+
+      return true;
     },
+    superseded: () => false,
     restore: async (saved) => {
       restoredWith.push(saved);
       // The write is decided as it starts; it takes a moment.
@@ -166,9 +169,11 @@ const withFiles = (paths: readonly string[], names: string | null) => {
     },
     turn: async (capture) =>
       await capture({
+        ...clip.hands,
         clear: () => {
-          clip.hands.clear();
           files = [];
+
+          return clip.hands.clear();
         },
         restore: async (saved) => {
           const put = await clip.hands.restore(saved);
