@@ -3154,7 +3154,8 @@ const clickElsewhereCheck = async (page: Page): Promise<string | null> => {
 };
 
 /** The settings window's view: nothing changed, on a build of `version`. */
-const settingsView = (version: string) => ({
+const settingsView = (version: string, channelCanChange = true) => ({
+  channelCanChange,
   openAtLogin: false,
   settings: {
     chatLookups: false,
@@ -3223,6 +3224,31 @@ const SCENES: readonly Scene[] = [
     name: "settings-nightly-build",
     page: "settings",
     platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("combobox", { name: "Update channel" })
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("combobox", { name: "Update channel" })
+            .isDisabled())
+            ? null
+            : "the update channel must wait while an update check or download runs",
+        async (on) =>
+          await showsText(
+            on,
+            "You can change this when the current update check or download finishes."
+          ),
+      ]),
+    data: { view: settingsView("0.3.1", false) },
+    name: "settings-channel-busy",
+    page: "settings",
+    platforms: ["macos"],
   },
   {
     check: async (page) => {

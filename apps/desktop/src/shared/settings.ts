@@ -85,6 +85,8 @@ export type PrivacyPane = (typeof PRIVACY_PANES)[number];
 /** What the settings window shows: the stored settings, the system's login item and the app's version. */
 export interface SettingsView {
   readonly settings: Settings;
+  /** False while an update check, download or restart is under way: the channel waits for it. */
+  readonly channelCanChange: boolean;
   readonly openAtLogin: boolean;
   /** The tutorial's one-time hints show (kept with the tutorial, in tutorial.json). */
   readonly tips: boolean;

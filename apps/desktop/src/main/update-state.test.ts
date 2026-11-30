@@ -3,7 +3,9 @@ import { setImmediate as tick } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  channelCanChange,
   INITIAL_UPDATE_STATE,
+  restartChoice,
   settleRequest,
   updateMenuItem,
   updateNotice,
@@ -24,30 +26,27 @@ const run = (
   return state;
 };
 
-const checking: UpdateState = { channel: "stable", kind: "checking" };
+const checking: UpdateState = { kind: "checking" };
 const available: UpdateState = { kind: "available", version: "0.1.901" };
 const downloaded: UpdateState = { kind: "ready", version: "0.1.901" };
 
 describe(updateTransition, () => {
   it("walks a found update through check, download and ready, one user step each", () => {
-    expect(run([{ channel: "stable", type: "check" }])).toStrictEqual(checking);
+    expect(run([{ type: "check" }])).toStrictEqual(checking);
     expect(
-      run([{ selected: "stable", type: "found", version: "0.1.901" }], checking)
+      run([{ type: "found", version: "0.1.901" }], checking)
     ).toStrictEqual(available);
-    expect(
-      run([{ channel: "stable", type: "download" }], available)
-    ).toStrictEqual({
-      channel: "stable",
+    expect(run([{ type: "download" }], available)).toStrictEqual({
       kind: "downloading",
       percent: 0,
       version: "0.1.901",
     });
     expect(
       run([
-        { channel: "stable", type: "check" },
-        { selected: "stable", type: "found", version: "0.1.901" },
-        { channel: "stable", type: "download" },
-        { selected: "stable", type: "downloaded" },
+        { type: "check" },
+        { type: "found", version: "0.1.901" },
+        { type: "download" },
+        { type: "downloaded" },
       ])
     ).toStrictEqual(downloaded);
   });
@@ -55,10 +54,10 @@ describe(updateTransition, () => {
   it("never downloads on its own after finding an update", () => {
     expect(
       run([
-        { channel: "stable", type: "check" },
-        { selected: "stable", type: "found", version: "0.1.901" },
+        { type: "check" },
+        { type: "found", version: "0.1.901" },
         { percent: 10, type: "progress" },
-        { selected: "stable", type: "downloaded" },
+        { type: "downloaded" },
       ])
     ).toStrictEqual(available);
   });
@@ -66,17 +65,12 @@ describe(updateTransition, () => {
   it("reports the rounded download progress", () => {
     expect(
       run([
-        { channel: "stable", type: "check" },
-        { selected: "stable", type: "found", version: "0.1.901" },
-        { channel: "stable", type: "download" },
+        { type: "check" },
+        { type: "found", version: "0.1.901" },
+        { type: "download" },
         { percent: 41.6, type: "progress" },
       ])
-    ).toStrictEqual({
-      channel: "stable",
-      kind: "downloading",
-      percent: 42,
-      version: "0.1.901",
-    });
+    ).toStrictEqual({ kind: "downloading", percent: 42, version: "0.1.901" });
   });
 
   it("forgets what the old channel found, so the new one can be checked", () => {
@@ -86,129 +80,60 @@ describe(updateTransition, () => {
       { kind: "upToDate" } as const,
       { kind: "error", message: "offline" } as const,
     ]) {
-      expect(
-        run([{ type: "reset" }, { channel: "stable", type: "check" }], from)
-      ).toStrictEqual(checking);
+      expect(run([{ type: "reset" }, { type: "check" }], from)).toStrictEqual(
+        checking
+      );
     }
   });
 
-  describe("when the channel changed during a check or download", () => {
+  it("lets a check or download under way finish when the channel changes", () => {
     const downloading: UpdateState = {
-      channel: "stable",
       kind: "downloading",
       percent: 30,
       version: "0.1.901",
     };
 
-    it("keeps the request going until it answers", () => {
-      expect([
-        run([{ type: "reset" }], checking),
-        run([{ type: "reset" }], downloading),
-      ]).toStrictEqual([checking, downloading]);
-    });
-
-    it.each<[string, UpdateState, UpdateEvent]>([
-      [
-        "found",
-        checking,
-        { selected: "nightly", type: "found", version: "0.1.901" },
-      ],
-      ["up to date", checking, { selected: "nightly", type: "notFound" }],
-      [
-        "check failed",
-        checking,
-        { message: "offline", selected: "nightly", type: "failed" },
-      ],
-      ["downloaded", downloading, { selected: "nightly", type: "downloaded" }],
-      [
-        "download failed",
-        downloading,
-        { message: "offline", selected: "nightly", type: "failed" },
-      ],
-    ])(
-      "drops the old channel's %s answer: no notice, and the menu checks again",
-      (_answer, asked, answer) => {
-        const next = updateTransition(asked, answer);
-
-        expect({
-          menu: updateMenuItem(next),
-          notice: updateNotice(asked, next),
-          state: next,
-        }).toStrictEqual({
-          menu: { action: "checkForUpdates", label: "Check for Updates…" },
-          notice: null,
-          state: { kind: "idle" },
-        });
-      }
-    );
-
-    it("takes the answer when the channel is back to the one asked", () => {
-      expect(
-        run(
-          [
-            { type: "reset" },
-            { selected: "stable", type: "found", version: "0.1.901" },
-          ],
-          checking
-        )
-      ).toStrictEqual(available);
-    });
+    expect([
+      run([{ type: "reset" }], checking),
+      run([{ type: "reset" }], downloading),
+    ]).toStrictEqual([checking, downloading]);
   });
 
   it("is up to date when the feed has nothing newer", () => {
-    expect(
-      run([
-        { channel: "stable", type: "check" },
-        { selected: "stable", type: "notFound" },
-      ])
-    ).toStrictEqual({
+    expect(run([{ type: "check" }, { type: "notFound" }])).toStrictEqual({
       kind: "upToDate",
     });
   });
 
   it("checks again after an answer or a failure", () => {
+    expect(run([{ type: "check" }], { kind: "upToDate" })).toStrictEqual(
+      checking
+    );
     expect(
-      run([{ channel: "stable", type: "check" }], { kind: "upToDate" })
-    ).toStrictEqual(checking);
-    expect(
-      run([{ channel: "stable", type: "check" }], {
-        kind: "error",
-        message: "x",
-      })
+      run([{ type: "check" }], { kind: "error", message: "x" })
     ).toStrictEqual(checking);
   });
 
   it("ignores a check while busy, once an update is found or once it is ready", () => {
     const busy: UpdateState = {
-      channel: "stable",
       kind: "downloading",
       percent: 10,
       version: "0.1.901",
     };
 
-    expect(run([{ channel: "stable", type: "check" }], busy)).toBe(busy);
-    expect(run([{ channel: "stable", type: "check" }], available)).toBe(
-      available
-    );
-    expect(run([{ channel: "stable", type: "check" }], downloaded)).toBe(
-      downloaded
-    );
+    expect(run([{ type: "check" }], busy)).toBe(busy);
+    expect(run([{ type: "check" }], available)).toBe(available);
+    expect(run([{ type: "check" }], downloaded)).toBe(downloaded);
   });
 
   it("only downloads an update that a check found", () => {
-    expect(run([{ channel: "stable", type: "download" }])).toStrictEqual({
-      kind: "idle",
-    });
-    expect(run([{ channel: "stable", type: "download" }], downloaded)).toBe(
-      downloaded
-    );
+    expect(run([{ type: "download" }])).toStrictEqual({ kind: "idle" });
+    expect(run([{ type: "download" }], downloaded)).toBe(downloaded);
   });
 
   it("drops a ready update that fails to install and says why", () => {
-    // Installing is not a request on a channel: a changed channel leaves its failure shown.
     const failed = updateTransition(downloaded, {
       message: "code signature invalid",
-      selected: "nightly",
       type: "failed",
     });
 
@@ -224,22 +149,77 @@ describe(updateTransition, () => {
   it("shows a failure while checking or downloading", () => {
     expect(
       run([
-        { channel: "stable", type: "check" },
-        { selected: "stable", type: "found", version: "0.1.901" },
-        { channel: "stable", type: "download" },
-        {
-          message: "Code signature did not match",
-          selected: "stable",
-          type: "failed",
-        },
+        { type: "check" },
+        { type: "found", version: "0.1.901" },
+        { type: "download" },
+        { message: "Code signature did not match", type: "failed" },
       ])
     ).toStrictEqual({ kind: "error", message: "Code signature did not match" });
   });
 
   it("ignores a finished download it never asked for", () => {
-    expect(run([{ selected: "stable", type: "downloaded" }])).toStrictEqual({
-      kind: "idle",
-    });
+    expect(run([{ type: "downloaded" }])).toStrictEqual({ kind: "idle" });
+  });
+});
+
+const downloading = (version: string): UpdateState => ({
+  kind: "downloading",
+  percent: 0,
+  version,
+});
+
+describe(channelCanChange, () => {
+  const states: readonly UpdateState[] = [
+    INITIAL_UPDATE_STATE,
+    checking,
+    available,
+    downloading("0.1.901"),
+    downloaded,
+    { kind: "upToDate" },
+    { kind: "error", message: "offline" },
+  ];
+
+  it("lets the channel change only while no check, download or quit is under way", () => {
+    expect(
+      states.map((state) => [
+        state.kind,
+        channelCanChange(state, false),
+        channelCanChange(state, true),
+      ])
+    ).toStrictEqual([
+      ["idle", true, false],
+      ["checking", false, false],
+      ["available", true, false],
+      ["downloading", false, false],
+      ["ready", true, false],
+      ["upToDate", true, false],
+      ["error", true, false],
+    ]);
+  });
+});
+
+describe(restartChoice, () => {
+  it("keeps the choice while the chosen version downloads", () => {
+    expect(restartChoice("0.1.901", downloading("0.1.901"))).toBe("0.1.901");
+  });
+
+  it("drops the choice once the download ends, fails or the channel resets", () => {
+    expect([
+      restartChoice("0.1.901", downloaded),
+      restartChoice("0.1.901", { kind: "error", message: "offline" }),
+      restartChoice("0.1.901", run([{ type: "reset" }], available)),
+    ]).toStrictEqual([null, null, null]);
+  });
+
+  it("never takes a choice for an update the prompt didn't offer", () => {
+    expect([
+      restartChoice(
+        "0.1.901",
+        run([{ type: "reset" }, { type: "check" }], available)
+      ),
+      restartChoice("0.1.901", downloading("0.1.902")),
+      restartChoice(null, downloading("0.1.901")),
+    ]).toStrictEqual([null, null, null]);
   });
 });
 
@@ -251,12 +231,7 @@ describe(updateMenuItem, () => {
     [checking, "Checking for Updates…", null],
     [available, "Download Update to v0.1.901…", "downloadUpdate"],
     [
-      {
-        channel: "stable",
-        kind: "downloading",
-        percent: 42,
-        version: "0.1.901",
-      },
+      { kind: "downloading", percent: 42, version: "0.1.901" },
       "Downloading v0.1.901… 42%",
       null,
     ],
@@ -270,12 +245,7 @@ describe(updateNotice, () => {
   it("tells once that an update is ready", () => {
     expect(
       updateNotice(
-        {
-          channel: "stable",
-          kind: "downloading",
-          percent: 99,
-          version: "0.1.901",
-        },
+        { kind: "downloading", percent: 99, version: "0.1.901" },
         downloaded
       )
     ).toBe("Version 0.1.901 is ready. Restart Inset Shelf to update.");
@@ -297,12 +267,7 @@ describe(updateNotice, () => {
   it("reports a failed download", () => {
     expect(
       updateNotice(
-        {
-          channel: "stable",
-          kind: "downloading",
-          percent: 5,
-          version: "0.1.901",
-        },
+        { kind: "downloading", percent: 5, version: "0.1.901" },
         { kind: "error", message: "offline" }
       )
     ).toBe("Couldn’t download the update: offline");
@@ -312,7 +277,6 @@ describe(updateNotice, () => {
     expect(updateNotice(available, checking)).toBeNull();
     expect(
       updateNotice(available, {
-        channel: "stable",
         kind: "downloading",
         percent: 0,
         version: "0.1.901",

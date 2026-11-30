@@ -146,7 +146,7 @@ describe(appMenuTemplate, () => {
       click: actions.checkForUpdates,
       label: "Check for Updates…",
     });
-    expect(appMenu({ channel: "stable", kind: "checking" })[1]).toStrictEqual({
+    expect(appMenu({ kind: "checking" })[1]).toStrictEqual({
       enabled: false,
       label: "Checking for Updates…",
     });
@@ -157,12 +157,7 @@ describe(appMenuTemplate, () => {
       }
     );
     expect(
-      appMenu({
-        channel: "stable",
-        kind: "downloading",
-        percent: 42,
-        version: "0.1.901",
-      })[1]
+      appMenu({ kind: "downloading", percent: 42, version: "0.1.901" })[1]
     ).toStrictEqual({
       enabled: false,
       label: "Downloading v0.1.901… 42%",

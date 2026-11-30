@@ -1,40 +1,25 @@
-import type { UpdateChannel } from "@shared/settings";
-
-/** A check or download under way remembers the channel it asked, so an answer for another one is dropped. */
 export type UpdateState =
   | { readonly kind: "idle" }
-  | { readonly kind: "checking"; readonly channel: UpdateChannel }
+  | { readonly kind: "checking" }
   | { readonly kind: "available"; readonly version: string }
   | {
       readonly kind: "downloading";
       readonly version: string;
       readonly percent: number;
-      readonly channel: UpdateChannel;
     }
   | { readonly kind: "ready"; readonly version: string }
   | { readonly kind: "upToDate" }
   | { readonly kind: "error"; readonly message: string };
 
-/**
- * Every step is a user's choice: check, then download, then restart. A request names the channel
- * it asks; an answer names the channel selected when it arrives.
- */
+/** Every step is a user's choice: check, then download, then restart. */
 export type UpdateEvent =
-  | { readonly type: "check"; readonly channel: UpdateChannel }
-  | {
-      readonly type: "found";
-      readonly version: string;
-      readonly selected: UpdateChannel;
-    }
-  | { readonly type: "notFound"; readonly selected: UpdateChannel }
-  | { readonly type: "download"; readonly channel: UpdateChannel }
+  | { readonly type: "check" }
+  | { readonly type: "found"; readonly version: string }
+  | { readonly type: "notFound" }
+  | { readonly type: "download" }
   | { readonly type: "progress"; readonly percent: number }
-  | { readonly type: "downloaded"; readonly selected: UpdateChannel }
-  | {
-      readonly type: "failed";
-      readonly message: string;
-      readonly selected: UpdateChannel;
-    }
+  | { readonly type: "downloaded" }
+  | { readonly type: "failed"; readonly message: string }
   /** The update channel changed: what was found on the old one no longer applies. */
   | { readonly type: "reset" };
 
@@ -51,20 +36,6 @@ export interface UpdateMenuItem {
 
 export const INITIAL_UPDATE_STATE: UpdateState = { kind: "idle" };
 
-/**
- * Where a check's or download's answer leads, unless the user has since left the channel it
- * asked: that answer no longer applies, and the updater is idle again.
- */
-const answer = (
-  state: UpdateState,
-  selected: UpdateChannel,
-  next: UpdateState
-): UpdateState =>
-  (state.kind === "checking" || state.kind === "downloading") &&
-  state.channel !== selected
-    ? INITIAL_UPDATE_STATE
-    : next;
-
 export const updateTransition = (
   state: UpdateState,
   event: UpdateEvent
@@ -74,62 +45,50 @@ export const updateTransition = (
       return state.kind === "idle" ||
         state.kind === "upToDate" ||
         state.kind === "error"
-        ? { channel: event.channel, kind: "checking" }
+        ? { kind: "checking" }
         : state;
     }
 
     case "found": {
       return state.kind === "checking"
-        ? answer(state, event.selected, {
-            kind: "available",
-            version: event.version,
-          })
+        ? { kind: "available", version: event.version }
         : state;
     }
 
     case "notFound": {
-      return state.kind === "checking"
-        ? answer(state, event.selected, { kind: "upToDate" })
-        : state;
+      return state.kind === "checking" ? { kind: "upToDate" } : state;
     }
 
     case "download": {
       return state.kind === "available"
-        ? {
-            channel: event.channel,
-            kind: "downloading",
-            percent: 0,
-            version: state.version,
-          }
+        ? { kind: "downloading", percent: 0, version: state.version }
         : state;
     }
 
     case "progress": {
       return state.kind === "downloading"
-        ? { ...state, percent: Math.round(event.percent) }
+        ? {
+            kind: "downloading",
+            percent: Math.round(event.percent),
+            version: state.version,
+          }
         : state;
     }
 
     case "downloaded": {
       return state.kind === "downloading"
-        ? answer(state, event.selected, {
-            kind: "ready",
-            version: state.version,
-          })
+        ? { kind: "ready", version: state.version }
         : state;
     }
 
     case "failed": {
       // Once an update is ready, the only step left is installing it: when macOS rejects it there,
       // the update has to be checked and downloaded again.
-      return answer(state, event.selected, {
-        kind: "error",
-        message: event.message,
-      });
+      return { kind: "error", message: event.message };
     }
 
     case "reset": {
-      // A check or download under way is dropped when it answers, as superseded.
+      // The channel never changes during a check or download (see channelCanChange).
       return state.kind === "checking" || state.kind === "downloading"
         ? state
         : INITIAL_UPDATE_STATE;
@@ -140,6 +99,26 @@ export const updateTransition = (
     }
   }
 };
+
+/**
+ * The update channel changes only while the updater is at rest: a check, a download or a quit or
+ * restart under way would otherwise answer for the channel the user just left.
+ */
+export const channelCanChange = (
+  state: UpdateState,
+  quitting: boolean
+): boolean =>
+  !quitting && state.kind !== "checking" && state.kind !== "downloading";
+
+/**
+ * The version the user chose, in the update prompt, to restart into once it is downloaded. The
+ * choice lasts only while that version downloads: a failure, a finished download or a reset ends it.
+ */
+export const restartChoice = (
+  choice: string | null,
+  state: UpdateState
+): string | null =>
+  state.kind === "downloading" && state.version === choice ? choice : null;
 
 export const updateMenuItem = (state: UpdateState): UpdateMenuItem => {
   switch (state.kind) {

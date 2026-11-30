@@ -355,9 +355,14 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             <Row
               label="Update channel"
               labelFor={channelId}
-              note="Nightly gets new features first and may have bugs. It updates daily when something changed."
+              note={
+                view.channelCanChange
+                  ? "Nightly gets new features first and may have bugs. It updates daily when something changed."
+                  : "You can change this when the current update check or download finishes."
+              }
             >
               <Select
+                disabled={!view.channelCanChange}
                 onValueChange={(value) => {
                   if (isUpdateChannel(value)) {
                     api.update({ updateChannel: value });
