@@ -934,7 +934,7 @@ const TextBody = ({
   return (
     <>
       {named ? (
-        <Clamp className={words} lines={ROW_CAPS.title} what="the name">
+        <Clamp className={words} lines={ROW_CAPS.name} what="the name">
           <div
             className="rounded-sm outline-none"
             data-row-keys

@@ -84,19 +84,19 @@ export interface RowParts {
   readonly preview: RowPreview | null;
 }
 
-/** How much of each part an open row shows: the picture's height in pixels, the words' lines before Show more, and how many pins and steps it lists. */
+/** How much of each part an open row shows: the picture's height in pixels, the lines of the words before Show more and of the name of an entry without words, and how many pins and steps it lists. */
 export const ROW_CAPS = {
   description: 10,
+  name: 3,
   picture: 192,
   pins: 3,
   steps: 5,
-  title: 3,
   words: 10,
 } as const;
 
 const MAX_BADGES = 3;
 
-/** An open text row's links take one line each once its description passes this many lines. */
+/** An open row's links take one line each once its description passes this many lines. */
 export const LINKS_FOLD_AFTER = 3;
 
 /**
