@@ -59,7 +59,7 @@ jobs:
       # The release scripts use Node's own modules only, so nothing is installed.
       - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           run-install: false
       - id: resolve
         name: Resolve the channel and version
