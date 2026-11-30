@@ -1507,6 +1507,7 @@ describe("Copy and Save in the drawing window", () => {
       type: "attach",
     });
     await annotate();
+    await app.controller.flush();
 
     expect(asked).toStrictEqual([
       `copy ${id}`,
