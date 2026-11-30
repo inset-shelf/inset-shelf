@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { setImmediate as turn } from "node:timers/promises";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -131,9 +132,118 @@ const slowClipboard = () => {
   };
 };
 
+/** A settle window that is over at once. */
+const atOnce = async (): Promise<void> => {
+  await Promise.resolve();
+};
+
+/** A promise the test lets through. */
+const gate = <T>() => {
+  const board = new EventTarget();
+  let through: T | null = null;
+
+  return {
+    open: (value: T): void => {
+      through = value;
+      board.dispatchEvent(new Event("open"));
+    },
+    passed: (async (): Promise<T | null> => {
+      await once(board, "open");
+
+      return through;
+    })(),
+  };
+};
+
+/**
+ * A snip, then an image a browser copies: what happens, and what must come
+ * before what. The helper's lines come in the order of the changes; the
+ * clipboard is read once the snip's line is in, and the settle window follows
+ * the read.
+ */
+const COPY_STEPS = [
+  "snip",
+  "copy",
+  "snip's line",
+  "copy's line",
+  "read",
+  "settled",
+] as const;
+
+type CopyStep = (typeof COPY_STEPS)[number];
+
+const COPY_STEPS_IN_ORDER: readonly (readonly [CopyStep, CopyStep])[] = [
+  ["snip", "copy"],
+  ["snip", "snip's line"],
+  ["copy", "copy's line"],
+  ["snip's line", "copy's line"],
+  ["snip's line", "read"],
+  ["read", "settled"],
+];
+
+const permutations = <T>(items: readonly T[]): readonly (readonly T[])[] =>
+  items.length <= 1
+    ? [items]
+    : items.flatMap((item, index) =>
+        permutations(items.toSpliced(index, 1)).map((rest) => [item, ...rest])
+      );
+
+const comesBefore = <T>(order: readonly T[], one: T, other: T): boolean =>
+  order.indexOf(one) < order.indexOf(other);
+
+/** Every order the steps can happen in. */
+const copyOrders = (): readonly (readonly CopyStep[])[] =>
+  permutations(COPY_STEPS).filter((order) =>
+    COPY_STEPS_IN_ORDER.every(([one, other]) => comesBefore(order, one, other))
+  );
+
+/** What `followSnips` takes for the snip when the steps happen in this order. */
+const playCopy = async (order: readonly CopyStep[]): Promise<string | null> => {
+  let held = "nothing";
+  let taken: Promise<string | null> = Promise.resolve(null);
+  const read = gate<string>();
+  const settled = gate<true>();
+
+  const take = followSnips(
+    async () => await read.passed,
+    async () => {
+      await settled.passed;
+    }
+  );
+
+  const steps: Record<CopyStep, () => void> = {
+    copy: () => {
+      held = "the browser's image";
+    },
+    "copy's line": () => {
+      void take(line(BROWSER, 414));
+    },
+    read: () => {
+      read.open(held);
+    },
+    settled: () => {
+      settled.open(true);
+    },
+    snip: () => {
+      held = "the snip";
+    },
+    "snip's line": () => {
+      taken = take(line(SNIPPING_TOOL, 412));
+    },
+  };
+
+  for (const step of order) {
+    steps[step]();
+    // oxlint-disable-next-line no-await-in-loop -- each step happens once the one before is done with
+    await turn();
+  }
+
+  return await taken;
+};
+
 describe(followSnips, () => {
   it("takes the image on the clipboard for a change Snipping Tool made", async () => {
-    const take = followSnips(async () => await Promise.resolve("snip"));
+    const take = followSnips(async () => await Promise.resolve("snip"), atOnce);
 
     await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
   });
@@ -145,7 +255,7 @@ describe(followSnips, () => {
       reads += 1;
 
       return await Promise.resolve("copied image");
-    });
+    }, atOnce);
 
     await expect(take(line(BROWSER, 414))).resolves.toBeNull();
     await expect(take(line(null, 415))).resolves.toBeNull();
@@ -155,7 +265,7 @@ describe(followSnips, () => {
 
   it("leaves the image a browser copied after the snip, when the clipboard is only read then", async () => {
     const clipboard = slowClipboard();
-    const take = followSnips(clipboard.read);
+    const take = followSnips(clipboard.read, atOnce);
 
     const snip = take(line(SNIPPING_TOOL, 412));
     const copy = take(line(BROWSER, 414));
@@ -168,7 +278,7 @@ describe(followSnips, () => {
 
   it("takes the image though the snip changes the clipboard again, under no owner or its own, before it is read", async () => {
     const clipboard = slowClipboard();
-    const take = followSnips(clipboard.read);
+    const take = followSnips(clipboard.read, atOnce);
 
     const first = take(line(SNIPPING_TOOL, 412));
     const unowned = take(line(null, 413));
@@ -182,10 +292,62 @@ describe(followSnips, () => {
   });
 
   it("takes a snip made after another program's change, as a copy from Inset Shelf is", async () => {
-    const take = followSnips(async () => await Promise.resolve("snip"));
+    const take = followSnips(async () => await Promise.resolve("snip"), atOnce);
 
     await expect(take(line(INSET_SHELF, 410))).resolves.toBeNull();
     await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
+  });
+
+  it("leaves the image a browser copied after the snip, though the browser's line comes only after the read", async () => {
+    await expect(
+      playCopy([
+        "snip",
+        "copy",
+        "snip's line",
+        "read",
+        "copy's line",
+        "settled",
+      ])
+    ).resolves.toBeNull();
+  });
+
+  it("takes the snip when no other program's line comes within the settle window", async () => {
+    await expect(
+      playCopy([
+        "snip",
+        "snip's line",
+        "read",
+        "settled",
+        "copy",
+        "copy's line",
+      ])
+    ).resolves.toBe("the snip");
+  });
+
+  it("takes a snip then a browser's copy rightly in every order of the two, their lines, the read and the settle window, but for the three no line tells apart", async () => {
+    const orders = copyOrders();
+
+    const played = await Promise.all(
+      orders.map(async (order) => ({
+        order: order.join(", "),
+        // The snip's image is the snip's only when it was read before the browser copied.
+        right: comesBefore(order, "read", "copy") ? "the snip" : null,
+        taken: await playCopy(order),
+      }))
+    );
+
+    expect(orders).toHaveLength(9);
+    expect(
+      played
+        .filter(({ right, taken }) => taken !== right)
+        .map(({ order, taken }) => `${order}: ${taken ?? "nothing"}`)
+    ).toStrictEqual([
+      // The browser's line comes later than the settle window waits: its image reads as the snip.
+      "snip, copy, snip's line, read, settled, copy's line: the browser's image",
+      "snip, snip's line, copy, read, settled, copy's line: the browser's image",
+      // The read held the snip, and the browser copied within the settle window: the snip is left, as it would be had the read come after the copy.
+      "snip, snip's line, read, copy, copy's line, settled: nothing",
+    ]);
   });
 });
 
