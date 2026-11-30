@@ -26,6 +26,8 @@ export interface CaptureWindow {
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   readonly fitHeight: (height: number) => void;
   readonly setHasDraft: (hasDraft: boolean) => void;
+  /** Whether the page holds a draft: a blur then leaves the window open. */
+  readonly hasDraft: () => boolean;
   /** Brings the open window forward with its page untouched. */
   readonly focus: () => void;
   readonly isVisible: () => boolean;
@@ -172,6 +174,7 @@ export const createCaptureWindow = (options: {
     onView: (next) => {
       listener = next;
     },
+    hasDraft: () => hasDraft,
     setHasDraft: (draft) => {
       hasDraft = draft;
     },

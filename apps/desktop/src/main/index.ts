@@ -1067,6 +1067,46 @@ const start = async (): Promise<void> => {
     return captureStash !== null && captureStash !== before;
   };
 
+  // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
+  let draftReply: ((draft: PageDraft) => void) | null = null;
+
+  /**
+   * A new selection is about to replace an open capture that holds a draft: the page hands the draft over and
+   * it waits in the stash, behind the selection, for the next empty open. A page that doesn't answer in time
+   * leaves the capture as it was.
+   */
+  const stashOpenDraft = async (): Promise<void> => {
+    if (
+      pendingCapture === null ||
+      !captureWindow.isVisible() ||
+      !captureWindow.hasDraft()
+    ) {
+      return;
+    }
+
+    const { seq } = pendingCapture;
+
+    // oxlint-disable-next-line promise/avoid-new -- the answer comes by an IPC event, not a promise.
+    const draft = await new Promise<PageDraft | null>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(null);
+      }, 500);
+
+      draftReply = (reply) => {
+        clearTimeout(timer);
+        resolve(reply);
+      };
+
+      sendCaptureCommand?.({ kind: "stashDraft" });
+    });
+
+    draftReply = null;
+
+    if (draft !== null && pendingCapture?.seq === seq) {
+      stashDraft(draft);
+    }
+  };
+
   /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
   const endCapture = (): void => {
     if (pendingCapture?.fromStash === true) {
@@ -1373,6 +1413,8 @@ const start = async (): Promise<void> => {
       }
 
       const { context } = await front;
+
+      await stashOpenDraft();
 
       openCapture({
         context,
@@ -3030,6 +3072,11 @@ const start = async (): Promise<void> => {
         controller.apply({ id, type: "selectSection" });
       },
       setHasDraft: captureWindow.setHasDraft,
+      stashDraft: ({ draft, seq }) => {
+        if (pendingCapture?.seq === seq) {
+          draftReply?.(draft);
+        }
+      },
       // `draft` is the raw text (its #tag too) and details, kept aside; `note` and `sectionId` are what is saved.
       takeScreenshot: async ({ draft, note, sectionId, seq }) => {
         if (pendingCapture?.seq !== seq) {

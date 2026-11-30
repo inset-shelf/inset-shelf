@@ -189,6 +189,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       openShelf: () => {
         api.openShelf({ draft: draft(), seq: view.seq });
       },
+      stashDraft: () => {
+        api.stashDraft({ draft: draft(), seq: view.seq });
+      },
       steps: () => {
         addField("steps");
       },
