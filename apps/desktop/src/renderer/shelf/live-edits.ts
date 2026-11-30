@@ -9,8 +9,10 @@ export interface LiveEdit {
   readonly change: (markdown: string) => void;
   /** Return, or focus leaving: sends now. An emptied field keeps the item's words, unless the item may hold none. */
   readonly finish: (markdown: string) => void;
-  /** Escape: the item's words go back to what they were when the field opened. */
+  /** The item's words go back to what they were when the field opened. */
   readonly cancel: () => void;
+  /** Escape: an item that had words when the field opened gets them back; one that had none keeps what was typed, as a caption's Escape did. */
+  readonly escape: (markdown: string) => "kept" | "reverted";
   /** Sends the words still waiting for their pause, if any are. */
   readonly flush: () => void;
 }
@@ -125,11 +127,22 @@ export const createLiveEdits = (deps: {
         }
       };
 
+      const cancel = (): void => {
+        stop();
+        sendText(original);
+      };
+
+      const finish = (markdown: string): void => {
+        latest = markdown;
+        stop();
+
+        const text = settled(markdown);
+
+        sendText(text === "" && !allowEmpty ? original : text);
+      };
+
       return {
-        cancel: () => {
-          stop();
-          sendText(original);
-        },
+        cancel,
         change: (markdown) => {
           if (dropped()) {
             return;
@@ -141,14 +154,18 @@ export const createLiveEdits = (deps: {
           waiting.set(key, { flush, owner });
           report();
         },
-        finish: (markdown) => {
-          latest = markdown;
-          stop();
+        escape: (markdown) => {
+          if (original.trim() === "") {
+            finish(markdown);
 
-          const text = settled(markdown);
+            return "kept";
+          }
 
-          sendText(text === "" && !allowEmpty ? original : text);
+          cancel();
+
+          return "reverted";
         },
+        finish,
         flush,
       };
     },

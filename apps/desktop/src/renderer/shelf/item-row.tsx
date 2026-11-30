@@ -506,6 +506,8 @@ export interface RowHandlers {
   readonly onToggle: () => void;
   readonly onEditText: (text: string) => void;
   readonly onStopEditing: () => void;
+  /** Escape in words the entry had none of when the edit began: they are kept, and the shelf hides. */
+  readonly onHide: () => void;
   /** Drags one of the entry's pictures or files out of the shelf, from its row. */
   readonly onDragAttachment: (attachmentId: AttachmentId) => void;
   /** Ticks a next step in the open row. */
@@ -614,7 +616,8 @@ const FootWords = ({ item }: { readonly item: ShelfItem }) => {
 /**
  * Edits an entry's words in place, with their Markdown formatted as it is
  * typed; ⌘↩ or Return saves, ⇧↩ adds a line or list item, Escape keeps the
- * old words. The words reach main as they are typed, after a short pause,
+ * old words, or keeps the typed ones and hides the shelf in an entry that
+ * had none. The words reach main as they are typed, after a short pause,
  * so main holds them as it holds every other edit (Round 7). An entry that
  * holds an attachment may be left with no words.
  */
@@ -622,11 +625,13 @@ export const TextEditor = ({
   caretAt = null,
   item,
   onDone,
+  onHide,
   onSave,
 }: {
   readonly item: ShelfItem;
   readonly onSave: (text: string) => void;
   readonly onDone: () => void;
+  readonly onHide: () => void;
   /** Where a click started the edit: the caret goes there, else to the end. */
   readonly caretAt?: ScreenPoint | null;
 }) => {
@@ -689,11 +694,18 @@ export const TextEditor = ({
     // The read text's own type, so the words stay exactly where they were.
     className: cn("min-h-0", WORDS, item.done && DONE, EDITING),
     keys: {
-      onEscape: () => {
+      onEscape: (markdown: string) => {
         cancelled.current = true;
-        live.current?.cancel();
+
+        const kept = live.current?.escape(markdown) === "kept";
+
         onDone();
-        backToWords();
+
+        if (kept) {
+          onHide();
+        } else {
+          backToWords();
+        }
       },
       onSubmit: (markdown: string) => {
         finish(markdown);
@@ -806,6 +818,7 @@ const TextBody = ({
   onDragAttachment,
   onEdit,
   onEditText,
+  onHide,
   onOpenAttachment,
   onOpenLink,
   onSelect,
@@ -826,6 +839,7 @@ const TextBody = ({
   | "onDragAttachment"
   | "onEdit"
   | "onEditText"
+  | "onHide"
   | "onOpenAttachment"
   | "onOpenLink"
   | "onSelect"
@@ -936,6 +950,7 @@ const TextBody = ({
           caretAt={caretAt}
           item={item}
           onDone={onStopEditing}
+          onHide={onHide}
           onSave={onEditText}
         />
       ) : (
@@ -1601,6 +1616,7 @@ const RowView = (props: RowViewProps) => {
           onDragAttachment={props.onDragAttachment}
           onEdit={props.onEdit}
           onEditText={props.onEditText}
+          onHide={props.onHide}
           onOpenAttachment={props.onOpenAttachment}
           onOpenLink={props.onOpenLink}
           onSelect={props.onSelect}

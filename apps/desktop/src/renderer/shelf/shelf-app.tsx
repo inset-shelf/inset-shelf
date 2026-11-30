@@ -1802,6 +1802,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     editText: (id, text) => {
       apply({ id, text, type: "editText" });
     },
+    hide: hideShelf,
     openAttachment: (id, attachmentId) => {
       api.openAttachment({ attachmentId, id, pinMode: false, row: true });
     },

@@ -1067,11 +1067,18 @@ const Content = ({
   item,
   onApply,
   onEdit,
+  onHide,
   onOpenLink,
   onStopEditing,
 }: Pick<
   DetailsProps,
-  "editing" | "item" | "onApply" | "onEdit" | "onOpenLink" | "onStopEditing"
+  | "editing"
+  | "item"
+  | "onApply"
+  | "onEdit"
+  | "onHide"
+  | "onOpenLink"
+  | "onStopEditing"
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
   const said = hasWords(item);
@@ -1084,6 +1091,7 @@ const Content = ({
         caretAt={caretAt}
         item={item}
         onDone={onStopEditing}
+        onHide={onHide}
         onSave={(text) => {
           onApply({ id: item.id, text, type: "editText" });
         }}
@@ -1672,6 +1680,7 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onApply={props.onApply}
           onEdit={props.onEdit}
+          onHide={props.onHide}
           onOpenLink={props.onOpenLink}
           onStopEditing={props.onStopEditing}
         />
