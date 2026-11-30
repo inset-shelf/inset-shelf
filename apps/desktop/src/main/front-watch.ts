@@ -60,25 +60,31 @@ const samePage = (a: PlaceSource, b: PlaceSource): boolean =>
   a.url === b.url &&
   (a.appLink ?? null) === (b.appLink ?? null);
 
+/** One run of the watch, from a start to its stop. A read belongs to the run it began in. */
+interface Run {
+  reading: boolean;
+  last: PlaceSource | null;
+}
+
 export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
-  let running = false;
-  let reading = false;
-  let last: PlaceSource | null = null;
+  let run: Run | null = null;
   let cancelSettle: (() => void) | null = null;
   let cancelPoll: (() => void) | null = null;
 
   const read = async (): Promise<void> => {
-    if (!running || reading || !deps.allowed()) {
+    const mine = run;
+
+    if (mine === null || mine.reading || !deps.allowed()) {
       return;
     }
 
-    reading = true;
+    mine.reading = true;
 
     try {
       const cheap = await deps.probe(false);
 
-      // Inset in front: nothing new.
-      if (cheap === null) {
+      // Inset in front: nothing new. Stopped since, or started anew: what this read finds is of a watch that is over.
+      if (cheap === null || run !== mine) {
         return;
       }
 
@@ -90,17 +96,21 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
 
       const same = addressed ? samePage : sameWindow;
 
-      if (front === null || (last !== null && same(last, front.source))) {
+      if (
+        front === null ||
+        run !== mine ||
+        (mine.last !== null && same(mine.last, front.source))
+      ) {
         return;
       }
 
-      last = front.source;
+      mine.last = front.source;
 
-      if (running && deps.allowed()) {
+      if (deps.allowed()) {
         deps.onArrived(front);
       }
     } finally {
-      reading = false;
+      mine.reading = false;
     }
   };
 
@@ -125,7 +135,7 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
 
   return {
     activity: (kind) => {
-      if (!running) {
+      if (run === null) {
         return;
       }
 
@@ -135,16 +145,15 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
       }
     },
     start: () => {
-      if (running) {
+      if (run !== null) {
         return;
       }
 
-      running = true;
+      run = { last: null, reading: false };
       poll();
     },
     stop: () => {
-      running = false;
-      last = null;
+      run = null;
       cancelSettle?.();
       cancelSettle = null;
       cancelPoll?.();
