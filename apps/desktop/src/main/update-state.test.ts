@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   channelCanChange,
   INITIAL_UPDATE_STATE,
+  promptStillOffers,
   restartChoice,
   settleRequest,
   updateMenuItem,
@@ -195,6 +196,25 @@ describe(channelCanChange, () => {
       ["upToDate", true, false],
       ["error", true, false],
     ]);
+  });
+});
+
+describe(promptStillOffers, () => {
+  it("accepts the prompt for the update still on offer", () => {
+    expect(
+      promptStillOffers("0.3.2-nightly.20261130.5", {
+        kind: "available",
+        version: "0.3.2-nightly.20261130.5",
+      })
+    ).toBeTruthy();
+  });
+
+  it.each<UpdateState>([
+    { kind: "available", version: "0.3.1" },
+    { kind: "downloading", percent: 10, version: "0.3.2-nightly.20261130.5" },
+    { kind: "idle" },
+  ])("ignores a prompt whose offer is gone: %o", (state) => {
+    expect(promptStillOffers("0.3.2-nightly.20261130.5", state)).toBeFalsy();
   });
 });
 

@@ -114,6 +114,12 @@ export const channelCanChange = (
  * The version the user chose, in the update prompt, to restart into once it is downloaded. The
  * choice lasts only while that version downloads: a failure, a finished download or a reset ends it.
  */
+/** An update prompt still speaks for the offer on screen; one left open across a channel change doesn't. */
+export const promptStillOffers = (
+  version: string,
+  state: UpdateState
+): boolean => state.kind === "available" && state.version === version;
+
 export const restartChoice = (
   choice: string | null,
   state: UpdateState

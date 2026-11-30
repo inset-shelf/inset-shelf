@@ -170,7 +170,12 @@ import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
 import { channelToKeep } from "./update-feed";
-import { channelCanChange, restartChoice, updateNotice } from "./update-state";
+import {
+  channelCanChange,
+  promptStillOffers,
+  restartChoice,
+  updateNotice,
+} from "./update-state";
 import { createUpdater } from "./updater";
 import { createWindowLinker } from "./window-links";
 import {
@@ -2425,9 +2430,9 @@ const start = async (): Promise<void> => {
       type: "info",
     });
 
-    if (response === 0) {
+    // On Windows an old prompt can stay open while a newer one offers another channel's update.
+    if (response === 0 && promptStillOffers(version, updater.state())) {
       updater.download();
-      // A channel change while the prompt was up dropped the update it offered.
       installAfterDownload = restartChoice(version, updater.state());
     }
   };
