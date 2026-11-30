@@ -105,6 +105,7 @@ import type { Details } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { isTextField, useShelfKeys } from "./use-shelf-keys";
+import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
 
@@ -265,6 +266,17 @@ const isItemChoice = (choice: MenuChoice): choice is ItemChoice =>
 const inTextContext = (): boolean =>
   isTextField(document.activeElement) ||
   window.getSelection()?.isCollapsed === false;
+
+const wordsToCopy = (): boolean => {
+  const active = document.activeElement;
+
+  return hasWordsToCopy(
+    active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+      ? active
+      : null,
+    window.getSelection()
+  );
+};
 
 /** Takes the props of a menu trigger wrapped around it. */
 const HeaderButton = ({
@@ -1564,7 +1576,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         field.commands.redo();
       }
     } else if (inTextContext()) {
-      api.nativeEdit(kind);
+      if (kind !== "copy" || wordsToCopy()) {
+        api.nativeEdit(kind);
+      }
     } else if (kind === "selectAll") {
       // Every item shown in the list; details have nothing to pick.
       if (!inDetails) {

@@ -86,7 +86,8 @@ export interface CopyGate {
    * Edit › Copy inside a text field: the words selected there now, as any
    * app copies them, at once. They are on screen, not the shelf's saved
    * items, so no save is waited for, and no turn: by a later one the
-   * selection could be another.
+   * selection could be another. The page asks only when words are selected:
+   * a caret alone copies nothing, and would still count as the newest copy.
    */
   readonly copySelection: (contents: Pick<WebContents, "copy">) => void;
   /**
