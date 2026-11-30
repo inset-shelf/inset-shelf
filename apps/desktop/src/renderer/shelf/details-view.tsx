@@ -23,7 +23,12 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import { attachmentName, firstPicture, hasWords } from "@shared/entry";
+import {
+  attachmentName,
+  entryName,
+  firstPicture,
+  hasWords,
+} from "@shared/entry";
 import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
@@ -79,11 +84,18 @@ import {
   reopenLabel,
   WindowThumb,
 } from "./item-meta";
-import { HomeFolder, LinkList, SourceLine, TextEditor } from "./item-row";
+import {
+  addWordsLabel,
+  HomeFolder,
+  LinkList,
+  SourceLine,
+  TextEditor,
+} from "./item-row";
 import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
+import { STAND_IN } from "./row-look";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -1061,7 +1073,7 @@ const AttachmentsField = ({
   );
 };
 
-/** The entry's words at the top: shown as in the list, edited in place with Return; "Add a note…" when it has none. */
+/** The entry's words at the top: shown as in the list, edited in place with Return; with none, its name, dimmed, stands in their place. */
 const Content = ({
   editing,
   item,
@@ -1084,20 +1096,24 @@ const Content = ({
   const said = hasWords(item);
   const code = isCodeCapture(item, use(KnownEditors));
 
-  return editing ? (
-    // The same card as the words read in, so starting an edit moves nothing.
-    <div className={cn(SURFACE, "px-3 py-2.5")}>
-      <TextEditor
-        caretAt={caretAt}
-        item={item}
-        onDone={onStopEditing}
-        onHide={onHide}
-        onSave={(text) => {
-          onApply({ id: item.id, text, type: "editText" });
-        }}
-      />
-    </div>
-  ) : (
+  if (editing) {
+    return (
+      // The same card as the words read in, so starting an edit moves nothing.
+      <div className={cn(SURFACE, "px-3 py-2.5")}>
+        <TextEditor
+          caretAt={caretAt}
+          item={item}
+          onDone={onStopEditing}
+          onHide={onHide}
+          onSave={(text) => {
+            onApply({ id: item.id, text, type: "editText" });
+          }}
+        />
+      </div>
+    );
+  }
+
+  return said ? (
     // A click on the words edits them there, as in the open row; a link still opens. Return and Esc in the editor hand the keyboard back here, where Return edits again (use-shelf-keys.ts).
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Edit in the item menu (Return) edits from the keyboard; the click only says where the caret goes.
     <div
@@ -1108,25 +1124,38 @@ const Content = ({
         const point = editPoint(wordsClick(event));
 
         if (point !== null) {
-          setCaretAt(said ? point : null);
+          setCaretAt(point);
           onEdit();
         }
       }}
     >
-      {said ? (
-        <Markdown
-          className="text-sm leading-snug break-words"
-          code={code}
-          interactive
-          onOpenLink={onOpenLink}
-          text={item.text}
-        />
-      ) : (
-        <p className="text-muted-foreground/70 text-sm leading-snug">
-          Add a note…
-        </p>
-      )}
+      <Markdown
+        className="text-sm leading-snug break-words"
+        code={code}
+        interactive
+        onOpenLink={onOpenLink}
+        text={item.text}
+      />
     </div>
+  ) : (
+    <button
+      aria-label={addWordsLabel(item)}
+      className={cn(
+        SURFACE,
+        RING,
+        STAND_IN,
+        "w-full cursor-text px-3 py-2.5 text-left text-sm leading-snug break-words"
+      )}
+      data-row-keys
+      onClick={() => {
+        setCaretAt(null);
+        onEdit();
+      }}
+      tabIndex={-1}
+      type="button"
+    >
+      {entryName(item)}
+    </button>
   );
 };
 

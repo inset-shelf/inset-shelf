@@ -99,6 +99,7 @@ import {
   EDITING,
   focusRowOrSearch,
   focusRowOrSearchLater,
+  STAND_IN,
   WORDS,
 } from "./row-look";
 import {
@@ -613,6 +614,10 @@ const FootWords = ({ item }: { readonly item: ShelfItem }) => {
   );
 };
 
+/** The accessible name of an entry's name where it stands in for words, which a click starts. */
+export const addWordsLabel = (item: ShelfItem): string =>
+  `Add words to “${entryName(item)}”`;
+
 /**
  * Edits an entry's words in place, with their Markdown formatted as it is
  * typed; ⌘↩ or Return saves, ⇧↩ adds a line or list item, Escape keeps the
@@ -688,11 +693,20 @@ export const TextEditor = ({
     focusRowOrSearchLater(words);
   };
 
+  // An entry with no words: its name stands in for them, as the field's placeholder, until some are typed.
+  const standIn = hasWords(item) ? null : entryName(item);
+
   const field = {
     ariaLabel: "Edit item",
     caretAt,
     // The read text's own type, so the words stay exactly where they were.
-    className: cn("min-h-0", WORDS, item.done && DONE, EDITING),
+    className: cn(
+      "min-h-0",
+      WORDS,
+      item.done && DONE,
+      EDITING,
+      standIn !== null && "name-stand-in"
+    ),
     keys: {
       onEscape: (markdown: string) => {
         cancelled.current = true;
@@ -723,7 +737,12 @@ export const TextEditor = ({
   return code ? (
     <CodeField {...field} />
   ) : (
-    <MarkdownField {...field} autoFocus followValue={false} />
+    <MarkdownField
+      {...field}
+      autoFocus
+      followValue={false}
+      placeholder={standIn ?? undefined}
+    />
   );
 };
 
@@ -790,24 +809,9 @@ const LeadPicture = ({
 };
 
 /**
- * Whether the open row names an entry that has no words, over Add a
- * note…: while an edit runs, as it was when the edit began, so the field
- * stays where it opened as the words come and go.
- */
-const useNamed = (unnamed: boolean, editing: boolean): boolean => {
-  const [state, setState] = useState({ editing, named: unnamed });
-  const next = state.editing === editing ? state : { editing, named: unnamed };
-
-  if (next !== state) {
-    setState(next);
-  }
-
-  return editing ? next.named : unnamed;
-};
-
-/**
  * An entry's words, clamped to two lines until it is selected, and its
- * links while it is. With no words, its name, and Add a note… once open.
+ * links while it is. With no words, its name stands in their place:
+ * dimmed once open, where a click starts them.
  * Open, its first picture shows whole under them.
  */
 const TextBody = ({
@@ -847,7 +851,7 @@ const TextBody = ({
 >) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
   const code = isCodeCapture(item, use(KnownEditors));
-  const named = useNamed(!hasWords(item), editing);
+  const named = !hasWords(item);
   const { text } = item;
   const words = cn(WORDS, item.done && DONE);
 
@@ -883,17 +887,26 @@ const TextBody = ({
   }
 
   const shown = named ? (
-    // An open entry without words offers them, a click away.
-    <button
-      className="text-muted-foreground/70 hover:text-muted-foreground focus-visible:ring-ring/50 cursor-text self-start rounded-sm text-left text-sm leading-snug outline-none focus-visible:ring-3"
-      onClick={() => {
-        setCaretAt(null);
-        onEdit();
-      }}
-      type="button"
-    >
-      Add a note…
-    </button>
+    <Clamp className={WORDS} lines={ROW_CAPS.name} what="the name">
+      <button
+        aria-label={addWordsLabel(item)}
+        className={cn(
+          STAND_IN,
+          item.done && "line-through",
+          "focus-visible:ring-ring/50 block w-full cursor-text rounded-sm text-left outline-none focus-visible:ring-3"
+        )}
+        data-row-keys
+        data-row-words
+        onClick={() => {
+          setCaretAt(null);
+          onEdit();
+        }}
+        tabIndex={-1}
+        type="button"
+      >
+        {entryName(item)}
+      </button>
+    </Clamp>
   ) : (
     // Ten lines at most until Show more; an edit shows all of it. Code is cut in its own lines, inside its block.
     <Clamp
@@ -933,18 +946,6 @@ const TextBody = ({
 
   return (
     <>
-      {named ? (
-        <Clamp className={words} lines={ROW_CAPS.name} what="the name">
-          <div
-            className="rounded-sm outline-none"
-            data-row-keys
-            data-row-words
-            tabIndex={-1}
-          >
-            {entryName(item)}
-          </div>
-        </Clamp>
-      ) : null}
       {editing ? (
         <TextEditor
           caretAt={caretAt}
