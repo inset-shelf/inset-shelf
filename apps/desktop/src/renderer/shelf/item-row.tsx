@@ -1171,8 +1171,9 @@ const PICTURE_CHIP =
  * ⋯, which opens the item's menu under it: shown on the open row, on hover
  * or focus, and as a tick once copied. Over a picture its target fills the
  * picture's top-right corner, and its chip sits 2 px inside that corner, as
- * +N does in the bottom-right; on a row without a picture, its icon sits
- * 8 px from the card's top and right.
+ * +N does in the bottom-right; on a row without a picture, it sits 8 px
+ * inside the card's top and right border, level with the tick, so its
+ * background never meets the card's rounded corner.
  */
 const MoreButton = ({
   copied,
@@ -1188,7 +1189,7 @@ const MoreButton = ({
   <span
     className={cn(
       "absolute z-10 flex",
-      onPicture ? "top-1.5 right-1.5" : "top-px right-px",
+      onPicture ? "top-1.5 right-1.5" : "top-2 right-2",
       shown
         ? "opacity-100"
         : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
