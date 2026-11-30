@@ -51,14 +51,20 @@ export const isSnip = (change: ClipboardChange): boolean =>
 /**
  * Takes each snip's image off the clipboard, from the Windows helper's lines.
  * The helper names a change's owner when Windows reports the change; `read`
- * gives the image the clipboard holds later, when the line is handled. That
- * image is the snip's only while no other program has changed the clipboard
- * since. The snip's own later changes, under Snipping Tool or no owner, hold
- * its picture still. A change is known by its line alone: one whose line has
- * not come when the read ends is not seen.
+ * gives the image the clipboard holds later, when the line is handled, and
+ * says nothing of which change that image is. So the image is the snip's
+ * only when no other named program's later change is known once `settle`
+ * has waited for its line. The snip's own later changes, under Snipping Tool
+ * or no owner, hold its picture still.
+ *
+ * Three orders no line tells apart. Another program's line that comes later
+ * than `settle` waits: its image is taken for the snip. Another program's
+ * copy after the read, within `settle`: the snip is left. And a copy Windows
+ * names no owner for reads as the snip's own second change.
  */
 export const followSnips = <I>(
-  read: () => Promise<I | null>
+  read: () => Promise<I | null>,
+  settle: () => Promise<void>
 ): ((line: string) => Promise<I | null>) => {
   // Windows' count at the newest change of a named program that is not Snipping Tool.
   let others = -1;
@@ -80,10 +86,41 @@ export const followSnips = <I>(
 
     const image = await read();
 
+    if (image === null) {
+      return null;
+    }
+
+    await settle();
+
     return others > change.seq ? null : image;
   };
 
   return take;
+};
+
+/**
+ * Hands each piece of work's result over in the order the work was started,
+ * whichever is done first: `sightSnip` takes the oldest snip for the first
+ * sighting, so a file that decodes late must not let the next one by.
+ */
+export const inTurn = (): (<T>(
+  work: Promise<T>,
+  hand: (result: T) => void
+) => Promise<void>) => {
+  let last: Promise<unknown> = Promise.resolve();
+
+  return async (work, hand) => {
+    const handed = (async (): Promise<void> => {
+      const [result] = await Promise.all([work, last]);
+
+      hand(result);
+    })();
+
+    // A hand-over that throws holds none of the later ones back.
+    last = Promise.allSettled([handed]);
+
+    await handed;
+  };
 };
 
 /** How far apart one snip's sightings can come, on the clipboard and in the Screenshots folder. */
@@ -127,9 +164,12 @@ export type SnipSighting =
       readonly picture: string;
     };
 
-/** A snip whose card was shown, by the sighting that showed it. */
+/** A snip whose card was shown: one record per picture. */
 export interface SnipShown<S extends SnipSighting> {
+  /** The sighting that showed its card. */
   readonly shown: S;
+  /** Its clipboard image's pixels (`snipPixels`); null while only its file was sighted. */
+  readonly pixels: string | null;
   /** Its file has come. A snip has one, so a second file is another screenshot. */
   readonly saved: boolean;
 }
@@ -149,35 +189,26 @@ export type SnipSeen<S extends SnipSighting> =
   | { readonly card: "keep"; readonly recent: readonly SnipShown<S>[] };
 
 /**
- * `next` is one more sighting of a snip shown already: the same size, soon
- * before or after. A file is the snip's until its file has come. A clipboard
- * image is the snip's when the snip is known by its file alone, or when the
- * pixels are those of the clipboard image that showed it.
- */
-const isSameSnip = <S extends SnipSighting>(
-  { saved, shown }: SnipShown<S>,
-  next: S
-): boolean => {
-  if (
-    shown.picture !== next.picture ||
-    Math.abs(next.at - shown.at) > SNIP_PAIR_MS
-  ) {
-    return false;
-  }
-
-  if (next.from === "file") {
-    return !saved;
-  }
-
-  return shown.from === "file" || shown.pixels === next.pixels;
-};
-
-/**
  * One card per snip. A snip changes the clipboard once or twice under
  * Snipping Tool and, with its "Automatically save screenshots" on, makes one
- * file, in any order: a sighting of the same picture soon after a snip's
- * card was shown is that snip again. `recent` holds the snips shown lately;
- * of two that a sighting could be, it is the one noticed nearest in time.
+ * file, in any order. `recent` holds the snips shown lately, oldest first;
+ * a sighting of the same size, noticed soon before or after one of them, can
+ * be that snip again:
+ *
+ * - a clipboard image is the snip with its pixels; or else the oldest one
+ *   known by its file alone, whose pixels it then gives;
+ * - a file is the oldest snip the clipboard showed that has no file yet.
+ *
+ * Any other sighting is a new screenshot. The oldest is the right one while
+ * the clipboard's changes are handed over in their order and the files in
+ * theirs (`inTurn`): when a sighting was noticed says nothing of whose it
+ * is, since a file is noticed and read late.
+ *
+ * A file says nothing of its pixels, so three things are not told apart.
+ * Of two snips of one size, the older takes a file that is the newer's when
+ * its own never comes, or comes second. And a snip that is only copied,
+ * soon after a screenshot of its size that was only saved, is taken for
+ * that screenshot.
  */
 export const sightSnip = <S extends SnipSighting>(
   recent: readonly SnipShown<S>[],
@@ -186,29 +217,46 @@ export const sightSnip = <S extends SnipSighting>(
   // A file is read until it decodes, so its sighting can come after newer ones: it forgets none of them.
   const live = recent.filter((snip) => next.at - snip.shown.at <= SNIP_PAIR_MS);
 
-  const [same] = live
-    .filter((snip) => isSameSnip(snip, next))
-    .toSorted(
-      (one, other) =>
-        Math.abs(next.at - one.shown.at) - Math.abs(next.at - other.shown.at)
-    );
+  const near = live.filter(
+    (snip) =>
+      snip.shown.picture === next.picture &&
+      Math.abs(next.at - snip.shown.at) <= SNIP_PAIR_MS
+  );
+
+  if (next.from === "file") {
+    const unnamed = near.find((snip) => !snip.saved);
+
+    if (unnamed === undefined) {
+      return {
+        card: "show",
+        recent: [...live, { pixels: null, saved: true, shown: next }],
+      };
+    }
+
+    return {
+      card: "name",
+      of: unnamed.shown,
+      recent: live.map((snip) =>
+        snip === unnamed ? { ...snip, saved: true } : snip
+      ),
+    };
+  }
+
+  const same =
+    near.find((snip) => snip.pixels === next.pixels) ??
+    near.find((snip) => snip.pixels === null);
 
   if (same === undefined) {
     return {
       card: "show",
-      recent: [...live, { saved: next.from === "file", shown: next }],
+      recent: [...live, { pixels: next.pixels, saved: false, shown: next }],
     };
   }
 
-  if (next.from === "clipboard") {
-    return { card: "keep", recent: live };
-  }
-
   return {
-    card: "name",
-    of: same.shown,
+    card: "keep",
     recent: live.map((snip) =>
-      snip === same ? { ...snip, saved: true } : snip
+      snip === same ? { ...snip, pixels: next.pixels } : snip
     ),
   };
 };

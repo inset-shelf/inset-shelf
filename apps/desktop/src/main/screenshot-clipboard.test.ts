@@ -1,9 +1,12 @@
 import { once } from "node:events";
+import { setImmediate as turn } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   followSnips,
+  inTurn,
   isScreenshotClipboard,
   isSnip,
   parseClipboardChange,
@@ -131,9 +134,118 @@ const slowClipboard = () => {
   };
 };
 
+/** A settle window that is over at once. */
+const atOnce = async (): Promise<void> => {
+  await Promise.resolve();
+};
+
+/** A promise the test lets through. */
+const gate = <T>() => {
+  const board = new EventTarget();
+  let through: T | null = null;
+
+  return {
+    open: (value: T): void => {
+      through = value;
+      board.dispatchEvent(new Event("open"));
+    },
+    passed: (async (): Promise<T | null> => {
+      await once(board, "open");
+
+      return through;
+    })(),
+  };
+};
+
+/**
+ * A snip, then an image a browser copies: what happens, and what must come
+ * before what. The helper's lines come in the order of the changes; the
+ * clipboard is read once the snip's line is in, and the settle window follows
+ * the read.
+ */
+const COPY_STEPS = [
+  "snip",
+  "copy",
+  "snip's line",
+  "copy's line",
+  "read",
+  "settled",
+] as const;
+
+type CopyStep = (typeof COPY_STEPS)[number];
+
+const COPY_STEPS_IN_ORDER: readonly (readonly [CopyStep, CopyStep])[] = [
+  ["snip", "copy"],
+  ["snip", "snip's line"],
+  ["copy", "copy's line"],
+  ["snip's line", "copy's line"],
+  ["snip's line", "read"],
+  ["read", "settled"],
+];
+
+const permutations = <T>(items: readonly T[]): readonly (readonly T[])[] =>
+  items.length <= 1
+    ? [items]
+    : items.flatMap((item, index) =>
+        permutations(items.toSpliced(index, 1)).map((rest) => [item, ...rest])
+      );
+
+const comesBefore = <T>(order: readonly T[], one: T, other: T): boolean =>
+  order.indexOf(one) < order.indexOf(other);
+
+/** Every order the steps can happen in. */
+const copyOrders = (): readonly (readonly CopyStep[])[] =>
+  permutations(COPY_STEPS).filter((order) =>
+    COPY_STEPS_IN_ORDER.every(([one, other]) => comesBefore(order, one, other))
+  );
+
+/** What `followSnips` takes for the snip when the steps happen in this order. */
+const playCopy = async (order: readonly CopyStep[]): Promise<string | null> => {
+  let held = "nothing";
+  let taken: Promise<string | null> = Promise.resolve(null);
+  const read = gate<string>();
+  const settled = gate<true>();
+
+  const take = followSnips(
+    async () => await read.passed,
+    async () => {
+      await settled.passed;
+    }
+  );
+
+  const steps: Record<CopyStep, () => void> = {
+    copy: () => {
+      held = "the browser's image";
+    },
+    "copy's line": () => {
+      void take(line(BROWSER, 414));
+    },
+    read: () => {
+      read.open(held);
+    },
+    settled: () => {
+      settled.open(true);
+    },
+    snip: () => {
+      held = "the snip";
+    },
+    "snip's line": () => {
+      taken = take(line(SNIPPING_TOOL, 412));
+    },
+  };
+
+  for (const step of order) {
+    steps[step]();
+    // oxlint-disable-next-line no-await-in-loop -- each step happens once the one before is done with
+    await turn();
+  }
+
+  return await taken;
+};
+
 describe(followSnips, () => {
   it("takes the image on the clipboard for a change Snipping Tool made", async () => {
-    const take = followSnips(async () => await Promise.resolve("snip"));
+    const take = followSnips(async () => await Promise.resolve("snip"), atOnce);
 
     await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
   });
@@ -145,7 +257,7 @@ describe(followSnips, () => {
       reads += 1;
 
       return await Promise.resolve("copied image");
-    });
+    }, atOnce);
 
     await expect(take(line(BROWSER, 414))).resolves.toBeNull();
     await expect(take(line(null, 415))).resolves.toBeNull();
@@ -155,7 +267,7 @@ describe(followSnips, () => {
 
   it("leaves the image a browser copied after the snip, when the clipboard is only read then", async () => {
     const clipboard = slowClipboard();
-    const take = followSnips(clipboard.read);
+    const take = followSnips(clipboard.read, atOnce);
 
     const snip = take(line(SNIPPING_TOOL, 412));
     const copy = take(line(BROWSER, 414));
@@ -168,7 +280,7 @@ describe(followSnips, () => {
 
   it("takes the image though the snip changes the clipboard again, under no owner or its own, before it is read", async () => {
     const clipboard = slowClipboard();
-    const take = followSnips(clipboard.read);
+    const take = followSnips(clipboard.read, atOnce);
 
     const first = take(line(SNIPPING_TOOL, 412));
     const unowned = take(line(null, 413));
@@ -182,10 +294,107 @@ describe(followSnips, () => {
   });
 
   it("takes a snip made after another program's change, as a copy from Inset Shelf is", async () => {
-    const take = followSnips(async () => await Promise.resolve("snip"));
+    const take = followSnips(async () => await Promise.resolve("snip"), atOnce);
 
     await expect(take(line(INSET_SHELF, 410))).resolves.toBeNull();
     await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
+  });
+
+  it("leaves the image a browser copied after the snip, though the browser's line comes only after the read", async () => {
+    await expect(
+      playCopy([
+        "snip",
+        "copy",
+        "snip's line",
+        "read",
+        "copy's line",
+        "settled",
+      ])
+    ).resolves.toBeNull();
+  });
+
+  it("takes the snip when no other program's line comes within the settle window", async () => {
+    await expect(
+      playCopy([
+        "snip",
+        "snip's line",
+        "read",
+        "settled",
+        "copy",
+        "copy's line",
+      ])
+    ).resolves.toBe("the snip");
+  });
+
+  it("takes a snip then a browser's copy rightly in every order of the two, their lines, the read and the settle window, but for the three no line tells apart", async () => {
+    const orders = copyOrders();
+
+    const played = await Promise.all(
+      orders.map(async (order) => ({
+        order: order.join(", "),
+        // The snip's image is the snip's only when it was read before the browser copied.
+        right: comesBefore(order, "read", "copy") ? "the snip" : null,
+        taken: await playCopy(order),
+      }))
+    );
+
+    expect(orders).toHaveLength(9);
+    expect(
+      played
+        .filter(({ right, taken }) => taken !== right)
+        .map(({ order, taken }) => `${order}: ${taken ?? "nothing"}`)
+    ).toStrictEqual([
+      // The browser's line comes later than the settle window waits: its image reads as the snip.
+      "snip, copy, snip's line, read, settled, copy's line: the browser's image",
+      "snip, snip's line, copy, read, settled, copy's line: the browser's image",
+      // The read held the snip, and the browser copied within the settle window: the snip is left, as it would be had the read come after the copy.
+      "snip, snip's line, read, copy, copy's line, settled: nothing",
+    ]);
+  });
+});
+
+describe(inTurn, () => {
+  it("hands results over in the order their work was started, whichever is done first", async () => {
+    const handOver = inTurn();
+    const handed: (string | null)[] = [];
+    const slow = gate<string>();
+    const fast = gate<string>();
+
+    const first = handOver(slow.passed, (result) => {
+      handed.push(result);
+    });
+
+    const second = handOver(fast.passed, (result) => {
+      handed.push(result);
+    });
+
+    fast.open("the second file");
+    await turn();
+
+    expect(handed).toStrictEqual([]);
+
+    slow.open("the first file");
+    await Promise.all([first, second]);
+
+    expect(handed).toStrictEqual(["the first file", "the second file"]);
+  });
+
+  it("hands the next result over though the one before it could not be taken", async () => {
+    const handOver = inTurn();
+    const handed: string[] = [];
+
+    const first = handOver(Promise.resolve("the first file"), () => {
+      throw new Error("no card");
+    });
+
+    const second = handOver(Promise.resolve("the second file"), (result) => {
+      handed.push(result);
+    });
+
+    await expect(first).rejects.toThrow("no card");
+    await second;
+
+    expect(handed).toStrictEqual(["the second file"]);
   });
 });
 
@@ -295,11 +504,7 @@ describe(sightSnip, () => {
     const first = copied(0);
     const seen = sightAll([first, copied(179), saved(240)]);
 
-    expect(seen[2]).toStrictEqual({
-      card: "name",
-      of: first,
-      recent: [{ saved: true, shown: first }],
-    });
+    expect(seen[2]).toMatchObject({ card: "name", of: first });
   });
 
   it("pairs the sightings by when each was noticed, whichever was read first", () => {
@@ -457,5 +662,185 @@ describe(sightSnip, () => {
       "name",
       "show",
     ]);
+  });
+});
+
+/** One sighting of a scenario: where it was noticed, the snip that made it, and when that snip made it. */
+interface SnipEvent {
+  readonly from: "clipboard" | "file";
+  readonly snip: string;
+  readonly made: number;
+}
+
+const copy = (snip: string, made: number): SnipEvent => ({
+  from: "clipboard",
+  made,
+  snip,
+});
+
+const file = (snip: string, made: number): SnipEvent => ({
+  from: "file",
+  made,
+  snip,
+});
+
+/** Every order two lines of events can be handed over in, each line keeping its own order. */
+const interleavings = <T>(
+  one: readonly T[],
+  other: readonly T[]
+): readonly (readonly T[])[] => {
+  const [first, ...rest] = one;
+  const [head, ...tail] = other;
+
+  if (first === undefined) {
+    return [other];
+  }
+
+  if (head === undefined) {
+    return [one];
+  }
+
+  return [
+    ...interleavings(rest, other).map((order) => [first, ...order]),
+    ...interleavings(one, tail).map((order) => [head, ...order]),
+  ];
+};
+
+type Clock = (event: SnipEvent, index: number) => number;
+
+/** When a sighting was noticed: `sightSnip` is to pair by neither clock. */
+const CLOCKS = {
+  "noticed as it was handed over": (_event, index) => index * 100,
+  "noticed as it was made, and handed over late": (event) => event.made,
+} satisfies Record<string, Clock>;
+
+/**
+ * The cards on screen once the events are handed over in this order: each
+ * card's picture and the file it is named after, both by the snip that made
+ * them. Every snip is the same size, so only pixels and order tell two apart.
+ */
+const cardsOf = (
+  order: readonly SnipEvent[],
+  noticed: Clock
+): readonly string[] => {
+  let recent: readonly SnipShown<SnipSighting>[] = [];
+  const shown: { of: SnipSighting; picture: string; name: string }[] = [];
+
+  for (const [index, event] of order.entries()) {
+    const at = noticed(event, index);
+
+    const sighting =
+      event.from === "clipboard" ? copied(at, REGION, event.snip) : saved(at);
+
+    const seen = sightSnip(recent, sighting);
+
+    ({ recent } = seen);
+
+    if (seen.card === "show") {
+      shown.push({
+        name: event.from === "file" ? `${event.snip}'s file` : "no file",
+        of: sighting,
+        picture: event.snip,
+      });
+    }
+
+    const named =
+      seen.card === "name"
+        ? shown.find((card) => card.of === seen.of)
+        : undefined;
+
+    if (named !== undefined) {
+      named.name = `${event.snip}'s file`;
+    }
+  }
+
+  return shown.map((card) => `${card.picture}, ${card.name}`).toSorted();
+};
+
+const tell = (order: readonly SnipEvent[]): string =>
+  order.map((event) => `${event.snip} ${event.from}`).join(", ");
+
+describe("a Windows snip's sightings, in every order", () => {
+  // The watcher hands over the clipboard's changes in their order and the files in theirs (`inTurn`); a file comes before, between or after the changes.
+  it.each([
+    {
+      onScreen: ["A, A's file"],
+      copies: [copy("A", 0)],
+      files: [file("A", 53)],
+      orders: 2,
+      scenario: "one snip, copied and saved",
+    },
+    {
+      onScreen: ["A, A's file"],
+      copies: [copy("A", 0), copy("A", 179)],
+      files: [file("A", 53)],
+      orders: 3,
+      scenario: "one snip, copied twice and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, B's file"],
+      copies: [copy("A", 0), copy("B", 1000)],
+      files: [file("A", 53), file("B", 1053)],
+      orders: 6,
+      scenario: "two snips of the same size, each copied and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, B's file"],
+      copies: [copy("A", 0), copy("A", 179), copy("B", 1000), copy("B", 1179)],
+      files: [file("A", 53), file("B", 1053)],
+      orders: 15,
+      scenario: "two snips of the same size, each copied twice and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, no file"],
+      copies: [copy("A", 15), copy("A", 254), copy("B", 1700)],
+      files: [file("A", 0)],
+      orders: 4,
+      scenario:
+        "a snip whose file comes first, then one of the same size that is only copied",
+    },
+  ])(
+    "shows one card per snip, named after its own file: $scenario",
+    ({ copies, files, onScreen, orders }) => {
+      const all = interleavings(copies, files);
+
+      const wrong = all.flatMap((order) =>
+        Object.entries(CLOCKS)
+          .map(([clock, noticed]) => ({
+            cards: cardsOf(order, noticed),
+            clock,
+            order: tell(order),
+          }))
+          .filter((played) => !isDeepStrictEqual(played.cards, onScreen))
+      );
+
+      expect(all).toHaveLength(orders);
+      expect(wrong).toStrictEqual([]);
+    }
+  );
+
+  it("can't tell whose file it is when one of two snips of the same size is not saved: the older takes it", () => {
+    const [onlyTheSecondSaved] = interleavings(
+      [copy("A", 0), copy("B", 1000)],
+      [file("B", 1053)]
+    ).map((order) => cardsOf(order, CLOCKS["noticed as it was handed over"]));
+
+    expect(onlyTheSecondSaved).toStrictEqual(["A, B's file", "B, no file"]);
+  });
+
+  it("can't tell whose file it is when the second snip's file is handed over first: the two swap names", () => {
+    expect(
+      cardsOf(
+        [copy("A", 0), copy("B", 1000), file("B", 1053), file("A", 53)],
+        CLOCKS["noticed as it was made, and handed over late"]
+      )
+    ).toStrictEqual(["A, B's file", "B, A's file"]);
+  });
+
+  it("can't tell a snip from the screenshot of its size that was only saved just before: the snip has no card", () => {
+    // Win+PrtScn saves a file and Snipping Tool copies another picture: the file says nothing of its pixels.
+    expect(
+      cards([saved(0), copied(1000, REGION, "another view")])
+    ).toStrictEqual(["show", "keep"]);
   });
 });

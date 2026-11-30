@@ -4,7 +4,10 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { setTimeout as sleep } from "node:timers/promises";
+import {
+  setImmediate as nextTurn,
+  setTimeout as sleep,
+} from "node:timers/promises";
 
 import { app, clipboard, nativeImage } from "electron";
 import type { NativeImage } from "electron";
@@ -14,6 +17,7 @@ import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
 import {
   followSnips,
+  inTurn,
   isScreenshotClipboard,
   sightSnip,
   snipPicture,
@@ -419,6 +423,19 @@ export interface ScreenshotWatcher {
 /** How long the macOS clipboard is ignored after the app writes it: macOS names no program for a change. Windows names the app, so a snip is never ignored there. */
 const IGNORE_MS = 1500;
 
+/**
+ * How long a snip's image waits, once read, for the line of another program
+ * that changed the clipboard before the read (`followSnips`). A guess: the
+ * helper's delay was not measured.
+ */
+const SNIP_SETTLE_MS = 100;
+
+const settleSnip = async (): Promise<void> => {
+  await sleep(SNIP_SETTLE_MS);
+  // After a busy main process, a timer that is due runs before a line that waits: one more turn lets the line in first.
+  await nextTurn();
+};
+
 /** A new screenshot in the file, or null for any other file. */
 const readScreenshotFile = async (
   file: string
@@ -488,7 +505,9 @@ export const createScreenshotWatcher = ({
     }
   };
 
-  const takeSnip = followSnips(readClipboardImage);
+  const takeSnip = followSnips(readClipboardImage, settleSnip);
+  // Files reach `sight` in the order they were noticed, though one decodes late. The clipboard's changes do without: each is read long before the next snip.
+  const fileInTurn = inTurn();
 
   const onSnip = async (line: string): Promise<void> => {
     const at = Date.now();
@@ -527,9 +546,11 @@ export const createScreenshotWatcher = ({
     reading.add(file);
 
     try {
-      const image = await readScreenshotFile(file);
+      await fileInTurn(readScreenshotFile(file), (image) => {
+        if (image === null || !running) {
+          return;
+        }
 
-      if (image !== null && running) {
         seen.add(file);
 
         // Only a Windows snip is ever sighted on the clipboard, so on macOS every file shows.
@@ -545,7 +566,7 @@ export const createScreenshotWatcher = ({
         } else if (snip.card === "name") {
           onSaved(snip.of.image, file);
         }
-      }
+      });
     } finally {
       reading.delete(file);
     }
