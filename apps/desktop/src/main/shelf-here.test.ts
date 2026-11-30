@@ -466,7 +466,7 @@ describe(createShelfHere, () => {
 
   it("leaves a deleted note out of the chip's count before the docs page's address is read, and counts it again after Undo", () => {
     const { apply, here } = beside();
-    const [first] = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+    const first = ItemIdSchema.parse(FROM_DOCS[0]);
 
     here.opened(cheap(DOCS));
     const chip = here.here()?.seq;
@@ -483,7 +483,7 @@ describe(createShelfHere, () => {
 
   it("brings a checked note deleted before the docs page's address is read back into from here on Undo", async () => {
     const { apply, here, switchTo } = beside();
-    const [first] = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+    const first = ItemIdSchema.parse(FROM_DOCS[0]);
 
     here.opened(cheap(DOCS));
     const chip = here.here()?.seq;
