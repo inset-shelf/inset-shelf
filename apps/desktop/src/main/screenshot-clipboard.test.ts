@@ -10,6 +10,7 @@ import {
   sightSnip,
   SNIP_PAIR_MS,
   snipPicture,
+  snipPixels,
 } from "./screenshot-clipboard";
 import type { SnipSeen, SnipShown, SnipSighting } from "./screenshot-clipboard";
 
@@ -202,13 +203,29 @@ describe(snipPicture, () => {
   });
 });
 
+describe(snipPixels, () => {
+  it("names two clipboard images alike only when every pixel is the same", () => {
+    expect(snipPixels(Uint8Array.of(10, 20, 30, 255))).toBe(
+      snipPixels(Uint8Array.of(10, 20, 30, 255))
+    );
+    expect(snipPixels(Uint8Array.of(10, 20, 30, 255))).not.toBe(
+      snipPixels(Uint8Array.of(10, 20, 31, 255))
+    );
+  });
+});
+
 const REGION = snipPicture({ height: 420, width: 760 });
 const OTHER_REGION = snipPicture({ height: 300, width: 512 });
 
-const copied = (at: number, picture = REGION): SnipSighting => ({
+const copied = (
+  at: number,
+  picture = REGION,
+  pixels = "one view"
+): SnipSighting => ({
   at,
   from: "clipboard",
   picture,
+  pixels,
 });
 
 const saved = (at: number, picture = REGION): SnipSighting => ({
@@ -312,6 +329,73 @@ describe(sightSnip, () => {
         copied(1179, OTHER_REGION),
       ])
     ).toStrictEqual(["show", "keep", "keep", "show", "name", "keep"]);
+  });
+
+  it("shows a card each for two snips of the same size that show different things, 1.7 s apart", () => {
+    expect(
+      cards([copied(0, REGION, "one view"), copied(1700, REGION, "another")])
+    ).toStrictEqual(["show", "show"]);
+    expect(
+      cards([
+        copied(0, REGION, "one view"),
+        copied(179, REGION, "one view"),
+        copied(1700, REGION, "another"),
+        copied(1879, REGION, "another"),
+      ])
+    ).toStrictEqual(["show", "keep", "show", "keep"]);
+  });
+
+  it("names each of two saved snips of the same size after its own file", () => {
+    const first = copied(0, REGION, "one view");
+    const second = copied(1700, REGION, "another");
+
+    const seen = sightAll([
+      first,
+      saved(53),
+      copied(179, REGION, "one view"),
+      second,
+      saved(1753),
+      copied(1879, REGION, "another"),
+    ]);
+
+    expect(seen.map((each) => each.card)).toStrictEqual([
+      "show",
+      "name",
+      "keep",
+      "show",
+      "name",
+      "keep",
+    ]);
+    expect(seen[1]).toMatchObject({ of: first });
+    expect(seen[4]).toMatchObject({ of: second });
+  });
+
+  it("names each of two snips of the same size after its own file, though the first file is read late", () => {
+    const first = copied(0, REGION, "one view");
+    const second = copied(1000, REGION, "another");
+    const seen = sightAll([first, second, saved(53), saved(1053)]);
+
+    expect(seen.map((each) => each.card)).toStrictEqual([
+      "show",
+      "show",
+      "name",
+      "name",
+    ]);
+    expect(seen[2]).toMatchObject({ of: first });
+    expect(seen[3]).toMatchObject({ of: second });
+  });
+
+  it("shows a card each for two snips of the same size when the first one's file came before its copy", () => {
+    const shown = cards([
+      saved(0),
+      copied(15, REGION, "one view"),
+      copied(254, REGION, "one view"),
+      copied(1700, REGION, "another"),
+      saved(1753),
+      copied(1879, REGION, "another"),
+    ]).filter((card) => card === "show");
+
+    expect(shown).toHaveLength(2);
   });
 
   it("names each of two quick snips after its own file, though the first file comes late", () => {
