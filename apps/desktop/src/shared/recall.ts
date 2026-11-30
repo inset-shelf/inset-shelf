@@ -234,6 +234,32 @@ export const openingOf = (
   here,
 });
 
+/** Made under this opening with its window's source: a note typed under the chip. No rule has to match it again, so a site's home page keeps it too. */
+const madeHere = (item: ShelfItem, opening: Opening): boolean =>
+  !opening.before.has(item.id) &&
+  item.context !== null &&
+  item.context.app === opening.context.app &&
+  item.context.appLink === opening.context.appLink &&
+  item.context.title === opening.context.title &&
+  item.context.url === opening.context.url;
+
+/** The shelf's here for this opening: its items, and each note typed under the chip since, checked ones too, and each open item from the window since. */
+export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
+  const kept = new Set(opening.here.ids);
+  const typed = doc.items.filter((item) => madeHere(item, opening));
+
+  const since = [
+    ...new Set([
+      ...itemsFrom(doc, opening.context),
+      ...typed.map((item) => item.id),
+    ]),
+  ].filter((id) => !kept.has(id));
+
+  return since.length === 0
+    ? opening.here
+    : { ...opening.here, ids: [...opening.here.ids, ...since] };
+};
+
 /** `read` can answer a rule `known` has no part for: a page's address, or an app's own link. */
 const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
   (read.url !== null && known.url === null) ||
@@ -242,10 +268,11 @@ const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
 /**
  * This opening once `front` is read in front of the open shelf: itself while
  * that is still its window, null once it is another. An opening made from a
- * read without the page's address matches by title alone, and two tabs can
- * share one: the first read that has the address is the opening's window
- * read in full. The opening takes it, and names the items from that page
- * under the chip it has, words and all; null when none are.
+ * read without the page's address names its items by title, and two tabs can
+ * share one. A read that has the address is of the opening's window only
+ * when every item the chip names is from that page: the opening takes the
+ * address then, and the chip stays as the shelf was told it. A page only
+ * some of them are from is another window, with a chip of its own.
  */
 export const openingAt = (
   opening: Opening,
@@ -260,11 +287,13 @@ export const openingAt = (
     return opening;
   }
 
-  const found = hereOf(doc, front);
+  // Named before the source changes: only the old one tells a note typed under it, checked since, as made here.
+  const here = hereWith(opening, doc);
+  const named = new Set(here.ids);
 
-  return found === null
-    ? null
-    : { ...opening, context: front, here: { ...opening.here, ids: found.ids } };
+  return doc.items.every((item) => !named.has(item.id) || fromHere(item, front))
+    ? { ...opening, context: front, here }
+    : null;
 };
 
 /**
@@ -290,32 +319,6 @@ export const typedNote = (
         via: "typed",
       }
     : op;
-};
-
-/** Made under this opening with its window's source: a note typed under the chip. No rule has to match it again, so a site's home page keeps it too. */
-const madeHere = (item: ShelfItem, opening: Opening): boolean =>
-  !opening.before.has(item.id) &&
-  item.context !== null &&
-  item.context.app === opening.context.app &&
-  item.context.appLink === opening.context.appLink &&
-  item.context.title === opening.context.title &&
-  item.context.url === opening.context.url;
-
-/** The shelf's here for this opening: its items, and each note typed under the chip since, checked ones too, and each open item from the window since. */
-export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
-  const kept = new Set(opening.here.ids);
-  const typed = doc.items.filter((item) => madeHere(item, opening));
-
-  const since = [
-    ...new Set([
-      ...itemsFrom(doc, opening.context),
-      ...typed.map((item) => item.id),
-    ]),
-  ].filter((id) => !kept.has(id));
-
-  return since.length === 0
-    ? opening.here
-    : { ...opening.here, ids: [...opening.here.ids, ...since] };
 };
 
 /** Some open item has a source to match, so the front window is worth reading at all. An empty shelf costs nothing. */
