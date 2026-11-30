@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   followSnips,
+  inTurn,
   isScreenshotClipboard,
   isSnip,
   parseClipboardChange,
@@ -349,6 +350,51 @@ describe(followSnips, () => {
       // The read held the snip, and the browser copied within the settle window: the snip is left, as it would be had the read come after the copy.
       "snip, snip's line, read, copy, copy's line, settled: nothing",
     ]);
+  });
+});
+
+describe(inTurn, () => {
+  it("hands results over in the order their work was started, whichever is done first", async () => {
+    const handOver = inTurn();
+    const handed: (string | null)[] = [];
+    const slow = gate<string>();
+    const fast = gate<string>();
+
+    const first = handOver(slow.passed, (result) => {
+      handed.push(result);
+    });
+
+    const second = handOver(fast.passed, (result) => {
+      handed.push(result);
+    });
+
+    fast.open("the second file");
+    await turn();
+
+    expect(handed).toStrictEqual([]);
+
+    slow.open("the first file");
+    await Promise.all([first, second]);
+
+    expect(handed).toStrictEqual(["the first file", "the second file"]);
+  });
+
+  it("hands the next result over though the one before it could not be taken", async () => {
+    const handOver = inTurn();
+    const handed: string[] = [];
+
+    const first = handOver(Promise.resolve("the first file"), () => {
+      throw new Error("no card");
+    });
+
+    const second = handOver(Promise.resolve("the second file"), (result) => {
+      handed.push(result);
+    });
+
+    await expect(first).rejects.toThrow("no card");
+    await second;
+
+    expect(handed).toStrictEqual(["the second file"]);
   });
 });
 
