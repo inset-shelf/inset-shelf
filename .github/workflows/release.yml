@@ -290,10 +290,24 @@ jobs:
               exit 0
               ;;
           esac
+          case "$draft" in
+            missing)
+              if [ "$CHANNEL" = stable ]; then
+                gh release create "$TAG" --verify-tag --draft --latest=false \
+                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
+              else
+                # Publishing the draft creates the tag on the commit this run built.
+                gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
+              fi
+              ;;
+          esac
+          gh release upload "$TAG" dist/* --clobber
           # Resolve refused this commit when a release already had it, but a stable
-          # release can publish while a nightly packages, and a re-run keeps Resolve's
-          # outputs, so a nightly checks once more. The sort keys are the nightly-feed
-          # job's, which order releases as newestRelease in versions.ts does.
+          # release can publish while a nightly packages or uploads, and a re-run keeps
+          # Resolve's outputs, so a nightly checks once more, right before it goes
+          # public. The sort keys are the nightly-feed job's, which order releases as
+          # newestRelease in versions.ts does.
           if [ "$CHANNEL" = nightly ]; then
             git fetch --quiet --tags origin
             newest="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
@@ -318,19 +332,6 @@ jobs:
               esac
             fi
           fi
-          case "$draft" in
-            missing)
-              if [ "$CHANNEL" = stable ]; then
-                gh release create "$TAG" --verify-tag --draft --latest=false \
-                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
-              else
-                # Publishing the draft creates the tag on the commit this run built.
-                gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
-                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
-              fi
-              ;;
-          esac
-          gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest=false
 
   # Nightly installs read nightly-mac.yml and nightly.yml from the fixed `nightly`
