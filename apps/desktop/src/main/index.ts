@@ -928,6 +928,7 @@ const start = async (): Promise<void> => {
     decodeImage: (bytes) =>
       decoded(nativeImage.createFromBuffer(Buffer.from(bytes))),
     deleteAttachment: store.deleteAttachment,
+    isCopied: clipboardStaging.contains,
     isStaged: staging.contains,
     item: controller.item,
     newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),

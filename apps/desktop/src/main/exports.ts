@@ -72,19 +72,31 @@ export const exportImage = (
   return fitted(marked, longSideMax);
 };
 
+/** Whether a file is in the folder `name` of the temporary folder, however its path is spelled, through any link. */
+const within = (tempDir: string, name: string) => {
+  // The same folder as the disk names it: macOS hands the app /var, a link to /private/var, and a drop or a paste can name either.
+  const roots = [
+    path.join(tempDir, name),
+    path.join(realpathSync.native(tempDir), name),
+  ];
+
+  return (file: string): boolean => {
+    const where = onDisk(file);
+
+    return roots.some((each) => where.startsWith(`${each}${path.sep}`));
+  };
+};
+
+const DRAGS = "Inset Shelf";
+const CLIPBOARD = "Inset Shelf Clipboard";
+
 /** Dragged copies wait here for the drop, which can finish after startDrag returns. */
 export const createDragStaging = (tempDir: string) => {
-  const root = path.join(tempDir, "Inset Shelf");
-  // The same folder as the disk names it: macOS hands the app /var, a link to /private/var, and a drop can name either.
-  const roots = [root, path.join(realpathSync.native(tempDir), "Inset Shelf")];
+  const root = path.join(tempDir, DRAGS);
 
   return {
     /** True for a file this staging wrote, however the drop spells its path, through any link, so a drag back onto the shelf is not added twice. */
-    contains: (file: string): boolean => {
-      const where = onDisk(file);
-
-      return roots.some((each) => where.startsWith(`${each}${path.sep}`));
-    },
+    contains: within(tempDir, DRAGS),
     clear: (id?: string): void => {
       rmSync(id === undefined ? root : path.join(root, id), {
         force: true,
@@ -128,7 +140,7 @@ const removeFolder = async (folder: string): Promise<void> => {
  * quitting. A paste of them into another entry is no drag back, either.
  */
 export const createClipboardStaging = (tempDir: string) => {
-  const root = path.join(tempDir, "Inset Shelf Clipboard");
+  const root = path.join(tempDir, CLIPBOARD);
   // Copies still staging their files, by the order they started in.
   const staging = new Map<string, number>();
   let opened = 0;
@@ -156,6 +168,8 @@ export const createClipboardStaging = (tempDir: string) => {
   };
 
   return {
+    /** True for a file this staging wrote, however the paste spells its path: no place to show a pasted file in, since a later copy removes it. */
+    contains: within(tempDir, CLIPBOARD),
     /** A folder of its own for one copy's files. */
     open: (): string => {
       const folder = path.join(root, randomUUID());

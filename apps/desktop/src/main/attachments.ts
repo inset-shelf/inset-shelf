@@ -23,7 +23,7 @@ export interface DecodedImage {
   readonly heightPx: number;
 }
 
-/** Where an upload was on disk when it was added, absolute (file-origin.ts). Pasted and captured pictures have none. */
+/** Where an upload was on disk when it was added, absolute (file-origin.ts). Pasted and captured pictures have none, nor does a file pasted from the shelf's own Copy. */
 interface FromDisk {
   readonly origin?: string;
 }
@@ -65,6 +65,8 @@ export interface AttachmentDeps {
   readonly deleteAttachment: (file: string) => Promise<void>;
   /** A copy the shelf staged for a drag out: dropped back, it is already on the shelf. */
   readonly isStaged: (file: string) => boolean;
+  /** A copy the shelf staged for the clipboard: pasted into an entry it is added, with no place it came from, since a later copy removes it. */
+  readonly isCopied: (file: string) => boolean;
   readonly item: (id: ItemId) => ShelfItem | undefined;
   /** Applies an operation; the entry it made, if any. */
   readonly apply: (op: MainOp) => ItemId | null;
@@ -157,7 +159,9 @@ export const createAttachments = (deps: AttachmentDeps) => {
   const prepare = async (filePath: string): Promise<StoredUpload | Problem> => {
     const added = classifyAddedFile(filePath);
     const parsed = OriginSchema.safeParse(filePath);
-    const from = parsed.success ? { origin: parsed.data } : {};
+
+    const from =
+      parsed.success && !deps.isCopied(filePath) ? { origin: parsed.data } : {};
 
     try {
       const info = await deps.stat(filePath);
