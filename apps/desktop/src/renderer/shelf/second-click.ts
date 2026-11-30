@@ -6,5 +6,6 @@ export interface NextClick {
   readonly rowOpen: boolean;
 }
 
-/** Whether that click is the second of a double-click on the row's picture, which opens it. */
-export const secondClickOpens = (click: NextClick): boolean => click.count >= 2;
+/** Whether that click is the second of a double-click on the row's picture, which opens it. Both clicks belong to one row: once another row is the open one, the click is a first click on whatever it lands on. */
+export const secondClickOpens = (click: NextClick): boolean =>
+  click.count >= 2 && click.rowOpen;

@@ -1435,8 +1435,8 @@ const previewFace = (
  * A double-click on a closed row's picture opens what its double-click
  * does, if anything. Its first click opens the row, which takes the picture
  * away and can move the rows under the pointer, so the page catches the
- * second click wherever it lands; any other click ends the wait
- * (second-click.ts).
+ * second click wherever it lands; any other click ends the wait, and so
+ * does one that comes after another row opened (second-click.ts).
  */
 const openOnSecondClick = (
   row: Element | null,
