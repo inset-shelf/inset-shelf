@@ -6,7 +6,13 @@ import {
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
-import type { ItemContext, MainOp, ShelfDoc, ShelfOp } from "@shared/shelf";
+import type {
+  ItemContext,
+  MainOp,
+  Removed,
+  ShelfDoc,
+  ShelfOp,
+} from "@shared/shelf";
 import {
   afterEach,
   beforeEach,
@@ -91,12 +97,17 @@ const beside = (also: readonly MainOp[] = []) => {
   };
 
   let doc: ShelfDoc = emptyShelf(SectionIdSchema.parse(uuid(1)));
+  let deleted: readonly Removed[] = [];
 
-  /** The shelf carries `op` out; the id of the note it made, where it made one. */
+  /** The shelf carries `op` out, Undo of a delete too; the id of the note it made, where it made one. */
   const apply = (op: ShelfOp | MainOp) => {
-    const result = applyOp(doc, op, env, []);
+    const result = applyOp(doc, op, env, deleted);
 
     ({ doc } = result);
+
+    if (result.removed !== null) {
+      deleted = [...deleted, result.removed];
+    }
 
     return result.addedId;
   };
@@ -451,6 +462,82 @@ describe(createShelfHere, () => {
       seq: chip,
     });
     expect(here.typed(compose(chip))).toMatchObject({ context: PRICING });
+  });
+
+  it("leaves a deleted note out of the chip's count before the docs page's address is read, and counts it again after Undo", () => {
+    const { apply, here } = beside();
+    const [first] = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    apply({ id: first, type: "remove" });
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS.slice(1));
+
+    apply({ id: first, type: "undoRemove" });
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS);
+    expect(here.here()?.seq).toBe(chip);
+  });
+
+  it("brings a checked note deleted before the docs page's address is read back into from here on Undo", async () => {
+    const { apply, here, switchTo } = beside();
+    const [first] = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    apply({ id: first, type: "toggleDone" });
+    apply({ id: first, type: "remove" });
+    await switchTo(DOCS);
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS.slice(1));
+
+    apply({ id: first, type: "undoRemove" });
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS);
+    expect(here.here()?.seq).toBe(chip);
+  });
+
+  it("brings a checked note typed under the chip, deleted before the docs page's address is read, back into from here on Undo", async () => {
+    const { apply, here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+    const typed = ItemIdSchema.parse(apply(here.typed(compose(chip))));
+
+    apply({ id: typed, type: "toggleDone" });
+    apply({ id: typed, type: "remove" });
+    await switchTo(DOCS);
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS);
+
+    apply({ id: typed, type: "undoRemove" });
+
+    expect(here.here()?.ids).toStrictEqual([...FROM_DOCS, typed]);
+    expect(here.here()?.seq).toBe(chip);
+  });
+
+  it("names no note while every note the chip named is deleted and the docs page's address is not read, and all of them again after Undo", () => {
+    const { apply, here } = beside();
+    const ids = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    for (const id of ids) {
+      apply({ id, type: "remove" });
+    }
+
+    expect(here.here()?.ids).toStrictEqual([]);
+
+    for (const id of ids.toReversed()) {
+      apply({ id, type: "undoRemove" });
+    }
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS);
+    expect(here.here()?.seq).toBe(chip);
   });
 
   it("leaves the shelf reopened beside T3 Code alone when a read of the docs page begun before it finishes after", async () => {
