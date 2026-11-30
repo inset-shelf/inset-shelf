@@ -7,7 +7,11 @@ Every build of Inset Shelf is a versioned release on [GitHub](https://github.com
 
 ## How the app updates
 
-The app asks GitHub for the latest release once when it starts, and again whenever you choose **Check for Updates…**. When a newer version exists at launch, a dialog offers **Update** or **Continue with Current Version**. Nothing is downloaded or installed until you choose. **Update** downloads the new version and then restarts the app to install it, asking about unsaved work first. If you continue, the update stays available from the menu bar icon's menu or the **Inset Shelf** menu:
+The app asks GitHub for the latest release when it starts, and whenever you choose **Check for Updates…**. Nothing is downloaded or installed until you choose to.
+
+When the app finds a newer version at launch, a dialog offers **Update** or **Continue with Current Version**. **Update** downloads the new version, asks about unsaved work, and restarts the app to install it.
+
+If you continue, you can update later from the menu bar icon's menu or the **Inset Shelf** menu:
 
 1. **Check for Updates…** asks GitHub for the latest release and tells you whether there is a newer one.
 2. **Download Update to v…** appears when there is. Nothing is downloaded until you choose it.
@@ -15,9 +19,26 @@ The app asks GitHub for the latest release once when it starts, and again whenev
 
 The menu bar icon's menu always shows the running version.
 
+## Stable and Nightly
+
+Inset Shelf has two update channels. Choose one under **Updates** in Settings.
+
+- **Stable** gets the tested releases. Most people should stay here.
+- **Nightly** gets a new build each day something in the app changed, so new features arrive first and may have bugs. Nightly builds are the releases marked **Pre-release** on GitHub. You also get every stable release.
+
+Changing the channel checks for that channel's newest version right away. Going back from Nightly to Stable offers the latest stable version, which can be older than your nightly. You can't change the channel while a check or download is running.
+
+Each release page on GitHub lists what changed since the previous release.
+
 ## What's new
 
-After an update, the shelf shows a **What's new** card above your items the first time you open it. It lists what changed since the version you had, and **Show Me** points out each new control. Close the card when you're done; it stays closed until the next update. To see it again, choose **Help › What's New** on macOS, **What's New** in the shelf's ⋯ menu on Windows, or **What's New** in the menu bar or notification area icon's menu.
+After an update, the shelf shows a **What's new** card above your items the first time you open it. It lists what changed since the version you had, and **Show Me** points out each new control. Once you close it, it stays closed until the next update.
+
+To see it again, choose **What's New** in one of these menus:
+
+- **Help** on macOS.
+- The shelf's **⋯** menu on Windows.
+- The menu of the menu bar icon or the notification area icon.
 
 A new install skips it: **Getting started** covers everything there. With **Show tips** off in Settings, the card doesn't open by itself, but the menus still bring it up.
 
@@ -29,4 +50,4 @@ Every build is signed with the same certificate, so an update keeps your permiss
 
 Only the installer (`.exe`) can update from the menu. The portable zip copies can't; to update one, download the new zip.
 
-The Windows build isn't signed yet. Until it is, the only integrity check on an update is the SHA-512 in GitHub's release feed. Each release also publishes a `SHA256SUMS.txt` next to its files, so you can check a download by hand.
+The Windows build isn't signed yet. Until it is, the only integrity check on an update is the SHA-512 in GitHub's release feed. To check a download by hand, see [Check a download](/docs/install#check-a-download).

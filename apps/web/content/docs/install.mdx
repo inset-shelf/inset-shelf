@@ -28,7 +28,12 @@ If **Inset Shelf** isn't in the list, drag the **Inset Shelf** tile from the set
 
 What each prompt is for is also listed, with a button to its pane in System Settings, under **Settings > Privacy & permissions**. The **Desktop** and **Documents** folder prompt appears only if you turn on screenshot cards.
 
-Two features are opt-in and off until you turn them on in **Settings**: **screenshot cards**, and **Look up chat titles and links**, which reads the ChatGPT desktop app's and T3 Code's thread lists to name a chat and reopen it. Without them the app reads nothing from other apps' folders. An update keeps the setting you had: earlier versions showed screenshot cards by default and saved that choice, so after an update they may still be on. Turn them off with **Show new screenshots** under **Settings > Screenshots**. Double Shift also skips a clipboard that a password manager marked as private.
+Two features stay off until you turn them on in [Settings](/docs/settings):
+
+- **Screenshot cards**. Earlier versions turned them on by default, and an update keeps that choice. To turn them off, use **Show new screenshots** under **Settings > Screenshots**.
+- **Look up chat titles and links**. It reads the thread lists of the ChatGPT desktop app and T3 Code to name a chat and reopen it. With it off, the app reads nothing from other apps' folders.
+
+Double Shift skips a clipboard that a password manager marked as private.
 
 The first time an item is saved from Safari, Chrome, Edge, Brave, Arc or another Chromium browser, macOS also asks for **Automation**, once per browser, so the app can read the page's address.
 
@@ -41,3 +46,18 @@ The first time an item is saved from Safari, Chrome, Edge, Brave, Arc or another
 ### Portable zips
 
 To run the app without installing it, download `inset-shelf-<version>-win-x64.zip`, or `-win-arm64.zip` on an Arm device, from [the releases](https://github.com/levinbaenninger/inset-shelf/releases/latest). A zip copy can't update from the menu. To update one, download the new zip.
+
+## Check a download
+
+Every release has a `SHA256SUMS.txt` with the SHA-256 of each of its files. Releases are built and published only by GitHub Actions, from a version tag.
+
+Put `SHA256SUMS.txt` in the folder with your download, then run this there:
+
+```sh
+shasum -a 256 -c --ignore-missing SHA256SUMS.txt   # macOS
+sha256sum -c --ignore-missing SHA256SUMS.txt       # Linux
+```
+
+On Windows, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the file's line in `SHA256SUMS.txt`.
+
+The macOS builds use a self-signed certificate and are not notarized. The Windows builds are not signed. If your organization requires a trusted signature, distribute the app through your own device management, or build it from source.
