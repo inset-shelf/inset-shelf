@@ -299,17 +299,22 @@ export const createAttachments = (deps: AttachmentDeps) => {
   };
 
   /**
-   * Files added to the shelf, in the order given, each as an entry of its
-   * own; the shelf's own dragged-out copies are skipped. What an entry
-   * refuses is deleted again.
+   * Files added to the shelf in one go, in the order given, as entries of up
+   * to ATTACHMENTS_MAX each; the shelf's own dragged-out copies are skipped.
+   * What an entry refuses is deleted again.
    */
   const newEntries = async (paths: readonly string[]): Promise<NewEntries> => {
     const outside = paths.filter((file) => !deps.isStaged(file));
     const prepared = await Promise.all(outside.map(prepare));
     const addedAt = deps.now().toISOString();
 
-    const runs = prepared.flatMap((entry) =>
-      "problem" in entry ? [] : [[entry]]
+    const uploads = prepared.flatMap((entry) =>
+      "problem" in entry ? [] : [entry]
+    );
+
+    const runs = Array.from(
+      { length: Math.ceil(uploads.length / ATTACHMENTS_MAX) },
+      (_, at) => uploads.slice(at * ATTACHMENTS_MAX, (at + 1) * ATTACHMENTS_MAX)
     );
 
     const made = runs.flatMap((run) => {

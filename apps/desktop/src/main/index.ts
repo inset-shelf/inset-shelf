@@ -1134,7 +1134,7 @@ const start = async (): Promise<void> => {
     return notice;
   };
 
-  /** Adds files in the order given as new entries; the last entry made is shown, and a notice says how it went. Resolves to how many files were added, and the notice. */
+  /** Adds files in the order given, as entries of up to 12 each; the last entry made is shown, and a notice says how it went. Resolves to how many files were added, and the notice. */
   const addFiles = async (
     paths: readonly string[]
   ): Promise<{

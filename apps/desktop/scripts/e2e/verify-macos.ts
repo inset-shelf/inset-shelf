@@ -1487,33 +1487,41 @@ const clipboardEntries = (): number =>
 
 const COPY_TRIES = 5;
 
+/** The files the added trial pastes beside a folder, in order. */
+const PASTED_FILES = ["Offer 2026-114.pdf", "Floor plan.pdf"];
+
 /**
- * A file and a folder on the clipboard, as Finder's Copy puts them there: a
- * file URL each, and the path list beside them. The process that writes them
- * ends at once, and the system then sometimes keeps the first entry only, so
- * the copy is counted afterwards and made again until both are there.
+ * Two files and a folder on the clipboard, as Finder's Copy puts them there:
+ * a file URL each, and the path list beside them. The process that writes
+ * them ends at once, and the system then sometimes keeps the first entry
+ * only, so the copy is counted afterwards and made again until all are there.
  */
-const copyFileAndFolder = () => {
-  const file = path.join(work, "Offer 2026-114.pdf");
+const copyFilesAndFolder = () => {
+  const files = PASTED_FILES.map((name) => path.join(work, name));
   const folder = path.join(work, "Quotes");
 
-  writeFileSync(file, "%PDF-1.4\n");
+  for (const file of files) {
+    writeFileSync(file, "%PDF-1.4\n");
+  }
+
   mkdirSync(folder, { recursive: true });
+
+  const paths = [...files, folder];
 
   const copied = Array.from({ length: COPY_TRIES }).some(() => {
     jxa(`ObjC.import("AppKit");
     const board = $.NSPasteboard.generalPasteboard;
     board.clearContents;
-    board.writeObjects($([$.NSURL.fileURLWithPath(${JSON.stringify(file)}), $.NSURL.fileURLWithPath(${JSON.stringify(folder)})]));
-    board.setPropertyListForType($([${JSON.stringify(file)}, ${JSON.stringify(folder)}]), "NSFilenamesPboardType");
+    board.writeObjects($(${JSON.stringify(paths)}.map((each) => $.NSURL.fileURLWithPath(each))));
+    board.setPropertyListForType($(${JSON.stringify(paths)}), "NSFilenamesPboardType");
     "";`);
 
-    return clipboardEntries() === 2;
+    return clipboardEntries() === paths.length;
   });
 
   if (!copied) {
     throw new Error(
-      `The trial could not put a file and a folder on the clipboard in ${COPY_TRIES} tries: it held ${clipboardEntries()} entries.`
+      `The trial could not put two files and a folder on the clipboard in ${COPY_TRIES} tries: it held ${clipboardEntries()} entries.`
     );
   }
 
@@ -1582,12 +1590,13 @@ const recordNotice = async (
 };
 
 /**
- * Pastes a file and a folder into the shelf. On a good disk the notice says
- * "Added 1 of 2." and names the folder; with `failing` (INSET_FAIL_NEXT_WRITE=1)
- * it says the disk is full and no Added at all, and the banner says the save failed.
+ * Pastes two files and a folder into the shelf. On a good disk the files
+ * make one entry and the notice says "Added 2 of 3." and names the folder;
+ * with `failing` (INSET_FAIL_NEXT_WRITE=1) it says the disk is full and no
+ * Added at all, and the banner says the save failed.
  */
 const checkAddedNotice = async (failing: boolean): Promise<void> => {
-  const { folder } = copyFileAndFolder();
+  const { folder } = copyFilesAndFolder();
   const before = items().length;
 
   enableWebAccessibility();
@@ -1614,13 +1623,13 @@ const checkAddedNotice = async (failing: boolean): Promise<void> => {
       .slice(mark)
       .filter(
         (event) =>
-          event.event === "noticeSent" && (event.text ?? "").includes("Added 1")
+          event.event === "noticeSent" && (event.text ?? "").includes("Added ")
       );
 
     record(
       "a paste whose save fails never says Added",
       added.length === 0,
-      `${added.length === 0 ? "no Added notice sent" : JSON.stringify(added.map((event) => event.text))}; accessibility tree ${await treeDetail(() => (windowText().includes("Added 1") ? "shows Added 1" : "shows no Added"))}`
+      `${added.length === 0 ? "no Added notice sent" : JSON.stringify(added.map((event) => event.text))}; accessibility tree ${await treeDetail(() => (windowText().includes("Added ") ? "shows Added" : "shows no Added"))}`
     );
 
     return;
@@ -1628,13 +1637,24 @@ const checkAddedNotice = async (failing: boolean): Promise<void> => {
 
   await recordNotice(
     "pasted files are confirmed once saved, naming the folder refused",
-    `Added 1 of 2. ${folder} is a folder, not a file.`,
+    `Added 2 of 3. ${folder} is a folder, not a file.`,
     mark
   );
+
+  const made = items().slice(before);
+
+  const names = (made[0]?.attachments ?? []).map(
+    (attachment) =>
+      z
+        .looseObject({ file: z.looseObject({ name: z.string() }) })
+        .catch({ file: { name: attachment.kind } })
+        .parse(attachment).file.name
+  );
+
   record(
-    "the file became one item",
-    items().length === before + 1,
-    `${items().length - before} added`
+    "the two files pasted in one go became one entry, holding both in order",
+    made.length === 1 && isDeepStrictEqual(names, PASTED_FILES),
+    `${made.length} added, holding ${JSON.stringify(names)}`
   );
 };
 
@@ -1726,7 +1746,7 @@ const checkScreenshotCard = async (): Promise<void> => {
   record("the card goes once it is saved", !windowText().includes("Retry"));
 };
 
-// Seeded shelves for the attachment trials: a v4 doc written before launch.
+// Seeded shelves for the attachment trials: a v5 doc written before launch.
 
 const SEED_SECTION = "6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3a01";
 
