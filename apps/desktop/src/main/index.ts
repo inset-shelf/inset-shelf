@@ -42,6 +42,7 @@ import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
+  archivedItems,
   isArchived,
   ItemIdSchema,
   SectionIdSchema,
@@ -1975,12 +1976,20 @@ const start = async (): Promise<void> => {
     archiveContract,
     {
       apply: (op) => {
+        // Only the emptied items' staged copies go: a file copied from the shelf may still be on the clipboard.
+        const emptied =
+          op.type === "emptyArchive"
+            ? archivedItems(controller.view().doc).map((item) => item.id)
+            : [];
+
         controller.apply(op);
 
         if (op.type === "remove") {
           staging.clear(op.id);
-        } else if (op.type === "emptyArchive") {
-          staging.clear();
+        }
+
+        for (const id of emptied) {
+          staging.clear(id);
         }
       },
       close: () => {
@@ -2566,7 +2575,17 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "clearDone" });
             },
             item: (action) => {
-              void commandShelf({ action, kind: "item" });
+              // The Archive copies its own selection; the shelf would show itself and copy something else.
+              if (
+                archiveWindow.isFocused() &&
+                (action === "copyDetails" ||
+                  action === "copyWithLink" ||
+                  action === "copyList")
+              ) {
+                archiveServer.emit("command", { kind: action });
+              } else {
+                void commandShelf({ action, kind: "item" });
+              }
             },
             closeWindow: () => {
               if (drawing.isFocused()) {
@@ -2595,7 +2614,11 @@ const start = async (): Promise<void> => {
             },
             // The shelf knows what is picked: the picked items, else the section's open ones.
             copyAsList: () => {
-              void commandShelf({ action: "copyList", kind: "item" });
+              if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "copyList" });
+              } else {
+                void commandShelf({ action: "copyList", kind: "item" });
+              }
             },
             find: () => {
               if (archiveWindow.isFocused()) {

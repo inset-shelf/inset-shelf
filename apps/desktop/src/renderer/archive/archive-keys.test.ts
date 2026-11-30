@@ -2,7 +2,11 @@ import { ItemIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { archiveKeyAction, resolveSelectedId } from "./archive-keys";
+import {
+  archiveKeyAction,
+  resolveSelectedId,
+  visiblePicks,
+} from "./archive-keys";
 import type { ArchiveKeyEvent, ArchiveKeyState } from "./archive-keys";
 
 const id = (n: number): ItemId =>
@@ -39,17 +43,28 @@ describe(resolveSelectedId, () => {
   const list = [id(1), id(2), id(3)];
 
   it("keeps the current selection when it is still in the filtered list", () => {
-    expect(resolveSelectedId(0, id(2), list)).toBe(id(2));
+    expect(resolveSelectedId([], id(2), list)).toBe(id(2));
   });
 
   it("falls back to the first item when the selection disappears or is null", () => {
-    expect(resolveSelectedId(0, id(9), list)).toBe(id(1));
-    expect(resolveSelectedId(0, null, list)).toBe(id(1));
-    expect(resolveSelectedId(0, null, [])).toBeNull();
+    expect(resolveSelectedId([], id(9), list)).toBe(id(1));
+    expect(resolveSelectedId([], null, list)).toBe(id(1));
+    expect(resolveSelectedId([], null, [])).toBeNull();
   });
 
   it("clears single selection while multiple items are picked", () => {
-    expect(resolveSelectedId(2, id(2), list)).toBeNull();
+    expect(resolveSelectedId([id(1), id(3)], id(2), list)).toBeNull();
+  });
+
+  it("selects the one pick left after ⌘-clicking the others away", () => {
+    // Apple selected, ⌘-click Berry, ⌘-click Apple: Berry is the selection, not Apple.
+    expect(resolveSelectedId([id(2)], id(1), list)).toBe(id(2));
+  });
+});
+
+describe(visiblePicks, () => {
+  it("drops picks the search or section filter hides", () => {
+    expect(visiblePicks([id(1), id(2)], [id(2), id(3)])).toStrictEqual([id(2)]);
   });
 });
 

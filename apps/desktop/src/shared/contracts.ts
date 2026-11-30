@@ -548,6 +548,9 @@ export interface ArchiveView {
 
 export type ArchiveCommand =
   | { readonly kind: "copy" }
+  | { readonly kind: "copyDetails" }
+  | { readonly kind: "copyWithLink" }
+  | { readonly kind: "copyList" }
   | { readonly kind: "find" }
   | { readonly kind: "selectAll" }
   | { readonly kind: "undo" };

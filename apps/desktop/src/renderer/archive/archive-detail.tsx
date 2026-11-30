@@ -225,26 +225,32 @@ const ImageContent = ({
       }}
       title="Drag into another app"
     >
-      <img
-        alt={
-          item.title ?? (item.note === "" ? KIND_LABEL[item.via] : item.note)
-        }
-        className="block h-auto max-h-80 w-full object-contain"
-        draggable={false}
-        height={item.image.heightPx}
-        src={insetUrl.attachment(item.image.file)}
-        width={item.image.widthPx}
-      />
-      {item.pins.map((pin, index) => (
-        <PinMarker
-          height={20}
-          // oxlint-disable-next-line react/no-array-index-key -- a pin's place is its number.
-          key={index}
-          left={percent(pin.x, item.image.widthPx)}
-          number={index + 1}
-          top={percent(pin.y, item.image.heightPx)}
+      {/* Exactly the shown image's box, at most 20rem (max-h-80) tall, so each pin lands on its pixel. */}
+      <div
+        className="relative mx-auto aspect-(--image-ratio) w-[min(100%,calc(20rem*var(--image-ratio)))]"
+        style={{ "--image-ratio": item.image.widthPx / item.image.heightPx }}
+      >
+        <img
+          alt={
+            item.title ?? (item.note === "" ? KIND_LABEL[item.via] : item.note)
+          }
+          className="block size-full"
+          draggable={false}
+          height={item.image.heightPx}
+          src={insetUrl.attachment(item.image.file)}
+          width={item.image.widthPx}
         />
-      ))}
+        {item.pins.map((pin, index) => (
+          <PinMarker
+            height={20}
+            // oxlint-disable-next-line react/no-array-index-key -- a pin's place is its number.
+            key={index}
+            left={percent(pin.x, item.image.widthPx)}
+            number={index + 1}
+            top={percent(pin.y, item.image.heightPx)}
+          />
+        ))}
+      </div>
     </div>
     {item.title === null ? null : (
       <h2 className="text-sm font-medium break-words">{item.title}</h2>

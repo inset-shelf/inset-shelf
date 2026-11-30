@@ -31,14 +31,30 @@ export interface ArchiveKeyState {
   readonly hasTargets: boolean;
 }
 
-/** Keeps the single-selection highlight valid when the filtered list or multi-selection changes. */
+/** The picks the list shows: a search or section filter can hide some of them. */
+export const visiblePicks = (
+  picked: readonly ItemId[],
+  ids: readonly ItemId[]
+): readonly ItemId[] => picked.filter((id) => ids.includes(id));
+
+/**
+ * Keeps the single-selection highlight valid when the filtered list or
+ * multi-selection changes. `picked` is what the list shows (visiblePicks):
+ * a single pick left after ⌘-clicking the others away is the selection.
+ */
 export const resolveSelectedId = (
-  pickedCount: number,
+  picked: readonly ItemId[],
   selectedId: ItemId | null,
   ids: readonly ItemId[]
 ): ItemId | null => {
-  if (pickedCount > 1) {
+  if (picked.length > 1) {
     return null;
+  }
+
+  const [only] = picked;
+
+  if (only !== undefined) {
+    return only;
   }
 
   if (selectedId !== null && ids.includes(selectedId)) {

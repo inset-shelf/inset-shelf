@@ -7,6 +7,7 @@ import {
   archivedItems,
   archivedSectionName,
   archivedSectionNames,
+  archivedStates,
   attachmentsOf,
   countArchivedMatches,
   emptyShelf,
@@ -14,7 +15,9 @@ import {
   fitText,
   groupArchivedByDate,
   groupItems,
+  idBatches,
   isArchived,
+  ITEM_IDS_MAX,
   ItemIdSchema,
   itemsAsList,
   itemsInSection,
@@ -1209,6 +1212,171 @@ describe("archive", () => {
         backInInbox.sectionId === INBOX &&
         !isArchived(backInInbox)
     ).toBeTruthy();
+  });
+
+  it("keeps every item in an existing section when an archived item's section is deleted", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Later", type: "compose" },
+        { text: "# Work", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, later, work] = filled.sections;
+    const [archived] = filled.items;
+
+    if (later === undefined || work === undefined || archived === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [archived.id], type: "archive" },
+        { id: work.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    // Earlier versions reject a shelf with an item whose section is gone, and start empty.
+    const sectionIds = new Set(deleted.sections.map((section) => section.id));
+
+    expect(
+      deleted.items.every((item) => sectionIds.has(item.sectionId))
+    ).toBeTruthy();
+
+    const [kept] = archivedItems(deleted);
+
+    expect(
+      kept === undefined ? null : archivedSectionName(kept, deleted.sections)
+    ).toBe("Work");
+
+    // Restore puts it in the section active then, not the one active when its section was deleted.
+    const restored = apply(
+      deleted,
+      [
+        { id: later.id, type: "selectSection" },
+        { ids: [archived.id], type: "unarchive" },
+      ],
+      e
+    ).doc;
+
+    const back = restored.items.find((item) => item.id === archived.id);
+
+    expect(back?.sectionId).toBe(later.id);
+    expect(back?.archivedSectionGone).toBeUndefined();
+  });
+
+  it("undoes a restore with the item's archive date and section as they were", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Old note", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, work] = filled.sections;
+    const [note] = filled.items;
+
+    if (work === undefined || note === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const archived = apply(
+      filled,
+      [{ ids: [note.id], type: "archive" }],
+      e
+    ).doc;
+
+    const states = archivedStates(archived, [note.id]);
+
+    const later = {
+      ...e,
+      now: () => new Date("2026-11-30T10:00:00.000Z"),
+    };
+
+    const undone = apply(
+      archived,
+      [
+        { ids: [note.id], type: "unarchive" },
+        { items: [...states], type: "rearchive" },
+      ],
+      later
+    ).doc;
+
+    const back = undone.items.find((item) => item.id === note.id);
+
+    expect(back?.archivedAt).toBe("2026-10-22T10:00:00.000Z");
+    expect(back?.sectionId).toBe(work.id);
+    expect(
+      back === undefined ? null : archivedSectionName(back, undone.sections)
+    ).toBe("Work");
+  });
+
+  it("undoes a restore of an item whose section was deleted without taking the section it went to", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Temp", type: "compose" },
+        { text: "Orphan", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, temp] = filled.sections;
+    const [orphan] = filled.items;
+
+    if (temp === undefined || orphan === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [orphan.id], type: "archive" },
+        { id: temp.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const states = archivedStates(deleted, [orphan.id]);
+
+    const undone = apply(
+      deleted,
+      [
+        { ids: [orphan.id], type: "unarchive" },
+        { items: [...states], type: "rearchive" },
+      ],
+      e
+    ).doc;
+
+    const back = undone.items.find((item) => item.id === orphan.id);
+
+    expect(
+      back === undefined ? null : archivedSectionName(back, undone.sections)
+    ).toBe("Temp");
+    expect(back?.archivedSectionGone).toBeTruthy();
+  });
+
+  it("splits long lists into batches main accepts", () => {
+    const list = Array.from({ length: ITEM_IDS_MAX + 1 }, (_, n) => n);
+
+    expect(idBatches(list).map((batch) => batch.length)).toStrictEqual([
+      ITEM_IDS_MAX,
+      1,
+    ]);
+    expect(idBatches([])).toStrictEqual([]);
   });
 
   it("supports deleting and undoing an archived item even if its original section was deleted", () => {

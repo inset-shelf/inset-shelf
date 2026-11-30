@@ -323,6 +323,13 @@ const ArchiveFields = {
   archivedAt: z.iso.datetime().optional(),
   /** Snapshot of the section name it came from, kept if that section is later deleted. */
   archivedFrom: z.string().max(SECTION_NAME_MAX).optional(),
+  /**
+   * Its section was deleted while it was archived. Its sectionId then names a
+   * section that still exists, so earlier versions of the app (which need every
+   * item's section to exist) can still read the shelf, and Restore puts it in
+   * whichever section is active at the time.
+   */
+  archivedSectionGone: z.literal(true).optional(),
 };
 
 export const TextItemSchema = z.object({
@@ -583,16 +590,47 @@ const UndoRemoveOpSchema = z.object({
   type: z.literal("undoRemove"),
 });
 
+/** The most item ids one operation carries; a longer list goes in batches (idBatches). */
+export const ITEM_IDS_MAX = 1000;
+
+/** Splits a list of items into operations main accepts: a shelf can hold more than ITEM_IDS_MAX. */
+export const idBatches = <T>(list: readonly T[]): readonly T[][] => {
+  const batches: T[][] = [];
+
+  for (let start = 0; start < list.length; start += ITEM_IDS_MAX) {
+    batches.push(list.slice(start, start + ITEM_IDS_MAX));
+  }
+
+  return batches;
+};
+
 /** Moves one or more active items out of the shelf and into the archive. */
 const ArchiveItemsOpSchema = z.object({
-  ids: z.array(ItemIdSchema).min(1).max(1000),
+  ids: z.array(ItemIdSchema).min(1).max(ITEM_IDS_MAX),
   type: z.literal("archive"),
 });
 
 /** Restores one or more archived items back to their original section (or the active section if deleted). */
 const UnarchiveItemsOpSchema = z.object({
-  ids: z.array(ItemIdSchema).min(1).max(1000),
+  ids: z.array(ItemIdSchema).min(1).max(ITEM_IDS_MAX),
   type: z.literal("unarchive"),
+});
+
+/** An archived item's archive details, as they were before a restore. */
+const ArchivedStateSchema = z.object({
+  archivedAt: z.iso.datetime(),
+  archivedFrom: z.string().max(SECTION_NAME_MAX).optional(),
+  archivedSectionGone: z.literal(true).optional(),
+  id: ItemIdSchema,
+  sectionId: SectionIdSchema,
+});
+
+export type ArchivedState = z.output<typeof ArchivedStateSchema>;
+
+/** Undoes a restore: the items go back to the archive as they were, with their date and section. */
+const RearchiveOpSchema = z.object({
+  items: z.array(ArchivedStateSchema).min(1).max(ITEM_IDS_MAX),
+  type: z.literal("rearchive"),
 });
 
 /** Permanently deletes every archived item and its attachments. */
@@ -602,6 +640,7 @@ const EmptyArchiveOpSchema = z.object({ type: z.literal("emptyArchive") });
 export const ArchiveWindowOpSchema = z.discriminatedUnion("type", [
   ArchiveItemsOpSchema,
   UnarchiveItemsOpSchema,
+  RearchiveOpSchema,
   RemoveOpSchema,
   UndoRemoveOpSchema,
   EmptyArchiveOpSchema,
@@ -655,6 +694,7 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
   }),
   ArchiveItemsOpSchema,
   UnarchiveItemsOpSchema,
+  RearchiveOpSchema,
   EmptyArchiveOpSchema,
   /** An image's or file's title; empty clears it. Text items are their text. */
   z.object({
@@ -868,7 +908,9 @@ export const archivedSectionName = (
   item: ShelfItem,
   sections: readonly Section[]
 ): string =>
-  sections.find((section) => section.id === item.sectionId)?.name ??
+  (item.archivedSectionGone === true
+    ? undefined
+    : sections.find((section) => section.id === item.sectionId)?.name) ??
   item.archivedFrom ??
   DEFAULT_SECTION_NAME;
 
@@ -890,12 +932,25 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
     (item) => item.sectionId === id && !isArchived(item)
   );
 
+  const activeSectionId =
+    doc.activeSectionId === id ? first.id : doc.activeSectionId;
+
+  // Archived items keep the deleted section's name but point at one that exists (see archivedSectionGone).
   const items = doc.items.flatMap((item): ShelfItem[] => {
     if (item.sectionId !== id) {
       return [item];
     }
 
-    return isArchived(item) ? [{ ...item, archivedFrom: removed.name }] : [];
+    return isArchived(item)
+      ? [
+          {
+            ...item,
+            archivedFrom: removed.name,
+            archivedSectionGone: true,
+            sectionId: activeSectionId,
+          },
+        ]
+      : [];
   });
 
   return {
@@ -903,8 +958,7 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
     discarded,
     doc: {
       ...doc,
-      activeSectionId:
-        doc.activeSectionId === id ? first.id : doc.activeSectionId,
+      activeSectionId,
       items,
       sections,
     },
@@ -1111,14 +1165,99 @@ const unarchiveItems = (doc: ShelfDoc, ids: readonly ItemId[]): OpResult => {
         return item;
       }
 
-      const { archivedAt: _at, archivedFrom: _from, ...rest } = item;
+      const {
+        archivedAt: _at,
+        archivedFrom: _from,
+        archivedSectionGone: gone,
+        ...rest
+      } = item;
 
       return {
         ...rest,
-        sectionId: sectionIds.has(item.sectionId)
-          ? item.sectionId
-          : doc.activeSectionId,
+        sectionId:
+          gone !== true && sectionIds.has(item.sectionId)
+            ? item.sectionId
+            : doc.activeSectionId,
       };
+    }),
+  });
+};
+
+/** The archive details of archived items, so a restore can be undone with rearchive. */
+export const archivedStates = (
+  doc: ShelfDoc,
+  ids: readonly ItemId[]
+): readonly ArchivedState[] => {
+  const targets = new Set(ids);
+
+  return doc.items.flatMap((item): ArchivedState[] => {
+    if (!targets.has(item.id) || item.archivedAt === undefined) {
+      return [];
+    }
+
+    const kept: ArchivedState = {
+      archivedAt: item.archivedAt,
+      id: item.id,
+      sectionId: item.sectionId,
+    };
+
+    const named: ArchivedState =
+      item.archivedFrom === undefined
+        ? kept
+        : { ...kept, archivedFrom: item.archivedFrom };
+
+    return [
+      item.archivedSectionGone === true
+        ? { ...named, archivedSectionGone: true }
+        : named,
+    ];
+  });
+};
+
+/**
+ * Undoes a restore: each active item goes back to the archive with the date
+ * and section it had. When that section was deleted meanwhile, it stays in
+ * the one it was restored to and keeps the old section's name.
+ */
+const rearchiveItems = (
+  doc: ShelfDoc,
+  states: readonly ArchivedState[]
+): OpResult => {
+  const byId = new Map(states.map((state) => [state.id, state]));
+  const names = sectionNamesById(doc);
+
+  const matching = doc.items.some(
+    (item) => byId.has(item.id) && !isArchived(item)
+  );
+
+  if (!matching) {
+    return unchanged(doc);
+  }
+
+  return changed({
+    ...doc,
+    items: doc.items.map((item) => {
+      const state = byId.get(item.id);
+
+      if (state === undefined || isArchived(item)) {
+        return item;
+      }
+
+      const sectionKept = names.has(state.sectionId);
+
+      const rearchived: ShelfItem = {
+        ...item,
+        archivedAt: state.archivedAt,
+        archivedFrom:
+          state.archivedFrom ??
+          names.get(state.sectionId) ??
+          DEFAULT_SECTION_NAME,
+        sectionId: sectionKept ? state.sectionId : item.sectionId,
+      };
+
+      return state.archivedSectionGone === true || !sectionKept
+        ? { ...rearchived, archivedSectionGone: true }
+        : rearchived;
     }),
   });
 };
@@ -1419,12 +1558,20 @@ const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
 
 type ArchiveOp = Extract<
   ShelfOp,
-  { readonly type: "archive" | "unarchive" | "clearDone" | "emptyArchive" }
+  {
+    readonly type:
+      | "archive"
+      | "unarchive"
+      | "rearchive"
+      | "clearDone"
+      | "emptyArchive";
+  }
 >;
 
 const ARCHIVE_OPS: ReadonlySet<string> = new Set([
   "archive",
   "unarchive",
+  "rearchive",
   "clearDone",
   "emptyArchive",
 ]);
@@ -1440,6 +1587,10 @@ const applyArchiveOp = (doc: ShelfDoc, op: ArchiveOp, env: OpEnv): OpResult => {
 
     case "unarchive": {
       return unarchiveItems(doc, op.ids);
+    }
+
+    case "rearchive": {
+      return rearchiveItems(doc, op.items);
     }
 
     case "clearDone": {

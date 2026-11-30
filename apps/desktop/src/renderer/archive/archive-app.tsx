@@ -23,13 +23,16 @@ import {
   archivedItems,
   archivedSectionName,
   archivedSectionNames,
+  archivedStates,
   filterArchivedItems,
   groupArchivedByDate,
+  idBatches,
   itemText,
   UNDO_MAX,
 } from "@shared/shelf";
 import type {
   ArchiveDateGroup,
+  ArchivedState,
   ArchiveWindowOp,
   ItemId,
   Section,
@@ -84,7 +87,11 @@ import {
   archiveExcerpt,
   ArchiveMultiSelect,
 } from "./archive-detail";
-import { archiveKeyAction, resolveSelectedId } from "./archive-keys";
+import {
+  archiveKeyAction,
+  resolveSelectedId,
+  visiblePicks,
+} from "./archive-keys";
 
 const api = archiveBridge();
 
@@ -158,11 +165,25 @@ const copyArchiveList = (list: readonly ShelfItem[]): void => {
   );
 };
 
-interface ArchiveUndoEntry {
-  readonly kind: "restore" | "delete";
-  readonly ids: readonly ItemId[];
-  readonly toastId: string;
-}
+type ArchiveUndoEntry =
+  | {
+      readonly kind: "restore";
+      /** What each item was in the archive, so Undo puts back its date and section. */
+      readonly states: readonly ArchivedState[];
+      readonly toastId: string;
+    }
+  | {
+      readonly kind: "delete";
+      readonly ids: readonly ItemId[];
+      readonly toastId: string;
+    };
+
+/** Sends a restore's undo: in batches main accepts, with the items' archive details as they were. */
+const rearchive = (states: readonly ArchivedState[]): void => {
+  for (const batch of idBatches(states)) {
+    apply({ items: batch, type: "rearchive" });
+  }
+};
 
 interface ContextMenuState {
   readonly x: number;
@@ -757,13 +778,34 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
   const filtered = filterArchivedItems(doc, query, activeSectionFilter, now);
   const groups = groupArchivedByDate(filtered, now);
   const ids = filtered.map((item) => item.id);
-  const effectiveSelectedId = resolveSelectedId(picked.length, selectedId, ids);
+  // Only the picks the list shows: an action never reaches a note the search or section filter hides.
+  const shownPicks = visiblePicks(picked, ids);
+  const effectiveSelectedId = resolveSelectedId(shownPicks, selectedId, ids);
   const selected = filtered.find((item) => item.id === effectiveSelectedId);
   const pickedItems = filtered.filter((item) => picked.includes(item.id));
 
   const copyItem = (id: ItemId): void => {
     void runCopy(
       async () => await api.copy(id),
+      () => {
+        setCopiedId(id);
+      }
+    );
+  };
+
+  const copyDetailsOf = (id: ItemId): void => {
+    void runCopy(
+      async () => await api.copyDetails(id),
+      () => {
+        setCopiedId(id);
+        toast.success("Copied with details", { duration: NOTICE_MS });
+      }
+    );
+  };
+
+  const copyWithLinkOf = (id: ItemId): void => {
+    void runCopy(
+      async () => await api.copyWithLink(id),
       () => {
         setCopiedId(id);
       }
@@ -781,14 +823,19 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       return;
     }
 
+    const states = archivedStates(doc, list);
+
     setPicked([]);
     setSelectedId(selectionAfterRemoval(ids, list));
-    apply({ ids: [...list], type: "unarchive" });
+
+    for (const batch of idBatches(list)) {
+      apply({ ids: batch, type: "unarchive" });
+    }
 
     const toastId = nextArchiveToastId("archive-restore");
 
     setUndoStack((current) =>
-      [...current, { ids: list, kind: "restore" as const, toastId }].slice(
+      [...current, { kind: "restore" as const, states, toastId }].slice(
         -UNDO_MAX
       )
     );
@@ -801,7 +848,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
         action: {
           label: "Undo",
           onClick: () => {
-            apply({ ids: [...list], type: "archive" });
+            rearchive(states);
             dropUndo(toastId);
             toast.dismiss(toastId);
           },
@@ -919,7 +966,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
     }
 
     if (last.kind === "restore") {
-      apply({ ids: [...last.ids], type: "archive" });
+      rearchive(last.states);
     } else {
       for (const id of last.ids) {
         apply({ id, type: "undoRemove" });
@@ -939,6 +986,28 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
     }
   };
 
+  /** The Edit menu's copies, on the picked items or else the selected one. */
+  const copyCommand = (
+    kind: "copy" | "copyDetails" | "copyWithLink" | "copyList"
+  ): void => {
+    if (kind === "copy" && inTextContext()) {
+      api.nativeEdit("copy");
+    } else if (pickedItems.length > 1) {
+      // Several picked: every copy is a list, as the menu's Copy is.
+      copyArchiveList(pickedItems);
+    } else if (selected === undefined) {
+      // Nothing to copy.
+    } else if (kind === "copyDetails") {
+      copyDetailsOf(selected.id);
+    } else if (kind === "copyWithLink") {
+      copyWithLinkOf(selected.id);
+    } else if (kind === "copyList") {
+      copyArchiveList([selected]);
+    } else {
+      copyItem(selected.id);
+    }
+  };
+
   const onCommand = useEffectEvent((command: ArchiveCommand) => {
     switch (command.kind) {
       case "find": {
@@ -947,15 +1016,11 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
         break;
       }
 
-      case "copy": {
-        if (inTextContext()) {
-          api.nativeEdit("copy");
-        } else if (pickedItems.length > 1) {
-          copyArchiveList(pickedItems);
-        } else if (selected !== undefined) {
-          copyItem(selected.id);
-        }
-
+      case "copy":
+      case "copyDetails":
+      case "copyWithLink":
+      case "copyList": {
+        copyCommand(command.kind);
         break;
       }
 
@@ -1076,7 +1141,8 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
                 searchRef.current?.focus();
               }}
               onContextMenu={(item, event) => {
-                const several = picked.length > 1 && picked.includes(item.id);
+                const several =
+                  shownPicks.length > 1 && shownPicks.includes(item.id);
 
                 if (!several) {
                   setPicked([]);
@@ -1085,7 +1151,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
                 }
 
                 setContextMenu({
-                  ids: several ? picked : [item.id],
+                  ids: several ? shownPicks : [item.id],
                   x: event.clientX,
                   y: event.clientY,
                 });
@@ -1109,17 +1175,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
                 copiedId={copiedId}
                 now={now}
                 onCopy={copyItem}
-                onCopyDetails={(id) => {
-                  void runCopy(
-                    async () => await api.copyDetails(id),
-                    () => {
-                      setCopiedId(id);
-                      toast.success("Copied with details", {
-                        duration: NOTICE_MS,
-                      });
-                    }
-                  );
-                }}
+                onCopyDetails={copyDetailsOf}
                 onCopyList={copyArchiveList}
                 onCopySource={(id) => {
                   void runCopy(
@@ -1130,14 +1186,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
                     }
                   );
                 }}
-                onCopyWithLink={(id) => {
-                  void runCopy(
-                    async () => await api.copyWithLink(id),
-                    () => {
-                      setCopiedId(id);
-                    }
-                  );
-                }}
+                onCopyWithLink={copyWithLinkOf}
                 onDelete={deleteItems}
                 onRestore={restoreItems}
                 pickedItems={pickedItems}

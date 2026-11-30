@@ -21,6 +21,7 @@ import type { MenuChoice } from "@shared/menus";
 import {
   countArchivedMatches,
   groupItems,
+  idBatches,
   isArchived,
   itemText,
   UNDO_MAX,
@@ -848,7 +849,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       action: {
         label: "Undo",
         onClick: () => {
-          apply({ ids: [...list], type: "unarchive" });
+          for (const batch of idBatches(list)) {
+            apply({ ids: batch, type: "unarchive" });
+          }
+
           setUndoStack((current) =>
             current.filter((entry) => entry.toastId !== toastId)
           );
@@ -1088,7 +1092,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** Unarchives one or more items and closes their toast. */
   const undoArchive = (list: readonly ItemId[], toastId: string): void => {
-    apply({ ids: [...list], type: "unarchive" });
+    for (const batch of idBatches(list)) {
+      apply({ ids: batch, type: "unarchive" });
+    }
+
     setUndoStack((current) =>
       current.filter((entry) => entry.toastId !== toastId)
     );
@@ -1149,7 +1156,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     unpick();
     setSelectedId(selectionAfterRemoval(ids, list));
     setEditingId(null);
-    apply({ ids: [...list], type: "archive" });
+
+    for (const batch of idBatches(list)) {
+      apply({ ids: batch, type: "archive" });
+    }
 
     const toastId = archivedToast(nextShelfToastId("many"));
 
