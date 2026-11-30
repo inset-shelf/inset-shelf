@@ -1,4 +1,7 @@
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   addAttached,
@@ -509,9 +512,10 @@ const DISK_FULL: WriteResult = { message: "The disk is full.", ok: false };
  * The real controller on a disk that fills up on request and can hold the
  * next write back. Like the store, a write asks whether it is still current
  * just before it replaces the file, and `restore` renames the file from
- * before the last write back.
+ * before the last write back. With `files`, a deleted attachment's file is
+ * removed from that folder.
  */
-const onDisk = (readOnly = false) => {
+const onDisk = (readOnly = false, files?: string) => {
   const disk = { full: readOnly, renamesBack: true };
   // What the shelf file held after each write that replaced it; the last is the file now.
   const writes: ShelfDoc[] = [];
@@ -532,6 +536,10 @@ const onDisk = (readOnly = false) => {
     deleteAttachment: async (file) => {
       deleted.push(file);
       await Promise.resolve();
+
+      if (files !== undefined) {
+        rmSync(path.join(files, file), { force: true });
+      }
     },
     env: {
       newItemId: () => ItemIdSchema.parse(uuid((next += 1))),
@@ -1305,5 +1313,158 @@ describe("an item deleted while a picture's replacement is still to be written",
     await controller.flush();
 
     expect(deleted).toStrictEqual([image.file]);
+  });
+});
+
+/** An entry holding a picture to annotate beside `others` and `windows`, saved, each stored file on disk holding its own name. */
+const annotatedBeside = async (
+  others: readonly Attachment[],
+  windows: readonly WindowRef[] = []
+) => {
+  const files = mkdtempSync(path.join(tmpdir(), "inset-controller-"));
+  const shelf = onDisk(false, files);
+
+  const id = shelf.controller.apply({
+    context: null,
+    html: null,
+    text: "Quote",
+    type: "addText",
+    via: "typed",
+    windows: [...windows],
+  });
+
+  if (id === null) {
+    throw new Error("not added");
+  }
+
+  shelf.controller.apply({
+    attachments: [pictureAttachment({ id: AREA, image }), ...others],
+    id,
+    type: "attach",
+  });
+  await shelf.controller.flush();
+
+  const read = (file: string): string | null => {
+    try {
+      return readFileSync(path.join(files, file), "utf-8");
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    ...shelf,
+    id,
+    read,
+    /** The picture's annotation save fails, then `remove` runs and the next save succeeds. */
+    removeAfterFailedAnnotation: async (remove: () => void) => {
+      shelf.disk.full = true;
+      shelf.controller.apply({
+        attachmentId: AREA,
+        id,
+        image: { ...image, file: `${uuid(91)}.png` },
+        type: "replaceAttachmentImage",
+      });
+      await shelf.controller.flush();
+      shelf.disk.full = false;
+      remove();
+      await shelf.controller.flush();
+    },
+    store: (stored: readonly string[]) => {
+      for (const file of [image.file, ...stored]) {
+        writeFileSync(path.join(files, file), file);
+      }
+    },
+  };
+};
+
+describe("an attachment or a window removed while a picture's replacement is still to be written", () => {
+  it("keeps a removed file's bytes through the cleanup after the next save, so Undo brings back a file that can be read", async () => {
+    const pdf = attachedFile(60);
+    const shelf = await annotatedBeside([pdf]);
+    const stored = `${uuid(61)}.pdf`;
+
+    shelf.store([stored]);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        attachmentId: pdf.id,
+        id: shelf.id,
+        type: "removeAttachment",
+      });
+    });
+    shelf.controller.apply({
+      attachmentId: pdf.id,
+      id: shelf.id,
+      type: "restoreAttachment",
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.attachments.at(-1),
+      bytes: shelf.read(stored),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: pdf, bytes: stored, deleted: [image.file] });
+  });
+
+  it("keeps a removed picture's file, its marks and the picture under them, so Undo brings it back whole", async () => {
+    const marked = pictureAttachment({
+      id: AttachmentIdSchema.parse(uuid(70)),
+      image: { ...image, file: `${uuid(71)}.png` },
+      scene: {
+        base: { ...image, file: `${uuid(73)}.png` },
+        file: `${uuid(72)}.json`,
+      },
+    });
+
+    const shelf = await annotatedBeside([marked]);
+    const stored = [`${uuid(71)}.png`, `${uuid(72)}.json`, `${uuid(73)}.png`];
+
+    shelf.store(stored);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        attachmentId: marked.id,
+        id: shelf.id,
+        type: "removeAttachment",
+      });
+    });
+    shelf.controller.apply({
+      attachmentId: marked.id,
+      id: shelf.id,
+      type: "restoreAttachment",
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.attachments.at(-1),
+      bytes: stored.map(shelf.read),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: marked, bytes: stored, deleted: [image.file] });
+  });
+
+  it("keeps a removed window's picture, so Undo brings the window back with it", async () => {
+    const thumb = `${uuid(75)}.png`;
+    const window = { ...linked(74), thumb: { ...image, file: thumb } };
+    const shelf = await annotatedBeside([], [window]);
+
+    shelf.store([thumb]);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        id: shelf.id,
+        type: "removeWindow",
+        windowId: window.id,
+      });
+    });
+    shelf.controller.apply({
+      id: shelf.id,
+      type: "restoreWindow",
+      windowId: window.id,
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.windows,
+      bytes: shelf.read(thumb),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: [window], bytes: thumb, deleted: [image.file] });
   });
 });
