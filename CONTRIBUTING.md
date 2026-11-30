@@ -53,7 +53,7 @@ A pushed `vX.Y.Z` tag releases a stable version. To release, set `version` in `a
 
 ### Nightly
 
-Every day at 02:17 UTC the workflow builds `main` when the app changed since the last published release of either channel. Running the **Release** workflow by hand builds a nightly of any commit that no published release has yet. Neither publishes a commit the newest release of either channel already contains, so re-running an old run publishes nothing. Its **Dry run** option builds without the signing key, publishes nothing, and works from any branch. To pause the daily runs, set the repository variable `PAUSE_NIGHTLY` to `true`. Manual runs still work.
+Every day at 02:17 UTC the workflow builds `main` when the app changed since the last published release of either channel. Running the **Release** workflow by hand builds a nightly of any commit that no published release has yet. Neither publishes a commit the newest release of either channel already contains, which the workflow checks once more right before publishing, so re-running an old run publishes nothing. Its **Dry run** option builds without the signing key, publishes nothing, and works from any branch. To pause the daily runs, set the repository variable `PAUSE_NIGHTLY` to `true`. Manual runs still work.
 
 A nightly's version is `X.Y.Z-nightly.YYYYMMDD.N`, with the date in UTC and N the workflow's run number. `X.Y.Z` is `package.json`'s version while it is above the highest stable tag, and otherwise that tag's next patch, so the next stable release always sorts above its nightlies. The workflow sets this version only inside the build and never commits it. Each nightly is a pre-release tagged `v<version>`, so it never becomes **Latest**.
 

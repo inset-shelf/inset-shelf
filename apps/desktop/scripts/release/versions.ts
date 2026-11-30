@@ -110,7 +110,7 @@ const compareOrder = (a: readonly number[], b: readonly number[]): number => {
 /**
  * The highest release of either channel among `tags`, skipping any tag that is
  * not `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD.N`, such as the `nightly` feed's.
- * The release workflow's nightly-feed job sorts its sed keys the same way.
+ * The release workflow's nightly-feed and publish jobs sort their sed keys the same way.
  */
 export const newestRelease = (tags: readonly string[]): string | undefined =>
   tags
