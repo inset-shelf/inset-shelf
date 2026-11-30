@@ -1225,6 +1225,48 @@ describe(createCopyCommands, () => {
     });
   });
 
+  it("cuts a long name short before its number, at a whole character, so files that share the longest name a folder holds still copy under names of their own", async () => {
+    const shelf = await setup();
+    const longest = `${"a".repeat(251)}.pdf`;
+    const accented = `${"é".repeat(125)}.pdf`;
+    const family = `${"b".repeat(233)}👨‍👩‍👧.pdf`;
+    const noStem = `a.${"x".repeat(253)}`;
+
+    attach(shelf, shelf.items.text, [
+      fileNamed(72, longest),
+      fileNamed(74, longest),
+      fileNamed(76, `${"a".repeat(249)} 2.pdf`),
+      fileNamed(78, accented),
+      fileNamed(82, accented),
+      fileNamed(84, family),
+      fileNamed(86, family),
+      fileNamed(88, noStem),
+      fileNamed(92, noStem),
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      fits: shelf.staged.every((name) => Buffer.byteLength(name) <= 255),
+      result,
+      staged: shelf.staged,
+    }).toStrictEqual({
+      fits: true,
+      result: { ok: true },
+      staged: [
+        longest,
+        `${"a".repeat(249)} 3.pdf`,
+        `${"a".repeat(249)} 2.pdf`,
+        accented,
+        `${"é".repeat(124)} 2.pdf`,
+        family,
+        `${"b".repeat(233)} 2.pdf`,
+        noStem,
+        `a.${"x".repeat(251)} 2`,
+      ],
+    });
+  });
+
   it("copies nothing when one of an entry's files can't be read", async () => {
     const shelf = await setup();
 
