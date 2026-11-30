@@ -242,6 +242,34 @@ describe(createClipboardStaging, () => {
     }).toStrictEqual({ meanwhile: true, named: true, older: false });
   });
 
+  it("knows its own files however a paste spells the temporary folder, and no file beside them", async () => {
+    const real = realpathSync.native(
+      mkdtempSync(path.join(tmpdir(), "inset-staging-"))
+    );
+
+    // macOS keeps temporary files under /var, a link to /private/var: the app is handed one spelling, a paste can name the other.
+    const link = `${real}-link`;
+
+    symlinkSync(real, link, "junction");
+
+    const clipboard = createClipboardStaging(link);
+    const file = await clipboard.write(clipboard.open(), "Offer.png", PNG);
+
+    expect({
+      dragged: clipboard.contains(
+        createDragStaging(link).write("item-1", "Offer.png", PNG)
+      ),
+      other: clipboard.contains(path.join(real, "Offer.png")),
+      real: clipboard.contains(realpathSync.native(file)),
+      written: clipboard.contains(file),
+    }).toStrictEqual({
+      dragged: false,
+      other: false,
+      real: true,
+      written: true,
+    });
+  });
+
   it("is no dragged copy, so a file pasted from the clipboard into another entry is not skipped as a drag back onto the shelf", async () => {
     const { clipboard, drags } = stagings();
     const copied = await clipboard.write(clipboard.open(), "Offer.png", PNG);
