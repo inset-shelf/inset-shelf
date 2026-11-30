@@ -54,6 +54,28 @@ export const INLINE_SIDE_MAX = 1600;
 /** Copied HTML stops taking pictures past this many characters; the rest go by name. */
 export const INLINE_HTML_MAX = 20_000_000;
 
+/**
+ * Where Plain Copy's files wait for a paste. Each copy has a folder of its
+ * own, which stays for as long as the clipboard names its files: until a
+ * later copy's files take their place.
+ */
+export interface CopyStaging {
+  /** A folder of its own for one copy's files. */
+  readonly open: () => string;
+  /**
+   * A copy of an attachment under `name` in `folder`: a file as itself, a
+   * picture as a PNG with its pins drawn in; null when it can't be read. The
+   * bytes are written off the main thread.
+   */
+  readonly stage: (
+    folder: string,
+    attachment: Attachment,
+    name: string
+  ) => Promise<string | null>;
+  /** The copy reached the clipboard, so the files of the copy before it go; or it didn't, and its own go. */
+  readonly settle: (folder: string, reached: boolean) => Promise<void>;
+}
+
 export interface CopyCommandDeps {
   readonly gate: CopyGate;
   /** The picture with its pins drawn in, scaled down to `longSideMax` pixels on its long side when given. */
@@ -61,16 +83,7 @@ export interface CopyCommandDeps {
     picture: Picture,
     longSideMax?: number
   ) => ExportedPng | null;
-  /**
-   * A copy of an item's attachment under `name`, to put on the clipboard: a
-   * file as itself, a picture as a PNG with its pins drawn in; null when it
-   * can't be read. The bytes are written off the main thread.
-   */
-  readonly stageAttachment: (
-    id: ItemId,
-    attachment: Attachment,
-    name: string
-  ) => Promise<string | null>;
+  readonly staging: CopyStaging;
   readonly mac: boolean;
   /** The user's home folder: Copy with Details writes a file's folder from it as "~". */
   readonly home: string;
@@ -346,14 +359,15 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
    */
   const filesPayload = async (
     item: ShelfItem,
-    attachments: readonly Attachment[]
+    attachments: readonly Attachment[],
+    folder: string
   ): Promise<Payload> => {
     const named = uniqueNames(attachments, attachedFileName);
     const urls: string[] = [];
 
     for (const [attachment, name] of named) {
       // oxlint-disable-next-line no-await-in-loop -- one file at a time, in order.
-      const file = await deps.stageAttachment(item.id, attachment, name);
+      const file = await deps.staging.stage(folder, attachment, name);
 
       if (file === null) {
         return {
@@ -381,9 +395,13 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
 
   /**
    * Plain Copy: the entry's words, with its pictures and files. One picture
-   * goes as a picture; any file, or several pictures, go as files.
+   * goes as a picture; any file, or several pictures, go as files, staged in
+   * the folder `stageIn` opens.
    */
-  const entryPayload = (item: ShelfItem): Payload | Promise<Payload> => {
+  const entryPayload = (
+    item: ShelfItem,
+    stageIn: () => string
+  ): Payload | Promise<Payload> => {
     const { attachments } = item;
     const [first, ...more] = attachments;
 
@@ -393,7 +411,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
 
     return first.kind === "image" && more.length === 0
       ? pictureData(item, first)
-      : filesPayload(item, attachments);
+      : filesPayload(item, attachments, stageIn());
   };
 
   /**
@@ -450,15 +468,26 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   return {
     copy: async (id) => {
       let copied: ShelfItem | undefined;
+      let folder: string | undefined;
+
+      const stageIn = (): string => {
+        folder = deps.staging.open();
+
+        return folder;
+      };
 
       // Only files wait: words or one picture reach the clipboard in the order they were copied.
       const payload = (doc: ShelfDoc): Payload | Promise<Payload> => {
         copied = itemIn(doc, id);
 
-        return copied === undefined ? GONE : entryPayload(copied);
+        return copied === undefined ? GONE : entryPayload(copied, stageIn);
       };
 
       const result = await deps.gate.copy([id], payload);
+
+      if (folder !== undefined) {
+        await deps.staging.settle(folder, result.ok);
+      }
 
       if (result.ok && copied !== undefined) {
         deps.onCopied([copied.id], "item");

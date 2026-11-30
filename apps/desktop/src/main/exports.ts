@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -6,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Picture } from "@shared/shelf";
@@ -111,35 +112,73 @@ export const createDragStaging = (tempDir: string) => {
   };
 };
 
+const ignore = (): void => undefined;
+
+/** A folder that can't be removed now, a file in it still open in another app, goes with a later copy. */
+const removeFolder = async (folder: string): Promise<void> => {
+  await rm(folder, { force: true, recursive: true }).catch(ignore);
+};
+
 /**
  * Plain Copy stages an entry's pictures and files here for the clipboard,
  * off the main thread: an entry holds up to a dozen files of 200 MB each.
+ * Each copy has a folder of its own, apart from the dragged copies, which
+ * are cleared with their entry: the clipboard names a copy's files until a
+ * later copy takes their place, through an annotation save, a removal and
+ * quitting. A paste of them into another entry is no drag back, either.
  */
 export const createClipboardStaging = (tempDir: string) => {
-  const root = path.join(tempDir, "Inset Shelf");
-
-  const fileIn = async (folder: string, name: string): Promise<string> => {
-    const file = path.join(root, folder, name);
-
-    await mkdir(path.dirname(file), { recursive: true });
-
-    return file;
-  };
+  const root = path.join(tempDir, "Inset Shelf Clipboard");
+  // Copies staged that the clipboard doesn't name yet.
+  const onTheirWay = new Set<string>();
 
   return {
-    copy: async (folder: string, name: string, from: string) => {
-      const file = await fileIn(folder, name);
+    /** A folder of its own for one copy's files. */
+    open: (): string => {
+      const folder = path.join(root, randomUUID());
 
+      onTheirWay.add(folder);
+
+      return folder;
+    },
+    copy: async (folder: string, name: string, from: string) => {
+      const file = path.join(folder, name);
+
+      await mkdir(folder, { recursive: true });
       await copyFile(from, file);
 
       return file;
     },
     write: async (folder: string, name: string, png: Uint8Array) => {
-      const file = await fileIn(folder, name);
+      const file = path.join(folder, name);
 
+      await mkdir(folder, { recursive: true });
       await writeFile(file, png);
 
       return file;
+    },
+    /**
+     * The copy reached the clipboard, which names its files now, so every
+     * copy before it goes, an earlier session's too; or it never will, and
+     * its own files go. A copy still on its way keeps its files.
+     */
+    settle: async (folder: string, reached: boolean): Promise<void> => {
+      onTheirWay.delete(folder);
+
+      if (!reached) {
+        await removeFolder(folder);
+
+        return;
+      }
+
+      const folders = await readdir(root).catch(() => []);
+
+      await Promise.all(
+        folders
+          .map((name) => path.join(root, name))
+          .filter((other) => other !== folder && !onTheirWay.has(other))
+          .map(removeFolder)
+      );
     },
   };
 };

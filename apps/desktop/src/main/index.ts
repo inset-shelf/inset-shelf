@@ -1539,23 +1539,25 @@ const start = async (): Promise<void> => {
             }
       );
     },
-    stageAttachment: async (id, attachment, name) => {
-      const folder = path.join(id, attachment.id);
+    staging: {
+      open: clipboardStaging.open,
+      settle: clipboardStaging.settle,
+      stage: async (folder, attachment, name) => {
+        if (attachment.kind === "file") {
+          const stored = store.attachmentPath(attachment.file.stored);
 
-      if (attachment.kind === "file") {
-        const stored = store.attachmentPath(attachment.file.stored);
+          return stored === null
+            ? null
+            : await clipboardStaging.copy(folder, name, stored);
+        }
 
-        return stored === null
+        const file = store.attachmentPath(attachment.image.file);
+        const exported = file === null ? null : exportImage(attachment, file);
+
+        return exported === null
           ? null
-          : await clipboardStaging.copy(folder, name, stored);
-      }
-
-      const file = store.attachmentPath(attachment.image.file);
-      const exported = file === null ? null : exportImage(attachment, file);
-
-      return exported === null
-        ? null
-        : await clipboardStaging.write(folder, name, exported.png);
+          : await clipboardStaging.write(folder, name, exported.png);
+      },
     },
   });
 

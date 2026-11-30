@@ -119,17 +119,18 @@ describe(createShotStaging, () => {
   });
 });
 
-describe(createClipboardStaging, () => {
-  const stagings = () => {
-    const temp = mkdtempSync(path.join(tmpdir(), "inset-staging-"));
+/** The clipboard's staging and the drags', in one temporary folder as the app has them. */
+const stagings = () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "inset-staging-"));
 
-    return {
-      clipboard: createClipboardStaging(temp),
-      drags: createDragStaging(temp),
-      temp,
-    };
+  return {
+    clipboard: createClipboardStaging(temp),
+    drags: createDragStaging(temp),
+    temp,
   };
+};
 
+describe(createClipboardStaging, () => {
   it("stages a copied file and a copied picture under their names, resolving once the bytes are in place", async () => {
     const { clipboard, temp } = stagings();
     const stored = path.join(temp, "stored.pdf");
