@@ -17,6 +17,7 @@ import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
 import {
   followSnips,
+  inTurn,
   isScreenshotClipboard,
   sightSnip,
   snipPicture,
@@ -505,6 +506,8 @@ export const createScreenshotWatcher = ({
   };
 
   const takeSnip = followSnips(readClipboardImage, settleSnip);
+  // Files reach `sight` in the order they were noticed, though one decodes late. The clipboard's changes do without: each is read long before the next snip.
+  const fileInTurn = inTurn();
 
   const onSnip = async (line: string): Promise<void> => {
     const at = Date.now();
@@ -543,9 +546,11 @@ export const createScreenshotWatcher = ({
     reading.add(file);
 
     try {
-      const image = await readScreenshotFile(file);
+      await fileInTurn(readScreenshotFile(file), (image) => {
+        if (image === null || !running) {
+          return;
+        }
 
-      if (image !== null && running) {
         seen.add(file);
 
         // Only a Windows snip is ever sighted on the clipboard, so on macOS every file shows.
@@ -561,7 +566,7 @@ export const createScreenshotWatcher = ({
         } else if (snip.card === "name") {
           onSaved(snip.of.image, file);
         }
-      }
+      });
     } finally {
       reading.delete(file);
     }

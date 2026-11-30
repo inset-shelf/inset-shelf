@@ -98,6 +98,31 @@ export const followSnips = <I>(
   return take;
 };
 
+/**
+ * Hands each piece of work's result over in the order the work was started,
+ * whichever is done first: `sightSnip` takes the oldest snip for the first
+ * sighting, so a file that decodes late must not let the next one by.
+ */
+export const inTurn = (): (<T>(
+  work: Promise<T>,
+  hand: (result: T) => void
+) => Promise<void>) => {
+  let last: Promise<unknown> = Promise.resolve();
+
+  return async (work, hand) => {
+    const handed = (async (): Promise<void> => {
+      const [result] = await Promise.all([work, last]);
+
+      hand(result);
+    })();
+
+    // A hand-over that throws holds none of the later ones back.
+    last = Promise.allSettled([handed]);
+
+    await handed;
+  };
+};
+
 /** How far apart one snip's sightings can come, on the clipboard and in the Screenshots folder. */
 export const SNIP_PAIR_MS = 3000;
 
@@ -176,8 +201,8 @@ export type SnipSeen<S extends SnipSighting> =
  *
  * Any other sighting is a new screenshot. The oldest is the right one while
  * the clipboard's changes are handed over in their order and the files in
- * theirs: when a sighting was noticed says nothing of whose it is, since a
- * file is noticed and read late.
+ * theirs (`inTurn`): when a sighting was noticed says nothing of whose it
+ * is, since a file is noticed and read late.
  *
  * A file says nothing of its pixels, so three things are not told apart.
  * Of two snips of one size, the older takes a file that is the newer's when
