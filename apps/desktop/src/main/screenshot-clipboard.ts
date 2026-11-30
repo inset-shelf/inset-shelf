@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { z } from "zod";
 
 /** A screenshot copied to the clipboard holds a PNG and nothing else; an image copied from an app brings more. */
@@ -100,12 +102,30 @@ export const snipPicture = ({
   readonly width: number;
 }): string => `${width}x${height}`;
 
-/** A Windows screenshot as it was noticed: where, when, and which picture (`snipPicture`). */
-export interface SnipSighting {
-  readonly from: "clipboard" | "file";
-  readonly at: number;
-  readonly picture: string;
-}
+/**
+ * Names a clipboard image by its pixels. Two snips of the same size, as two
+ * of the full screen are, differ by them alone; one snip's two changes of
+ * the clipboard are read the same way, and hold the same ones.
+ */
+export const snipPixels = (bitmap: Uint8Array): string =>
+  createHash("sha256").update(bitmap).digest("base64");
+
+/**
+ * A Windows screenshot as it was noticed: where, when, and which picture
+ * (`snipPicture`), with its pixels (`snipPixels`) when the clipboard held it.
+ */
+export type SnipSighting =
+  | {
+      readonly from: "clipboard";
+      readonly at: number;
+      readonly picture: string;
+      readonly pixels: string;
+    }
+  | {
+      readonly from: "file";
+      readonly at: number;
+      readonly picture: string;
+    };
 
 /** A snip whose card was shown, by the sighting that showed it. */
 export interface SnipShown<S extends SnipSighting> {
@@ -129,10 +149,35 @@ export type SnipSeen<S extends SnipSighting> =
   | { readonly card: "keep"; readonly recent: readonly SnipShown<S>[] };
 
 /**
+ * `next` is one more sighting of a snip shown already: the same size, soon
+ * before or after. A file is the snip's until its file has come. A clipboard
+ * image is the snip's when the snip is known by its file alone, or when the
+ * pixels are those of the clipboard image that showed it.
+ */
+const isSameSnip = <S extends SnipSighting>(
+  { saved, shown }: SnipShown<S>,
+  next: S
+): boolean => {
+  if (
+    shown.picture !== next.picture ||
+    Math.abs(next.at - shown.at) > SNIP_PAIR_MS
+  ) {
+    return false;
+  }
+
+  if (next.from === "file") {
+    return !saved;
+  }
+
+  return shown.from === "file" || shown.pixels === next.pixels;
+};
+
+/**
  * One card per snip. A snip changes the clipboard once or twice under
  * Snipping Tool and, with its "Automatically save screenshots" on, makes one
  * file, in any order: a sighting of the same picture soon after a snip's
- * card was shown is that snip again. `recent` holds the snips shown lately.
+ * card was shown is that snip again. `recent` holds the snips shown lately;
+ * of two that a sighting could be, it is the one noticed nearest in time.
  */
 export const sightSnip = <S extends SnipSighting>(
   recent: readonly SnipShown<S>[],
@@ -141,12 +186,12 @@ export const sightSnip = <S extends SnipSighting>(
   // A file is read until it decodes, so its sighting can come after newer ones: it forgets none of them.
   const live = recent.filter((snip) => next.at - snip.shown.at <= SNIP_PAIR_MS);
 
-  const same = live.findLast(
-    (snip) =>
-      snip.shown.picture === next.picture &&
-      Math.abs(next.at - snip.shown.at) <= SNIP_PAIR_MS &&
-      !(snip.saved && next.from === "file")
-  );
+  const [same] = live
+    .filter((snip) => isSameSnip(snip, next))
+    .toSorted(
+      (one, other) =>
+        Math.abs(next.at - one.shown.at) - Math.abs(next.at - other.shown.at)
+    );
 
   if (same === undefined) {
     return {

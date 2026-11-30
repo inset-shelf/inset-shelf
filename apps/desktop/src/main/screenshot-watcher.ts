@@ -17,6 +17,7 @@ import {
   isScreenshotClipboard,
   sightSnip,
   snipPicture,
+  snipPixels,
 } from "./screenshot-clipboard";
 import type { SnipSeen, SnipShown, SnipSighting } from "./screenshot-clipboard";
 
@@ -406,9 +407,7 @@ export interface ScreenshotEvents {
 }
 
 /** A sighting with its image: the card that shows a snip is known by it. */
-interface Sighted extends SnipSighting {
-  readonly image: NativeImage;
-}
+type Sighted = SnipSighting & { readonly image: NativeImage };
 
 export interface ScreenshotWatcher {
   readonly start: () => void;
@@ -463,17 +462,8 @@ export const createScreenshotWatcher = ({
   // The screenshots shown lately: a Windows snip is sighted more than once.
   let recent: readonly SnipShown<Sighted>[] = [];
 
-  const sight = (
-    from: SnipSighting["from"],
-    at: number,
-    image: NativeImage
-  ): SnipSeen<Sighted> => {
-    const sighted = sightSnip(recent, {
-      at,
-      from,
-      image,
-      picture: snipPicture(image.getSize()),
-    });
+  const sight = (sighting: Sighted): SnipSeen<Sighted> => {
+    const sighted = sightSnip(recent, sighting);
 
     ({ recent } = sighted);
 
@@ -504,11 +494,19 @@ export const createScreenshotWatcher = ({
     const at = Date.now();
     const image = await takeSnip(line);
 
-    if (
-      image !== null &&
-      running &&
-      sight("clipboard", at, image).card === "show"
-    ) {
+    if (image === null || !running) {
+      return;
+    }
+
+    const snip = sight({
+      at,
+      from: "clipboard",
+      image,
+      picture: snipPicture(image.getSize()),
+      pixels: snipPixels(image.toBitmap()),
+    });
+
+    if (snip.card === "show") {
       onScreenshot(image, null);
     }
   };
@@ -535,7 +533,12 @@ export const createScreenshotWatcher = ({
         seen.add(file);
 
         // Only a Windows snip is ever sighted on the clipboard, so on macOS every file shows.
-        const snip = sight("file", at, image);
+        const snip = sight({
+          at,
+          from: "file",
+          image,
+          picture: snipPicture(image.getSize()),
+        });
 
         if (snip.card === "show") {
           onScreenshot(image, file);
