@@ -3735,7 +3735,7 @@ const STRESS_STATUS = {
 const WORDLESS_FILE_DOC: typeof STRESS_DOC = {
   ...STRESS_DOC,
   items: STRESS_DOC.items.map((each) =>
-    each.id === uuid(714) ? { ...each, title: null } : each
+    each.id === uuid(714) ? { ...each, ...cameWith("") } : each
   ),
 };
 
@@ -12726,7 +12726,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The entry's own picture or file is the first tile, with no ×; a click on its picture opens it as the large one did.
+    // The entry's own picture or file is the first tile, removable once another attachment sits beside it; a click on its picture opens it as the large one did.
     act: async (page) => {
       await details(page, 920);
     },
@@ -12736,7 +12736,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       if (
         !isDeepStrictEqual(image, [
-          { label: "Screenshot", removable: false },
+          { label: "Screenshot", removable: true },
           { label: "spacing-notes.pdf", removable: true },
         ])
       ) {
