@@ -11,6 +11,7 @@ import type { OnboardingView } from "./onboarding";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
 import {
+  ArchiveWindowOpSchema,
   ItemIdSchema,
   PinsSchema,
   ShelfOpSchema,
@@ -106,6 +107,7 @@ export type ItemAction =
   | "toggleDone"
   | "previousSection"
   | "nextSection"
+  | "archive"
   | "remove";
 
 export type ShelfCommand =
@@ -267,6 +269,8 @@ export const shelfContract = defineContract({
     openLink: send(
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
+    /** Opens the Archive window, optionally pre-filtered to a search query. */
+    openArchive: send(z.string().max(500).optional()),
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
@@ -532,6 +536,58 @@ export const onboardingContract = defineContract({
 });
 
 export type OnboardingContract = typeof onboardingContract;
+
+export interface ArchiveView {
+  readonly doc: ShelfDoc;
+  /** Initial search query pushed when opening Archive from a Shelf search hint. */
+  readonly initialQuery: {
+    readonly query: string;
+    readonly seq: number;
+  } | null;
+}
+
+export type ArchiveCommand =
+  | { readonly kind: "copy" }
+  | { readonly kind: "copyDetails" }
+  | { readonly kind: "copyWithLink" }
+  | { readonly kind: "copyList" }
+  | { readonly kind: "find" }
+  | { readonly kind: "selectAll" }
+  | { readonly kind: "undo" };
+
+/** The Archive window: searchable, read-only history of archived items. */
+export const archiveContract = defineContract({
+  events: {
+    command: event<ArchiveCommand>(),
+    view: event<ArchiveView>(),
+  },
+  global: "insetArchive",
+  methods: {
+    apply: send(ArchiveWindowOpSchema),
+    close: send(z.void()),
+    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
+    copyList: invoke(
+      z.array(ItemIdSchema).min(1).max(1000),
+      out<ActionResult>()
+    ),
+    copySource: invoke(ItemIdSchema, out<ActionResult>()),
+    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
+    getView: invoke(z.void(), out<ArchiveView>()),
+    menuOpen: send(z.boolean()),
+    nativeEdit: send(z.enum(["copy", "undo", "selectAll"])),
+    openLink: send(
+      z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
+    ),
+    reopenWindow: send(
+      z.object({ id: ItemIdSchema, windowId: WindowIdSchema.optional() })
+    ),
+    startDrag: send(ItemIdSchema),
+  },
+  name: "archive",
+});
+
+export type ArchiveContract = typeof archiveContract;
 
 export type ShelfContract = typeof shelfContract;
 

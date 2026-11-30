@@ -102,8 +102,9 @@ export const shortcutSheet = (
         own("open"),
         own("previousSection"),
         own("nextSection"),
+        { keys: ["A"], label: "Archive" },
         { keys: [k("Backspace")], label: "Delete" },
-        { keys: [k("CommandOrControl+Z")], label: "Undo delete" },
+        { keys: [k("CommandOrControl+Z")], label: "Undo archive or delete" },
       ],
       title: "Edit",
     },
@@ -173,6 +174,7 @@ export const shortcutSheet = (
     {
       rows: [
         { keys: ["Esc"], label: "Close a menu, then details, then the shelf" },
+        own("openArchive"),
         own("settings"),
         own("shortcuts"),
       ],

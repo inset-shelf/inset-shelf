@@ -10,6 +10,7 @@ export interface ShelfKeyActions {
   readonly back: (() => void) | null;
   readonly toggleDone: (() => void) | null;
   readonly edit: (() => void) | null;
+  readonly archive: (() => void) | null;
   readonly remove: (() => void) | null;
   /** Typing a character while the list has focus starts a note; null where nothing should start one. */
   readonly startNote: (() => void) | null;
@@ -20,8 +21,13 @@ export const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement ||
   (target instanceof HTMLElement && target.isContentEditable);
 
+/** True when focus is in an editable field or text is highlighted, so Copy/Undo/Select All stay native. */
+export const inTextContext = (): boolean =>
+  isTextField(document.activeElement) ||
+  window.getSelection()?.isCollapsed === false;
+
 /** On Windows AltGr, which types # and @ on many layouts, arrives as Ctrl+Alt. */
-const commandKey = (event: KeyboardEvent): boolean =>
+export const commandKey = (event: KeyboardEvent): boolean =>
   event.metaKey || (event.ctrlKey && !event.getModifierState("AltGraph"));
 
 const isPrintable = (event: KeyboardEvent): boolean =>
@@ -96,11 +102,21 @@ const actionFor = (
     return plain.get(event.key) ?? null;
   }
 
+  // Plain "A" archives the selected item(s); when nothing is selected it falls through to start a note.
+  if (
+    !event.altKey &&
+    event.key.toLowerCase() === "a" &&
+    actions.archive !== null
+  ) {
+    return actions.archive;
+  }
+
   return isPrintable(event) ? actions.startNote : null;
 };
 
-/** In details only Escape, ← and Return act; the list's own keys wait until it is back. */
+/** In details Escape, ←, Return and A (archive) act; the list's own navigation keys wait until it is back. */
 const detailsKeys = (actions: ShelfKeyActions): ShelfKeyActions => ({
+  archive: actions.archive,
   back: actions.back,
   edit: actions.edit,
   forward: null,

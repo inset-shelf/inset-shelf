@@ -112,6 +112,7 @@ const actions: AppMenuActions = {
   newNote: vi.fn<() => void>(),
   newSection: vi.fn<() => void>(),
   newWindowLink: vi.fn<() => void>(),
+  openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   redo: vi.fn<() => void>(),

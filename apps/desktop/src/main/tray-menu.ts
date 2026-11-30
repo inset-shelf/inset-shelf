@@ -5,6 +5,7 @@ import type { UpdateAction, UpdateState } from "./update-state";
 
 export type TrayAction =
   | "toggleShelf"
+  | "openArchive"
   | "setUpPermissions"
   | "gettingStarted"
   | "showMeAround"
@@ -36,6 +37,7 @@ export interface TrayModel {
    */
   readonly keys: {
     readonly toggleShelf: string | null;
+    readonly openArchive?: string | null;
     readonly settings: string | null;
     readonly shortcuts: string | null;
   };
@@ -64,6 +66,12 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => [
     kind: "item",
     label: model.shelfVisible ? "Hide Inset Shelf" : "Show Inset Shelf",
     ...accelerator(model.keys.toggleShelf),
+  },
+  {
+    action: "openArchive",
+    kind: "item",
+    label: "Archive",
+    ...accelerator(model.keys.openArchive ?? null),
   },
   SEPARATOR,
   {

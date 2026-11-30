@@ -68,10 +68,12 @@ const image: ImageItem = {
 };
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Settings, without listing the sections", () => {
+  it("starts a section and opens Archive and Settings, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "New Section",
       "New Window Link…",
+      "---",
+      "Archive",
       "---",
       "Settings",
       "Keyboard Shortcuts",
@@ -85,6 +87,8 @@ describe(shelfMenu, () => {
       "New Section",
       "New Window Link…",
       "---",
+      "Archive",
+      "---",
       "Float on Top",
       "---",
       "Settings",
@@ -94,7 +98,7 @@ describe(shelfMenu, () => {
       "What’s New",
       "Inset Shelf Help",
     ]);
-    expect(entries[3]).toMatchObject({
+    expect(entries[5]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
@@ -108,11 +112,11 @@ describe(sectionMenu, () => {
     throw new Error("missing fixture");
   }
 
-  it("offers new items here, renaming, clearing and deleting", () => {
+  it("offers new items here, renaming, archiving checked and deleting", () => {
     expect(labels(sectionMenu(later, doc))).toStrictEqual([
       "Add Items Here",
       "Rename",
-      "Clear Checked",
+      "Archive Checked",
       "---",
       "Delete Section",
     ]);
@@ -128,14 +132,14 @@ describe(sectionMenu, () => {
     });
   });
 
-  it("clears only a section with checked items", () => {
-    const clear = (section: typeof inbox) =>
+  it("archives checked items only in a section that has active checked items", () => {
+    const archiveChecked = (section: typeof inbox) =>
       sectionMenu(section, doc).find(
-        (entry) => entry.kind === "choice" && entry.label.startsWith("Clear")
+        (entry) => entry.kind === "choice" && entry.label === "Archive Checked"
       );
 
-    expect(clear(inbox)).toMatchObject({ enabled: true });
-    expect(clear(later)).toMatchObject({ enabled: false });
+    expect(archiveChecked(inbox)).toMatchObject({ enabled: true });
+    expect(archiveChecked(later)).toMatchObject({ enabled: false });
   });
 
   it("keeps the last section", () => {
@@ -163,6 +167,7 @@ describe(itemMenu, () => {
       "---",
       "Colour",
       "---",
+      "Archive",
       "Delete",
     ]);
     expect(itemMenu(item, doc)[5]).toMatchObject({
@@ -325,6 +330,7 @@ describe(pickedMenu, () => {
       "Check Off All",
       "Move to",
       "---",
+      "Archive 2 Items",
       "Delete 2 Items",
     ]);
     expect(entries[0]).toMatchObject({
