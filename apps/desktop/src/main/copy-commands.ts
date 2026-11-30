@@ -61,12 +61,16 @@ export interface CopyCommandDeps {
     picture: Picture,
     longSideMax?: number
   ) => ExportedPng | null;
-  /** A copy of an item's attachment under `name`, to put on the clipboard: a file as itself, a picture as a PNG with its pins drawn in; null when it can't be read. */
+  /**
+   * A copy of an item's attachment under `name`, to put on the clipboard: a
+   * file as itself, a picture as a PNG with its pins drawn in; null when it
+   * can't be read. The bytes are written off the main thread.
+   */
   readonly stageAttachment: (
     id: ItemId,
     attachment: Attachment,
     name: string
-  ) => string | null;
+  ) => Promise<string | null>;
   readonly mac: boolean;
   /** The user's home folder: Copy with Details writes a file's folder from it as "~". */
   readonly home: string;
@@ -336,34 +340,32 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   /**
    * Pictures and files as files, under names that differ, and the words as
    * text, else the files' names. No HTML: an app that takes it would paste
-   * the words and leave the files.
+   * the words and leave the files. The files are staged one at a time, so a
+   * dozen large ones never crowd out the shelf's own writes, and the first
+   * that can't be read ends the copy.
    */
-  const filesPayload = (
+  const filesPayload = async (
     item: ShelfItem,
     attachments: readonly Attachment[]
-  ): Payload => {
-    const staged = uniqueNames(attachments, attachedFileName).map(
-      ([attachment, name]) => ({
-        attachment,
-        file: deps.stageAttachment(item.id, attachment, name),
-        name,
-      })
-    );
+  ): Promise<Payload> => {
+    const named = uniqueNames(attachments, attachedFileName);
+    const urls: string[] = [];
 
-    const unread = staged.find(({ file }) => file === null);
+    for (const [attachment, name] of named) {
+      // oxlint-disable-next-line no-await-in-loop -- one file at a time, in order.
+      const file = await deps.stageAttachment(item.id, attachment, name);
 
-    if (unread !== undefined) {
-      return {
-        problem:
-          unread.attachment.kind === "file"
-            ? "The file can’t be read."
-            : "The image can’t be read.",
-      };
+      if (file === null) {
+        return {
+          problem:
+            attachment.kind === "file"
+              ? "The file can’t be read."
+              : "The image can’t be read.",
+        };
+      }
+
+      urls.push(pathToFileURL(file).href);
     }
-
-    const urls = staged.flatMap(({ file }) =>
-      file === null ? [] : [pathToFileURL(file).href]
-    );
 
     return {
       data: {
@@ -371,7 +373,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         "text/plain": text(
           hasWords(item)
             ? copiedNote(item).text
-            : staged.map(({ name }) => name).join("\n")
+            : named.map(([, name]) => name).join("\n")
         ),
       },
     };
@@ -381,7 +383,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
    * Plain Copy: the entry's words, with its pictures and files. One picture
    * goes as a picture; any file, or several pictures, go as files.
    */
-  const entryPayload = (item: ShelfItem): Payload => {
+  const entryPayload = (item: ShelfItem): Payload | Promise<Payload> => {
     const { attachments } = item;
     const [first, ...more] = attachments;
 
@@ -449,11 +451,14 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     copy: async (id) => {
       let copied: ShelfItem | undefined;
 
-      const result = await deps.gate.copy([id], (doc) => {
+      // Only files wait: words or one picture reach the clipboard in the order they were copied.
+      const payload = (doc: ShelfDoc): Payload | Promise<Payload> => {
         copied = itemIn(doc, id);
 
         return copied === undefined ? GONE : entryPayload(copied);
-      });
+      };
+
+      const result = await deps.gate.copy([id], payload);
 
       if (result.ok && copied !== undefined) {
         deps.onCopied([copied.id], "item");

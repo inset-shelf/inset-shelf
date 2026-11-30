@@ -6,6 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Picture } from "@shared/shelf";
@@ -104,6 +105,39 @@ export const createDragStaging = (tempDir: string) => {
 
       mkdirSync(folder, { recursive: true });
       writeFileSync(file, png);
+
+      return file;
+    },
+  };
+};
+
+/**
+ * Plain Copy stages an entry's pictures and files here for the clipboard,
+ * off the main thread: an entry holds up to a dozen files of 200 MB each.
+ */
+export const createClipboardStaging = (tempDir: string) => {
+  const root = path.join(tempDir, "Inset Shelf");
+
+  const fileIn = async (folder: string, name: string): Promise<string> => {
+    const file = path.join(root, folder, name);
+
+    await mkdir(path.dirname(file), { recursive: true });
+
+    return file;
+  };
+
+  return {
+    copy: async (folder: string, name: string, from: string) => {
+      const file = await fileIn(folder, name);
+
+      await copyFile(from, file);
+
+      return file;
+    },
+    write: async (folder: string, name: string, png: Uint8Array) => {
+      const file = await fileIn(folder, name);
+
+      await writeFile(file, png);
 
       return file;
     },
