@@ -24,6 +24,7 @@ import type {
   ShotSaveTo,
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
+import { attachmentIn, ENTRY_KIND } from "@shared/entry";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import type { OnboardingView } from "@shared/onboarding";
@@ -36,6 +37,8 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  AttachedImage,
+  Attachment,
   AttachmentId,
   ItemContext,
   ItemId,
@@ -81,7 +84,7 @@ import type {
 import { addedNotice, noticeText } from "./added-file";
 import type { AddedNotice } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
-import { attachResult, createAttachments } from "./attachments";
+import { attachResult, createAttachments, PASTED_NAME } from "./attachments";
 import type { AttachOutcome, DecodedImage } from "./attachments";
 import {
   clipboardContent,
@@ -102,7 +105,7 @@ import { createDrawingSaves, sameTarget } from "./drawing-save";
 import type { DrawingTarget } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
 import { e2eLog } from "./e2e-log";
-import { attachedFileName, imageFileName } from "./export-name";
+import { attachedFileName } from "./export-name";
 import { createDragStaging, createShotStaging, exportImage } from "./exports";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow } from "./front-window";
@@ -397,10 +400,6 @@ const itemAddresses = (
   }
 
   const page = item.context?.url ?? null;
-
-  if (item.kind !== "text") {
-    return page === null ? [] : [page];
-  }
 
   const written =
     asked !== undefined && item.text.includes(asked) ? [asked] : [];
@@ -861,11 +860,7 @@ const start = async (): Promise<void> => {
 
     // An item from a code editor opens its file there again, by an address only main builds.
     if (url === undefined && context !== null && context.code !== null) {
-      await openCodeItem(
-        context.app,
-        context.code,
-        item?.kind === "text" ? item.text : null
-      );
+      await openCodeItem(context.app, context.code, item?.text ?? null);
 
       return;
     }
@@ -909,9 +904,7 @@ const start = async (): Promise<void> => {
 
   // Pictures and files attached to an item after capture (attachments.ts).
   const attachments = createAttachments({
-    apply: (op) => {
-      controller.apply(op);
-    },
+    apply: (op) => controller.apply(op),
     clipboard: async () => {
       const upload = await readClipboardUpload();
 
@@ -942,23 +935,32 @@ const start = async (): Promise<void> => {
     writeAttachment: async (png) => await store.writeAttachment(png),
   });
 
-  /** Makes the card's screenshot an item in the section new items go to; the trials' log and the tutorial's screenshot step hear of it. */
+  /** Makes the card's screenshot an entry in the section new entries go to, its picture named "Screenshot"; the trials' log and the tutorial's screenshot step hear of it. */
   const addShotItem = (image: ShelfImage) => {
-    const id = controller.apply({
-      context: null,
+    const attachment: AttachedImage = {
+      addedAt: new Date().toISOString(),
+      id: AttachmentIdSchema.parse(randomUUID()),
       image,
+      kind: "image",
+      name: ENTRY_KIND.screenshot,
       pins: [],
-      source: null,
-      type: "addImage",
+    };
+
+    const id = controller.apply({
+      attachments: [attachment],
+      context: null,
+      type: "addAttached",
       via: "screenshot",
     });
 
-    if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via: "screenshot" });
-      tutorial.complete(SHELF_TASK_IDS.screenshot);
+    if (id === null) {
+      return null;
     }
 
-    return id;
+    e2eLog("itemAdded", { attachments: 1, itemId: id, via: "screenshot" });
+    tutorial.complete(SHELF_TASK_IDS.screenshot);
+
+    return { attachment: attachment.id, item: id };
   };
 
   /** The screenshot attached to an item, named as the system names a screenshot. */
@@ -1142,43 +1144,28 @@ const start = async (): Promise<void> => {
     return notice;
   };
 
-  /** Adds files in the order given; the last one added is shown, and a notice says how it went. Resolves to how many were added, and the notice. */
+  /** Adds files in the order given, as entries of up to 12 each; the last entry made is shown, and a notice says how it went. Resolves to how many files were added, and the notice. */
   const addFiles = async (
     paths: readonly string[]
   ): Promise<{
     readonly added: number;
     readonly notice: AddedNotice | null;
   }> => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter((filePath) => !staging.contains(filePath));
-    const prepared = await Promise.all(outside.map(attachments.prepareItem));
-    let lastId: ItemId | null = null;
-    let added = 0;
+    const { added, entries, problems, tried } =
+      await attachments.newEntries(paths);
 
-    for (const op of prepared) {
-      if (!("problem" in op)) {
-        const id = controller.apply(op);
+    const last = entries.at(-1);
 
-        if (id !== null) {
-          lastId = id;
-          added += 1;
-        }
-      }
+    if (last !== undefined) {
+      e2eLog("itemAdded", {
+        attachments: controller.item(last)?.attachments.length ?? 0,
+        itemId: last,
+        via: "added",
+      });
+      controller.focus(last);
     }
 
-    if (lastId !== null) {
-      e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
-      controller.focus(lastId);
-    }
-
-    const notice =
-      outside.length > 0
-        ? await noticeAdded(
-            added,
-            outside.length,
-            prepared.flatMap((op) => ("problem" in op ? [op.problem] : []))
-          )
-        : null;
+    const notice = tried > 0 ? await noticeAdded(added, tried, problems) : null;
 
     return { added, notice };
   };
@@ -1318,7 +1305,7 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
+      e2eLog("itemAdded", { attachments: 0, itemId: id, via: "selection" });
       tutorial.complete(SHELF_TASK_IDS.doubleShift);
 
       if (shelf.isVisible()) {
@@ -1426,7 +1413,7 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** A picture pasted or dropped in without a file (copied from a page) becomes an image item. */
+  /** A picture pasted or dropped in without a file (copied from a page) becomes an entry that holds it. */
   const pasteImage = async (bytes: Uint8Array): Promise<void> => {
     const image = nativeImage.createFromBuffer(Buffer.from(bytes));
 
@@ -1452,58 +1439,32 @@ const start = async (): Promise<void> => {
     }
 
     const id = controller.apply({
-      image: {
-        file: written.file,
-        heightPx: height,
-        pixelsPerDip: 1,
-        widthPx: width,
-      },
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "paste",
+      attachments: [
+        {
+          addedAt: new Date().toISOString(),
+          id: AttachmentIdSchema.parse(randomUUID()),
+          image: {
+            file: written.file,
+            heightPx: height,
+            pixelsPerDip: 1,
+            widthPx: width,
+          },
+          kind: "image",
+          name: PASTED_NAME,
+          pins: [],
+        },
+      ],
       context: null,
+      type: "addAttached",
+      via: "paste",
     });
 
     if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via: "paste" });
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via: "paste" });
       controller.focus(id);
     }
 
     await noticeAdded(id === null ? 0 : 1, 1, [], "picture");
-  };
-
-  /** Drags an image (with its pin drawn in) or a file out of the shelf as a named file. */
-  const dragOut = async (id: ItemId): Promise<void> => {
-    const item = controller.item(id);
-
-    if (item?.kind === "file") {
-      const stored = store.attachmentPath(item.file.stored);
-
-      if (stored !== null) {
-        const file = staging.copy(id, item.file.name, stored);
-
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
-      }
-
-      return;
-    }
-
-    const file =
-      item?.kind === "image" ? store.attachmentPath(item.image.file) : null;
-
-    const exported =
-      item?.kind === "image" && file !== null ? exportImage(item, file) : null;
-
-    if (item?.kind === "image" && exported !== null) {
-      shelf.webContents.startDrag({
-        file: staging.write(id, imageFileName(item), exported.png),
-        icon: exported.image.resize({ width: 128 }),
-      });
-    }
   };
 
   const pickFiles = async (): Promise<void> => {
@@ -1515,6 +1476,33 @@ const start = async (): Promise<void> => {
     if (!picked.canceled && picked.filePaths.length > 0) {
       await addFiles(picked.filePaths);
     }
+  };
+
+  /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
+  const stageAttachment = (
+    id: ItemId,
+    attachment: Attachment,
+    name: string
+  ): { readonly file: string; readonly icon: NativeImage | null } | null => {
+    const folder = path.join(id, attachment.id);
+
+    if (attachment.kind === "file") {
+      const stored = store.attachmentPath(attachment.file.stored);
+
+      return stored === null
+        ? null
+        : { file: staging.copy(folder, name, stored), icon: null };
+    }
+
+    const file = store.attachmentPath(attachment.image.file);
+    const exported = file === null ? null : exportImage(attachment, file);
+
+    return exported === null
+      ? null
+      : {
+          file: staging.write(folder, name, exported.png),
+          icon: exported.image.resize({ width: 128 }),
+        };
   };
 
   const copies = createCopyCommands({
@@ -1554,16 +1542,15 @@ const start = async (): Promise<void> => {
         "copied",
         first === undefined
           ? { kind: "list" }
-          : { itemId: first.id, kind: first.kind }
+          : {
+              attachments: first.attachments.length,
+              itemId: first.id,
+              via: first.via,
+            }
       );
     },
-    stageFile: (item) => {
-      const stored = store.attachmentPath(item.file.stored);
-
-      return stored === null
-        ? null
-        : staging.copy(item.id, item.file.name, stored);
-    },
+    stageAttachment: (id, attachment, name) =>
+      stageAttachment(id, attachment, name)?.file ?? null,
   });
 
   // The window-link picker: New Window Link… makes a note, Link Window… adds to an item.
@@ -1679,7 +1666,11 @@ const start = async (): Promise<void> => {
         await showShelf();
 
         if (id !== null) {
-          e2eLog("itemAdded", { itemId: id, kind: "text", via: "windowLink" });
+          e2eLog("itemAdded", {
+            attachments: 0,
+            itemId: id,
+            via: "windowLink",
+          });
           controller.focus(id, { edit: true });
         }
       } else {
@@ -1778,7 +1769,7 @@ const start = async (): Promise<void> => {
 
   const drawingSaves = createDrawingSaves({
     added: (id, via) => {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via });
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via });
     },
     clearStaging: (id) => {
       staging.clear(id);
@@ -2125,18 +2116,13 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** An image item's picture, or a picture attached to an item, as the shelf holds it now. */
+  /** An item's picture as the shelf holds it now. */
   const pictureAt = (
-    target: Extract<DrawingTarget, { readonly kind: "item" | "attachment" }>
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>
   ): { readonly picture: Picture; readonly pins: readonly Pin[] } | null => {
-    const item = controller.item(target.id);
-
-    if (target.kind === "item") {
-      return item?.kind === "image" ? { picture: item, pins: item.pins } : null;
-    }
-
-    const attachment = item?.attachments.find(
-      (candidate) => candidate.id === target.attachmentId
+    const attachment = attachmentIn(
+      controller.item(target.id),
+      target.attachmentId
     );
 
     return attachment?.kind === "image"
@@ -2144,9 +2130,9 @@ const start = async (): Promise<void> => {
       : null;
   };
 
-  /** Opens a picture to draw on, an image item's or an attached one, with the marks a save kept beside it to edit again. False when the window stays as it was. */
+  /** Opens an item's picture to draw on, with the marks a save kept beside it to edit again. False when the window stays as it was. */
   const openPicture = async (
-    target: Extract<DrawingTarget, { readonly kind: "item" | "attachment" }>,
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>,
     pinMode = false
   ): Promise<boolean> => {
     const before = pictureAt(target);
@@ -2193,11 +2179,6 @@ const start = async (): Promise<void> => {
     });
 
     return true;
-  };
-
-  /** Opens an image item to draw on, with the marks a save kept beside it to edit again. */
-  const openImage = async (id: ItemId, pinMode = false): Promise<void> => {
-    await openPicture({ id, kind: "item" }, pinMode);
   };
 
   // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
@@ -2250,46 +2231,24 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Drags one attachment out as a named file, staged under its item so deleting the item clears it. */
+  /** Drags one of an item's pictures or files out as a named file. */
   const dragAttachmentOut = async (
     id: ItemId,
     attachmentId: AttachmentId
   ): Promise<void> => {
-    const attachment = controller
-      .item(id)
-      ?.attachments.find((candidate) => candidate.id === attachmentId);
+    const attachment = attachmentIn(controller.item(id), attachmentId);
 
-    const folder = path.join(id, attachmentId);
-
-    if (attachment?.kind === "file") {
-      const stored = store.attachmentPath(attachment.file.stored);
-
-      if (stored !== null) {
-        const file = staging.copy(folder, attachment.file.name, stored);
-
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
-      }
-
-      return;
-    }
-
-    const file =
-      attachment === undefined
+    const staged =
+      attachment === null
         ? null
-        : store.attachmentPath(attachment.image.file);
+        : stageAttachment(id, attachment, attachedFileName(attachment));
 
-    const exported =
-      attachment === undefined || file === null
-        ? null
-        : exportImage(attachment, file);
-
-    if (attachment !== undefined && exported !== null) {
+    if (staged !== null) {
       shelf.webContents.startDrag({
-        file: staging.write(folder, attachedFileName(attachment), exported.png),
-        icon: exported.image.resize({ width: 128 }),
+        file: staged.file,
+        icon:
+          staged.icon ??
+          (await app.getFileIcon(staged.file, { size: "normal" })),
       });
     }
   };
@@ -2344,12 +2303,53 @@ const start = async (): Promise<void> => {
       attachmentId,
       id,
       pinMode,
+      row,
     }: {
       readonly attachmentId: AttachmentId;
       readonly id: ItemId;
       readonly pinMode: boolean;
+      readonly row?: true | undefined;
     }): void => {
-      void openPicture({ attachmentId, id, kind: "attachment" }, pinMode);
+      void openPicture(
+        row === true
+          ? { attachmentId, id, kind: "attachment", row }
+          : { attachmentId, id, kind: "attachment" },
+        pinMode
+      );
+    },
+    showAttachmentFile: ({
+      attachmentId,
+      id,
+    }: {
+      readonly attachmentId: AttachmentId;
+      readonly id: ItemId;
+    }): void => {
+      void contained(
+        async () => {
+          const origin = attachmentIn(
+            controller.item(id),
+            attachmentId
+          )?.origin;
+
+          if (origin === undefined) {
+            return;
+          }
+
+          await showFile(origin, {
+            foundAt,
+            notify: (message) => {
+              notify(message, "failed");
+            },
+            openFolder: async (folder) => await shell.openPath(folder),
+            reveal: (file) => {
+              shell.showItemInFolder(file);
+            },
+          });
+        },
+        () => {
+          notify("Couldn’t show this file in its folder", "failed");
+        }
+      );
     },
     addFilesTo: async ({
       id,
@@ -2467,12 +2467,6 @@ const start = async (): Promise<void> => {
       },
       newDrawing,
       openHelp,
-      openImage: (id) => {
-        void openImage(id);
-      },
-      openPins: (id) => {
-        void openImage(id, true);
-      },
       setUpDoubleShift: () => {
         // oxlint-disable-next-line no-use-before-define -- the onboarding is made once the quit path it reopens through exists.
         onboarding.open("accessibility");
@@ -2490,40 +2484,12 @@ const start = async (): Promise<void> => {
       openSettings: () => {
         settingsWindow.open();
       },
-      showFile: (id) => {
-        void contained(
-          async () => {
-            const item = controller.item(id);
-
-            if (item?.kind !== "file" || item.origin === undefined) {
-              return;
-            }
-
-            await showFile(item.origin, {
-              foundAt,
-              notify: (message) => {
-                notify(message, "failed");
-              },
-              openFolder: async (folder) => await shell.openPath(folder),
-              reveal: (file) => {
-                shell.showItemInFolder(file);
-              },
-            });
-          },
-          () => {
-            notify("Couldn’t show this file in its folder", "failed");
-          }
-        );
-      },
       pasteImage: (bytes) => {
         void pasteImage(bytes);
       },
       setFloatOnTop,
       showMeAround: () => {
         tutorial.showMeAround();
-      },
-      startDrag: (id) => {
-        void dragOut(id);
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -2564,21 +2530,23 @@ const start = async (): Promise<void> => {
       },
       addToShelf: (seq) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const placed = await shotSaves.addToShelf(seq);
 
-          if (id !== null) {
-            shotLanded("shelf", id);
+          if (placed !== null) {
+            shotLanded("shelf", placed.item);
           }
         })();
       },
       annotate: (seq) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const placed = await shotSaves.addToShelf(seq);
 
           // Not saved: the card says why and offers Retry.
-          if (id === null) {
+          if (placed === null) {
             return;
           }
+
+          const { item: id } = placed;
 
           // An open drawing keeps its marks; the screenshot is only saved then.
           if (drawing.isVisible()) {
@@ -2591,7 +2559,13 @@ const start = async (): Promise<void> => {
 
           // Unsaved marks that took the window meanwhile keep it; the screenshot is only saved then.
           if (
-            !(await openPicture({ id, kind: "item", screenshot: true })) &&
+            !(await openPicture({
+              attachmentId: placed.attachment,
+              id,
+              kind: "attachment",
+              row: true,
+              screenshot: true,
+            })) &&
             controller.item(id) !== undefined
           ) {
             shotAdded("shelf", id);

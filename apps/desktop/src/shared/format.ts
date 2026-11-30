@@ -1,4 +1,4 @@
-import { dateText } from "@shared/due";
+import { dateText } from "./due";
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 

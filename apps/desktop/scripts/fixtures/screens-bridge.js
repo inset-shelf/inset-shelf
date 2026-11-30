@@ -117,6 +117,9 @@ const copied =
 /** Each count of unsent text edits the page told main, in order. */
 globalThis.__drafts = [];
 
+/** How many times the shelf asked main to hide it. */
+globalThis.__hides = 0;
+
 /** Each time the page told main a menu opened (true) or the last one closed (false). */
 globalThis.__menuOpen = [];
 
@@ -138,6 +141,9 @@ const removedAttachments = new Map();
 
 const attachmentKey = (op) => `${op.id}/${op.attachmentId}`;
 
+/** Whether an entry says anything in words. */
+const hasWords = (item) => item.text.trim() !== "";
+
 /** An item's attachments after a removal or a restore, as src/shared/shelf.ts and the controller change them. */
 const changeAttachments = (doc, op) =>
   updateItem(doc, op.id, (item) => {
@@ -146,7 +152,8 @@ const changeAttachments = (doc, op) =>
     if (op.type === "removeAttachment") {
       const index = list.findIndex((entry) => entry.id === op.attachmentId);
 
-      if (index === -1) {
+      // An entry with no words keeps the last thing it holds.
+      if (index === -1 || (!hasWords(item) && list.length === 1)) {
         return item;
       }
 
@@ -205,16 +212,26 @@ const applyOp = (doc, op) => {
       return updateItem(doc, op.id, (item) => ({ ...item, steps: op.steps }));
     }
 
-    case "setPins": {
-      return updateItem(doc, op.id, (item) => ({ ...item, pins: op.pins }));
+    case "setAttachmentPins": {
+      return updateItem(doc, op.id, (item) => ({
+        ...item,
+        attachments: (item.attachments ?? []).map((entry) =>
+          entry.id === op.attachmentId ? { ...entry, pins: op.pins } : entry
+        ),
+      }));
     }
 
     case "editText": {
-      return updateItem(doc, op.id, (item) => ({ ...item, text: op.text }));
-    }
+      return updateItem(doc, op.id, (item) => {
+        if (op.text.trim() !== "") {
+          return { ...item, text: op.text };
+        }
 
-    case "editNote": {
-      return updateItem(doc, op.id, (item) => ({ ...item, note: op.note }));
+        // Words that say nothing are none on an entry that holds an attachment, and change nothing on one that holds nothing else.
+        return (item.attachments ?? []).length === 0
+          ? item
+          : { ...item, text: "" };
+      });
     }
 
     case "describeWindow": {
@@ -237,13 +254,6 @@ const applyOp = (doc, op) => {
 
     case "remove": {
       return { ...doc, items: doc.items.filter((item) => item.id !== op.id) };
-    }
-
-    case "setTitle": {
-      return updateItem(doc, op.id, (item) => ({
-        ...item,
-        title: op.title.trim() === "" ? null : op.title.trim(),
-      }));
     }
 
     default: {
@@ -332,6 +342,10 @@ if (page === "shelf") {
         globalThis.__drafts.push(count);
       },
       settled: logged("settled", nothing),
+      // Counted apart, so scenes that compare what the page asked for stay exact.
+      hide: () => {
+        globalThis.__hides += 1;
+      },
       copy: logged("copy", copied),
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),
@@ -369,14 +383,13 @@ if (page === "shelf") {
         return Promise.resolve({ ok: true });
       }),
       on,
-      openImage: logged("openImage", nothing),
       // `openNotice`: main answers the open with this notice, as when a code item's file is gone.
       openLink: logged("openLink", () => {
         if (data?.openNotice !== undefined) {
           globalThis.__emit("notice", data.openNotice);
         }
       }),
-      showFile: logged("showFile", nothing),
+      showAttachmentFile: logged("showAttachmentFile", nothing),
       // Attachments: each call logged; files dropped on an item land on it, and the answer names them, as main's does when all of it fits.
       addFilesTo: logged("addFilesTo", ({ id, paths }) => {
         const added = paths.map((file) => {

@@ -1,5 +1,12 @@
-import { copiedNote, itemText } from "@shared/shelf";
-import type { ItemId, ShelfItem, Step, WindowRef } from "@shared/shelf";
+import { entryName, hasWords } from "@shared/entry";
+import { copiedNote } from "@shared/shelf";
+import type {
+  AttachmentId,
+  ItemId,
+  ShelfItem,
+  Step,
+  WindowRef,
+} from "@shared/shelf";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DragEvent } from "react";
 
@@ -15,27 +22,24 @@ import type { DraggedWords, ItemDrag } from "./use-item-drag";
  * latest render's code, so a row re-renders only when its own data changes
  * (item-row.tsx memoises it on that).
  */
-/** What dragging an item out carries: a text item's words as Copy gives them, HTML included; any other item's words. */
+/** What dragging an entry out carries: a note's words as Copy gives them, HTML included; else its words or its name. */
 const draggedWords = (item: ShelfItem): DraggedWords =>
-  item.kind === "text"
-    ? copiedNote(item)
-    : { html: null, text: itemText(item) };
+  hasWords(item) ? copiedNote(item) : { html: null, text: entryName(item) };
 
 export interface RowActions {
   readonly attachments: (id: ItemId) => AttachmentHandlers;
   readonly contextMenu: (id: ItemId, anchor: MenuAnchor) => void;
   readonly discardChanges: (id: ItemId) => void;
-  readonly dragImage: (id: ItemId) => void;
+  readonly dragAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly dragProps: (
     id: ItemId,
     words: DraggedWords
   ) => ReturnType<ItemDrag["itemProps"]>;
   readonly dropProps: (item: ShelfItem, open: boolean) => Partial<RowDropProps>;
   readonly edit: (id: ItemId) => void;
-  readonly editNote: (id: ItemId, note: string) => void;
   readonly editText: (id: ItemId, text: string) => void;
   readonly hide: () => void;
-  readonly open: (id: ItemId) => void;
+  readonly openAttachment: (id: ItemId, attachmentId: AttachmentId) => void;
   readonly openLink: (id: ItemId, url?: string) => void;
   readonly pick: (id: ItemId, mode: "toggle" | "range") => void;
   readonly reopenWindow: (id: ItemId, window: WindowRef) => void;
@@ -64,16 +68,13 @@ export const useRowActions = (actions: RowActions): RowActions => {
       discardChanges: (id) => {
         latest.current.discardChanges(id);
       },
-      dragImage: (id) => {
-        latest.current.dragImage(id);
+      dragAttachment: (id, attachmentId) => {
+        latest.current.dragAttachment(id, attachmentId);
       },
       dragProps: (id, words) => latest.current.dragProps(id, words),
       dropProps: (item, open) => latest.current.dropProps(item, open),
       edit: (id) => {
         latest.current.edit(id);
-      },
-      editNote: (id, note) => {
-        latest.current.editNote(id, note);
       },
       editText: (id, text) => {
         latest.current.editText(id, text);
@@ -81,8 +82,8 @@ export const useRowActions = (actions: RowActions): RowActions => {
       hide: () => {
         latest.current.hide();
       },
-      open: (id) => {
-        latest.current.open(id);
+      openAttachment: (id, attachmentId) => {
+        latest.current.openAttachment(id, attachmentId);
       },
       openLink: (id, url) => {
         latest.current.openLink(id, url);
@@ -175,14 +176,11 @@ export const bindRow = (
     onDiscardChanges: () => {
       actions.discardChanges(id);
     },
-    onDragImage: () => {
-      actions.dragImage(id);
+    onDragAttachment: (attachmentId) => {
+      actions.dragAttachment(id, attachmentId);
     },
     onEdit: () => {
       actions.edit(id);
-    },
-    onEditNote: (note) => {
-      actions.editNote(id, note);
     },
     onEditText: (text) => {
       actions.editText(id, text);
@@ -190,8 +188,8 @@ export const bindRow = (
     onHide: () => {
       actions.hide();
     },
-    onOpen: () => {
-      actions.open(id);
+    onOpenAttachment: (attachmentId) => {
+      actions.openAttachment(id, attachmentId);
     },
     onOpenLink: (url) => {
       actions.openLink(id, url);

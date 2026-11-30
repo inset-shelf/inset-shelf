@@ -1,6 +1,7 @@
 import type { AttachResult } from "@shared/contracts";
 import { shelfContract } from "@shared/contracts";
-import { AttachmentIdSchema, TextItemSchema } from "@shared/shelf";
+import { textEntry } from "@shared/fixtures/entries";
+import { AttachmentIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { toast } from "sonner";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -8,21 +9,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const note = TextItemSchema.parse({
-  attachments: [],
-  color: null,
-  context: null,
+const note = textEntry({
   createdAt: "2026-11-25T10:00:00.000Z",
-  description: "",
-  done: false,
-  due: null,
   id: uuid(1),
-  kind: "text",
   sectionId: uuid(900),
-  steps: [],
   text: "Quote from the movers",
-  via: "typed",
-  windows: [],
 });
 
 /** What reached main's addFilesTo handler: only input its contract accepts, as ipc-kit.ts checks it. */

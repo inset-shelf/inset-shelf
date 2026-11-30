@@ -187,6 +187,9 @@ const ShelfFileSchema = z.looseObject({
   activeSectionId: z.string(),
   items: z.array(
     z.looseObject({
+      attachments: z
+        .array(z.looseObject({ id: z.string(), kind: z.string() }))
+        .optional(),
       context: z
         .looseObject({
           app: z.string().nullable(),
@@ -205,7 +208,6 @@ const ShelfFileSchema = z.looseObject({
       description: z.string().optional(),
       done: z.boolean(),
       id: z.string(),
-      kind: z.string(),
       text: z.string().optional(),
       via: z.string().optional(),
     })
@@ -357,6 +359,29 @@ const shelfOnScreen = (): boolean =>
     (window) => window.owner === processName && window.width >= 300
   );
 
+/**
+ * Brings the app under test forward, as a Dock click would, unless one of
+ * `allowed` is in front already. Another app can keep the front for a moment,
+ * or take it back, so the front is asked for and read again for 3 s; false
+ * when it is still another app's.
+ */
+const bringForward = (allowed: readonly string[], attempts = 6): boolean => {
+  if (allowed.includes(frontmost())) {
+    return true;
+  }
+
+  if (attempts <= 0) {
+    return false;
+  }
+
+  osa(
+    `tell application "System Events" to set frontmost of process "${processName}" to true`
+  );
+  execFileSync("sleep", ["0.5"]);
+
+  return bringForward(allowed, attempts - 1);
+};
+
 /** True when the tray took the click; false when the shelf was shown or hidden with the shortcut instead. */
 const trayItem = (item: string): boolean => {
   try {
@@ -379,19 +404,17 @@ const trayItem = (item: string): boolean => {
     // A menu bar hider or a full menu bar leaves the tray out of reach: the global shortcut shows and hides the shelf too.
     console.log(`  tray out of reach: "${item}" with the shortcut`);
 
-    // The key guard refuses the shortcut while another app is in front (the shelf hands focus back when it hides): bring the app under test forward first, as a Dock click would.
-    if (!["source", processName].includes(frontmost())) {
-      osa(
-        `tell application "System Events" to set frontmost of process "${processName}" to true`
-      );
-      execFileSync("sleep", ["0.5"]);
-    }
+    // The key guard refuses the shortcut while another app is in front (the shelf hands focus back when it hides): bring the app under test forward first.
+    bringForward(["source", processName]);
 
     if (
       shelfOnScreen() !== visible &&
       !guardedKeys(toggleKeys, ["source", processName])
     ) {
-      throw error;
+      throw new Error(
+        `The tray is out of reach and ${frontmost()} kept the front, so the shortcut could not ${visible ? "show" : "hide"} the shelf. Run the trial while no other app takes the front.`,
+        { cause: error }
+      );
     }
 
     // The shortcut hides only a shelf with the keyboard: the first press on an unfocused one focuses it.
@@ -713,10 +736,7 @@ const checkComposer = async (): Promise<void> => {
   record(
     "Return adds a typed note",
     items().some(
-      (item) =>
-        item.kind === "text" &&
-        item.text === "Ask about step four" &&
-        item.via === "typed"
+      (item) => item.text === "Ask about step four" && item.via === "typed"
     )
   );
   typeIntoShelf("# Prompts");
@@ -819,13 +839,10 @@ const checkSelection = async (): Promise<void> => {
 
   record(
     "double Shift saves the selection",
-    added?.via === "selection" &&
-      items().some((item) => item.kind === "text" && item.text === text)
+    added?.via === "selection" && items().some((item) => item.text === text)
   );
 
-  const saved = items().find(
-    (item) => item.kind === "text" && item.text === text
-  );
+  const saved = items().find((item) => item.text === text);
 
   record(
     "the selection keeps the app and window it came from",
@@ -1125,8 +1142,7 @@ const captureCode = async (
   }
 
   // The event comes with the item in memory; the shelf file is written after it.
-  const saved = () =>
-    items().find((item) => item.kind === "text" && item.text === text);
+  const saved = () => items().find((item) => item.text === text);
 
   await waitUntil(() => saved() !== undefined, 4000);
 
@@ -1492,33 +1508,41 @@ const clipboardEntries = (): number =>
 
 const COPY_TRIES = 5;
 
+/** The files the added trial pastes beside a folder, in order. */
+const PASTED_FILES = ["Offer 2026-114.pdf", "Floor plan.pdf"];
+
 /**
- * A file and a folder on the clipboard, as Finder's Copy puts them there: a
- * file URL each, and the path list beside them. The process that writes them
- * ends at once, and the system then sometimes keeps the first entry only, so
- * the copy is counted afterwards and made again until both are there.
+ * Two files and a folder on the clipboard, as Finder's Copy puts them there:
+ * a file URL each, and the path list beside them. The process that writes
+ * them ends at once, and the system then sometimes keeps the first entry
+ * only, so the copy is counted afterwards and made again until all are there.
  */
-const copyFileAndFolder = () => {
-  const file = path.join(work, "Offer 2026-114.pdf");
+const copyFilesAndFolder = () => {
+  const files = PASTED_FILES.map((name) => path.join(work, name));
   const folder = path.join(work, "Quotes");
 
-  writeFileSync(file, "%PDF-1.4\n");
+  for (const file of files) {
+    writeFileSync(file, "%PDF-1.4\n");
+  }
+
   mkdirSync(folder, { recursive: true });
+
+  const paths = [...files, folder];
 
   const copied = Array.from({ length: COPY_TRIES }).some(() => {
     jxa(`ObjC.import("AppKit");
     const board = $.NSPasteboard.generalPasteboard;
     board.clearContents;
-    board.writeObjects($([$.NSURL.fileURLWithPath(${JSON.stringify(file)}), $.NSURL.fileURLWithPath(${JSON.stringify(folder)})]));
-    board.setPropertyListForType($([${JSON.stringify(file)}, ${JSON.stringify(folder)}]), "NSFilenamesPboardType");
+    board.writeObjects($(${JSON.stringify(paths)}.map((each) => $.NSURL.fileURLWithPath(each))));
+    board.setPropertyListForType($(${JSON.stringify(paths)}), "NSFilenamesPboardType");
     "";`);
 
-    return clipboardEntries() === 2;
+    return clipboardEntries() === paths.length;
   });
 
   if (!copied) {
     throw new Error(
-      `The trial could not put a file and a folder on the clipboard in ${COPY_TRIES} tries: it held ${clipboardEntries()} entries.`
+      `The trial could not put two files and a folder on the clipboard in ${COPY_TRIES} tries: it held ${clipboardEntries()} entries.`
     );
   }
 
@@ -1587,21 +1611,39 @@ const recordNotice = async (
 };
 
 /**
- * Pastes a file and a folder into the shelf. On a good disk the notice says
- * "Added 1 of 2." and names the folder; with `failing` (INSET_FAIL_NEXT_WRITE=1)
- * it says the disk is full and no Added at all, and the banner says the save failed.
+ * Pastes two files and a folder into the shelf. On a good disk the files
+ * make one entry and the notice says "Added 2 of 3." and names the folder;
+ * with `failing` (INSET_FAIL_NEXT_WRITE=1) it says the disk is full and no
+ * Added at all, and the banner says the save failed.
  */
 const checkAddedNotice = async (failing: boolean): Promise<void> => {
-  const { folder } = copyFileAndFolder();
+  const { folder } = copyFilesAndFolder();
   const before = items().length;
 
   enableWebAccessibility();
   showShelfFromTray();
   await delay(800);
+  // Edit › Paste goes to the window with the keyboard: the shelf's only while its app is in front.
+  bringForward([processName]);
 
   const mark = events().length;
 
   menuItem("Edit", "Paste");
+
+  // Main logs the entry before its first write, so a failing disk still shows it: none means the paste never brought the files.
+  const reached = (await waitFor("itemAdded", mark)) !== undefined;
+
+  record(
+    "the paste reaches the shelf",
+    reached,
+    reached
+      ? ""
+      : `${frontmost()} is in front; the clipboard holds ${clipboardEntries()} of ${PASTED_FILES.length + 1} entries`
+  );
+
+  if (!reached) {
+    return;
+  }
 
   if (failing) {
     record(
@@ -1619,13 +1661,13 @@ const checkAddedNotice = async (failing: boolean): Promise<void> => {
       .slice(mark)
       .filter(
         (event) =>
-          event.event === "noticeSent" && (event.text ?? "").includes("Added 1")
+          event.event === "noticeSent" && (event.text ?? "").includes("Added ")
       );
 
     record(
       "a paste whose save fails never says Added",
       added.length === 0,
-      `${added.length === 0 ? "no Added notice sent" : JSON.stringify(added.map((event) => event.text))}; accessibility tree ${await treeDetail(() => (windowText().includes("Added 1") ? "shows Added 1" : "shows no Added"))}`
+      `${added.length === 0 ? "no Added notice sent" : JSON.stringify(added.map((event) => event.text))}; accessibility tree ${await treeDetail(() => (windowText().includes("Added ") ? "shows Added" : "shows no Added"))}`
     );
 
     return;
@@ -1633,13 +1675,24 @@ const checkAddedNotice = async (failing: boolean): Promise<void> => {
 
   await recordNotice(
     "pasted files are confirmed once saved, naming the folder refused",
-    `Added 1 of 2. ${folder} is a folder, not a file.`,
+    `Added 2 of 3. ${folder} is a folder, not a file.`,
     mark
   );
+
+  const made = items().slice(before);
+
+  const names = (made[0]?.attachments ?? []).map(
+    (attachment) =>
+      z
+        .looseObject({ file: z.looseObject({ name: z.string() }) })
+        .catch({ file: { name: attachment.kind } })
+        .parse(attachment).file.name
+  );
+
   record(
-    "the file became one item",
-    items().length === before + 1,
-    `${items().length - before} added`
+    "the two files pasted in one go became one entry, holding both in order",
+    made.length === 1 && isDeepStrictEqual(names, PASTED_FILES),
+    `${made.length} added, holding ${JSON.stringify(names)}`
   );
 };
 
@@ -1731,7 +1784,7 @@ const checkScreenshotCard = async (): Promise<void> => {
   record("the card goes once it is saved", !windowText().includes("Retry"));
 };
 
-// Seeded shelves for the attachment trials: a v4 doc written before launch.
+// Seeded shelves for the attachment trials: a v5 doc written before launch.
 
 const SEED_SECTION = "6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3a01";
 
@@ -1752,9 +1805,9 @@ const seedText = (
   description: "",
   done: false,
   due: null,
+  captured: null,
   html: null,
   id: seedId(n),
-  kind: "text",
   links: [],
   sectionId: SEED_SECTION,
   steps: [],
@@ -1769,7 +1822,7 @@ const seedShelf = (seeded: readonly unknown[]): void => {
     `${JSON.stringify({
       activeSectionId: SEED_SECTION,
       items: seeded,
-      schemaVersion: 4,
+      schemaVersion: 5,
       sections: [{ id: SEED_SECTION, name: "Inbox" }],
     })}\n`
   );
@@ -1799,7 +1852,7 @@ const inShelf = (body: string): string => {
 };
 
 /**
- * The screenshots the shelf window shows: an image item's picture is a
+ * The screenshots the shelf window shows: an entry's own picture is a
  * button named "Select: Screenshot" closed and "Open: Screenshot" open, an
  * attached one's tile a button named
  * as macOS names a screenshot ("Screenshot 2026-11-26 at 10.33.02 · Picture").
@@ -1855,7 +1908,7 @@ const shelfMtime = (): number => {
   return existsSync(file) ? statSync(file).mtimeMs : 0;
 };
 
-/** A picture as the shelf file holds it: an image item, or an attached image. */
+/** A picture as the shelf file holds it, among an entry's attachments. */
 const StoredPictureSchema = z.looseObject({
   image: z.looseObject({ file: z.string() }),
   kind: z.literal("image"),
@@ -1864,10 +1917,7 @@ const StoredPictureSchema = z.looseObject({
 /** For each picture file the shelf file names: whether the data folder holds it. */
 const picturesOnDisk = (): boolean[] =>
   items()
-    .flatMap((item) => [
-      item,
-      ...z.array(z.unknown()).catch([]).parse(item.attachments),
-    ])
+    .flatMap((item) => item.attachments ?? [])
     .flatMap((each) => {
       const picture = StoredPictureSchema.safeParse(each);
 
@@ -1877,20 +1927,16 @@ const picturesOnDisk = (): boolean[] =>
 
 const REROUTE_TARGET = "Card target note";
 
-/**
- * Each place the shelf file holds a picture in: `own` for an image item,
- * else the id of the item it is attached to.
- */
-const picturePlaces = (): string[] =>
-  items().flatMap((item) => [
-    ...(item.kind === "image" ? ["own"] : []),
-    ...z
-      .array(z.looseObject({ kind: z.string() }))
-      .catch([])
-      .parse(item.attachments)
+/** Each place the shelf file holds a picture in: the entry that holds it, and its attachment id. */
+const picturePlaces = (): {
+  readonly item: string;
+  readonly attachment: string;
+}[] =>
+  items().flatMap((item) =>
+    (item.attachments ?? [])
       .filter((attachment) => attachment.kind === "image")
-      .map(() => item.id),
-  ]);
+      .map((attachment) => ({ attachment: attachment.id, item: item.id }))
+  );
 
 /** The screenshot card's window: the app's window on the floating layer. */
 const cardWindow = () =>
@@ -1996,6 +2042,8 @@ const dragCard = async (to: string): Promise<string | undefined> => {
 
       return went;
     }
+
+    console.log(`  no drop with ${how}: ${frontmost()} is in front`);
   }
 
   return undefined;
@@ -2175,13 +2223,23 @@ const rerouteDirection = async (first: "shelf" | "item"): Promise<void> => {
     return;
   }
 
-  // The one place the other add puts it: on the seeded note, or as an item of its own. A picture on any other item fails this.
-  const place = first === "shelf" ? seedId(1) : "own";
+  // The one place the other add puts it: on the seeded note, or as the first attachment of an entry of its own that came as a screenshot. A picture on any other entry fails this.
+  const placed = (): boolean => {
+    const places = picturePlaces();
+    const [held] = places;
+    const holder = items().find((item) => item.id === held?.item);
 
-  const settled = await waitUntil(
-    () => isDeepStrictEqual(picturePlaces(), [place]),
-    10_000
-  );
+    if (places.length !== 1 || held === undefined || holder === undefined) {
+      return false;
+    }
+
+    return first === "shelf"
+      ? held.item === seedId(1)
+      : holder.via === "screenshot" &&
+          holder.attachments?.[0]?.id === held.attachment;
+  };
+
+  const settled = await waitUntil(placed, 10_000);
 
   record(
     `${label}: the shelf file holds the screenshot once, ${first === "shelf" ? "as an attachment of the note" : "as an item of its own"}`,
@@ -2237,6 +2295,9 @@ const checkReroute = async (app: ChildProcess): Promise<ChildProcess> => {
 // The v3 upgrade (src/shared/shelf.ts upgradeV3): the file becomes v4 the first time the shelf changes (README.md, Attachments).
 
 const V3_FIXTURE = path.join(root, "src/shared/fixtures/shelf-v3.json");
+
+/** The v3 fixture as the shelf reads it, written by src/shared/shelf-formats.ts's own tests. */
+const V5_FROM_V3 = path.join(root, "src/shared/fixtures/shelf-v5-from-v3.json");
 
 /** A 1×1 PNG: the fixture's pictures need real bytes, not their sizes. */
 const TINY_PNG = Buffer.from(
@@ -2313,12 +2374,11 @@ const sectionShows = async (
   return missing;
 };
 
-/** The fixture's items, as the app should write them: each as it was, with no attachments. */
+/** The fixture's items, as the app should write them: each image's picture and file's file first among its attachments, its title and caption as its words. */
 const upgradedItems = (): unknown[] =>
   z
     .object({ items: z.array(z.looseObject({})) })
-    .parse(JSON.parse(readFileSync(V3_FIXTURE, "utf-8")))
-    .items.map((item) => ({ ...item, attachments: [] }));
+    .parse(JSON.parse(readFileSync(V5_FROM_V3, "utf-8"))).items;
 
 const schemaVersion = (): number | null =>
   z
@@ -2328,8 +2388,8 @@ const schemaVersion = (): number | null =>
 
 /**
  * C2: a v3 shelf opens with every item, still v3 on disk; the first change
- * writes it as v4 with every item as it was and no file lost; a relaunch on
- * the v4 file keeps them all.
+ * writes it as v5, every item as src/shared/fixtures/shelf-v5-from-v3.json
+ * holds it and no file lost; a relaunch on the v5 file keeps them all.
  */
 const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   const seeded = readFileSync(path.join(userData, "shelf.json"), "utf-8");
@@ -2363,7 +2423,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   );
   shelfShot("upgrade-inbox");
 
-  const written = await waitUntil(() => schemaVersion() === 4, 6000);
+  const written = await waitUntil(() => schemaVersion() === 5, 6000);
 
   const doc = z
     .object({
@@ -2381,7 +2441,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
   ).length;
 
   record(
-    "upgrade: the first change (the active section) writes the file as v4",
+    "upgrade: the first change (the active section) writes the file as v5",
     written &&
       doc.activeSectionId !==
         z.object({ activeSectionId: z.string() }).parse(JSON.parse(seeded))
@@ -2389,7 +2449,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     `schemaVersion ${schemaVersion() ?? "unreadable"}`
   );
   record(
-    "upgrade: every v3 item is written as it was, with no attachments",
+    "upgrade: every v3 item is written as the shelf reads it, an image's picture and a file's file its first attachment",
     kept === expected.length && doc.items.length === expected.length,
     `${kept} of ${expected.length} equal, ${doc.items.length} items`
   );
@@ -2399,7 +2459,7 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     changedFiles().join(", ")
   );
 
-  // A relaunch on the v4 file: the launch's tidy-up deletes files no shelf names.
+  // A relaunch on the v5 file: the launch's tidy-up deletes files no shelf names.
   quitApp(app);
   await exited(app);
 
@@ -2415,9 +2475,9 @@ const checkUpgrade = async (app: ChildProcess): Promise<ChildProcess> => {
     ...(await sectionShows("Inbox")),
   ];
 
-  shelfShot("upgrade-inbox-v4");
+  shelfShot("upgrade-inbox-v5");
   record(
-    "upgrade: after a relaunch on the v4 file every item shows and every file is kept",
+    "upgrade: after a relaunch on the v5 file every item shows and every file is kept",
     after.length === 0 && changedFiles().length === 0,
     [...after, ...changedFiles()].join(", ")
   );
@@ -3148,8 +3208,8 @@ const attachmentsOf = (id: string): unknown[] =>
     .catch([])
     .parse(items().find((item) => item.id === id)?.attachments);
 
-const imageItems = (): number =>
-  items().filter((item) => item.kind === "image").length;
+const screenshotEntries = (): number =>
+  items().filter((item) => item.via === "screenshot").length;
 
 /** A screenshot to the clipboard: true once its card shows, with its picture to drag. */
 const newCard = async (): Promise<boolean> => {
@@ -3231,7 +3291,7 @@ const dropCardOnShelf = async (): Promise<void> => {
     fateText(notice)
   );
 
-  const before = imageItems();
+  const before = screenshotEntries();
 
   record("card-drop: a second screenshot shows its card", await newCard());
   record(
@@ -3240,8 +3300,8 @@ const dropCardOnShelf = async (): Promise<void> => {
   );
   record(
     "card-drop: that drop is one new image row",
-    await waitUntil(() => imageItems() === before + 1, 8000),
-    `${imageItems() - before} new`
+    await waitUntil(() => screenshotEntries() === before + 1, 8000),
+    `${screenshotEntries() - before} new`
   );
   record(
     "card-drop: the card goes once that row is saved",
@@ -3258,9 +3318,9 @@ const dropCardOnShelf = async (): Promise<void> => {
   );
   record(
     "card-drop: one more image row, and the closed row holds nothing",
-    (await waitUntil(() => imageItems() === before + 2, 8000)) &&
+    (await waitUntil(() => screenshotEntries() === before + 2, 8000)) &&
       attachmentsOf(seedId(2)).length === 0,
-    `${imageItems() - before} new; closed row holds ${attachmentsOf(seedId(2)).length}`
+    `${screenshotEntries() - before} new; closed row holds ${attachmentsOf(seedId(2)).length}`
   );
 
   const details =
@@ -3725,6 +3785,244 @@ const checkCopyDetails = async (): Promise<void> => {
   }
 };
 
+// Plain Copy of an entry with pictures and files (src/main/copy-commands.ts): read back from the pasteboard by its own items, which Electron's read folds into one.
+
+const COPY_FILES_NOTE = "Two files to send";
+const COPY_PICTURES_NOTE = "Two pasted pictures";
+const COPY_FILE_ENTRY = "Quote 2026-115.pdf";
+const COPY_SHOT_WORDS = "Login screen spacing";
+
+/**
+ * A version 4 shelf, written whole here so it stays one and opens through
+ * its upgrade: a note with two files, one named with a space, a note with
+ * two pasted pictures, a file entry and a screenshot entry with words.
+ */
+const seedCopyShelf = (): void => {
+  const dir = attachmentsDir();
+  const at = new Date().toISOString();
+
+  mkdirSync(dir, { recursive: true });
+
+  /** A file in the data folder, named as the shelf names them, holding `bytes`. */
+  const stored = (n: number, extension: string, bytes: Buffer) => {
+    const name = `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${200 + n}.${extension}`;
+
+    writeFileSync(path.join(dir, name), bytes);
+
+    return { bytes: bytes.length, stored: name };
+  };
+
+  const pdf = Buffer.from("%PDF-1.4\n");
+
+  const attachedFile = (
+    n: number,
+    name: string,
+    extension: string,
+    bytes: Buffer
+  ) => ({
+    addedAt: at,
+    file: { name, ...stored(n, extension, bytes) },
+    id: `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${300 + n}`,
+    kind: "file",
+  });
+
+  /** A 64×48 PNG in the data folder. */
+  const picture = (n: number) => {
+    const { stored: file } = stored(n, "png", TINY_PNG);
+
+    execFileSync("sips", ["-z", "48", "64", path.join(dir, file)], {
+      stdio: "ignore",
+    });
+
+    return { file, heightPx: 48, pixelsPerDip: 1, widthPx: 64 };
+  };
+
+  const pasted = (n: number) => ({
+    addedAt: at,
+    id: `6b1f2a3c-4d5e-4f60-8a7b-9c0d1e2f3${300 + n}`,
+    image: picture(n),
+    kind: "image",
+    name: "Pasted image",
+    pins: [],
+  });
+
+  const base = (n: number) => ({
+    attachments: [],
+    color: null,
+    context: null,
+    createdAt: at,
+    description: "",
+    done: false,
+    due: null,
+    id: seedId(n),
+    sectionId: SEED_SECTION,
+    steps: [],
+    windows: [],
+  });
+
+  const note = (n: number, text: string, attachments: readonly unknown[]) => ({
+    ...base(n),
+    attachments,
+    html: null,
+    kind: "text",
+    links: [],
+    text,
+    via: "typed",
+  });
+
+  writeFileSync(
+    path.join(userData, "shelf.json"),
+    `${JSON.stringify({
+      activeSectionId: SEED_SECTION,
+      items: [
+        note(1, COPY_FILES_NOTE, [
+          attachedFile(1, "Offer 2026-114.pdf", "pdf", pdf),
+          attachedFile(2, "floor plan.png", "png", TINY_PNG),
+        ]),
+        note(2, COPY_PICTURES_NOTE, [pasted(3), pasted(4)]),
+        {
+          ...base(3),
+          file: { name: COPY_FILE_ENTRY, ...stored(5, "pdf", pdf) },
+          kind: "file",
+          note: "",
+          title: null,
+        },
+        {
+          ...base(4),
+          image: picture(6),
+          kind: "image",
+          note: COPY_SHOT_WORDS,
+          pins: [],
+          source: null,
+          title: null,
+          via: "screenshot",
+        },
+      ],
+      schemaVersion: 4,
+      sections: [{ id: SEED_SECTION, name: "Inbox" }],
+    })}\n`
+  );
+};
+
+/** The general pasteboard as apps read it: each of its own items' types, the file URLs on it in order, and its plain text. */
+const pastedFiles = () =>
+  z
+    .object({
+      items: z.array(z.array(z.string())),
+      paths: z.array(z.string()),
+      text: z.string(),
+      types: z.array(z.string()),
+    })
+    .parse(
+      JSON.parse(
+        jxa(`ObjC.import("AppKit");
+          const b = $.NSPasteboard.generalPasteboard;
+          const own = b.pasteboardItems;
+          const items = Array.from({ length: Number(own.count) }, (_, i) => ObjC.deepUnwrap(own.objectAtIndex(i).types) || []);
+          const urls = b.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true }));
+          const paths = urls.isNil() ? [] : Array.from({ length: Number(urls.count) }, (_, i) => ObjC.unwrap(urls.objectAtIndex(i).path));
+          const s = b.stringForType($.NSPasteboardTypeString);
+          JSON.stringify({ items, paths, text: s.isNil() ? "" : ObjC.unwrap(s), types: ObjC.deepUnwrap(b.types) || [] });`)
+      )
+    );
+
+/** Selects the row named `name` and copies it with Edit › Copy; what the pasteboard then holds, once the app says it copied. */
+const copyRow = async (name: string) => {
+  pbcopy(CLIPBOARD_SENTINEL);
+
+  const mark = events().length;
+  const selected = await clickElement("AXButton", name);
+
+  await delay(400);
+  menuItem("Edit", "Copy");
+
+  const copied = await waitFor("copied", mark);
+
+  await delay(300);
+
+  const board = pastedFiles();
+
+  console.log(
+    `  ${name}: ${board.items.length} items (${board.items.map((types) => types.join(" ")).join(" · ")}), files ${JSON.stringify(board.paths.map((file) => path.basename(file)))}`
+  );
+
+  return {
+    ...board,
+    copied: selected && copied !== undefined,
+    /** Pasteboard items that hold a file: one per file, whether the words share the first one's or have their own. */
+    fileItems: board.items.filter((types) => types.includes("public.file-url"))
+      .length,
+    names: board.paths.map((file) => path.basename(file)),
+    onDisk:
+      board.paths.length > 0 && board.paths.every((file) => existsSync(file)),
+  };
+};
+
+/** Plain Copy of each seeded entry, read back from the pasteboard. */
+const checkCopyAttachments = async (): Promise<void> => {
+  enableWebAccessibility();
+  showShelfFromTray();
+  await windowShows(COPY_FILES_NOTE, 10);
+
+  const files = await copyRow(COPY_FILES_NOTE);
+
+  record(
+    "copy attachments: a note with two files puts each file on a pasteboard item of its own",
+    files.copied && files.fileItems === 2,
+    `${files.items.length} items, ${files.fileItems} with a file`
+  );
+  record(
+    "copy attachments: both staged files paste in order, the space kept",
+    isDeepStrictEqual(files.names, ["Offer 2026-114.pdf", "floor plan.png"]) &&
+      files.onDisk,
+    JSON.stringify(files.paths)
+  );
+  record(
+    "copy attachments: the plain text is the note's words",
+    files.text === COPY_FILES_NOTE,
+    JSON.stringify(files.text)
+  );
+
+  const pictures = await copyRow(COPY_PICTURES_NOTE);
+
+  record(
+    "copy attachments: two pictures named alike go as files named apart",
+    pictures.copied &&
+      pictures.fileItems === 2 &&
+      isDeepStrictEqual(pictures.names, [
+        "Pasted image.png",
+        "Pasted image 2.png",
+      ]) &&
+      pictures.onDisk &&
+      pictures.text === COPY_PICTURES_NOTE,
+    `${pictures.fileItems} items with a file, ${JSON.stringify(pictures.names)}, ${JSON.stringify(pictures.text)}`
+  );
+
+  const file = await copyRow(COPY_FILE_ENTRY);
+
+  record(
+    "copy attachments: a file entry copies as one item, its staged file and its name",
+    file.copied &&
+      file.items.length === 1 &&
+      isDeepStrictEqual(file.names, [COPY_FILE_ENTRY]) &&
+      file.onDisk &&
+      file.text === COPY_FILE_ENTRY,
+    `${file.items.length} items, ${JSON.stringify(file.names)}, ${JSON.stringify(file.text)}`
+  );
+
+  const shot = await copyRow(COPY_SHOT_WORDS);
+
+  record(
+    "copy attachments: a screenshot with words copies as a PNG and its words",
+    shot.copied &&
+      shot.types.includes("public.png") &&
+      shot.paths.length === 0 &&
+      shot.text === COPY_SHOT_WORDS,
+    `types ${shot.types.join(", ")}, ${JSON.stringify(shot.text)}`
+  );
+  shelfShot("copy-attachments");
+};
+
 // Say why (src/shared/pill.ts): a second Double Shift opens a field in the capture notice; Return saves it.
 
 /** What the source app's text view holds now. */
@@ -3732,8 +4030,7 @@ const sourceText = (): string =>
   jxa(`const area = Application("System Events").processes.byName("source").windows().flatMap((w) => w.entireContents()).find((e) => { try { return e.role() === "AXTextArea"; } catch { return false; } });
     area ? String(area.value()) : "";`);
 
-const itemWith = (text: string) =>
-  items().filter((item) => item.kind === "text" && item.text === text);
+const itemWith = (text: string) => items().filter((item) => item.text === text);
 
 const RETURN = "36";
 const ESCAPE = "53";
@@ -4053,6 +4350,8 @@ const checkSayWhy = async (): Promise<void> => {
 const RECALL_SECTION = "8d4c6a3e-2f1b-4c5d-9e8f-7a6b5c4d3e21";
 
 const recallItem = (n: number, title: string, done: boolean) => ({
+  attachments: [],
+  captured: `${title} item ${n}`,
   color: null,
   context: { app: "source", appLink: null, title, url: null },
   createdAt: "2026-11-25T09:00:00.000Z",
@@ -4061,7 +4360,6 @@ const recallItem = (n: number, title: string, done: boolean) => ({
   due: null,
   html: null,
   id: `8d4c6a3e-2f1b-4c5d-9e8f-7a6b5c4d3e${String(30 + n)}`,
-  kind: "text",
   links: [],
   sectionId: RECALL_SECTION,
   steps: [],
@@ -4082,7 +4380,7 @@ const seedRecallShelf = (): void => {
         recallItem(3, "Recall B", false),
         recallItem(4, "Recall C", false),
       ],
-      schemaVersion: 3,
+      schemaVersion: 5,
       sections: [{ id: RECALL_SECTION, name: "Inbox" }],
     })}\n`
   );
@@ -4169,9 +4467,7 @@ const checkRecall = async (app: ChildProcess): Promise<ChildProcess> => {
     typeIntoShelf("Typed beside Recall A");
     await delay(800);
 
-    const typed = items().find(
-      (item) => item.kind === "text" && item.text === "Typed beside Recall A"
-    );
+    const typed = items().find((item) => item.text === "Typed beside Recall A");
 
     record(
       "recall: a note typed under the from-here chip carries the window's source",
@@ -4281,6 +4577,14 @@ const SEEDED_TRIALS = new Map(
       seed: () => {
         seedShelf([seedText(1, DROP_TARGET), seedText(2, CLOSED_TARGET)]);
       },
+    },
+    "copy-attachments": {
+      run: async (app) => {
+        await checkCopyAttachments();
+
+        return app;
+      },
+      seed: seedCopyShelf,
     },
     "copy-details": {
       run: async (app) => {

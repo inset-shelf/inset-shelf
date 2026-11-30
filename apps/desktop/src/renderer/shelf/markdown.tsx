@@ -149,7 +149,7 @@ const COMPONENTS: Components = {
   ul: List,
 };
 
-/** A text item's words as Markdown, or with `code` as one block of code, every space and line kept. */
+/** An entry's words as Markdown, or with `code` as one block of code, every space and line kept. */
 export const Markdown = ({
   className,
   code = false,

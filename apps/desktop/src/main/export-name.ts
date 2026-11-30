@@ -1,12 +1,9 @@
-import type { AttachedImage, ImageItem } from "@shared/shelf";
+import type { Attachment } from "@shared/shelf";
 
-const NAME_MAX = 60;
 const FIRST_PRINTABLE = 0x20;
 
 /** Characters a file name can't hold on macOS or Windows, besides control characters. */
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/gu;
-const TRAILING_DOTS_AND_SPACES = /[.\s]+$/u;
-const WHITESPACE_RUN = /\s+/gu;
 
 /** `text` without control characters, and with each character a file name can't hold replaced. */
 const fileSafe = (text: string): string =>
@@ -19,19 +16,6 @@ const fileSafe = (text: string): string =>
 const pngNamed = (base: string, extension = ".png"): string =>
   `${base === "" ? "Screen area" : base}${extension}`;
 
-/** Names an exported image after the first line of its note. */
-export const exportFileName = (note: string): string => {
-  const line =
-    note
-      .split("\n")
-      .map((text) => text.replaceAll(WHITESPACE_RUN, " ").trim())
-      .find((text) => text.length > 0) ?? "";
-
-  return pngNamed(
-    fileSafe(line).slice(0, NAME_MAX).replace(TRAILING_DOTS_AND_SPACES, "")
-  );
-};
-
 /**
  * A picture's own name as the file it drags out as: as it is, spaces, dots
  * and length too, but for what no file name can hold. A space or dot at its
@@ -40,12 +24,8 @@ export const exportFileName = (note: string): string => {
 export const ownFileName = (name: string, extension?: string): string =>
   pngNamed(fileSafe(name), extension);
 
-/** The file a picture attached to an item drags out as. */
-export const attachedFileName = (attachment: AttachedImage): string =>
-  ownFileName(attachment.name, attachment.extension);
-
-/** The file an image item drags out as: the name of the file it was added from, else named after its note. */
-export const imageFileName = (item: ImageItem): string =>
-  item.fileName === undefined
-    ? exportFileName(item.note)
-    : ownFileName(item.fileName, item.extension);
+/** The file an item's picture or file drags and copies out as: a file under its own name, a picture as a PNG after its name. */
+export const attachedFileName = (attachment: Attachment): string =>
+  attachment.kind === "file"
+    ? attachment.file.name
+    : ownFileName(attachment.name, attachment.extension);

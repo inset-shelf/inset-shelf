@@ -1,6 +1,6 @@
-import { FileItemSchema, ImageItemSchema, TextItemSchema } from "@shared/shelf";
+import { firstPicture } from "@shared/entry";
+import { fileEntry, pictureEntry, textEntry } from "@shared/fixtures/entries";
 import { describe, expect, it } from "vite-plus/test";
-import type { z } from "zod";
 
 import {
   checkedSteps,
@@ -15,20 +15,6 @@ import {
 
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-
-const BASE = {
-  attachments: [],
-  color: null,
-  context: null,
-  createdAt: "2026-11-05T10:00:00.000Z",
-  description: "",
-  done: false,
-  due: null,
-  id: uuid(1),
-  sectionId: uuid(2),
-  steps: [],
-  windows: [],
-};
 
 const windowRef = (n: number) => ({
   app: "Safari",
@@ -48,43 +34,6 @@ const step = (n: number, text: string, done = false) => ({
   text,
 });
 
-const text = (fields: Partial<z.input<typeof TextItemSchema>> = {}) =>
-  TextItemSchema.parse({
-    ...BASE,
-    kind: "text",
-    text: "Call Marco",
-    via: "typed",
-    ...fields,
-  });
-
-const image = (fields: Partial<z.input<typeof ImageItemSchema>> = {}) =>
-  ImageItemSchema.parse({
-    ...BASE,
-    image: {
-      file: `${uuid(50)}.png`,
-      heightPx: 600,
-      pixelsPerDip: 2,
-      widthPx: 960,
-    },
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: null,
-    via: "screenshot",
-    ...fields,
-  });
-
-const file = (fields: Partial<z.input<typeof FileItemSchema>> = {}) =>
-  FileItemSchema.parse({
-    ...BASE,
-    file: { bytes: 10, name: "plan.pdf", stored: `${uuid(60)}.pdf` },
-    kind: "file",
-    note: "",
-    title: null,
-    ...fields,
-  });
-
 const FULL = {
   description: "Why it matters",
   due: "2026-11-01",
@@ -92,9 +41,27 @@ const FULL = {
   windows: [windowRef(1), windowRef(2)],
 };
 
+/** An attached picture with these pins. */
+const sketch = (
+  n: number,
+  pins: readonly { label?: string; x: number; y: number }[]
+) => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  id: uuid(460 + n),
+  image: {
+    file: `${uuid(470 + n)}.png`,
+    heightPx: 10,
+    pixelsPerDip: 1,
+    widthPx: 10,
+  },
+  kind: "image" as const,
+  name: `Sketch ${n}`,
+  pins: [...pins],
+});
+
 /** A note with this many attached files. */
 const attached = (count: number) =>
-  text({
+  textEntry({
     attachments: Array.from({ length: count }, (_, n) => ({
       addedAt: "2026-11-20T10:00:00.000Z",
       file: {
@@ -109,12 +76,14 @@ const attached = (count: number) =>
 
 describe(rowParts, () => {
   it("shows a plain note's words alone: no badges, nothing to open", () => {
-    expect(rowParts(text(), false)).toStrictEqual({
+    expect(rowParts(textEntry(), false)).toStrictEqual({
       badges: [],
       badgesOn: "source",
       open: null,
+      picture: null,
       preview: null,
       strip: null,
+      tiles: [],
     });
   });
 
@@ -142,41 +111,94 @@ describe(rowParts, () => {
     };
 
     const files = attached(3).attachments;
-    const linked = text({ windows: [windowRef(1), windowRef(2)] });
-    const shot = image({ attachments: files });
-    const mixed = text({ attachments: [...files, picture] });
+    const linked = textEntry({ windows: [windowRef(1), windowRef(2)] });
+    const shot = pictureEntry({ attachments: files });
+    const mixed = textEntry({ attachments: [...files, picture] });
 
     expect([
-      rowParts(image(), false).preview,
+      rowParts(pictureEntry(), false).preview,
       rowParts(shot, false).preview,
       rowParts(mixed, false).preview,
       rowParts(attached(2), false).preview,
       rowParts(linked, false).preview,
       rowParts(
-        text({
+        textEntry({
           context: { app: "Safari", appLink: null, title: "plan", url: null },
           windows: [windowRef(1)],
         }),
         false
       ).preview,
-      rowParts(file({ windows: [windowRef(1)] }), false).preview,
-      rowParts(image(), true).preview,
+      rowParts(fileEntry({ windows: [windowRef(1)] }), false).preview,
+      rowParts(pictureEntry(), true).preview,
       rowParts(attached(2), false).strip,
     ]).toStrictEqual([
-      { item: image(), kind: "picture", more: 0 },
-      { item: shot, kind: "picture", more: 3 },
+      {
+        attachment: pictureEntry().attachments[0],
+        kind: "attachment",
+        more: 0,
+      },
+      { attachment: shot.attachments[0], kind: "attachment", more: 3 },
       { attachment: mixed.attachments[3], kind: "attachment", more: 3 },
       { attachment: attached(2).attachments[0], kind: "attachment", more: 1 },
       { kind: "window", more: 0, window: linked.windows[0] },
       null,
-      null,
+      {
+        attachment: fileEntry().attachments[0],
+        kind: "attachment",
+        more: 0,
+      },
       null,
       null,
     ]);
   });
 
+  it("open, shows the first picture large and the other attachments as tiles", () => {
+    const files = attached(12).attachments;
+    const shot = pictureEntry({ attachments: files });
+    const [own] = shot.attachments;
+
+    const noted = textEntry({
+      attachments: [
+        ...files.slice(0, 1),
+        sketch(1, [{ label: "Crack", x: 2, y: 2 }]),
+      ],
+    });
+
+    expect(
+      [shot, noted, attached(2)].map((item) => {
+        const { picture, strip, tiles } = rowParts(item, true);
+
+        return { picture: picture?.id ?? null, strip, tiles: tiles.length };
+      })
+    ).toStrictEqual([
+      { picture: own?.id, strip: { more: 9, shown: 3 }, tiles: 12 },
+      { picture: uuid(461), strip: { more: 0, shown: 1 }, tiles: 1 },
+      { picture: null, strip: { more: 0, shown: 2 }, tiles: 2 },
+    ]);
+    expect(rowParts(noted, true).tiles).toStrictEqual(files.slice(0, 1));
+    expect(rowParts(noted, true).open?.pins).toStrictEqual({
+      more: 0,
+      shown: 1,
+    });
+  });
+
+  it("counts the pins of a note's attached picture, as of an image's own", () => {
+    const pinned = textEntry({
+      attachments: [
+        sketch(1, [
+          { x: 1, y: 1 },
+          { x: 2, y: 2 },
+        ]),
+      ],
+    });
+
+    expect(rowParts(pinned, false).badges).toStrictEqual([
+      { count: 2, kind: "pins" },
+    ]);
+  });
+
   it("puts what is set on the quiet line, most telling first, three at most", () => {
-    const pinned = image({
+    const pinned = pictureEntry({
       ...FULL,
       pins: [{ x: 1, y: 1 }],
     });
@@ -189,7 +211,7 @@ describe(rowParts, () => {
   });
 
   it("drops the step and window counts once the row is open, as it lists them", () => {
-    const parts = rowParts(text(FULL), true);
+    const parts = rowParts(textEntry(FULL), true);
 
     expect(parts.badges).toStrictEqual([{ due: "2026-11-01", kind: "due" }]);
     expect(parts.open).toMatchObject({
@@ -203,7 +225,7 @@ describe(rowParts, () => {
 
   it("lists only what is set: blank steps and unlabelled pins count for nothing", () => {
     const parts = rowParts(
-      image({ pins: [{ x: 1, y: 1 }], steps: [step(4, " ")] }),
+      pictureEntry({ pins: [{ x: 1, y: 1 }], steps: [step(4, " ")] }),
       true
     );
 
@@ -218,7 +240,7 @@ describe(rowParts, () => {
   });
 
   it("drops the pin count once the open row lists the pins' labels", () => {
-    const labelled = image({ pins: [{ label: "Button", x: 1, y: 1 }] });
+    const labelled = pictureEntry({ pins: [{ label: "Button", x: 1, y: 1 }] });
 
     expect(rowParts(labelled, false).badges).toStrictEqual([
       { count: 1, kind: "pins" },
@@ -227,12 +249,12 @@ describe(rowParts, () => {
   });
 
   it("carries a closed row's badges on its second line, with or without a source", () => {
-    expect(rowParts(file({ due: "2026-11-01" }), false).badgesOn).toBe(
+    expect(rowParts(fileEntry({ due: "2026-11-01" }), false).badgesOn).toBe(
       "source"
     );
     expect(
       rowParts(
-        file({
+        fileEntry({
           context: { app: "Preview", appLink: null, title: "plan", url: null },
         }),
         false
@@ -241,17 +263,21 @@ describe(rowParts, () => {
   });
 
   it("carries the badges of an open row without a source on its foot line, and on its source line otherwise", () => {
-    const sourced = text({
+    const sourced = textEntry({
       context: { app: "Safari", appLink: null, title: "plan", url: null },
       due: "2026-11-01",
     });
 
-    expect(rowParts(text({ due: "2026-11-01" }), true).badgesOn).toBe("foot");
-    expect(rowParts(text({ due: "2026-11-01" }), false).badgesOn).toBe(
+    expect(rowParts(textEntry({ due: "2026-11-01" }), true).badgesOn).toBe(
+      "foot"
+    );
+    expect(rowParts(textEntry({ due: "2026-11-01" }), false).badgesOn).toBe(
       "source"
     );
     expect(rowParts(sourced, true).badgesOn).toBe("source");
-    expect(rowParts(file({ due: "2026-11-01" }), true).badgesOn).toBe("file");
+    expect(rowParts(fileEntry({ due: "2026-11-01" }), true).badgesOn).toBe(
+      "foot"
+    );
   });
 });
 
@@ -266,11 +292,11 @@ describe(kindLine, () => {
 
   it("says what an item without a source is: a note, a linked window's app, a file's size, a picture's kind and display, marking only what a search looks at", () => {
     expect([
-      shown(text()),
-      shown(text({ via: "selection" })),
-      shown(text({ windows: [windowRef(1), windowRef(2)] })),
+      shown(textEntry()),
+      shown(textEntry({ via: "selection" })),
+      shown(textEntry({ windows: [windowRef(1), windowRef(2)] })),
       shown(
-        file({
+        fileEntry({
           file: {
             bytes: 2_480_000,
             name: "plan.pdf",
@@ -278,10 +304,10 @@ describe(kindLine, () => {
           },
         })
       ),
-      shown(file({ title: "Floor plan" })),
-      shown(image({ source: "Built-in Display", title: "Login" })),
-      shown(image({ note: "The button", via: "drawing" })),
-      shown(image({ source: "Studio Display" })),
+      shown(fileEntry({ title: "Floor plan" })),
+      shown(pictureEntry({ source: "Built-in Display", title: "Login" })),
+      shown(pictureEntry({ note: "The button", via: "drawing" })),
+      shown(pictureEntry({ source: "Studio Display" })),
     ]).toStrictEqual([
       "Note",
       "Selection",
@@ -314,8 +340,8 @@ describe(kindLine, () => {
           .join(" · ");
 
       expect([
-        line(file({ origin })),
-        line(file({ origin, title: "Floor plan" })),
+        line(fileEntry({ origin })),
+        line(fileEntry({ origin, title: "Floor plan" })),
       ]).toStrictEqual([
         `[${folder}] · 10 bytes`,
         `[plan.pdf] · [${folder}] · 10 bytes`,
@@ -326,7 +352,10 @@ describe(kindLine, () => {
   it("cuts only a folder at its start, so its nearest folders show", () => {
     expect(
       kindLine(
-        file({ origin: "/Users/someone/Projects/plan.pdf", title: "Plan" }),
+        fileEntry({
+          origin: "/Users/someone/Projects/plan.pdf",
+          title: "Plan",
+        }),
         now,
         "/Users/someone"
       ).map((part) => part.cut ?? "end")
@@ -334,13 +363,13 @@ describe(kindLine, () => {
   });
 
   it("gives an untitled picture with no display the time it was added, as its first line already says its kind", () => {
-    expect(shown(image({ via: "paste" }))).not.toBe("Pasted image");
+    expect(shown(pictureEntry({ via: "paste" }))).not.toBe("Pasted image");
   });
 });
 
 /** An image with this many labelled pins. */
 const labelled = (count: number) =>
-  image({
+  pictureEntry({
     pins: Array.from({ length: count }, (_, n) => ({
       label: `Pin ${n}`,
       x: n,
@@ -365,7 +394,7 @@ describe("an open row's caps", () => {
       step(10 + n, `Step ${n}`, n < 3)
     );
 
-    const listed = rowParts(text({ steps }), true).open?.steps;
+    const listed = rowParts(textEntry({ steps }), true).open?.steps;
 
     expect(listed?.shown.map((each) => each.text)).toStrictEqual([
       "Step 3",
@@ -378,9 +407,9 @@ describe("an open row's caps", () => {
   });
 
   it("shows every part it has whatever the others hold", () => {
-    const crowded = image({
+    const crowded = pictureEntry({
       description: "Why it matters",
-      pins: labelled(30).pins,
+      pins: firstPicture(labelled(30))?.pins ?? [],
       steps: Array.from({ length: 20 }, (_, n) => step(10 + n, `Step ${n}`)),
       windows: Array.from({ length: 10 }, (_, n) => windowRef(n)),
     });
@@ -395,7 +424,7 @@ describe("an open row's caps", () => {
 
   it("folds an open text row's links to one line each once its description passes three lines", () => {
     const { open } = rowParts(
-      text({
+      textEntry({
         description: "Why",
         links: [{ text: "Quote", url: "https://example.com/quote" }],
       }),
@@ -406,7 +435,7 @@ describe("an open row's caps", () => {
       "listed",
       "folded",
     ]);
-    expect(linksOf(rowParts(text(), true).open, 9)).toBe("none");
+    expect(linksOf(rowParts(textEntry(), true).open, 9)).toBe("none");
   });
 
   it("puts as many windows on one line as fit, with room for +N when some don't", () => {
@@ -458,7 +487,7 @@ describe("the steps an open row lists", () => {
     atOpen: readonly ReturnType<typeof step>[] = STEPS,
     now: readonly ReturnType<typeof step>[] = atOpen
   ): readonly string[] =>
-    rowSteps(text({ steps: [...now] }).steps, checkedSteps(atOpen))
+    rowSteps(textEntry({ steps: [...now] }).steps, checkedSteps(atOpen))
       .slice(0, shown)
       .map((each) => each.text);
 
@@ -498,8 +527,8 @@ describe("the steps an open row lists", () => {
       each.text === "Book the room" ? { ...each, done: true } : each
     );
 
-    const cut = rowParts(text({ steps: ticked }), true, checkedSteps(many)).open
-      ?.steps;
+    const cut = rowParts(textEntry({ steps: ticked }), true, checkedSteps(many))
+      .open?.steps;
 
     expect(cut?.shown.map((each) => each.text)).toStrictEqual([
       "Book the room",

@@ -20,7 +20,7 @@ export interface DrawingWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
   /**
-   * Opens a blank canvas, or an image item to look at large and draw on, in
+   * Opens a blank canvas, or an item's picture to look at large and draw on, in
    * the middle of the display under the pointer.
    */
   readonly open: (opened: DrawingOpened) => void;

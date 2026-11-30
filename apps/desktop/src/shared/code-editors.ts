@@ -6,7 +6,7 @@ import {
   pathInProject,
 } from "./code-place";
 import type { CodePlace } from "./code-place";
-import type { TextItem } from "./shelf";
+import type { ShelfItem } from "./shelf";
 import { cleanTitle } from "./window-title";
 
 /**
@@ -548,7 +548,7 @@ const titleFile = (
 };
 
 /**
- * The file a code capture came from, or null for a text item that is not
+ * The file a code capture came from, or null for an entry that is not
  * code: a selection from a file a code editor showed, that is not prose
  * (`PROSE_FILES`). The file is the code place's (macOS), else the one the
  * title names (`titleFile`) by the editor's row among `editors` (Windows),
@@ -557,7 +557,7 @@ const titleFile = (
  * prose.
  */
 const codeFile = (
-  { context, via }: Pick<TextItem, "context" | "via">,
+  { context, via }: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[]
 ): CodeFile | null => {
   if (via !== "selection" || context === null) {
@@ -581,9 +581,9 @@ const codeFile = (
   return file === null || extensionOf(file.name) === "" ? null : file;
 };
 
-/** Whether a text item is code (`codeFile`), which reads and edits with every line's whitespace kept. */
+/** Whether an entry's words are code (`codeFile`), which reads and edits with every line's whitespace kept. */
 export const isCodeCapture = (
-  item: Pick<TextItem, "context" | "via">,
+  item: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): boolean => codeFile(item, editors) !== null;
 
@@ -593,7 +593,7 @@ export const isCodeCapture = (
  * sure (`CodeFile`), or whose extension names no language.
  */
 export const codeLanguage = (
-  item: Pick<TextItem, "context" | "via">,
+  item: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): string | null => {
   const file = codeFile(item, editors);

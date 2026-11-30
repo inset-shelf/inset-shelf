@@ -98,6 +98,83 @@ describe(createLiveEdits, () => {
     expect(sent).toStrictEqual(["Book the", "Book the movers"]);
   });
 
+  it("puts an item's words back on Escape when it had words as the edit began, even after they were all deleted and others typed", () => {
+    const { edit, pause, sent, timers } = setup();
+
+    edit.change("Book the van");
+    pause();
+    edit.change("");
+    edit.change("Call the van");
+
+    expect([edit.escape("Call the van"), sent, timers]).toStrictEqual([
+      "reverted",
+      ["Book the van", "Book the movers"],
+      [],
+    ]);
+  });
+
+  it("keeps the words typed into an item that had none on Escape, those still waiting for their pause too", () => {
+    const { edits, pause, sent, timers } = setup();
+
+    const edit = edits.open({
+      allowEmpty: true,
+      original: "",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    edit.change("Login looks off");
+    pause();
+    edit.change("Login looks off on Windows ");
+
+    expect([
+      edit.escape("Login looks off on Windows "),
+      sent,
+      timers,
+    ]).toStrictEqual([
+      "kept",
+      ["Login looks off", "Login looks off on Windows"],
+      [],
+    ]);
+  });
+
+  it("counts an item whose words were only spaces as the edit began as one with none, so Escape keeps what was typed", () => {
+    const { edits, sent } = setup();
+
+    const edit = edits.open({
+      original: "   ",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    edit.change("Call Marco");
+
+    expect([edit.escape("Call Marco"), sent]).toStrictEqual([
+      "kept",
+      ["Call Marco"],
+    ]);
+  });
+
+  it("keeps no words on Escape when an item that had none was typed in and emptied again", () => {
+    const { edits, pause, sent } = setup();
+
+    const edit = edits.open({
+      allowEmpty: true,
+      original: "",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    edit.change("Lo");
+    pause();
+    edit.change("");
+
+    expect([edit.escape(""), sent]).toStrictEqual(["kept", ["Lo", ""]]);
+  });
+
   it("drops the spaces around a note's words, so four typed before them never make it code", () => {
     const { edit, sent } = setup();
 
@@ -152,6 +229,50 @@ describe(createLiveEdits, () => {
     edit.finish("");
 
     expect(sent).toStrictEqual(["Book", "Book the movers"]);
+  });
+
+  it("sends an emptied field as no words when the entry may hold none, on leaving it and after a pause", () => {
+    const { edits, pause } = setup();
+    const left: string[] = [];
+    const paused: string[] = [];
+
+    const open = (into: string[]) =>
+      edits.open({
+        allowEmpty: true,
+        original: "Login screen",
+        send: (text) => {
+          into.push(text);
+        },
+      });
+
+    open(left).finish("  \n");
+
+    const typing = open(paused);
+
+    typing.change("");
+    pause();
+    typing.finish("");
+
+    expect({ left, paused }).toStrictEqual({ left: [""], paused: [""] });
+  });
+
+  it("sends nothing for an entry with no words whose field is left empty", () => {
+    const { edits, pause } = setup();
+    const sent: string[] = [];
+
+    const edit = edits.open({
+      allowEmpty: true,
+      original: "",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    edit.change(" ");
+    pause();
+    edit.finish("");
+
+    expect(sent).toStrictEqual([]);
   });
 
   it("sends nothing for a field left as it opened", () => {

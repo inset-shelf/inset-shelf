@@ -1,9 +1,5 @@
-import {
-  emptyShelf,
-  ItemIdSchema,
-  SectionIdSchema,
-  NO_META,
-} from "@shared/shelf";
+import { textEntry } from "@shared/fixtures/entries";
+import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { ShelfDoc } from "@shared/shelf";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -157,21 +153,13 @@ describe(appMenuTemplate, () => {
       clearItem({
         ...doc,
         items: [
-          {
-            ...NO_META,
-            color: null,
-            context: null,
+          textEntry({
             createdAt: "2026-10-22T10:00:00.000Z",
             done: true,
-            captured: null,
-            id: ItemIdSchema.parse(uuid(10)),
-            html: null,
-            kind: "text",
-            links: [],
+            id: uuid(10),
             sectionId: INBOX,
             text: "x",
-            via: "typed",
-          },
+          }),
         ],
       })
     ).toMatchObject({ enabled: true });

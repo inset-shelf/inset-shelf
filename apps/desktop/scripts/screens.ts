@@ -292,6 +292,72 @@ const base = (n: number, minutes: number, section = OFFICE) => ({
   sectionId: section,
 });
 
+/** Words an entry came with, as an older image's or file's title and caption became (src/shared/shelf-formats.ts): copied back unread while they stand. */
+const cameWith = (text: string) => ({
+  captured: text === "" ? null : text,
+  html: null,
+  links: [],
+  text,
+});
+
+/** A picture an entry holds, under id uuid(n). */
+const heldPicture = ({
+  display,
+  image,
+  n,
+  name = "Screenshot",
+  origin,
+  pins = [],
+}: {
+  readonly display?: string;
+  readonly image: typeof LOGIN;
+  readonly n: number;
+  readonly name?: string;
+  readonly origin?: string;
+  readonly pins?: readonly {
+    readonly label?: string;
+    readonly x: number;
+    readonly y: number;
+  }[];
+}) => {
+  const picture = {
+    addedAt: ago(60),
+    id: uuid(n),
+    image,
+    kind: "image" as const,
+    name,
+    pins,
+  };
+
+  const shown = display === undefined ? picture : { ...picture, display };
+
+  return origin === undefined ? shown : { ...shown, origin };
+};
+
+/** A file an entry holds, under id uuid(n). */
+const heldFile = ({
+  bytes,
+  n,
+  name,
+  origin,
+  stored,
+}: {
+  readonly bytes: number;
+  readonly n: number;
+  readonly name: string;
+  readonly origin?: string;
+  readonly stored: string;
+}) => {
+  const held = {
+    addedAt: ago(60),
+    file: { bytes, name, stored },
+    id: uuid(n),
+    kind: "file" as const,
+  };
+
+  return origin === undefined ? held : { ...held, origin };
+};
+
 /** The item with every field filled in and a long text: the layout check. */
 const FULL = {
   ...base(10, 50),
@@ -307,7 +373,6 @@ const FULL = {
     "Chairs are CHF 280 over and delivery adds CHF 980 we never planned for. Marco signs off on anything above the cap.",
   due: isoDay(0),
   html: null,
-  kind: "text",
   links: [],
   steps: [
     step(1, "Ask Rieder whether 21 November is possible", true),
@@ -325,22 +390,33 @@ const FULL = {
   ],
 };
 
+/** The sign-in screenshot's words, as an older shelf's title over its caption. */
+const LOGIN_TITLE = "Login screen: three things to fix before release";
+const LOGIN_NOTE = "Spacing, the button and the error text";
+
+const LOGIN_PINS = [
+  { label: "Title too close to the field", x: 760, y: 380 },
+  { label: "Error text says nothing useful", x: 820, y: 780 },
+  { x: 1210, y: 900 },
+];
+
+const LOGIN_DISPLAY = "Built-in Retina Display";
+
 const IMAGE = {
   ...base(11, 40),
+  ...cameWith(`${LOGIN_TITLE}\n${LOGIN_NOTE}`),
+  attachments: [
+    heldPicture({
+      display: LOGIN_DISPLAY,
+      image: LOGIN,
+      n: 11,
+      pins: LOGIN_PINS,
+    }),
+  ],
   due: isoDay(-2),
-  image: LOGIN,
-  kind: "image",
   description:
     "Design review found three problems on the sign-in screen. All three block the release build.",
-  note: "Spacing, the button and the error text",
-  pins: [
-    { label: "Title too close to the field", x: 760, y: 380 },
-    { label: "Error text says nothing useful", x: 820, y: 780 },
-    { x: 1210, y: 900 },
-  ],
-  source: "Built-in Retina Display",
   steps: [step(6, "File the bug", true), step(7, "Ask design about spacing")],
-  title: "Login screen: three things to fix before release",
   via: "screenshot",
   windows: [windowRef(2), windowRef(3)],
 };
@@ -352,21 +428,22 @@ const ITEMS = [
     ...base(12, 30),
     due: isoDay(1),
     html: null,
-    kind: "text",
     links: [],
     text: "Book the movers for Monday",
     via: "typed",
   },
   {
     ...base(13, 25),
-    file: {
-      bytes: 2_480_000,
-      name: "floor-plan-level-3.pdf",
-      stored: `${uuid(500)}.pdf`,
-    },
-    kind: "file",
-    note: "",
-    title: "Floor plan, level 3",
+    ...cameWith("Floor plan, level 3"),
+    attachments: [
+      heldFile({
+        bytes: 2_480_000,
+        n: 13,
+        name: "floor-plan-level-3.pdf",
+        stored: `${uuid(500)}.pdf`,
+      }),
+    ],
+    via: "file",
     windows: [windowRef(4)],
   },
   {
@@ -378,7 +455,6 @@ const ITEMS = [
       url: "https://github.com/inset/shelf/pull/482",
     },
     html: null,
-    kind: "text",
     links: [],
     steps: [
       step(8, "Reproduce"),
@@ -392,7 +468,6 @@ const ITEMS = [
     ...base(15, 15),
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: "Ask building management for early keys",
     via: "typed",
@@ -401,7 +476,6 @@ const ITEMS = [
     ...base(16, 10, INBOX),
     due: isoDay(5),
     html: null,
-    kind: "text",
     links: [],
     text: "Call Marco about the **budget cap**",
     via: "typed",
@@ -411,7 +485,7 @@ const ITEMS = [
 const DOC = {
   activeSectionId: OFFICE,
   items: ITEMS,
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [
     { id: OFFICE, name: "Office move" },
     { id: INBOX, name: "Inbox" },
@@ -443,7 +517,7 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
@@ -733,7 +807,6 @@ const exampleItem = (
   ...base(901 + index, 10 - index, INBOX),
   context,
   html: null,
-  kind: "text",
   links: [],
   text,
   via: "typed",
@@ -760,7 +833,7 @@ const EXAMPLE_DOC = {
       }
     ),
   ],
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
@@ -1001,6 +1074,97 @@ const shotAdded = async (page: Page): Promise<void> => {
   );
   await page.locator("[data-sonner-toast]").first().waitFor();
   await page.waitForTimeout(500);
+};
+
+/** How far a notice stops short of each side of the shelf: the toaster's offset. */
+const NOTICE_INSET = 8;
+
+const NoticeLineSchema = z.object({
+  clipped: z.boolean(),
+  height: z.number(),
+  left: z.number(),
+  line: z.number(),
+  right: z.number(),
+  text: z.string(),
+  undo: z.boolean(),
+});
+
+/**
+ * The newest notice with Undo reads on one line: what happened and the
+ * entry's words, cut short before they wrap, with Undo beside them on that
+ * line, in a pill centred in the shelf and inset from both its sides.
+ * `starts` is how the line begins; `cut` says the words are long enough
+ * that they must be cut.
+ */
+const undoNoticeOnOneLine = async (
+  page: Page,
+  starts: string,
+  cut: boolean
+): Promise<string | null> => {
+  const notice = page.locator("[data-sonner-toast]").first();
+
+  const shown = NoticeLineSchema.parse(
+    await notice.evaluate((toast) => {
+      const content = toast.querySelector("[data-content]");
+      const title = toast.querySelector("[data-title]");
+      const undo = toast.querySelector("[data-button]");
+
+      if (content === null || title === null || undo === null) {
+        throw new Error("the notice has no words or no Undo");
+      }
+
+      const box = toast.getBoundingClientRect();
+      const words = content.getBoundingClientRect();
+      const button = undo.getBoundingClientRect();
+      const middle = (words.top + words.bottom) / 2;
+
+      return {
+        // Words only read out, a pixel wide, are not words cut short.
+        clipped: [content, ...content.querySelectorAll("*")].some(
+          (each) =>
+            each.clientWidth > 1 &&
+            (each.scrollWidth > each.clientWidth + 1 ||
+              each.scrollHeight > each.clientHeight + 1)
+        ),
+        height: words.height,
+        left: box.left,
+        line: Number(getComputedStyle(title).lineHeight.replace("px", "")),
+        right: window.innerWidth - box.right,
+        text: content.textContent ?? "",
+        undo:
+          undo.textContent === "Undo" &&
+          button.left >= words.right &&
+          button.right <= box.right &&
+          button.top < middle &&
+          button.bottom > middle,
+      };
+    })
+  );
+
+  console.log(
+    `  the notice: “${shown.text}”, ${shown.height.toFixed(1)} px tall for ${shown.line} px lines, ${shown.left.toFixed(1)} px from the shelf's left and ${shown.right.toFixed(1)} px from its right`
+  );
+
+  if (!shown.text.startsWith(starts)) {
+    return `the notice must begin “${starts}”, not “${shown.text}”`;
+  }
+
+  if (shown.height > shown.line + 1) {
+    return `the notice's words must read on one line of ${shown.line} px, not ${shown.height.toFixed(1)} px`;
+  }
+
+  if (cut && !shown.clipped) {
+    return "the entry's long words must be cut short on the notice's one line";
+  }
+
+  if (!shown.undo) {
+    return "Undo must sit after the words on the notice's line, inside the pill";
+  }
+
+  return Math.min(shown.left, shown.right) >= NOTICE_INSET - 0.5 &&
+    Math.abs(shown.left - shown.right) <= 1
+    ? null
+    : `the notice must be centred, ${NOTICE_INSET} px or more inside each side of the shelf: ${shown.left.toFixed(1)} and ${shown.right.toFixed(1)}`;
 };
 
 /** The notice's Show, which brings the item it names into view. */
@@ -2218,7 +2382,6 @@ const keepDraftsCheck = async (page: Page): Promise<string | null> => {
 const NEW_CAPTURE = {
   ...base(20, 2),
   html: null,
-  kind: "text",
   links: [],
   text: "Call the caretaker about the spare keys",
   via: "typed",
@@ -2377,7 +2540,7 @@ const DRAFT_FILE = {
   description: "Ask facilities where the second exit goes",
   due: isoDay(3),
   steps: [step(11, "Print two copies for the movers")],
-  title: "Floor plan, level 3, with the new desks",
+  text: "Floor plan, level 3, with the new desks",
 };
 
 const DETAILS_DISCARD_VIEW = {
@@ -2396,10 +2559,10 @@ const DetailsFieldsSchema = z.object({
   description: z.number(),
   due: z.number(),
   steps: z.number(),
-  title: z.string(),
+  words: z.string(),
 });
 
-/** What the open details show: the title, and whether the other fields are there. */
+/** What the open details show: the words at the top, and whether the other fields are there. */
 const detailsFields = async (page: Page) => {
   const view = page.locator("[data-details-view]");
 
@@ -2410,16 +2573,17 @@ const detailsFields = async (page: Page) => {
       .count(),
     due: await view.locator('section[aria-label="Due"]').count(),
     steps: await view.getByRole("textbox", { name: /^Step /u }).count(),
-    title: await view.getByRole("textbox", { name: "Title" }).inputValue(),
+    words:
+      (await view.locator("[data-details] > *").first().textContent()) ?? "",
   });
 };
 
 /**
  * Round 7: Discard changes in the open details puts every field back as the
- * disk holds it at once (title, description, steps and Due) and its error goes.
+ * disk holds it at once (its words, description, steps and Due) and its error goes.
  */
 const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
-  const draft = await detailsFields(page);
+  const { words: drafted, ...draft } = await detailsFields(page);
 
   if (
     !isDeepStrictEqual(draft, {
@@ -2427,10 +2591,10 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
       description: 1,
       due: 1,
       steps: 1,
-      title: DRAFT_FILE.title,
-    })
+    }) ||
+    !drafted.includes(DRAFT_FILE.text)
   ) {
-    return `the file's details show ${JSON.stringify(draft)}, not the draft with its Not saved banner`;
+    return `the file's details show ${JSON.stringify({ ...draft, words: drafted })}, not the draft with its Not saved banner`;
   }
 
   await page
@@ -2439,17 +2603,18 @@ const detailsDiscardCheck = async (page: Page): Promise<string | null> => {
     .click();
   await page.getByText("Changes discarded").waitFor();
 
-  const saved = await detailsFields(page);
+  const { words, ...saved } = await detailsFields(page);
 
   return isDeepStrictEqual(saved, {
     banner: 0,
     description: 0,
     due: 0,
     steps: 0,
-    title: "Floor plan, level 3",
-  })
+  }) &&
+    words.includes("Floor plan, level 3") &&
+    !words.includes(DRAFT_FILE.text)
     ? null
-    : `after Discard changes the open details show ${JSON.stringify(saved)}, not the saved file with no banner`;
+    : `after Discard changes the open details show ${JSON.stringify({ ...saved, words })}, not the saved file with no banner`;
 };
 
 /**
@@ -2594,6 +2759,124 @@ const liveEditCheck = async (page: Page): Promise<string | null> => {
   }
 
   return await liveRenameCheck(page);
+};
+
+/** A screenshot with no words yet, its picture alone. */
+const WORDLESS_SHOT = {
+  ...IMAGE,
+  ...base(930, 5),
+  ...cameWith(""),
+  attachments: [heldPicture({ image: LOGIN, n: 930 })],
+};
+
+const ESCAPE_VIEW = shelfView({
+  ...MENU_DOC,
+  items: [WORDLESS_SHOT, ...MENU_DOC.items],
+});
+
+/** An entry that had words as its edit began: the file, "Floor plan, level 3". */
+const WORDED_FILE = 13;
+
+/** The button an open entry with no words reads its name in, which starts its words. */
+const standIn = (scope: Locator): Locator =>
+  scope.getByRole("button", { name: /^Add words to “/u });
+
+/**
+ * Starts editing entry n's words, in its row or in details, types, waits
+ * past the pause so some words reach main, types more and presses Escape.
+ */
+const escapeWhileTyping =
+  (n: number, where: "row" | "details") =>
+  async (page: Page): Promise<void> => {
+    const said = n === WORDED_FILE;
+
+    if (where === "row") {
+      await select(page, n);
+      await page.keyboard.press("Enter");
+    } else {
+      await details(page, n);
+
+      const box = page.locator("[data-details]");
+
+      await (
+        said
+          ? box.getByText("Floor plan, level 3", { exact: true })
+          : standIn(box)
+      ).click();
+    }
+
+    await page.waitForFunction(
+      "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+    );
+    await page.keyboard.press("End");
+    await page.keyboard.type(said ? " v2" : "Login looks");
+    await page.waitForTimeout(400);
+    await page.keyboard.type(said ? " final" : " off");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  };
+
+/** The words the page last sent for entry n, or null when it sent none. */
+const wordsSent = async (page: Page, n: number): Promise<string | null> => {
+  const ops = await applied(page);
+
+  let words: string | null = null;
+
+  for (const op of ops) {
+    if (op.type === "editText" && op.id === uuid(n)) {
+      words = op.text ?? null;
+    }
+  }
+
+  return words;
+};
+
+const hides = async (page: Page): Promise<number> =>
+  Number(await page.evaluate("globalThis.__hides"));
+
+/** Escape in an entry that had no words keeps what was typed, the words still waiting for their pause too, and hides the shelf. */
+const escapeKeepsCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, 930);
+  const hid = await hides(page);
+
+  return words === "Login looks off" && hid === 1
+    ? null
+    : `Escape in a screenshot with no words left them ${JSON.stringify(words)} and hid the shelf ${hid} times, not "Login looks off" and once`;
+};
+
+/** Opens the screenshot's words in its row and presses Escape without typing. */
+const escapeUntyped = async (page: Page): Promise<void> => {
+  await select(page, 930);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+};
+
+/** Escape in an entry with no words, nothing typed, only ends the edit, and its name shows again. */
+const escapeUntypedCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, 930);
+  const hid = await hides(page);
+
+  if (words !== null || hid !== 0) {
+    return `Escape with nothing typed in a screenshot with no words sent ${JSON.stringify(words)} and hid the shelf ${hid} times, not nothing and never`;
+  }
+
+  return (await standIn(item(page, 930)).count()) === 1
+    ? null
+    : "Escape with nothing typed must show the screenshot's name again in its words' place";
+};
+
+/** Escape in an entry that had words puts them back, and the shelf stays. */
+const escapeRevertsCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, WORDED_FILE);
+  const hid = await hides(page);
+
+  return words === "Floor plan, level 3" && hid === 0
+    ? null
+    : `Escape in a file with words left them ${JSON.stringify(words)} and hid the shelf ${hid} times, not "Floor plan, level 3" and never`;
 };
 
 /** Main's view once a quit is held: the shelf as it was, with the prompt. */
@@ -2888,6 +3171,158 @@ const middle = (box: z.infer<typeof BoxSchema>): number =>
   (box.top + box.bottom) / 2;
 
 const tall = (box: z.infer<typeof BoxSchema>): number => box.bottom - box.top;
+
+const focusedLabel = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "document.activeElement?.getAttribute('aria-label') ?? ''"
+    )
+  );
+
+/** The colour an element's words paint, or its ::before's, as 0 to 255 RGBA, whatever form the page writes it in. */
+const paintOf = async (
+  locator: Locator,
+  pseudo: "::before" | null = null
+): Promise<readonly number[]> =>
+  z.array(z.number()).parse(
+    await locator.evaluate((element, before) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+
+      if (context === null) {
+        throw new Error("no 2D canvas");
+      }
+
+      canvas.width = 1;
+      canvas.height = 1;
+      context.fillStyle = getComputedStyle(element, before).color;
+      context.fillRect(0, 0, 1, 1);
+
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }, pseudo)
+  );
+
+/** Where an element's words sit: its box inside its padding and border. */
+const contentOf = async (locator: Locator) =>
+  z.object({ height: z.number(), top: z.number() }).parse(
+    await locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const { height, top } = element.getBoundingClientRect();
+
+      const above =
+        Number(style.paddingTop.replace("px", "")) +
+        Number(style.borderTopWidth.replace("px", ""));
+
+      const under =
+        Number(style.paddingBottom.replace("px", "")) +
+        Number(style.borderBottomWidth.replace("px", ""));
+
+      return { height: height - above - under, top: top + above };
+    })
+  );
+
+/**
+ * An open entry with no words reads its name in the words' place, dimmed,
+ * with a text cursor, and nothing else there: no Add a note… under it. Its
+ * accessible name says a click adds words.
+ */
+const standInProblem = async (
+  scope: Locator,
+  name: string
+): Promise<string | null> => {
+  const button = standIn(scope);
+
+  const [notes, count] = await Promise.all([
+    scope.getByText("Add a note…").count(),
+    button.count(),
+  ]);
+
+  if (notes > 0) {
+    return "an open entry with no words still offers Add a note…";
+  }
+
+  if (count !== 1) {
+    return `an open entry with no words must read its name in one button that adds words: found ${count}`;
+  }
+
+  const [label, text, cursor, ink] = await Promise.all([
+    button.getAttribute("aria-label"),
+    button.textContent(),
+    button.evaluate((element) => getComputedStyle(element).cursor),
+    paintOf(button),
+  ]);
+
+  if (label !== `Add words to “${name}”` || text?.trim() !== name) {
+    return `the name reads “${String(text)}” labelled “${String(label)}”, not “${name}” labelled Add words to “${name}”`;
+  }
+
+  if (cursor !== "text") {
+    return `the name shows a ${cursor} cursor, not a text cursor`;
+  }
+
+  return (ink[3] ?? 255) < 200
+    ? null
+    : `the name must read dimmed, as a stand-in for words: its ink is ${JSON.stringify(ink)}`;
+};
+
+/**
+ * A click on the name starts the words' own editor right where the name
+ * was, with the name as its placeholder in the name's dimmed ink and the
+ * name drawn nowhere else: the first line and what comes under the words
+ * (`below`) stay where they were.
+ */
+const standInEditProblem = async (
+  scope: Locator,
+  name: string,
+  below: Locator
+): Promise<string | null> => {
+  const button = standIn(scope);
+
+  const [read, under, ink] = await Promise.all([
+    contentOf(button),
+    boxOf(below),
+    paintOf(button),
+  ]);
+
+  await button.click();
+  await scope.page().waitForTimeout(250);
+
+  const label = await focusedLabel(scope.page());
+
+  if (label !== "Edit item") {
+    return `a click on the name put the keyboard in “${label}”, not in the words' own editor, “Edit item”`;
+  }
+
+  const line = scope.locator('[aria-label="Edit item"] p').first();
+
+  const [placeholder, shown, after, hint, names] = await Promise.all([
+    line.evaluate((element) =>
+      element instanceof HTMLElement ? element.dataset.placeholder : undefined
+    ),
+    contentOf(line),
+    boxOf(below),
+    paintOf(line, "::before"),
+    standIn(scope).count(),
+  ]);
+
+  if (placeholder !== name || names !== 0) {
+    return `the editor must stand in the name's place with “${name}” as its placeholder: it holds “${String(placeholder)}”, and the name shows ${names} more times`;
+  }
+
+  if (JSON.stringify(hint) !== JSON.stringify(ink)) {
+    return `the placeholder paints ${JSON.stringify(hint)}, not the name's dimmed ${JSON.stringify(ink)}`;
+  }
+
+  const moved = {
+    below: after.top - under.top,
+    height: shown.height - read.height,
+    top: shown.top - read.top,
+  };
+
+  return Object.values(moved).every((gap) => Math.abs(gap) <= 0.5)
+    ? null
+    : `starting the words moved things: ${JSON.stringify(moved)}`;
+};
 
 const SetDueSchema = z.object({ due: z.string().nullable() });
 
@@ -3541,7 +3976,6 @@ const STRESS_TEXT = {
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
   html: null,
-  kind: "text",
   links: [{ text: LONG_PAGE, url: LONG_URL }],
   steps: LONG_STEPS,
   text: LONG_TITLE,
@@ -3552,19 +3986,22 @@ const STRESS_TEXT = {
 /** An image with every badge, pins with long labels and a long title. */
 const STRESS_IMAGE = {
   ...base(711, 45, STRESS_A),
+  ...cameWith(`Anmeldeseite: ${LONG_PIN}\n${LONG_TITLE}`),
+  attachments: [
+    heldPicture({
+      display: LONG_APP,
+      image: LOGIN,
+      n: 711,
+      pins: [
+        { label: LONG_PIN, x: 760, y: 380 },
+        { label: LONG_WORD, x: 820, y: 780 },
+        { x: 1210, y: 900 },
+      ],
+    }),
+  ],
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
-  image: LOGIN,
-  kind: "image",
-  note: LONG_TITLE,
-  pins: [
-    { label: LONG_PIN, x: 760, y: 380 },
-    { label: LONG_WORD, x: 820, y: 780 },
-    { x: 1210, y: 900 },
-  ],
-  source: LONG_APP,
   steps: LONG_STEPS,
-  title: `Anmeldeseite: ${LONG_PIN}`,
   via: "screenshot",
   windows: [longWindow(3, LONG_DESCRIPTION), longWindow(4)],
 };
@@ -3572,11 +4009,17 @@ const STRESS_IMAGE = {
 /** A file without a title or a source, so its badges share the file name's line. */
 const STRESS_FILE = {
   ...base(712, 40, STRESS_A),
+  ...cameWith(LONG_DESCRIPTION),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000_000,
+      n: 712,
+      name: LONG_FILE,
+      stored: `${uuid(713)}.pdf`,
+    }),
+  ],
   due: isoDay(-400),
-  file: { bytes: 2_480_000_000, name: LONG_FILE, stored: `${uuid(713)}.pdf` },
-  kind: "file",
-  note: LONG_DESCRIPTION,
-  title: null,
+  via: "file",
   windows: [longWindow(0), longWindow(1)],
 };
 
@@ -3586,10 +4029,16 @@ const STRESS_ITEMS = [
   STRESS_FILE,
   {
     ...base(714, 35, STRESS_A),
-    file: { bytes: 18_000, name: LONG_FILE, stored: `${uuid(715)}.pdf` },
-    kind: "file",
-    note: "",
-    title: LONG_TITLE,
+    ...cameWith(LONG_TITLE),
+    attachments: [
+      heldFile({
+        bytes: 18_000,
+        n: 714,
+        name: LONG_FILE,
+        stored: `${uuid(715)}.pdf`,
+      }),
+    ],
+    via: "file",
     windows: [],
   },
   {
@@ -3601,7 +4050,6 @@ const STRESS_ITEMS = [
       url: null,
     },
     html: null,
-    kind: "text",
     links: [],
     text: LONG_WORD,
     via: "selection",
@@ -3611,7 +4059,6 @@ const STRESS_ITEMS = [
     context: { app: "Safari", appLink: null, title: null, url: LONG_URL },
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: `Zwischenablage wiederhergestellt: ${LONG_URL}`,
     via: "selection",
@@ -3620,7 +4067,6 @@ const STRESS_ITEMS = [
     ...base(718, 20, STRESS_B),
     due: isoDay(0),
     html: null,
-    kind: "text",
     links: [],
     text: `**${LONG_WORD}** und ${LONG_WORD}`,
     via: "typed",
@@ -3630,7 +4076,7 @@ const STRESS_ITEMS = [
 const STRESS_DOC = {
   activeSectionId: STRESS_A,
   items: STRESS_ITEMS,
-  schemaVersion: 4,
+  schemaVersion: 5,
   sections: [
     { id: STRESS_A, name: SECTION_PHRASE },
     { id: STRESS_B, name: SECTION_WORD },
@@ -3644,6 +4090,14 @@ const STRESS_STATUS = {
   keys: "missing",
   problem: `Bildschirmaufnahme und Systemaudio konnten nicht gestartet werden, weil ${LONG_APP} die Aufnahme blockiert. ${LONG_WORD}.`,
   saveError: `Die Zwischenablage wurde wiederhergestellt, aber die Ablage konnte nicht gespeichert werden: ${LONG_URL}`,
+};
+
+/** The stress shelf with its long-named file (714) holding no words, so its open row reads the file's name in the words' place. */
+const WORDLESS_FILE_DOC: typeof STRESS_DOC = {
+  ...STRESS_DOC,
+  items: STRESS_DOC.items.map((each) =>
+    each.id === uuid(714) ? { ...each, ...cameWith("") } : each
+  ),
 };
 
 const stressView = (
@@ -3672,7 +4126,14 @@ const CROWDED_DOC = {
   items: [
     {
       ...STRESS_IMAGE,
-      pins: MANY_PINS,
+      attachments: [
+        heldPicture({
+          display: LONG_APP,
+          image: LOGIN,
+          n: 711,
+          pins: MANY_PINS,
+        }),
+      ],
       steps: Array.from({ length: 20 }, (_, index) =>
         step(80 + index, index % 3 === 0 ? LONG_STEP : `Step ${index + 1}`)
       ),
@@ -3684,7 +4145,6 @@ const CROWDED_DOC = {
     {
       ...base(719, 50, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the lift for the delivery day",
       via: "typed",
@@ -3775,7 +4235,6 @@ const EDIT_DOC = {
     {
       ...base(720, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the movers for Monday morning",
       via: "typed",
@@ -3783,20 +4242,16 @@ const EDIT_DOC = {
     {
       ...base(721, 25, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Pack the office before the move:\n\n- Desks and **chairs**\n- Lamps from the `storage` room\n- The [floor plan](https://rieder-moebel.ch/plan) for the movers",
       via: "typed",
     },
     {
-      ...IMAGE,
       ...base(722, 20, STRESS_A),
-      image: LOGIN,
-      kind: "image",
-      note: "Spacing, the button and the error text all need work before the release build goes out",
-      pins: [],
-      source: null,
-      title: null,
+      ...cameWith(
+        "Spacing, the button and the error text all need work before the release build goes out"
+      ),
+      attachments: [heldPicture({ image: LOGIN, n: 722 })],
       via: "screenshot",
     },
   ],
@@ -3809,7 +4264,6 @@ const WRAP_DOC: typeof EDIT_DOC = {
     {
       ...base(723, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "check the flaky login test and ask anna about the retry budget before friday and also write down which retries we allow per request so the budget stays visible",
       via: "typed",
@@ -4313,7 +4767,6 @@ const NINE_DOC = {
     {
       ...base(720, 40, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Ask the caretaker for the keys",
       via: "typed",
@@ -4321,7 +4774,6 @@ const NINE_DOC = {
     {
       ...base(721, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: NINE_LINES,
       via: "typed",
@@ -4329,7 +4781,6 @@ const NINE_DOC = {
     {
       ...base(722, 20, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Book the lift for the delivery day",
       via: "typed",
@@ -4337,7 +4788,6 @@ const NINE_DOC = {
     {
       ...base(723, 10, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Order boxes for the archive",
       via: "typed",
@@ -4345,7 +4795,7 @@ const NINE_DOC = {
   ],
 };
 
-/** An image whose title takes one line more than its cap at 300 wide (four, not three), and whose description takes one more than its own (eleven, not ten). */
+/** An image whose words take one line more than their cap (eleven, not ten), and whose description takes one more than its own (eleven, not ten). */
 const ONE_OVER_DOC = {
   ...STRESS_DOC,
   items: [
@@ -4355,13 +4805,13 @@ const ONE_OVER_DOC = {
         { length: 11 },
         (_, line) => `Zeile ${line + 1} der Beschreibung`
       ).join("\n"),
-      image: LOGIN,
-      kind: "image",
-      note: "",
-      pins: [],
-      source: null,
-      title:
-        "Bildschirmaufnahme und Systemaudio für die Quartalsübersicht aufnehmen, die",
+      ...cameWith(
+        Array.from(
+          { length: 11 },
+          (_, line) => `Zeile ${line + 1} der Notiz`
+        ).join("\n")
+      ),
+      attachments: [heldPicture({ image: LOGIN, n: 726 })],
       via: "screenshot",
     },
   ],
@@ -4374,7 +4824,6 @@ const CODE_DOC = {
     {
       ...base(727, 30, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: [
         "Vor dem Umzug sichern:",
@@ -4395,7 +4844,6 @@ const MANY_WINDOWS_DOC = {
     {
       ...base(724, 5, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: "Every window of the office move",
       via: "typed",
@@ -4414,7 +4862,6 @@ const LINK_BELOW_DOC = {
     {
       ...base(725, 5, STRESS_A),
       html: null,
-      kind: "text",
       links: [],
       text: `${"Die Bildschirmaufnahme und Systemaudio fehlen in der Quartalsübersicht, und die Zwischenablage wurde wiederhergestellt. ".repeat(4)}Siehe [das Protokoll](https://intranet.rieder-moebel.ch/protokoll).`,
       via: "typed",
@@ -4773,7 +5220,7 @@ const STRESS_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // One line over each cap: the title shows three lines and the description ten, each with its Show more.
+      // One line over each cap: the words show ten lines and the description ten, each with its Show more.
       act: async (page) => {
         await select(page, 726);
       },
@@ -4807,12 +5254,12 @@ const STRESS_SCENES: readonly Scene[] = (
           !isDeepStrictEqual(
             caps.map((each) => [each.cap, each.whole]),
             [
-              [3, 4],
+              [10, 11],
               [10, 11],
             ]
           )
         ) {
-          return `the scene must hold a title one line over its cap of 3 and a description one over its cap of 10: ${JSON.stringify(caps)}`;
+          return `the scene must hold words and a description each one line over its cap of 10: ${JSON.stringify(caps)}`;
         }
 
         if (caps.some((each) => each.shown !== each.cap)) {
@@ -4825,7 +5272,7 @@ const STRESS_SCENES: readonly Scene[] = (
 
         return more === 2
           ? null
-          : `the title and the description must each offer Show more: ${more}`;
+          : `the words and the description must each offer Show more: ${more}`;
       },
       data: { view: shelfView(ONE_OVER_DOC) },
       height: 720,
@@ -5080,7 +5527,7 @@ const STRESS_SCENES: readonly Scene[] = (
       act: async (page) => {
         await details(page, 711);
         await page
-          .getByRole("region", { exact: true, name: "Pins" })
+          .getByRole("region", { name: /^Pins/u })
           .evaluate((element) => {
             element.scrollIntoView({ block: "start" });
           });
@@ -5565,9 +6012,9 @@ const STRESS_SCENES: readonly Scene[] = (
         await clickToEdit(page, 722, "button");
       },
       check: async (page) => {
-        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture over it. Read first: finding the caret's word ends the edit.
+        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture under it. Read first: finding the caret's word ends the edit.
         const field = await boxOf(
-          item(page, 722).locator("div:has(> textarea)")
+          item(page, 722).getByRole("textbox", { name: "Edit item" })
         );
 
         const picture = await boxOf(item(page, 722).locator("img").first());
@@ -5576,7 +6023,7 @@ const STRESS_SCENES: readonly Scene[] = (
           Math.abs(picture.left - field.left - 6) > 0.5 ||
           Math.abs(field.right - picture.right - 6) > 0.5
         ) {
-          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture over it, which runs from ${picture.left} to ${picture.right}`;
+          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture under it, which runs from ${picture.left} to ${picture.right}`;
         }
 
         return await editedInPlace(page, 722, "button");
@@ -5613,32 +6060,30 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-edit-in-place-wrap",
     },
     {
-      // An open file without a note, before any click: the quiet Add a note… shows where the note would be.
+      // An open file without words, before any click: its long name, dimmed, stands where the words would be.
       act: async (page) => {
         await select(page, 714);
       },
-      check: async (page) =>
-        (await page.getByRole("button", { name: "Add a note…" }).isVisible())
-          ? null
-          : "an open file without a note doesn't offer Add a note…",
-      data: { view: stressView() },
-      name: "stress-open-add-note-idle",
+      check: async (page) => await standInProblem(item(page, 714), LONG_FILE),
+      data: { view: stressView(WORDLESS_FILE_DOC) },
+      name: "stress-open-wordless-name",
     },
     {
-      // An open file without a note offers one; a click starts it.
+      // At the narrowest, a click on the long name starts the words' own editor in its place.
       act: async (page) => {
         await select(page, 714);
-        await page.getByRole("button", { name: "Add a note…" }).click();
+        await standIn(item(page, 714)).click();
         await page.waitForTimeout(250);
       },
-      check: async (page) =>
-        (await page.evaluate(
-          () => document.activeElement?.getAttribute("aria-label") ?? ""
-        )) === "Note for this file"
+      check: async (page) => {
+        const label = await focusedLabel(page);
+
+        return label === "Edit item"
           ? null
-          : "Add a note… didn't start the note",
-      data: { view: stressView() },
-      name: "stress-open-add-note",
+          : `a click on the file's name put the keyboard in “${label}”, not in the words' own editor`;
+      },
+      data: { view: stressView(WORDLESS_FILE_DOC) },
+      name: "stress-open-wordless-name-edit",
       width: NARROWEST,
     },
     {
@@ -5717,18 +6162,21 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-details-click-edits",
     },
     {
-      // A note being typed under a picture ends its edit when the keyboard leaves it, as the words' editor does.
+      // A picture's words being typed end their edit when the keyboard leaves them, as a note's do.
       act: async (page) => {
         await clickToEdit(page, 722, "button");
+        await item(page, 722)
+          .getByRole("textbox", { name: "Edit item" })
+          .waitFor();
         await page.getByRole("textbox", { name: /^New note in/u }).focus();
         await page.waitForTimeout(250);
       },
       check: async (page) =>
-        (await page
-          .getByRole("textbox", { name: "Note for this image" })
+        (await item(page, 722)
+          .getByRole("textbox", { name: "Edit item" })
           .count()) === 0
           ? null
-          : "the note's field stayed open after the keyboard left it",
+          : "the picture's words stayed in their editor after the keyboard left them",
       data: { view: stressView(EDIT_DOC) },
       name: "stress-edit-note-blur",
     },
@@ -7072,22 +7520,24 @@ const ATTACH_TEXT = {
   ...base(901, 45),
   attachments: TWELVE,
   html: null,
-  kind: "text",
   links: [],
   text: "Movers' damage report: photos of every scratch, and the forms they sent",
   via: "typed",
 };
 
+/** A full image from an older shelf: its own picture first, then the twelve it held. */
 const ATTACH_IMAGE = {
-  ...IMAGE,
   ...base(902, 44),
-  attachments: TWELVE,
-  image: LOGIN,
-  kind: "image",
-  note: "The sign-in screen with the problems marked",
-  pins: IMAGE.pins,
-  source: IMAGE.source,
-  title: null,
+  ...cameWith("The sign-in screen with the problems marked"),
+  attachments: [
+    heldPicture({
+      display: LOGIN_DISPLAY,
+      image: LOGIN,
+      n: 912,
+      pins: LOGIN_PINS,
+    }),
+    ...TWELVE,
+  ],
   via: "screenshot",
 };
 
@@ -7102,20 +7552,19 @@ const ATTACH_LONG = {
   ...base(904, 40),
   attachments: LONG_NAMES,
   html: null,
-  kind: "text",
   links: [],
   text: "The files Rieder sent with the quote",
   via: "typed",
 };
 
+/** The picture deleted by hand comes second, so it stays a tile while the open row shows the first one large. */
 const ATTACH_MISSING = {
   ...base(905, 35),
   attachments: [
-    attachedImage(30, "Deleted by hand", `${uuid(999)}.png`),
     attachedImage(31, "Still there"),
+    attachedImage(30, "Deleted by hand", `${uuid(999)}.png`),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "A picture whose file was deleted outside the app",
   via: "typed",
@@ -7125,7 +7574,20 @@ const ATTACH_TWO = {
   ...base(906, 30),
   attachments: [attachedImage(40, "Before"), attachedFile(41, "after.pdf")],
   html: null,
-  kind: "text",
+  links: [],
+  text: "Chair arm, before and after the repair",
+  via: "typed",
+};
+
+/** Two pictures and a file: the second picture and the file stay tiles while the open row shows the first picture large. */
+const ATTACH_PAIR = {
+  ...base(908, 30),
+  attachments: [
+    attachedImage(42, "Before"),
+    attachedImage(43, "After"),
+    attachedFile(44, "after.pdf"),
+  ],
+  html: null,
   links: [],
   text: "Chair arm, before and after the repair",
   via: "typed",
@@ -7146,7 +7608,6 @@ const ATTACH_PINNED = {
     attachedFile(51, "receipt.pdf"),
   ],
   html: null,
-  kind: "text",
   links: [],
   text: "The checkout total doesn't match the quote",
   via: "typed",
@@ -7677,24 +8138,58 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
   );
 };
 
-/** What the page asked to open large since `from`: an image item's picture, or an attached one. */
+/** What the page asked to open large since `from`: one of an item's pictures, its own one too. */
 const opensSince = async (page: Page, from: number) => {
   const sent = await calls(page, from);
 
   return sent
-    .filter(
-      (each) => each.call === "openImage" || each.call === "openAttachment"
-    )
+    .filter((each) => each.call === "openAttachment")
     .map((each) => ({ arg: each.arg, call: each.call }));
+};
+
+let extensionless = false;
+
+/** The app's own modules import without extensions, as its bundler allows; Node finds them once this has run. */
+const importsWithoutExtensions = (): void => {
+  if (extensionless) {
+    return;
+  }
+
+  extensionless = true;
+  registerHooks({
+    resolve: (specifier, context, next) => {
+      try {
+        return next(specifier, context);
+      } catch (error) {
+        if (specifier.startsWith(".")) {
+          return next(`${specifier}.ts`, context);
+        }
+
+        throw error;
+      }
+    },
+  });
 };
 
 /** The open row's own picture, the button that holds it whole. */
 const openRowPicture = (page: Page, n: number) =>
   item(page, n).locator("button:has(> img)");
 
-/** The open row's attachment tiles. */
-const stripTile = (page: Page, n: number, index: number) =>
-  item(page, n).locator("[data-attachment-strip] button[draggable]").nth(index);
+/** The open row's attachment tile for the attachment named so. */
+const stripTile = (page: Page, n: number, name: string) =>
+  item(page, n)
+    .locator("[data-attachment-strip]")
+    .getByRole("button", { name: new RegExp(`^${name} · `, "u") });
+
+/** The open row's tiles, with its first picture, which shows large: how many attachments it shows. */
+const rowAttachmentsShown = async (page: Page, n: number): Promise<number> => {
+  const [tiles, large] = await Promise.all([
+    item(page, n).locator("[data-attachment-strip] button[draggable]").count(),
+    openRowPicture(page, n).count(),
+  ]);
+
+  return tiles + large;
+};
 
 /**
  * Presses `target` and moves the mouse a few pixels before letting go over
@@ -7753,7 +8248,16 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const opened = await opensSince(page, before);
 
         return isDeepStrictEqual(opened, [
-          { arg: uuid(902), call: "openImage" },
+          {
+            arg: {
+              // An attachment already holds 902, so the own picture answers to another id.
+              attachmentId: uuid(912),
+              id: uuid(902),
+              pinMode: false,
+              row: true,
+            },
+            call: "openAttachment",
+          },
         ])
           ? null
           : `one click on the open row's picture sent ${JSON.stringify(opened)}`;
@@ -7762,13 +8266,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-click",
     },
     {
-      // One click on an attached picture in the open row opens it large; a file's tile opens nothing.
+      // One click on an attached picture's tile in the open row opens it large; a file's tile opens nothing.
       act: async (page) => {
-        await select(page, 906);
+        await select(page, 908);
       },
       check: async (page) => {
-        const picture = stripTile(page, 906, 0);
-        const file = stripTile(page, 906, 1);
+        const picture = stripTile(page, 908, "After");
+        const file = stripTile(page, 908, "after.pdf");
         const pictureTitle = (await picture.getAttribute("title")) ?? "";
         const fileTitle = (await file.getAttribute("title")) ?? "";
 
@@ -7789,14 +8293,14 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         return isDeepStrictEqual(opened, [
           {
-            arg: { attachmentId: uuid(940), id: uuid(906), pinMode: false },
+            arg: { attachmentId: uuid(943), id: uuid(908), pinMode: false },
             call: "openAttachment",
           },
         ])
           ? null
           : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
       },
-      data: { view: ROW_ATTACH_VIEW },
+      data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-click",
     },
     {
@@ -7818,21 +8322,21 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-drag",
     },
     {
-      // A press on an attached picture in the open row that becomes a drag out opens nothing.
+      // A press on an attached picture's tile in the open row that becomes a drag out opens nothing.
       act: async (page) => {
-        await select(page, 906);
+        await select(page, 908);
       },
       check: async (page) => {
         const { dragged, opened } = await pressAndDrag(
           page,
-          stripTile(page, 906, 0)
+          stripTile(page, 908, "After")
         );
 
         return dragged && opened.length === 0
           ? null
           : `a drag from the open row's picture tile (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
       },
-      data: { view: ROW_ATTACH_VIEW },
+      data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-drag",
     },
     {
@@ -7845,7 +8349,8 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       act: async (page) => {
         await select(page, 901);
       },
-      check: async (page) => await stripProblem(page, 901, 3, "+9"),
+      // The first picture shows large, so eleven are tiles: three, and 8 more.
+      check: async (page) => await stripProblem(page, 901, 3, "+8"),
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-row-12-open-narrow",
       width: NARROWEST,
@@ -8043,9 +8548,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const ops = await applied(page);
         const removed = ops.filter((op) => op.type === "removeAttachment");
 
-        const tiles = await item(page, 906)
-          .locator("[data-attachment-strip] button")
-          .count();
+        const tiles = await rowAttachmentsShown(page, 906);
 
         return isDeepStrictEqual(
           removed.map((op) => op.attachmentId),
@@ -8056,6 +8559,20 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       },
       data: { filePaths: true, view: ROW_ATTACH_VIEW },
       name: "attach-row-drop-undo",
+    },
+    {
+      // A drop's notice names the item on the same line as its Undo, at the shelf's narrowest.
+      act: async (page) => {
+        await select(page, 906);
+        await dropFilesOn(page, `[data-item-id="${uuid(906)}"]`);
+        await page.getByText("Attached 1 file").first().waitFor();
+        await page.waitForTimeout(300);
+      },
+      check: async (page) =>
+        await undoNoticeOnOneLine(page, "Attached 1 file to “Chair arm", false),
+      data: { filePaths: true, view: ROW_ATTACH_VIEW },
+      name: "attach-row-drop-notice-narrow",
+      width: NARROWEST,
     },
     {
       act: async (page) => {
@@ -8202,6 +8719,12 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         await page.getByText(/Removed “/u).waitFor();
       },
       check: async (page) => {
+        const line = await undoNoticeOnOneLine(page, "Removed “Angebot", true);
+
+        if (line !== null) {
+          return line;
+        }
+
         const tile = page.locator("[data-attachment-grid] [data-tile]").first();
         const tips = page.getByRole("tooltip");
 
@@ -8688,13 +9211,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
             : [];
         });
 
-        const others = sent.filter((each) =>
-          JSON.stringify(each.arg).includes('"setPins"')
-        );
-
-        return pins.length >= 2 &&
-          pins.every((id) => id === uuid(950)) &&
-          others.length === 0
+        return pins.length >= 2 && pins.every((id) => id === uuid(950))
           ? null
           : `a label on an attached picture, then ⌘Z, sent ${JSON.stringify(sent)}`;
       },
@@ -8732,7 +9249,6 @@ const codeItem = (
   ...base(760, 5),
   context: { app, appLink: null, code, title, url: null },
   html: null,
-  kind: "text",
   links: [],
   text: "The pill counts done items as open",
   via: "selection",
@@ -9602,8 +10118,20 @@ const keepsPlace = async (
     : null;
 };
 
-const titleBox = (page: Page) =>
-  page.getByRole("textbox", { exact: true, name: "Title" });
+/** Pin 1's label in details: a field of one line, as every pin label is. */
+const pinLabelBox = (page: Page) =>
+  page.getByRole("textbox", { exact: true, name: "Label for pin 1" });
+
+/** The part of details pin 1's label is in: Pins, under the picture they mark. */
+const pinsPart = async (page: Page): Promise<string> =>
+  z
+    .string()
+    .parse(
+      await pinLabelBox(page).evaluate(
+        (box) =>
+          box.closest("section[aria-label]")?.getAttribute("aria-label") ?? ""
+      )
+    );
 
 const stepBox = (page: Page) =>
   page.getByRole("textbox", { exact: true, name: "Step 3" });
@@ -9649,19 +10177,25 @@ const rowFocus = async (
 /** A keyboard user never loses their place: a field left in details or in a row keeps the keyboard there, and ↓ goes from the search field to its results. */
 const KEEPS_PLACE_SCENES: readonly Scene[] = [
   {
-    // Return in a picture's Title keeps the keyboard on the Title, which shows where it is.
+    // Return in a pin's label keeps the keyboard on the label's place, which shows where it is.
     act: async (page) => {
       await details(page, 11);
-      await titleBox(page).focus();
+      await pinLabelBox(page).focus();
       await page.keyboard.type("Today: ");
       await page.keyboard.press("Enter");
     },
     check: async (page) =>
-      await keepsPlace(page, "Return", "Title", "Description", async () => {
-        await titleBox(page).focus();
-      }),
+      await keepsPlace(
+        page,
+        "Return",
+        await pinsPart(page),
+        "Label for pin 2",
+        async () => {
+          await pinLabelBox(page).focus();
+        }
+      ),
     data: { view: shelfView() },
-    name: "shelf-keeps-place-title",
+    name: "shelf-keeps-place-pin-label",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -9669,7 +10203,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     // The stop a field leaves the keyboard on is a button named for its field, so a screen reader says where the keyboard is, and pressing it types in the field again.
     act: async (page) => {
       await details(page, 11);
-      await titleBox(page).focus();
+      await pinLabelBox(page).focus();
       await page.keyboard.press("Enter");
     },
     check: async (page) => {
@@ -9682,8 +10216,8 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         };
       });
 
-      if (!stop.button || stop.name !== "Edit Title") {
-        return `Return in Title left focus on ${stop.button ? "a button" : "an element"} named “${stop.name}”, not on a button named “Edit Title”`;
+      if (!stop.button || stop.name !== "Edit label for pin 1") {
+        return `Return in pin 1's label left focus on ${stop.button ? "a button" : "an element"} named “${stop.name}”, not on a button named “Edit label for pin 1”`;
       }
 
       await page.evaluate(() => {
@@ -9694,9 +10228,9 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
 
       const again = await keyboardPlace(page);
 
-      return again.field && again.label === "Title"
+      return again.field && again.label === "Label for pin 1"
         ? null
-        : `pressing “Edit Title” left focus on ${placeText(again)}, not in Title`;
+        : `pressing “Edit label for pin 1” left focus on ${placeText(again)}, not in pin 1's label`;
     },
     data: { view: shelfView() },
     name: "shelf-keeps-place-named-stop",
@@ -9875,12 +10409,12 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // A picture's note edited in its row and left with Return: the row keeps the keyboard.
+    // A picture's words edited in its row and left with Return: the row keeps the keyboard.
     act: async (page) => {
       await select(page, 11);
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this image'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.type(" today");
       await page.keyboard.press("Enter");
@@ -9890,7 +10424,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
 
       return left.row === uuid(11) && !left.field
         ? null
-        : `Return in a row's note left focus on ${placeText(left)}, not on the row`;
+        : `Return in a picture's words in its row left focus on ${placeText(left)}, not on the row`;
     },
     data: { view: shelfView() },
     name: "shelf-keeps-place-row-note",
@@ -9958,7 +10492,6 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
               ...base(60, 20),
               captured: "Bold plan",
               html: "<b>Bold</b> plan",
-              kind: "text",
               links: [],
               text: "Bold plan",
               via: "selection",
@@ -9968,7 +10501,6 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
               captured: "Bold plan",
               capturedHtml: "<b>Bold</b> plan",
               html: null,
-              kind: "text",
               links: [],
               text: "Bold plan, edited",
               via: "selection",
@@ -9983,7 +10515,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
   ...(
     [
       { label: "Edit item", n: 12, what: "words" },
-      { label: "Note for this image", n: 11, what: "note" },
+      { label: "Edit item", n: 11, what: "note" },
     ] as const
   ).map(({ label, n, what }) => ({
     // Return in a row's ${what}, then Tab before the next frame: the keyboard stays where Tab took it, and the row's handoff doesn't take it back.
@@ -10264,7 +10796,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this file'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.press("ControlOrMeta+A");
       await page.keyboard.type("Crates for the move");
@@ -10284,7 +10816,10 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         ...DOC,
         items: ITEMS.map((each) =>
           each.id === uuid(13)
-            ? { ...each, note: "Pallets for the move" }
+            ? {
+                ...each,
+                ...cameWith("Floor plan, level 3\nPallets for the move"),
+              }
             : each
         ),
       }),
@@ -10320,7 +10855,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await page.waitForFunction(
-        "document.activeElement?.getAttribute('aria-label') === 'Note for this file'"
+        "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
       await page.keyboard.press("ControlOrMeta+A");
       await page.keyboard.type("Crates for the move");
@@ -10341,7 +10876,10 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         ...DOC,
         items: ITEMS.map((each) =>
           each.id === uuid(13)
-            ? { ...each, note: "Pallets for the move" }
+            ? {
+                ...each,
+                ...cameWith("Floor plan, level 3\nPallets for the move"),
+              }
             : each
         ),
       }),
@@ -10944,26 +11482,44 @@ const POLISH_SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A row's words being typed in place: the field radius and inset details' fields have.
+    // A row's words being typed in place, a picture's as a note's: one field, with the radius and inset details' fields have.
     act: async (page) => {
-      await clickToEdit(page, 720, "movers");
+      await clickToEdit(page, 722, "button");
     },
     check: async (page) => {
-      const field = item(page, 720).getByRole("textbox", { name: "Edit item" });
-      const look = await styleOf(field);
+      const typedIn = async (n: number): Promise<string | null> => {
+        const field = item(page, n).getByRole("textbox", { name: "Edit item" });
 
-      if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
-        return `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+        if ((await field.count()) !== 1) {
+          return `row ${n}'s words must be typed in the words' own field, “Edit item”`;
+        }
+
+        const look = await styleOf(field);
+
+        if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
+          return `row ${n}'s field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+        }
+
+        return await legible([
+          { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
+          {
+            at: item(page, n).locator("[data-details-button]"),
+            min: WORDS_CONTRAST,
+            what: "Details",
+          },
+        ]);
+      };
+
+      const picture = await typedIn(722);
+
+      if (picture !== null) {
+        return picture;
       }
 
-      return await legible([
-        { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
-        {
-          at: item(page, 720).locator("[data-details-button]"),
-          min: WORDS_CONTRAST,
-          what: "Details",
-        },
-      ]);
+      await page.keyboard.press("Escape");
+      await clickToEdit(page, 720, "movers");
+
+      return await typedIn(720);
     },
     data: { view: stressView(EDIT_DOC) },
     keepPointer: true,
@@ -11094,68 +11650,71 @@ const KINDS = [
     ...base(1100, 60),
     due: isoDay(1),
     html: null,
-    kind: "text",
     links: [],
     text: "Book the movers for Monday",
     via: "typed",
   },
   // Code, its lines kept and wrapped in monospace.
   { ...snippetMac, ...base(1101, 55), context: snippetMac.context },
-  // A screenshot with no title or note: "Screenshot", then its display.
+  // A screenshot with no words: "Screenshot", then its display.
   {
     ...base(1102, 50),
-    image: LOGIN,
-    kind: "image",
-    note: "",
-    pins: [{ x: 760, y: 380 }],
-    source: "Built-in Retina Display",
-    title: null,
+    ...cameWith(""),
+    attachments: [
+      heldPicture({
+        display: LOGIN_DISPLAY,
+        image: LOGIN,
+        n: 1102,
+        pins: [{ x: 760, y: 380 }],
+      }),
+    ],
     via: "screenshot",
   },
   // A pasted picture, tall and dark: "Pasted image".
   {
     ...base(1103, 45),
-    image: DARK_PORTRAIT,
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: "asdf",
+    ...cameWith("asdf"),
+    attachments: [
+      heldPicture({ image: DARK_PORTRAIT, n: 1103, name: "Pasted image" }),
+    ],
     via: "paste",
   },
-  // A file: its size.
+  // A file: its size, and its tile at the row's end.
   {
     ...base(1104, 40),
-    file: {
-      bytes: 2_480_000,
-      name: "floor-plan-level-3.pdf",
-      stored: `${uuid(1104)}.pdf`,
-    },
-    kind: "file",
-    note: "",
-    title: null,
+    ...cameWith(""),
+    attachments: [
+      heldFile({
+        bytes: 2_480_000,
+        n: 1104,
+        name: "floor-plan-level-3.pdf",
+        stored: `${uuid(1104)}.pdf`,
+      }),
+    ],
+    via: "file",
   },
   // A drawing: "Drawing".
   {
     ...base(1105, 35),
-    image: {
-      file: png(105),
-      heightPx: 720,
-      pixelsPerDip: 1,
-      widthPx: 1152,
-    },
-    kind: "image",
-    note: "",
-    pins: [],
-    source: null,
-    title: "Reception sign sketch",
+    ...cameWith("Reception sign sketch"),
+    attachments: [
+      heldPicture({
+        image: {
+          file: png(105),
+          heightPx: 720,
+          pixelsPerDip: 1,
+          widthPx: 1152,
+        },
+        n: 1105,
+        name: "Drawing",
+      }),
+    ],
     via: "drawing",
   },
   // A linked window: its app, and the window's picture.
   {
     ...base(1106, 30),
     html: null,
-    kind: "text",
     links: [],
     text: "Office move budget",
     via: "typed",
@@ -11170,7 +11729,6 @@ const KINDS = [
       attachedImage(2, "Chair arm"),
     ],
     html: null,
-    kind: "text",
     links: [],
     steps: [step(1100, "Send the form to Rieder")],
     text: "Movers' damage report",
@@ -11187,7 +11745,6 @@ const KINDS = [
     },
     done: true,
     html: null,
-    kind: "text",
     links: [],
     text: "Ask building management for early keys",
     via: "selection",
@@ -11216,10 +11773,11 @@ const SECOND_LINES: ReadonlyMap<number, string> = new Map([
   [1108, "example.com"],
 ]);
 
-/** The rows with a picture at their end, and the count it shows for attachments it leaves out. */
+/** The rows with a picture or a file's tile at their end, and the count it shows for attachments it leaves out. */
 const PREVIEWS: ReadonlyMap<number, string> = new Map([
   [1102, ""],
   [1103, ""],
+  [1104, ""],
   [1105, ""],
   [1106, ""],
   [1107, "+2"],
@@ -11234,8 +11792,8 @@ const ROW_INSET = 6;
 /** How far ⋯'s tile and the picture's +N sit inside their corners of the picture, so each chip's corner curves evenly inside the picture's. */
 const TILE_INSET = 2;
 
-/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
-const MORE_INSET = 8;
+/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture: its 24 px target 8 px inside the border, level with the tick. */
+const MORE_INSET = 15;
 
 /** ⋯'s click target. */
 const MORE_TARGET = 24;
@@ -11347,10 +11905,132 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
   return problems.length === 0 ? null : problems.join("; ");
 };
 
+/** The rows of kindsView without a picture, where ⋯ sits in the card's own corner. */
+const BARE_ROWS = [...SECOND_LINES.keys()].filter((n) => !PREVIEWS.has(n));
+
+/** The least room ⋯'s background keeps to the card's border, its rounded corner included, on a row without a picture. */
+const MORE_GAP = 6;
+
+const MoreGapSchema = z.object({
+  corner: z.number(),
+  painted: z.boolean(),
+  right: z.number(),
+  top: z.number(),
+});
+
 /**
- * Every row has a second line; the rows with a picture show it one inset
- * inside the card's top, right and bottom, with a field's corners, the
- * picture filling it and the words clear of it; the others show none.
+ * On a row without a picture, ⋯'s background under the pointer keeps
+ * clear of the card: its gaps to the inside of the card's top and right
+ * border, and the least gap from its own rounded corner to the card's.
+ */
+const moreClearOfCard = async (
+  page: Page,
+  rows: readonly number[]
+): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of rows) {
+    const more = moreOn(page, n);
+
+    // oxlint-disable-next-line no-await-in-loop -- one row's ⋯ under the pointer at a time.
+    await more.hover();
+    // oxlint-disable-next-line no-await-in-loop -- its background fades in.
+    await page.waitForTimeout(300);
+
+    const gaps = MoreGapSchema.parse(
+      // oxlint-disable-next-line no-await-in-loop -- read while this row's ⋯ is under the pointer.
+      await more.evaluate((button) => {
+        const card = button.closest("[data-item-id]");
+
+        if (card === null) {
+          throw new Error("⋯ is outside its row");
+        }
+
+        const own = getComputedStyle(button);
+        const its = getComputedStyle(card);
+        const border = Number(its.borderTopWidth.replace("px", ""));
+
+        // The background shows inside ⋯'s own border when it clips there.
+        const clip =
+          own.backgroundClip === "padding-box"
+            ? Number(own.borderTopWidth.replace("px", ""))
+            : 0;
+
+        const box = button.getBoundingClientRect();
+        const cardBox = card.getBoundingClientRect();
+
+        const top = box.top + clip - (cardBox.top + border);
+        const right = cardBox.right - border - (box.right - clip);
+
+        const radius = Math.max(
+          0,
+          Number(own.borderTopRightRadius.replace("px", "")) - clip
+        );
+
+        const cardRadius = Math.max(
+          0,
+          Number(its.borderTopRightRadius.replace("px", "")) - border
+        );
+
+        // How far a point, counted in from the inside of the card's top and right border, lies from that border, its rounded corner included.
+        const fromBorder = (inX: number, inY: number): number =>
+          inX < cardRadius && inY < cardRadius
+            ? cardRadius - Math.hypot(cardRadius - inX, cardRadius - inY)
+            : Math.min(inX, inY);
+
+        let corner = Number.POSITIVE_INFINITY;
+
+        for (let degree = 0; degree <= 90; degree += 1) {
+          const angle = (degree * Math.PI) / 180;
+
+          corner = Math.min(
+            corner,
+            fromBorder(
+              right + radius - radius * Math.cos(angle),
+              top + radius - radius * Math.sin(angle)
+            )
+          );
+        }
+
+        const colour = own.backgroundColor;
+
+        return {
+          corner,
+          painted: !/^rgba\(.*,\s*0\)$|^transparent$/u.test(colour),
+          right,
+          top,
+        };
+      })
+    );
+
+    console.log(
+      `  row ${n}: ⋯'s background ${gaps.top.toFixed(1)} px inside the card's top border, ${gaps.right.toFixed(1)} px inside its right, ${gaps.corner.toFixed(1)} px from its rounded corner`
+    );
+
+    if (!gaps.painted) {
+      problems.push(`row ${n}'s ⋯ shows no background under the pointer`);
+    }
+
+    if (
+      Math.min(gaps.top, gaps.right, gaps.corner) < MORE_GAP ||
+      Math.abs(gaps.top - gaps.right) > 1
+    ) {
+      problems.push(
+        `row ${n}'s ⋯ background must keep ${MORE_GAP} px or more inside the card's top and right border and its corner, as far from each: ${JSON.stringify(gaps)}`
+      );
+    }
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** The rows whose end shows a file's tile, which has no picture to fill it. */
+const FILE_TILES: ReadonlySet<number> = new Set([1104]);
+
+/**
+ * Every row has a second line; the rows with a picture or a file show it
+ * one inset inside the card's top, right and bottom, with a field's corners,
+ * the picture filling it and the words clear of it; the others show none.
  */
 const trailingRows = async (page: Page): Promise<string | null> => {
   const problems: string[] = [];
@@ -11386,11 +12066,15 @@ const trailingRows = async (page: Page): Promise<string | null> => {
   for (const [n, more] of PREVIEWS) {
     const row = item(page, n);
 
+    const face = FILE_TILES.has(n)
+      ? preview(page, n)
+      : preview(page, n).locator("img").first();
+
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
     const [card, box, picture, words] = await Promise.all([
       boxOf(row),
       boxOf(preview(page, n)),
-      boxOf(preview(page, n).locator("img").first()),
+      boxOf(face),
       boxOf(row.locator("[data-row-words]")),
     ]);
 
@@ -11444,11 +12128,17 @@ const trailingRows = async (page: Page): Promise<string | null> => {
       );
     }
 
+    // A file's tile also shows its extension; only the +N counts.
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
-    const count = await preview(page, n).textContent();
+    const count = await preview(page, n)
+      .locator("span")
+      .filter({ hasText: /^\+\d+$/u })
+      .allTextContents();
 
-    if (count?.trim() !== more) {
-      problems.push(`row ${n}'s picture counts “${count}”, not “${more}”`);
+    if (count.join("").trim() !== more) {
+      problems.push(
+        `row ${n}'s picture counts “${count.join("")}”, not “${more}”`
+      );
     }
   }
 
@@ -11857,6 +12547,47 @@ const TRAILING_SCENES: readonly Scene[] = [
     width: SHELF_MIN_WIDTH_DIP,
   },
   {
+    // ⋯ under the pointer on a row without a picture: its background clear of the card's border and corner.
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-narrow",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // The open row, where ⋯ always shows.
+    act: async (page) => {
+      await select(page, 1100);
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, [1100]),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-open",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  {
     // The light screenshot: the hardest picture for ⋯ in the dark theme.
     act: hoverRow(1102),
     check: async (page) => await moreOverPicture(page, 1102),
@@ -11950,7 +12681,16 @@ const TRAILING_SCENES: readonly Scene[] = [
       const problems: string[] = [];
 
       const wanted: readonly (readonly [number, string, unknown])[] = [
-        [1102, "openImage", uuid(1102)],
+        [
+          1102,
+          "openAttachment",
+          {
+            attachmentId: uuid(1102),
+            id: uuid(1102),
+            pinMode: false,
+            row: true,
+          },
+        ],
         [
           1107,
           "openAttachment",
@@ -11979,9 +12719,7 @@ const TRAILING_SCENES: readonly Scene[] = [
           item(page, n).locator('textarea, [contenteditable="true"]').count(),
         ]);
 
-        const opened = sent.filter(
-          (each) => each.call === "openImage" || each.call === "openAttachment"
-        );
+        const opened = sent.filter((each) => each.call === "openAttachment");
 
         if (
           opened.length !== 1 ||
@@ -12046,20 +12784,7 @@ const ignore = (): void => undefined;
  * hands them every such key a page leaves unhandled, as macOS does.
  */
 const macMenuKeys = async () => {
-  // The main process's modules import without extensions, as its bundler allows.
-  registerHooks({
-    resolve: (specifier, context, next) => {
-      try {
-        return next(specifier, context);
-      } catch (error) {
-        if (specifier.startsWith(".")) {
-          return next(`${specifier}.ts`, context);
-        }
-
-        throw error;
-      }
-    },
-  });
+  importsWithoutExtensions();
 
   const { appMenuTemplate } = await import("../src/main/app-menu.ts");
 
@@ -12373,12 +13098,13 @@ const MENU_TOGGLE_SCENES: readonly Scene[] = [
 const UNIFORM_IMAGE = {
   ...IMAGE,
   ...base(920, 22),
-  attachments: [attachedFile(70, "spacing-notes.pdf")],
+  ...cameWith(""),
+  attachments: [
+    heldPicture({ display: LOGIN_DISPLAY, image: LOGIN, n: 920 }),
+    attachedFile(70, "spacing-notes.pdf"),
+  ],
   description: IMAGE.description,
-  note: "",
-  pins: [],
   steps: [step(20, "Ask design about spacing")],
-  title: null,
   windows: [windowRef(2)],
 };
 
@@ -12388,7 +13114,6 @@ const UNIFORM_TEXT = {
   attachments: [attachedImage(71, "Sign-in screen")],
   description: IMAGE.description,
   html: null,
-  kind: "text",
   links: [],
   steps: [step(21, "Ask design about spacing")],
   text: "Login screen: three things to fix before release",
@@ -12399,14 +13124,16 @@ const UNIFORM_TEXT = {
 /** A file entry with no title, no caption and nothing else. */
 const UNIFORM_FILE = {
   ...base(922, 20),
-  file: {
-    bytes: 2_480_000,
-    name: "floor-plan-level-3.pdf",
-    stored: `${uuid(501)}.pdf`,
-  },
-  kind: "file",
-  note: "",
-  title: null,
+  ...cameWith(""),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000,
+      n: 922,
+      name: "floor-plan-level-3.pdf",
+      stored: `${uuid(501)}.pdf`,
+    }),
+  ],
+  via: "file",
 };
 
 const UNIFORM_VIEW = attachView([
@@ -12475,13 +13202,6 @@ const addEntries = async (page: Page): Promise<string[]> => {
   return names;
 };
 
-const focusedLabel = async (page: Page): Promise<string> =>
-  String(
-    await page.evaluate(
-      "document.activeElement?.getAttribute('aria-label') ?? ''"
-    )
-  );
-
 const DETAILS_ORDER = [
   "words",
   "Description",
@@ -12538,7 +13258,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The entry's own picture or file is the first tile, with no ×; a click on its picture opens it as the large one did.
+    // The entry's own picture or file is the first tile, removable once another attachment sits beside it; a click on its picture opens it as the large one did.
     act: async (page) => {
       await details(page, 920);
     },
@@ -12548,7 +13268,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       if (
         !isDeepStrictEqual(image, [
-          { label: "This entry's picture", removable: false },
+          { label: "Screenshot", removable: true },
           { label: "spacing-notes.pdf", removable: true },
         ])
       ) {
@@ -12568,27 +13288,39 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       await page.locator("[data-attachment-grid] [data-tile]").first().click();
 
       const sent = await calls(page, before);
-      const opened = sent.filter((each) => each.call === "openImage");
+      const opened = sent.filter((each) => each.call === "openAttachment");
 
-      if (opened.length !== 1 || opened[0]?.arg !== uuid(920)) {
+      if (
+        opened.length !== 1 ||
+        !isDeepStrictEqual(opened[0]?.arg, {
+          attachmentId: uuid(920),
+          id: uuid(920),
+          pinMode: false,
+        })
+      ) {
         problems.push(
-          `a click on the own tile sent ${JSON.stringify(opened)}, not openImage for the entry`
+          `a click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
         );
       }
 
       await backToList(page);
       await details(page, 11);
 
-      const pinned = await detailsTiles(page);
+      const pinned = await page
+        .locator("[data-attachment-grid] [data-tile]")
+        .first()
+        .getAttribute("aria-label");
+
       const parts = await detailsParts(page);
 
-      if (pinned[0]?.label !== "This entry's picture, 3 pins") {
-        problems.push(
-          `the pinned picture's tile reads ${JSON.stringify(pinned)}`
-        );
+      if (pinned !== "Screenshot · Picture, 3 pins") {
+        problems.push(`the pinned picture's tile reads “${String(pinned)}”`);
       }
 
-      if (parts.indexOf("Pins") !== parts.indexOf("Attachments") + 1) {
+      if (
+        parts.findIndex((part) => part.startsWith("Pins")) !==
+        parts.indexOf("Attachments") + 1
+      ) {
         problems.push(
           `its pin labels don't sit under the tiles: ${JSON.stringify(parts)}`
         );
@@ -12614,7 +13346,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Add to item never offers Title: an entry's words name it. Only an image or file that already has a title shows it.
+    // Add to item never offers Title: an entry's words name it.
     act: async (page) => {
       await details(page, 920);
     },
@@ -12649,13 +13381,6 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         }
       }
 
-      await backToList(page);
-      await details(page, 11);
-
-      if ((await title.count()) !== 1) {
-        problems.push("an image with a title must still show it");
-      }
-
       return problems.length === 0 ? null : problems.join("; ");
     },
     data: { view: UNIFORM_VIEW },
@@ -12675,9 +13400,9 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
           .first()
           .evaluate(
             (part) =>
-              part.matches("[data-field-place]") &&
               part.contains(document.activeElement) &&
-              document.activeElement instanceof HTMLTextAreaElement
+              document.activeElement instanceof HTMLElement &&
+              document.activeElement.isContentEditable
           );
 
       await page.waitForTimeout(100);
@@ -12692,14 +13417,8 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       const file = { label: await focusedLabel(page), words: await inWords() };
 
-      return isDeepStrictEqual(image, {
-        label: "Caption, copied with the image",
-        words: true,
-      }) &&
-        isDeepStrictEqual(file, {
-          label: "Caption, copied with the file",
-          words: true,
-        })
+      return isDeepStrictEqual(image, { label: "Edit item", words: true }) &&
+        isDeepStrictEqual(file, { label: "Edit item", words: true })
         ? null
         : `Return in details left the keyboard on ${JSON.stringify({ file, image })}, not in the words box at the top`;
     },
@@ -12715,7 +13434,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     check: async (page) => {
       const problems: string[] = [];
 
-      for (const name of ["Description", "Title"]) {
+      for (const name of ["Description"]) {
         const box = page.getByRole("textbox", { exact: true, name });
 
         // oxlint-disable-next-line no-await-in-loop -- one field after another.
@@ -12818,7 +13537,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
   },
 ];
 
-// Where a file came from (release/r11): its folder on the row's second line, and in details' Source with Show in Finder.
+// Where a file came from (release/r11): its folder on the row's second line, and in details' Source as a link that shows the file in Finder or File Explorer.
 
 /** Where each system keeps the home folder main reports; no part of it may show on the page. */
 const ORIGIN_HOME: Readonly<Record<Platform, string>> = {
@@ -12866,11 +13585,17 @@ const originItem = (
   name: string
 ) => ({
   ...base(n, 10 + n - 1200),
-  file: { bytes: 2_480_000, name, stored: `${uuid(n)}.pdf` },
-  kind: "file",
-  note: "",
-  origin: `${folder}${separator}${name}`,
-  title: null,
+  ...cameWith(""),
+  attachments: [
+    heldFile({
+      bytes: 2_480_000,
+      n,
+      name,
+      origin: `${folder}${separator}${name}`,
+      stored: `${uuid(n)}.pdf`,
+    }),
+  ],
+  via: "file",
 });
 
 const originView = (platform: Platform) => {
@@ -12922,13 +13647,13 @@ const OriginLineSchema = z
   .nullable();
 
 /**
- * Row n's folder on its second line: one line high, whether it shows cut,
+ * A folder's line inside `scope`: how high it is, whether it shows cut,
  * whether its first and last characters lie inside its box, and its
  * tooltip.
  */
-const originLine = async (page: Page, n: number, folder: string) =>
+const originLine = async (scope: Locator, folder: string) =>
   OriginLineSchema.parse(
-    await item(page, n).evaluate((row, words) => {
+    await scope.evaluate((row, words) => {
       const text = [...row.querySelectorAll("*")]
         .flatMap((each) =>
           [...each.childNodes].filter(
@@ -12978,8 +13703,8 @@ const originRows = async (
   const { far, near: close } = ORIGIN_SHOWN[platform];
 
   const [whole, cut] = await Promise.all([
-    originLine(page, 1200, close),
-    originLine(page, 1201, far),
+    originLine(item(page, 1200), close),
+    originLine(item(page, 1201), far),
   ]);
 
   if (whole === null || cut === null) {
@@ -13013,44 +13738,129 @@ const originRows = async (
   return await noHomeShown(page, platform);
 };
 
-/** Details' Source gives the folder whole with the action that shows the file, which asks main by the item's id alone. */
+/** Details' Source, where a file's folder shows. */
+const detailsSource = (page: Page) =>
+  page
+    .locator("[data-details-view]")
+    .getByRole("region", { exact: true, name: "Source" });
+
+/**
+ * Details' Source shows the folder a file came from as its link, as a page's
+ * source is one: named and titled for what it does, with no button beside
+ * Source's label. A click, and Return on it, each ask main to show the file
+ * by its ids alone.
+ */
+const folderLinkProblem = async (
+  page: Page,
+  platform: Platform,
+  folder: string,
+  ids: { readonly attachmentId: string; readonly id: string }
+): Promise<string | null> => {
+  const source = detailsSource(page);
+  const action = ORIGIN_ACTION[platform];
+
+  const beside = await source
+    .locator(":scope > div")
+    .first()
+    .getByRole("button")
+    .allTextContents();
+
+  if (beside.length > 0) {
+    return `Source must hold no button beside its label, the folder is the link: ${JSON.stringify(beside)}`;
+  }
+
+  const link = source.getByRole("button", { exact: true, name: action });
+
+  if ((await link.count()) !== 1) {
+    return `details' Source must hold one link named “${action}”, not ${await link.count()}`;
+  }
+
+  const [words, title] = await Promise.all([
+    link.textContent(),
+    link.getAttribute("title"),
+  ]);
+
+  if (words !== folder) {
+    return `the link named “${action}” must read the folder “${folder}”, not “${words}”`;
+  }
+
+  if (title !== action) {
+    return `the folder link's tooltip must be “${action}”, not “${title}”`;
+  }
+
+  const earlier = await calls(page);
+
+  await link.click();
+  await link.focus();
+  await page.keyboard.press("Enter");
+
+  const since = await calls(page, earlier.length);
+
+  const sent = since.filter(
+    (call) => call.call === "showAttachmentFile" || call.call === "openLink"
+  );
+
+  const shown = { arg: ids, call: "showAttachmentFile" };
+
+  return isDeepStrictEqual(sent, [shown, shown])
+    ? null
+    : `a click and Return on the folder link must each ask main to show the file by its ids alone, not ${JSON.stringify(sent)}`;
+};
+
+/** Details' Source shows the near folder whole as the link that shows the file. */
 const originDetails = async (
   page: Page,
   platform: Platform
+): Promise<string | null> =>
+  (await noHomeShown(page, platform)) ??
+  (await folderLinkProblem(page, platform, ORIGIN_SHOWN[platform].near, {
+    attachmentId: uuid(1200),
+    id: uuid(1200),
+  }));
+
+/**
+ * The far folder's link in details stays on one line, as a page's source
+ * does, and loses its start, never its end; its tooltip gives the folder
+ * whole, then what a click does.
+ */
+const originDetailsFar = async (
+  page: Page,
+  platform: Platform
 ): Promise<string | null> => {
-  const view = page.locator("[data-details-view]");
-  const folder = ORIGIN_SHOWN[platform].near;
+  const { far } = ORIGIN_SHOWN[platform];
+  const action = ORIGIN_ACTION[platform];
 
-  if (!(await view.getByText(folder, { exact: true }).isVisible())) {
-    return `details' Source must say “${folder}”`;
-  }
-
-  const action = view.getByRole("button", {
+  const link = detailsSource(page).getByRole("button", {
     exact: true,
-    name: ORIGIN_ACTION[platform],
+    name: action,
   });
 
-  if (!(await action.isVisible())) {
-    return `details' Source has no ${ORIGIN_ACTION[platform]}`;
+  if ((await link.count()) !== 1) {
+    return `details' Source must hold one link named “${action}”, not ${await link.count()}`;
   }
 
-  const home = await noHomeShown(page, platform);
+  const [line, title] = await Promise.all([
+    originLine(link, far),
+    link.getAttribute("title"),
+  ]);
 
-  if (home !== null) {
-    return home;
+  if (line === null) {
+    return `the link named “${action}” doesn't say “${far}”`;
   }
 
-  await action.click();
+  if (line.height > 17) {
+    return `“${far}” must keep to one line: ${line.height.toFixed(1)} px high`;
+  }
 
-  const all = await calls(page);
+  if (!line.cut || line.startShows || !line.endShows) {
+    return `“${far}” must lose its start, never its end: ${JSON.stringify(line)}`;
+  }
 
-  const sent = all.filter(
-    (call) => call.call === "showFile" || call.call === "openLink"
-  );
+  if (title !== `${far}\n${action}`) {
+    return `the cut link's tooltip must give the folder whole, then “${action}”, not “${title}”`;
+  }
 
-  return isDeepStrictEqual(sent, [{ arg: uuid(1200), call: "showFile" }])
-    ? null
-    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its id alone, not ${JSON.stringify(sent)}`;
+  return await noHomeShown(page, platform);
 };
 
 const FILE_ORIGIN_SCENES: readonly Scene[] = (
@@ -13114,7 +13924,469 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
     platforms: [platform],
     width: NARROWEST,
   },
+  // No layoutCheck: it measures each box unclipped, and the far folder runs past the link's start by design.
+  {
+    act: async (page) => {
+      await details(page, 1201);
+    },
+    check: async (page) => await originDetailsFar(page, platform),
+    data: { view: originView(platform) },
+    name: `file-origin-details-far-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
 ]);
+
+// Every entry is words plus attachments (release/r12/plan.md)
+
+/** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
+const ROW_PICTURE_MAX = 192;
+
+/** A typed note with a pinned screenshot attached, and a file beside it. */
+const R12_NOTE_SHOT = {
+  ...base(1300, 30),
+  attachments: [
+    {
+      ...attachedImage(60, "Screenshot"),
+      image: LOGIN,
+      pins: [
+        { x: 760, y: 380 },
+        { label: "Error text says nothing useful", x: 820, y: 780 },
+      ],
+    },
+    attachedFile(61, "spacing-notes.pdf"),
+  ],
+  html: null,
+  links: [],
+  text: "Send the sign-in fixes to design",
+  via: "typed",
+};
+
+/** The open row's large picture and its pins, measured: what is wrong, or null. */
+const largePictureProblem = async (
+  page: Page,
+  n: number,
+  file: string,
+  pins: number
+): Promise<string | null> => {
+  const picture = openRowPicture(page, n);
+
+  if ((await picture.count()) !== 1) {
+    return `the open row ${n} shows no picture large`;
+  }
+
+  const [box, src, marked] = await Promise.all([
+    boxOf(picture.locator("img")),
+    picture.locator("img").getAttribute("src"),
+    picture.locator("span[style*='--pin-x']").count(),
+  ]);
+
+  if (src?.endsWith(file) !== true) {
+    return `the open row ${n}'s large picture shows ${String(src)}, not ${file}`;
+  }
+
+  if (tall(box) < 48 || tall(box) > ROW_PICTURE_MAX + 0.5) {
+    return `the open row ${n}'s picture must be large and at most ${ROW_PICTURE_MAX} px high: ${tall(box).toFixed(1)} px`;
+  }
+
+  return marked === pins
+    ? null
+    : `the open row ${n}'s picture shows ${marked} pins, not ${pins}`;
+};
+
+/** A file name that wraps to two lines in an open row at the shelf's narrowest. */
+const WRAPPING_FILE = "Quartalsübersicht_Büroumzug_dritter_Stock_final_v12.pdf";
+
+/** The kinds shelf with its file entry (1104), which has no words, named WRAPPING_FILE. */
+const wrappingFileView = () => ({
+  ...kindsView(),
+  doc: {
+    ...DOC,
+    items: KINDS.map((each) =>
+      each.id === uuid(1104)
+        ? {
+            ...each,
+            attachments: [
+              heldFile({
+                bytes: 2_480_000,
+                n: 1104,
+                name: WRAPPING_FILE,
+                stored: `${uuid(1104)}.pdf`,
+              }),
+            ],
+          }
+        : each
+    ),
+  },
+});
+
+const R12_ROW_SCENES: readonly Scene[] = [
+  {
+    // An open screenshot entry reads its words as a note does, then its picture, at most 192 px high, with its three pins.
+    act: async (page) => {
+      await select(page, 11);
+    },
+    check: async (page) => {
+      const words = item(page, 11).locator("[data-row-note]");
+
+      if ((await words.count()) !== 1) {
+        return "the open screenshot entry's words must show as an open note's do, in [data-row-note]";
+      }
+
+      const said = (await words.textContent()) ?? "";
+
+      if (!said.includes(LOGIN_TITLE) || !said.includes(LOGIN_NOTE)) {
+        return `the open screenshot entry's words read “${said}”, not its title and caption`;
+      }
+
+      const picture = await largePictureProblem(page, 11, LOGIN.file, 3);
+
+      if (picture !== null) {
+        return picture;
+      }
+
+      const [text, shown] = await Promise.all([
+        boxOf(words),
+        boxOf(openRowPicture(page, 11)),
+      ]);
+
+      return shown.top >= text.bottom - 0.5
+        ? null
+        : `the words must come before the picture: ${JSON.stringify({ picture: shown.top, words: text.bottom })}`;
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "r12-row-open-words",
+    page: "shelf",
+  },
+  {
+    // A closed file entry shows its file's tile at its end, as a closed row shows its picture.
+    check: async (page) => {
+      const tile = preview(page, 1104);
+
+      if ((await tile.count()) !== 1) {
+        return "the closed file entry shows no tile at its end";
+      }
+
+      const [label, pictures] = await Promise.all([
+        tile.getAttribute("aria-label"),
+        tile.locator("img").count(),
+      ]);
+
+      return label?.startsWith("floor-plan-level-3.pdf · ") === true &&
+        pictures === 0
+        ? null
+        : `the file's tile reads “${String(label)}” with ${pictures} pictures, not the file's name and none`;
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-closed-file",
+    page: "shelf",
+  },
+  {
+    // An open file entry with no words reads the file's name, dimmed, as its one line; a click there types the words in their own editor, in the name's place, and saves them as words.
+    act: async (page) => {
+      await select(page, 1104);
+    },
+    check: async (page) => {
+      const row = item(page, 1104);
+
+      const problem =
+        (await standInProblem(row, "floor-plan-level-3.pdf")) ??
+        (await standInEditProblem(
+          row,
+          "floor-plan-level-3.pdf",
+          row.locator("[data-attachment-strip]")
+        ));
+
+      if (problem !== null) {
+        return problem;
+      }
+
+      await page.keyboard.type("Pallets for the move");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+
+      const ops = await applied(page);
+
+      const sent = ops.filter((op) => op.type === "editText");
+
+      return sent.length > 0 &&
+        sent.every((op) => op.id === uuid(1104)) &&
+        sent.at(-1)?.text === "Pallets for the move"
+        ? null
+        : `the file's new words sent ${JSON.stringify(sent)}, not editText with them`;
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-file-no-words",
+    page: "shelf",
+  },
+  {
+    // At the narrowest, a file name that wraps to two lines: the editor's placeholder wraps as the name did, so the tiles under it stay put.
+    act: async (page) => {
+      await select(page, 1104);
+    },
+    check: async (page) => {
+      const row = item(page, 1104);
+
+      const lines = await standIn(row).evaluate(
+        (element) =>
+          element.getBoundingClientRect().height /
+          Number(getComputedStyle(element).lineHeight.replace("px", ""))
+      );
+
+      if (lines < 1.5 || lines > 3.5) {
+        return `the file's name must wrap to two or three lines for this scene: it takes ${lines.toFixed(1)}`;
+      }
+
+      return await standInEditProblem(
+        row,
+        WRAPPING_FILE,
+        row.locator("[data-attachment-strip]")
+      );
+    },
+    data: { view: wrappingFileView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-file-no-words-wrapped",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // In details, the same: the file's name, dimmed, where the words would be, and a click edits right there.
+    act: async (page) => {
+      await details(page, 1104);
+    },
+    check: async (page) => {
+      const box = page.locator("[data-details]");
+
+      return await ((await standInProblem(box, "floor-plan-level-3.pdf")) ??
+        standInEditProblem(
+          box,
+          "floor-plan-level-3.pdf",
+          box.locator(":scope > *").nth(1)
+        ));
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-details-file-no-words",
+    page: "shelf",
+  },
+  {
+    // A typed note with a screenshot attached shows it large when open, with its pins; the file stays a tile.
+    act: async (page) => {
+      await select(page, 1300);
+    },
+    check: async (page) => {
+      const picture = await largePictureProblem(page, 1300, LOGIN.file, 2);
+
+      if (picture !== null) {
+        return picture;
+      }
+
+      const tiles = await item(page, 1300)
+        .locator("[data-attachment-strip] button[draggable]")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label") ?? "")
+        );
+
+      return tiles.length === 1 && tiles[0]?.startsWith("spacing-notes.pdf · ")
+        ? null
+        : `the open note's tiles read ${JSON.stringify(tiles)}, not the file alone`;
+    },
+    data: { view: attachView([R12_NOTE_SHOT]) },
+    layoutCheck: true,
+    name: "r12-row-note-picture",
+    page: "shelf",
+  },
+];
+
+/** Where a scene's fake home folder is, on each system. */
+const R12_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Users/someone",
+  windows: "C:\\Users\\someone",
+};
+
+/** A typed note with a file attached through Attach file, which keeps the folder it came from. */
+const r12NoteFile = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+
+  return {
+    ...base(1310, 20),
+    attachments: [
+      {
+        ...attachedFile(62, "keys.pdf", 2_480_000),
+        origin: [R12_HOME[platform], "Projects", "Handover", "keys.pdf"].join(
+          separator
+        ),
+      },
+    ],
+    html: null,
+    links: [],
+    text: "Hand the keys over on Friday",
+    via: "typed",
+  };
+};
+
+const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
+  macos: "~/Projects/Handover",
+  windows: "~\\Projects\\Handover",
+};
+
+const R12_DETAILS_SCENES: readonly Scene[] = [
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    // A note's attached file shows the folder it came from in Source, as the link that shows it, which asks main by its ids.
+    act: async (page) => {
+      await details(page, 1310);
+    },
+    check: async (page) => {
+      const shown = (await page.locator("body").textContent()) ?? "";
+
+      if (shown.includes(R12_HOME[platform])) {
+        return `the page shows the home folder ${R12_HOME[platform]}`;
+      }
+
+      return await folderLinkProblem(
+        page,
+        platform,
+        R12_FOLDER_SHOWN[platform],
+        {
+          attachmentId: uuid(962),
+          id: uuid(1310),
+        }
+      );
+    },
+    data: {
+      view: {
+        ...shelfView(),
+        doc: { ...DOC, items: [r12NoteFile(platform)] },
+        home: R12_HOME[platform],
+      },
+    },
+    layoutCheck: true,
+    name: `r12-details-attached-origin-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+  })),
+  {
+    // A screenshot entry's details hold its title and caption in one words box, as a note's do: no Caption, no Title, and Return types in the words' own editor.
+    act: async (page) => {
+      await details(page, 11);
+    },
+    check: async (page) => {
+      const [captions, titles] = await Promise.all([
+        page.getByRole("textbox", { name: /^Caption/u }).count(),
+        page.getByRole("textbox", { exact: true, name: "Title" }).count(),
+      ]);
+
+      if (captions > 0 || titles > 0) {
+        return `the screenshot entry's details show ${captions} Caption and ${titles} Title fields, not one words box`;
+      }
+
+      const words =
+        (await page.locator("[data-details] > *").first().textContent()) ?? "";
+
+      if (!words.includes(LOGIN_TITLE) || !words.includes(LOGIN_NOTE)) {
+        return `details' words box reads “${words}”, not the title and the caption`;
+      }
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+
+      const editor = await focusedLabel(page);
+
+      return editor === "Edit item"
+        ? null
+        : `Return in the screenshot entry's details put the keyboard in “${editor}”, not in the words' own editor`;
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "r12-details-one-words-box",
+    page: "shelf",
+  },
+  {
+    // An image entry holding 12 attachments holds 13 with its own picture: the count reads 13, never 13/12.
+    act: async (page) => {
+      await details(page, 902);
+    },
+    check: async (page) => {
+      const counts = await page
+        .getByRole("region", { name: "Attachments" })
+        .getByText(/^\d+(?:\/\d+)?$/u)
+        .allTextContents();
+
+      return isDeepStrictEqual(counts, ["13"])
+        ? null
+        : `the Attachments count reads ${JSON.stringify(counts)}, not “13”`;
+    },
+    data: { view: attachView([ATTACH_IMAGE]) },
+    name: "r12-details-count-13",
+    page: "shelf",
+  },
+];
+
+const R12_MENU_SCENES: readonly Scene[] = [
+  {
+    // A typed note with a picture attached and no source: ⌘O in its menu annotates that picture.
+    act: async (page) => {
+      await openMenuOn(page, 906);
+    },
+    check: async (page) => {
+      const annotate = page.getByRole("menuitem", { name: /^Annotate/u });
+
+      if ((await annotate.count()) !== 1) {
+        return "the menu of a note with a picture attached and no source offers no Annotate";
+      }
+
+      const before = await callCount(page);
+
+      await annotate.click();
+      await page.waitForTimeout(100);
+
+      const opened = await opensSince(page, before);
+
+      return isDeepStrictEqual(opened, [
+        {
+          arg: {
+            attachmentId: uuid(940),
+            id: uuid(906),
+            pinMode: false,
+            row: true,
+          },
+          call: "openAttachment",
+        },
+      ])
+        ? null
+        : `Annotate in the note's menu sent ${JSON.stringify(opened)}, not openAttachment for its picture`;
+    },
+    data: { view: ROW_ATTACH_VIEW },
+    name: "r12-menu-annotate",
+    page: "shelf",
+  },
+  {
+    // An image entry's menu edits its words as every entry's does: Edit, not Edit Caption.
+    act: async (page) => {
+      await openMenuOn(page, 11);
+    },
+    check: async (page) => {
+      const entries = await page
+        .getByRole("menuitem")
+        .evaluateAll((items) =>
+          items.map((each) => (each.textContent ?? "").trim())
+        );
+
+      const edits = entries.filter((entry) => entry.startsWith("Edit"));
+
+      return edits.length === 1 && !edits[0]?.startsWith("Edit Caption")
+        ? null
+        : `the image entry's menu edits with ${JSON.stringify(edits)}, not Edit`;
+    },
+    data: { view: shelfView() },
+    name: "r12-menu-edit",
+    page: "shelf",
+  },
+];
 
 const SCENES: readonly Scene[] = [
   {
@@ -13448,9 +14720,44 @@ const SCENES: readonly Scene[] = [
       await page.locator("[data-sonner-toast]").first().waitFor();
       await page.waitForTimeout(500);
     },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
     data: { view: shelfView() },
     name: "shelf-notice-undo",
     page: "shelf",
+  },
+  {
+    // At the shelf's narrowest, the long entry's words are cut, and the notice still reads on one line.
+    act: async (page) => {
+      await select(page, 10);
+      await item(page, 10).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-narrow",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    width: NARROWEST,
+  },
+  {
+    // Words on two lines: the notice shows the first, cut short, on its one line.
+    act: async (page) => {
+      await select(page, 11);
+      await item(page, 11).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Login screen", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-lines",
+    page: "shelf",
+    width: NARROWEST,
   },
   {
     act: async (page) => {
@@ -13942,20 +15249,17 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A picture's Title, Caption and pin labels: the same tint, no ring, the words where they were, each on a filled box.
+    // A picture's pin labels: the same tint, no ring, the words where they were, each on a filled box.
     act: async (page) => {
       await details(page, 11);
-      await page.getByRole("textbox", { exact: true, name: "Title" }).focus();
+      await pinLabelBox(page).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(
-        page.getByRole("textbox", { exact: true, name: "Title" })
-      );
+      const { background: cue } = await fieldLook(pinLabelBox(page));
 
       const looks = await inPlaceLooks(page, [
-        alwaysField("Title", "Title"),
-        alwaysField("Caption", "Caption, copied with the image"),
         alwaysField("Pin 1's label", "Label for pin 1"),
+        alwaysField("Pin 2's label", "Label for pin 2"),
       ]);
 
       const problems = [
@@ -14402,7 +15706,6 @@ const SCENES: readonly Scene[] = [
               {
                 ...base(60, 0),
                 html: null,
-                kind: "text",
                 links: [],
                 text: "Order the name plates",
                 via: "typed",
@@ -14729,6 +16032,41 @@ const SCENES: readonly Scene[] = [
     check: liveEditCheck,
     data: { echo: "later", view: shelfView(MENU_DOC) },
     name: "shelf-inline-live-edit",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(930, "row"),
+    check: escapeKeepsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-row",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(930, "details"),
+    check: escapeKeepsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-details",
+    page: "shelf",
+  },
+  {
+    act: escapeUntyped,
+    check: escapeUntypedCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-untyped",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(WORDED_FILE, "row"),
+    check: escapeRevertsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-words-row",
+    page: "shelf",
+  },
+  {
+    act: escapeWhileTyping(WORDED_FILE, "details"),
+    check: escapeRevertsCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-words-details",
     page: "shelf",
   },
   {
@@ -15760,7 +17098,7 @@ const SCENES: readonly Scene[] = [
       for (const quitting of [true, false]) {
         // oxlint-disable-next-line no-await-in-loop -- lock, then unlock.
         await page.evaluate(
-          `globalThis.__emit("view", ${JSON.stringify({ ...drawingView(IMAGE.pins, false), quitting })})`
+          `globalThis.__emit("view", ${JSON.stringify({ ...drawingView(LOGIN_PINS, false), quitting })})`
         );
         // oxlint-disable-next-line no-await-in-loop -- each push renders before the next.
         await page.waitForTimeout(100);
@@ -15773,7 +17111,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `locking and unlocking the page reported ${after - before} changes and left ${pins} of 3 pins`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pins",
     page: "drawing",
   },
@@ -15794,7 +17132,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the selected pin's line must read “${line}”`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pin-selected",
     page: "drawing",
     platforms: ["macos", "windows"],
@@ -15853,7 +17191,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `saveForQuit with a pin removed sent ${JSON.stringify(sent)}, not one save of 2 pins`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-pin-focus",
     page: "drawing",
   },
@@ -15886,7 +17224,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `one Undo after holding →: ${undone}, not ${before}`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-held-nudge",
     page: "drawing",
   },
@@ -16182,7 +17520,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the confirm said ${JSON.stringify(said)}, not ${JSON.stringify(expected)}`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-confirm-image-on-shelf",
     page: "drawing",
   },
@@ -16245,7 +17583,7 @@ const SCENES: readonly Scene[] = [
         ? null
         : `the arrow showed handles ${JSON.stringify(ends)}, not its two ends`;
     },
-    data: { view: drawingView(IMAGE.pins, false) },
+    data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-select-handles",
     page: "drawing",
   },
@@ -16775,6 +18113,9 @@ const SCENES: readonly Scene[] = [
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
+  ...R12_ROW_SCENES,
+  ...R12_DETAILS_SCENES,
+  ...R12_MENU_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {

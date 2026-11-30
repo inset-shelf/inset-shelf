@@ -6,9 +6,8 @@ import type {
   ShotPlaced,
   ShotSaveTo,
 } from "@shared/contracts";
-import { PICTURE_KIND } from "@shared/shelf";
+import { attachmentIn, ENTRY_KIND, entryName, hasWords } from "@shared/entry";
 import type {
-  Attachment,
   AttachmentId,
   ItemId,
   ShelfImage,
@@ -104,8 +103,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly dropPicture: (file: string) => void;
   /** The scale of the display the pointer is on now. A picture keeps the one read when its add was pressed, before its file is written. */
   readonly scale: () => number;
-  /** Makes the screenshot, with its picture file written, an item in the section new items go to; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
-  readonly addItem: (image: ShelfImage) => ItemId | null;
+  /** Makes the screenshot, with its picture file written, an item in the section new items go to, and says which item and which of its pictures it is; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
+  readonly addItem: (image: ShelfImage) => ShotPlace | null;
   /** Attaches the screenshot, with its picture file written, to an item, and deletes the file when the item doesn't take it. Awaits nothing, as `addItem`. */
   readonly attach: (image: ShelfImage, id: ItemId) => AttachResult;
   /** The write of every change so far, however long the disk takes: how it ended. The card's wait for it has a limit, the write has none. */
@@ -126,28 +125,21 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly imageUrl: (shot: S) => string;
 }
 
+/** The screenshot on the shelf: the item that holds it, and its picture there. */
+export interface ShotPlace {
+  readonly item: ItemId;
+  readonly attachment: AttachmentId;
+}
+
 /**
  * Where an add put the card's screenshot on the shelf: the item Add to Shelf
  * made of it, or the item a drop attached it to. From then on the shelf
  * owns it, with its own Retry, Delete, Discard changes and Undo. Whether it
  * is still there, and saved, the card reads from the shelf each time.
  */
-type Placement =
-  | { readonly to: "shelf"; readonly item: ItemId }
-  | {
-      readonly to: "item";
-      readonly item: ItemId;
-      readonly attachment: AttachmentId;
-    };
-
-/** The card's screenshot in an item: the row itself, or its attachment there. */
-const within = (
-  item: ShelfItem | undefined,
-  placed: Placement
-): ShelfItem | Attachment | undefined =>
-  placed.to === "shelf"
-    ? item
-    : item?.attachments.find((each) => each.id === placed.attachment);
+interface Placement extends ShotPlace {
+  readonly to: ShotSaveTo;
+}
 
 /** A place the shelf shows the screenshot in now, and the item that holds it there. */
 interface Shown {
@@ -185,27 +177,20 @@ const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
 /**
  * What the card calls the item the shelf shows its screenshot on, under its
- * only Retry: a text item's words; a picture's or file's title or note; else a
- * file's name, or a picture's kind and the time it came ("Screenshot 14:02").
+ * only Retry: its words, else its name (`entryName`). A name that only says
+ * how it came takes the time it came too ("Screenshot 14:02").
  */
 export const cardLabel = (item: ShelfItem): string => {
-  if (item.kind === "text") {
-    return item.text;
-  }
+  const name = entryName(item);
+  const kind = ENTRY_KIND[item.via];
 
-  const own = [item.title ?? "", item.note].find((each) => each.trim() !== "");
-
-  if (own !== undefined) {
-    return own;
-  }
-
-  if (item.kind === "file") {
-    return item.file.name;
+  if (hasWords(item) || name !== kind) {
+    return name;
   }
 
   const at = new Date(item.createdAt);
 
-  return `${PICTURE_KIND[item.via]} ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+  return `${kind} ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
 };
 
 const excerpt = (text: string): string => {
@@ -240,7 +225,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     for (const at of now.places) {
       const holder = deps.item(at.item);
 
-      if (holder !== undefined && within(holder, at) !== undefined) {
+      if (
+        holder !== undefined &&
+        attachmentIn(holder, at.attachment) !== null
+      ) {
         return { at, holder };
       }
     }
@@ -250,7 +238,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
   /** A write landed the screenshot where it is. */
   const landed = (at: Placement): boolean =>
-    within(deps.stored(at.item), at) !== undefined;
+    attachmentIn(deps.stored(at.item), at.attachment) !== null;
 
   /**
    * A place an add made can still hold the screenshot without the user's
@@ -259,7 +247,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    */
   const kept = (now: Held): boolean =>
     now.places.some((at) =>
-      deps.comesBack(at.item).some((item) => within(item, at) !== undefined)
+      deps
+        .comesBack(at.item)
+        .some((item) => attachmentIn(item, at.attachment) !== null)
     );
 
   /**
@@ -478,7 +468,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     now: Held,
     to: ShotSaveTo,
     place: () => Promise<Placed>
-  ): Promise<ItemId | null> => {
+  ): Promise<ShotPlace | null> => {
     now.saving = to;
     now.failed = null;
     now.write = null;
@@ -531,7 +521,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return null;
       }
 
-      return on.at.item;
+      return { attachment: on.at.attachment, item: on.at.item };
     }
 
     // Nothing failed and nothing was placed: the screenshot is where the user's Undo put it back, and the card says how it stands there; or it is off the shelf with its removal not saved yet, and the card has its time again.
@@ -566,7 +556,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     id: ItemId,
     dropped: boolean,
     png: Uint8Array
-  ): Promise<ItemId | null> => {
+  ): Promise<ShotPlace | null> => {
     const start = ready(state, "item");
 
     if (start === null) {
@@ -598,12 +588,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       }
 
       const result = deps.attach(image, id);
+      const first = result.attached.at(0);
 
-      const tile = deps
-        .item(id)
-        ?.attachments.find((each) => each.id === result.attached.at(0));
+      const tile =
+        first === undefined ? null : attachmentIn(deps.item(id), first);
 
-      if (tile === undefined) {
+      if (tile === null) {
         return {
           message: result.message ?? "The screenshot couldn’t be attached.",
           ok: false,
@@ -623,7 +613,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   const toShelf = async (
     state: Held | null,
     png: Uint8Array
-  ): Promise<ItemId | null> => {
+  ): Promise<ShotPlace | null> => {
     const start = ready(state, "shelf");
 
     if (start === null) {
@@ -644,9 +634,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return image;
       }
 
-      const id = deps.addItem(image);
+      const added = deps.addItem(image);
 
-      if (id === null) {
+      if (added === null) {
         deps.dropPicture(image.file);
 
         return {
@@ -655,7 +645,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         };
       }
 
-      now.places = [{ item: id, to: "shelf" }, ...now.places];
+      now.places = [{ ...added, to: "shelf" }, ...now.places];
 
       return { ok: true };
     });
@@ -678,8 +668,16 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     };
 
     return {
-      onItem: async (id, png) => await toItem(dropped(), id, true, png),
-      onShelf: async (png) => await toShelf(dropped(), png),
+      onItem: async (id, png) => {
+        const placed = await toItem(dropped(), id, true, png);
+
+        return placed?.item ?? null;
+      },
+      onShelf: async (png) => {
+        const placed = await toShelf(dropped(), png);
+
+        return placed?.item ?? null;
+      },
       placed: () => {
         const on = shown(now);
 
@@ -690,7 +688,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
   return {
     /** Add to Shelf: the screenshot as a new item, or Retry for the row it already is. Null for an older card's press: its screenshot is gone. */
-    addToShelf: async (seq: number): Promise<ItemId | null> => {
+    addToShelf: async (seq: number): Promise<ShotPlace | null> => {
       const on = current(seq);
 
       return on === null ? null : await toShelf(on.now, on.shot.png);
@@ -700,7 +698,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     addToItem: async (seq: number, id: ItemId): Promise<ItemId | null> => {
       const on = current(seq);
 
-      return on === null ? null : await toItem(on.now, id, false, on.shot.png);
+      const placed =
+        on === null ? null : await toItem(on.now, id, false, on.shot.png);
+
+      return placed?.item ?? null;
     },
 
     /** The card's screenshot, while it is the newest. */

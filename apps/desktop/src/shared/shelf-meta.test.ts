@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  addAttached,
+  fileEntry,
+  pictureAttachment,
+  pictureEntry,
+  textEntry,
+} from "./fixtures/entries";
+import {
   AttachmentIdSchema,
   applyOp,
   storedFilesOf,
@@ -13,9 +20,7 @@ import {
   itemsAsList,
   itemTextWithLink,
   parseComposer,
-  parseShelfDocument,
   SectionIdSchema,
-  ShelfDocSchema,
   WindowIdSchema,
 } from "./shelf";
 import type {
@@ -50,6 +55,9 @@ const IMAGE = {
   pixelsPerDip: 2,
   widthPx: 960,
 };
+
+/** The picture the sample's second entry holds. */
+const SHOT = AttachmentIdSchema.parse(uuid(99));
 
 const windowRef = (n: number, url: string | null = null): WindowRef => ({
   app: "Safari",
@@ -94,14 +102,7 @@ const withItems = (): Sample => {
 
   const { doc } = applyOp(
     withNote,
-    {
-      context: null,
-      image: IMAGE,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    },
+    addAttached([pictureAttachment({ id: SHOT, image: IMAGE })]),
     e,
     []
   );
@@ -115,113 +116,7 @@ const withItems = (): Sample => {
   return { doc, image, note };
 };
 
-describe("migration to version 3", () => {
-  const secondFormat = {
-    activeSectionId: uuid(1),
-    items: [
-      {
-        color: "blue",
-        context: null,
-        createdAt: "2026-10-22T17:40:00.000Z",
-        done: false,
-        id: uuid(21),
-        image: IMAGE,
-        kind: "image",
-        note: "The button",
-        pin: { x: 480, y: 300 },
-        sectionId: uuid(1),
-        source: "Built-in Retina Display",
-        via: "pin",
-      },
-      {
-        color: null,
-        context: null,
-        createdAt: "2026-10-22T17:41:00.000Z",
-        done: true,
-        id: uuid(22),
-        image: IMAGE,
-        kind: "image",
-        note: "",
-        pin: null,
-        sectionId: uuid(1),
-        source: null,
-        via: "area",
-      },
-      {
-        color: null,
-        context: null,
-        createdAt: "2026-10-22T17:42:00.000Z",
-        done: false,
-        file: { bytes: 12, name: "notes.txt", stored: `${uuid(60)}.txt` },
-        id: uuid(23),
-        kind: "file",
-        note: "read later",
-        sectionId: uuid(1),
-      },
-    ],
-    schemaVersion: 2,
-    sections: [{ id: uuid(1), name: "Inbox" }],
-  };
-
-  it("turns one pin into pin 1, no pin into none, and keeps every field", () => {
-    const doc = parseShelfDocument(JSON.stringify(secondFormat));
-
-    expect(doc?.schemaVersion).toBe(4);
-    expect(doc?.items).toMatchObject([
-      {
-        attachments: [],
-        color: "blue",
-        description: "",
-        due: null,
-        note: "The button",
-        pins: [{ x: 480, y: 300 }],
-        source: "Built-in Retina Display",
-        steps: [],
-        title: null,
-        windows: [],
-      },
-      { attachments: [], done: true, pins: [] },
-      {
-        attachments: [],
-        file: { name: "notes.txt" },
-        note: "read later",
-        title: null,
-      },
-    ]);
-    expect(doc?.items[0]).not.toHaveProperty("pin");
-    expect(ShelfDocSchema.safeParse(doc).success).toBeTruthy();
-  });
-
-  it("reads its own output back unchanged", () => {
-    const doc = parseShelfDocument(JSON.stringify(secondFormat));
-    const again = parseShelfDocument(JSON.stringify(doc));
-
-    expect(again).toStrictEqual(doc);
-  });
-});
-
 describe("metadata operations", () => {
-  it("sets and clears a title on images and files only", () => {
-    const { doc, image, note } = withItems();
-
-    const titled = applyOp(
-      doc,
-      { id: image.id, title: "  Login screen ", type: "setTitle" },
-      env(),
-      []
-    ).doc;
-
-    expect(titled.items[1]).toMatchObject({ title: "Login screen" });
-    expect(
-      applyOp(titled, { id: image.id, title: " ", type: "setTitle" }, env(), [])
-        .doc.items[1]
-    ).toMatchObject({ title: null });
-    expect(
-      applyOp(doc, { id: note.id, title: "x", type: "setTitle" }, env(), []).doc
-        .items[0]
-    ).not.toHaveProperty("title");
-  });
-
   it("ticks one step and keeps the rest", () => {
     const { doc, note } = withItems();
 
@@ -243,30 +138,31 @@ describe("metadata operations", () => {
     ]);
   });
 
-  it("keeps pins on the image and drops empty labels", () => {
+  it("keeps pins on the picture and drops empty labels", () => {
     const { doc, image } = withItems();
 
     const next = applyOp(
       doc,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [
           { label: " Save ", x: 10, y: 10 },
           { label: "", x: 5000, y: -0 },
         ],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
     ).doc;
 
-    expect(next.items[1]).toMatchObject({
+    expect(next.items[1]?.attachments[0]).toMatchObject({
       pins: [
         { label: "Save", x: 10, y: 10 },
         { x: 959, y: 0 },
       ],
     });
-    expect(next.items[1]).not.toHaveProperty("pins.1.label");
+    expect(next.items[1]?.attachments[0]).not.toHaveProperty("pins.1.label");
   });
 
   it("moves, describes and removes linked windows by id", () => {
@@ -322,7 +218,7 @@ describe("metadata operations", () => {
     );
   });
 
-  it("names the windows' pictures among an item's files, but an annotation discards only the old image", () => {
+  it("names the windows' pictures among an entry's files, but an annotation discards only the old picture", () => {
     const { doc, image } = withItems();
 
     const linked = applyOp(
@@ -338,22 +234,27 @@ describe("metadata operations", () => {
       throw new Error("missing item");
     }
 
-    expect(storedFilesOf(item)).toStrictEqual([IMAGE.file, `${uuid(33)}.png`]);
+    expect(storedFilesOf(item)).toStrictEqual([`${uuid(33)}.png`, IMAGE.file]);
 
     const replaced = applyOp(
       linked,
       {
+        attachmentId: SHOT,
         id: image.id,
         image: { ...IMAGE, file: `${uuid(51)}.png` },
-        type: "replaceImage",
+        type: "replaceAttachmentImage",
       },
       env(),
       []
     );
 
-    expect(replaced.discarded.flatMap(storedFilesOf)).toStrictEqual([
-      IMAGE.file,
-    ]);
+    const kept = new Set(replaced.doc.items.flatMap(storedFilesOf));
+
+    expect(
+      replaced.discarded
+        .flatMap(storedFilesOf)
+        .filter((file) => !kept.has(file))
+    ).toStrictEqual([IMAGE.file]);
   });
 });
 
@@ -383,9 +284,10 @@ describe("search", () => {
     next = applyOp(
       next,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [{ label: "Totals", x: 1, y: 1 }],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
@@ -431,7 +333,7 @@ describe("search", () => {
 });
 
 describe("copying", () => {
-  it("copies an item without metadata exactly as before", () => {
+  it("copies a note without metadata exactly as before, and an image by its picture's name, which it lists among its attachments", () => {
     const { doc, image, note } = withItems();
 
     expect(hasDetails(note)).toBeFalsy();
@@ -444,7 +346,9 @@ describe("copying", () => {
     expect(itemsAsList(doc.items).html).toBe(
       '<ol><li>Chairs are over budget (<a href="https://example.com/quote">https://example.com/quote</a>)</li></ol>'
     );
-    expect(itemDetailsText(image, HOME)).toBe("Image");
+    expect(itemDetailsText(image, HOME)).toBe(
+      "Screenshot\n\nAttachments:\n- Screenshot"
+    );
   });
 
   it.each(["description-only", "labelled-pin-only"])(
@@ -461,12 +365,13 @@ describe("copying", () => {
               type: "setDescription",
             }
           : {
+              attachmentId: SHOT,
               id: image.id,
               pins: [
                 { x: 1, y: 1 },
                 { label: "Check <header> & footer", x: 2, y: 2 },
               ],
-              type: "setPins",
+              type: "setAttachmentPins",
             },
         env(),
         []
@@ -490,13 +395,13 @@ describe("copying", () => {
 
       expect(itemsAsList([item])).toStrictEqual({
         count: 1,
-        html: `<ol><li>Image<br>${html}</li></ol>`,
-        text: `1. Image\n   ${details}`,
+        html: `<ol><li>Screenshot<br>${html}<br>Attachments: Screenshot</li></ol>`,
+        text: `1. Screenshot\n   ${details}\n   Attachments: Screenshot`,
       });
       expect(itemsAsList([item, note])).toStrictEqual({
         count: 2,
-        html: `<ol><li>Image<br>${html}</li><li>Chairs are over budget (<a href="https://example.com/quote">https://example.com/quote</a>)</li></ol>`,
-        text: `1. Image\n   ${details}\n2. Chairs are over budget (https://example.com/quote)`,
+        html: `<ol><li>Screenshot<br>${html}<br>Attachments: Screenshot</li><li>Chairs are over budget (<a href="https://example.com/quote">https://example.com/quote</a>)</li></ol>`,
+        text: `1. Screenshot\n   ${details}\n   Attachments: Screenshot\n2. Chairs are over budget (https://example.com/quote)`,
       });
     }
   );
@@ -504,16 +409,14 @@ describe("copying", () => {
   it("omits images with only blank details and unlabelled pins from lists", () => {
     const { image, note } = withItems();
 
-    if (image.kind !== "image") {
-      throw new Error("not an image");
-    }
-
     const item = {
       ...image,
+      attachments: [
+        pictureAttachment({ id: SHOT, image: IMAGE, pins: [{ x: 1, y: 1 }] }),
+      ],
       description: " \n ",
-      note: " \n ",
-      pins: [{ x: 1, y: 1 }],
       steps: [{ done: false, id: uuid(80), text: " \n " }],
+      text: " \n ",
     };
 
     expect(itemsAsList([item])).toStrictEqual({ count: 0, html: "", text: "" });
@@ -582,12 +485,12 @@ describe("copying", () => {
     );
   });
 
-  it("copies an image's title, and its labelled pins, even without other metadata", () => {
+  it("copies a picture's words, and its labelled pins, even without other metadata", () => {
     const { doc, image } = withItems();
 
     const { doc: titled } = applyOp(
       doc,
-      { id: image.id, title: "Login screen", type: "setTitle" },
+      { id: image.id, text: "Login screen", type: "editText" },
       env(),
       []
     );
@@ -595,12 +498,13 @@ describe("copying", () => {
     const { doc: pinned } = applyOp(
       titled,
       {
+        attachmentId: SHOT,
         id: image.id,
         pins: [
           { label: "Title too close", x: 1, y: 1 },
           { x: 2, y: 2 },
         ],
-        type: "setPins",
+        type: "setAttachmentPins",
       },
       env(),
       []
@@ -613,10 +517,10 @@ describe("copying", () => {
     }
 
     expect(itemsAsList([item]).text).toBe(
-      "1. Login screen\n   1 · Title too close"
+      "1. Login screen\n   1 · Title too close\n   Attachments: Screenshot"
     );
     expect(itemDetailsText(item, HOME)).toBe(
-      "Login screen\n\n1 · Title too close"
+      "Login screen\n\n1 · Title too close\nAttachments:\n- Screenshot"
     );
   });
 
@@ -770,9 +674,63 @@ describe("attachments in search and copies", () => {
     expect(found("wrong total")).toStrictEqual([note.id, image.id]);
   });
 
-  it("leaves Copy with Link as it was, and names each attachment once in Copy with Details and Copy as List", () => {
-    const sample = withItems();
-    const { note, image } = withAttachments(sample);
+  it("finds an entry by an attached file's folder from home, a picture's display, and a picture's or file's title and caption", () => {
+    const entries = [
+      textEntry({
+        attachments: [
+          { ...quote, origin: "/Users/someone/Quotes/2026/Quote 2026-114.pdf" },
+        ],
+        id: uuid(60),
+        sectionId: INBOX,
+      }),
+      pictureEntry({
+        id: uuid(61),
+        note: "Spacing is off",
+        sectionId: INBOX,
+        source: "Studio Display",
+        title: "Login screen",
+        via: "area",
+      }),
+      fileEntry({
+        id: uuid(62),
+        note: "Signed copy",
+        sectionId: INBOX,
+        title: "Rieder offer",
+      }),
+    ];
+
+    const doc = { ...emptyShelf(INBOX), items: entries };
+
+    const found = (query: string) =>
+      groupItems(doc, query, new Date(2026, 10, 20), null, HOME).flatMap(
+        (group) => group.items.map((item) => item.id)
+      );
+
+    expect(
+      [
+        "quotes/2026",
+        "someone",
+        "studio display",
+        "login screen",
+        "spacing",
+        "rieder offer",
+        "signed copy",
+        "plan.pdf",
+      ].map(found)
+    ).toStrictEqual([
+      [uuid(60)],
+      [],
+      [uuid(61)],
+      [uuid(61)],
+      [uuid(61)],
+      [uuid(62)],
+      [uuid(62)],
+      [uuid(62)],
+    ]);
+  });
+
+  it("copies a note's first picture's labelled pins as its details, and names each attachment once in Copy with Details and Copy as List", () => {
+    const { note, image } = withAttachments(withItems());
     const details = itemDetailsText(note, HOME);
     const list = itemsAsList([note, image]);
 
@@ -785,24 +743,27 @@ describe("attachments in search and copies", () => {
         "Chairs are over budget",
         "https://example.com/quote",
         "",
+        "1 · Wrong total",
         "From: Chrome · Quote",
         "Attachments:",
         "- Screenshot 2026-11-20 at 10.00.00",
         "- Quote 2026-114.pdf",
       ].join("\n"),
-      link: itemTextWithLink(sample.note),
+      link: "Chairs are over budget\nhttps://example.com/quote\n\n1 · Wrong total",
+      // The image's own picture comes first and has no labelled pin, so its attached screenshot's label isn't its detail.
       list: [
         "1. Chairs are over budget (https://example.com/quote)",
+        "   1 · Wrong total",
         "   Attachments: Screenshot 2026-11-20 at 10.00.00, Quote 2026-114.pdf",
-        "2. Image",
-        "   Attachments: Screenshot 2026-11-20 at 10.00.00, Quote 2026-114.pdf",
+        "2. Screenshot",
+        "   Attachments: Screenshot, Screenshot 2026-11-20 at 10.00.00, Quote 2026-114.pdf",
       ].join("\n"),
     });
     expect([
       timesIn(details, "Quote 2026-114.pdf"),
       timesIn(list.html, "Quote 2026-114.pdf"),
     ]).toStrictEqual([1, 2]);
-    expect(hasDetails(note)).toBeFalsy();
+    expect([hasDetails(note), hasDetails(image)]).toStrictEqual([true, false]);
   });
 });
 
@@ -883,12 +844,18 @@ describe("an item from a code editor", () => {
 const fromFolder = (origin: string): ShelfItem => {
   const { doc } = applyOp(
     emptyShelf(INBOX),
-    {
-      context: null,
-      file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
-      origin,
-      type: "addFile",
-    },
+    addAttached(
+      [
+        {
+          addedAt: "2026-11-05T10:00:00.000Z",
+          file: { bytes: 12, name: "a.pdf", stored: `${uuid(60)}.pdf` },
+          id: AttachmentIdSchema.parse(uuid(61)),
+          kind: "file",
+          origin,
+        },
+      ],
+      "file"
+    ),
     env(),
     []
   );
@@ -915,7 +882,7 @@ describe("Copy with Details of a file from a folder", () => {
     (origin, home, folder) => {
       const details = itemDetailsText(fromFolder(origin), home);
 
-      expect(details).toBe(`a.pdf\n\nFrom: ${folder}`);
+      expect(details).toBe(`a.pdf\n\nFrom: ${folder}\nAttachments:\n- a.pdf`);
       expect(details).not.toContain("someone");
     }
   );
@@ -926,13 +893,40 @@ describe("Copy with Details of a file from a folder", () => {
       "/Users/j\u00FCrg"
     );
 
-    expect(details).toBe("a.pdf\n\nFrom: ~/Projects");
+    expect(details).toBe("a.pdf\n\nFrom: ~/Projects\nAttachments:\n- a.pdf");
   });
 
   it("writes a folder outside home as it is", () => {
     expect(
       itemDetailsText(fromFolder("/Volumes/Work/Specs/a.pdf"), "/Users/someone")
-    ).toBe("a.pdf\n\nFrom: /Volumes/Work/Specs");
+    ).toBe("a.pdf\n\nFrom: /Volumes/Work/Specs\nAttachments:\n- a.pdf");
+  });
+
+  it("writes the folder each attached file came from once, in their order", () => {
+    const fromQuotes = { ...quote, origin: "/Users/someone/Quotes/a.pdf" };
+
+    const note = textEntry({
+      attachments: [
+        fromQuotes,
+        { ...screenshot, origin: "/Users/someone/Pictures/b.png" },
+        {
+          ...quote,
+          id: AttachmentIdSchema.parse(uuid(94)),
+          origin: "/Volumes/Work/c.pdf",
+        },
+        {
+          ...quote,
+          id: AttachmentIdSchema.parse(uuid(95)),
+          origin: "/Users/someone/Quotes/d.pdf",
+        },
+      ],
+    });
+
+    expect(detailLines(note, { home: HOME })).toStrictEqual([
+      "1 · Wrong total",
+      "From: ~/Quotes",
+      "From: /Volumes/Work",
+    ]);
   });
 
   it("copies with its link as before, without the folder", () => {

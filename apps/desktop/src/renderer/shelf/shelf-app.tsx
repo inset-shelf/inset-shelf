@@ -14,9 +14,11 @@ import type {
   ShelfView,
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
+import { cameAsPicture, openTarget } from "@shared/entry";
 import type { MenuChoice } from "@shared/menus";
 import { groupItems, UNDO_MAX } from "@shared/shelf";
 import type {
+  AttachmentId,
   ItemId,
   SectionId,
   ShelfItem,
@@ -96,7 +98,7 @@ import {
   togglePick,
 } from "./selection";
 import { ShortcutSheet } from "./shortcut-sheet";
-import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS } from "./toast-parts";
+import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
 import type { Details } from "./use-details";
@@ -492,28 +494,37 @@ const ShelfToaster = ({ raised }: { readonly raised: boolean }) => {
   );
 };
 
-/** A removal in details that Undo or ⌘Z puts back. */
+/** A removal in details that Undo or ⌘Z puts back, on one line; ⌘Z is read out after it. */
 const undoableToast = (message: ReactNode, undo: () => boolean): void => {
-  toast(message, {
-    action: {
-      label: "Undo",
-      onClick: () => {
-        undo();
+  toast(
+    <>
+      {message}
+      <span className="sr-only">
+        {` ${keyText("CommandOrControl+Z", isMac)} puts it back`}
+      </span>
+    </>,
+    {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          undo();
+        },
       },
-    },
-    description: `${keyText("CommandOrControl+Z", isMac)} puts it back`,
-    duration: UNDO_VISIBLE_MS,
-    id: "details-undo",
-  });
+      duration: UNDO_VISIBLE_MS,
+      id: "details-undo",
+    }
+  );
 };
 
-/** What a removal in details says above its Undo. */
+/** What a removal in details says beside its Undo. */
 const removedTitle = (
   entry: Exclude<DetailsUndo, { readonly kind: "pinLabel" }>
 ): ReactNode => {
   if (entry.kind === "attachment") {
     return (
-      <span className="line-clamp-2 wrap-anywhere">Removed “{entry.name}”</span>
+      <UndoLine said="Removed">
+        <span className="line-clamp-1 wrap-anywhere">{entry.name}</span>
+      </UndoLine>
     );
   }
 
@@ -840,7 +851,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     setSelectedId(shown.id);
     setEditingId(
-      item?.kind === "image" || shown.edit === true ? shown.id : null
+      (item !== undefined && cameAsPicture(item)) || shown.edit === true
+        ? shown.id
+        : null
     );
     showFocusDetails(details, shown);
   };
@@ -979,6 +992,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
+  const openItem = (item: ShelfItem): void => {
+    const target = openTarget(item, isMac, view.editors ?? CODE_EDITORS);
+
+    if (target?.kind === "annotate") {
+      api.openAttachment({
+        attachmentId: target.attachmentId,
+        id: item.id,
+        pinMode: false,
+        row: true,
+      });
+    } else {
+      api.openLink({ id: item.id });
+    }
+  };
+
   /** ⌥⌘C and Copy with Link: the item as text, with its link or every detail. */
   const copyAsText = async (
     id: ItemId,
@@ -1009,14 +1038,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     apply({ id, type: "remove" });
     setDeletions((current) => [...current, id].slice(-UNDO_MAX));
 
-    toast("Deleted", {
+    const said =
+      item === undefined ? (
+        "Deleted"
+      ) : (
+        <UndoLine said="Deleted">
+          <Excerpt item={item} />
+        </UndoLine>
+      );
+
+    toast(said, {
       action: {
         label: "Undo",
         onClick: () => {
           restore(id);
         },
       },
-      description: item === undefined ? undefined : <Excerpt item={item} />,
       duration: UNDO_VISIBLE_MS,
       id: deletedToast(id),
       onAutoClose: () => {
@@ -1293,7 +1330,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "open": {
-        api.openImage(choice.id);
+        const item = doc.items.find((each) => each.id === choice.id);
+
+        if (item !== undefined) {
+          openItem(item);
+        }
+
         break;
       }
 
@@ -1442,12 +1484,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "open": {
-        if (selected.kind === "image") {
-          api.openImage(id);
-        } else {
-          api.openLink({ id });
-        }
-
+        openItem(selected);
         break;
       }
 
@@ -1737,11 +1774,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     };
   }, []);
 
-  // A system drag of an item's own picture or file, from its row or its details.
-  const dragOut = (id: ItemId): void => {
+  // A system drag of one of an item's pictures or files, from its row or its details; dropped on a section, it moves the row.
+  const dragAttachment = (id: ItemId, attachmentId: AttachmentId): void => {
     flushEdits();
     drag.startDragOut(id);
-    api.startDrag(id);
+    api.startAttachmentDrag({ attachmentId, id });
   };
 
   // What every row asks of the shelf, by item: one object for the list, so a row re-renders only when its own data changes.
@@ -1772,22 +1809,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     },
     discardChanges,
-    dragImage: dragOut,
+    dragAttachment,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
     edit: (id) => {
       setSelectedId(id);
       setEditingId(id);
     },
-    editNote: (id, note) => {
-      apply({ id, note, type: "editNote" });
-    },
     editText: (id, text) => {
       apply({ id, text, type: "editText" });
     },
     hide: hideShelf,
-    open: (id) => {
-      api.openImage(id);
+    openAttachment: (id, attachmentId) => {
+      api.openAttachment({ attachmentId, id, pinMode: false, row: true });
     },
     openLink: (id, url) => {
       api.openLink({ id, url });
@@ -1882,20 +1916,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               detailsItem.id
             );
           }}
-          onDragOut={() => {
-            dragOut(detailsItem.id);
-          }}
-          onOpenImage={() => {
-            api.openImage(detailsItem.id);
-          }}
-          onOpenPins={() => {
-            api.openPins(detailsItem.id);
+          onOpenAttachment={(attachmentId, pinMode) => {
+            api.openAttachment({ attachmentId, id: detailsItem.id, pinMode });
           }}
           onOpenLink={(url) => {
             api.openLink({ id: detailsItem.id, url });
           }}
-          onShowFile={() => {
-            api.showFile(detailsItem.id);
+          onShowFile={(attachmentId) => {
+            api.showAttachmentFile({ attachmentId, id: detailsItem.id });
           }}
           onReopenWindow={(window) => {
             reopenWindow(detailsItem.id, window);
