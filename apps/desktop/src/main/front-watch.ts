@@ -8,7 +8,8 @@ import type { ItemContext } from "@shared/shelf";
  * makes starts with input the key hook already sees: a click, or a shortcut
  * held with Cmd, Ctrl or Alt. A pause after it reads the front window once. A
  * slow poll covers the rest (a swipe between Spaces, an address typed into a
- * browser) while the machine is in use, and waits for the same pause. Nothing
+ * browser) while the machine is in use, and waits for the same pause. A
+ * caller that knows the window just changed has it read at once. Nothing
  * is read while recall can't show, and the costly page address only in an app
  * where it could match: there it is asked on every read, since two pages of
  * one app can share a title.
@@ -47,6 +48,11 @@ export interface FrontWatchDeps {
 export interface FrontWatch {
   /** Input the key hook saw, as a kind only: no key is passed on or kept. */
   readonly activity: (kind: Activity) => void;
+  /**
+   * Reads the front window now, with no pause to wait out: the caller knows
+   * it has just changed. During a read, it reads again once that one is done.
+   */
+  readonly look: () => void;
   readonly start: () => void;
   readonly stop: () => void;
 }
@@ -60,25 +66,33 @@ const samePage = (a: PlaceSource, b: PlaceSource): boolean =>
   a.url === b.url &&
   (a.appLink ?? null) === (b.appLink ?? null);
 
+/** One run of the watch, from a start to its stop. A read belongs to the run it began in. */
+interface Run {
+  reading: boolean;
+  /** Told to look during a read, which may have seen the window from before. */
+  again: boolean;
+  last: PlaceSource | null;
+}
+
 export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
-  let running = false;
-  let reading = false;
-  let last: PlaceSource | null = null;
+  let run: Run | null = null;
   let cancelSettle: (() => void) | null = null;
   let cancelPoll: (() => void) | null = null;
 
   const read = async (): Promise<void> => {
-    if (!running || reading || !deps.allowed()) {
+    const mine = run;
+
+    if (mine === null || mine.reading || !deps.allowed()) {
       return;
     }
 
-    reading = true;
+    mine.reading = true;
 
     try {
       const cheap = await deps.probe(false);
 
-      // Inset in front: nothing new.
-      if (cheap === null) {
+      // Inset in front: nothing new. Stopped since, or started anew: what this read finds is of a watch that is over.
+      if (cheap === null || run !== mine) {
         return;
       }
 
@@ -90,17 +104,26 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
 
       const same = addressed ? samePage : sameWindow;
 
-      if (front === null || (last !== null && same(last, front.source))) {
+      if (
+        front === null ||
+        run !== mine ||
+        (mine.last !== null && same(mine.last, front.source))
+      ) {
         return;
       }
 
-      last = front.source;
+      mine.last = front.source;
 
-      if (running && deps.allowed()) {
+      if (deps.allowed()) {
         deps.onArrived(front);
       }
     } finally {
-      reading = false;
+      mine.reading = false;
+
+      if (mine.again && run === mine) {
+        mine.again = false;
+        void read();
+      }
     }
   };
 
@@ -125,7 +148,7 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
 
   return {
     activity: (kind) => {
-      if (!running) {
+      if (run === null) {
         return;
       }
 
@@ -134,17 +157,23 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
         settle();
       }
     },
+    look: () => {
+      if (run?.reading === true) {
+        run.again = true;
+      } else {
+        void read();
+      }
+    },
     start: () => {
-      if (running) {
+      if (run !== null) {
         return;
       }
 
-      running = true;
+      run = { again: false, last: null, reading: false };
       poll();
     },
     stop: () => {
-      running = false;
-      last = null;
+      run = null;
       cancelSettle?.();
       cancelSettle = null;
       cancelPoll?.();
