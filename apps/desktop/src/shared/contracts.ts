@@ -455,7 +455,7 @@ export const screenshotContract = defineContract({
 
 const DRAWING_MAX_BYTES = 30 * 1024 * 1024;
 
-/** The picture under the marks in the drawing window: an image item's, without the marks a save kept beside it. */
+/** The picture under the marks in the drawing window: an item's, without the marks a save kept beside it. */
 export interface DrawingImage {
   /** For showing it; the pixels for the saved copy come from getImage. */
   readonly url: string;
@@ -492,7 +492,7 @@ export interface DrawingView extends DrawingOpened {
  */
 export type DrawingOnShelf = "none" | "asIs" | "earlier";
 
-/** The drawing window: a blank canvas that saves one PNG to the shelf, or an image item drawn on. */
+/** The drawing window: a blank canvas that saves one PNG to the shelf, or an item's picture drawn on. */
 export const drawingContract = defineContract({
   events: {
     /** The window is closing with marks on the page: the page asks before throwing them away. */

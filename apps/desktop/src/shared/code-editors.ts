@@ -548,7 +548,7 @@ const titleFile = (
 };
 
 /**
- * The file a code capture came from, or null for a text item that is not
+ * The file a code capture came from, or null for an entry that is not
  * code: a selection from a file a code editor showed, that is not prose
  * (`PROSE_FILES`). The file is the code place's (macOS), else the one the
  * title names (`titleFile`) by the editor's row among `editors` (Windows),
@@ -581,7 +581,7 @@ const codeFile = (
   return file === null || extensionOf(file.name) === "" ? null : file;
 };
 
-/** Whether a text item is code (`codeFile`), which reads and edits with every line's whitespace kept. */
+/** Whether an entry's words are code (`codeFile`), which reads and edits with every line's whitespace kept. */
 export const isCodeCapture = (
   item: Pick<ShelfItem, "context" | "via">,
   editors: readonly CodeEditor[] = CODE_EDITORS

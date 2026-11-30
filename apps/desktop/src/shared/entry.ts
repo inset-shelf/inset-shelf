@@ -3,7 +3,6 @@ import type { CodeEditor } from "./code-editors";
 import { shownFolder } from "./file-origin";
 import { fileSizeText, whenText } from "./format";
 import type {
-  AttachedFile,
   AttachedImage,
   Attachment,
   AttachmentId,
@@ -53,22 +52,17 @@ export const firstPicture = (item: ShelfItem): AttachedImage | null =>
     (attachment): attachment is AttachedImage => attachment.kind === "image"
   ) ?? null;
 
-/** The first file an entry holds. */
-export const firstFile = (item: ShelfItem): AttachedFile | null =>
-  item.attachments.find(
-    (attachment): attachment is AttachedFile => attachment.kind === "file"
-  ) ?? null;
-
 /** What a closed row shows at its end and an open row large: the first picture, else the first attachment. */
 export const leadAttachment = (item: ShelfItem): Attachment | null =>
   firstPicture(item) ?? item.attachments[0] ?? null;
 
-/** The attachment of an entry with this id. */
+/** The attachment of an entry with this id; null too when there is no entry. */
 export const attachmentIn = (
-  item: ShelfItem,
+  item: ShelfItem | undefined,
   attachmentId: AttachmentId
 ): Attachment | null =>
-  item.attachments.find((attachment) => attachment.id === attachmentId) ?? null;
+  item?.attachments.find((attachment) => attachment.id === attachmentId) ??
+  null;
 
 /** Whether an entry came to the shelf as a picture: captured, pasted, drawn or added from a file, its picture still first. */
 export const cameAsPicture = (item: ShelfItem): boolean =>
