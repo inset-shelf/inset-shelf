@@ -12416,6 +12416,47 @@ const UNIFORM_VIEW = attachView([
   IMAGE,
 ]);
 
+/** A pinned image entry that holds a pinned picture and a file: three tiles, two of them with pin labels. */
+const PINNED_TILES_VIEW = attachView([
+  {
+    ...IMAGE,
+    ...base(923, 23),
+    attachments: [
+      {
+        ...attachedImage(73, "Checkout"),
+        pins: [{ label: "Total is over the cap", x: 300, y: 200 }],
+      },
+      attachedFile(74, "receipt.pdf"),
+    ],
+  },
+]);
+
+/** What has the keyboard: a tile by its name without what it is, anything else by its label or its words. */
+const focusedName = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').trim()"
+    )
+  ).replace(/ · .*$/u, "");
+
+/** Presses `key` `times` times, and says what had the keyboard after each. */
+const tabStops = async (
+  page: Page,
+  key: "Shift+Tab" | "Tab",
+  times: number
+): Promise<string[]> => {
+  const stops: string[] = [];
+
+  for (let press = 0; press < times; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    await page.keyboard.press(key);
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    stops.push(await focusedName(page));
+  }
+
+  return stops;
+};
+
 /** Details' parts from top to bottom: the words box, each field by its name, Add to item, then the footer. */
 const detailsParts = async (page: Page): Promise<string[]> =>
   z.array(z.string()).parse(
@@ -12660,6 +12701,77 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     },
     data: { view: UNIFORM_VIEW },
     name: "shelf-uniform-details-tile-drag",
+    page: "shelf",
+  },
+  {
+    // Tab from a pinned picture's tile reaches its pin labels though other tiles follow it, then goes on to the next tile; Shift+Tab from the labels goes back to their picture.
+    act: async (page) => {
+      await details(page, 923);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+
+      await own.focus();
+
+      const forward = await tabStops(page, "Tab", 9);
+
+      const order = [
+        "Move pins",
+        "Label for pin 1",
+        "Label for pin 2",
+        "Label for pin 3",
+        "Checkout",
+        "Remove Checkout",
+        "Move pins",
+        "Label for pin 1",
+        "receipt.pdf",
+      ];
+
+      if (!isDeepStrictEqual(forward, order)) {
+        problems.push(
+          `Tab from the own picture's tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`
+        );
+      }
+
+      await own.focus();
+      await page.keyboard.press("Tab");
+
+      const back = await tabStops(page, "Shift+Tab", 1);
+
+      if (!isDeepStrictEqual(back, ["This entry's picture, 3 pins"])) {
+        problems.push(
+          `Shift+Tab from the own picture's pin labels went to ${JSON.stringify(back)}`
+        );
+      }
+
+      const checkout = page
+        .locator("[data-attachment-grid] [data-tile]")
+        .nth(1);
+
+      await checkout.focus();
+
+      const attached = [
+        ...(await tabStops(page, "Tab", 2)),
+        ...(await tabStops(page, "Shift+Tab", 1)),
+      ];
+
+      if (
+        !isDeepStrictEqual(attached, [
+          "Remove Checkout",
+          "Move pins",
+          "Remove Checkout",
+        ])
+      ) {
+        problems.push(
+          `Tab twice from an attached picture's tile, then Shift+Tab, went through ${JSON.stringify(attached)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: PINNED_TILES_VIEW },
+    name: "shelf-uniform-details-pin-labels-tab",
     page: "shelf",
   },
   {
