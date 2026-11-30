@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-import type { ActionResult, CopyResult } from "@shared/contracts";
+import type { CopyResult } from "@shared/contracts";
 import { attachmentIn, hasWords } from "@shared/entry";
 import {
   copiedNote,
@@ -105,7 +105,7 @@ export interface CopyCommands {
   /** ⇧⌘C, Copy as List, and ⌘C with several items picked. */
   readonly copyList: (ids: readonly ItemId[]) => Promise<CopyResult>;
   /** The screenshot card's Copy: its own picture, so no save is waited for. */
-  readonly copyScreenshot: (png: Uint8Array) => Promise<ActionResult>;
+  readonly copyScreenshot: (png: Uint8Array) => Promise<CopyResult>;
   /**
    * A new drawing's Copy and Save, as it was just made: its own picture, so
    * no save is waited for. `copied`: the item the drawing made, which Copy
@@ -114,7 +114,7 @@ export interface CopyCommands {
   readonly copyOwnPicture: (
     picture: Picture,
     copied: ItemId | null
-  ) => Promise<ActionResult>;
+  ) => Promise<CopyResult>;
   /** Copy and Save for an attached picture: that picture alone, with its pins, once the disk holds it. */
   readonly copyPicture: (
     id: ItemId,

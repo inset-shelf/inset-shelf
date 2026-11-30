@@ -554,7 +554,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
   };
 
   /** The marks' own copy: a new drawing is the user's own picture, copied even when the shelf can't save it (Round 6). A drawing that made its own item copies as that item, which Copy can check off. */
-  const copyOwn = async (put: Put): Promise<ActionResult | null> => {
+  const copyOwn = async (put: Put): Promise<CopyResult | null> => {
     const picture = attachedImage(
       deps.controller.item(put.placed.id),
       put.placed.attachmentId

@@ -1,9 +1,22 @@
+/** The clipboard for the length of one capture: the only way to empty it and to put it back. */
+export interface ClipboardTurn<S> {
+  readonly clear: () => void;
+  /** False when the app copied something after `clear`: that copy is left there, and nothing is put back. */
+  readonly restore: (snapshot: S) => Promise<boolean>;
+}
+
 /** S is whatever the clipboard returns as a full copy of its content; it only goes back in. */
 export interface SelectionDeps<S> {
   readonly snapshot: () => Promise<S>;
-  readonly restore: (snapshot: S) => Promise<void>;
-  /** Empties the clipboard, once a copy of the shelf's still on its way there has landed. */
-  readonly clear: () => Promise<void>;
+  /**
+   * Runs the capture as one turn at the clipboard. It starts once every copy
+   * of the shelf's asked for before it has landed, so what the capture puts
+   * back holds that copy. One asked for during it lands after it, so the
+   * capture reads the selection and that copy is what the clipboard keeps.
+   */
+  readonly turn: <T>(
+    capture: (turn: ClipboardTurn<S>) => Promise<T>
+  ) => Promise<T>;
   readonly readText: () => Promise<string>;
   /** The HTML the app copied next to the text, or "" when it copied none. */
   readonly readHtml: () => Promise<string>;
@@ -349,18 +362,26 @@ const ENDED: Readonly<Record<Look, PutBackResult>> = {
 /**
  * Puts the clipboard back and checks it took, waiting out another app's
  * hold before each look. It tries again while the clipboard is still as the
- * capture left it, and never replaces a newer copy.
+ * capture left it, and never replaces a newer copy: one the app made itself
+ * may not be on the clipboard yet for a look to show, so the turn says.
  */
 const putBack = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S,
   copied: S,
   until: number
 ): Promise<PutBackResult> => {
+  let put = true;
+
   try {
-    await deps.restore(saved);
+    put = await turn.restore(saved);
   } catch {
     // A write that failed is one more try; the look says what it left.
+  }
+
+  if (!put) {
+    return ENDED.changed;
   }
 
   const after = await look(deps, saved, copied, until);
@@ -377,16 +398,12 @@ const putBack = async <S>(
     return ENDED[before];
   }
 
-  return await putBack(deps, saved, copied, until);
+  return await putBack(deps, turn, saved, copied, until);
 };
 
-/**
- * Copies the selection of the app in front and puts the clipboard back as it was.
- * The clipboard is cleared first, so "nothing copied" is told apart from
- * "the selection equals what was already on the clipboard".
- */
-export const captureSelection = async <S>(
-  deps: SelectionDeps<S>
+const capture = async <S>(
+  deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>
 ): Promise<SelectionResult> => {
   // A clipboard that can't be read can't be put back: it is left alone rather than emptied.
   const saved = await readSnapshot(
@@ -399,7 +416,7 @@ export const captureSelection = async <S>(
     return { kind: "busy", restored: true, unchecked: false };
   }
 
-  await deps.clear();
+  turn.clear();
   deps.copy();
 
   const copiedAt = deps.now();
@@ -426,7 +443,7 @@ export const captureSelection = async <S>(
 
   switch (left.kind) {
     case "read": {
-      ended = await putBack(deps, saved, left.snapshot, until);
+      ended = await putBack(deps, turn, saved, left.snapshot, until);
       break;
     }
 
@@ -464,3 +481,13 @@ export const captureSelection = async <S>(
     ...ended,
   };
 };
+
+/**
+ * Copies the selection of the app in front and puts the clipboard back as it was.
+ * The clipboard is cleared first, so "nothing copied" is told apart from
+ * "the selection equals what was already on the clipboard".
+ */
+export const captureSelection = async <S>(
+  deps: SelectionDeps<S>
+): Promise<SelectionResult> =>
+  await deps.turn(async (turn) => await capture(deps, turn));
