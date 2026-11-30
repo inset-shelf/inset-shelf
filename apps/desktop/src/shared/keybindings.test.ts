@@ -40,6 +40,16 @@ describe(resolveShortcuts, () => {
     );
   });
 
+  it("leaves Attach Files unassigned when a saved shortcut already uses its default keys", () => {
+    const keys = resolveShortcuts({ find: "Shift+CommandOrControl+U" }, true);
+
+    expect(keys.find).toBe("Shift+CommandOrControl+U");
+    expect(keys.attachFiles).toBeNull();
+    expect(resolveShortcuts({}, true).attachFiles).toBe(
+      "Shift+CommandOrControl+U"
+    );
+  });
+
   it("takes the user's keys and removed ones, but not damaged or unknown ones", () => {
     const keys = resolveShortcuts(
       {

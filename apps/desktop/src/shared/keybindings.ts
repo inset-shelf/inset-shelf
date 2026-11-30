@@ -421,6 +421,31 @@ const mapShortcuts = (
 export const resolveShortcuts = (
   overrides: ShortcutOverrides,
   mac: boolean
+): ShortcutMap => {
+  const resolved = resolveStored(overrides, mac);
+
+  // Attach Files' default is newer than saved overrides: leave it unassigned
+  // where someone already gave those keys to another action.
+  if (
+    Object.hasOwn(overrides, "attachFiles") ||
+    resolved.attachFiles === null
+  ) {
+    return resolved;
+  }
+
+  const taken = Object.entries(resolved).some(
+    ([id, binding]) =>
+      id !== "attachFiles" &&
+      binding !== null &&
+      identity(binding, mac) === identity(resolved.attachFiles ?? "", mac)
+  );
+
+  return taken ? { ...resolved, attachFiles: null } : resolved;
+};
+
+const resolveStored = (
+  overrides: ShortcutOverrides,
+  mac: boolean
 ): ShortcutMap =>
   mapShortcuts((id) => {
     const fallback = SHORTCUTS[id].default;

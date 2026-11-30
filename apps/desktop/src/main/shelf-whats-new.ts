@@ -39,7 +39,14 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Archive window",
       },
     ],
-    spotlight: [],
+    spotlight: [
+      {
+        anchor: "open-archive",
+        id: "open-archive",
+        text: "Open the Archive from here to search, restore, copy or delete the notes you archived.",
+        title: "Archive",
+      },
+    ],
     version: "0.4.0",
   },
   {
