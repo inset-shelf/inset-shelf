@@ -18,13 +18,13 @@ const ignoreLink = (): void => undefined;
 export const Excerpt = ({ item }: { readonly item: ShelfItem }) =>
   hasWords(item) ? (
     <Markdown
-      className="line-clamp-1 break-words"
+      className="line-clamp-1 break-all"
       interactive={false}
       onOpenLink={ignoreLink}
       text={item.text}
     />
   ) : (
-    <span className="line-clamp-1 break-words">{entryName(item)}</span>
+    <span className="line-clamp-1 break-all">{entryName(item)}</span>
   );
 
 /**
