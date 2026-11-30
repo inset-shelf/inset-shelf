@@ -1121,7 +1121,7 @@ const DueField = ({
   return (
     <Field icon={Calendar03Icon} label="Due">
       <div className="flex min-h-7 items-center">
-        {/* The × sits inside the chip's tint, as in the other Inset apps. */}
+        {/* The × sits inside the chip's tint. */}
         <span
           className={cn(
             "inline-flex h-6 shrink-0 items-center rounded-md text-xs font-medium whitespace-nowrap tabular-nums",
