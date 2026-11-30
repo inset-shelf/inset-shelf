@@ -9,7 +9,7 @@ Inset Shelf uses `MAJOR.MINOR.PATCH` version numbers in the style of [Semantic V
 
 ## Two channels
 
-- **Nightly.** Every day the release workflow builds `main` when the app changed since the last release, and publishes it as a pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. People who switch to the nightly channel in Settings get it as an update. Nobody tags a nightly: the workflow makes its tag (`vX.Y.Z-nightly.YYYYMMDD.N`) when it publishes. A manual run of the **Release** workflow builds one at any time.
+- **Nightly.** Every day the release workflow builds `main` when the app changed since the last release, and publishes it as a pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. People who switch to the nightly channel in Settings get it as an update. Nobody tags a nightly: the workflow makes its tag (`vX.Y.Z-nightly.YYYYMMDD.N`) when it publishes. A manual run of the **Release** workflow builds one whenever `main` has a commit no release has yet.
 - **Stable.** A pushed `vX.Y.Z` tag publishes a stable release, which every installed app is offered, nightly ones included. Stable releases are deliberate and less frequent than merges.
 
 `package.json` always holds a plain `X.Y.Z`. The nightly suffix exists only inside the workflow's build, which never commits it. While `package.json`'s version is already tagged, nightlies count up to the next patch (`0.3.1` tagged gives `0.3.2-nightly.…`), so the next stable release always sorts above them.

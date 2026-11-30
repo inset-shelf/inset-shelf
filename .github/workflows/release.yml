@@ -2,8 +2,9 @@ name: Release
 
 # Two channels publish here. A pushed vX.Y.Z tag releases a stable version. A
 # nightly builds main once a day when the app changed since the last release,
-# or whenever someone runs this workflow. Pushes to main and pull requests are
-# built and tested by ci.yml, which never sees the signing key.
+# or when someone runs this workflow and main has a commit no release has. A
+# dry run builds any branch and publishes nothing. Pushes to main and pull
+# requests are built and tested by ci.yml, which never sees the signing key.
 on:
   push:
     tags:
@@ -64,6 +65,8 @@ jobs:
         name: Resolve the channel and version
         env:
           DRY_RUN: ${{ inputs.dry_run == true }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           release=apps/desktop/scripts/release/cli.ts
@@ -84,15 +87,26 @@ jobs:
               exit 1
             fi
             version="$(node "$release" nightly-version "$GITHUB_RUN_NUMBER" "$package_version")"
+            # A re-run keeps its commit but takes today's version, so a commit the
+            # newest published release of either channel already has would go out
+            # as newer than it. Nothing is built then.
+            released=""
+            if [ "$DRY_RUN" != true ]; then
+              released="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
+                | node "$release" released-in "$GITHUB_SHA")"
+            fi
             # Scheduled runs build only when the app changed since the last release
-            # of either channel. A manual run always builds.
+            # of either channel. A manual run builds any commit no release has.
             previous="$(node "$release" previous-tag nightly)"
-            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            if [ -n "$released" ]; then
+              echo "::notice::Nothing to build: $released already has $GITHUB_SHA."
+              build=false
+            elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
               build="$(node "$release" app-changed "$previous")"
+              echo "App changed since ${previous:-the first commit}: $build"
             else
               build=true
             fi
-            echo "App changed since ${previous:-the first commit}: $build"
           fi
 
           echo "$channel $version, build: $build, dry run: $DRY_RUN"
@@ -315,6 +329,8 @@ jobs:
           set -euo pipefail
           # The sort key follows X.Y.Z with 1 for a stable release and with 0.<date>.<run>
           # for a nightly, so sort -V puts X.Y.Z above its own nightlies, as SemVer does.
+          # newestRelease in apps/desktop/scripts/release/versions.ts, which the resolve
+          # job uses, orders them the same way; this job installs nothing to run it.
           newest="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
             | sed -nE \
               -e 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1.1.0.0 &/p' \

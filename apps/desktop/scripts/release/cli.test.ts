@@ -39,10 +39,21 @@ const cli = (...args: string[]): string =>
     cwd: path.join(repo, "apps"),
     encoding: "utf-8",
     env,
+    input: "",
+  }).trim();
+
+/** The release tags, as `gh release list` prints them, piped into the cli. */
+const releasedIn = (rev: string, tags: readonly string[]): string =>
+  execFileSync(process.execPath, [CLI, "released-in", rev], {
+    cwd: repo,
+    encoding: "utf-8",
+    env,
+    input: `${tags.join("\n")}\n`,
   }).trim();
 
 describe("release cli", () => {
   let outsideOnly = "";
+  let nightlyBuilt = "";
 
   beforeAll(() => {
     repo = mkdtempSync(path.join(tmpdir(), "inset-release-"));
@@ -54,7 +65,7 @@ describe("release cli", () => {
       "apps/desktop/src/shelf.test.ts",
       "fix(shelf): a test only (#3)"
     );
-    change(
+    nightlyBuilt = change(
       "pnpm-lock.yaml",
       "chore(deps): bump zod from 4.6.6 to 4.6.7 (#4)",
       "dependabot[bot]"
@@ -88,6 +99,26 @@ describe("release cli", () => {
   it("starts a nightly's changes at the nearest tag of either channel, and a stable's at the last stable", () => {
     expect(cli("previous-tag", "nightly")).toBe("v0.3.2-nightly.20261129.5");
     expect(cli("previous-tag", "stable")).toBe("v0.3.1");
+  });
+
+  it("refuses a commit the newest release of either channel already has", () => {
+    const tags = ["nightly", "v0.3.1", "v0.3.2-nightly.20261129.5", "preview"];
+
+    expect({
+      built: releasedIn(nightlyBuilt, tags),
+      newer: releasedIn("HEAD", tags),
+      none: releasedIn(outsideOnly, []),
+      older: releasedIn(outsideOnly, tags),
+    }).toStrictEqual({
+      built: "v0.3.2-nightly.20261129.5",
+      newer: "",
+      none: "",
+      older: "v0.3.2-nightly.20261129.5",
+    });
+  });
+
+  it("fails rather than allow a build when the newest release's tag is unknown", () => {
+    expect(() => releasedIn("HEAD", ["v9.9.9"])).toThrow(/v9\.9\.9/u);
   });
 
   it("numbers a nightly after the highest stable tag", () => {

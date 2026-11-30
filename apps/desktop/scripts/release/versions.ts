@@ -61,3 +61,59 @@ export const nightlyVersion = ({
 
   return `${base.join(".")}-nightly.${yyyymmdd(date)}.${run}`;
 };
+
+const NIGHTLY_TAG =
+  /^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-nightly\.(?<date>\d+)\.(?<run>\d+)$/u;
+
+/**
+ * A release tag's place in the order: `X.Y.Z`, then 1 for a stable release or
+ * 0 and the date and run for a nightly, so a stable release sorts above its own
+ * nightlies, as SemVer puts them.
+ */
+const releaseOrder = (tag: string): readonly number[] | undefined => {
+  const stable = isStableTag(tag) ? parseStable(tag) : undefined;
+
+  if (stable !== undefined) {
+    return [...stable, 1, 0, 0];
+  }
+
+  const nightly = NIGHTLY_TAG.exec(tag)?.groups;
+
+  return nightly === undefined
+    ? undefined
+    : [
+        nightly.major,
+        nightly.minor,
+        nightly.patch,
+        0,
+        nightly.date,
+        nightly.run,
+      ].map(Number);
+};
+
+const compareOrder = (a: readonly number[], b: readonly number[]): number => {
+  for (const [at, each] of a.entries()) {
+    const diff = each - (b[at] ?? 0);
+
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+
+  return 0;
+};
+
+/**
+ * The highest release of either channel among `tags`, skipping any tag that is
+ * not `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD.N`, such as the `nightly` feed's.
+ * The release workflow's nightly-feed job sorts its sed keys the same way.
+ */
+export const newestRelease = (tags: readonly string[]): string | undefined =>
+  tags
+    .flatMap((tag) => {
+      const order = releaseOrder(tag);
+
+      return order === undefined ? [] : [{ order, tag }];
+    })
+    .toSorted((a, b) => compareOrder(a.order, b.order))
+    .at(-1)?.tag;

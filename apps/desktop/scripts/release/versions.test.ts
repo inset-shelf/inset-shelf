@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { nightlyVersion } from "./versions.ts";
+import { newestRelease, nightlyVersion } from "./versions.ts";
 
 /** The SemVer compare electron-updater uses to decide what is an update. */
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: semver exports compare(a, b) as -1, 0 or 1.
@@ -111,5 +111,37 @@ describe(nightlyVersion, () => {
     expect(updaterSemver.compare(before, "0.3.2")).toBe(-1);
     expect(updaterSemver.compare("0.3.2", after)).toBe(-1);
     expect(updaterSemver.compare(after, "0.3.3")).toBe(-1);
+  });
+});
+
+describe(newestRelease, () => {
+  it("puts a stable release above its own nightlies and below the next ones", () => {
+    expect(
+      newestRelease([
+        "v0.3.2-nightly.20261129.9",
+        "v0.3.1",
+        "v0.3.2",
+        "v0.3.2-nightly.20261130.10",
+      ])
+    ).toBe("v0.3.2");
+    expect(
+      newestRelease(["v0.3.2", "v0.3.3-nightly.20261201.11", "v0.3.1"])
+    ).toBe("v0.3.3-nightly.20261201.11");
+  });
+
+  it("orders nightlies by date, then by run as a number", () => {
+    expect(
+      newestRelease([
+        "v0.3.2-nightly.20261130.9",
+        "v0.3.2-nightly.20261130.10",
+        "v0.3.2-nightly.20261129.99",
+      ])
+    ).toBe("v0.3.2-nightly.20261130.10");
+  });
+
+  it("skips tags that are not releases, and finds none in an empty list", () => {
+    expect(newestRelease(["nightly", "preview", "v0.1.22"])).toBe("v0.1.22");
+    expect(newestRelease(["nightly", "0.9.0"])).toBeUndefined();
+    expect(newestRelease([])).toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@
 //   node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
 //   node apps/desktop/scripts/release/cli.ts previous-tag <stable|nightly> [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
+//   <release tags, one per line> | node apps/desktop/scripts/release/cli.ts released-in [rev]
 //   node apps/desktop/scripts/release/cli.ts notes <stable|nightly> --version <x> [--since <tag>] [--rev <rev>]
 
 import { execFileSync } from "node:child_process";
@@ -13,7 +14,7 @@ import { parseArgs } from "node:util";
 import { shelfReleaseNotes } from "../../src/main/shelf-whats-new.ts";
 import { releaseNotes } from "./notes.ts";
 import type { Commit } from "./notes.ts";
-import { nightlyVersion } from "./versions.ts";
+import { newestRelease, nightlyVersion } from "./versions.ts";
 
 const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
 
@@ -65,6 +66,21 @@ const previousTag = (
       : git("describe", "--tags", "--abbrev=0", "--match=v[0-9]*", rev);
   } catch {
     return undefined;
+  }
+};
+
+/** Whether `ancestor` is `rev` or in its history. Fails for a name git doesn't know. */
+const isAncestor = (ancestor: string, rev: string): boolean => {
+  try {
+    git("merge-base", "--is-ancestor", ancestor, rev);
+
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "status" in error && error.status === 1) {
+      return false;
+    }
+
+    throw error;
   }
 };
 
@@ -141,6 +157,16 @@ switch (command) {
       ) !== "";
 
     console.log(changed);
+    break;
+  }
+
+  // A nightly of a commit some release already has would publish old code as
+  // the newest, as a re-run of an old run would. Prints that release, or nothing.
+  case "released-in": {
+    const newest = newestRelease(readFileSync(0, "utf-8").split("\n"));
+    const rev = first ?? "HEAD";
+
+    console.log(newest !== undefined && isAncestor(rev, newest) ? newest : "");
     break;
   }
 
