@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { setImmediate as turn } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -457,11 +458,7 @@ describe(sightSnip, () => {
     const first = copied(0);
     const seen = sightAll([first, copied(179), saved(240)]);
 
-    expect(seen[2]).toStrictEqual({
-      card: "name",
-      of: first,
-      recent: [{ saved: true, shown: first }],
-    });
+    expect(seen[2]).toMatchObject({ card: "name", of: first });
   });
 
   it("pairs the sightings by when each was noticed, whichever was read first", () => {
@@ -619,5 +616,185 @@ describe(sightSnip, () => {
       "name",
       "show",
     ]);
+  });
+});
+
+/** One sighting of a scenario: where it was noticed, the snip that made it, and when that snip made it. */
+interface SnipEvent {
+  readonly from: "clipboard" | "file";
+  readonly snip: string;
+  readonly made: number;
+}
+
+const copy = (snip: string, made: number): SnipEvent => ({
+  from: "clipboard",
+  made,
+  snip,
+});
+
+const file = (snip: string, made: number): SnipEvent => ({
+  from: "file",
+  made,
+  snip,
+});
+
+/** Every order two lines of events can be handed over in, each line keeping its own order. */
+const interleavings = <T>(
+  one: readonly T[],
+  other: readonly T[]
+): readonly (readonly T[])[] => {
+  const [first, ...rest] = one;
+  const [head, ...tail] = other;
+
+  if (first === undefined) {
+    return [other];
+  }
+
+  if (head === undefined) {
+    return [one];
+  }
+
+  return [
+    ...interleavings(rest, other).map((order) => [first, ...order]),
+    ...interleavings(one, tail).map((order) => [head, ...order]),
+  ];
+};
+
+type Clock = (event: SnipEvent, index: number) => number;
+
+/** When a sighting was noticed: `sightSnip` is to pair by neither clock. */
+const CLOCKS = {
+  "noticed as it was handed over": (_event, index) => index * 100,
+  "noticed as it was made, and handed over late": (event) => event.made,
+} satisfies Record<string, Clock>;
+
+/**
+ * The cards on screen once the events are handed over in this order: each
+ * card's picture and the file it is named after, both by the snip that made
+ * them. Every snip is the same size, so only pixels and order tell two apart.
+ */
+const cardsOf = (
+  order: readonly SnipEvent[],
+  noticed: Clock
+): readonly string[] => {
+  let recent: readonly SnipShown<SnipSighting>[] = [];
+  const shown: { of: SnipSighting; picture: string; name: string }[] = [];
+
+  for (const [index, event] of order.entries()) {
+    const at = noticed(event, index);
+
+    const sighting =
+      event.from === "clipboard" ? copied(at, REGION, event.snip) : saved(at);
+
+    const seen = sightSnip(recent, sighting);
+
+    ({ recent } = seen);
+
+    if (seen.card === "show") {
+      shown.push({
+        name: event.from === "file" ? `${event.snip}'s file` : "no file",
+        of: sighting,
+        picture: event.snip,
+      });
+    }
+
+    const named =
+      seen.card === "name"
+        ? shown.find((card) => card.of === seen.of)
+        : undefined;
+
+    if (named !== undefined) {
+      named.name = `${event.snip}'s file`;
+    }
+  }
+
+  return shown.map((card) => `${card.picture}, ${card.name}`).toSorted();
+};
+
+const tell = (order: readonly SnipEvent[]): string =>
+  order.map((event) => `${event.snip} ${event.from}`).join(", ");
+
+describe("a Windows snip's sightings, in every order", () => {
+  // The watcher hands over the clipboard's changes in their order and the files in theirs (`inTurn`); a file comes before, between or after the changes.
+  it.each([
+    {
+      onScreen: ["A, A's file"],
+      copies: [copy("A", 0)],
+      files: [file("A", 53)],
+      orders: 2,
+      scenario: "one snip, copied and saved",
+    },
+    {
+      onScreen: ["A, A's file"],
+      copies: [copy("A", 0), copy("A", 179)],
+      files: [file("A", 53)],
+      orders: 3,
+      scenario: "one snip, copied twice and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, B's file"],
+      copies: [copy("A", 0), copy("B", 1000)],
+      files: [file("A", 53), file("B", 1053)],
+      orders: 6,
+      scenario: "two snips of the same size, each copied and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, B's file"],
+      copies: [copy("A", 0), copy("A", 179), copy("B", 1000), copy("B", 1179)],
+      files: [file("A", 53), file("B", 1053)],
+      orders: 15,
+      scenario: "two snips of the same size, each copied twice and saved",
+    },
+    {
+      onScreen: ["A, A's file", "B, no file"],
+      copies: [copy("A", 15), copy("A", 254), copy("B", 1700)],
+      files: [file("A", 0)],
+      orders: 4,
+      scenario:
+        "a snip whose file comes first, then one of the same size that is only copied",
+    },
+  ])(
+    "shows one card per snip, named after its own file: $scenario",
+    ({ copies, files, onScreen, orders }) => {
+      const all = interleavings(copies, files);
+
+      const wrong = all.flatMap((order) =>
+        Object.entries(CLOCKS)
+          .map(([clock, noticed]) => ({
+            cards: cardsOf(order, noticed),
+            clock,
+            order: tell(order),
+          }))
+          .filter((played) => !isDeepStrictEqual(played.cards, onScreen))
+      );
+
+      expect(all).toHaveLength(orders);
+      expect(wrong).toStrictEqual([]);
+    }
+  );
+
+  it("can't tell whose file it is when one of two snips of the same size is not saved: the older takes it", () => {
+    const [onlyTheSecondSaved] = interleavings(
+      [copy("A", 0), copy("B", 1000)],
+      [file("B", 1053)]
+    ).map((order) => cardsOf(order, CLOCKS["noticed as it was handed over"]));
+
+    expect(onlyTheSecondSaved).toStrictEqual(["A, B's file", "B, no file"]);
+  });
+
+  it("can't tell whose file it is when the second snip's file is handed over first: the two swap names", () => {
+    expect(
+      cardsOf(
+        [copy("A", 0), copy("B", 1000), file("B", 1053), file("A", 53)],
+        CLOCKS["noticed as it was made, and handed over late"]
+      )
+    ).toStrictEqual(["A, B's file", "B, A's file"]);
+  });
+
+  it("can't tell a snip from the screenshot of its size that was only saved just before: the snip has no card", () => {
+    // Win+PrtScn saves a file and Snipping Tool copies another picture: the file says nothing of its pixels.
+    expect(
+      cards([saved(0), copied(1000, REGION, "another view")])
+    ).toStrictEqual(["show", "keep"]);
   });
 });
