@@ -2747,6 +2747,27 @@ const escapeKeepsCheck = async (page: Page): Promise<string | null> => {
     : `Escape in a screenshot with no words left them ${JSON.stringify(words)} and hid the shelf ${hid} times, not "Login looks off" and once`;
 };
 
+/** Opens the screenshot's words in its row and presses Escape without typing. */
+const escapeUntyped = async (page: Page): Promise<void> => {
+  await select(page, 930);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+};
+
+/** Escape in an entry with no words, nothing typed, only ends the edit. */
+const escapeUntypedCheck = async (page: Page): Promise<string | null> => {
+  const words = await wordsSent(page, 930);
+  const hid = await hides(page);
+
+  return words === null && hid === 0
+    ? null
+    : `Escape with nothing typed in a screenshot with no words sent ${JSON.stringify(words)} and hid the shelf ${hid} times, not nothing and never`;
+};
+
 /** Escape in an entry that had words puts them back, and the shelf stays. */
 const escapeRevertsCheck = async (page: Page): Promise<string | null> => {
   const words = await wordsSent(page, WORDED_FILE);
@@ -15432,6 +15453,13 @@ const SCENES: readonly Scene[] = [
     check: escapeKeepsCheck,
     data: { view: ESCAPE_VIEW },
     name: "shelf-escape-wordless-details",
+    page: "shelf",
+  },
+  {
+    act: escapeUntyped,
+    check: escapeUntypedCheck,
+    data: { view: ESCAPE_VIEW },
+    name: "shelf-escape-wordless-untyped",
     page: "shelf",
   },
   {
