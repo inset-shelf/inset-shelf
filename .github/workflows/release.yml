@@ -1,26 +1,132 @@
 name: Release
 
-# Signing and publishing happen only for pushed v* tags. Pushes to main and pull
-# requests are built and tested by ci.yml, which never sees the signing key.
+# Two channels publish here. A pushed vX.Y.Z tag releases a stable version. A
+# nightly builds main once a day when the app changed since the last release,
+# or whenever someone runs this workflow. Pushes to main and pull requests are
+# built and tested by ci.yml, which never sees the signing key.
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*.*.*"
+      # Nightly tags. This workflow creates them with GITHUB_TOKEN, which starts no workflow anyway.
+      - "!v*-nightly.*"
+  schedule:
+    # Daily at 02:17 UTC. GitHub's scheduled runs are busiest at minute 0.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to release. Stable releases come only from a pushed vX.Y.Z tag.
+        type: choice
+        options: [nightly]
+        default: nightly
+      dry_run:
+        description: Dry run. Build without the signing key and publish nothing. Works from any branch.
+        type: boolean
+        default: false
 
+# Nightlies wait for each other, and each stable tag gets a group of its own, so
+# a nightly never holds up a stable release. A running release is never cancelled.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref_type == 'tag' && github.ref || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  # Decides the channel and version, whether there is anything to build, and the
+  # release notes. Setting the repository variable PAUSE_NIGHTLY to true skips
+  # scheduled runs, and every later job needs this one.
+  resolve:
+    name: Resolve
+    if: github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.resolve.outputs.build }}
+      channel: ${{ steps.resolve.outputs.channel }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The version, the change check and the notes read every tag and the history.
+          fetch-depth: 0
+          persist-credentials: false
+      # The release scripts use Node's own modules only, so nothing is installed.
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: 24
+          run-install: false
+      - id: resolve
+        name: Resolve the channel and version
+        env:
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          set -euo pipefail
+          release=apps/desktop/scripts/release/cli.ts
+          package_version="$(node -p 'require("./apps/desktop/package.json").version')"
+
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            channel=stable
+            version="${GITHUB_REF_NAME#v}"
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || { echo "::error::A stable tag is vX.Y.Z, not $GITHUB_REF_NAME."; exit 1; }
+            [ "$version" = "$package_version" ] \
+              || { echo "::error::$GITHUB_REF_NAME doesn't match package.json's $package_version."; exit 1; }
+            build=true
+          else
+            channel=nightly
+            if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Nightlies build main. Start a dry run to try another branch."
+              exit 1
+            fi
+            version="$(node "$release" nightly-version "$GITHUB_RUN_NUMBER" "$package_version")"
+            # Scheduled runs build only when the app changed since the last release
+            # of either channel. A manual run always builds.
+            previous="$(node "$release" previous-tag nightly)"
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              build="$(node "$release" app-changed "$previous")"
+            else
+              build=true
+            fi
+            echo "App changed since ${previous:-the first commit}: $build"
+          fi
+
+          echo "$channel $version, build: $build, dry run: $DRY_RUN"
+          {
+            echo "build=$build"
+            echo "channel=$channel"
+            echo "dry_run=$DRY_RUN"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: Write the release notes
+        if: steps.resolve.outputs.build == 'true'
+        env:
+          CHANNEL: ${{ steps.resolve.outputs.channel }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/release/cli.ts notes "$CHANNEL" --version "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.resolve.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 3
+
   package:
     name: Package (${{ matrix.name }})
-    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
     strategy:
       fail-fast: true
       matrix:
         include:
+          # electron-builder names the update feed after the version's channel:
+          # latest*.yml for X.Y.Z, nightly*.yml for X.Y.Z-nightly.*.
           - name: macOS
             os: macos-latest
             script: package:mac
@@ -29,6 +135,7 @@ jobs:
               apps/desktop/release/*.zip
               apps/desktop/release/*.blockmap
               apps/desktop/release/latest*.yml
+              apps/desktop/release/nightly*.yml
           - name: Windows
             os: windows-latest
             script: package:win
@@ -37,11 +144,13 @@ jobs:
               apps/desktop/release/*.zip
               apps/desktop/release/*.blockmap
               apps/desktop/release/latest*.yml
+              apps/desktop/release/nightly*.yml
     runs-on: ${{ matrix.os }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      # An ad-hoc build in the feed could never install over a signed one.
-      INSET_REQUIRE_SIGNING: "1"
+      # An ad-hoc build in a feed could never install over a signed one. A dry
+      # run publishes nothing, so it builds without the key.
+      INSET_REQUIRE_SIGNING: ${{ needs.resolve.outputs.dry_run == 'true' && '0' || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,14 +159,29 @@ jobs:
         with:
           node-version: 24
           cache: true
-      - name: Check tag matches package version
+      # A nightly's version lives only in this job's checkout. It is never committed.
+      - name: Set the version to ${{ needs.resolve.outputs.version }}
         shell: bash
-        run: test "v$(node -p 'require("./apps/desktop/package.json").version')" = "$GITHUB_REF_NAME"
-      # The signing key is given only to this step, only on macOS, only for a v* tag.
-      # The job still runs third-party setup actions before it, so the key lands in a
-      # temporary keychain that is deleted right after the build.
+        env:
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" = nightly ]; then
+            node -e '
+              const fs = require("node:fs");
+              const file = "apps/desktop/package.json";
+              const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+              manifest.version = process.argv[1];
+              fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
+            ' "$VERSION"
+          fi
+          test "$(node -p 'require("./apps/desktop/package.json").version')" = "$VERSION"
+      # The signing key is given only to this step, only on macOS, and never to a
+      # dry run. The job still runs third-party setup actions before it, so the
+      # key lands in a temporary keychain that is deleted right after the build.
       - name: Import the signing identity
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.resolve.outputs.dry_run != 'true'
         env:
           MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
           MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
@@ -80,38 +204,48 @@ jobs:
 
   publish:
     name: Publish
-    needs: package
-    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [resolve, package]
+    if: needs.resolve.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
-    # The only job that can write to the repository. It never sees the signing key.
+    # Writes to the repository. It never sees the signing key and runs no setup action.
     permissions:
       contents: write
     env:
+      CHANNEL: ${{ needs.resolve.outputs.channel }}
+      GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.resolve.outputs.version }}
+      VERSION: ${{ needs.resolve.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: notes
       - name: Pin the feed and add the stable installer names
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version: //p' dist/latest-mac.yml)"
-          test "$(sed -n 's/^version: //p' dist/latest.yml)" = "$version"
-          tag="v$version"
-          test "$tag" = "$GITHUB_REF_NAME"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          feed="$([ "$CHANNEL" = stable ] && echo latest || echo nightly)"
+          for file in "dist/$feed-mac.yml" "dist/$feed.yml"; do
+            test "$(sed -n 's/^version: //p' "$file")" = "$VERSION"
+          done
 
           .github/scripts/pin-feed-urls.sh \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag" \
-            dist/latest-mac.yml dist/latest.yml
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG" \
+            "dist/$feed-mac.yml" "dist/$feed.yml"
           # The site links these names under /releases/latest/download. The feed doesn't name them.
-          for target in mac-arm64.dmg mac-x64.dmg win-x64.exe; do
-            cp "dist/inset-shelf-$version-$target" "dist/Inset-Shelf-$target"
-          done
+          if [ "$CHANNEL" = stable ]; then
+            for target in mac-arm64.dmg mac-x64.dmg win-x64.exe; do
+              cp "dist/inset-shelf-$VERSION-$target" "dist/Inset-Shelf-$target"
+            done
+          fi
       # Covers every asset as uploaded, after the feed files were rewritten.
       - name: Write SHA256SUMS.txt
         run: |
@@ -120,9 +254,10 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS.txt | sed 's#^\./##' | LC_ALL=C sort \
             | xargs sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      # Installed apps read latest*.yml from /releases/latest/download, so the
-      # release stays a draft until every file is up, and it is published without
-      # becoming Latest. The promote job decides Latest for every tag in turn.
+      # Installed apps read their feed from a release, so the release stays a
+      # draft until every file is up, and it is published without becoming
+      # Latest. A nightly is a pre-release, which never becomes Latest. For a
+      # stable release the promote job decides Latest, for every tag in turn.
       - name: Publish the versioned release
         run: |
           set -euo pipefail
@@ -133,15 +268,83 @@ jobs:
               exit 0
               ;;
             missing)
-              gh release create "$TAG" --verify-tag \
-                --draft \
-                --latest=false \
-                --title "Inset Shelf $TAG" \
-                --notes-file .github/release-notes.md
+              if [ "$CHANNEL" = stable ]; then
+                gh release create "$TAG" --verify-tag --draft --latest=false \
+                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
+              else
+                # Publishing the draft creates the tag on the commit this run built.
+                gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
+              fi
               ;;
           esac
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest=false
+
+  # Nightly installs read nightly-mac.yml and nightly.yml from the fixed `nightly`
+  # release. Each run points them at the highest published release of either
+  # channel, so nightly users get every stable release too, and a run that
+  # finishes late or is re-run never moves the feed back. Setting the update
+  # channel turns on downgrades in electron-updater, so a feed that went back
+  # would downgrade nightly installs. One update runs at a time across all runs.
+  nightly-feed:
+    name: Update the nightly feed
+    needs: [resolve, publish]
+    if: needs.resolve.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-nightly-feed
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Point the nightly feed at the newest release
+        run: |
+          set -euo pipefail
+          # The sort key follows X.Y.Z with 1 for a stable release and with 0.<date>.<run>
+          # for a nightly, so sort -V puts X.Y.Z above its own nightlies, as SemVer does.
+          newest="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
+            | sed -nE \
+              -e 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1.1.0.0 &/p' \
+              -e 's/^v([0-9]+\.[0-9]+\.[0-9]+)-nightly\.([0-9]+)\.([0-9]+)$/\1.0.\2.\3 &/p' \
+            | sort -V | tail -n 1 | cut -d ' ' -f 2)"
+          test -n "$newest"
+          version="${newest#v}"
+
+          mkdir feed
+          if ! gh release view nightly --json tagName > /dev/null 2> "$RUNNER_TEMP/feed.err"; then
+            grep -q 'release not found' "$RUNNER_TEMP/feed.err" || { cat "$RUNNER_TEMP/feed.err" >&2; exit 1; }
+            gh release create nightly --prerelease --latest=false --title "Nightly update feed" \
+              --notes "Apps on the nightly channel read \`nightly-mac.yml\` and \`nightly.yml\` here. They point at the newest nightly or stable release. Don't delete this release. Nightly builds are the releases marked Pre-release."
+          fi
+          # A feed that is missing or half updated reads as out of date.
+          gh release download nightly --dir feed --pattern 'nightly*.yml' 2> /dev/null || true
+          if [ "$(sed -n 's/^version: //p' feed/nightly-mac.yml 2> /dev/null)" = "$version" ] \
+            && [ "$(sed -n 's/^version: //p' feed/nightly.yml 2> /dev/null)" = "$version" ]; then
+            echo "The nightly feed already offers $newest."
+            exit 0
+          fi
+
+          rm -f feed/*
+          # Each release's feed is pinned to its own files, so a copy stays valid.
+          case "$newest" in
+            *-nightly.*)
+              gh release download "$newest" --dir feed --pattern nightly-mac.yml --pattern nightly.yml
+              ;;
+            *)
+              gh release download "$newest" --dir feed --pattern latest-mac.yml --pattern latest.yml
+              mv feed/latest-mac.yml feed/nightly-mac.yml
+              mv feed/latest.yml feed/nightly.yml
+              ;;
+          esac
+          for file in feed/nightly-mac.yml feed/nightly.yml; do
+            test "$(sed -n 's/^version: //p' "$file")" = "$version"
+          done
+          echo "Pointing the nightly feed at $newest."
+          gh release upload nightly feed/nightly-mac.yml feed/nightly.yml --clobber
 
   # One promotion runs at a time across all tags (the workflow's own concurrency
   # is per tag). Each marks the highest published vX.Y.Z as Latest, whichever tag
@@ -149,8 +352,8 @@ jobs:
   # promotion GitHub skips as superseded never leave Latest on an older version.
   promote:
     name: Promote Latest
-    needs: publish
-    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [resolve, publish]
+    if: needs.resolve.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     concurrency:
       group: release-promote-latest
