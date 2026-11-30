@@ -59,8 +59,19 @@ const note = (text: string, context: ItemContext | null): MainOp => ({
   via: "selection",
 });
 
-/** Three notes captured on the docs page, and one from nowhere. */
-const shelf = (): ShelfDoc => {
+const FROM_DOCS = [uuid(11), uuid(12), uuid(13)];
+
+/** What `also` adds to the shelf, in order. */
+const FROM_TWIN = [uuid(15), uuid(16)];
+
+/** Two notes captured on the second tab. */
+const ON_TWIN: readonly MainOp[] = [
+  note("Where the docs start", TWIN),
+  note("The same title, another page", TWIN),
+];
+
+/** The shelf's here over a front window the test changes; null in front is one of Inset's own windows. The shelf holds three notes captured on the docs page, one from nowhere, then `also`. */
+const beside = (also: readonly MainOp[] = []) => {
   let next = 10;
 
   const env = {
@@ -69,30 +80,31 @@ const shelf = (): ShelfDoc => {
     now: () => new Date("2026-11-28T20:26:00.000Z"),
   };
 
-  const ops: readonly MainOp[] = [
+  let doc: ShelfDoc = emptyShelf(SectionIdSchema.parse(uuid(1)));
+
+  /** The shelf carries `op` out; the id of the note it made, where it made one. */
+  const apply = (op: ShelfOp | MainOp) => {
+    const result = applyOp(doc, op, env, []);
+
+    ({ doc } = result);
+
+    return result.addedId;
+  };
+
+  for (const op of [
     note("A small side window", DOCS),
     note("screenshots, from a card", DOCS),
     note("screenshots, from a card that appears", DOCS),
     note("asdf", null),
-  ];
-
-  let doc = emptyShelf(SectionIdSchema.parse(uuid(1)));
-
-  for (const op of ops) {
-    ({ doc } = applyOp(doc, op, env, []));
+    ...also,
+  ]) {
+    apply(op);
   }
 
-  return doc;
-};
-
-const FROM_DOCS = [uuid(11), uuid(12), uuid(13)];
-
-/** The shelf's here over a front window the test changes; null in front is one of Inset's own windows. */
-const beside = () => {
-  const doc = shelf();
   let front: ItemContext | null = null;
   let changes = 0;
   let held: Promise<unknown> | null = null;
+  let heldAddress: Promise<unknown> | null = null;
 
   const here = createShelfHere({
     changed: () => {
@@ -106,7 +118,7 @@ const beside = () => {
           ? null
           : { bounds: null, source: address ? front : cheap(front) };
 
-      await held;
+      await (address ? (heldAddress ?? held) : held);
 
       return seen;
     },
@@ -121,8 +133,8 @@ const beside = () => {
   });
 
   return {
+    apply,
     changes: () => changes,
-    doc,
     /** The user clicks from the shelf into `window`, and back into the shelf `ms` later. */
     glanceAt: async (window: ItemContext, ms: number) => {
       front = window;
@@ -134,6 +146,18 @@ const beside = () => {
       await vi.advanceTimersByTimeAsync(SETTLE_MS);
     },
     here,
+    /** Reads of a page's address from now on stay out, each with the page it saw, until the returned call lets them finish. A read without it comes back at once. */
+    holdAddressReads: (): (() => Promise<void>) => {
+      const gate = new EventTarget();
+
+      heldAddress = once(gate, "open");
+
+      return async () => {
+        heldAddress = null;
+        gate.dispatchEvent(new Event("open"));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    },
     /** Reads from now on stay out, each with the window it saw, until the returned call lets them finish. */
     holdReads: (): (() => Promise<void>) => {
       const gate = new EventTarget();
@@ -299,6 +323,52 @@ describe(createShelfHere, () => {
 
     expect(here.here()?.seq).toBe(chip);
     expect(here.typed(compose(chip))).toMatchObject({ context: DOCS });
+  });
+
+  it("drops the docs page's notes after a click into T3 Code and back into the shelf while the docs page's address is still being read", async () => {
+    const { glanceAt, here, holdAddressReads } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+    const release = holdAddressReads();
+
+    await glanceAt(DOCS, 400);
+    await glanceAt(T3_CODE, 400);
+    await release();
+
+    expect(here.here()).toBeNull();
+    expect(here.typed(compose(chip))).toStrictEqual(compose(chip));
+  });
+
+  it("shows a new chip for the second tab when both tabs hold notes, and a note typed under the first chip gets no source from the second tab", async () => {
+    const { here, switchTo } = beside(ON_TWIN);
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    expect(here.here()?.ids).toStrictEqual([...FROM_DOCS, ...FROM_TWIN]);
+
+    await switchTo(TWIN);
+
+    expect(here.here()?.ids).toStrictEqual(FROM_TWIN);
+    expect(here.here()?.seq).not.toBe(chip);
+    expect(here.typed(compose(chip))).toStrictEqual(compose(chip));
+  });
+
+  it("keeps a note typed and checked under the chip from here once the docs page's address is read", async () => {
+    const { apply, here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+    const typed = apply(here.typed(compose(chip)));
+
+    expect(typed).not.toBeNull();
+
+    apply({ id: ItemIdSchema.parse(typed), type: "toggleDone" });
+    await switchTo(DOCS);
+
+    expect(here.here()?.ids).toStrictEqual([...FROM_DOCS, typed]);
+    expect(here.here()?.seq).toBe(chip);
   });
 
   it("leaves the shelf reopened beside T3 Code alone when a read of the docs page begun before it finishes after", async () => {
