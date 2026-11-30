@@ -14457,6 +14457,22 @@ const SCENES: readonly Scene[] = [
     width: NARROWEST,
   },
   {
+    // Words on two lines: the notice shows the first, cut short, on its one line.
+    act: async (page) => {
+      await select(page, 11);
+      await item(page, 11).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Login screen", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-lines",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
     act: async (page) => {
       await select(page, 11);
       await item(page, 11).scrollIntoViewIfNeeded();
