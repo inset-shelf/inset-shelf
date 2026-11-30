@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -11,7 +12,11 @@ import path from "node:path";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createDragStaging, createShotStaging } from "./exports";
+import {
+  createClipboardStaging,
+  createDragStaging,
+  createShotStaging,
+} from "./exports";
 
 // Staging never draws a picture.
 vi.mock(import("electron"), () => ({}));
@@ -110,6 +115,29 @@ describe(createShotStaging, () => {
     }).toStrictEqual({
       copy: true,
       filtered: false,
+    });
+  });
+});
+
+describe(createClipboardStaging, () => {
+  it("stages a copied file and a copied picture under their names, resolving once the bytes are in place", async () => {
+    const temp = mkdtempSync(path.join(tmpdir(), "inset-staging-"));
+    const stored = path.join(temp, "stored.pdf");
+    const staging = createClipboardStaging(temp);
+
+    writeFileSync(stored, "offer");
+
+    const file = await staging.copy("copy-1", "Offer 2026-114.pdf", stored);
+    const picture = await staging.write("copy-1", "floor plan.png", PNG);
+
+    expect({
+      file: readFileSync(file, "utf-8"),
+      names: [path.basename(file), path.basename(picture)],
+      picture: new Uint8Array(readFileSync(picture)),
+    }).toStrictEqual({
+      file: "offer",
+      names: ["Offer 2026-114.pdf", "floor plan.png"],
+      picture: PNG,
     });
   });
 });

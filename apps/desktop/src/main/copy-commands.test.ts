@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
@@ -266,6 +267,8 @@ const setup = async (
   // The name each picture or file was staged under, and names whose file can't be read.
   const staged: string[] = [];
   const unreadable = new Set<string>();
+  // While `hold` is set, each staging waits for the test's "go".
+  const staging = { hold: false, next: new EventTarget() };
 
   const commands = createCopyCommands({
     home: "/Users/someone",
@@ -288,8 +291,12 @@ const setup = async (
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
     },
-    stageAttachment: (_id, _attachment, name) => {
+    stageAttachment: async (_id, _attachment, name) => {
       staged.push(name);
+
+      if (staging.hold) {
+        await once(staging.next, "go");
+      }
 
       return unreadable.has(name) ? null : `/tmp/staged/${name}`;
     },
@@ -412,6 +419,7 @@ const setup = async (
     pngs,
     savedText,
     staged,
+    staging,
     timers,
     unreadable,
     written,
@@ -1264,6 +1272,62 @@ describe(createCopyCommands, () => {
         noStem,
         `a.${"x".repeat(251)} 2`,
       ],
+    });
+  });
+
+  it("stages an entry's files one at a time while the app goes on, in order, and writes the clipboard only once the last is staged", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      attachedFile(74),
+      attachedFile(76),
+      attachedFile(78),
+    ]);
+    shelf.staging.hold = true;
+
+    const copy = shelf.commands.copy(shelf.items.text);
+    const seen: { staged: number; written: number }[] = [];
+
+    for (const _file of [74, 76, 78]) {
+      // oxlint-disable-next-line no-await-in-loop -- each file is staged once the one before it is.
+      await sleep(0);
+      seen.push({
+        staged: shelf.staged.length,
+        written: shelf.written.length,
+      });
+      shelf.staging.next.dispatchEvent(new Event("go"));
+    }
+
+    await expect(copy).resolves.toStrictEqual({ ok: true });
+    expect(seen).toStrictEqual([
+      { staged: 1, written: 0 },
+      { staged: 2, written: 0 },
+      { staged: 3, written: 0 },
+    ]);
+    await expect(formats(shelf.written[0]?.[0])).resolves.toStrictEqual({
+      [MAC_FILE]: stagedUrl("Quote 74.pdf"),
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList("Quote 76.pdf", "Quote 78.pdf"),
+    });
+  });
+
+  it("stops staging at a file that can't be read, and copies nothing", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      attachedFile(74),
+      attachedFile(76),
+      attachedFile(78),
+    ]);
+    shelf.unreadable.add("Quote 76.pdf");
+
+    await expect(shelf.commands.copy(shelf.items.text)).resolves.toStrictEqual({
+      message: "The file can’t be read.",
+      ok: false,
+    });
+    expect({ staged: shelf.staged, written: shelf.written }).toStrictEqual({
+      staged: ["Quote 74.pdf", "Quote 76.pdf"],
+      written: [],
     });
   });
 
