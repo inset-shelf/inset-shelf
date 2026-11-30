@@ -3,8 +3,8 @@ import {
   hereOf,
   hereWith,
   holdsPagesFrom,
+  openingAt,
   openingOf,
-  samePlace,
   typedNote,
 } from "@shared/recall";
 import type { Opening } from "@shared/recall";
@@ -61,16 +61,16 @@ export const createShelfHere = (deps: {
     allowed: deps.visible,
     idleSeconds: deps.idleSeconds,
     onArrived: ({ source }) => {
+      const before = opening;
+
       // Still the window the opening names: it keeps its chip, and a note typed under it.
-      if (opening !== null && samePlace(opening.context, source) !== null) {
-        return;
+      opening = before === null ? null : openingAt(before, deps.doc(), source);
+
+      if (opening === null) {
+        beside(source);
       }
 
-      const had = opening !== null;
-
-      beside(source);
-
-      if (had || opening !== null) {
+      if (opening !== before) {
         deps.changed();
       }
     },
