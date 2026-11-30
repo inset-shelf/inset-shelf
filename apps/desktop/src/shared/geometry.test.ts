@@ -5,6 +5,7 @@ import {
   dockShelf,
   noticeBesidePointer,
   noticeInWindowCorner,
+  placeShotCard,
   resizeAtCorner,
   pt,
   rect,
@@ -249,6 +250,56 @@ describe(workAreaOf, () => {
     expect(workAreaOf(rect(-8, -8, 1936, 1048), [left, main])).toStrictEqual(
       main
     );
+  });
+});
+
+describe(placeShotCard, () => {
+  const card = size<"screen">(280, 200);
+  const main = rect<"screen">(0, 0, 1920, 1032);
+  const left = rect<"screen">(-1920, 0, 1920, 1080);
+
+  it("sits left of the shelf, its bottom on the shelf's", () => {
+    expect(
+      placeShotCard(card, rect(1101, 127, 340, 620), [main], main)
+    ).toStrictEqual(rect(809, 547, 280, 200));
+  });
+
+  it("sits right of a shelf with no room on its left", () => {
+    expect(
+      placeShotCard(card, rect(0, 127, 340, 620), [main], main)
+    ).toStrictEqual(rect(352, 547, 280, 200));
+  });
+
+  it("sits beside a shelf on a display left of the main one", () => {
+    expect(
+      placeShotCard(card, rect(-992, 90, 340, 620), [main, left], main)
+    ).toStrictEqual(rect(-1284, 510, 280, 200));
+  });
+
+  it("sits in the bottom right corner under the pointer without a shelf", () => {
+    expect(placeShotCard(card, null, [main, left], left)).toStrictEqual(
+      rect(-292, 868, 280, 200)
+    );
+  });
+
+  it("sits under the pointer when the shelf is off every display", () => {
+    expect(
+      placeShotCard(card, rect(-31_983, 206, 340, 620), [main, left], main)
+    ).toStrictEqual(rect(1628, 820, 280, 200));
+  });
+
+  it.each([
+    ["flush with the right edge", rect<"screen">(260, 100, 340, 620)],
+    ["flush with the left edge", rect<"screen">(0, 100, 340, 620)],
+    ["partly off the right edge", rect<"screen">(400, 100, 340, 620)],
+    ["partly below the bottom edge", rect<"screen">(260, 400, 340, 620)],
+    ["partly above the top edge", rect<"screen">(260, -500, 340, 620)],
+  ])("stays on a narrow display beside a shelf %s", (_name, shelf) => {
+    const narrow = rect<"screen">(0, 0, 600, 800);
+
+    expect(
+      within(placeShotCard(card, shelf, [narrow], narrow), narrow)
+    ).toBeTruthy();
   });
 });
 
