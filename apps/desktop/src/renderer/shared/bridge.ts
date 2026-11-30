@@ -1,4 +1,5 @@
 import type {
+  CaptureContract,
   DrawingContract,
   OnboardingContract,
   PickerContract,
@@ -12,10 +13,14 @@ import type { Client } from "@shared/ipc";
 /** The shelf's methods as the page sees them: addFiles is only reachable through insetFiles (src/preload/shelf.ts). */
 type ShelfClient = Omit<Client<ShelfContract>, "addFiles">;
 
+/** Quick capture's methods as the page sees them: addFiles is only reachable through insetFiles (src/preload/capture.ts). */
+type CaptureClient = Omit<Client<CaptureContract>, "addFiles">;
+
 declare global {
   // Each window's preload exposes exactly one of these (see src/preload/expose.ts).
   interface Window {
     readonly insetShelf?: ShelfClient;
+    readonly insetCapture?: CaptureClient;
     readonly insetToast?: Client<ToastContract>;
     readonly insetScreenshot?: Client<ScreenshotContract>;
     readonly insetDrawing?: Client<DrawingContract>;
@@ -41,6 +46,9 @@ const require = <T>(api: T | undefined, where: string): T => {
 
 export const shelfBridge = (): ShelfClient =>
   require(window.insetShelf, "shelf window");
+
+export const captureBridge = (): CaptureClient =>
+  require(window.insetCapture, "quick capture window");
 
 export const screenshotBridge = (): Client<ScreenshotContract> =>
   require(window.insetScreenshot, "screenshot card");

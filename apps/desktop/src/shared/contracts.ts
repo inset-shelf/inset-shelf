@@ -13,10 +13,12 @@ import type { SettingsView } from "./settings";
 import {
   ItemIdSchema,
   PinsSchema,
+  SectionIdSchema,
   ShelfOpSchema,
+  TEXT_MAX,
   WindowIdSchema,
 } from "./shelf";
-import type { ItemId, ShelfDoc } from "./shelf";
+import type { ItemContext, ItemId, SectionId, ShelfDoc } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
 import type { TutorialView } from "./tutorial";
 
@@ -298,6 +300,34 @@ export interface ToastView {
   readonly tone: NoticeTone;
 }
 
+export interface SectionSummary {
+  readonly id: SectionId;
+  readonly name: string;
+}
+
+export interface AddMenuShortcuts {
+  readonly newDrawing: string | null;
+  readonly newWindowLink: string | null;
+}
+
+export interface CaptureSelection {
+  readonly text: string;
+  readonly context: ItemContext | null;
+}
+
+/** What the floating Quick Capture window shows. */
+export interface CaptureView {
+  readonly seq: number;
+  readonly selection: CaptureSelection | null;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
+}
+
+export type CaptureSubmitResult =
+  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: false; readonly message: string };
+
 /** A new screenshot on its card beside the shelf. */
 export interface ScreenshotView {
   /** Changes with every screenshot; actions name it, so they never reach a newer one. */
@@ -305,9 +335,71 @@ export interface ScreenshotView {
   readonly imageUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
 }
 
 const Seq = z.number().int().min(0);
+
+const ScreenshotSaveInput = z.object({
+  note: z.string().max(TEXT_MAX).optional(),
+  sectionId: SectionIdSchema.optional(),
+  seq: Seq,
+});
+
+const LocalPathsInput = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(4096)
+      .refine(isLocalAbsolutePath, "Not an absolute local path")
+  )
+  .min(1)
+  .max(50);
+
+export const captureContract = defineContract({
+  events: { view: event<CaptureView | null>() },
+  global: "insetCapture",
+  methods: {
+    /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
+    addFiles: invoke(LocalPathsInput, out<ActionResult>()),
+    attachFiles: send(Seq),
+    dismiss: send(Seq),
+    fitHeight: send(z.number().int().min(80).max(700)),
+    getView: invoke(z.void(), out<CaptureView | null>()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(Seq),
+    newWindowLink: send(Seq),
+    openShelf: send(Seq),
+    pasteImage: invoke(
+      z.object({
+        bytes: z
+          .instanceof(Uint8Array)
+          .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
+    selectSection: send(SectionIdSchema),
+    setHasDraft: send(z.boolean()),
+    submit: invoke(
+      z.object({
+        keepSelection: z.boolean(),
+        sectionId: SectionIdSchema,
+        seq: Seq,
+        text: z.string().max(TEXT_MAX),
+      }),
+      out<CaptureSubmitResult>()
+    ),
+  },
+  name: "capture",
+});
+
+export type CaptureContract = typeof captureContract;
 
 export const toastContract = defineContract({
   events: { view: event<ToastView>() },
@@ -327,9 +419,10 @@ export const screenshotContract = defineContract({
   global: "insetScreenshot",
   methods: {
     ...tutorialMethods,
-    addToShelf: send(Seq),
+    addToShelf: send(ScreenshotSaveInput),
     /** Adds it to the shelf and opens it to draw on. */
-    annotate: send(Seq),
+    annotate: send(ScreenshotSaveInput),
+    attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
@@ -337,10 +430,16 @@ export const screenshotContract = defineContract({
     hold: send(Seq),
     /** The pointer is on the card, which then stays. */
     hover: send(z.boolean()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(Seq),
+    newWindowLink: send(Seq),
+    openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
+    selectSection: send(SectionIdSchema),
     /** Drags the screenshot out as a file. */
     startDrag: send(Seq),
+    typing: send(z.boolean()),
   },
   name: "screenshot",
 });

@@ -10,6 +10,7 @@ export type PageName =
   | "settings"
   | "picker"
   | "screenshot"
+  | "capture"
   | "onboarding";
 
 export type InsetRequest =

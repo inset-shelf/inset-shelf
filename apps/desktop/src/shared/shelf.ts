@@ -667,6 +667,10 @@ export type MainOp =
       readonly context: ItemContext | null;
       /** Windows linked from the start, for a new window link. */
       readonly windows?: readonly WindowRef[];
+      /** Thought or caption added alongside a captured selection. */
+      readonly description?: string;
+      /** Target section; falls back to the active section when omitted or unknown. */
+      readonly sectionId?: SectionId;
     }
   | {
       readonly type: "addImage";
@@ -676,6 +680,10 @@ export type MainOp =
       readonly source: string | null;
       readonly via: ImageItem["via"];
       readonly context: ItemContext | null;
+      /** Caption typed alongside a screenshot or pasted image. */
+      readonly note?: string;
+      /** Target section; falls back to the active section when omitted or unknown. */
+      readonly sectionId?: SectionId;
     }
   | {
       readonly type: "addFile";
@@ -758,6 +766,16 @@ const sectionNamed = (doc: ShelfDoc, name: string): Section | undefined =>
   doc.sections.find(
     (section) => section.name.toLowerCase() === name.toLowerCase()
   );
+
+/** Returns `requested` if that section exists in `doc`, otherwise `doc.activeSectionId`. */
+export const resolveSectionId = (
+  doc: ShelfDoc,
+  requested?: SectionId
+): SectionId =>
+  requested !== undefined &&
+  doc.sections.some((section) => section.id === requested)
+    ? requested
+    : doc.activeSectionId;
 
 /** New items go to the section with this name, made at the end if there is none. */
 const addSection = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
@@ -947,6 +965,7 @@ const addText = (
     color: null,
     context: op.context,
     createdAt: env.now().toISOString(),
+    description: (op.description ?? "").trim().slice(0, DESCRIPTION_MAX),
     done: false,
     html: op.html !== null && op.html.length <= HTML_MAX ? op.html : null,
     id: env.newItemId(),
@@ -958,7 +977,7 @@ const addText = (
         : linksInHtml(op.html).filter(
             (link) => LinkSchema.safeParse(link).success
           ),
-    sectionId: doc.activeSectionId,
+    sectionId: resolveSectionId(doc, op.sectionId),
     text: op.text.slice(0, TEXT_MAX),
     via: op.via,
     windows: (op.windows ?? []).slice(0, WINDOWS_MAX),
@@ -1279,9 +1298,9 @@ export const applyOp = (
         id: env.newItemId(),
         image: op.image,
         kind: "image",
-        note: "",
+        note: (op.note ?? "").trim().slice(0, TEXT_MAX),
         pins: clampPins(op.pins, op.image),
-        sectionId: doc.activeSectionId,
+        sectionId: resolveSectionId(doc, op.sectionId),
         source: op.source,
         title: null,
         via: op.via,

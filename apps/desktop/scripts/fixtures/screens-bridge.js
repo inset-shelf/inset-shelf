@@ -406,3 +406,37 @@ if (page === "drawing") {
     nothing
   );
 }
+
+if (page === "capture") {
+  globalThis.insetCapture = withFallback(
+    {
+      dismiss: logged("dismiss", nothing),
+      fitHeight: nothing,
+      getView: resolved(data.view),
+      menuOpen: nothing,
+      on,
+      selectSection: logged("selectSection", nothing),
+      setHasDraft: nothing,
+      submit: logged("submit", ok),
+    },
+    nothing
+  );
+  globalThis.insetFiles = { add: () => Promise.resolve(null) };
+}
+
+if (page === "screenshot") {
+  globalThis.insetScreenshot = withFallback(
+    {
+      addToShelf: logged("addToShelf", nothing),
+      annotate: logged("annotate", nothing),
+      copy: logged("copy", nothing),
+      dismiss: logged("dismiss", nothing),
+      getTutorial: resolved(data.tutorial),
+      getView: resolved(data.view),
+      on,
+      selectSection: logged("selectSection", nothing),
+      tutorial: logged("tutorial", nothing),
+    },
+    nothing
+  );
+}

@@ -47,7 +47,7 @@ export interface ShortcutDefinition {
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   captureSelection: {
     default: "DoubleShift",
-    label: "Save the selected text, or show the shelf",
+    label: "Save the selected text, or open Quick Capture",
     scope: "global",
   },
   copyAsList: {

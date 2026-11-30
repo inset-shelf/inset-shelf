@@ -264,6 +264,126 @@ describe(applyOp, () => {
     });
   });
 
+  it("adds text with a description and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          description: "  Check pricing tier  ",
+          html: null,
+          sectionId: INBOX,
+          text: "Selected quote",
+          type: "addText",
+          via: "selection",
+        },
+        {
+          context: null,
+          description: "  Ignored unknown section  ",
+          html: null,
+          sectionId: unknownId,
+          text: "Falls back to active",
+          type: "addText",
+          via: "selection",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      description: "Check pricing tier",
+      kind: "text",
+      sectionId: INBOX,
+      text: "Selected quote",
+      via: "selection",
+    });
+    expect(doc.items[1]).toMatchObject({
+      description: "Ignored unknown section",
+      kind: "text",
+      sectionId: laterId,
+      text: "Falls back to active",
+    });
+  });
+
+  it("adds images with a note and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const image = {
+      file: `${uuid(51)}.png`,
+      heightPx: 400,
+      pixelsPerDip: 1,
+      widthPx: 600,
+    };
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          image,
+          note: "  Layout spacing bug  ",
+          pins: [],
+          sectionId: INBOX,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+        {
+          context: null,
+          image,
+          note: "  Fallback section  ",
+          pins: [],
+          sectionId: unknownId,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      kind: "image",
+      note: "Layout spacing bug",
+      sectionId: INBOX,
+      via: "screenshot",
+    });
+    expect(doc.items[1]).toMatchObject({
+      kind: "image",
+      note: "Fallback section",
+      sectionId: laterId,
+      via: "screenshot",
+    });
+  });
+
   it("ignores a blank selection and edits that target the wrong kind", () => {
     expect(
       apply(start, [

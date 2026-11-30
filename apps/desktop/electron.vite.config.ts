@@ -24,6 +24,7 @@ export default defineConfig({
       isolatedEntries: true,
       rolldownOptions: {
         input: {
+          capture: path.resolve(preload, "capture.ts"),
           drawing: path.resolve(preload, "drawing.ts"),
           onboarding: path.resolve(preload, "onboarding.ts"),
           picker: path.resolve(preload, "picker.ts"),
@@ -45,6 +46,7 @@ export default defineConfig({
         /\.(?:woff2?|ttf|otf)$/u.test(file) ? false : undefined,
       rolldownOptions: {
         input: {
+          capture: path.resolve(renderer, "capture.html"),
           drawing: path.resolve(renderer, "drawing.html"),
           onboarding: path.resolve(renderer, "onboarding.html"),
           picker: path.resolve(renderer, "picker.html"),
