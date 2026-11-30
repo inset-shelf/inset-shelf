@@ -17,6 +17,8 @@ import type { WriteResult } from "./shelf-store";
  * none lands over another that is still on its way there. A copy whose turn
  * comes after a newer one was written stands back. A newer copy that wrote
  * nothing, still waiting, refused or failed, holds no older one back.
+ * Edit › Copy alone waits for no turn: the field copies what is selected
+ * when it is chosen, and every copy still waiting then stands back.
  * clipboard-writers.test.ts fails when any other file writes the clipboard.
  */
 
@@ -75,11 +77,12 @@ export interface CopyGate {
    * screenshot card's, and a new drawing's. A shelf that can't be saved
    * doesn't stop it, so nothing waits for a save.
    */
-  readonly copyOwn: (data: ClipboardData) => Promise<ActionResult>;
+  readonly copyOwn: (data: ClipboardData) => Promise<CopyResult>;
   /**
-   * Edit › Copy inside a text field: the words selected there, as any app
-   * copies them. They are on screen, not the shelf's saved items, so no save
-   * is waited for.
+   * Edit › Copy inside a text field: the words selected there now, as any
+   * app copies them, at once. They are on screen, not the shelf's saved
+   * items, so no save is waited for, and no turn: by a later one the
+   * selection could be another.
    */
   readonly copySelection: (contents: Pick<WebContents, "copy">) => void;
   /** Double Shift empties the clipboard before it copies the selection in front, once a write still on its way has landed. */
@@ -124,15 +127,29 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     return await turn;
   };
 
-  /** Only a write the clipboard took counts as written: one it refused holds no older copy back. */
+  /** Edit › Copy waits for no turn, so a write that ends after it must not count as the newer one. */
+  const took = (ticket: number): void => {
+    wrote = Math.max(wrote, ticket);
+  };
+
+  /**
+   * A copy at its turn. A newer one still on its way to the clipboard when
+   * this one was ready has landed by now, and this one stands back. Only a
+   * write the clipboard took counts as written: one it refused holds no
+   * older copy back.
+   */
   const put = async (
     data: ClipboardData,
     ticket: number
-  ): Promise<ActionResult> => {
+  ): Promise<CopyResult> => {
+    if (ticket < wrote) {
+      return { ok: false, superseded: true };
+    }
+
     try {
       deps.onWrite();
       await deps.clipboard.write([deps.toItem(data)]);
-      wrote = ticket;
+      took(ticket);
 
       return { ok: true };
     } catch (error) {
@@ -140,11 +157,7 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     }
   };
 
-  /**
-   * A write that waits for nothing but its turn. Its ticket and its turn are
-   * taken together, so no newer write is ever ahead of it and it never
-   * stands back.
-   */
+  /** A write that waits for nothing but its turn, which it takes with its ticket. */
   const writeInTurn = async (
     write: () => void | Promise<void>
   ): Promise<void> => {
@@ -153,7 +166,7 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     await inTurn(async () => {
       deps.onWrite();
       await write();
-      wrote = ticket;
+      took(ticket);
     });
   };
 
@@ -164,9 +177,9 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
       });
     },
     copySelection: (contents) => {
-      void writeInTurn(() => {
-        contents.copy();
-      });
+      deps.onWrite();
+      contents.copy();
+      took(take());
     },
     copy: async (ids, payload) => {
       const ticket = take();
@@ -204,12 +217,7 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
         }
       }
 
-      // Asked at its turn: a newer copy still on its way to the clipboard when this one was ready has landed by now.
-      return await inTurn(async () =>
-        ticket < wrote
-          ? { ok: false, superseded: true }
-          : await put(built.data, ticket)
-      );
+      return await inTurn(async () => await put(built.data, ticket));
     },
     copyOwn: async (data) => {
       const ticket = take();

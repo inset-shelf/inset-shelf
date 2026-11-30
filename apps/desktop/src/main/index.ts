@@ -2596,8 +2596,10 @@ const start = async (): Promise<void> => {
           const copied = await copies.copyScreenshot(current.png);
 
           if (!copied.ok) {
-            // The card stays, so the screenshot isn't lost.
-            notify(copied.message, "failed");
+            // The card stays, so the screenshot isn't lost. A copy a newer one took the place of says nothing.
+            if (!("superseded" in copied)) {
+              notify(copied.message, "failed");
+            }
 
             return;
           }
