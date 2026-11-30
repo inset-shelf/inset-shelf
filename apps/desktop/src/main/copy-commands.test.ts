@@ -23,10 +23,13 @@ import type {
 } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
+import { readableClipboard, sameClipboard } from "./clipboard-match";
 import { createCopyCommands } from "./copy-commands";
 import type { CopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
 import type { ClipboardContents } from "./copy-gate";
+import { captureSelection } from "./selection";
+import type { SelectionResult } from "./selection";
 import { createShelfController } from "./shelf-controller";
 import { openShelfStore } from "./shelf-store";
 import type { SaveResult, StoreFs, WriteResult } from "./shelf-store";
@@ -511,18 +514,71 @@ const QUEUED_WRITES: readonly OtherWrite[] = [
   [
     "Double Shift emptying the clipboard for the selection in front",
     async (shelf) => {
-      await shelf.gate.clearForSelection();
+      await shelf.gate.selectionTurn(async (clipboard) => {
+        clipboard.clear();
+        await Promise.resolve();
+      });
     },
     [],
   ],
   [
     "Double Shift putting back what the clipboard held",
     async (shelf) => {
-      await shelf.gate.restore([{ "text/plain": new Blob(["before"]) }]);
+      await shelf.gate.selectionTurn(async (clipboard) => {
+        clipboard.clear();
+        await clipboard.restore([{ "text/plain": new Blob(["before"]) }]);
+      });
     },
     [{ "text/plain": "before" }],
   ],
 ];
+
+const plainText = async (
+  items: readonly ClipboardContents[]
+): Promise<string> => (await formats(items[0]))["text/plain"] ?? "";
+
+/**
+ * A Double Shift over the shelf's clipboard: the app in front copies
+ * "in front". `copied` runs as that copy is sent, `read` once the capture
+ * has read it and before it puts the clipboard back.
+ */
+const doubleShift = async (
+  shelf: Shelf,
+  during: { readonly copied?: () => void; readonly read?: () => void } = {}
+): Promise<SelectionResult> => {
+  let time = 0;
+
+  return await captureSelection<readonly ClipboardContents[]>({
+    content: async (snapshot) => ({
+      cut: false,
+      files: [],
+      html: "",
+      text: await plainText(snapshot),
+    }),
+    copy: () => {
+      shelf.clip.holds = [{ "text/plain": new Blob(["in front"]) }];
+      during.copied?.();
+    },
+    holds: sameClipboard,
+    now: () => time,
+    readFiles: async () => await Promise.resolve([]),
+    readHtml: async () => await Promise.resolve(""),
+    readSource: async () => {
+      during.read?.();
+
+      return await Promise.resolve("");
+    },
+    readText: async () => await plainText(shelf.clip.holds),
+    readable: readableClipboard,
+    same: sameClipboard,
+    snapshot: async () => await Promise.resolve([...shelf.clip.holds]),
+    turn: shelf.gate.selectionTurn,
+    wait: async (ms) => {
+      time += ms;
+      await sleep(0);
+    },
+  });
+};
 
 /** Every way the app changes the clipboard besides a copy of entries. Edit › Copy waits for no turn: it is the field's own copy. */
 const OTHER_WRITES: readonly OtherWrite[] = [
@@ -1651,6 +1707,69 @@ describe(createCopyCommands, () => {
       });
     }
   );
+
+  it("keeps a note on the clipboard that was still being written to it when Double Shift was pressed: the capture puts the note back, not what the clipboard held before it", async () => {
+    const shelf = await setup();
+
+    shelf.clip.holds = [{ "text/plain": new Blob(["before"]) }];
+    shelf.clip.hold = true;
+
+    const words = shelf.commands.copy(shelf.items.text);
+
+    await sleep(0);
+    shelf.clip.hold = false;
+
+    const capture = doubleShift(shelf);
+
+    await sleep(0);
+    shelf.clip.next.dispatchEvent(new Event("go"));
+
+    expect({ capture: await capture, words: await words }).toMatchObject({
+      capture: { kind: "text", restored: true, text: "in front" },
+      words: { ok: true },
+    });
+    await expect(plainText(shelf.clip.holds)).resolves.toBe("Call Rieder");
+  });
+
+  it("copies a note asked for during a Double Shift once the capture has put the clipboard back, so the note stays there and the capture reads the selection in front", async () => {
+    const shelf = await setup();
+    const asked: Promise<CopyResult>[] = [];
+
+    shelf.clip.holds = [{ "text/plain": new Blob(["before"]) }];
+
+    const capture = await doubleShift(shelf, {
+      copied: () => {
+        asked.push(shelf.commands.copy(shelf.items.text));
+      },
+    });
+
+    expect({ capture, words: await Promise.all(asked) }).toMatchObject({
+      capture: { kind: "text", restored: true, text: "in front" },
+      words: [{ ok: true }],
+    });
+    await expect(plainText(shelf.clip.holds)).resolves.toBe("Call Rieder");
+    expect(shelf.checked).toStrictEqual([shelf.items.text]);
+  });
+
+  it("leaves the words Edit › Copy copied during a Double Shift on the clipboard: the capture puts nothing back over them, and says so", async () => {
+    const shelf = await setup();
+
+    shelf.clip.holds = [{ "text/plain": new Blob(["before"]) }];
+
+    await expect(
+      doubleShift(shelf, {
+        read: () => {
+          copyInField(shelf, () => "selected");
+        },
+      })
+    ).resolves.toMatchObject({
+      kind: "text",
+      restored: false,
+      text: "in front",
+      unchecked: false,
+    });
+    await expect(plainText(shelf.clip.holds)).resolves.toBe("selected");
+  });
 
   it("still copies an entry's files when the clipboard refused a note copied while they were staged, so the clipboard holds what the user copied last that it took", async () => {
     const shelf = await setup();
@@ -2789,11 +2908,15 @@ describe(createCopyGate, () => {
 
     const saved = { "text/plain": new Blob(["before"]) };
 
-    await gate.restore([saved]);
-    await gate.restore([]);
+    await expect(
+      gate.selectionTurn(async (clipboard) => {
+        clipboard.clear();
 
+        return [await clipboard.restore([saved]), await clipboard.restore([])];
+      })
+    ).resolves.toStrictEqual([true, true]);
     expect(written).toStrictEqual([[saved]]);
-    expect(cleared).toBe(1);
+    expect(cleared).toBe(2);
     expect(waited).toBe(0);
   });
 
@@ -2830,8 +2953,14 @@ describe(createCopyGate, () => {
       },
     });
 
-    await expect(gate.restore([{}])).resolves.toBeUndefined();
+    await expect(
+      gate.selectionTurn(async (clipboard) => {
+        clipboard.clear();
+
+        return await clipboard.restore([{}]);
+      })
+    ).resolves.toBe(true);
     expect(written).toStrictEqual([]);
-    expect(cleared).toBe(1);
+    expect(cleared).toBe(2);
   });
 });
