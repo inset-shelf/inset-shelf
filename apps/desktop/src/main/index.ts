@@ -1077,7 +1077,13 @@ const start = async (): Promise<void> => {
         token: randomUUID().replaceAll("-", ""),
         widthPx: width,
       });
-      e2eLog("screenshotShown");
+
+      const bounds = screenshotCard.bounds();
+
+      e2eLog("screenshotShown", {
+        bounds,
+        workArea: screen.getDisplayMatching(bounds).workArea,
+      });
     },
   });
 

@@ -13,6 +13,7 @@ export type E2eEvent =
   | "selection"
   | "itemAdded"
   | "drawingShown"
+  // The screenshot card showed, at `bounds` on the display with `workArea`.
   | "screenshotShown"
   /** The screenshot card's own file came back in a drop on the shelf, and went the card's way: `to` an item, or the shelf. */
   | "shotDropped"
@@ -33,7 +34,7 @@ export type E2eEvent =
 
 export interface E2eDetails {
   readonly bounds?: Rectangle;
-  /** The work area of the display the shelf opened on. */
+  /** The work area of the display the shelf opened on, or the screenshot card showed on. */
   readonly workArea?: Rectangle;
   readonly itemId?: string;
   readonly kind?: string;

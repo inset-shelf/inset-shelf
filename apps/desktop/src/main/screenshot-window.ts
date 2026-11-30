@@ -17,6 +17,8 @@ export interface ScreenshotWindow {
   readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
   readonly hide: () => void;
   readonly isVisible: () => boolean;
+  /** Where the card is, or was last shown. */
+  readonly bounds: () => Rectangle;
   /** The pointer or the keyboard is on the card: it stays until both leave. */
   readonly hover: (on: boolean) => void;
   /** Keeps the card until it is used or dismissed. */
@@ -125,6 +127,7 @@ export const createScreenshotWindow = (options: {
     allowClose: () => {
       closable = true;
     },
+    bounds: () => window.getBounds(),
     hide,
     hover: clock.hover,
     hold: clock.hold,
