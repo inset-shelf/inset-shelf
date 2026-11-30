@@ -486,7 +486,10 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
       const result = await deps.gate.copy([id], payload);
 
       if (folder !== undefined) {
-        await deps.staging.settle(folder, result.ok);
+        await deps.staging.settle(
+          folder,
+          result.ok && !("superseded" in result)
+        );
       }
 
       if (result.ok && copied !== undefined) {
