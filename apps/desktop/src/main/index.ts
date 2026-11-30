@@ -106,7 +106,12 @@ import type { DrawingTarget } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
 import { e2eLog } from "./e2e-log";
 import { attachedFileName } from "./export-name";
-import { createDragStaging, createShotStaging, exportImage } from "./exports";
+import {
+  createClipboardStaging,
+  createDragStaging,
+  createShotStaging,
+  exportImage,
+} from "./exports";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow } from "./front-window";
 import { serveContract } from "./ipc-kit";
@@ -641,6 +646,7 @@ const start = async (): Promise<void> => {
   await tutorial.load();
 
   const staging = createDragStaging(app.getPath("temp"));
+  const clipboardStaging = createClipboardStaging(app.getPath("temp"));
   const shotStaging = createShotStaging(app.getPath("temp"));
 
   staging.clear();
@@ -1549,8 +1555,26 @@ const start = async (): Promise<void> => {
             }
       );
     },
-    stageAttachment: (id, attachment, name) =>
-      stageAttachment(id, attachment, name)?.file ?? null,
+    staging: {
+      open: clipboardStaging.open,
+      settle: clipboardStaging.settle,
+      stage: async (folder, attachment, name) => {
+        if (attachment.kind === "file") {
+          const stored = store.attachmentPath(attachment.file.stored);
+
+          return stored === null
+            ? null
+            : await clipboardStaging.copy(folder, name, stored);
+        }
+
+        const file = store.attachmentPath(attachment.image.file);
+        const exported = file === null ? null : exportImage(attachment, file);
+
+        return exported === null
+          ? null
+          : await clipboardStaging.write(folder, name, exported.png);
+      },
+    },
   });
 
   // The window-link picker: New Window Link… makes a note, Link Window… adds to an item.
@@ -3017,6 +3041,8 @@ const start = async (): Promise<void> => {
   let shelfLeft: ShelfLeft | null = null;
 
   shelf.onBlur(() => {
+    shelfHere.left();
+
     const at = performance.now();
 
     // The shell has it until a window of the user's is seen with it: the press on the icon is the focus going to the taskbar.

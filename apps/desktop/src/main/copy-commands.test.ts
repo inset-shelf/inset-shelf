@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import type { ActionResult } from "@shared/contracts";
@@ -266,6 +267,11 @@ const setup = async (
   // The name each picture or file was staged under, and names whose file can't be read.
   const staged: string[] = [];
   const unreadable = new Set<string>();
+  // While `hold` is set, each staging waits for the test's "go".
+  const staging = { hold: false, next: new EventTarget() };
+  // Each copy's folder of staged files, and whether it reached the clipboard.
+  const settled: (readonly [string, boolean])[] = [];
+  let folders = 0;
 
   const commands = createCopyCommands({
     home: "/Users/someone",
@@ -288,10 +294,21 @@ const setup = async (
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
     },
-    stageAttachment: (_id, _attachment, name) => {
-      staged.push(name);
+    staging: {
+      open: () => `/tmp/staged/${(folders += 1)}`,
+      settle: async (folder, reached) => {
+        settled.push([folder, reached]);
+        await Promise.resolve();
+      },
+      stage: async (_folder, _attachment, name) => {
+        staged.push(name);
 
-      return unreadable.has(name) ? null : `/tmp/staged/${name}`;
+        if (staging.hold) {
+          await once(staging.next, "go");
+        }
+
+        return unreadable.has(name) ? null : `/tmp/staged/${name}`;
+      },
     },
   });
 
@@ -411,7 +428,9 @@ const setup = async (
     items: { drawing, file, image, picture: picture.id, shot, text },
     pngs,
     savedText,
+    settled,
     staged,
+    staging,
     timers,
     unreadable,
     written,
@@ -1222,6 +1241,137 @@ describe(createCopyCommands, () => {
       [MAC_FILE]: stagedUrl("Pasted image.png"),
       "text/plain": "Call Rieder",
       "text/uri-list": uriList(...names.slice(1)),
+    });
+  });
+
+  it("cuts a long name short before its number, at a whole character, so files that share the longest name a folder holds still copy under names of their own", async () => {
+    const shelf = await setup();
+    const longest = `${"a".repeat(251)}.pdf`;
+    const accented = `${"é".repeat(125)}.pdf`;
+    const family = `${"b".repeat(233)}👨‍👩‍👧.pdf`;
+    const noStem = `a.${"x".repeat(253)}`;
+
+    attach(shelf, shelf.items.text, [
+      fileNamed(72, longest),
+      fileNamed(74, longest),
+      fileNamed(76, `${"a".repeat(249)} 2.pdf`),
+      fileNamed(78, accented),
+      fileNamed(82, accented),
+      fileNamed(84, family),
+      fileNamed(86, family),
+      fileNamed(88, noStem),
+      fileNamed(92, noStem),
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      fits: shelf.staged.every((name) => Buffer.byteLength(name) <= 255),
+      result,
+      staged: shelf.staged,
+    }).toStrictEqual({
+      fits: true,
+      result: { ok: true },
+      staged: [
+        longest,
+        `${"a".repeat(249)} 3.pdf`,
+        `${"a".repeat(249)} 2.pdf`,
+        accented,
+        `${"é".repeat(124)} 2.pdf`,
+        family,
+        `${"b".repeat(233)} 2.pdf`,
+        noStem,
+        `a.${"x".repeat(251)} 2`,
+      ],
+    });
+  });
+
+  it("stages an entry's files one at a time while the app goes on, in order, and writes the clipboard only once the last is staged", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      attachedFile(74),
+      attachedFile(76),
+      attachedFile(78),
+    ]);
+    shelf.staging.hold = true;
+
+    const copy = shelf.commands.copy(shelf.items.text);
+    const seen: { staged: number; written: number }[] = [];
+
+    for (const _file of [74, 76, 78]) {
+      // oxlint-disable-next-line no-await-in-loop -- each file is staged once the one before it is.
+      await sleep(0);
+      seen.push({
+        staged: shelf.staged.length,
+        written: shelf.written.length,
+      });
+      shelf.staging.next.dispatchEvent(new Event("go"));
+    }
+
+    await expect(copy).resolves.toStrictEqual({ ok: true });
+    expect(seen).toStrictEqual([
+      { staged: 1, written: 0 },
+      { staged: 2, written: 0 },
+      { staged: 3, written: 0 },
+    ]);
+    await expect(formats(shelf.written[0]?.[0])).resolves.toStrictEqual({
+      [MAC_FILE]: stagedUrl("Quote 74.pdf"),
+      "text/plain": "Call Rieder",
+      "text/uri-list": uriList("Quote 76.pdf", "Quote 78.pdf"),
+    });
+  });
+
+  it("stops staging at a file that can't be read, and copies nothing", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      attachedFile(74),
+      attachedFile(76),
+      attachedFile(78),
+    ]);
+    shelf.unreadable.add("Quote 76.pdf");
+
+    await expect(shelf.commands.copy(shelf.items.text)).resolves.toStrictEqual({
+      message: "The file can’t be read.",
+      ok: false,
+    });
+    expect({ staged: shelf.staged, written: shelf.written }).toStrictEqual({
+      staged: ["Quote 74.pdf", "Quote 76.pdf"],
+      written: [],
+    });
+  });
+
+  it("stages each copy's files in a folder of its own, kept once the clipboard names them and removed when the copy is refused, and leaves them be for a copy without files", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [attachedFile(74), attachedFile(76)]);
+    await shelf.commands.copy(shelf.items.text);
+    await shelf.commands.copyDetails(shelf.items.text);
+    shelf.unreadable.add("Quote 76.pdf");
+    await shelf.commands.copy(shelf.items.text);
+    shelf.unreadable.clear();
+    shelf.disk.full = true;
+    shelf.controller.apply({
+      id: shelf.items.text,
+      text: "Call Rieder at 9",
+      type: "editText",
+    });
+
+    const unsaved = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      settled: shelf.settled,
+      unsaved: unsaved.ok,
+      written: shelf.written.length,
+    }).toStrictEqual({
+      settled: [
+        ["/tmp/staged/1", true],
+        ["/tmp/staged/2", false],
+        ["/tmp/staged/3", false],
+      ],
+      unsaved: false,
+      written: 2,
     });
   });
 

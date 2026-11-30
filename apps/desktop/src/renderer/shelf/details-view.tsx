@@ -96,6 +96,7 @@ import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
 import { STAND_IN } from "./row-look";
+import { tabTarget } from "./tile-tab";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -242,19 +243,27 @@ const FieldBox = ({
   </div>
 );
 
+/** What a part of details takes to put its stops in a Tab order of its caller's. */
+interface TabKeys {
+  readonly ref: RefObject<HTMLElement | null>;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
 /** A labelled part of details; the label is small and quiet, like a section name in the list. */
 const Field = ({
   action,
   children,
   icon,
   label,
+  tab,
 }: {
   readonly label: string;
   readonly icon: typeof File01Icon;
   readonly children: ReactNode;
   readonly action?: ReactNode;
+  readonly tab?: TabKeys;
 }) => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
+  <section {...tab} aria-label={label} className="flex flex-col gap-1.5">
     <div className="flex h-6 items-center gap-1.5">
       <HugeiconsIcon
         className="text-muted-foreground shrink-0"
@@ -937,6 +946,7 @@ const PinLabels = ({
   onOpenPins,
   onSave,
   pins,
+  tab,
 }: {
   readonly pins: readonly Pin[];
   readonly label: string;
@@ -944,6 +954,7 @@ const PinLabels = ({
   /** A label typed in, with what it said before, for ⌘Z. */
   readonly onEdited: (index: number, label: string) => void;
   readonly onOpenPins: () => void;
+  readonly tab: TabKeys;
 }) => (
   <Field
     action={
@@ -954,6 +965,7 @@ const PinLabels = ({
     }
     icon={Location01Icon}
     label={label}
+    tab={tab}
   >
     <ol className={cn(SURFACE, "flex flex-col gap-1 p-1.5")}>
       {pins.map((pin, index) => (
@@ -987,9 +999,29 @@ const PinLabels = ({
   </Field>
 );
 
+/** What Tab stops at inside a part of details; a field's place stop is one Tab passes over. */
+const tabStopsIn = (part: Element | null): HTMLElement[] =>
+  part === null
+    ? []
+    : [
+        ...part.querySelectorAll<HTMLElement>(
+          'button:not([tabindex="-1"]), textarea'
+        ),
+      ];
+
+/** Where Tab starts from: after Return or Esc in a label its place stop has the keyboard, and Tab goes on from the label itself. */
+const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
+  back || !target.matches("[data-place-stop]")
+    ? target
+    : (target
+        .closest("[data-field-place]")
+        ?.querySelector<HTMLElement>("textarea") ?? target);
+
 /**
  * Everything attached to the entry, and under it the pin labels of the
  * picked picture: the first tile until another has the keyboard or a click.
+ * Tab goes from a picture's tile to its labels, then on to the next tile
+ * (tile-tab.ts).
  */
 const AttachmentsField = ({
   attachments: handlers,
@@ -1006,6 +1038,9 @@ const AttachmentsField = ({
   readonly picked: Attachment | null;
   readonly onPick: (attachment: Attachment) => void;
 }) => {
+  const grid = useRef<HTMLElement>(null);
+  const labels = useRef<HTMLElement>(null);
+
   if (picked === null) {
     return null;
   }
@@ -1013,12 +1048,42 @@ const AttachmentsField = ({
   const pinned =
     picked.kind === "image" && picked.pins.length > 0 ? picked : null;
 
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (
+      event.key !== "Tab" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !(event.target instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    const next = tabTarget(
+      {
+        labels: tabStopsIn(labels.current),
+        pinned: pinned === null ? null : item.attachments.indexOf(pinned),
+        tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
+          tabStopsIn
+        ),
+      },
+      tabsFrom(event.target, event.shiftKey),
+      event.shiftKey
+    );
+
+    if (next !== null) {
+      event.preventDefault();
+      next.focus();
+    }
+  };
+
   return (
     <>
       <Field
         action={<AttachmentCount count={item.attachments.length} />}
         icon={Attachment01Icon}
         label="Attachments"
+        tab={{ onKeyDown, ref: grid }}
       >
         <AttachmentGrid
           active={pinned?.id ?? null}
@@ -1067,6 +1132,7 @@ const AttachmentsField = ({
             });
           }}
           pins={pinned.pins}
+          tab={{ onKeyDown, ref: labels }}
         />
       )}
     </>

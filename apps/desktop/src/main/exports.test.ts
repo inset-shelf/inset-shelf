@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -11,7 +12,11 @@ import path from "node:path";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createDragStaging, createShotStaging } from "./exports";
+import {
+  createClipboardStaging,
+  createDragStaging,
+  createShotStaging,
+} from "./exports";
 
 // Staging never draws a picture.
 vi.mock(import("electron"), () => ({}));
@@ -110,6 +115,127 @@ describe(createShotStaging, () => {
     }).toStrictEqual({
       copy: true,
       filtered: false,
+    });
+  });
+});
+
+/** The clipboard's staging and the drags', in one temporary folder as the app has them. */
+const stagings = () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "inset-staging-"));
+
+  return {
+    clipboard: createClipboardStaging(temp),
+    drags: createDragStaging(temp),
+    temp,
+  };
+};
+
+describe(createClipboardStaging, () => {
+  it("stages a copied file and a copied picture under their names, resolving once the bytes are in place", async () => {
+    const { clipboard, temp } = stagings();
+    const stored = path.join(temp, "stored.pdf");
+    const folder = clipboard.open();
+
+    writeFileSync(stored, "offer");
+
+    const file = await clipboard.copy(folder, "Offer 2026-114.pdf", stored);
+    const picture = await clipboard.write(folder, "floor plan.png", PNG);
+
+    expect({
+      file: readFileSync(file, "utf-8"),
+      names: [path.basename(file), path.basename(picture)],
+      picture: new Uint8Array(readFileSync(picture)),
+    }).toStrictEqual({
+      file: "offer",
+      names: ["Offer 2026-114.pdf", "floor plan.png"],
+      picture: PNG,
+    });
+  });
+
+  it("keeps the files the clipboard names while the entry's dragged copies are cleared, by an annotation save, a removal or quitting, until a later copy reaches the clipboard", async () => {
+    const { clipboard, drags } = stagings();
+    const first = clipboard.open();
+    const copied = await clipboard.write(first, "floor plan.png", PNG);
+
+    await clipboard.settle(first, true);
+    drags.write("item-1", "floor plan.png", PNG);
+    drags.clear("item-1");
+    drags.clear();
+
+    const afterClears = existsSync(copied);
+    const second = clipboard.open();
+    const later = await clipboard.write(second, "Offer.png", PNG);
+    const whileStaging = existsSync(copied);
+
+    await clipboard.settle(second, true);
+    expect({
+      afterClears,
+      copied: existsSync(first),
+      later: existsSync(later),
+      whileStaging,
+    }).toStrictEqual({
+      afterClears: true,
+      copied: false,
+      later: true,
+      whileStaging: true,
+    });
+  });
+
+  it("is no dragged copy, so a file pasted from the clipboard into another entry is not skipped as a drag back onto the shelf", async () => {
+    const { clipboard, drags } = stagings();
+    const copied = await clipboard.write(clipboard.open(), "Offer.png", PNG);
+
+    expect({
+      copied: drags.contains(copied),
+      dragged: drags.contains(drags.write("item-1", "Offer.png", PNG)),
+    }).toStrictEqual({ copied: false, dragged: true });
+  });
+
+  it("removes only its own files when a copy never reaches the clipboard, so the clipboard's files stay", async () => {
+    const { clipboard } = stagings();
+    const first = clipboard.open();
+    const copied = await clipboard.write(first, "floor plan.png", PNG);
+
+    await clipboard.settle(first, true);
+
+    const refused = clipboard.open();
+
+    await clipboard.write(refused, "Offer.png", PNG);
+    await clipboard.settle(refused, false);
+    expect({
+      copied: existsSync(copied),
+      refused: existsSync(refused),
+    }).toStrictEqual({ copied: true, refused: false });
+  });
+
+  it("keeps a copy still on its way when the one before it reaches the clipboard, and clears the files an earlier session left with the first copy that does", async () => {
+    const { clipboard, temp } = stagings();
+    const earlier = createClipboardStaging(temp);
+    const left = earlier.open();
+
+    await earlier.write(left, "Old.png", PNG);
+    await earlier.settle(left, true);
+
+    const first = clipboard.open();
+    const second = clipboard.open();
+
+    await clipboard.write(first, "floor plan.png", PNG);
+
+    const waiting = await clipboard.write(second, "Offer.png", PNG);
+
+    await clipboard.settle(first, true);
+
+    const afterFirst = { left: existsSync(left), waiting: existsSync(waiting) };
+
+    await clipboard.settle(second, true);
+    expect({
+      afterFirst,
+      first: existsSync(first),
+      waiting: existsSync(waiting),
+    }).toStrictEqual({
+      afterFirst: { left: false, waiting: true },
+      first: false,
+      waiting: true,
     });
   });
 });
