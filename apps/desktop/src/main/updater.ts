@@ -28,7 +28,10 @@ export interface Updater {
   readonly state: () => UpdateState;
   /** A check the user asked for, answered with a notice. */
   readonly check: () => void;
-  /** Forgets what an earlier check found, after the update channel changed. */
+  /**
+   * Forgets what an earlier check found, after the update channel changed. A check or download
+   * still under way is dropped when it answers, and the selected channel is checked then.
+   */
   readonly reset: () => void;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
@@ -84,6 +87,10 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
   let state = INITIAL_UPDATE_STATE;
   let listener: Listener = ignore;
   let installing = false;
+  // electron-updater answers a check made before the previous one settles with that previous
+  // request, whose events have already fired, so such a check waits for the settle.
+  let checkSettling = false;
+  let checkAfterSettle = false;
 
   const dispatch = (event: UpdateEvent): void => {
     const previous = state;
@@ -105,22 +112,38 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
 
   const blocked = cannotUpdate();
 
-  const check = (): void => {
-    const before = state;
+  /** After a request settles: true when it asked a channel the user has since left, or a check waited. */
+  const checkAgain = (askedChannel: UpdateChannel): boolean => {
+    const again = checkAfterSettle || channel() !== askedChannel;
 
-    dispatch({ type: "check" });
+    checkAfterSettle = false;
+
+    return again;
+  };
+
+  const check = (): void => {
+    if (checkSettling) {
+      checkAfterSettle = true;
+
+      return;
+    }
+
+    const before = state;
+    const askedChannel = channel();
+
+    dispatch({ channel: askedChannel, type: "check" });
 
     if (state === before) {
       return;
     }
 
     if (blocked !== null) {
-      dispatch({ message: blocked, type: "failed" });
+      dispatch({ message: blocked, selected: askedChannel, type: "failed" });
 
       return;
     }
 
-    const feed = updateFeed(channel(), app.getVersion());
+    const feed = updateFeed(askedChannel, app.getVersion());
 
     // The channel goes in the feed, not autoUpdater.channel: its setter also allows downgrades.
     autoUpdater.setFeedURL({
@@ -131,19 +154,34 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
     autoUpdater.allowDowngrade = feed.allowDowngrade;
     log("info", `checking ${feed.url} for ${feed.channel}`);
 
-    void settleRequest(async () => await autoUpdater.checkForUpdates());
+    checkSettling = true;
+    void (async () => {
+      await settleRequest(async () => await autoUpdater.checkForUpdates());
+      checkSettling = false;
+
+      if (checkAgain(askedChannel)) {
+        check();
+      }
+    })();
   };
 
   const download = (): void => {
     const before = state;
+    const askedChannel = channel();
 
-    dispatch({ type: "download" });
+    dispatch({ channel: askedChannel, type: "download" });
 
     if (state === before) {
       return;
     }
 
-    void settleRequest(async () => await autoUpdater.downloadUpdate());
+    void (async () => {
+      await settleRequest(async () => await autoUpdater.downloadUpdate());
+
+      if (checkAgain(askedChannel)) {
+        check();
+      }
+    })();
   };
 
   const start = (): void => {
@@ -171,22 +209,26 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
     autoUpdater.autoInstallOnAppQuit = false;
 
     autoUpdater.on("update-available", (info) => {
-      dispatch({ type: "found", version: info.version });
+      dispatch({ selected: channel(), type: "found", version: info.version });
     });
     autoUpdater.on("update-not-available", () => {
-      dispatch({ type: "notFound" });
+      dispatch({ selected: channel(), type: "notFound" });
     });
     autoUpdater.on("download-progress", (progress) => {
       dispatch({ percent: progress.percent, type: "progress" });
     });
     autoUpdater.on("error", (error) => {
-      dispatch({ message: firstLine(error), type: "failed" });
+      dispatch({
+        message: firstLine(error),
+        selected: channel(),
+        type: "failed",
+      });
     });
 
     // Both platforms report a finished download here. With autoInstallOnAppQuit off, macOS's
     // Squirrel only fetches and verifies the update when the user chooses Restart (see restart).
     autoUpdater.on("update-downloaded", () => {
-      dispatch({ type: "downloaded" });
+      dispatch({ selected: channel(), type: "downloaded" });
     });
   };
 

@@ -11,7 +11,7 @@ describe(createLaunchUpdateCheck, () => {
 
     launch.begin({ quiet: true });
     expect(launch.active()).toBeTruthy();
-    expect(launch.observe({ kind: "checking" })).toBeNull();
+    expect(launch.observe({ channel: "stable", kind: "checking" })).toBeNull();
     expect(launch.observe({ kind: "available", version: "0.3.0" })).toBe(
       "0.3.0"
     );
@@ -35,7 +35,7 @@ describe(createLaunchUpdateCheck, () => {
 
     launch.begin({ quiet: false });
     expect(launch.active()).toBeFalsy();
-    expect(launch.observe({ kind: "checking" })).toBeNull();
+    expect(launch.observe({ channel: "stable", kind: "checking" })).toBeNull();
     expect(launch.observe({ kind: "available", version: "0.3.1" })).toBe(
       "0.3.1"
     );

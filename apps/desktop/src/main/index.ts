@@ -2839,14 +2839,12 @@ const start = async (): Promise<void> => {
             settingsWindow.open();
           }
 
-          // The user just chose this channel, so look for its newest version now.
+          // The user just chose this channel, so look for its newest version now. A check or
+          // download under way on the old one is dropped, and the updater checks this one then.
           if (updateChannel() !== channelBefore) {
             updater.reset();
-
-            if (updater.state().kind === "idle") {
-              launchCheck.begin({ quiet: false });
-              updater.check();
-            }
+            launchCheck.begin({ quiet: false });
+            updater.check();
           }
 
           settingsServer.emit("view", settingsView());

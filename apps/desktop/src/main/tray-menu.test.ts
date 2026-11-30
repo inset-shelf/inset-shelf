@@ -72,7 +72,12 @@ describe(trayMenu, () => {
       names(
         trayMenu({
           ...base,
-          update: { kind: "downloading", percent: 42, version: "0.1.901" },
+          update: {
+            channel: "stable",
+            kind: "downloading",
+            percent: 42,
+            version: "0.1.901",
+          },
         })
       )
     ).toContain("(Downloading v0.1.901… 42%)");
