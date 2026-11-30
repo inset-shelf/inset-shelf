@@ -169,6 +169,7 @@ import type { ShelfTray } from "./tray";
 import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
+import { channelToKeep } from "./update-feed";
 import { updateNotice } from "./update-state";
 import { createUpdater } from "./updater";
 import { createWindowLinker } from "./window-links";
@@ -2600,6 +2601,24 @@ const start = async (): Promise<void> => {
 
     const quiet = launchCheck.active();
     const offered = launchCheck.observe(next);
+
+    if (next.kind === "downloading" && previous.kind === "available") {
+      const keep = channelToKeep(
+        settings.current(),
+        app.getVersion(),
+        next.version
+      );
+
+      if (keep !== null) {
+        void (async () => {
+          try {
+            await settings.update({ updateChannel: keep });
+          } catch (error) {
+            console.warn(`Update channel not saved: ${errorMessage(error)}`);
+          }
+        })();
+      }
+    }
 
     // An update the prompt offers needs no notice as well.
     const notice =

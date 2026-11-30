@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { updateFeed } from "./update-feed";
+import { channelToKeep, updateFeed } from "./update-feed";
 
 const STABLE = {
   channel: "latest",
@@ -32,5 +32,40 @@ describe(updateFeed, () => {
       ...STABLE,
       allowDowngrade: true,
     });
+  });
+});
+
+describe(channelToKeep, () => {
+  it("keeps a nightly build on nightly when it downloads a stable release from that feed", () => {
+    expect(
+      channelToKeep(
+        { updateChannel: null },
+        "0.3.2-nightly.20261130.1",
+        "0.3.2"
+      )
+    ).toBe("nightly");
+  });
+
+  it.each([
+    {
+      case: "a nightly found by a nightly build",
+      found: "0.3.3-nightly.20261201.1",
+      running: "0.3.2-nightly.20261130.1",
+      saved: null,
+    },
+    {
+      case: "a stable found by a stable build",
+      found: "0.3.2",
+      running: "0.3.1",
+      saved: null,
+    },
+    {
+      case: "a channel the user chose",
+      found: "0.3.1",
+      running: "0.3.2-nightly.20261130.1",
+      saved: "stable",
+    },
+  ] as const)("saves nothing for $case", ({ found, running, saved }) => {
+    expect(channelToKeep({ updateChannel: saved }, running, found)).toBeNull();
   });
 });

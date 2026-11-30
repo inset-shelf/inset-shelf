@@ -1,5 +1,5 @@
 import { channelOf } from "@shared/settings";
-import type { UpdateChannel } from "@shared/settings";
+import type { Settings, UpdateChannel } from "@shared/settings";
 
 const RELEASES = "https://github.com/levinbaenninger/inset-shelf/releases";
 
@@ -28,3 +28,19 @@ export const updateFeed = (
   ...FEEDS[channel],
   allowDowngrade: channel === "stable" && channelOf(version) === "nightly",
 });
+
+/**
+ * The channel to save as the user's when they download `found`. A nightly build with none saved
+ * follows nightly because of its version, so taking a stable release from the nightly feed would
+ * otherwise move it to stable: it saves nightly first.
+ */
+export const channelToKeep = (
+  settings: Pick<Settings, "updateChannel">,
+  running: string,
+  found: string
+): UpdateChannel | null =>
+  settings.updateChannel === null &&
+  channelOf(running) === "nightly" &&
+  channelOf(found) === "stable"
+    ? "nightly"
+    : null;
