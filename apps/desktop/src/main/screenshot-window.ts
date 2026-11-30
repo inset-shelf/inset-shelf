@@ -1,4 +1,5 @@
 import type { ScreenshotView } from "@shared/contracts";
+import { placeShotCard, size } from "@shared/geometry";
 import { BrowserWindow, screen } from "electron";
 import type { Rectangle, WebContents } from "electron";
 
@@ -8,12 +9,11 @@ import { harden, secureWebPreferences } from "./window-security";
 const WIDTH = 280;
 const MIN_HEIGHT = 180;
 const MAX_HEIGHT = 260;
-const GAP = 12;
 
 export interface ScreenshotWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
-  /** Shows the card beside the shelf, or at the screen's right edge without it. */
+  /** Shows the card beside the shelf, or in the corner of the screen under the pointer without one on a display. */
   readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
   readonly hide: () => void;
   readonly isVisible: () => boolean;
@@ -41,30 +41,13 @@ const heightFor = (view: ScreenshotView): number =>
     )
   );
 
-const placement = (height: number, shelf: Rectangle | null): Rectangle => {
-  if (shelf !== null) {
-    const { workArea } = screen.getDisplayMatching(shelf);
-    const left = shelf.x - WIDTH - GAP;
-
-    return {
-      height,
-      width: WIDTH,
-      x: left >= workArea.x ? left : shelf.x + shelf.width + GAP,
-      y: Math.max(workArea.y, shelf.y + shelf.height - height),
-    };
-  }
-
-  const { workArea } = screen.getDisplayNearestPoint(
-    screen.getCursorScreenPoint()
+const placement = (height: number, shelf: Rectangle | null): Rectangle =>
+  placeShotCard(
+    size(WIDTH, height),
+    shelf,
+    screen.getAllDisplays().map(({ workArea }) => workArea),
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   );
-
-  return {
-    height,
-    width: WIDTH,
-    x: workArea.x + workArea.width - WIDTH - GAP,
-    y: workArea.y + workArea.height - height - GAP,
-  };
-};
 
 /**
  * A small card for a new screenshot, like the one macOS shows in the corner.

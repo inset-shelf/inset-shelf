@@ -191,6 +191,46 @@ export const workAreaOf = (
   return most;
 };
 
+/** Space between the screenshot card and the shelf, or the screen's edges without one. */
+export const SHOT_CARD_GAP_DIP = 12;
+
+/**
+ * The screenshot card beside the shelf: left of it, else right of it, its
+ * bottom on the shelf's, moved inside the work area the shelf shows on. With
+ * no shelf, or one on no display, it sits in the bottom right corner of
+ * `pointerArea`, the work area under the pointer.
+ */
+export const placeShotCard = (
+  card: Size<"screen">,
+  shelf: Rect<"screen"> | null,
+  workAreas: readonly Rect<"screen">[],
+  pointerArea: Rect<"screen">
+): Rect<"screen"> => {
+  const shelfArea = shelf === null ? null : workAreaOf(shelf, workAreas);
+  const area = shelfArea ?? pointerArea;
+  const right = area.x + area.width - card.width;
+  const bottom = area.y + area.height - card.height;
+
+  const held = (x: number, y: number): Rect<"screen"> =>
+    rect(
+      clamp(x, area.x, right),
+      clamp(y, area.y, bottom),
+      card.width,
+      card.height
+    );
+
+  if (shelf === null || shelfArea === null) {
+    return held(right - SHOT_CARD_GAP_DIP, bottom - SHOT_CARD_GAP_DIP);
+  }
+
+  const before = shelf.x - card.width - SHOT_CARD_GAP_DIP;
+
+  return held(
+    before >= area.x ? before : shelf.x + shelf.width + SHOT_CARD_GAP_DIP,
+    shelf.y + shelf.height - card.height
+  );
+};
+
 /** True when the rectangle overlaps the area at all. */
 export const intersects = (a: Rect<"screen">, b: Rect<"screen">): boolean =>
   a.x < b.x + b.width &&
