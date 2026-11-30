@@ -417,6 +417,7 @@ export interface ScreenshotWatcher {
   readonly ignoreClipboard: () => void;
 }
 
+/** How long the macOS clipboard is ignored after the app writes it: macOS names no program for a change. Windows names the app, so a snip is never ignored there. */
 const IGNORE_MS = 1500;
 
 /** A new screenshot in the file, or null for any other file. */
@@ -501,11 +502,6 @@ export const createScreenshotWatcher = ({
 
   const onSnip = async (line: string): Promise<void> => {
     const at = Date.now();
-
-    if (at < ignoreUntil) {
-      return;
-    }
-
     const image = await takeSnip(line);
 
     if (
