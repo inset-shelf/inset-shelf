@@ -38,7 +38,7 @@ Captured items, screenshots and attachments are stored as plain files in the app
 
 ## Verify a download
 
-Every release carries `SHA256SUMS.txt`, with the SHA-256 of every file attached to that release. Releases are built and published by GitHub Actions only from `v*` tags.
+Every stable and nightly release carries `SHA256SUMS.txt`, with the SHA-256 of every file attached to that release. Releases are built and published only by GitHub Actions: stable releases from `vX.Y.Z` tags, nightly pre-releases from `main`.
 
 ```sh
 # in the folder with the download and SHA256SUMS.txt

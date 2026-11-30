@@ -1,19 +1,27 @@
 ---
 name: versioning
-description: How Inset Shelf picks its next version number (major, minor or patch), when a change is worth a release, and how a release tag is made. Use when bumping `version` in apps/desktop/package.json, writing a What's new entry, preparing or discussing a release, or when anyone mentions a tag, a release or a version number.
+description: How Inset Shelf picks its next version number (major, minor or patch), how its stable and nightly channels differ, when a change is worth a stable release, and how a release tag is made. Use when bumping `version` in apps/desktop/package.json, writing a What's new entry, preparing or discussing a release, or when anyone mentions a tag, a release, a nightly or a version number.
 ---
 
 # Versioning and releases
 
 Inset Shelf uses `MAJOR.MINOR.PATCH` version numbers in the style of [Semantic Versioning](https://semver.org), for example `0.2.0`, but **bends the rules on purpose**: it is a desktop app that updates itself, and nobody pins a version range. The number tells users how much a release matters, not whether an API stays compatible. So a small new feature goes in a PATCH, and MINOR is kept for releases worth a headline. Commit messages still follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:`, …), but the commit type alone does not decide the bump; the size of the change does.
 
+## Two channels
+
+- **Nightly.** Every day the release workflow builds `main` when the app changed since the last release, and publishes it as a pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. People who switch to the nightly channel in Settings get it as an update. Nobody tags a nightly: the workflow makes its tag (`vX.Y.Z-nightly.YYYYMMDD.N`) when it publishes. A manual run of the **Release** workflow builds one at any time.
+- **Stable.** A pushed `vX.Y.Z` tag publishes a stable release, which every installed app is offered, nightly ones included. Stable releases are deliberate and less frequent than merges.
+
+`package.json` always holds a plain `X.Y.Z`. The nightly suffix exists only inside the workflow's build, which never commits it. While `package.json`'s version is already tagged, nightlies count up to the next patch (`0.3.1` tagged gives `0.3.2-nightly.…`), so the next stable release always sorts above them.
+
 ## The one hard rule
 
-**Never create or push a tag without the user's explicit agreement in the current conversation.** A pushed `v*` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
+**Never create or push a stable `vX.Y.Z` tag without the user's explicit agreement in the current conversation.** A pushed `vX.Y.Z` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
 
 - Propose the tag, the exact commit (its full SHA) and the version, then wait for a clear "yes". The agreement is for that SHA only. Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
 - Tag only the **latest commit of `origin/main`**, after `git fetch origin main`. Never tag a feature branch, an older commit or a commit that isn't pushed.
 - Never move, delete or re-push an existing tag. If a release is broken, fix it on `main` and release the next patch version.
+- Never create, push, move or delete a nightly tag (`v*-nightly.*`) or the `nightly` release by hand. Only the release workflow makes them, and installed nightly apps read their updates from the `nightly` release.
 
 ## Which number to bump
 
@@ -36,7 +44,8 @@ Find what changed since the last release:
 ```sh
 git fetch origin main --tags
 # --tags: the release tags are lightweight. Stop if there is none, rather than log all of history.
-LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)" || { echo "No release tag found"; exit 1; }
+# --exclude: skip the nightly tags, so this finds the last stable release.
+LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' origin/main)" || { echo "No release tag found"; exit 1; }
 git log --oneline "$LAST..origin/main"
 ```
 
@@ -46,16 +55,16 @@ The first public release is `1.0.0`. Moving there is the user's decision, made w
 
 ### What this project doesn't use
 
-- **Pre-release versions** (`1.0.0-beta.1`) and **build metadata** (`1.0.0+42`). The What's new test only accepts `X.Y.Z`, the release workflow reads `latest*.yml` (electron-builder writes `beta*.yml` for a beta), and the Latest promotion skips pre-releases. Adding a beta channel means changing all three first.
+- **Pre-release versions you pick by hand** (`1.0.0-beta.1`) and **build metadata** (`1.0.0+42`). The only pre-releases are the nightlies, which the workflow numbers itself. The What's new test only accepts `X.Y.Z` in `package.json`.
 - **A "build" number.** In SemVer the third number is PATCH. Builds from `main` before versioned releases were numbered `0.1.<run number>`; that scheme is retired, and versions must stay above `0.1.x` so installed apps see them as newer.
 
 ## When to release
 
-A release is worth it when users get something from it. Not every merge needs one.
+Don't tag a stable release for each merged PR. Every merge that changes the app reaches nightly users the next day on its own. Tag a stable release when a batch is worth it for everyone.
 
 - **Release soon:** a security fix, a crash or data-loss fix, or a broken update path. Make it a patch release on its own, without waiting for features.
-- **Release when ready:** one or more finished and tested features, or a useful batch of small ones, or a useful batch of fixes.
-- **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own.
+- **Release when ready:** one or more finished and tested features, or a useful batch of small ones, or a useful batch of fixes, ideally after nightly users have run them for a few days.
+- **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own, and no nightly is built either.
 
 Before proposing a tag, check that:
 
@@ -84,6 +93,6 @@ git push origin "refs/tags/v$VERSION" || { echo "Push refused"; exit 1; }
 test "$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" = "$APPROVED" || { echo "v$VERSION on GitHub doesn't point at $APPROVED"; exit 1; }
 ```
 
-The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release and marks the highest `vX.Y.Z` as Latest. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
+The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest, and offers it to nightly installs too. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
 
 If pushing a tag is blocked in this environment (cloud sessions may only push their working branch), don't look for another way. Give the user the commands above to run themselves.
