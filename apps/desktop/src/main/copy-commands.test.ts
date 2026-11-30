@@ -535,7 +535,11 @@ const QUEUED_WRITES: readonly OtherWrite[] = [
 
 const plainText = async (
   items: readonly ClipboardContents[]
-): Promise<string> => (await formats(items[0]))["text/plain"] ?? "";
+): Promise<string> => {
+  const first = await formats(items[0]);
+
+  return first["text/plain"] ?? "";
+};
 
 /**
  * A Double Shift over the shelf's clipboard: the app in front copies
@@ -2957,9 +2961,9 @@ describe(createCopyGate, () => {
       gate.selectionTurn(async (clipboard) => {
         clipboard.clear();
 
-        return await clipboard.restore([{}]);
+        return [await clipboard.restore([{}])];
       })
-    ).resolves.toBe(true);
+    ).resolves.toStrictEqual([true]);
     expect(written).toStrictEqual([]);
     expect(cleared).toBe(2);
   });

@@ -1192,7 +1192,6 @@ const start = async (): Promise<void> => {
 
     try {
       const capture = captureSelection({
-        clear: gate.clearForSelection,
         copy: keyMonitor.copy,
         content: clipboardContent,
         holds: holdsAgainIn,
@@ -1201,11 +1200,11 @@ const start = async (): Promise<void> => {
         readHtml: readClipboardHtml,
         readSource: async () => await copySource(await clipboard.read()),
         readText: async () => await clipboard.readText(),
-        restore: gate.restore,
         snapshot: snapshotClipboard,
         now: () => performance.now(),
         readable: readableClipboard,
         same: sameClipboard,
+        turn: gate.selectionTurn,
         wait: delay,
       });
 
