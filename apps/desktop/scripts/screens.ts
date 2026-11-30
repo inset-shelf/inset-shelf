@@ -2828,7 +2828,7 @@ const wordsSent = async (page: Page, n: number): Promise<string | null> => {
 const hides = async (page: Page): Promise<number> =>
   Number(await page.evaluate("globalThis.__hides"));
 
-/** Escape in an entry that had no words keeps what was typed, the words still waiting for their pause too, and hides the shelf, as a caption's Escape did. */
+/** Escape in an entry that had no words keeps what was typed, the words still waiting for their pause too, and hides the shelf. */
 const escapeKeepsCheck = async (page: Page): Promise<string | null> => {
   const words = await wordsSent(page, 930);
   const hid = await hides(page);
@@ -13785,7 +13785,7 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
   },
 ]);
 
-// r12: every entry is words plus attachments (release/r12/plan.md, Step 5)
+// Every entry is words plus attachments (release/r12/plan.md)
 
 /** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
 const ROW_PICTURE_MAX = 192;
