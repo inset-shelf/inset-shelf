@@ -70,7 +70,8 @@ export const createScreenshotTaker = (
     const file = seams.tempPath();
 
     try {
-      const { code, stderr } = await seams.run("/usr/bin/screencapture", [
+      // The system tool lives in /usr/sbin on macOS, not /usr/bin.
+      const { code, stderr } = await seams.run("/usr/sbin/screencapture", [
         "-i",
         "-x",
         file,

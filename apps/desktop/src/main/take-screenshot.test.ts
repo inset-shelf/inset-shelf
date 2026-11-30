@@ -57,7 +57,7 @@ describe(createScreenshotTaker, () => {
     const s = seams();
 
     await expect(take(s)).resolves.toStrictEqual(PNG);
-    expect(s.run).toHaveBeenCalledWith("/usr/bin/screencapture", [
+    expect(s.run).toHaveBeenCalledWith("/usr/sbin/screencapture", [
       "-i",
       "-x",
       "/tmp/inset-shot-abc.png",
