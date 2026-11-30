@@ -351,7 +351,7 @@ describe(createFrontWatch, () => {
     ]);
   });
 
-  it("looks again after a read that was out when it was told to", async () => {
+  it("reads at once when told to look while another read is out, and reports both windows in the order they were in front", async () => {
     const { arrived, hold, set, watch } = watched();
 
     watch.start();
