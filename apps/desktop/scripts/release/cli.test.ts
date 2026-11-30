@@ -1,0 +1,133 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+const CLI = path.join(import.meta.dirname, "cli.ts");
+
+const env = {
+  ...process.env,
+  GIT_COMMITTER_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+
+let repo = "";
+
+const git = (args: readonly string[], author = "Levin"): string =>
+  execFileSync("git", args, {
+    cwd: repo,
+    encoding: "utf-8",
+    env: { ...env, GIT_AUTHOR_EMAIL: "a@example.com", GIT_AUTHOR_NAME: author },
+  }).trim();
+
+/** Commits one file change and returns the commit. */
+const change = (file: string, subject: string, author?: string): string => {
+  mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+  writeFileSync(path.join(repo, file), `${subject}\n`, { flag: "a" });
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", subject], author);
+
+  return git(["rev-parse", "HEAD"]);
+};
+
+const cli = (...args: string[]): string =>
+  execFileSync(process.execPath, [CLI, ...args], {
+    cwd: path.join(repo, "apps"),
+    encoding: "utf-8",
+    env,
+  }).trim();
+
+describe("release cli", () => {
+  let outsideOnly = "";
+
+  beforeAll(() => {
+    repo = mkdtempSync(path.join(tmpdir(), "inset-release-"));
+    git(["init", "--quiet", "--initial-branch=main"]);
+    change("apps/desktop/src/shelf.ts", "feat(shelf): first release (#1)");
+    git(["tag", "v0.3.1"]);
+    change("apps/web/app/page.tsx", "feat(web): a new page (#2)");
+    outsideOnly = change(
+      "apps/desktop/src/shelf.test.ts",
+      "fix(shelf): a test only (#3)"
+    );
+    change(
+      "pnpm-lock.yaml",
+      "chore(deps): bump zod from 4.6.6 to 4.6.7 (#4)",
+      "dependabot[bot]"
+    );
+    git(["tag", "v0.3.2-nightly.20261129.5"]);
+    change("apps/desktop/src/drawing.ts", "fix(drawing): keep the stroke (#6)");
+    change(
+      "apps/desktop/scripts/screens.ts",
+      "feat(screens): a new scene (#7)"
+    );
+    change("apps/desktop/scripts/e2e/run.ts", "fix(e2e): wait longer (#8)");
+  });
+
+  afterAll(() => {
+    rmSync(repo, { force: true, recursive: true });
+  });
+
+  it("sees no app change when only the website and tests changed", () => {
+    expect(cli("app-changed", "v0.3.1", outsideOnly)).toBe("false");
+  });
+
+  it("sees an app change once an app file or the lockfile changed", () => {
+    expect(cli("app-changed", "v0.3.2-nightly.20261129.5")).toBe("true");
+    expect(cli("app-changed", "v0.3.1")).toBe("true");
+  });
+
+  it("treats a first build, with no tag before it, as changed", () => {
+    expect(cli("app-changed", "")).toBe("true");
+  });
+
+  it("starts a nightly's changes at the nearest tag of either channel, and a stable's at the last stable", () => {
+    expect(cli("previous-tag", "nightly")).toBe("v0.3.2-nightly.20261129.5");
+    expect(cli("previous-tag", "stable")).toBe("v0.3.1");
+  });
+
+  it("numbers a nightly after the highest stable tag", () => {
+    expect(cli("nightly-version", "9", "0.3.1")).toMatch(
+      /^0\.3\.2-nightly\.\d{8}\.9$/u
+    );
+  });
+
+  it("lists only commits that touched the app", () => {
+    const notes = cli(
+      "notes",
+      "nightly",
+      "--version",
+      "0.3.2-nightly.20261130.9",
+      "--since",
+      "v0.3.1"
+    );
+
+    expect(notes).toContain("- Keep the stroke ([#6]");
+    expect(notes).toContain("- Bump zod from 4.6.6 to 4.6.7 ([#4]");
+
+    for (const outside of [
+      "new page",
+      "test only",
+      "new scene",
+      "wait longer",
+    ]) {
+      expect(notes).not.toContain(outside);
+    }
+  });
+
+  it("defaults a nightly's notes to the changes since the previous tag", () => {
+    const notes = cli(
+      "notes",
+      "nightly",
+      "--version",
+      "0.3.2-nightly.20261130.9"
+    );
+
+    expect(notes).toContain("## Changes since v0.3.2-nightly.20261129.5");
+    expect(notes).not.toContain("Bump zod");
+  });
+});
