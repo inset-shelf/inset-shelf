@@ -208,7 +208,7 @@ describe(createClipboardStaging, () => {
     }).toStrictEqual({ copied: true, refused: false });
   });
 
-  it("keeps a copy still on its way when the one before it reaches the clipboard, and clears a session before it's files with the first copy that does", async () => {
+  it("keeps a copy still on its way when the one before it reaches the clipboard, and clears the files an earlier session left with the first copy that does", async () => {
     const { clipboard, temp } = stagings();
     const earlier = createClipboardStaging(temp);
     const left = earlier.open();
