@@ -1435,8 +1435,9 @@ const previewFace = (
  * A double-click on a closed row's picture opens what its double-click
  * does, if anything. Its first click opens the row, which takes the picture
  * away and can move the rows under the pointer, so the page catches the
- * second click wherever it lands; any other click ends the wait, and so
- * does one that comes after another row opened (second-click.ts).
+ * second click wherever it lands; any other click ends the wait, and one
+ * that comes after the selection moved off the row is a first click, with
+ * no double-click behind it (second-click.ts).
  */
 const openOnSecondClick = (
   row: Element | null,
@@ -1444,26 +1445,45 @@ const openOnSecondClick = (
 ): void => {
   const waiting = new AbortController();
   const options = { capture: true, signal: waiting.signal };
+  let selectionMoved = false;
+
+  const selection = new MutationObserver((changes) => {
+    selectionMoved ||= changes.some((change) => change.oldValue === "true");
+  });
+
+  if (row !== null) {
+    selection.observe(row, {
+      attributeFilter: ["aria-current"],
+      attributeOldValue: true,
+    });
+  }
+
+  waiting.signal.addEventListener("abort", () => {
+    selection.disconnect();
+  });
 
   document.addEventListener(
     "click",
     (event) => {
-      const second = secondClickOpens({
-        count: event.detail,
-        rowOpen: row?.getAttribute("aria-current") === "true",
-        selectionMoved: false,
-      });
-
-      if (!second) {
+      if (event.detail < 2) {
         waiting.abort();
 
         return;
       }
 
-      event.preventDefault();
-      event.stopPropagation();
-      open?.();
-      // The double-click event comes next, from the same release; nothing under the pointer gets it.
+      const second = secondClickOpens({
+        count: event.detail,
+        rowOpen: row?.getAttribute("aria-current") === "true",
+        selectionMoved,
+      });
+
+      if (second) {
+        event.preventDefault();
+        event.stopPropagation();
+        open?.();
+      }
+
+      // The double-click event comes next, from the same release; nothing under the pointer gets it, whether this click opened the picture or counts as a first.
       document.addEventListener(
         "dblclick",
         (double) => {
