@@ -1,24 +1,34 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  activeItems,
   applyOp,
+  archiveDateBucket,
+  archivedItems,
+  archivedSectionName,
+  archivedSectionNames,
   attachmentsOf,
-  groupItems,
-  itemsAsList,
-  listHtmlWithImage,
-  itemText,
-  itemSourceText,
-  itemTextWithLink,
-  parseShelfDocument,
+  countArchivedMatches,
   emptyShelf,
+  filterArchivedItems,
+  fitText,
+  groupArchivedByDate,
+  groupItems,
+  isArchived,
   ItemIdSchema,
+  itemsAsList,
+  itemsInSection,
+  itemSourceText,
+  itemText,
+  itemTextWithLink,
+  listHtmlWithImage,
   NO_META,
   parseComposer,
+  parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
   StoredFileSchema,
   UNDO_MAX,
-  fitText,
   withPinLabel,
   withStepBack,
 } from "./shelf";
@@ -219,8 +229,13 @@ describe(applyOp, () => {
       e
     );
 
-    expect(cleared.doc.items.map((item) => item.id)).toStrictEqual([a.id]);
-    expect(cleared.discarded).toBe(1);
+    expect(activeItems(cleared.doc).map((item) => item.id)).toStrictEqual([
+      a.id,
+    ]);
+    expect(archivedItems(cleared.doc).map((item) => item.id)).toStrictEqual([
+      b.id,
+    ]);
+    expect(cleared.discarded).toBe(0);
   });
 
   it("adds images with an optional pin and edits their note", () => {
@@ -628,7 +643,7 @@ describe("sections", () => {
     ).toStrictEqual(only);
   });
 
-  it("clears the checked items of the section asked for", () => {
+  it("archives the checked items of the section asked for without deleting them", () => {
     const [first] = filled.items;
 
     if (first === undefined) {
@@ -644,8 +659,10 @@ describe("sections", () => {
       e
     );
 
-    expect(discarded).toBe(1);
-    expect(doc.items).toHaveLength(2);
+    expect(discarded).toBe(0);
+    expect(activeItems(doc)).toHaveLength(2);
+    expect(archivedItems(doc).map((item) => item.id)).toStrictEqual([first.id]);
+    expect(archivedItems(doc)[0]?.archivedFrom).toBe("Inbox");
   });
 });
 
@@ -1047,5 +1064,334 @@ describe(itemSourceText, () => {
       })
     ).toBe("Finder");
     expect(itemSourceText({ ...item, context: null })).toBe("");
+  });
+});
+
+describe("archive", () => {
+  it("hides archived items from active sections and groupItems while keeping done state", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "Keep me", type: "compose" },
+        { text: "Archive me", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [keep, toArchive] = filled.items;
+
+    if (keep === undefined || toArchive === undefined) {
+      throw new Error("missing items");
+    }
+
+    const { discarded, doc } = apply(
+      filled,
+      [{ ids: [toArchive.id], type: "archive" }],
+      e
+    );
+
+    expect(discarded).toBe(0);
+    expect(itemsInSection(doc, INBOX).map((item) => item.id)).toStrictEqual([
+      keep.id,
+    ]);
+    expect(
+      groupItems(doc, "").flatMap((g) => g.items.map((item) => item.id))
+    ).toStrictEqual([keep.id]);
+
+    const [archived] = archivedItems(doc);
+
+    expect(archived).toMatchObject({
+      archivedFrom: "Inbox",
+      done: false,
+      id: toArchive.id,
+    });
+    expect(archived?.archivedAt).toBeDefined();
+  });
+
+  it("restores archived items back to their original section while it still exists", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, workSection] = filled.sections;
+    const [archivedWork] = filled.items;
+
+    if (workSection === undefined || archivedWork === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const restored = apply(
+      filled,
+      [
+        { ids: [archivedWork.id], type: "archive" },
+        { ids: [archivedWork.id], type: "unarchive" },
+      ],
+      e
+    ).doc;
+
+    const backInWork = restored.items.find(
+      (item) => item.id === archivedWork.id
+    );
+
+    expect(backInWork?.sectionId).toBe(workSection.id);
+    expect(backInWork?.archivedAt).toBeUndefined();
+  });
+
+  it("preserves archived items when their section is deleted and falls back on restore", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Active work item", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, workSection] = filled.sections;
+    const [activeWork, archivedWork] = filled.items;
+
+    if (
+      workSection === undefined ||
+      activeWork === undefined ||
+      archivedWork === undefined
+    ) {
+      throw new Error("missing fixture");
+    }
+
+    const renamedAndDeleted = apply(
+      filled,
+      [
+        { ids: [archivedWork.id], type: "archive" },
+        { id: workSection.id, name: "Client Work", type: "renameSection" },
+        { id: workSection.id, type: "removeSection" },
+      ],
+      e
+    );
+
+    expect(renamedAndDeleted.discarded).toBe(1);
+    expect(activeItems(renamedAndDeleted.doc)).toHaveLength(0);
+
+    const [survivor] = archivedItems(renamedAndDeleted.doc);
+
+    expect(
+      survivor === undefined
+        ? null
+        : archivedSectionName(survivor, renamedAndDeleted.doc.sections)
+    ).toBe("Client Work");
+    expect(
+      parseShelfDocument(JSON.stringify(renamedAndDeleted.doc))
+    ).not.toBeNull();
+
+    const restoredToFallback = apply(
+      renamedAndDeleted.doc,
+      [{ ids: [archivedWork.id], type: "unarchive" }],
+      e
+    ).doc;
+
+    const backInInbox = restoredToFallback.items.find(
+      (item) => item.id === archivedWork.id
+    );
+
+    expect(
+      backInInbox !== undefined &&
+        backInInbox.sectionId === INBOX &&
+        !isArchived(backInInbox)
+    ).toBeTruthy();
+  });
+
+  it("supports deleting and undoing an archived item even if its original section was deleted", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Temp", type: "compose" },
+        { text: "Survivor", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, tempSection] = filled.sections;
+    const [survivor] = filled.items;
+
+    if (tempSection === undefined || survivor === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const orphaned = apply(
+      filled,
+      [
+        { ids: [survivor.id], type: "archive" },
+        { id: tempSection.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const removed = applyOp(
+      orphaned,
+      { id: survivor.id, type: "remove" },
+      e,
+      []
+    );
+
+    expect(archivedItems(removed.doc)).toHaveLength(0);
+    expect(removed.removed?.item.id).toBe(survivor.id);
+
+    const undone = applyOp(
+      removed.doc,
+      { id: survivor.id, type: "undoRemove" },
+      e,
+      removed.removed === null ? [] : [removed.removed]
+    );
+
+    expect(archivedItems(undone.doc).map((item) => item.id)).toStrictEqual([
+      survivor.id,
+    ]);
+  });
+
+  it("empties the archive permanently and discards attachments while keeping active items", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "Stay active", type: "compose" },
+        { text: "Go away", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [stay, go] = filled.items;
+
+    if (stay === undefined || go === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const archived = apply(filled, [{ ids: [go.id], type: "archive" }], e).doc;
+    const emptied = apply(archived, [{ type: "emptyArchive" }], e);
+
+    expect(emptied.discarded).toBe(1);
+    expect(emptied.doc.items.map((item) => item.id)).toStrictEqual([stay.id]);
+    expect(archivedItems(emptied.doc)).toHaveLength(0);
+  });
+
+  it("classifies archived timestamps into date buckets", () => {
+    const now = new Date(2026, 9, 25, 14, 0, 0);
+
+    expect(
+      archiveDateBucket(new Date(2026, 9, 25, 8, 0, 0).toISOString(), now)
+    ).toBe("today");
+    expect(
+      archiveDateBucket(new Date(2026, 9, 24, 23, 0, 0).toISOString(), now)
+    ).toBe("yesterday");
+    expect(
+      archiveDateBucket(new Date(2026, 9, 22, 10, 0, 0).toISOString(), now)
+    ).toBe("week");
+    expect(
+      archiveDateBucket(new Date(2026, 9, 10, 10, 0, 0).toISOString(), now)
+    ).toBe("earlier");
+  });
+
+  it("filters, counts, and groups archived items by date bucket and section", () => {
+    const now = new Date(2026, 9, 25, 14, 0, 0);
+
+    const makeItem = (
+      n: number,
+      text: string,
+      sectionId: typeof INBOX,
+      archivedAt: string,
+      archivedFrom: string
+    ): ShelfItem => ({
+      ...NO_META,
+      archivedAt,
+      archivedFrom,
+      color: null,
+      context: null,
+      createdAt: "2026-10-01T10:00:00.000Z",
+      done: true,
+      html: null,
+      id: ItemIdSchema.parse(uuid(n)),
+      kind: "text",
+      links: [],
+      sectionId,
+      text,
+      via: "typed",
+    });
+
+    const WORK = SectionIdSchema.parse(uuid(2));
+
+    const doc: ShelfDoc = {
+      activeSectionId: INBOX,
+      items: [
+        makeItem(
+          11,
+          "Today note",
+          INBOX,
+          new Date(2026, 9, 25, 9, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          12,
+          "Yesterday design doc",
+          WORK,
+          new Date(2026, 9, 24, 18, 0, 0).toISOString(),
+          "Work"
+        ),
+        makeItem(
+          13,
+          "Earlier sprint note",
+          WORK,
+          new Date(2026, 9, 10, 12, 0, 0).toISOString(),
+          "Work"
+        ),
+        makeItem(
+          14,
+          "Three days ago note",
+          INBOX,
+          new Date(2026, 9, 22, 12, 0, 0).toISOString(),
+          "Inbox"
+        ),
+      ],
+      schemaVersion: 3,
+      sections: [
+        { id: INBOX, name: "Inbox" },
+        { id: WORK, name: "Work" },
+      ],
+    };
+
+    expect(archivedSectionNames(doc)).toStrictEqual(["Inbox", "Work"]);
+    expect(countArchivedMatches(doc, "note", now)).toBe(3);
+    expect(countArchivedMatches(doc, "", now)).toBe(0);
+
+    const workOnly = filterArchivedItems(doc, "", "Work", now);
+
+    expect(workOnly.map((item) => item.id)).toStrictEqual([
+      ItemIdSchema.parse(uuid(12)),
+      ItemIdSchema.parse(uuid(13)),
+    ]);
+
+    const grouped = groupArchivedByDate(
+      filterArchivedItems(doc, "", null, now),
+      now
+    );
+
+    expect(grouped.map((g) => g.bucket)).toStrictEqual([
+      "today",
+      "yesterday",
+      "week",
+      "earlier",
+    ]);
   });
 });

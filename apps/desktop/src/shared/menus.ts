@@ -1,6 +1,6 @@
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
-import { hasDetails, sourceLines } from "./shelf";
+import { hasDetails, isArchived, sourceLines } from "./shelf";
 import type {
   ItemColor,
   ItemId,
@@ -16,6 +16,7 @@ export type MenuChoice =
   /** Several picked items at once. */
   | { readonly kind: "copyList"; readonly ids: readonly ItemId[] }
   | { readonly kind: "toggleMany"; readonly ids: readonly ItemId[] }
+  | { readonly kind: "archiveMany"; readonly ids: readonly ItemId[] }
   | { readonly kind: "removeMany"; readonly ids: readonly ItemId[] }
   | {
       readonly kind: "moveMany";
@@ -27,6 +28,7 @@ export type MenuChoice =
   | { readonly kind: "removeSection"; readonly id: SectionId }
   | { readonly kind: "newSection" }
   | { readonly kind: "newWindowLink" }
+  | { readonly kind: "openArchive" }
   | { readonly kind: "shortcuts" }
   | { readonly kind: "openSettings" }
   | { readonly kind: "setFloatOnTop"; readonly on: boolean }
@@ -55,6 +57,7 @@ export type MenuChoice =
     }
   | { readonly kind: "edit"; readonly id: ItemId }
   | { readonly kind: "toggleDone"; readonly id: ItemId }
+  | { readonly kind: "archive"; readonly id: ItemId }
   | { readonly kind: "remove"; readonly id: ItemId }
   | {
       readonly kind: "moveTo";
@@ -68,6 +71,7 @@ export type MenuChoice =
  */
 export type MenuIcon =
   | "addHere"
+  | "archive"
   | "clear"
   | "newSection"
   | "windowLink"
@@ -159,6 +163,15 @@ export const shelfMenu = (
     label: "New Window Link…",
   },
   SEPARATOR,
+  {
+    ...keyOf(keys, "openArchive"),
+    choice: { kind: "openArchive" },
+    enabled: true,
+    icon: "archive",
+    kind: "choice",
+    label: "Archive",
+  },
+  SEPARATOR,
   ...(windowMenu === null
     ? []
     : [
@@ -248,11 +261,11 @@ export const sectionMenu = (
   {
     choice: { kind: "clearDone", sectionId: section.id },
     enabled: doc.items.some(
-      (item) => item.sectionId === section.id && item.done
+      (item) => !isArchived(item) && item.sectionId === section.id && item.done
     ),
-    icon: "clear",
+    icon: "archive",
     kind: "choice",
-    label: "Clear Checked",
+    label: "Archive Checked",
   },
   SEPARATOR,
   {
@@ -438,6 +451,14 @@ export const itemMenu = (
   { current: item.color, id: item.id, kind: "colors", label: "Colour" },
   SEPARATOR,
   {
+    accelerator: "A",
+    choice: { id: item.id, kind: "archive" },
+    enabled: true,
+    icon: "archive",
+    kind: "choice",
+    label: "Archive",
+  },
+  {
     accelerator: "Backspace",
     choice: { id: item.id, kind: "remove" },
     destructive: true,
@@ -494,6 +515,14 @@ export const pickedMenu = (
           } satisfies MenuEntry,
         ]),
     SEPARATOR,
+    {
+      accelerator: "A",
+      choice: { ids, kind: "archiveMany" },
+      enabled: true,
+      icon: "archive",
+      kind: "choice",
+      label: `Archive ${ids.length} Items`,
+    },
     {
       accelerator: "Backspace",
       choice: { ids, kind: "removeMany" },

@@ -221,6 +221,7 @@ if (page === "shelf") {
     newWindowLink: "Shift+CommandOrControl+L",
     nextSection: "Alt+CommandOrControl+Down",
     open: "CommandOrControl+O",
+    openArchive: "Shift+CommandOrControl+A",
     previousSection: "Alt+CommandOrControl+Up",
     settings: "CommandOrControl+,",
     shortcuts: "CommandOrControl+/",
@@ -302,6 +303,7 @@ if (page === "shelf") {
         globalThis.__menuOpen.push(open);
       },
       newWindowLink: logged("newWindowLink", nothing),
+      openArchive: logged("openArchive", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {

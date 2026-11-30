@@ -317,21 +317,32 @@ const FileFieldsV2 = {
   note: z.string().max(TEXT_MAX),
 };
 
+/** Archive fields kept only on archived items; omitted on active ones. */
+const ArchiveFields = {
+  /** When the item was archived; absent on active items. */
+  archivedAt: z.iso.datetime().optional(),
+  /** Snapshot of the section name it came from, kept if that section is later deleted. */
+  archivedFrom: z.string().max(SECTION_NAME_MAX).optional(),
+};
+
 export const TextItemSchema = z.object({
   ...ItemBase,
   ...MetaFields,
+  ...ArchiveFields,
   ...TextFields,
 });
 
 export const ImageItemSchema = z.object({
   ...ItemBase,
   ...MetaFields,
+  ...ArchiveFields,
   ...ImageFields,
 });
 
 export const FileItemSchema = z.object({
   ...ItemBase,
   ...MetaFields,
+  ...ArchiveFields,
   ...FileFieldsV2,
   title: z.string().max(TITLE_MAX).nullable(),
 });
@@ -360,7 +371,10 @@ export type Section = z.output<typeof SectionSchema>;
 interface ShelfReferences {
   readonly activeSectionId: SectionId;
   readonly sections: readonly { readonly id: SectionId }[];
-  readonly items: readonly { readonly sectionId: SectionId }[];
+  readonly items: readonly {
+    readonly sectionId: SectionId;
+    readonly archivedAt?: string;
+  }[];
 }
 
 const activeExists = (doc: ShelfReferences): boolean =>
@@ -369,7 +383,9 @@ const activeExists = (doc: ShelfReferences): boolean =>
 const itemsBelong = (doc: ShelfReferences): boolean => {
   const ids = new Set(doc.sections.map((section) => section.id));
 
-  return doc.items.every((item) => ids.has(item.sectionId));
+  return doc.items.every(
+    (item) => item.archivedAt !== undefined || ids.has(item.sectionId)
+  );
 };
 
 export const ShelfDocSchema = z
@@ -556,6 +572,43 @@ export const parseComposer = (raw: string): ComposerEntry => {
     : { kind: "section", name: name.slice(0, SECTION_NAME_MAX) };
 };
 
+const RemoveOpSchema = z.object({
+  id: ItemIdSchema,
+  type: z.literal("remove"),
+});
+
+/** Puts back a deleted item: the one asked for, else the last one deleted. */
+const UndoRemoveOpSchema = z.object({
+  id: ItemIdSchema.optional(),
+  type: z.literal("undoRemove"),
+});
+
+/** Moves one or more active items out of the shelf and into the archive. */
+const ArchiveItemsOpSchema = z.object({
+  ids: z.array(ItemIdSchema).min(1).max(1000),
+  type: z.literal("archive"),
+});
+
+/** Restores one or more archived items back to their original section (or the active section if deleted). */
+const UnarchiveItemsOpSchema = z.object({
+  ids: z.array(ItemIdSchema).min(1).max(1000),
+  type: z.literal("unarchive"),
+});
+
+/** Permanently deletes every archived item and its attachments. */
+const EmptyArchiveOpSchema = z.object({ type: z.literal("emptyArchive") });
+
+/** The narrow subset of shelf operations the read-only Archive window may request. */
+export const ArchiveWindowOpSchema = z.discriminatedUnion("type", [
+  ArchiveItemsOpSchema,
+  UnarchiveItemsOpSchema,
+  RemoveOpSchema,
+  UndoRemoveOpSchema,
+  EmptyArchiveOpSchema,
+]);
+
+export type ArchiveWindowOp = z.output<typeof ArchiveWindowOpSchema>;
+
 /** Operations the shelf window may request. Images are only added by the main process. */
 export const ShelfOpSchema = z.discriminatedUnion("type", [
   z.object({ text: z.string().max(TEXT_MAX), type: z.literal("compose") }),
@@ -570,9 +623,8 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     type: z.literal("editNote"),
   }),
   z.object({ id: ItemIdSchema, type: z.literal("toggleDone") }),
-  z.object({ id: ItemIdSchema, type: z.literal("remove") }),
-  /** Puts back a deleted item: the one asked for, else the last one deleted. */
-  z.object({ id: ItemIdSchema.optional(), type: z.literal("undoRemove") }),
+  RemoveOpSchema,
+  UndoRemoveOpSchema,
   z.object({ id: SectionIdSchema, type: z.literal("selectSection") }),
   /** Makes a section, or picks the one with that name, for new items. */
   z.object({
@@ -596,11 +648,14 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     id: ItemIdSchema,
     type: z.literal("setColor"),
   }),
-  /** Deletes the checked items of a section, the active one when none is given. */
+  /** Archives the checked items of a section, the active one when none is given. */
   z.object({
     sectionId: SectionIdSchema.optional(),
     type: z.literal("clearDone"),
   }),
+  ArchiveItemsOpSchema,
+  UnarchiveItemsOpSchema,
+  EmptyArchiveOpSchema,
   /** An image's or file's title; empty clears it. Text items are their text. */
   z.object({
     id: ItemIdSchema,
@@ -799,16 +854,49 @@ const renameSection = (doc: ShelfDoc, id: SectionId, raw: string): OpResult => {
   });
 };
 
-/** Deletes a section and its items for good; new items then go to the first section left. */
+export const isArchived = (item: ShelfItem): boolean =>
+  item.archivedAt !== undefined;
+
+export const activeItems = (doc: ShelfDoc): readonly ShelfItem[] =>
+  doc.items.filter((item) => !isArchived(item));
+
+export const archivedItems = (doc: ShelfDoc): readonly ShelfItem[] =>
+  doc.items.filter(isArchived);
+
+/** The section name shown for an archived item: its live section name if still around, else the snapshot kept on archive. */
+export const archivedSectionName = (
+  item: ShelfItem,
+  sections: readonly Section[]
+): string =>
+  sections.find((section) => section.id === item.sectionId)?.name ??
+  item.archivedFrom ??
+  DEFAULT_SECTION_NAME;
+
+/** Deletes a section and its active items for good; archived items survive with their section name kept. */
 const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
+  const removed = doc.sections.find((section) => section.id === id);
   const sections = doc.sections.filter((section) => section.id !== id);
   const [first] = sections;
 
-  if (first === undefined || sections.length === doc.sections.length) {
+  if (
+    removed === undefined ||
+    first === undefined ||
+    sections.length === doc.sections.length
+  ) {
     return unchanged(doc);
   }
 
-  const discarded = doc.items.filter((item) => item.sectionId === id);
+  const discarded = doc.items.filter(
+    (item) => item.sectionId === id && !isArchived(item)
+  );
+
+  const items = doc.items.flatMap((item): ShelfItem[] => {
+    if (item.sectionId !== id) {
+      return [item];
+    }
+
+    return isArchived(item) ? [{ ...item, archivedFrom: removed.name }] : [];
+  });
 
   return {
     addedId: null,
@@ -817,7 +905,7 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
       ...doc,
       activeSectionId:
         doc.activeSectionId === id ? first.id : doc.activeSectionId,
-      items: doc.items.filter((item) => item.sectionId !== id),
+      items,
       sections,
     },
     removed: null,
@@ -870,7 +958,8 @@ const remove = (doc: ShelfDoc, id: ItemId): OpResult => {
 const restore = (doc: ShelfDoc, removed: Removed | null): OpResult => {
   if (
     removed === null ||
-    !doc.sections.some((section) => section.id === removed.item.sectionId)
+    (!isArchived(removed.item) &&
+      !doc.sections.some((section) => section.id === removed.item.sectionId))
   ) {
     return unchanged(doc);
   }
@@ -965,18 +1054,104 @@ const addText = (
   });
 };
 
-/** Deletes a section's checked items for good. */
-const clearDone = (doc: ShelfDoc, sectionId: SectionId): OpResult => {
-  const discarded = doc.items.filter(
-    (item) => item.done && item.sectionId === sectionId
+const sectionNamesById = (doc: ShelfDoc): ReadonlyMap<SectionId, string> =>
+  new Map(doc.sections.map((section) => [section.id, section.name]));
+
+/** Archives one or more active items, keeping a snapshot of each section name. */
+const archiveItems = (
+  doc: ShelfDoc,
+  ids: readonly ItemId[],
+  env: OpEnv
+): OpResult => {
+  const targets = new Set(ids);
+
+  const matching = doc.items.some(
+    (item) => targets.has(item.id) && !isArchived(item)
   );
+
+  if (!matching) {
+    return unchanged(doc);
+  }
+
+  const archivedAt = env.now().toISOString();
+  const names = sectionNamesById(doc);
+
+  return changed({
+    ...doc,
+    items: doc.items.map((item) =>
+      targets.has(item.id) && !isArchived(item)
+        ? {
+            ...item,
+            archivedAt,
+            archivedFrom: names.get(item.sectionId) ?? DEFAULT_SECTION_NAME,
+          }
+        : item
+    ),
+  });
+};
+
+/** Restores archived items back to their original section (or the active section if deleted). */
+const unarchiveItems = (doc: ShelfDoc, ids: readonly ItemId[]): OpResult => {
+  const targets = new Set(ids);
+
+  const matching = doc.items.some(
+    (item) => targets.has(item.id) && isArchived(item)
+  );
+
+  if (!matching) {
+    return unchanged(doc);
+  }
+
+  const sectionIds = new Set(doc.sections.map((section) => section.id));
+
+  return changed({
+    ...doc,
+    items: doc.items.map((item) => {
+      if (!targets.has(item.id) || !isArchived(item)) {
+        return item;
+      }
+
+      const { archivedAt: _at, archivedFrom: _from, ...rest } = item;
+
+      return {
+        ...rest,
+        sectionId: sectionIds.has(item.sectionId)
+          ? item.sectionId
+          : doc.activeSectionId,
+      };
+    }),
+  });
+};
+
+/** Archives a section's checked active items instead of deleting them. */
+const clearDone = (
+  doc: ShelfDoc,
+  sectionId: SectionId,
+  env: OpEnv
+): OpResult => {
+  const ids = doc.items
+    .filter(
+      (item) => !isArchived(item) && item.done && item.sectionId === sectionId
+    )
+    .map((item) => item.id);
+
+  return ids.length === 0 ? unchanged(doc) : archiveItems(doc, ids, env);
+};
+
+/** Permanently deletes every archived item and discards its attachments. */
+const emptyArchive = (doc: ShelfDoc): OpResult => {
+  const discarded = doc.items.filter(isArchived);
+
+  if (discarded.length === 0) {
+    return unchanged(doc);
+  }
 
   return {
     addedId: null,
     discarded,
     doc: {
       ...doc,
-      items: doc.items.filter((item) => !discarded.includes(item)),
+      items: doc.items.filter((item) => !isArchived(item)),
     },
     removed: null,
   };
@@ -1242,6 +1417,45 @@ const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
   }
 };
 
+type ArchiveOp = Extract<
+  ShelfOp,
+  { readonly type: "archive" | "unarchive" | "clearDone" | "emptyArchive" }
+>;
+
+const ARCHIVE_OPS: ReadonlySet<string> = new Set([
+  "archive",
+  "unarchive",
+  "clearDone",
+  "emptyArchive",
+]);
+
+const isArchiveOp = (op: ShelfOp | MainOp): op is ArchiveOp =>
+  ARCHIVE_OPS.has(op.type);
+
+const applyArchiveOp = (doc: ShelfDoc, op: ArchiveOp, env: OpEnv): OpResult => {
+  switch (op.type) {
+    case "archive": {
+      return archiveItems(doc, op.ids, env);
+    }
+
+    case "unarchive": {
+      return unarchiveItems(doc, op.ids);
+    }
+
+    case "clearDone": {
+      return clearDone(doc, op.sectionId ?? doc.activeSectionId, env);
+    }
+
+    case "emptyArchive": {
+      return emptyArchive(doc);
+    }
+
+    default: {
+      return unchanged(doc);
+    }
+  }
+};
+
 /**
  * Applies one operation. `pending` holds the deleted items that can still be
  * put back, oldest first; a delete past UNDO_MAX discards the oldest for good.
@@ -1258,6 +1472,10 @@ export const applyOp = (
 
   if (isMetaOp(op)) {
     return applyMetaOp(doc, op);
+  }
+
+  if (isArchiveOp(op)) {
+    return applyArchiveOp(doc, op, env);
   }
 
   switch (op.type) {
@@ -1354,10 +1572,6 @@ export const applyOp = (
       return moveItem(doc, op.id, op.sectionId);
     }
 
-    case "clearDone": {
-      return clearDone(doc, op.sectionId ?? doc.activeSectionId);
-    }
-
     default: {
       return unchanged(doc);
     }
@@ -1368,7 +1582,7 @@ export const itemsInSection = (
   doc: ShelfDoc,
   sectionId: SectionId
 ): readonly ShelfItem[] =>
-  doc.items.filter((item) => item.sectionId === sectionId);
+  doc.items.filter((item) => !isArchived(item) && item.sectionId === sectionId);
 
 export interface ItemGroup {
   readonly section: Section;
@@ -1444,12 +1658,155 @@ export const groupItems = (
     const active = section.id === doc.activeSectionId;
 
     const items = doc.items.filter(
-      (item) => item.sectionId === section.id && matches(item)
+      (item) =>
+        !isArchived(item) && item.sectionId === section.id && matches(item)
     );
 
     const shown = items.length > 0 || !filtering;
 
     return shown ? [{ active, items, section }] : [];
+  });
+};
+
+export type ArchiveDateBucket = "today" | "yesterday" | "week" | "earlier";
+
+export const ARCHIVE_BUCKET_ORDER: readonly ArchiveDateBucket[] = [
+  "today",
+  "yesterday",
+  "week",
+  "earlier",
+];
+
+export const ARCHIVE_BUCKET_LABELS: Readonly<
+  Record<ArchiveDateBucket, string>
+> = {
+  earlier: "Earlier",
+  today: "Today",
+  week: "This week",
+  yesterday: "Yesterday",
+};
+
+export interface ArchiveDateGroup {
+  readonly bucket: ArchiveDateBucket;
+  readonly label: string;
+  readonly items: readonly ShelfItem[];
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/** Local calendar-day distance from an archived timestamp to `now`. */
+export const archiveDateBucket = (
+  archivedAt: string,
+  now: Date = new Date()
+): ArchiveDateBucket => {
+  const date = new Date(archivedAt);
+
+  if (Number.isNaN(date.getTime())) {
+    return "earlier";
+  }
+
+  const days = Math.round(
+    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
+      MS_PER_DAY
+  );
+
+  if (days <= 0) {
+    return "today";
+  }
+
+  if (days === 1) {
+    return "yesterday";
+  }
+
+  return days < 7 ? "week" : "earlier";
+};
+
+/** Archived items matching a query and optional section name, newest archived first. */
+export const filterArchivedItems = (
+  doc: ShelfDoc,
+  query: string,
+  sectionFilter: string | null = null,
+  now: Date = new Date()
+): readonly ShelfItem[] => {
+  const { due, terms } = parseSearch(query);
+
+  return doc.items
+    .filter((item) => {
+      if (!isArchived(item)) {
+        return false;
+      }
+
+      const sectionName = archivedSectionName(item, doc.sections);
+
+      if (sectionFilter !== null && sectionName !== sectionFilter) {
+        return false;
+      }
+
+      if (due !== null && !matchesDue(item.due, due, now)) {
+        return false;
+      }
+
+      if (terms.length === 0) {
+        return true;
+      }
+
+      const text = `${searchableText(item)} ${sectionName}`.toLocaleLowerCase();
+
+      return terms.every((term) => text.includes(term));
+    })
+    .toSorted((left, right) =>
+      (right.archivedAt ?? "").localeCompare(left.archivedAt ?? "")
+    );
+};
+
+/** How many archived items match a search query, for the Shelf's search hint. */
+export const countArchivedMatches = (
+  doc: ShelfDoc,
+  query: string,
+  now: Date = new Date()
+): number => {
+  const { due, terms } = parseSearch(query);
+
+  if (terms.length === 0 && due === null) {
+    return 0;
+  }
+
+  return filterArchivedItems(doc, query, null, now).length;
+};
+
+/** Unique section names across all archived items, sorted alphabetically. */
+export const archivedSectionNames = (doc: ShelfDoc): readonly string[] =>
+  [
+    ...new Set(
+      archivedItems(doc).map((item) => archivedSectionName(item, doc.sections))
+    ),
+  ].toSorted((left, right) => left.localeCompare(right));
+
+/** Groups archived items (already sorted newest-first) into date buckets, omitting empty buckets. */
+export const groupArchivedByDate = (
+  items: readonly ShelfItem[],
+  now: Date = new Date()
+): readonly ArchiveDateGroup[] => {
+  const byBucket = new Map<ArchiveDateBucket, ShelfItem[]>();
+
+  for (const item of items) {
+    const bucket = archiveDateBucket(item.archivedAt ?? "", now);
+    const list = byBucket.get(bucket);
+
+    if (list === undefined) {
+      byBucket.set(bucket, [item]);
+    } else {
+      list.push(item);
+    }
+  }
+
+  return ARCHIVE_BUCKET_ORDER.flatMap((bucket) => {
+    const grouped = byBucket.get(bucket);
+
+    return grouped === undefined || grouped.length === 0
+      ? []
+      : [{ bucket, items: grouped, label: ARCHIVE_BUCKET_LABELS[bucket] }];
   });
 };
 
