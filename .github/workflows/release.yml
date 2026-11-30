@@ -71,6 +71,9 @@ jobs:
           set -euo pipefail
           release=apps/desktop/scripts/release/cli.ts
           package_version="$(node -p 'require("./apps/desktop/package.json").version')"
+          # The published releases' tags, which the checks and the nightly's notes read.
+          published="$RUNNER_TEMP/published.txt"
+          gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' > "$published"
 
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             channel=stable
@@ -92,12 +95,11 @@ jobs:
             # as newer than it. Nothing is built then.
             released=""
             if [ "$DRY_RUN" != true ]; then
-              released="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
-                | node "$release" released-in "$GITHUB_SHA")"
+              released="$(node "$release" released-in "$GITHUB_SHA" < "$published")"
             fi
-            # Scheduled runs build only when the app changed since the last release
-            # of either channel. A manual run builds any commit no release has.
-            previous="$(node "$release" previous-tag nightly)"
+            # Scheduled runs build only when the app changed since the last published
+            # release of either channel. A manual run builds any commit no release has.
+            previous="$(node "$release" previous-tag nightly < "$published")"
             if [ -n "$released" ]; then
               echo "::notice::Nothing to build: $released already has $GITHUB_SHA."
               build=false
@@ -123,7 +125,9 @@ jobs:
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          node apps/desktop/scripts/release/cli.ts notes "$CHANNEL" --version "$VERSION" > "$RUNNER_TEMP/notes.md"
+          # A nightly's notes start at the same published release as the change check.
+          node apps/desktop/scripts/release/cli.ts notes "$CHANNEL" --version "$VERSION" \
+            < "$RUNNER_TEMP/published.txt" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - if: steps.resolve.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

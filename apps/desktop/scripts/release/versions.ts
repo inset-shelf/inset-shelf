@@ -91,6 +91,10 @@ const releaseOrder = (tag: string): readonly number[] | undefined => {
       ].map(Number);
 };
 
+/** A release's tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD.N`, and not the `nightly` feed's or another. */
+export const isReleaseTag = (tag: string): boolean =>
+  releaseOrder(tag) !== undefined;
+
 const compareOrder = (a: readonly number[], b: readonly number[]): number => {
   for (const [at, each] of a.entries()) {
     const diff = each - (b[at] ?? 0);

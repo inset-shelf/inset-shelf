@@ -34,22 +34,22 @@ const change = (file: string, subject: string, author?: string): string => {
   return git(["rev-parse", "HEAD"]);
 };
 
-const cli = (...args: string[]): string =>
+/** Runs the cli with the published releases' tags piped in, as `gh release list` prints them. */
+const piped = (tags: readonly string[], ...args: string[]): string =>
   execFileSync(process.execPath, [CLI, ...args], {
     cwd: path.join(repo, "apps"),
     encoding: "utf-8",
     env,
-    input: "",
+    input: tags.length === 0 ? "" : `${tags.join("\n")}\n`,
   }).trim();
 
-/** The release tags, as `gh release list` prints them, piped into the cli. */
+const cli = (...args: string[]): string => piped([], ...args);
+
 const releasedIn = (rev: string, tags: readonly string[]): string =>
-  execFileSync(process.execPath, [CLI, "released-in", rev], {
-    cwd: repo,
-    encoding: "utf-8",
-    env,
-    input: `${tags.join("\n")}\n`,
-  }).trim();
+  piped(tags, "released-in", rev);
+
+/** Every tag in the repository published, with the feed's and the legacy one among them. */
+const PUBLISHED = ["nightly", "v0.3.1", "v0.3.2-nightly.20261129.5", "preview"];
 
 describe("release cli", () => {
   let outsideOnly = "";
@@ -96,19 +96,47 @@ describe("release cli", () => {
     expect(cli("app-changed", "")).toBe("true");
   });
 
-  it("starts a nightly's changes at the nearest tag of either channel, and a stable's at the last stable", () => {
-    expect(cli("previous-tag", "nightly")).toBe("v0.3.2-nightly.20261129.5");
+  it("starts a nightly's changes at the nearest published release of either channel, and a stable's at the last stable", () => {
+    expect(piped(PUBLISHED, "previous-tag", "nightly")).toBe(
+      "v0.3.2-nightly.20261129.5"
+    );
     expect(cli("previous-tag", "stable")).toBe("v0.3.1");
   });
 
-  it("refuses a commit the newest release of either channel already has", () => {
-    const tags = ["nightly", "v0.3.1", "v0.3.2-nightly.20261129.5", "preview"];
+  it("skips a tag whose release never published, and the feed's tag, as a nightly's base", () => {
+    // v0.3.2's packaging failed, so no user has it; the feed's release is not a release.
+    git(["tag", "v0.3.2", "HEAD~2"]);
+    git(["tag", "nightly", "HEAD"]);
 
+    try {
+      expect({
+        base: piped(PUBLISHED, "previous-tag", "nightly"),
+        none: cli("previous-tag", "nightly"),
+        notes: piped(
+          PUBLISHED,
+          "notes",
+          "nightly",
+          "--version",
+          "0.3.3-nightly.20261130.9"
+        )
+          .split("\n")
+          .find((line) => line.startsWith("## ")),
+      }).toStrictEqual({
+        base: "v0.3.2-nightly.20261129.5",
+        none: "",
+        notes: "## Changes since v0.3.2-nightly.20261129.5",
+      });
+    } finally {
+      git(["tag", "--delete", "v0.3.2", "nightly"]);
+    }
+  });
+
+  it("refuses a commit the newest release of either channel already has", () => {
     expect({
-      built: releasedIn(nightlyBuilt, tags),
-      newer: releasedIn("HEAD", tags),
+      built: releasedIn(nightlyBuilt, PUBLISHED),
+      newer: releasedIn("HEAD", PUBLISHED),
       none: releasedIn(outsideOnly, []),
-      older: releasedIn(outsideOnly, tags),
+      older: releasedIn(outsideOnly, PUBLISHED),
     }).toStrictEqual({
       built: "v0.3.2-nightly.20261129.5",
       newer: "",
@@ -150,8 +178,9 @@ describe("release cli", () => {
     }
   });
 
-  it("defaults a nightly's notes to the changes since the previous tag", () => {
-    const notes = cli(
+  it("defaults a nightly's notes to the changes since the previous published release", () => {
+    const notes = piped(
+      PUBLISHED,
       "notes",
       "nightly",
       "--version",

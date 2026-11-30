@@ -1,10 +1,15 @@
 // The release workflow's git side. Run from anywhere in the repository:
 //
 //   node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
-//   node apps/desktop/scripts/release/cli.ts previous-tag <stable|nightly> [rev]
+//   node apps/desktop/scripts/release/cli.ts previous-tag stable [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag nightly [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
-//   <release tags, one per line> | node apps/desktop/scripts/release/cli.ts released-in [rev]
-//   node apps/desktop/scripts/release/cli.ts notes <stable|nightly> --version <x> [--since <tag>] [--rev <rev>]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts released-in [rev]
+//   node apps/desktop/scripts/release/cli.ts notes stable --version <x> [--since <tag>] [--rev <rev>]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts notes nightly --version <x> [--since <tag>] [--rev <rev>]
+//
+// <published tags> are the published releases' tags, one per line, as
+// `gh release list --exclude-drafts --json tagName --jq '.[].tagName'` prints them.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -14,7 +19,7 @@ import { parseArgs } from "node:util";
 import { shelfReleaseNotes } from "../../src/main/shelf-whats-new.ts";
 import { releaseNotes } from "./notes.ts";
 import type { Commit } from "./notes.ts";
-import { newestRelease, nightlyVersion } from "./versions.ts";
+import { isReleaseTag, newestRelease, nightlyVersion } from "./versions.ts";
 
 const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
 
@@ -44,26 +49,38 @@ const ROOT = execFileSync("git", ["rev-parse", "--show-toplevel"], {
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: ROOT, encoding: "utf-8" }).trimEnd();
 
+/** The published releases' tags, read from stdin, without the `nightly` feed's and other non-release tags. */
+const publishedTags = (): string[] =>
+  readFileSync(0, "utf-8").split("\n").filter(isReleaseTag);
+
 /**
  * The tag the release's changes start after: the nearest stable `vX.Y.Z`
- * before a stable release, or the nearest `v*` tag of either channel for a
- * nightly. Undefined when there is none.
+ * before a stable release, or for a nightly the nearest published release of
+ * either channel, so a tag whose release never published, which no user has,
+ * is skipped. Undefined when there is none.
  */
 const previousTag = (
   channel: "stable" | "nightly",
   rev: string
 ): string | undefined => {
+  // Without a --match, describe would take any tag.
+  const matches =
+    channel === "stable"
+      ? ["--match=v[0-9]*", "--exclude=*-*"]
+      : publishedTags().map((tag) => `--match=${tag}`);
+
+  if (matches.length === 0) {
+    return undefined;
+  }
+
   try {
-    return channel === "stable"
-      ? git(
-          "describe",
-          "--tags",
-          "--abbrev=0",
-          "--match=v[0-9]*",
-          "--exclude=*-*",
-          `${rev}^`
-        )
-      : git("describe", "--tags", "--abbrev=0", "--match=v[0-9]*", rev);
+    return git(
+      "describe",
+      "--tags",
+      "--abbrev=0",
+      ...matches,
+      channel === "stable" ? `${rev}^` : rev
+    );
   } catch {
     return undefined;
   }
@@ -163,7 +180,7 @@ switch (command) {
   // A nightly of a commit some release already has would publish old code as
   // the newest, as a re-run of an old run would. Prints that release, or nothing.
   case "released-in": {
-    const newest = newestRelease(readFileSync(0, "utf-8").split("\n"));
+    const newest = newestRelease(publishedTags());
     const rev = first ?? "HEAD";
 
     console.log(newest !== undefined && isAncestor(rev, newest) ? newest : "");
