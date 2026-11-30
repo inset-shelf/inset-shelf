@@ -3,8 +3,8 @@ import {
   hereOf,
   hereWith,
   holdsPagesFrom,
+  openingAt,
   openingOf,
-  samePlace,
   typedNote,
 } from "@shared/recall";
 import type { Opening } from "@shared/recall";
@@ -61,16 +61,16 @@ export const createShelfHere = (deps: {
     allowed: deps.visible,
     idleSeconds: deps.idleSeconds,
     onArrived: ({ source }) => {
+      const before = opening;
+
       // Still the window the opening names: it keeps its chip, and a note typed under it.
-      if (opening !== null && samePlace(opening.context, source) !== null) {
-        return;
+      opening = before === null ? null : openingAt(before, deps.doc(), source);
+
+      if (opening === null) {
+        beside(source);
       }
 
-      const had = opening !== null;
-
-      beside(source);
-
-      if (had || opening !== null) {
+      if (opening !== before) {
         deps.changed();
       }
     },
@@ -87,6 +87,11 @@ export const createShelfHere = (deps: {
 
   return {
     activity: watch.activity,
+    /**
+     * The shelf lost the keyboard to another window, which is read now: back
+     * in the shelf before the watch settles, only Inset would be seen in front.
+     */
+    left: watch.look,
     /** The shelf opens beside `context`, or beside no window when it is null. */
     opened: (context: ItemContext | null): void => {
       beside(context);

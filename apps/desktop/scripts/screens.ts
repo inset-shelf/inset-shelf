@@ -12743,6 +12743,53 @@ const TRAILING_SCENES: readonly Scene[] = [
     height: KINDS_HEIGHT,
     page: "shelf",
   },
+  {
+    // A double-click takes both clicks on one row. A click on a closed row's picture, Down to the next row, then a click the system still counts as a second: it opens no picture, and lands on the picture under it as a first click does.
+    check: async (page) => {
+      const before = await callCount(page);
+      const first = await boxOf(preview(page, 1102));
+
+      await page.mouse.click(
+        (first.left + first.right) / 2,
+        (first.top + first.bottom) / 2
+      );
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) === "true") {
+        return "Down must move the selection off row 1102 before the second click";
+      }
+
+      const again = await boxOf(preview(page, 1102));
+
+      await page.mouse.move(
+        (again.left + again.right) / 2,
+        (again.top + again.bottom) / 2
+      );
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(300);
+
+      const [sent, selected] = await Promise.all([
+        calls(page, before),
+        item(page, 1102).getAttribute("aria-current"),
+      ]);
+
+      const opened = sent.filter((each) => each.call === "openAttachment");
+
+      if (opened.length > 0) {
+        return `a click after the selection moved to another row must open no picture: sent ${JSON.stringify(opened)}`;
+      }
+
+      return selected === "true"
+        ? null
+        : "a click after the selection moved to another row must reach the picture under it, which opens its row";
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click-other-row",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
   // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
   ...(["click", "Enter"] as const).flatMap((how) =>
     [1103, 1104].map((n): Scene => ({
@@ -13143,6 +13190,53 @@ const UNIFORM_VIEW = attachView([
   IMAGE,
 ]);
 
+/** A pinned image entry that holds a pinned picture and a file: three tiles, two of them with pin labels. */
+const PINNED_TILES_VIEW = attachView([
+  {
+    ...IMAGE,
+    ...base(923, 23),
+    attachments: [
+      heldPicture({
+        display: LOGIN_DISPLAY,
+        image: LOGIN,
+        n: 923,
+        pins: LOGIN_PINS,
+      }),
+      {
+        ...attachedImage(73, "Checkout"),
+        pins: [{ label: "Total is over the cap", x: 300, y: 200 }],
+      },
+      attachedFile(74, "receipt.pdf"),
+    ],
+  },
+]);
+
+/** What has the keyboard: a tile by its name without what it is, anything else by its label or its words. */
+const focusedName = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').trim()"
+    )
+  ).replace(/ · .*$/u, "");
+
+/** Presses `key` `times` times, and says what had the keyboard after each. */
+const tabStops = async (
+  page: Page,
+  key: "Shift+Tab" | "Tab",
+  times: number
+): Promise<string[]> => {
+  const stops: string[] = [];
+
+  for (let press = 0; press < times; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    await page.keyboard.press(key);
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    stops.push(await focusedName(page));
+  }
+
+  return stops;
+};
+
 /** Details' parts from top to bottom: the words box, each field by its name, Add to item, then the footer. */
 const detailsParts = async (page: Page): Promise<string[]> =>
   z.array(z.string()).parse(
@@ -13343,6 +13437,134 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     },
     data: { view: UNIFORM_VIEW },
     name: "shelf-uniform-details-own-tile",
+    page: "shelf",
+  },
+  {
+    // A press on a picture's tile in details that becomes a drag out opens nothing; Return on the tile after it still opens the picture.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+      const ownDrag = await pressAndDrag(page, own);
+
+      if (!ownDrag.dragged || ownDrag.opened.length > 0) {
+        problems.push(
+          `a drag from the own picture's tile (dragged: ${String(ownDrag.dragged)}) sent ${JSON.stringify(ownDrag.opened)}`
+        );
+      }
+
+      const before = await callCount(page);
+
+      await own.press("Enter");
+      await page.waitForTimeout(100);
+
+      const byKey = await opensSince(page, before);
+
+      if (
+        !isDeepStrictEqual(byKey, [
+          {
+            arg: { attachmentId: uuid(920), id: uuid(920), pinMode: false },
+            call: "openAttachment",
+          },
+        ])
+      ) {
+        problems.push(
+          `Return on the own picture's tile after a drag sent ${JSON.stringify(byKey)}`
+        );
+      }
+
+      await backToList(page);
+      await details(page, 921);
+
+      const attachedDrag = await pressAndDrag(
+        page,
+        page.locator("[data-attachment-grid] [data-tile]").first()
+      );
+
+      if (!attachedDrag.dragged || attachedDrag.opened.length > 0) {
+        problems.push(
+          `a drag from an attached picture's tile (dragged: ${String(attachedDrag.dragged)}) sent ${JSON.stringify(attachedDrag.opened)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-tile-drag",
+    page: "shelf",
+  },
+  {
+    // Tab from a pinned picture's tile reaches its pin labels, after its ×, though other tiles follow it, then goes on to the next tile; Shift+Tab from the labels goes back to their picture.
+    act: async (page) => {
+      await details(page, 923);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+
+      await own.focus();
+
+      const forward = await tabStops(page, "Tab", 10);
+
+      const order = [
+        "Remove Screenshot",
+        "Move pins",
+        "Label for pin 1",
+        "Label for pin 2",
+        "Label for pin 3",
+        "Checkout",
+        "Remove Checkout",
+        "Move pins",
+        "Label for pin 1",
+        "receipt.pdf",
+      ];
+
+      if (!isDeepStrictEqual(forward, order)) {
+        problems.push(
+          `Tab from the own picture's tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`
+        );
+      }
+
+      await own.focus();
+      await tabStops(page, "Tab", 2);
+
+      const back = await tabStops(page, "Shift+Tab", 2);
+
+      if (!isDeepStrictEqual(back, ["Remove Screenshot", "Screenshot"])) {
+        problems.push(
+          `Shift+Tab from the own picture's pin labels went to ${JSON.stringify(back)}`
+        );
+      }
+
+      const checkout = page
+        .locator("[data-attachment-grid] [data-tile]")
+        .nth(1);
+
+      await checkout.focus();
+
+      const attached = [
+        ...(await tabStops(page, "Tab", 2)),
+        ...(await tabStops(page, "Shift+Tab", 1)),
+      ];
+
+      if (
+        !isDeepStrictEqual(attached, [
+          "Remove Checkout",
+          "Move pins",
+          "Remove Checkout",
+        ])
+      ) {
+        problems.push(
+          `Tab twice from an attached picture's tile, then Shift+Tab, went through ${JSON.stringify(attached)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: PINNED_TILES_VIEW },
+    name: "shelf-uniform-details-pin-labels-tab",
     page: "shelf",
   },
   {

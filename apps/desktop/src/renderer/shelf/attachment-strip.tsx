@@ -230,7 +230,8 @@ export const opensOrDragsOut = (
   dragStart: (event: DragEvent) => void
 ) => ({
   onClick: (event: MouseEvent) => {
-    if (!draggedOut.has(event.currentTarget)) {
+    // Return and Space click without a press (detail 0): they open even right after a drag.
+    if (event.detail === 0 || !draggedOut.has(event.currentTarget)) {
       open();
     }
   },
@@ -402,14 +403,16 @@ export const AttachmentGrid = ({
                 )}
                 data-tile
                 draggable
-                onClick={() => {
-                  if (attachment.kind === "image") {
-                    handlers.open(attachment);
-                  }
-                }}
-                onDragStart={dragOutOf(() => {
-                  handlers.dragOut(attachment);
-                })}
+                {...opensOrDragsOut(
+                  () => {
+                    if (attachment.kind === "image") {
+                      handlers.open(attachment);
+                    }
+                  },
+                  dragOutOf(() => {
+                    handlers.dragOut(attachment);
+                  })
+                )}
                 onFocus={(event) => {
                   onPick(attachment);
 

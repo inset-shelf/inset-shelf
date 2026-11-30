@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import {
   applyOp,
   emptyShelf,
@@ -35,6 +37,12 @@ const T3_CODE: ItemContext = {
   code: null,
   title: "school/inset-shelf / Fast, Focused Information Capture UX",
   url: null,
+};
+
+/** Another tab in Zen under the docs page's title: only its address tells the two apart. */
+const TWIN: ItemContext = {
+  ...DOCS,
+  url: "https://inset-shelf.levexis.workers.dev/docs/introduction",
 };
 
 /** The window in front as the shelf's opening reads it: no page address. */
@@ -84,6 +92,7 @@ const beside = () => {
   const doc = shelf();
   let front: ItemContext | null = null;
   let changes = 0;
+  let held: Promise<unknown> | null = null;
 
   const here = createShelfHere({
     changed: () => {
@@ -91,12 +100,16 @@ const beside = () => {
     },
     doc: () => doc,
     idleSeconds: () => 0,
-    probe: async (address) =>
-      await Promise.resolve(
+    probe: async (address) => {
+      const seen =
         front === null
           ? null
-          : { bounds: null, source: address ? front : cheap(front) }
-      ),
+          : { bounds: null, source: address ? front : cheap(front) };
+
+      await held;
+
+      return seen;
+    },
     setTimer: (run, ms) => {
       const timer = setTimeout(run, ms);
 
@@ -110,7 +123,29 @@ const beside = () => {
   return {
     changes: () => changes,
     doc,
+    /** The user clicks from the shelf into `window`, and back into the shelf `ms` later. */
+    glanceAt: async (window: ItemContext, ms: number) => {
+      front = window;
+      here.activity("pointer");
+      here.left();
+      await vi.advanceTimersByTimeAsync(ms);
+      front = null;
+      here.activity("pointer");
+      await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    },
     here,
+    /** Reads from now on stay out, each with the window it saw, until the returned call lets them finish. */
+    holdReads: (): (() => Promise<void>) => {
+      const gate = new EventTarget();
+
+      held = once(gate, "open");
+
+      return async () => {
+        held = null;
+        gate.dispatchEvent(new Event("open"));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    },
     /** The user clicks `window` to the front, and it stays there. */
     switchTo: async (window: ItemContext | null) => {
       front = window;
@@ -212,5 +247,72 @@ describe(createShelfHere, () => {
     await switchTo(T3_CODE);
 
     expect(here.typed(compose(chip))).toStrictEqual(compose(chip));
+  });
+
+  it("drops the docs page's notes after a click into T3 Code and back into the shelf, sooner than the watch settles", async () => {
+    const { glanceAt, here } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    await glanceAt(T3_CODE, 400);
+
+    expect(here.here()).toBeNull();
+    expect(here.typed(compose(chip))).toStrictEqual(compose(chip));
+  });
+
+  it("keeps them after a click into the docs page and back into the shelf", async () => {
+    const { glanceAt, here } = beside();
+
+    here.opened(cheap(DOCS));
+    await glanceAt(DOCS, 400);
+
+    expect(here.here()?.ids).toStrictEqual(FROM_DOCS);
+  });
+
+  it("drops them on a second tab with the docs page's title, once its address is read", async () => {
+    const { here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    await switchTo(TWIN);
+
+    expect(here.here()).toBeNull();
+  });
+
+  it("drops them on that tab after the docs page's own address was read", async () => {
+    const { here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    await switchTo(DOCS);
+    await switchTo(TWIN);
+
+    expect(here.here()).toBeNull();
+  });
+
+  it("gives a note typed under the chip the docs page's address once it is read, under the chip it opened with", async () => {
+    const { here, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    await switchTo(DOCS);
+
+    expect(here.here()?.seq).toBe(chip);
+    expect(here.typed(compose(chip))).toMatchObject({ context: DOCS });
+  });
+
+  it("leaves the shelf reopened beside T3 Code alone when a read of the docs page begun before it finishes after", async () => {
+    const { changes, here, holdReads, switchTo } = beside();
+
+    here.opened(cheap(DOCS));
+
+    const release = holdReads();
+
+    await switchTo(DOCS);
+    here.opened(T3_CODE);
+    await release();
+
+    expect(here.here()).toBeNull();
+    expect(changes()).toBe(0);
   });
 });

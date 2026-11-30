@@ -234,6 +234,39 @@ export const openingOf = (
   here,
 });
 
+/** `read` can answer a rule `known` has no part for: a page's address, or an app's own link. */
+const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
+  (read.url !== null && known.url === null) ||
+  (linkOf(read) !== null && linkOf(known) === null);
+
+/**
+ * This opening once `front` is read in front of the open shelf: itself while
+ * that is still its window, null once it is another. An opening made from a
+ * read without the page's address matches by title alone, and two tabs can
+ * share one: the first read that has the address is the opening's window
+ * read in full. The opening takes it, and names the items from that page
+ * under the chip it has, words and all; null when none are.
+ */
+export const openingAt = (
+  opening: Opening,
+  doc: ShelfDoc,
+  front: ItemContext
+): Opening | null => {
+  if (samePlace(opening.context, front) === null) {
+    return null;
+  }
+
+  if (!tellsMore(front, opening.context)) {
+    return opening;
+  }
+
+  const found = hereOf(doc, front);
+
+  return found === null
+    ? null
+    : { ...opening, context: front, here: { ...opening.here, ids: found.ids } };
+};
+
 /**
  * A composer request as main carries it out: a note typed under this
  * opening's from-here chip gets the window's source, as a Double Shift
