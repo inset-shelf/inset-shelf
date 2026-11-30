@@ -1,6 +1,9 @@
+import { once } from "node:events";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  followSnips,
   isScreenshotClipboard,
   isSnip,
   parseClipboardChange,
@@ -27,6 +30,7 @@ describe(isScreenshotClipboard, () => {
 
 const SNIPPING_TOOL = String.raw`C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe`;
 const BROWSER = String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`;
+const INSET_SHELF = String.raw`C:\Users\user\AppData\Local\Programs\Inset Shelf\Inset Shelf.exe`;
 
 describe(parseClipboardChange, () => {
   it("reads a line of the Windows helper: the change's number and the program that made it", () => {
@@ -102,6 +106,85 @@ describe(isSnip, () => {
         seq: 1,
       })
     ).toBeFalsy();
+  });
+});
+
+const line = (owner: string | null, seq: number): string =>
+  JSON.stringify({ owner, seq });
+
+/** A clipboard whose image is read only once the test lets it be, as Electron reads it after the helper's line. */
+const slowClipboard = () => {
+  const board = new EventTarget();
+  let held: string | null = null;
+
+  return {
+    finish: (image: string | null): void => {
+      held = image;
+      board.dispatchEvent(new Event("read"));
+    },
+    read: async (): Promise<string | null> => {
+      await once(board, "read");
+
+      return held;
+    },
+  };
+};
+
+describe(followSnips, () => {
+  it("takes the image on the clipboard for a change Snipping Tool made", async () => {
+    const take = followSnips(async () => await Promise.resolve("snip"));
+
+    await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
+  });
+
+  it("leaves a change another program made, and a line that is no change, without reading the clipboard", async () => {
+    let reads = 0;
+
+    const take = followSnips(async () => {
+      reads += 1;
+
+      return await Promise.resolve("copied image");
+    });
+
+    await expect(take(line(BROWSER, 414))).resolves.toBeNull();
+    await expect(take(line(null, 415))).resolves.toBeNull();
+    await expect(take("Add-Type : cannot compile")).resolves.toBeNull();
+    expect(reads).toBe(0);
+  });
+
+  it("leaves the image a browser copied after the snip, when the clipboard is only read then", async () => {
+    const clipboard = slowClipboard();
+    const take = followSnips(clipboard.read);
+
+    const snip = take(line(SNIPPING_TOOL, 412));
+    const copy = take(line(BROWSER, 414));
+
+    clipboard.finish("the browser's image");
+
+    await expect(snip).resolves.toBeNull();
+    await expect(copy).resolves.toBeNull();
+  });
+
+  it("takes the image though the snip changes the clipboard again, under no owner or its own, before it is read", async () => {
+    const clipboard = slowClipboard();
+    const take = followSnips(clipboard.read);
+
+    const first = take(line(SNIPPING_TOOL, 412));
+    const unowned = take(line(null, 413));
+    const again = take(line(SNIPPING_TOOL, 414));
+
+    clipboard.finish("snip");
+
+    await expect(first).resolves.toBe("snip");
+    await expect(unowned).resolves.toBeNull();
+    await expect(again).resolves.toBe("snip");
+  });
+
+  it("takes a snip made after another program's change, as a copy from Inset Shelf is", async () => {
+    const take = followSnips(async () => await Promise.resolve("snip"));
+
+    await expect(take(line(INSET_SHELF, 410))).resolves.toBeNull();
+    await expect(take(line(SNIPPING_TOOL, 412))).resolves.toBe("snip");
   });
 });
 
