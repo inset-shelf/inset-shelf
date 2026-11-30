@@ -473,15 +473,27 @@ const setup = async (
 
 type Shelf = Awaited<ReturnType<typeof setup>>;
 
-/**
- * Every way the app changes the clipboard besides a copy of entries, each
- * with what the clipboard holds after it, format by format.
- */
-const OTHER_WRITES: readonly (readonly [
+type OtherWrite = readonly [
   string,
   (shelf: Shelf) => Promise<void>,
   readonly Record<string, string>[],
-])[] = [
+];
+
+/** Edit › Copy in a text field, copying these words. */
+const copyInField = (shelf: Shelf, selected: () => string): void => {
+  shelf.gate.copySelection({
+    copy: () => {
+      shelf.clip.holds = [{ "text/plain": new Blob([selected()]) }];
+    },
+  });
+};
+
+/**
+ * The ways the app changes the clipboard, besides a copy of entries, that
+ * wait their turn at it, each with what the clipboard holds after it, format
+ * by format.
+ */
+const QUEUED_WRITES: readonly OtherWrite[] = [
   [
     "a screenshot's Copy",
     async (shelf) => {
@@ -497,18 +509,6 @@ const OTHER_WRITES: readonly (readonly [
     [{ "image/png": "PNG" }],
   ],
   [
-    "Edit › Copy in a text field",
-    async (shelf) => {
-      shelf.gate.copySelection({
-        copy: () => {
-          shelf.clip.holds = [{ "text/plain": new Blob(["selected"]) }];
-        },
-      });
-      await Promise.resolve();
-    },
-    [{ "text/plain": "selected" }],
-  ],
-  [
     "Double Shift emptying the clipboard for the selection in front",
     async (shelf) => {
       await shelf.gate.clearForSelection();
@@ -521,6 +521,19 @@ const OTHER_WRITES: readonly (readonly [
       await shelf.gate.restore([{ "text/plain": new Blob(["before"]) }]);
     },
     [{ "text/plain": "before" }],
+  ],
+];
+
+/** Every way the app changes the clipboard besides a copy of entries. Edit › Copy waits for no turn: it is the field's own copy. */
+const OTHER_WRITES: readonly OtherWrite[] = [
+  ...QUEUED_WRITES,
+  [
+    "Edit › Copy in a text field",
+    async (shelf) => {
+      copyInField(shelf, () => "selected");
+      await Promise.resolve();
+    },
+    [{ "text/plain": "selected" }],
   ],
 ];
 
@@ -1553,7 +1566,7 @@ describe(createCopyCommands, () => {
     expect(shelf.checked).toStrictEqual([shelf.items.image, shelf.items.text]);
   });
 
-  it.each(OTHER_WRITES)(
+  it.each(QUEUED_WRITES)(
     "leaves %s on the clipboard when a note copied before it is still being written to it",
     async (_name, newer, holds) => {
       const shelf = await setup();
@@ -1575,6 +1588,67 @@ describe(createCopyCommands, () => {
       await expect(
         Promise.all(shelf.clip.holds.map(formats))
       ).resolves.toStrictEqual(holds);
+    }
+  );
+
+  it("copies the words selected in a text field as they are when Edit › Copy is chosen, though a note is still being written to the clipboard", async () => {
+    const shelf = await setup();
+    let selected = "Call Rieder";
+
+    shelf.clip.hold = true;
+
+    const words = shelf.commands.copy(shelf.items.text);
+
+    await sleep(0);
+    shelf.clip.hold = false;
+
+    copyInField(shelf, () => selected);
+    selected = "at 9";
+
+    const copied = await Promise.all(shelf.clip.holds.map(formats));
+
+    shelf.clip.next.dispatchEvent(new Event("go"));
+    await words;
+
+    expect(copied).toStrictEqual([{ "text/plain": "Call Rieder" }]);
+  });
+
+  it.each<readonly [string, (shelf: Shelf) => Promise<CopyResult>]>([
+    ["a note", async (shelf) => await shelf.commands.copy(shelf.items.text)],
+    [
+      "a screenshot's Copy",
+      async (shelf) =>
+        await shelf.commands.copyScreenshot(new Uint8Array([80, 78, 71])),
+    ],
+  ])(
+    "leaves the words Edit › Copy copied on the clipboard when %s asked for before it was still waiting for its turn: that one is no copy",
+    async (_name, older) => {
+      const shelf = await setup();
+
+      shelf.clip.hold = true;
+
+      const picture = shelf.commands.copy(shelf.items.image);
+
+      await sleep(0);
+      shelf.clip.hold = false;
+
+      const waiting = older(shelf);
+
+      await sleep(0);
+      copyInField(shelf, () => "selected");
+      shelf.clip.next.dispatchEvent(new Event("go"));
+
+      expect({
+        checked: shelf.checked,
+        picture: await picture,
+        waiting: await waiting,
+        written: shelf.written.length,
+      }).toStrictEqual({
+        checked: [shelf.items.image],
+        picture: { ok: true },
+        waiting: { ok: false, superseded: true },
+        written: 1,
+      });
     }
   );
 
