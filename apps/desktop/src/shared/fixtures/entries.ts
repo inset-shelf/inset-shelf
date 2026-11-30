@@ -18,7 +18,7 @@ import {
 /**
  * Entries for tests over defaults with no metadata. A note, a picture and a
  * file each take the fields they kept in version 4 and read as the shelf
- * reads that version now; `entry` takes the fields it keeps now. Tests build
+ * reads that version; `entry` takes the fields an entry keeps. Tests build
  * entries only here, so a change to how entries are stored changes these
  * alone.
  */
