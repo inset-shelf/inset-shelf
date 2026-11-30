@@ -12753,7 +12753,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Tab from a pinned picture's tile reaches its pin labels though other tiles follow it, then goes on to the next tile; Shift+Tab from the labels goes back to their picture.
+    // Tab from a pinned picture's tile reaches its pin labels though other tiles follow it, then goes on to the next tile; Shift+Tab goes back through the same stops.
     act: async (page) => {
       await details(page, 923);
     },
@@ -12783,14 +12783,23 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         );
       }
 
-      await own.focus();
-      await page.keyboard.press("Tab");
+      const back = await tabStops(page, "Shift+Tab", 9);
 
-      const back = await tabStops(page, "Shift+Tab", 1);
+      const reversed = [
+        "Label for pin 1",
+        "Move pins",
+        "Remove Checkout",
+        "Checkout",
+        "Label for pin 3",
+        "Label for pin 2",
+        "Label for pin 1",
+        "Move pins",
+        "This entry's picture, 3 pins",
+      ];
 
-      if (!isDeepStrictEqual(back, ["This entry's picture, 3 pins"])) {
+      if (!isDeepStrictEqual(back, reversed)) {
         problems.push(
-          `Shift+Tab from the own picture's pin labels went to ${JSON.stringify(back)}`
+          `Shift+Tab from the file's tile went back through ${JSON.stringify(back)}, not ${JSON.stringify(reversed)}`
         );
       }
 
