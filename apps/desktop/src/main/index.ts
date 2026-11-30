@@ -1262,7 +1262,7 @@ const start = async (): Promise<void> => {
         }
       };
 
-      if (result.kind === "busy") {
+      if (result.kind === "busy" || result.kind === "superseded") {
         return;
       }
 
