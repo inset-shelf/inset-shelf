@@ -1076,6 +1076,97 @@ const shotAdded = async (page: Page): Promise<void> => {
   await page.waitForTimeout(500);
 };
 
+/** How far a notice stops short of each side of the shelf: the toaster's offset. */
+const NOTICE_INSET = 8;
+
+const NoticeLineSchema = z.object({
+  clipped: z.boolean(),
+  height: z.number(),
+  left: z.number(),
+  line: z.number(),
+  right: z.number(),
+  text: z.string(),
+  undo: z.boolean(),
+});
+
+/**
+ * The newest notice with Undo reads on one line: what happened and the
+ * entry's words, cut short before they wrap, with Undo beside them on that
+ * line, in a pill centred in the shelf and inset from both its sides.
+ * `starts` is how the line begins; `cut` says the words are long enough
+ * that they must be cut.
+ */
+const undoNoticeOnOneLine = async (
+  page: Page,
+  starts: string,
+  cut: boolean
+): Promise<string | null> => {
+  const notice = page.locator("[data-sonner-toast]").first();
+
+  const shown = NoticeLineSchema.parse(
+    await notice.evaluate((toast) => {
+      const content = toast.querySelector("[data-content]");
+      const title = toast.querySelector("[data-title]");
+      const undo = toast.querySelector("[data-button]");
+
+      if (content === null || title === null || undo === null) {
+        throw new Error("the notice has no words or no Undo");
+      }
+
+      const box = toast.getBoundingClientRect();
+      const words = content.getBoundingClientRect();
+      const button = undo.getBoundingClientRect();
+      const middle = (words.top + words.bottom) / 2;
+
+      return {
+        // Words only read out, a pixel wide, are not words cut short.
+        clipped: [content, ...content.querySelectorAll("*")].some(
+          (each) =>
+            each.clientWidth > 1 &&
+            (each.scrollWidth > each.clientWidth + 1 ||
+              each.scrollHeight > each.clientHeight + 1)
+        ),
+        height: words.height,
+        left: box.left,
+        line: Number(getComputedStyle(title).lineHeight.replace("px", "")),
+        right: window.innerWidth - box.right,
+        text: content.textContent ?? "",
+        undo:
+          undo.textContent === "Undo" &&
+          button.left >= words.right &&
+          button.right <= box.right &&
+          button.top < middle &&
+          button.bottom > middle,
+      };
+    })
+  );
+
+  console.log(
+    `  the notice: “${shown.text}”, ${shown.height.toFixed(1)} px tall for ${shown.line} px lines, ${shown.left.toFixed(1)} px from the shelf's left and ${shown.right.toFixed(1)} px from its right`
+  );
+
+  if (!shown.text.startsWith(starts)) {
+    return `the notice must begin “${starts}”, not “${shown.text}”`;
+  }
+
+  if (shown.height > shown.line + 1) {
+    return `the notice's words must read on one line of ${shown.line} px, not ${shown.height.toFixed(1)} px`;
+  }
+
+  if (cut && !shown.clipped) {
+    return "the entry's long words must be cut short on the notice's one line";
+  }
+
+  if (!shown.undo) {
+    return "Undo must sit after the words on the notice's line, inside the pill";
+  }
+
+  return Math.min(shown.left, shown.right) >= NOTICE_INSET - 0.5 &&
+    Math.abs(shown.left - shown.right) <= 1
+    ? null
+    : `the notice must be centred, ${NOTICE_INSET} px or more inside each side of the shelf: ${shown.left.toFixed(1)} and ${shown.right.toFixed(1)}`;
+};
+
 /** The notice's Show, which brings the item it names into view. */
 const noticeShow = (page: Page) =>
   page
@@ -8310,6 +8401,20 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "attach-row-drop-undo",
     },
     {
+      // A drop's notice names the item on the same line as its Undo, at the shelf's narrowest.
+      act: async (page) => {
+        await select(page, 906);
+        await dropFilesOn(page, `[data-item-id="${uuid(906)}"]`);
+        await page.getByText("Attached 1 file").first().waitFor();
+        await page.waitForTimeout(300);
+      },
+      check: async (page) =>
+        await undoNoticeOnOneLine(page, "Attached 1 file to “Chair arm", false),
+      data: { filePaths: true, view: ROW_ATTACH_VIEW },
+      name: "attach-row-drop-notice-narrow",
+      width: NARROWEST,
+    },
+    {
       act: async (page) => {
         // A click on the closed row's picture opens the row and leaves the keyboard in it.
         await preview(page, 906).click();
@@ -8454,6 +8559,12 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         await page.getByText(/Removed “/u).waitFor();
       },
       check: async (page) => {
+        const line = await undoNoticeOnOneLine(page, "Removed “Angebot", true);
+
+        if (line !== null) {
+          return line;
+        }
+
         const tile = page.locator("[data-attachment-grid] [data-tile]").first();
         const tips = page.getByRole("tooltip");
 
@@ -11521,8 +11632,8 @@ const ROW_INSET = 6;
 /** How far ⋯'s tile and the picture's +N sit inside their corners of the picture, so each chip's corner curves evenly inside the picture's. */
 const TILE_INSET = 2;
 
-/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
-const MORE_INSET = 8;
+/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture: its 24 px target 8 px inside the border, level with the tick. */
+const MORE_INSET = 15;
 
 /** ⋯'s click target. */
 const MORE_TARGET = 24;
@@ -11628,6 +11739,125 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
           `row ${n}'s ⋯ must sit ${MORE_INSET} px from the card's top and right edges: ${JSON.stringify(corner)}`
         );
       }
+    }
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** The rows of kindsView without a picture, where ⋯ sits in the card's own corner. */
+const BARE_ROWS = [...SECOND_LINES.keys()].filter((n) => !PREVIEWS.has(n));
+
+/** The least room ⋯'s background keeps to the card's border, its rounded corner included, on a row without a picture. */
+const MORE_GAP = 6;
+
+const MoreGapSchema = z.object({
+  corner: z.number(),
+  painted: z.boolean(),
+  right: z.number(),
+  top: z.number(),
+});
+
+/**
+ * On a row without a picture, ⋯'s background under the pointer keeps
+ * clear of the card: its gaps to the inside of the card's top and right
+ * border, and the least gap from its own rounded corner to the card's.
+ */
+const moreClearOfCard = async (
+  page: Page,
+  rows: readonly number[]
+): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of rows) {
+    const more = moreOn(page, n);
+
+    // oxlint-disable-next-line no-await-in-loop -- one row's ⋯ under the pointer at a time.
+    await more.hover();
+    // oxlint-disable-next-line no-await-in-loop -- its background fades in.
+    await page.waitForTimeout(300);
+
+    const gaps = MoreGapSchema.parse(
+      // oxlint-disable-next-line no-await-in-loop -- read while this row's ⋯ is under the pointer.
+      await more.evaluate((button) => {
+        const card = button.closest("[data-item-id]");
+
+        if (card === null) {
+          throw new Error("⋯ is outside its row");
+        }
+
+        const own = getComputedStyle(button);
+        const its = getComputedStyle(card);
+        const border = Number(its.borderTopWidth.replace("px", ""));
+
+        // The background shows inside ⋯'s own border when it clips there.
+        const clip =
+          own.backgroundClip === "padding-box"
+            ? Number(own.borderTopWidth.replace("px", ""))
+            : 0;
+
+        const box = button.getBoundingClientRect();
+        const cardBox = card.getBoundingClientRect();
+
+        const top = box.top + clip - (cardBox.top + border);
+        const right = cardBox.right - border - (box.right - clip);
+
+        const radius = Math.max(
+          0,
+          Number(own.borderTopRightRadius.replace("px", "")) - clip
+        );
+
+        const cardRadius = Math.max(
+          0,
+          Number(its.borderTopRightRadius.replace("px", "")) - border
+        );
+
+        // How far a point, counted in from the inside of the card's top and right border, lies from that border, its rounded corner included.
+        const fromBorder = (inX: number, inY: number): number =>
+          inX < cardRadius && inY < cardRadius
+            ? cardRadius - Math.hypot(cardRadius - inX, cardRadius - inY)
+            : Math.min(inX, inY);
+
+        let corner = Number.POSITIVE_INFINITY;
+
+        for (let degree = 0; degree <= 90; degree += 1) {
+          const angle = (degree * Math.PI) / 180;
+
+          corner = Math.min(
+            corner,
+            fromBorder(
+              right + radius - radius * Math.cos(angle),
+              top + radius - radius * Math.sin(angle)
+            )
+          );
+        }
+
+        const colour = own.backgroundColor;
+
+        return {
+          corner,
+          painted: !/^rgba\(.*,\s*0\)$|^transparent$/u.test(colour),
+          right,
+          top,
+        };
+      })
+    );
+
+    console.log(
+      `  row ${n}: ⋯'s background ${gaps.top.toFixed(1)} px inside the card's top border, ${gaps.right.toFixed(1)} px inside its right, ${gaps.corner.toFixed(1)} px from its rounded corner`
+    );
+
+    if (!gaps.painted) {
+      problems.push(`row ${n}'s ⋯ shows no background under the pointer`);
+    }
+
+    if (
+      Math.min(gaps.top, gaps.right, gaps.corner) < MORE_GAP ||
+      Math.abs(gaps.top - gaps.right) > 1
+    ) {
+      problems.push(
+        `row ${n}'s ⋯ background must keep ${MORE_GAP} px or more inside the card's top and right border and its corner, as far from each: ${JSON.stringify(gaps)}`
+      );
     }
   }
 
@@ -12155,6 +12385,47 @@ const TRAILING_SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
     width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // ⋯ under the pointer on a row without a picture: its background clear of the card's border and corner.
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, BARE_ROWS),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-narrow",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // The open row, where ⋯ always shows.
+    act: async (page) => {
+      await select(page, 1100);
+      await moreOn(page, 1100).hover();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreClearOfCard(page, [1100]),
+    data: { view: kindsView() },
+    keepPointer: true,
+    name: "trailing-more-clear-open",
+    height: KINDS_HEIGHT,
+    page: "shelf",
   },
   {
     // The light screenshot: the hardest picture for ⋯ in the dark theme.
@@ -14233,9 +14504,44 @@ const SCENES: readonly Scene[] = [
       await page.locator("[data-sonner-toast]").first().waitFor();
       await page.waitForTimeout(500);
     },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
     data: { view: shelfView() },
     name: "shelf-notice-undo",
     page: "shelf",
+  },
+  {
+    // At the shelf's narrowest, the long entry's words are cut, and the notice still reads on one line.
+    act: async (page) => {
+      await select(page, 10);
+      await item(page, 10).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-narrow",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    width: NARROWEST,
+  },
+  {
+    // Words on two lines: the notice shows the first, cut short, on its one line.
+    act: async (page) => {
+      await select(page, 11);
+      await item(page, 11).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Login screen", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-lines",
+    page: "shelf",
+    width: NARROWEST,
   },
   {
     act: async (page) => {

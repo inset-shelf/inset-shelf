@@ -98,7 +98,7 @@ import {
   togglePick,
 } from "./selection";
 import { ShortcutSheet } from "./shortcut-sheet";
-import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS } from "./toast-parts";
+import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
 import type { Details } from "./use-details";
@@ -494,28 +494,37 @@ const ShelfToaster = ({ raised }: { readonly raised: boolean }) => {
   );
 };
 
-/** A removal in details that Undo or ⌘Z puts back. */
+/** A removal in details that Undo or ⌘Z puts back, on one line; ⌘Z is read out after it. */
 const undoableToast = (message: ReactNode, undo: () => boolean): void => {
-  toast(message, {
-    action: {
-      label: "Undo",
-      onClick: () => {
-        undo();
+  toast(
+    <>
+      {message}
+      <span className="sr-only">
+        {` ${keyText("CommandOrControl+Z", isMac)} puts it back`}
+      </span>
+    </>,
+    {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          undo();
+        },
       },
-    },
-    description: `${keyText("CommandOrControl+Z", isMac)} puts it back`,
-    duration: UNDO_VISIBLE_MS,
-    id: "details-undo",
-  });
+      duration: UNDO_VISIBLE_MS,
+      id: "details-undo",
+    }
+  );
 };
 
-/** What a removal in details says above its Undo. */
+/** What a removal in details says beside its Undo. */
 const removedTitle = (
   entry: Exclude<DetailsUndo, { readonly kind: "pinLabel" }>
 ): ReactNode => {
   if (entry.kind === "attachment") {
     return (
-      <span className="line-clamp-2 wrap-anywhere">Removed “{entry.name}”</span>
+      <UndoLine said="Removed">
+        <span className="line-clamp-1 wrap-anywhere">{entry.name}</span>
+      </UndoLine>
     );
   }
 
@@ -1029,14 +1038,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     apply({ id, type: "remove" });
     setDeletions((current) => [...current, id].slice(-UNDO_MAX));
 
-    toast("Deleted", {
+    const said =
+      item === undefined ? (
+        "Deleted"
+      ) : (
+        <UndoLine said="Deleted">
+          <Excerpt item={item} />
+        </UndoLine>
+      );
+
+    toast(said, {
       action: {
         label: "Undo",
         onClick: () => {
           restore(id);
         },
       },
-      description: item === undefined ? undefined : <Excerpt item={item} />,
       duration: UNDO_VISIBLE_MS,
       id: deletedToast(id),
       onAutoClose: () => {
