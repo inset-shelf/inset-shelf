@@ -1144,6 +1144,21 @@ const start = async (): Promise<void> => {
       return { message: "", ok: false };
     }
 
+    // Without Screen Recording, macOS's selection tool exits at once and nothing would show why: ask for it first.
+    if (!permissions.granted("screen")) {
+      permissions.prompt("screen");
+      permissions.openPane("screen");
+
+      const message =
+        "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
+
+      if (from === null) {
+        toast.show(message, "failed");
+      }
+
+      return { message, ok: false };
+    }
+
     screenshotInFlight = true;
     cardsHeldUntil = Number.POSITIVE_INFINITY;
 
