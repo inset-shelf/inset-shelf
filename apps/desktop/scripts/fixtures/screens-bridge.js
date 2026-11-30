@@ -108,11 +108,20 @@ const logged = (call, answer) => (arg) => {
 const resolved = (value) => () => Promise.resolve(value);
 const ok = resolved({ ok: true });
 
-/** `copyFails`: main refuses every copy with this message, as when the shelf can't be saved, and offers Retry. */
-const copied =
+const refused =
   data?.copyFails === undefined
     ? ok
     : resolved({ message: data.copyFails, ok: false, retrySave: true });
+
+/**
+ * `copyFails`: main refuses every copy with this message, as when the shelf
+ * can't be saved, and offers Retry. `copySuperseded`: main answers every copy
+ * as one a newer copy took the place of.
+ */
+const copied =
+  data?.copySuperseded === true
+    ? resolved({ ok: false, superseded: true })
+    : refused;
 
 /** Each count of unsent text edits the page told main, in order. */
 globalThis.__drafts = [];

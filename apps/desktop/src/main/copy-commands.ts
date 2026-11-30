@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-import type { ActionResult } from "@shared/contracts";
+import type { ActionResult, CopyResult } from "@shared/contracts";
 import { attachmentIn, hasWords } from "@shared/entry";
 import {
   copiedNote,
@@ -98,12 +98,12 @@ export interface CopyCommandDeps {
 /** Every copy the app offers. Each one goes through the gate. */
 export interface CopyCommands {
   /** ⌘C, Edit › Copy, Copy in the menus, and Copy and Save in the drawing window. */
-  readonly copy: (id: ItemId) => Promise<ActionResult>;
+  readonly copy: (id: ItemId) => Promise<CopyResult>;
   /** ⌥⌘C, Copy with Details. */
-  readonly copyDetails: (id: ItemId) => Promise<ActionResult>;
-  readonly copyWithLink: (id: ItemId) => Promise<ActionResult>;
+  readonly copyDetails: (id: ItemId) => Promise<CopyResult>;
+  readonly copyWithLink: (id: ItemId) => Promise<CopyResult>;
   /** ⇧⌘C, Copy as List, and ⌘C with several items picked. */
-  readonly copyList: (ids: readonly ItemId[]) => Promise<ActionResult>;
+  readonly copyList: (ids: readonly ItemId[]) => Promise<CopyResult>;
   /** The screenshot card's Copy: its own picture, so no save is waited for. */
   readonly copyScreenshot: (png: Uint8Array) => Promise<ActionResult>;
   /**
@@ -119,7 +119,7 @@ export interface CopyCommands {
   readonly copyPicture: (
     id: ItemId,
     attachmentId: AttachmentId
-  ) => Promise<ActionResult>;
+  ) => Promise<CopyResult>;
 }
 
 const text = (value: string): Blob => new Blob([value], { type: "text/plain" });
@@ -456,7 +456,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
   const copyText = async (
     id: ItemId,
     format: (item: ShelfItem) => string
-  ): Promise<ActionResult> =>
+  ): Promise<CopyResult> =>
     await deps.gate.copy([id], (doc) => {
       const item = itemIn(doc, id);
 
@@ -486,10 +486,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
       const result = await deps.gate.copy([id], payload);
 
       if (folder !== undefined) {
-        await deps.staging.settle(
-          folder,
-          result.ok && !("superseded" in result)
-        );
+        await deps.staging.settle(folder, result.ok);
       }
 
       if (result.ok && copied !== undefined) {

@@ -1,6 +1,10 @@
 import { once } from "node:events";
 
-import type { ActionResult, DrawingOnShelf } from "@shared/contracts";
+import type {
+  ActionResult,
+  CopyResult,
+  DrawingOnShelf,
+} from "@shared/contracts";
 import { parseSceneFile, sceneFileText } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
 import { attachmentIn } from "@shared/entry";
@@ -115,7 +119,7 @@ export interface DrawingSaveDeps {
   readonly shotClosed: (id: ItemId) => void;
   /** After the user's own Save: the shelf shows the item, and says so when a copy failed or a copied drawing never reached the disk. */
   readonly show: (
-    copied: ActionResult | null,
+    copied: CopyResult | null,
     saving: Promise<WriteResult> | null
   ) => void;
   /** Copies dragged out earlier show the old picture and pins. */
@@ -565,7 +569,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
   };
 
   /** Annotate's Copy and Save: the entry, as plain Copy gives it, when the picture is all it holds and the row opened it; else the picture alone. */
-  const copyAnnotated = async (put: Put): Promise<ActionResult> => {
+  const copyAnnotated = async (put: Put): Promise<CopyResult> => {
     const item = deps.controller.item(put.placed.id);
 
     return put.lands === "row" &&
@@ -618,7 +622,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
     input: DrawingSaveInput,
     put: Put
   ): Promise<ActionResult> => {
-    let copied: ActionResult | null = null;
+    let copied: CopyResult | null = null;
     let saving: Promise<WriteResult> | null = null;
 
     if (input.copy) {

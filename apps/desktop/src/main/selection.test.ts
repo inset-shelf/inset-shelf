@@ -59,7 +59,8 @@ const fakeClipboard = (
   };
 
   const deps: SelectionDeps<Snapshot> = {
-    clear: () => {
+    clear: async () => {
+      await Promise.resolve();
       cleared += 1;
       content = "";
       html = "";
@@ -139,8 +140,8 @@ const withFiles = (paths: readonly string[], names: string | null) => {
 
   const deps: SelectionDeps<Snapshot> = {
     ...clip.deps,
-    clear: () => {
-      clip.deps.clear();
+    clear: async () => {
+      await clip.deps.clear();
       files = [];
     },
     content: async (read) => ({

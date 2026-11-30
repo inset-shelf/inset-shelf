@@ -17,6 +17,7 @@ import {
 import type {
   ActionResult,
   AttachResult,
+  CopyResult,
   NoticeTone,
   Permission,
   PickerView,
@@ -1768,11 +1769,12 @@ const start = async (): Promise<void> => {
 
   /**
    * Shows the shelf with the saved image, where it is when it shows already;
-   * when Copy and Save could not copy, it says why there. `saving`: a new
-   * drawing copied before it reached the disk, which says so if it never does.
+   * when Copy and Save could not copy, it says why there, and nothing for a
+   * copy a newer one took the place of. `saving`: a new drawing copied before
+   * it reached the disk, which says so if it never does.
    */
   const showSaved = async (
-    copied: ActionResult | null,
+    copied: CopyResult | null,
     saving: Promise<WriteResult> | null = null
   ): Promise<void> => {
     if (!focusShelf()) {
@@ -1780,7 +1782,9 @@ const start = async (): Promise<void> => {
     }
 
     if (copied !== null && !copied.ok) {
-      notify(copied.message, "failed");
+      if (!("superseded" in copied)) {
+        notify(copied.message, "failed");
+      }
 
       return;
     }
