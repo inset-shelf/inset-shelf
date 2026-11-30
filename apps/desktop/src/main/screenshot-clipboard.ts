@@ -139,9 +139,12 @@ export type SnipSighting =
       readonly picture: string;
     };
 
-/** A snip whose card was shown, by the sighting that showed it. */
+/** A snip whose card was shown: one record per picture. */
 export interface SnipShown<S extends SnipSighting> {
+  /** The sighting that showed its card. */
   readonly shown: S;
+  /** Its clipboard image's pixels (`snipPixels`); null while only its file was sighted. */
+  readonly pixels: string | null;
   /** Its file has come. A snip has one, so a second file is another screenshot. */
   readonly saved: boolean;
 }
@@ -161,35 +164,26 @@ export type SnipSeen<S extends SnipSighting> =
   | { readonly card: "keep"; readonly recent: readonly SnipShown<S>[] };
 
 /**
- * `next` is one more sighting of a snip shown already: the same size, soon
- * before or after. A file is the snip's until its file has come. A clipboard
- * image is the snip's when the snip is known by its file alone, or when the
- * pixels are those of the clipboard image that showed it.
- */
-const isSameSnip = <S extends SnipSighting>(
-  { saved, shown }: SnipShown<S>,
-  next: S
-): boolean => {
-  if (
-    shown.picture !== next.picture ||
-    Math.abs(next.at - shown.at) > SNIP_PAIR_MS
-  ) {
-    return false;
-  }
-
-  if (next.from === "file") {
-    return !saved;
-  }
-
-  return shown.from === "file" || shown.pixels === next.pixels;
-};
-
-/**
  * One card per snip. A snip changes the clipboard once or twice under
  * Snipping Tool and, with its "Automatically save screenshots" on, makes one
- * file, in any order: a sighting of the same picture soon after a snip's
- * card was shown is that snip again. `recent` holds the snips shown lately;
- * of two that a sighting could be, it is the one noticed nearest in time.
+ * file, in any order. `recent` holds the snips shown lately, oldest first;
+ * a sighting of the same size, noticed soon before or after one of them, can
+ * be that snip again:
+ *
+ * - a clipboard image is the snip with its pixels; or else the oldest one
+ *   known by its file alone, whose pixels it then gives;
+ * - a file is the oldest snip the clipboard showed that has no file yet.
+ *
+ * Any other sighting is a new screenshot. The oldest is the right one while
+ * the clipboard's changes are handed over in their order and the files in
+ * theirs: when a sighting was noticed says nothing of whose it is, since a
+ * file is noticed and read late.
+ *
+ * A file says nothing of its pixels, so three things are not told apart.
+ * Of two snips of one size, the older takes a file that is the newer's when
+ * its own never comes, or comes second. And a snip that is only copied,
+ * soon after a screenshot of its size that was only saved, is taken for
+ * that screenshot.
  */
 export const sightSnip = <S extends SnipSighting>(
   recent: readonly SnipShown<S>[],
@@ -198,29 +192,46 @@ export const sightSnip = <S extends SnipSighting>(
   // A file is read until it decodes, so its sighting can come after newer ones: it forgets none of them.
   const live = recent.filter((snip) => next.at - snip.shown.at <= SNIP_PAIR_MS);
 
-  const [same] = live
-    .filter((snip) => isSameSnip(snip, next))
-    .toSorted(
-      (one, other) =>
-        Math.abs(next.at - one.shown.at) - Math.abs(next.at - other.shown.at)
-    );
+  const near = live.filter(
+    (snip) =>
+      snip.shown.picture === next.picture &&
+      Math.abs(next.at - snip.shown.at) <= SNIP_PAIR_MS
+  );
+
+  if (next.from === "file") {
+    const unnamed = near.find((snip) => !snip.saved);
+
+    if (unnamed === undefined) {
+      return {
+        card: "show",
+        recent: [...live, { pixels: null, saved: true, shown: next }],
+      };
+    }
+
+    return {
+      card: "name",
+      of: unnamed.shown,
+      recent: live.map((snip) =>
+        snip === unnamed ? { ...snip, saved: true } : snip
+      ),
+    };
+  }
+
+  const same =
+    near.find((snip) => snip.pixels === next.pixels) ??
+    near.find((snip) => snip.pixels === null);
 
   if (same === undefined) {
     return {
       card: "show",
-      recent: [...live, { saved: next.from === "file", shown: next }],
+      recent: [...live, { pixels: next.pixels, saved: false, shown: next }],
     };
   }
 
-  if (next.from === "clipboard") {
-    return { card: "keep", recent: live };
-  }
-
   return {
-    card: "name",
-    of: same.shown,
+    card: "keep",
     recent: live.map((snip) =>
-      snip === same ? { ...snip, saved: true } : snip
+      snip === same ? { ...snip, pixels: next.pixels } : snip
     ),
   };
 };
