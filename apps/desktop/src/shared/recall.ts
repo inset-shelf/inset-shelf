@@ -271,8 +271,9 @@ const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
  * read without the page's address names its items by title, and two tabs can
  * share one. A read that has the address is of the opening's window only
  * when every item the chip names is from that page: the opening takes the
- * address then, and the chip stays as the shelf was told it. A page only
- * some of them are from is another window, with a chip of its own.
+ * address then, and the chip keeps the items still on the shelf, checked
+ * ones too. A page only some of them are from is another window, with a
+ * chip of its own. So is any page once every item the chip named is deleted.
  */
 export const openingAt = (
   opening: Opening,
@@ -290,10 +291,22 @@ export const openingAt = (
   // Named before the source changes: only the old one tells a note typed under it, checked since, as made here.
   const here = hereWith(opening, doc);
   const named = new Set(here.ids);
+  const left = doc.items.filter((item) => named.has(item.id));
 
-  return doc.items.every((item) => !named.has(item.id) || fromHere(item, front))
-    ? { ...opening, context: front, here }
-    : null;
+  if (
+    (named.size > 0 && left.length === 0) ||
+    !left.every((item) => fromHere(item, front))
+  ) {
+    return null;
+  }
+
+  const held = new Set(left.map((item) => item.id));
+
+  return {
+    ...opening,
+    context: front,
+    here: { ...here, ids: here.ids.filter((id) => held.has(id)) },
+  };
 };
 
 /**
