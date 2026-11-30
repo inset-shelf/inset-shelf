@@ -1239,7 +1239,7 @@ const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
 interface PreviewFace {
   readonly label: string;
   readonly title: string;
-  /** The picture an entry came as is a stop for Tab, as it was; the others answer the row's keys only. */
+  /** The picture an entry came as is a stop for Tab; the others answer the row's keys only. */
   readonly tab: boolean;
   readonly face: ReactNode;
   readonly onDoubleClick?: () => void;
@@ -1574,7 +1574,7 @@ const RowView = (props: RowViewProps) => {
       // A text field inside keeps ordinary text dragging.
       {...(editing ? {} : props.dragProps)}
       {...props.dropProps}
-      // An open text item has no button of its own: a double-click edits it, a right-click opens its menu.
+      // An open row has no button of its own: a double-click edits it, a right-click opens its menu.
       onContextMenuCapture={(event) => {
         if (!isTextField(event.target)) {
           contextMenuAt(props.onContextMenu)(event);

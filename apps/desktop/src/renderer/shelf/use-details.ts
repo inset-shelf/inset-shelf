@@ -50,8 +50,7 @@ const undoPinLabel = (
   item: ShelfItem | undefined,
   undo: Extract<DetailsUndo, { readonly kind: "pinLabel" }>
 ): void => {
-  const attached =
-    item === undefined ? null : attachmentIn(item, undo.attachmentId);
+  const attached = attachmentIn(item, undo.attachmentId);
 
   if (attached?.kind === "image") {
     apply({

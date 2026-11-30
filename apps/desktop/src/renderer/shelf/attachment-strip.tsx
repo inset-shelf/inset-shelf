@@ -466,7 +466,7 @@ export const AttachmentGrid = ({
   </ul>
 );
 
-/** How many an entry holds of the most it can be given: "3/12". One that held more before every entry had one shape shows its count alone. */
+/** How many an entry holds of the most it can be given: "3/12". One from an older shelf that holds more shows its count alone. */
 export const AttachmentCount = ({ count }: { readonly count: number }) => (
   <span className="text-muted-foreground text-xs tabular-nums">
     {count > ATTACHMENTS_MAX ? count : `${count}/${ATTACHMENTS_MAX}`}

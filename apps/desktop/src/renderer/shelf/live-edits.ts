@@ -1,9 +1,9 @@
 import { TEXT_MAX } from "@shared/shelf";
 
-/** Typing in a text item's field sends its words to main after this pause (Round 7). */
+/** Typing in an entry's words sends its words to main after this pause (Round 7). */
 export const LIVE_EDIT_DELAY_MS = 300;
 
-/** One text item's field while it is open. */
+/** One entry's words field while it is open. */
 export interface LiveEdit {
   /** The words changed: they go to main after a pause. */
   readonly change: (markdown: string) => void;
@@ -11,7 +11,7 @@ export interface LiveEdit {
   readonly finish: (markdown: string) => void;
   /** The item's words go back to what they were when the field opened. */
   readonly cancel: () => void;
-  /** Escape: an item that had words when the field opened gets them back; one that had none keeps what was typed, as a caption's Escape did. */
+  /** Escape: an item that had words when the field opened gets them back; one that had none keeps what was typed. */
   readonly escape: (markdown: string) => "kept" | "reverted";
   /** Sends the words still waiting for their pause, if any are. */
   readonly flush: () => void;
@@ -44,7 +44,7 @@ const clean = (text: string, code: boolean): string => {
 };
 
 /**
- * The page's only drafts: words typed into a text item's field that have
+ * The page's only drafts: words typed into an entry's field that have
  * not reached main yet. Main holds every other edit as it is made, so
  * `onCount` tells it how many there are whenever that changes.
  */
