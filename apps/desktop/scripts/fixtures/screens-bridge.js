@@ -331,6 +331,22 @@ if (page === "shelf") {
   globalThis.insetFiles = { add: () => Promise.resolve(null) };
 }
 
+if (page === "archive") {
+  globalThis.insetArchive = withFallback(
+    {
+      apply: logged("apply", nothing),
+      close: logged("close", nothing),
+      copy: copied,
+      getView: resolved(data.view),
+      menuOpen: (open) => {
+        globalThis.__menuOpen.push(open);
+      },
+      on,
+    },
+    nothing
+  );
+}
+
 if (page === "picker") {
   globalThis.insetPicker = withFallback(
     {

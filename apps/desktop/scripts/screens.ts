@@ -388,6 +388,21 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
   status: STATUS,
 });
 
+/** The sample shelf with three of its items archived, for the Archive window. */
+const ARCHIVED_DOC = {
+  ...DOC,
+  items: DOC.items.map((entry, index) =>
+    index < 3 ? { ...entry, archivedAt: ago(5 + index) } : entry
+  ),
+};
+
+const archiveView = (
+  doc: typeof ARCHIVED_DOC | typeof EMPTY_DOC = ARCHIVED_DOC
+) => ({
+  doc,
+  initialQuery: null,
+});
+
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
@@ -928,7 +943,7 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
 
 // Scenes
 
-type PageName = "shelf" | "picker" | "drawing" | "onboarding";
+type PageName = "shelf" | "archive" | "picker" | "drawing" | "onboarding";
 
 interface Scene {
   readonly name: string;
@@ -6245,9 +6260,32 @@ const SCENES: readonly Scene[] = [
     name: "drawing-lock-lifts-mid-stroke",
     page: "drawing",
   },
+  {
+    // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Book the movers for Monday"),
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Search archive" })
+            .isVisible())
+            ? null
+            : "no search field “Search archive”",
+      ]),
+    data: { view: archiveView() },
+    name: "archive",
+    page: "archive",
+  },
+  {
+    check: async (page) => await showsText(page, "No archived notes"),
+    data: { view: archiveView(EMPTY_DOC) },
+    name: "archive-empty",
+    page: "archive",
+  },
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
+  archive: { height: 540, width: 780 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },
