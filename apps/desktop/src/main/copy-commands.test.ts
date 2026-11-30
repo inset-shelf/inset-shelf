@@ -543,22 +543,32 @@ const plainText = async (
 
 /**
  * A Double Shift over the shelf's clipboard: the app in front copies
- * "in front". `copied` runs as that copy is sent, `read` once the capture
- * has read it and before it puts the clipboard back.
+ * "in front". `saving` runs while the capture reads the clipboard it will
+ * put back, `copied` as that copy is sent, `read` once the capture has read
+ * it and before it puts the clipboard back.
  */
 const doubleShift = async (
   shelf: Shelf,
-  during: { readonly copied?: () => void; readonly read?: () => void } = {}
+  during: {
+    readonly saving?: () => void;
+    readonly copied?: () => void;
+    readonly read?: () => void;
+  } = {}
 ): Promise<SelectionResult> => {
   let time = 0;
+  let { saving } = during;
 
   return await captureSelection<readonly ClipboardContents[]>({
-    content: async (snapshot) => ({
-      cut: false,
-      files: [],
-      html: "",
-      text: await plainText(snapshot),
-    }),
+    content: async (snapshot) => {
+      during.read?.();
+
+      return {
+        cut: false,
+        files: [],
+        html: "",
+        text: await plainText(snapshot),
+      };
+    },
     copy: () => {
       shelf.clip.holds = [{ "text/plain": new Blob(["in front"]) }];
       during.copied?.();
@@ -567,15 +577,18 @@ const doubleShift = async (
     now: () => time,
     readFiles: async () => await Promise.resolve([]),
     readHtml: async () => await Promise.resolve(""),
-    readSource: async () => {
-      during.read?.();
-
-      return await Promise.resolve("");
-    },
+    readSource: async () => await Promise.resolve(""),
     readText: async () => await plainText(shelf.clip.holds),
     readable: readableClipboard,
     same: sameClipboard,
-    snapshot: async () => await Promise.resolve([...shelf.clip.holds]),
+    snapshot: async () => {
+      const held = [...shelf.clip.holds];
+
+      saving?.();
+      saving = undefined;
+
+      return await Promise.resolve(held);
+    },
     turn: shelf.gate.selectionTurn,
     wait: async (ms) => {
       time += ms;
@@ -1774,6 +1787,31 @@ describe(createCopyCommands, () => {
     });
     await expect(plainText(shelf.clip.holds)).resolves.toBe("selected");
   });
+
+  it.each<readonly [string, "saving" | "copied"]>([
+    ["while the capture was reading the clipboard it would put back", "saving"],
+    ["before the capture had read the selection in front", "copied"],
+  ])(
+    "saves nothing for a Double Shift when Edit › Copy copied words in a text field %s: they stay on the clipboard, and are not taken for the selection in front",
+    async (_name, moment) => {
+      const shelf = await setup();
+
+      shelf.clip.holds = [{ "text/plain": new Blob(["before"]) }];
+
+      await expect(
+        doubleShift(shelf, {
+          [moment]: () => {
+            copyInField(shelf, () => "selected");
+          },
+        })
+      ).resolves.toStrictEqual({
+        kind: "superseded",
+        restored: false,
+        unchecked: false,
+      });
+      await expect(plainText(shelf.clip.holds)).resolves.toBe("selected");
+    }
+  );
 
   it("still copies an entry's files when the clipboard refused a note copied while they were staged, so the clipboard holds what the user copied last that it took", async () => {
     const shelf = await setup();

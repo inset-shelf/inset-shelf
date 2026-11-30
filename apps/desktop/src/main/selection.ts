@@ -1,7 +1,10 @@
 /** The clipboard for the length of one capture: the only way to empty it and to put it back. */
 export interface ClipboardTurn<S> {
-  readonly clear: () => void;
-  /** False when the app copied something after `clear`: that copy is left there, and nothing is put back. */
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is emptied. */
+  readonly clear: () => boolean;
+  /** Whether the app has copied something since the capture was asked for. A read made after it may show that copy, landed or still on its way. */
+  readonly superseded: () => boolean;
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is put back. */
   readonly restore: (snapshot: S) => Promise<boolean>;
 }
 
@@ -89,6 +92,8 @@ export type SelectionResult =
       readonly paths: readonly string[];
     })
   | (PutBackResult & { readonly kind: "none" })
+  /** The app copied something itself before the selection was read: that copy keeps the clipboard, and nothing is saved. */
+  | (PutBackResult & { readonly kind: "superseded" })
   /** Another app held the clipboard, so the selection couldn't be copied. Left alone if it held it from the start. */
   | (PutBackResult & { readonly kind: "busy" });
 
@@ -359,6 +364,8 @@ const ENDED: Readonly<Record<Look, PutBackResult>> = {
   unchanged: { restored: false, unchecked: false },
 };
 
+const SUPERSEDED: SelectionResult = { kind: "superseded", ...ENDED.changed };
+
 /**
  * Puts the clipboard back and checks it took, waiting out another app's
  * hold before each look. It tries again while the clipboard is still as the
@@ -416,7 +423,10 @@ const capture = async <S>(
     return { kind: "busy", restored: true, unchecked: false };
   }
 
-  turn.clear();
+  if (!turn.clear()) {
+    return SUPERSEDED;
+  }
+
   deps.copy();
 
   const copiedAt = deps.now();
@@ -428,14 +438,19 @@ const capture = async <S>(
     until
   );
 
+  // Read with the text, before the clipboard goes back to what it held.
+  const html = text === "" ? "" : await deps.readHtml().catch(() => "");
+  const source = text === "" ? "" : await deps.readSource().catch(() => "");
+
+  // Any of these reads may have shown the app's own copy, not the selection in front.
+  if (turn.superseded()) {
+    return SUPERSEDED;
+  }
+
   // Without a readable selection, a later snapshot could be a newer copy: never put back over it.
   if (held) {
     return { kind: "busy", ...NOT_TRIED };
   }
-
-  // Read with the text, before the clipboard goes back to what it held.
-  const html = text === "" ? "" : await deps.readHtml().catch(() => "");
-  const source = text === "" ? "" : await deps.readSource().catch(() => "");
 
   const left = await baseline(deps, { files, html, text }, until);
 

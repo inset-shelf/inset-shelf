@@ -146,7 +146,10 @@ const clipboard = (options: {
       await capture({
         clear: () => {
           items = [];
+
+          return true;
         },
+        superseded: () => false,
         restore: async (saved) => {
           restored.push(saved);
           time += 2;
