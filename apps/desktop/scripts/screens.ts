@@ -2777,6 +2777,10 @@ const ESCAPE_VIEW = shelfView({
 /** An entry that had words as its edit began: the file, "Floor plan, level 3". */
 const WORDED_FILE = 13;
 
+/** The button an open entry with no words reads its name in, which starts its words. */
+const standIn = (scope: Locator): Locator =>
+  scope.getByRole("button", { name: /^Add words to “/u });
+
 /**
  * Starts editing entry n's words, in its row or in details, types, waits
  * past the pause so some words reach main, types more and presses Escape.
@@ -2791,12 +2795,14 @@ const escapeWhileTyping =
       await page.keyboard.press("Enter");
     } else {
       await details(page, n);
-      await page
-        .locator("[data-details]")
-        .getByText(said ? "Floor plan, level 3" : "Add a note…", {
-          exact: true,
-        })
-        .click();
+
+      const box = page.locator("[data-details]");
+
+      await (
+        said
+          ? box.getByText("Floor plan, level 3", { exact: true })
+          : standIn(box)
+      ).click();
     }
 
     await page.waitForFunction(
@@ -2849,14 +2855,18 @@ const escapeUntyped = async (page: Page): Promise<void> => {
   await page.waitForTimeout(300);
 };
 
-/** Escape in an entry with no words, nothing typed, only ends the edit. */
+/** Escape in an entry with no words, nothing typed, only ends the edit, and its name shows again. */
 const escapeUntypedCheck = async (page: Page): Promise<string | null> => {
   const words = await wordsSent(page, 930);
   const hid = await hides(page);
 
-  return words === null && hid === 0
+  if (words !== null || hid !== 0) {
+    return `Escape with nothing typed in a screenshot with no words sent ${JSON.stringify(words)} and hid the shelf ${hid} times, not nothing and never`;
+  }
+
+  return (await standIn(item(page, 930)).count()) === 1
     ? null
-    : `Escape with nothing typed in a screenshot with no words sent ${JSON.stringify(words)} and hid the shelf ${hid} times, not nothing and never`;
+    : "Escape with nothing typed must show the screenshot's name again in its words' place";
 };
 
 /** Escape in an entry that had words puts them back, and the shelf stays. */
@@ -3161,6 +3171,158 @@ const middle = (box: z.infer<typeof BoxSchema>): number =>
   (box.top + box.bottom) / 2;
 
 const tall = (box: z.infer<typeof BoxSchema>): number => box.bottom - box.top;
+
+const focusedLabel = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "document.activeElement?.getAttribute('aria-label') ?? ''"
+    )
+  );
+
+/** The colour an element's words paint, or its ::before's, as 0 to 255 RGBA, whatever form the page writes it in. */
+const paintOf = async (
+  locator: Locator,
+  pseudo: "::before" | null = null
+): Promise<readonly number[]> =>
+  z.array(z.number()).parse(
+    await locator.evaluate((element, before) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+
+      if (context === null) {
+        throw new Error("no 2D canvas");
+      }
+
+      canvas.width = 1;
+      canvas.height = 1;
+      context.fillStyle = getComputedStyle(element, before).color;
+      context.fillRect(0, 0, 1, 1);
+
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }, pseudo)
+  );
+
+/** Where an element's words sit: its box inside its padding and border. */
+const contentOf = async (locator: Locator) =>
+  z.object({ height: z.number(), top: z.number() }).parse(
+    await locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const { height, top } = element.getBoundingClientRect();
+
+      const above =
+        Number(style.paddingTop.replace("px", "")) +
+        Number(style.borderTopWidth.replace("px", ""));
+
+      const under =
+        Number(style.paddingBottom.replace("px", "")) +
+        Number(style.borderBottomWidth.replace("px", ""));
+
+      return { height: height - above - under, top: top + above };
+    })
+  );
+
+/**
+ * An open entry with no words reads its name in the words' place, dimmed,
+ * with a text cursor, and nothing else there: no Add a note… under it. Its
+ * accessible name says a click adds words.
+ */
+const standInProblem = async (
+  scope: Locator,
+  name: string
+): Promise<string | null> => {
+  const button = standIn(scope);
+
+  const [notes, count] = await Promise.all([
+    scope.getByText("Add a note…").count(),
+    button.count(),
+  ]);
+
+  if (notes > 0) {
+    return "an open entry with no words still offers Add a note…";
+  }
+
+  if (count !== 1) {
+    return `an open entry with no words must read its name in one button that adds words: found ${count}`;
+  }
+
+  const [label, text, cursor, ink] = await Promise.all([
+    button.getAttribute("aria-label"),
+    button.textContent(),
+    button.evaluate((element) => getComputedStyle(element).cursor),
+    paintOf(button),
+  ]);
+
+  if (label !== `Add words to “${name}”` || text?.trim() !== name) {
+    return `the name reads “${String(text)}” labelled “${String(label)}”, not “${name}” labelled Add words to “${name}”`;
+  }
+
+  if (cursor !== "text") {
+    return `the name shows a ${cursor} cursor, not a text cursor`;
+  }
+
+  return (ink[3] ?? 255) < 200
+    ? null
+    : `the name must read dimmed, as a stand-in for words: its ink is ${JSON.stringify(ink)}`;
+};
+
+/**
+ * A click on the name starts the words' own editor right where the name
+ * was, with the name as its placeholder in the name's dimmed ink and the
+ * name drawn nowhere else: the first line and what comes under the words
+ * (`below`) stay where they were.
+ */
+const standInEditProblem = async (
+  scope: Locator,
+  name: string,
+  below: Locator
+): Promise<string | null> => {
+  const button = standIn(scope);
+
+  const [read, under, ink] = await Promise.all([
+    contentOf(button),
+    boxOf(below),
+    paintOf(button),
+  ]);
+
+  await button.click();
+  await scope.page().waitForTimeout(250);
+
+  const label = await focusedLabel(scope.page());
+
+  if (label !== "Edit item") {
+    return `a click on the name put the keyboard in “${label}”, not in the words' own editor, “Edit item”`;
+  }
+
+  const line = scope.locator('[aria-label="Edit item"] p').first();
+
+  const [placeholder, shown, after, hint, names] = await Promise.all([
+    line.evaluate((element) =>
+      element instanceof HTMLElement ? element.dataset.placeholder : undefined
+    ),
+    contentOf(line),
+    boxOf(below),
+    paintOf(line, "::before"),
+    standIn(scope).count(),
+  ]);
+
+  if (placeholder !== name || names !== 0) {
+    return `the editor must stand in the name's place with “${name}” as its placeholder: it holds “${String(placeholder)}”, and the name shows ${names} more times`;
+  }
+
+  if (JSON.stringify(hint) !== JSON.stringify(ink)) {
+    return `the placeholder paints ${JSON.stringify(hint)}, not the name's dimmed ${JSON.stringify(ink)}`;
+  }
+
+  const moved = {
+    below: after.top - under.top,
+    height: shown.height - read.height,
+    top: shown.top - read.top,
+  };
+
+  return Object.values(moved).every((gap) => Math.abs(gap) <= 0.5)
+    ? null
+    : `starting the words moved things: ${JSON.stringify(moved)}`;
+};
 
 const SetDueSchema = z.object({ due: z.string().nullable() });
 
@@ -3930,7 +4092,7 @@ const STRESS_STATUS = {
   saveError: `Die Zwischenablage wurde wiederhergestellt, aber die Ablage konnte nicht gespeichert werden: ${LONG_URL}`,
 };
 
-/** The stress shelf with its long-named file (714) holding no words, so its open row is headed by the file's name over Add a note…. */
+/** The stress shelf with its long-named file (714) holding no words, so its open row reads the file's name in the words' place. */
 const WORDLESS_FILE_DOC: typeof STRESS_DOC = {
   ...STRESS_DOC,
   items: STRESS_DOC.items.map((each) =>
@@ -5898,32 +6060,30 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-edit-in-place-wrap",
     },
     {
-      // An open file without a note, before any click: the quiet Add a note… shows where the note would be.
+      // An open file without words, before any click: its long name, dimmed, stands where the words would be.
       act: async (page) => {
         await select(page, 714);
       },
-      check: async (page) =>
-        (await page.getByRole("button", { name: "Add a note…" }).isVisible())
-          ? null
-          : "an open file without a note doesn't offer Add a note…",
+      check: async (page) => await standInProblem(item(page, 714), LONG_FILE),
       data: { view: stressView(WORDLESS_FILE_DOC) },
-      name: "stress-open-add-note-idle",
+      name: "stress-open-wordless-name",
     },
     {
-      // An open file without a note offers one; a click starts it in the words' own editor.
+      // At the narrowest, a click on the long name starts the words' own editor in its place.
       act: async (page) => {
         await select(page, 714);
-        await page.getByRole("button", { name: "Add a note…" }).click();
+        await standIn(item(page, 714)).click();
         await page.waitForTimeout(250);
       },
-      check: async (page) =>
-        (await page.evaluate(
-          () => document.activeElement?.getAttribute("aria-label") ?? ""
-        )) === "Edit item"
+      check: async (page) => {
+        const label = await focusedLabel(page);
+
+        return label === "Edit item"
           ? null
-          : "Add a note… didn't start the words' editor",
+          : `a click on the file's name put the keyboard in “${label}”, not in the words' own editor`;
+      },
       data: { view: stressView(WORDLESS_FILE_DOC) },
-      name: "stress-open-add-note",
+      name: "stress-open-wordless-name-edit",
       width: NARROWEST,
     },
     {
@@ -13042,13 +13202,6 @@ const addEntries = async (page: Page): Promise<string[]> => {
   return names;
 };
 
-const focusedLabel = async (page: Page): Promise<string> =>
-  String(
-    await page.evaluate(
-      "document.activeElement?.getAttribute('aria-label') ?? ''"
-    )
-  );
-
 const DETAILS_ORDER = [
   "words",
   "Description",
@@ -13842,6 +13995,32 @@ const largePictureProblem = async (
     : `the open row ${n}'s picture shows ${marked} pins, not ${pins}`;
 };
 
+/** A file name that wraps to two lines in an open row at the shelf's narrowest. */
+const WRAPPING_FILE = "Quartalsübersicht_Büroumzug_dritter_Stock_final_v12.pdf";
+
+/** The kinds shelf with its file entry (1104), which has no words, named WRAPPING_FILE. */
+const wrappingFileView = () => ({
+  ...kindsView(),
+  doc: {
+    ...DOC,
+    items: KINDS.map((each) =>
+      each.id === uuid(1104)
+        ? {
+            ...each,
+            attachments: [
+              heldFile({
+                bytes: 2_480_000,
+                n: 1104,
+                name: WRAPPING_FILE,
+                stored: `${uuid(1104)}.pdf`,
+              }),
+            ],
+          }
+        : each
+    ),
+  },
+});
+
 const R12_ROW_SCENES: readonly Scene[] = [
   {
     // An open screenshot entry reads its words as a note does, then its picture, at most 192 px high, with its three pins.
@@ -13906,36 +14085,23 @@ const R12_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // An open file entry with no words: the file's name as its first line, Add a note… under it, which types in the words' own editor and saves them as words.
+    // An open file entry with no words reads the file's name, dimmed, as its one line; a click there types the words in their own editor, in the name's place, and saves them as words.
     act: async (page) => {
       await select(page, 1104);
     },
     check: async (page) => {
       const row = item(page, 1104);
 
-      const name = row
-        .getByText("floor-plan-level-3.pdf", { exact: true })
-        .first();
+      const problem =
+        (await standInProblem(row, "floor-plan-level-3.pdf")) ??
+        (await standInEditProblem(
+          row,
+          "floor-plan-level-3.pdf",
+          row.locator("[data-attachment-strip]")
+        ));
 
-      const add = row.getByRole("button", { name: "Add a note…" });
-
-      if ((await name.count()) === 0 || (await add.count()) !== 1) {
-        return "the open file entry must show its file's name and Add a note…";
-      }
-
-      const [first, under] = await Promise.all([boxOf(name), boxOf(add)]);
-
-      if (under.top < first.bottom - 0.5) {
-        return `Add a note… must sit under the file's name: ${JSON.stringify({ add: under.top, name: first.bottom })}`;
-      }
-
-      await add.click();
-      await page.waitForTimeout(250);
-
-      const editor = await focusedLabel(page);
-
-      if (editor !== "Edit item") {
-        return `Add a note… put the keyboard in “${editor}”, not in the words' own editor, “Edit item”`;
+      if (problem !== null) {
+        return problem;
       }
 
       await page.keyboard.type("Pallets for the move");
@@ -13955,6 +14121,56 @@ const R12_ROW_SCENES: readonly Scene[] = [
     data: { view: kindsView() },
     height: KINDS_HEIGHT,
     name: "r12-row-file-no-words",
+    page: "shelf",
+  },
+  {
+    // At the narrowest, a file name that wraps to two lines: the editor's placeholder wraps as the name did, so the tiles under it stay put.
+    act: async (page) => {
+      await select(page, 1104);
+    },
+    check: async (page) => {
+      const row = item(page, 1104);
+
+      const lines = await standIn(row).evaluate(
+        (element) =>
+          element.getBoundingClientRect().height /
+          Number(getComputedStyle(element).lineHeight.replace("px", ""))
+      );
+
+      if (lines < 1.5 || lines > 3.5) {
+        return `the file's name must wrap to two or three lines for this scene: it takes ${lines.toFixed(1)}`;
+      }
+
+      return await standInEditProblem(
+        row,
+        WRAPPING_FILE,
+        row.locator("[data-attachment-strip]")
+      );
+    },
+    data: { view: wrappingFileView() },
+    height: KINDS_HEIGHT,
+    name: "r12-row-file-no-words-wrapped",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // In details, the same: the file's name, dimmed, where the words would be, and a click edits right there.
+    act: async (page) => {
+      await details(page, 1104);
+    },
+    check: async (page) => {
+      const box = page.locator("[data-details]");
+
+      return await ((await standInProblem(box, "floor-plan-level-3.pdf")) ??
+        standInEditProblem(
+          box,
+          "floor-plan-level-3.pdf",
+          box.locator(":scope > *").nth(1)
+        ));
+    },
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "r12-details-file-no-words",
     page: "shelf",
   },
   {
