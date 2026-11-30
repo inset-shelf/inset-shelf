@@ -11,7 +11,7 @@ export const isScreenshotClipboard = (types: readonly string[]): boolean =>
 const ClipboardChangeSchema = z.object({
   /** The program's full path; null when Windows names no owner. */
   owner: z.string().nullable(),
-  /** Windows' own count of clipboard changes. Nothing is decided on it. */
+  /** Windows' own count of clipboard changes: which of two changes came later (`followSnips`). */
   seq: z.number(),
 });
 
@@ -45,6 +45,44 @@ const SNIPPING_TOOL =
  */
 export const isSnip = (change: ClipboardChange): boolean =>
   change.owner !== null && SNIPPING_TOOL.test(change.owner);
+
+/**
+ * Takes each snip's image off the clipboard, from the Windows helper's lines.
+ * The helper names a change's owner when Windows reports the change; `read`
+ * gives the image the clipboard holds later, when the line is handled. That
+ * image is the snip's only while no other program has changed the clipboard
+ * since. The snip's own later changes, under Snipping Tool or no owner, hold
+ * its picture still. A change is known by its line alone: one whose line has
+ * not come when the read ends is not seen.
+ */
+export const followSnips = <I>(
+  read: () => Promise<I | null>
+): ((line: string) => Promise<I | null>) => {
+  // Windows' count at the newest change of a named program that is not Snipping Tool.
+  let others = -1;
+
+  const take = async (line: string): Promise<I | null> => {
+    const change = parseClipboardChange(line);
+
+    if (change === null) {
+      return null;
+    }
+
+    if (!isSnip(change)) {
+      if (change.owner !== null) {
+        others = Math.max(others, change.seq);
+      }
+
+      return null;
+    }
+
+    const image = await read();
+
+    return others > change.seq ? null : image;
+  };
+
+  return take;
+};
 
 /** How far apart one snip's sightings can come, on the clipboard and in the Screenshots folder. */
 export const SNIP_PAIR_MS = 3000;

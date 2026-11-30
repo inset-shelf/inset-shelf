@@ -13,9 +13,8 @@ import { z } from "zod";
 import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
 import {
+  followSnips,
   isScreenshotClipboard,
-  isSnip,
-  parseClipboardChange,
   sightSnip,
   snipPicture,
 } from "./screenshot-clipboard";
@@ -498,15 +497,16 @@ export const createScreenshotWatcher = ({
     }
   };
 
+  const takeSnip = followSnips(readClipboardImage);
+
   const onSnip = async (line: string): Promise<void> => {
     const at = Date.now();
-    const change = parseClipboardChange(line);
 
-    if (at < ignoreUntil || change === null || !isSnip(change)) {
+    if (at < ignoreUntil) {
       return;
     }
 
-    const image = await readClipboardImage();
+    const image = await takeSnip(line);
 
     if (
       image !== null &&
