@@ -84,10 +84,6 @@ const clipboard = (options: {
   const restored: Snapshot[] = [];
 
   const deps: SelectionDeps<Snapshot> = {
-    clear: async () => {
-      await Promise.resolve();
-      items = [];
-    },
     content: async (snapshot) =>
       await clipboardContent(snapshot, options.windows ?? false),
     copy: () => {
@@ -123,18 +119,6 @@ const clipboard = (options: {
         items.find((item) => "text/plain" in item)?.["text/plain"] ?? ""
       );
     },
-    restore: async (saved) => {
-      restored.push(saved);
-      time += 2;
-
-      if (swallow > 0) {
-        swallow -= 1;
-
-        return;
-      }
-
-      items = await toItems(saved);
-    },
     same: sameClipboard,
     snapshot: async () => {
       reads += 1;
@@ -158,6 +142,26 @@ const clipboard = (options: {
         options.held?.includes(reads) === true ? HELD_READ : toSnapshot(items)
       );
     },
+    turn: async (capture) =>
+      await capture({
+        clear: () => {
+          items = [];
+        },
+        restore: async (saved) => {
+          restored.push(saved);
+          time += 2;
+
+          if (swallow > 0) {
+            swallow -= 1;
+
+            return true;
+          }
+
+          items = await toItems(saved);
+
+          return true;
+        },
+      }),
     wait: async (ms) => {
       time += ms;
       await Promise.resolve();

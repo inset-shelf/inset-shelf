@@ -2,6 +2,7 @@ import type { ActionResult, CopyResult } from "@shared/contracts";
 import type { ItemId, ShelfDoc } from "@shared/shelf";
 import type { ClipboardItem, WebContents } from "electron";
 
+import type { SelectionDeps } from "./selection";
 import type { CopyState, Revision } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 
@@ -17,6 +18,10 @@ import type { WriteResult } from "./shelf-store";
  * none lands over another that is still on its way there. A copy whose turn
  * comes after a newer one was written stands back. A newer copy that wrote
  * nothing, still waiting, refused or failed, holds no older one back.
+ * Edit › Copy alone waits for no turn: the field copies what is selected
+ * when it is chosen, and every copy still waiting then stands back.
+ * A Double Shift is one turn, from the clipboard it saves to the one it
+ * puts back, so no copy of the shelf's lands inside it.
  * clipboard-writers.test.ts fails when any other file writes the clipboard.
  */
 
@@ -75,17 +80,22 @@ export interface CopyGate {
    * screenshot card's, and a new drawing's. A shelf that can't be saved
    * doesn't stop it, so nothing waits for a save.
    */
-  readonly copyOwn: (data: ClipboardData) => Promise<ActionResult>;
+  readonly copyOwn: (data: ClipboardData) => Promise<CopyResult>;
   /**
-   * Edit › Copy inside a text field: the words selected there, as any app
-   * copies them. They are on screen, not the shelf's saved items, so no save
-   * is waited for.
+   * Edit › Copy inside a text field: the words selected there now, as any
+   * app copies them, at once. They are on screen, not the shelf's saved
+   * items, so no save is waited for, and no turn: by a later one the
+   * selection could be another.
    */
   readonly copySelection: (contents: Pick<WebContents, "copy">) => void;
-  /** Double Shift empties the clipboard before it copies the selection in front, once a write still on its way has landed. */
-  readonly clearForSelection: () => Promise<void>;
-  /** Then it puts back what the clipboard held. Nothing of the shelf goes on it, so no save is waited for. */
-  readonly restore: (saved: readonly ClipboardContents[]) => Promise<void>;
+  /**
+   * Double Shift's turn: it empties the clipboard, copies the selection in
+   * front and puts back what the clipboard held. Nothing of the shelf goes
+   * on it, so no save is waited for. A copy asked for meanwhile is written
+   * when the turn ends, and stays. Words Edit › Copy copied after the
+   * clipboard was emptied stay too: nothing is put back over them.
+   */
+  readonly selectionTurn: SelectionDeps<readonly ClipboardContents[]>["turn"];
 }
 
 const errorMessage = (cause: unknown): string =>
@@ -124,15 +134,29 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     return await turn;
   };
 
-  /** Only a write the clipboard took counts as written: one it refused holds no older copy back. */
+  /** Edit › Copy waits for no turn, so a write that ends after it must not count as the newer one. */
+  const took = (ticket: number): void => {
+    wrote = Math.max(wrote, ticket);
+  };
+
+  /**
+   * A copy at its turn. A newer one still on its way to the clipboard when
+   * this one was ready has landed by now, and this one stands back. Only a
+   * write the clipboard took counts as written: one it refused holds no
+   * older copy back.
+   */
   const put = async (
     data: ClipboardData,
     ticket: number
-  ): Promise<ActionResult> => {
+  ): Promise<CopyResult> => {
+    if (ticket < wrote) {
+      return { ok: false, superseded: true };
+    }
+
     try {
       deps.onWrite();
       await deps.clipboard.write([deps.toItem(data)]);
-      wrote = ticket;
+      took(ticket);
 
       return { ok: true };
     } catch (error) {
@@ -140,33 +164,11 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
     }
   };
 
-  /**
-   * A write that waits for nothing but its turn. Its ticket and its turn are
-   * taken together, so no newer write is ever ahead of it and it never
-   * stands back.
-   */
-  const writeInTurn = async (
-    write: () => void | Promise<void>
-  ): Promise<void> => {
-    const ticket = take();
-
-    await inTurn(async () => {
-      deps.onWrite();
-      await write();
-      wrote = ticket;
-    });
-  };
-
   return {
-    clearForSelection: async () => {
-      await writeInTurn(() => {
-        deps.clipboard.clear();
-      });
-    },
     copySelection: (contents) => {
-      void writeInTurn(() => {
-        contents.copy();
-      });
+      deps.onWrite();
+      contents.copy();
+      took(take());
     },
     copy: async (ids, payload) => {
       const ticket = take();
@@ -204,30 +206,49 @@ export const createCopyGate = <Item>(deps: CopyGateDeps<Item>): CopyGate => {
         }
       }
 
-      // Asked at its turn: a newer copy still on its way to the clipboard when this one was ready has landed by now.
-      return await inTurn(async () =>
-        ticket < wrote
-          ? { ok: false, superseded: true }
-          : await put(built.data, ticket)
-      );
+      return await inTurn(async () => await put(built.data, ticket));
     },
     copyOwn: async (data) => {
       const ticket = take();
 
       return await inTurn(async () => await put(data, ticket));
     },
-    restore: async (saved) => {
-      // Electron reads an empty clipboard (or one it can't open) as one item with no formats, which it can't write back.
-      const items = saved.filter((entry) => Object.keys(entry).length > 0);
+    selectionTurn: async (capture) => {
+      // Taken with the turn, so a copy asked for during it is the newer one.
+      const ticket = take();
 
-      await writeInTurn(async () => {
-        if (items.length === 0) {
-          deps.clipboard.clear();
+      return await inTurn(async () => {
+        // The newest write the clipboard had taken once this turn emptied it: a later one is not this turn's.
+        let cleared: number | null = null;
 
-          return;
-        }
+        return await capture({
+          clear: () => {
+            deps.onWrite();
+            deps.clipboard.clear();
+            took(ticket);
+            cleared = wrote;
+          },
+          restore: async (saved) => {
+            if (wrote !== cleared) {
+              return false;
+            }
 
-        await deps.clipboard.write(items.map(deps.toItem));
+            // Electron reads an empty clipboard (or one it can't open) as one item with no formats, which it can't write back.
+            const items = saved.filter(
+              (entry) => Object.keys(entry).length > 0
+            );
+
+            deps.onWrite();
+
+            if (items.length === 0) {
+              deps.clipboard.clear();
+            } else {
+              await deps.clipboard.write(items.map(deps.toItem));
+            }
+
+            return true;
+          },
+        });
       });
     },
   };
