@@ -41,7 +41,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Screenshots and files",
       },
       {
-        kind: "feature",
+        kind: "improvement",
         text: mac
           ? "Screenshots now check for Screen Recording permission first and explain if something goes wrong. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten."
           : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",

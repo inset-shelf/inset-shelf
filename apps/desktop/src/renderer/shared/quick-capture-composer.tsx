@@ -66,7 +66,7 @@ export interface QuickCaptureComposerProps {
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
   readonly allowSectionCommand?: boolean;
-  /** Whether a typed `# Name` or bare `#Section` switches sections; trailing `#Section` tags and the `#` menu follow `allowSectionCommand`. */
+  /** Whether a typed `# Name` or bare `#Section` switches sections; a trailing `#Section` tag follows it too, so with a selection a typed `#tag` stays in the note, and the `#` menu follows `allowSectionCommand`. */
   readonly typedSectionCommand?: boolean;
   readonly submitting?: boolean;
   readonly addActions: AddActions;
@@ -348,7 +348,7 @@ export const QuickCaptureComposer = ({
     inspectText(
       text,
       sections,
-      allowSectionCommand,
+      typedSectionCommand,
       typedSectionCommand,
       canSubmitEmpty
     );

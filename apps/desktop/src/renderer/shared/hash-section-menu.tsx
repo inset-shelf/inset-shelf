@@ -175,6 +175,8 @@ export const useHashAutocomplete = ({
   readonly onPicked: () => void;
 }) => {
   const [highlight, setHighlight] = useState(0);
+  // A lone "Create" row is only a suggestion until the user moves to it, so Enter and Tab keep their usual jobs.
+  const [chosen, setChosen] = useState(false);
   const [dismissedStart, setDismissedStart] = useState<number | null>(null);
 
   const raw = enabled
@@ -190,6 +192,13 @@ export const useHashAutocomplete = ({
       : suggestions.rows.length + (suggestions.create ? 1 : 0);
 
   const currentHighlight = Math.min(highlight, Math.max(count - 1, 0));
+  const createOnly = suggestions !== null && suggestions.rows.length === 0;
+  const shownHighlight = createOnly && !chosen ? -1 : currentHighlight;
+
+  const choose = (index: number): void => {
+    setChosen(true);
+    setHighlight(index);
+  };
 
   const dismiss = (): void => {
     if (suggestions !== null) {
@@ -213,6 +222,7 @@ export const useHashAutocomplete = ({
     }
 
     setHighlight(0);
+    setChosen(false);
     setDismissedStart(null);
     onTextChange(stripHashMention(text, suggestions.mention));
     onPicked();
@@ -223,10 +233,17 @@ export const useHashAutocomplete = ({
       return false;
     }
 
+    // Only the editor itself drives the list: Add, the section button and the like keep their own keys.
+    const inEditor = targetElement(event.target)?.closest(".ProseMirror");
+
+    if (inEditor === null || inEditor === undefined) {
+      return false;
+    }
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       event.stopPropagation();
-      setHighlight(
+      choose(
         moveHighlight(
           currentHighlight,
           event.key === "ArrowDown" ? 1 : -1,
@@ -238,9 +255,13 @@ export const useHashAutocomplete = ({
     }
 
     if (isAcceptKey(event)) {
+      if (createOnly && !chosen) {
+        return false;
+      }
+
       event.preventDefault();
       event.stopPropagation();
-      pick(currentHighlight);
+      pick(shownHighlight);
 
       return true;
     }
@@ -258,6 +279,7 @@ export const useHashAutocomplete = ({
 
   const onTextEdited = (next: string): void => {
     setHighlight(0);
+    setChosen(false);
 
     if (
       dismissedStart !== null &&
@@ -269,10 +291,10 @@ export const useHashAutocomplete = ({
 
   return {
     handleDismiss: dismiss,
-    handleHighlight: setHighlight,
+    handleHighlight: choose,
     handleKeyDown,
     handlePick: pick,
-    highlight: currentHighlight,
+    highlight: shownHighlight,
     onTextEdited,
     open: suggestions !== null,
     suggestions,
