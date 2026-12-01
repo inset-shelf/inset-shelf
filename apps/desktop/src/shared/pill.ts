@@ -188,6 +188,8 @@ export type PillEvent =
       readonly type: "notified";
       readonly title: string;
       readonly tone: NoticeTone;
+      /** What it says was saved: a click opens the shelf at that item. It offers no why. */
+      readonly item?: ItemId | null;
     }
   | { readonly type: "hover"; readonly on: boolean }
   /** A Double Shift started (on) or ended (off) its copy while notice `seq` offered the why field. */
