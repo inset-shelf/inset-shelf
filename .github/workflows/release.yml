@@ -181,9 +181,12 @@ jobs:
             # The merge commit's subject, which nobody can edit after the merge, unlike
             # the pull request's title. A squash merge writes "<title> (#<number>)".
             subject="$(git log -1 --format=%s "$GITHUB_SHA")"
-            # Its own line, so set -e stops the run when the lookup fails.
+            # Its own lines, so set -e stops the run when a lookup fails. Both the title and
+            # the subject must name the release, so neither a rename after the merge nor
+            # an edited subject turns another pull request into one.
+            title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
             merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
-            [ "$subject" = "chore(release): prepare v$version (#$pr)" ] \
+            [ "$title" = "chore(release): prepare v$version" ] && [ "$subject" = "$title (#$pr)" ] \
               || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version', squash-merged under that title, releases. Nothing was tagged or built."; exit 1; }
             [ "${merger%% *}" = User ] \
               || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
