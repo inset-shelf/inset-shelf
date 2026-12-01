@@ -181,7 +181,7 @@ jobs:
             # Its own lines, so set -e stops the run when a lookup fails.
             title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
             merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
-            [[ "$title" == "chore(release): prepare v$version"* ]] \
+            [ "$title" = "chore(release): prepare v$version" ] \
               || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version' releases. Nothing was tagged or built."; exit 1; }
             [ "${merger%% *}" = User ] \
               || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
