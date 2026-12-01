@@ -209,7 +209,7 @@ import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
-import type { CopiedSelection } from "./selection";
+import type { CopiedSelection, SelectionResult } from "./selection";
 import { selectionProblem, warningToUser } from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
@@ -290,6 +290,15 @@ const openHelp = (): void => {
 const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
 };
+
+/** What the trials' log hears of a Double Shift's copy. */
+const selectionEvent = (result: SelectionResult) => ({
+  busy: result.kind === "busy",
+  count: result.kind === "files" ? result.paths.length : 0,
+  restored: result.restored,
+  text: result.kind === "text" ? result.text : "",
+  unchecked: result.unchecked,
+});
 
 /** Double Shift needs Accessibility on macOS only. */
 const keyPermission = (running: boolean, trusted: boolean): Permission => {
@@ -2072,13 +2081,7 @@ const start = async (): Promise<void> => {
 
       const result = await capture;
 
-      e2eLog("selection", {
-        busy: result.kind === "busy",
-        count: result.kind === "files" ? result.paths.length : 0,
-        restored: result.restored,
-        text: result.kind === "text" ? result.text : "",
-        unchecked: result.unchecked,
-      });
+      e2eLog("selection", selectionEvent(result));
 
       const problem = selectionProblem(result);
 

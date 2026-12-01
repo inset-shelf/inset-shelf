@@ -689,53 +689,56 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
             />
           </div>
           <HomeFolder value={view.home ?? null}>
-          <main className="shelf-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2 pl-2">
-            {groups.length === 0 ? (
-              <NoMatches
-                onClear={() => {
-                  setQuery("");
-                  searchRef.current?.focus();
-                }}
-                query={query}
-              />
-            ) : null}
-            {groups.map((group) => (
-              <section
-                aria-label={group.label}
-                className="pb-1"
-                key={group.day ?? "unknown"}
-              >
-                <DayHeader label={group.label} />
-                <ul className="flex flex-col gap-1.5">
-                  {group.items.map((item) => (
-                    <ArchiveCard
-                      copied={copiedId === item.id}
-                      item={item}
-                      key={item.id}
-                      now={now}
-                      onMenu={(point) => {
-                        setMenu({ ...point, id: item.id, open: true });
-                      }}
-                      onOpenLink={(url) => {
-                        api.openLink({ id: item.id, url });
-                      }}
-                      onReopenWindow={(window) => {
-                        api.reopenWindow({ id: item.id, windowId: window.id });
-                      }}
-                      onRestore={() => {
-                        restore(item.id);
-                      }}
-                      onToggle={() => {
-                        toggle(item.id);
-                      }}
-                      open={openId === item.id}
-                      sectionName={archivedSectionName(item, doc.sections)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </main>
+            <main className="shelf-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2 pl-2">
+              {groups.length === 0 ? (
+                <NoMatches
+                  onClear={() => {
+                    setQuery("");
+                    searchRef.current?.focus();
+                  }}
+                  query={query}
+                />
+              ) : null}
+              {groups.map((group) => (
+                <section
+                  aria-label={group.label}
+                  className="pb-1"
+                  key={group.day ?? "unknown"}
+                >
+                  <DayHeader label={group.label} />
+                  <ul className="flex flex-col gap-1.5">
+                    {group.items.map((item) => (
+                      <ArchiveCard
+                        copied={copiedId === item.id}
+                        item={item}
+                        key={item.id}
+                        now={now}
+                        onMenu={(point) => {
+                          setMenu({ ...point, id: item.id, open: true });
+                        }}
+                        onOpenLink={(url) => {
+                          api.openLink({ id: item.id, url });
+                        }}
+                        onReopenWindow={(window) => {
+                          api.reopenWindow({
+                            id: item.id,
+                            windowId: window.id,
+                          });
+                        }}
+                        onRestore={() => {
+                          restore(item.id);
+                        }}
+                        onToggle={() => {
+                          toggle(item.id);
+                        }}
+                        open={openId === item.id}
+                        sectionName={archivedSectionName(item, doc.sections)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </main>
           </HomeFolder>
         </>
       )}

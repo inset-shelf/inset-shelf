@@ -92,6 +92,13 @@ const unreadableShelf = (): string => {
   });
 };
 
+/** A shelf file in src/shared/fixtures, as text. */
+const fixtureText = async (name: string): Promise<string> =>
+  await readFile(
+    path.join(import.meta.dirname, "../shared/fixtures", name),
+    "utf-8"
+  );
+
 const attachmentsIn = async (dir: string): Promise<string[]> => {
   const names = await readdir(path.join(dir, "attachments"));
 
@@ -430,7 +437,7 @@ const controllerOn = (store: ShelfStore) => {
 
 /** Each entry's words, else how it came. */
 const texts = (doc: ShelfDoc): string[] =>
-  doc.items.map((entry) => (entry.text === "" ? entry.via : entry.text));
+  doc.items.map((item) => (item.text === "" ? item.via : item.text));
 
 describe("the store under Discard changes and failing file operations (red-team round 8)", () => {
   let dir = "";
@@ -859,14 +866,8 @@ describe("attachments on an item (format 4)", () => {
     ["shelf-v4-archived.json", "shelf-v5-from-v4-archived.json"],
     ["shelf-v3-archived.json", "shelf-v5-from-v3-archived.json"],
   ])("reads fixtures/%s as fixtures/%s holds it", async (from, to) => {
-    const fixture = async (name: string) =>
-      await readFile(
-        path.join(import.meta.dirname, "../shared/fixtures", name),
-        "utf-8"
-      );
-
-    expect(parseShelfDocument(await fixture(from))).toStrictEqual(
-      JSON.parse(await fixture(to))
+    expect(parseShelfDocument(await fixtureText(from))).toStrictEqual(
+      JSON.parse(await fixtureText(to))
     );
   });
 

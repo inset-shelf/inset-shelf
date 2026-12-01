@@ -592,41 +592,55 @@ const beforeCopy = async <S>(
   return null;
 };
 
+/**
+ * The clipboard as it was before the capture, to put back; or how the
+ * capture ends before it copies: a private or unverifiable clipboard, or one
+ * another app held throughout, which is left alone rather than emptied.
+ */
+const readSaved = async <S>(
+  deps: SelectionDeps<S>
+): Promise<{ readonly saved: S } | { readonly ended: SelectionResult }> => {
+  try {
+    const saved = await readSnapshot(
+      deps,
+      deps.now() + SNAPSHOT_WAIT_MS,
+      SNAPSHOT_RETRY_MS
+    );
+
+    return saved === null
+      ? { ended: { kind: "busy", restored: true, unchecked: false } }
+      : { saved };
+  } catch (error) {
+    const refused = error instanceof Error ? refusal(error) : null;
+
+    if (refused !== null) {
+      return {
+        ended: {
+          kind: refused,
+          restored: true,
+          unchecked: false,
+          which: "original",
+        },
+      };
+    }
+
+    throw error;
+  }
+};
+
 const capture = async <S>(
   deps: SelectionDeps<S>,
   turn: ClipboardTurn<S>
 ): Promise<SelectionResult> => {
   // Where focus was when Double Shift was pressed, sampled alongside the snapshot.
   const frontAtStart = deps.front().catch(() => null);
+  const read = await readSaved(deps);
 
-  // A clipboard that can't be read can't be put back: it is left alone rather than emptied.
-  let saved: S | null;
-
-  try {
-    saved = await readSnapshot(
-      deps,
-      deps.now() + SNAPSHOT_WAIT_MS,
-      SNAPSHOT_RETRY_MS
-    );
-  } catch (error) {
-    const refused = error instanceof Error ? refusal(error) : null;
-
-    if (refused !== null) {
-      return {
-        kind: refused,
-        restored: true,
-        unchecked: false,
-        which: "original",
-      };
-    }
-
-    throw error;
+  if ("ended" in read) {
+    return read.ended;
   }
 
-  if (saved === null) {
-    return { kind: "busy", restored: true, unchecked: false };
-  }
-
+  const { saved } = read;
   const blocked = await beforeCopy(deps, saved, frontAtStart);
 
   if (blocked !== null) {
@@ -700,13 +714,7 @@ const capture = async <S>(
   let ended: PutBackResult;
 
   try {
-    ended = await restoreAfter(
-      deps,
-      turn,
-      saved,
-      { files, html, text },
-      until
-    );
+    ended = await restoreAfter(deps, turn, saved, { files, html, text }, until);
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 

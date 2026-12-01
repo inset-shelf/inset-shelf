@@ -1238,8 +1238,7 @@ const MoreButton = ({
 );
 
 /** How much of a closed row's end its picture takes, narrower in a shelf dragged under 330 px; set on the row, so the words leave it that room. */
-export const PREVIEW_ROOM =
-  "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
+export const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
 
 /** A closed row's picture: it fills the row's trailing end (PREVIEW_ROOM), a field's inset inside the card's edges. */
 export const PREVIEW_FRAME =

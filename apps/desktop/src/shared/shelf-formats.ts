@@ -428,6 +428,32 @@ const ownAttachment = (item: ImageItemV4 | FileItemV4): Attachment => {
   return item.source === null ? spelled : { ...spelled, display: item.source };
 };
 
+/** An older image's or file's archive keys and custom colour on its entry, each only when it had it. */
+const withKept = (
+  item: ImageItemV4 | FileItemV4,
+  entry: ShelfItem
+): ShelfItem => {
+  const kept = { ...entry };
+
+  if (item.archivedAt !== undefined) {
+    kept.archivedAt = item.archivedAt;
+  }
+
+  if (item.archivedFrom !== undefined) {
+    kept.archivedFrom = item.archivedFrom;
+  }
+
+  if (item.archivedSectionGone !== undefined) {
+    kept.archivedSectionGone = item.archivedSectionGone;
+  }
+
+  if (item.customColor !== undefined) {
+    kept.customColor = item.customColor;
+  }
+
+  return kept;
+};
+
 /**
  * A version 4 entry as words plus attachments. A note stays as it was. An
  * image's picture or a file's file becomes its first attachment, its title
@@ -442,14 +468,9 @@ export const upgradeItemV4 = (item: ItemV4): ShelfItem => {
 
   const { color, context, createdAt, description, done, due, id } = item;
   const { sectionId, steps, windows } = item;
-  const { archivedAt, archivedFrom, archivedSectionGone, customColor } = item;
   const text = entryWords(item.title, item.note, ownName(item));
 
-  return {
-    ...(archivedAt === undefined ? {} : { archivedAt }),
-    ...(archivedFrom === undefined ? {} : { archivedFrom }),
-    ...(archivedSectionGone === undefined ? {} : { archivedSectionGone }),
-    ...(customColor === undefined ? {} : { customColor }),
+  return withKept(item, {
     attachments: [ownAttachment(item), ...item.attachments],
     captured: text === "" ? null : text,
     color,
@@ -467,7 +488,7 @@ export const upgradeItemV4 = (item: ItemV4): ShelfItem => {
     via:
       item.kind === "file" || item.fileName !== undefined ? "file" : item.via,
     windows,
-  };
+  });
 };
 
 /** A version 4 shelf as version 5; null when it would be one this build can't save. */
