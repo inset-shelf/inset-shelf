@@ -169,10 +169,10 @@ jobs:
             fi
           fi
 
-          # Only a release pull request that a person merged releases. A version bump
-          # slipped into another pull request, a revert that lowers the version, or a
-          # merge a bot started (an agent, or auto-merge a bot turned on) fails here,
-          # before anything is tagged or built.
+          # Only a release pull request that a person merged by hand releases. A
+          # version bump slipped into another pull request, a revert that lowers the
+          # version, a merge a bot made, or auto-merge fails here, before anything is
+          # tagged or built.
           if [ "$channel" = stable ] && [ "$build" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; then
             pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
               --jq "[.[] | select(.merge_commit_sha == \"$GITHUB_SHA\")][0].number // empty")"
@@ -185,6 +185,16 @@ jobs:
               || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version' releases. Nothing was tagged or built."; exit 1; }
             [ "${merger%% *}" = User ] \
               || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
+            # Auto-merge counts as merged by the person who turned it on, but it merges
+            # whatever the head is once checks pass, so a release is merged by hand.
+            auto="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
+              --jq '.[] | .event | select(test("^auto_(merge|squash|rebase)_(enabled|disabled)$"))')"
+            case "$(tail -n 1 <<< "$auto")" in
+              *_enabled)
+                echo "::error::#$pr was merged by auto-merge. Merge a release pull request by hand. Nothing was tagged or built."
+                exit 1
+                ;;
+            esac
             echo "Releasing #$pr, merged by ${merger#* }."
           fi
 
