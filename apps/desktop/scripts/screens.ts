@@ -3238,11 +3238,7 @@ const SCENES: readonly Scene[] = [
           ])
             ? null
             : "choosing Nightly must save it as the update channel",
-        async (on) =>
-          await showsText(
-            on,
-            "Nightly gets new features first, and may have bugs."
-          ),
+        async (on) => await showsText(on, "New features first; may have bugs."),
       ]),
     data: { view: settingsView("0.3.1") },
     name: "settings-update-channel",
@@ -3283,7 +3279,7 @@ const SCENES: readonly Scene[] = [
             ? null
             : "the update channel must wait while an update check or download runs",
         async (on) =>
-          await showsText(on, "Available once the current update finishes."),
+          await showsText(on, "Available after the current update."),
       ]),
     data: { view: settingsView("0.3.1", false) },
     name: "settings-channel-busy",

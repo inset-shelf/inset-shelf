@@ -193,7 +193,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 labelFor={iconId}
                 note={
                   settings.iconIn === "menuBar"
-                    ? "Without a Dock icon, the app has no menu bar of its own; use the menu-bar icon instead."
+                    ? "Use the menu-bar icon for the app menu."
                     : undefined
                 }
               >
@@ -227,7 +227,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               <Row
                 label="Show new screenshots"
                 labelFor={shotId}
-                note="A card beside the shelf lets you add, copy, annotate or drag each new screenshot."
+                note="A card beside the shelf for each new screenshot."
               >
                 <Switch
                   checked={settings.screenshotCards}
@@ -240,11 +240,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             </Group>
           ) : null}
           <Group title="Copying">
-            <Row
-              label="Mark as done when copied"
-              labelFor={copyId}
-              note="Copying an item checks it off, so using it and clearing it is one step."
-            >
+            <Row label="Mark as done when copied" labelFor={copyId}>
               <Switch
                 checked={settings.markDoneOnCopy}
                 id={copyId}
@@ -258,36 +254,28 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             {isMac ? (
               <>
                 <AccessRow pane="accessibility" title="Accessibility">
-                  Double Shift sees which key you press (only Shift is acted on;
-                  nothing else is stored), copies your selection and reads the
-                  window’s page address.
+                  Double Shift, copying your selection and page addresses.
                 </AccessRow>
                 <AccessRow pane="screen" title="Screen Recording">
-                  Window titles and window links. Pictures of other windows are
-                  used only in the window picker.
+                  Window titles, window links and the window picker.
                 </AccessRow>
                 <AccessRow pane="automation" title="Automation (Apple Events)">
-                  Asks Safari, Chrome and other browsers for the page address of
-                  the window an item came from.
+                  Page addresses from Safari, Chrome and other browsers.
                 </AccessRow>
                 <AccessRow pane="files" title="Desktop and Documents folders">
-                  Screenshot cards, if on, watch the screenshot folder when it
-                  is on your Desktop or in Documents.
+                  Screenshot cards, when your screenshot folder is there.
                 </AccessRow>
               </>
             ) : null}
             <AccessRow title="Clipboard">
-              Double Shift copies your selection and puts your clipboard back.
-              Items a password manager marks as private are never read, kept or
-              rewritten.
-              {isMac
-                ? " Screenshot cards, if on, watch it for new screenshots."
-                : ""}
+              Double Shift copies your selection, then puts your clipboard back.
+              Password-manager items are never read.
+              {isMac ? " Screenshot cards watch it too." : ""}
             </AccessRow>
             <Row
               label="Look up chat titles and links"
               labelFor={chatId}
-              note="Reads ~/.codex/session_index.jsonl (ChatGPT desktop) and T3 Code’s database in ~/.t3/userdata to name a chat and reopen it. Nothing else in those apps is read, and nothing is sent anywhere. Off by default."
+              note="Reads chat titles from ChatGPT desktop and T3 Code on this computer. Nothing is sent."
             >
               <Switch
                 checked={settings.chatLookups}
@@ -297,19 +285,13 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 }}
               />
             </Row>
-            <AccessRow title="Open at Login">
-              Only if you turn it on under General.
-            </AccessRow>
             <AccessRow title="Network">
-              Inset Shelf contacts the network only to look for updates, when it
-              starts, every hour while it runs, when you check and when you
-              change the update channel: GitHub Releases. No telemetry,
-              analytics or crash reports.
+              Only to check GitHub Releases for updates. No telemetry, analytics
+              or crash reports.
             </AccessRow>
             <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
               <p className="text-muted-foreground text-xs leading-snug">
-                Everything you capture is stored as plain files on this
-                computer.
+                Stored as plain files on this computer.
               </p>
               <Button
                 className="shrink-0"
@@ -324,11 +306,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             </div>
           </Group>
           <Group title="Tips">
-            <Row
-              label="Show tips"
-              labelFor={tipsId}
-              note="A short tip beside a control the first time you meet it."
-            >
+            <Row label="Show tips" labelFor={tipsId}>
               <Switch
                 checked={view.tips}
                 id={tipsId}
@@ -339,7 +317,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             </Row>
             <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
               <p className="text-muted-foreground text-xs leading-snug">
-                Getting started and every tip start over.
+                Replay getting started and all tips.
               </p>
               <Button
                 onClick={() => {
@@ -358,8 +336,8 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               labelFor={channelId}
               note={
                 view.channelCanChange
-                  ? "Nightly gets new features first, and may have bugs."
-                  : "Available once the current update finishes."
+                  ? "New features first; may have bugs."
+                  : "Available after the current update."
               }
             >
               <Select
