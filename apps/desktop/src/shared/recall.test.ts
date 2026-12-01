@@ -444,6 +444,28 @@ describe(itemsFrom, () => {
     ).toStrictEqual(["from the pull request", "linked to the pull request"]);
   });
 
+  it("an archived item from the window in front counts for nothing", () => {
+    const pr = source({
+      app: "Safari",
+      url: "https://github.com/acme/app/pull/12",
+    });
+
+    const [first] = itemsFrom(doc, pr);
+
+    const archived =
+      first === undefined
+        ? doc
+        : applyOp(doc, { ids: [first], type: "archive" }, env(), []).doc;
+
+    expect({
+      from: text(itemsFrom(archived, pr)),
+      here: hereOf(archived, pr)?.ids.length,
+    }).toStrictEqual({
+      from: ["linked to the pull request"],
+      here: 1,
+    });
+  });
+
   it("finds nothing for a window no item came from", () => {
     expect(
       itemsFrom(
@@ -578,6 +600,27 @@ describe(hereWith, () => {
       ...open.here,
       ids: [...open.here.ids, after.item?.id],
     });
+  });
+
+  it("an archived item from the window in front counts for nothing, a note typed under the chip and then archived too", () => {
+    const doc = shelf();
+    const open = opening(doc);
+
+    const after = typed(
+      doc,
+      { here: 4, text: "Ask about the flaky test", type: "compose" },
+      open
+    );
+
+    const id = after.item?.id;
+
+    const archived =
+      id === undefined
+        ? after.doc
+        : applyOp(after.doc, { ids: [id], type: "archive" }, env(70), []).doc;
+
+    expect(id).toBeDefined();
+    expect(hereWith(open, archived)).toStrictEqual(open.here);
   });
 
   it("is the opening as it was while nothing new came from the window", () => {

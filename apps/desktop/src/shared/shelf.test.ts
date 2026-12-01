@@ -1,26 +1,46 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { z } from "zod";
 
+import { tagHex, tagOf } from "./colors";
+import v3Archived from "./fixtures/shelf-v3-archived.json";
 import v3 from "./fixtures/shelf-v3.json";
 import {
+  activeItems,
   applyOp,
+  archivedItems,
+  archivedSectionName,
+  archivedStates,
+  countArchivedMatches,
+  filterArchivedItems,
+  fitText,
+  groupArchivedByDate,
   storedFilesOf,
   groupItems,
+  HexColorSchema,
+  idBatches,
+  isArchived,
+  ITEM_IDS_MAX,
+  ItemIdSchema,
   itemsAsList,
-  listHtmlWithImage,
+  itemsInSection,
+  itemSourceText,
   itemText,
   itemTextWithLink,
-  parseShelfDocument,
+  listHtmlWithImage,
+  nearestPreset,
+  NO_META,
   emptyShelf,
   ATTACHMENTS_MAX,
   AttachedImageSchema,
   AttachmentSchema,
-  ItemIdSchema,
   parseComposer,
+  sectionTag,
+  parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
+  ShelfOpSchema,
+  StoredFileSchema,
   UNDO_MAX,
-  fitText,
   withPinLabel,
   withStepBack,
 } from "./shelf";
@@ -28,6 +48,7 @@ import type {
   ImageItem,
   OpEnv,
   ShelfDoc,
+  ShelfItem,
   ShelfOp,
   MainOp,
   Removed,
@@ -104,6 +125,72 @@ describe(parseComposer, () => {
       text: "# Title\nbody",
     });
     expect(parseComposer("  \n ")).toStrictEqual({ kind: "empty" });
+  });
+});
+
+const tagId = (n: number) =>
+  SectionIdSchema.parse(
+    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+  );
+
+describe(sectionTag, () => {
+  const sections = [
+    { id: tagId(1), name: "Work" },
+    { id: tagId(2), name: "Work Stuff" },
+    { id: tagId(3), name: "Ideas" },
+  ];
+
+  it("matches a trailing #Section and strips it", () => {
+    expect(sectionTag("buy milk #Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "buy milk",
+    });
+  });
+
+  it("matches case-insensitively and returns the real name", () => {
+    expect(sectionTag("x #iDeAs", sections)?.name).toBe("Ideas");
+  });
+
+  it("picks the longest matching name", () => {
+    expect(sectionTag("x #Work Stuff", sections)).toStrictEqual({
+      name: "Work Stuff",
+      sectionId: tagId(2),
+      text: "x",
+    });
+    expect(sectionTag("x #Work", sections)?.sectionId).toBe(tagId(1));
+  });
+
+  it("needs whitespace or the start before the #", () => {
+    expect(sectionTag("C#Ideas", sections)).toBeNull();
+    expect(sectionTag("issue#Work", sections)).toBeNull();
+  });
+
+  it("leaves the whole-text # Name command alone", () => {
+    expect(sectionTag("# Ideas", sections)).toBeNull();
+    expect(sectionTag("x # Ideas", sections)).toBeNull();
+  });
+
+  it("ignores unknown names", () => {
+    expect(sectionTag("x #Nope", sections)).toBeNull();
+    expect(sectionTag("x #Ideas more", sections)).toBeNull();
+  });
+
+  it("only looks at the end of the last line", () => {
+    expect(sectionTag("a\nb #Ideas", sections)?.text).toBe("a\nb");
+    expect(sectionTag("a #Ideas\nb", sections)).toBeNull();
+  });
+
+  it("ignores trailing whitespace", () => {
+    expect(sectionTag("x #Ideas  \n ", sections)?.text).toBe("x");
+  });
+
+  it("accepts tag-only text with an empty body", () => {
+    expect(sectionTag("#Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "",
+    });
   });
 });
 
@@ -227,8 +314,13 @@ describe(applyOp, () => {
       e
     );
 
-    expect(cleared.doc.items.map((item) => item.id)).toStrictEqual([a.id]);
-    expect(cleared.discarded).toBe(1);
+    expect(activeItems(cleared.doc).map((item) => item.id)).toStrictEqual([
+      a.id,
+    ]);
+    expect(archivedItems(cleared.doc).map((item) => item.id)).toStrictEqual([
+      b.id,
+    ]);
+    expect(cleared.discarded).toBe(0);
   });
 
   it("adds images with an optional pin and edits their note", () => {
@@ -269,6 +361,126 @@ describe(applyOp, () => {
       ]).doc.items[0]
     ).toMatchObject({
       note: "Total ignores the discount",
+    });
+  });
+
+  it("adds text with a description and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          description: "  Check pricing tier  ",
+          html: null,
+          sectionId: INBOX,
+          text: "Selected quote",
+          type: "addText",
+          via: "selection",
+        },
+        {
+          context: null,
+          description: "  Ignored unknown section  ",
+          html: null,
+          sectionId: unknownId,
+          text: "Falls back to active",
+          type: "addText",
+          via: "selection",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      description: "Check pricing tier",
+      kind: "text",
+      sectionId: INBOX,
+      text: "Selected quote",
+      via: "selection",
+    });
+    expect(doc.items[1]).toMatchObject({
+      description: "Ignored unknown section",
+      kind: "text",
+      sectionId: laterId,
+      text: "Falls back to active",
+    });
+  });
+
+  it("adds images with a note and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const image = {
+      file: `${uuid(51)}.png`,
+      heightPx: 400,
+      pixelsPerDip: 1,
+      widthPx: 600,
+    };
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          image,
+          note: "  Layout spacing bug  ",
+          pins: [],
+          sectionId: INBOX,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+        {
+          context: null,
+          image,
+          note: "  Fallback section  ",
+          pins: [],
+          sectionId: unknownId,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      kind: "image",
+      note: "Layout spacing bug",
+      sectionId: INBOX,
+      via: "screenshot",
+    });
+    expect(doc.items[1]).toMatchObject({
+      kind: "image",
+      note: "Fallback section",
+      sectionId: laterId,
+      via: "screenshot",
     });
   });
 
@@ -506,7 +718,7 @@ describe("selections with links", () => {
     );
   });
 
-  it("keeps a page opened from a file as the selection's source", () => {
+  it("loads an item saved with a file: page address, without the address", () => {
     const url =
       "file:///Users/levin/Design-Expo/03_Standmaterial/Anforderung.html";
 
@@ -520,9 +732,23 @@ describe("selections with links", () => {
       },
     ]);
 
+    const item = parseShelfDocument(JSON.stringify(doc))?.items[0];
+
+    expect(item?.context?.url).toBeNull();
+    expect(item?.context?.app).toBe("Zen");
+  });
+
+  it("turns stored file names into one plain name on load", () => {
+    const stored = `${uuid(60)}.txt`;
+
+    const name = (raw: string): string | undefined =>
+      StoredFileSchema.safeParse({ bytes: 1, name: raw, stored }).data?.name;
+
+    expect(name("")).toBeUndefined();
     expect(
-      parseShelfDocument(JSON.stringify(doc))?.items[0]?.context?.url
-    ).toBe(url);
+      [".", "..", "../../etc/passwd", String.raw`a\b`, "a\0b"].map(name)
+    ).toStrictEqual(["File", "File", ".._.._etc_passwd", "a_b", "a_b"]);
+    expect(name("Report.txt")).toBe("Report.txt");
   });
 
   it("drops the copied HTML once the text is edited", () => {
@@ -622,7 +848,7 @@ describe("sections", () => {
     ).toStrictEqual(only);
   });
 
-  it("clears the checked items of the section asked for", () => {
+  it("archives the checked items of the section asked for without deleting them", () => {
     const [first] = filled.items;
 
     if (first === undefined) {
@@ -638,8 +864,10 @@ describe("sections", () => {
       e
     );
 
-    expect(discarded).toBe(1);
-    expect(doc.items).toHaveLength(2);
+    expect(discarded).toBe(0);
+    expect(activeItems(doc)).toHaveLength(2);
+    expect(archivedItems(doc).map((item) => item.id)).toStrictEqual([first.id]);
+    expect(archivedItems(doc)[0]?.archivedFrom).toBe("Inbox");
   });
 });
 
@@ -916,33 +1144,92 @@ describe(listHtmlWithImage, () => {
   });
 });
 
+const UNTAGGED = { color: null };
+
+const tagged = (ops: (item: ShelfItem) => readonly ShelfOp[]) => {
+  const e = env();
+
+  const { doc } = apply(emptyShelf(INBOX), [{ text: "x", type: "compose" }], e);
+
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("missing item");
+  }
+
+  return apply(doc, ops(item), e).doc;
+};
+
+const setColor = (item: ShelfItem, color: string | null): ShelfOp =>
+  ShelfOpSchema.parse({ color, id: item.id, type: "setColor" });
+
 describe("setColor", () => {
-  it("tags an item with a colour and clears it again", () => {
-    const e = env();
+  it("tags an item with a preset and clears it again", () => {
+    const doc = tagged((item) => [setColor(item, "green")]);
 
-    const { doc } = apply(
-      emptyShelf(INBOX),
-      [{ text: "x", type: "compose" }],
-      e
-    );
-
-    const [item] = doc.items;
-
-    if (item === undefined) {
-      throw new Error("missing item");
-    }
-
-    const tagged = apply(
-      doc,
-      [{ color: "green", id: item.id, type: "setColor" }],
-      e
-    ).doc;
-
-    expect(tagged.items[0]?.color).toBe("green");
+    expect(tagOf(doc.items[0] ?? UNTAGGED)).toBe("green");
     expect(
-      apply(tagged, [{ color: null, id: item.id, type: "setColor" }], e).doc
-        .items[0]?.color
+      tagged((item) => [setColor(item, "green"), setColor(item, null)]).items[0]
+        ?.color
     ).toBeNull();
+  });
+
+  it("keeps a custom colour in lowercase, with its nearest preset beside it", () => {
+    const [item] = tagged((each) => [setColor(each, "#EC4899")]).items;
+
+    expect(item?.customColor).toBe("#ec4899");
+    expect(item?.color).toBe("red");
+    expect(tagHex(item ?? UNTAGGED)).toBe("#ec4899");
+  });
+
+  it("drops a custom colour for a preset or for none", () => {
+    const [preset] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, "blue"),
+    ]).items;
+
+    const [none] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, null),
+    ]).items;
+
+    expect(preset).not.toHaveProperty("customColor");
+    expect(tagOf(preset ?? UNTAGGED)).toBe("blue");
+    expect(none).not.toHaveProperty("customColor");
+    expect(tagOf(none ?? UNTAGGED)).toBeNull();
+  });
+
+  it("gives colours with little colour in them grey", () => {
+    expect(
+      ["#000000", "#ffffff", "#808080"].map((hex) =>
+        nearestPreset(HexColorSchema.parse(hex))
+      )
+    ).toStrictEqual(["gray", "gray", "gray"]);
+  });
+
+  it("rejects a colour that is neither a preset nor #rrggbb", () => {
+    expect(
+      ShelfOpSchema.safeParse({ color: "#abc", id: uuid(1), type: "setColor" })
+        .success
+    ).toBeFalsy();
+  });
+
+  it("reads a custom colour back, and a build without them shows its preset", () => {
+    const doc = tagged((item) => [setColor(item, "#14b8a6")]);
+    const saved = JSON.stringify(doc);
+
+    expect(parseShelfDocument(saved)).toStrictEqual(doc);
+
+    // What a build without custom colours writes back: the key it doesn't know is gone.
+    const olderCopy = JSON.stringify({
+      ...doc,
+      items: doc.items.map(({ customColor: _dropped, ...item }) => item),
+    });
+
+    const [item] = parseShelfDocument(olderCopy)?.items ?? [];
+
+    expect(item?.color).toBe("green");
+    expect(tagOf(item ?? UNTAGGED)).toBe("green");
   });
 });
 
@@ -1080,6 +1367,30 @@ describe("attachments on an item (format 4)", () => {
       [`${uuid8(506)}.png`, `${uuid8(507)}.json`],
       [`${uuid8(508)}.pdf`],
       [],
+    ]);
+  });
+
+  it("reads a version 3 shelf with archived items as the current version, each still archived with its date, its section name and its colour", () => {
+    const doc = parseShelfDocument(`${JSON.stringify(v3Archived, null, 2)}\n`);
+
+    expect(doc).toStrictEqual({
+      ...v3Archived,
+      items: v3Archived.items.map((item) => ({ ...item, attachments: [] })),
+      schemaVersion: 4,
+    });
+    expect(
+      doc === null
+        ? []
+        : archivedItems(doc).map((item) => [
+            item.archivedAt,
+            item.archivedFrom,
+            item.archivedSectionGone ?? false,
+            item.customColor ?? null,
+          ])
+    ).toStrictEqual([
+      ["2026-11-20T16:05:00.000Z", "Work", false, "#e53e3e"],
+      ["2026-11-21T09:00:00.000Z", "Inbox", false, null],
+      ["2026-11-19T17:45:00.000Z", "Old project", true, null],
     ]);
   });
 
@@ -1329,6 +1640,588 @@ describe("attachment operations", () => {
     expect(pinned.items[0]?.attachments).toStrictEqual([
       { ...picture, pins: [{ label: "Corner", x: 959, y: 0 }] },
       file,
+    ]);
+  });
+});
+
+describe(itemSourceText, () => {
+  it("copies the whole window title, the app and the address, once each", () => {
+    const item: ShelfItem = {
+      ...NO_META,
+      color: null,
+      context: null,
+      createdAt: "2026-10-22T10:00:00.000Z",
+      done: false,
+      html: null,
+      id: ItemIdSchema.parse(uuid(10)),
+      kind: "text",
+      links: [],
+      sectionId: INBOX,
+      text: "Some words",
+      via: "typed",
+    };
+
+    expect(
+      itemSourceText({
+        ...item,
+        context: {
+          app: "Safari",
+          appLink: null,
+          title: "Fix flaky upload test · Pull Request #482 · inset/shelf",
+          url: "https://github.com/inset/shelf/pull/482",
+        },
+      })
+    ).toBe(
+      "Fix flaky upload test · Pull Request #482 · inset/shelf\nSafari\nhttps://github.com/inset/shelf/pull/482"
+    );
+    expect(
+      itemSourceText({
+        ...item,
+        context: { app: "Finder", appLink: null, title: "Finder", url: null },
+      })
+    ).toBe("Finder");
+    expect(itemSourceText({ ...item, context: null })).toBe("");
+  });
+});
+
+describe("archive", () => {
+  it("hides archived items from active sections and groupItems while keeping done state", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "Keep me", type: "compose" },
+        { text: "Archive me", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [keep, toArchive] = filled.items;
+
+    if (keep === undefined || toArchive === undefined) {
+      throw new Error("missing items");
+    }
+
+    const { discarded, doc } = apply(
+      filled,
+      [{ ids: [toArchive.id], type: "archive" }],
+      e
+    );
+
+    expect(discarded).toBe(0);
+    expect(itemsInSection(doc, INBOX).map((item) => item.id)).toStrictEqual([
+      keep.id,
+    ]);
+    expect(
+      groupItems(doc, "").flatMap((g) => g.items.map((item) => item.id))
+    ).toStrictEqual([keep.id]);
+
+    const [archived] = archivedItems(doc);
+
+    expect(archived).toMatchObject({
+      archivedFrom: "Inbox",
+      done: false,
+      id: toArchive.id,
+    });
+    expect(archived?.archivedAt).toBeDefined();
+  });
+
+  it("restores archived items back to their original section while it still exists", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, workSection] = filled.sections;
+    const [archivedWork] = filled.items;
+
+    if (workSection === undefined || archivedWork === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const restored = apply(
+      filled,
+      [
+        { ids: [archivedWork.id], type: "archive" },
+        { ids: [archivedWork.id], type: "unarchive" },
+      ],
+      e
+    ).doc;
+
+    const backInWork = restored.items.find(
+      (item) => item.id === archivedWork.id
+    );
+
+    expect(backInWork?.sectionId).toBe(workSection.id);
+    expect(backInWork?.archivedAt).toBeUndefined();
+  });
+
+  it("preserves archived items when their section is deleted and falls back on restore", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Active work item", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, workSection] = filled.sections;
+    const [activeWork, archivedWork] = filled.items;
+
+    if (
+      workSection === undefined ||
+      activeWork === undefined ||
+      archivedWork === undefined
+    ) {
+      throw new Error("missing fixture");
+    }
+
+    const renamedAndDeleted = apply(
+      filled,
+      [
+        { ids: [archivedWork.id], type: "archive" },
+        { id: workSection.id, name: "Client Work", type: "renameSection" },
+        { id: workSection.id, type: "removeSection" },
+      ],
+      e
+    );
+
+    expect(renamedAndDeleted.discarded).toBe(1);
+    expect(activeItems(renamedAndDeleted.doc)).toHaveLength(0);
+
+    const [survivor] = archivedItems(renamedAndDeleted.doc);
+
+    expect(
+      survivor === undefined
+        ? null
+        : archivedSectionName(survivor, renamedAndDeleted.doc.sections)
+    ).toBe("Client Work");
+    expect(
+      parseShelfDocument(JSON.stringify(renamedAndDeleted.doc))
+    ).not.toBeNull();
+
+    const restoredToFallback = apply(
+      renamedAndDeleted.doc,
+      [{ ids: [archivedWork.id], type: "unarchive" }],
+      e
+    ).doc;
+
+    const backInInbox = restoredToFallback.items.find(
+      (item) => item.id === archivedWork.id
+    );
+
+    expect(
+      backInInbox !== undefined &&
+        backInInbox.sectionId === INBOX &&
+        !isArchived(backInInbox)
+    ).toBeTruthy();
+  });
+
+  it("keeps every item in an existing section when an archived item's section is deleted", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Later", type: "compose" },
+        { text: "# Work", type: "compose" },
+        { text: "Archived work item", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, later, work] = filled.sections;
+    const [archived] = filled.items;
+
+    if (later === undefined || work === undefined || archived === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [archived.id], type: "archive" },
+        { id: work.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    // Earlier versions reject a shelf with an item whose section is gone, and start empty.
+    const sectionIds = new Set(deleted.sections.map((section) => section.id));
+
+    expect(
+      deleted.items.every((item) => sectionIds.has(item.sectionId))
+    ).toBeTruthy();
+
+    const [kept] = archivedItems(deleted);
+
+    expect(
+      kept === undefined ? null : archivedSectionName(kept, deleted.sections)
+    ).toBe("Work");
+
+    // Restore puts it in the section active then, not the one active when its section was deleted.
+    const restored = apply(
+      deleted,
+      [
+        { id: later.id, type: "selectSection" },
+        { ids: [archived.id], type: "unarchive" },
+      ],
+      e
+    ).doc;
+
+    const back = restored.items.find((item) => item.id === archived.id);
+
+    expect(back?.sectionId).toBe(later.id);
+    expect(back?.archivedSectionGone).toBeUndefined();
+  });
+
+  it("keeps an archived item's first section name when the section it moved to is deleted too", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Later", type: "compose" },
+        { text: "# Work", type: "compose" },
+        { text: "Work note", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, later, work] = filled.sections;
+    const [note] = filled.items;
+
+    if (later === undefined || work === undefined || note === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [note.id], type: "archive" },
+        { id: later.id, type: "selectSection" },
+        { id: work.id, type: "removeSection" },
+        { id: later.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const kept = deleted.items.find((item) => item.id === note.id);
+    const sectionIds = new Set(deleted.sections.map((section) => section.id));
+
+    expect(
+      kept === undefined ? null : archivedSectionName(kept, deleted.sections)
+    ).toBe("Work");
+    expect(kept !== undefined && sectionIds.has(kept.sectionId)).toBeTruthy();
+  });
+
+  it("undoes a restore with the item's archive date and section as they were", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Work", type: "compose" },
+        { text: "Old note", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, work] = filled.sections;
+    const [note] = filled.items;
+
+    if (work === undefined || note === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const archived = apply(
+      filled,
+      [{ ids: [note.id], type: "archive" }],
+      e
+    ).doc;
+
+    const states = archivedStates(archived, [note.id]);
+
+    const later = {
+      ...e,
+      now: () => new Date("2026-11-30T10:00:00.000Z"),
+    };
+
+    const undone = apply(
+      archived,
+      [
+        { ids: [note.id], type: "unarchive" },
+        { items: [...states], type: "rearchive" },
+      ],
+      later
+    ).doc;
+
+    const back = undone.items.find((item) => item.id === note.id);
+
+    expect(back?.archivedAt).toBe("2026-10-22T10:00:00.000Z");
+    expect(back?.sectionId).toBe(work.id);
+    expect(
+      back === undefined ? null : archivedSectionName(back, undone.sections)
+    ).toBe("Work");
+  });
+
+  it("undoes a restore of an item whose section was deleted without taking the section it went to", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Temp", type: "compose" },
+        { text: "Orphan", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, temp] = filled.sections;
+    const [orphan] = filled.items;
+
+    if (temp === undefined || orphan === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const deleted = apply(
+      filled,
+      [
+        { ids: [orphan.id], type: "archive" },
+        { id: temp.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const states = archivedStates(deleted, [orphan.id]);
+
+    const undone = apply(
+      deleted,
+      [
+        { ids: [orphan.id], type: "unarchive" },
+        { items: [...states], type: "rearchive" },
+      ],
+      e
+    ).doc;
+
+    const back = undone.items.find((item) => item.id === orphan.id);
+
+    expect(
+      back === undefined ? null : archivedSectionName(back, undone.sections)
+    ).toBe("Temp");
+    expect(back?.archivedSectionGone).toBeTruthy();
+  });
+
+  it("splits long lists into batches main accepts", () => {
+    const list = Array.from({ length: ITEM_IDS_MAX + 1 }, (_, n) => n);
+
+    expect(idBatches(list).map((batch) => batch.length)).toStrictEqual([
+      ITEM_IDS_MAX,
+      1,
+    ]);
+    expect(idBatches([])).toStrictEqual([]);
+  });
+
+  it("supports deleting and undoing an archived item even if its original section was deleted", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "# Temp", type: "compose" },
+        { text: "Survivor", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [, tempSection] = filled.sections;
+    const [survivor] = filled.items;
+
+    if (tempSection === undefined || survivor === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const orphaned = apply(
+      filled,
+      [
+        { ids: [survivor.id], type: "archive" },
+        { id: tempSection.id, type: "removeSection" },
+      ],
+      e
+    ).doc;
+
+    const removed = applyOp(
+      orphaned,
+      { id: survivor.id, type: "remove" },
+      e,
+      []
+    );
+
+    expect(archivedItems(removed.doc)).toHaveLength(0);
+    expect(removed.removed?.item.id).toBe(survivor.id);
+
+    const undone = applyOp(
+      removed.doc,
+      { id: survivor.id, type: "undoRemove" },
+      e,
+      removed.removed === null ? [] : [removed.removed]
+    );
+
+    expect(archivedItems(undone.doc).map((item) => item.id)).toStrictEqual([
+      survivor.id,
+    ]);
+  });
+
+  it("empties the archive permanently and discards attachments while keeping active items", () => {
+    const e = env();
+
+    const filled = apply(
+      emptyShelf(INBOX),
+      [
+        { text: "Stay active", type: "compose" },
+        { text: "Go away", type: "compose" },
+      ],
+      e
+    ).doc;
+
+    const [stay, go] = filled.items;
+
+    if (stay === undefined || go === undefined) {
+      throw new Error("missing fixture");
+    }
+
+    const archived = apply(filled, [{ ids: [go.id], type: "archive" }], e).doc;
+    const emptied = apply(archived, [{ type: "emptyArchive" }], e);
+
+    expect(emptied.discarded).toBe(1);
+    expect(emptied.doc.items.map((item) => item.id)).toStrictEqual([stay.id]);
+    expect(archivedItems(emptied.doc)).toHaveLength(0);
+  });
+
+  it("filters, counts, and groups archived items by calendar day and section", () => {
+    const now = new Date(2026, 9, 25, 14, 0, 0);
+
+    const makeItem = (
+      n: number,
+      text: string,
+      sectionId: typeof INBOX,
+      archivedAt: string,
+      archivedFrom: string
+    ): ShelfItem => ({
+      ...NO_META,
+      archivedAt,
+      archivedFrom,
+      color: null,
+      context: null,
+      createdAt: "2026-10-01T10:00:00.000Z",
+      done: true,
+      html: null,
+      id: ItemIdSchema.parse(uuid(n)),
+      kind: "text",
+      links: [],
+      sectionId,
+      text,
+      via: "typed",
+    });
+
+    const WORK = SectionIdSchema.parse(uuid(2));
+
+    const doc: ShelfDoc = {
+      activeSectionId: INBOX,
+      items: [
+        makeItem(
+          11,
+          "Today note",
+          INBOX,
+          new Date(2026, 9, 25, 9, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          12,
+          "Yesterday design doc",
+          WORK,
+          new Date(2026, 9, 24, 18, 0, 0).toISOString(),
+          "Work"
+        ),
+        makeItem(
+          13,
+          "Earlier sprint note",
+          WORK,
+          new Date(2026, 9, 10, 12, 0, 0).toISOString(),
+          "Work"
+        ),
+        makeItem(
+          14,
+          "Three days ago note",
+          INBOX,
+          new Date(2026, 9, 22, 12, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          15,
+          "Another yesterday note",
+          INBOX,
+          new Date(2026, 9, 24, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          16,
+          "Another date earlier this week",
+          INBOX,
+          new Date(2026, 9, 23, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
+      ],
+      schemaVersion: 4,
+      sections: [
+        { id: INBOX, name: "Inbox" },
+        { id: WORK, name: "Work" },
+      ],
+    };
+
+    expect([
+      countArchivedMatches(doc, "note", now),
+      countArchivedMatches(doc, "", now),
+    ]).toStrictEqual([4, 0]);
+
+    // The section an item came from is searched as part of it.
+    const fromWork = filterArchivedItems(doc, "work", now);
+
+    expect(fromWork.map((item) => item.id)).toStrictEqual([
+      ItemIdSchema.parse(uuid(12)),
+      ItemIdSchema.parse(uuid(13)),
+    ]);
+
+    const grouped = groupArchivedByDate(filterArchivedItems(doc, "", now), now);
+
+    expect(grouped.map((group) => group.day)).toStrictEqual([
+      "2026-10-25",
+      "2026-10-24",
+      "2026-10-23",
+      "2026-10-22",
+      "2026-10-10",
+    ]);
+    expect(
+      grouped
+        .slice(0, 2)
+        .map((group) => [group.label, group.items.map((item) => item.id)])
+    ).toStrictEqual([
+      ["Today", [ItemIdSchema.parse(uuid(11))]],
+      [
+        "Yesterday",
+        [ItemIdSchema.parse(uuid(12)), ItemIdSchema.parse(uuid(15))],
+      ],
     ]);
   });
 });
