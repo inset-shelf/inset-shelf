@@ -28,6 +28,8 @@ export interface Updater {
   readonly check: () => void;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
+  /** Puts a found update the user declined to sleep: the next check looks for the latest again. */
+  readonly dismiss: () => void;
   /** Quits and installs the downloaded update; `failed` runs if macOS rejects it and the app stays. */
   readonly restart: (failed: () => void) => void;
 }
@@ -176,6 +178,9 @@ export const createUpdater = (): Updater => {
 
   return {
     check,
+    dismiss: () => {
+      dispatch({ type: "dismiss" });
+    },
     download,
     restart: (failed) => {
       if (state.kind !== "ready" || installing) {
