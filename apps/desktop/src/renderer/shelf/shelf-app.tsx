@@ -94,7 +94,6 @@ import { useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
-import { useShortcuts } from "./use-shortcuts";
 
 const api = shelfBridge();
 
@@ -359,9 +358,6 @@ const archiveKeyAction = (
     : () => {
         archiveOne(detailsItem.id);
       };
-
-const archiveButtonLabel = (binding: string | null): string =>
-  binding === null ? "Archive" : `Archive (${keyText(binding, isMac)})`;
 
 /** Files dropped or pasted in: added by the preload when they are on disk (the page never sees their paths), else as image bytes (an image copied from a page). */
 const addDataFiles = async (files: readonly File[]): Promise<void> => {
@@ -696,8 +692,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   )?.id;
 
   const archivedMatches = countArchivedMatches(doc, query, now);
-
-  const shortcuts = useShortcuts();
 
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -1982,14 +1976,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               api.hide();
             }}
             query={query}
-          />
-          <HeaderButton
-            icon={ArchiveIcon}
-            label={archiveButtonLabel(shortcuts.openArchive)}
-            onClick={() => {
-              api.openArchive(undefined);
-            }}
-            {...coach("open-archive")}
           />
           <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
             <HeaderButton
