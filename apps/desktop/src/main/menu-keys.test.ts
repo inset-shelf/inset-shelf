@@ -99,6 +99,8 @@ describe(matchesAccelerator, () => {
 });
 
 const actions: AppMenuActions = {
+  attachFiles: vi.fn<() => void>(),
+  takeScreenshot: vi.fn<() => void>(),
   checkForUpdates: vi.fn<() => void>(),
   downloadUpdate: vi.fn<() => void>(),
   clearDone: vi.fn<() => void>(),
@@ -151,6 +153,7 @@ describe(menuEntryForKey, () => {
   const menu = toNodes(
     appMenuTemplate(
       {
+        archiveFocused: false,
         doc: emptyShelf(section),
         floatOnTop: true,
         keys: resolveShortcuts({ newNote: "Alt+CommandOrControl+J" }, false),

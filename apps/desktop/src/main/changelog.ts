@@ -24,26 +24,52 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
+          ? "Tap Shift twice anywhere to jot a note, with details, a due date or a drawing. Press Return to save."
+          : "Tap Shift twice anywhere to jot a note, with details, a due date or a drawing. Press Enter to save.",
+        title: "Quick Capture",
+      },
+      {
+        kind: "feature",
+        text: "Type # in Quick Capture to pick a section, or end a note with #Section.",
+        title: "Save to a section",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Attach files (⇧⌘U) or take a screenshot (⇧⌘P) from Quick Capture; your note becomes its caption."
+          : "Attach files (Shift+Ctrl+U) or take a screenshot (Shift+Ctrl+P) from Quick Capture; your note becomes its caption.",
+        title: "Screenshots and files",
+      },
+      {
+        kind: "feature",
+        text: mac
           ? "Every release’s notes in one window. Open it with All Releases here, or Help › Changelog."
           : "Every release’s notes in one window. Open it with All Releases here, or Changelog in the ⋯ menu.",
         title: "Changelog",
       },
       {
         kind: "improvement",
-        text: "New features come first on this card; fixes fold away below them.",
+        text: "New features come first here, fixes fold away, and skipped updates share one list.",
         title: "Clearer update notes",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Unfinished drafts and custom shortcuts stay safe, and screenshots check for permission first."
+          : "Unfinished drafts and custom shortcuts stay safe, and screenshots ask before saving.",
+        title: "Safer drafts",
       },
     ],
     spotlight: [],
-    version: "0.4.1",
+    version: "0.5.0",
   },
   {
     changes: [
       {
         kind: "feature",
         text: mac
-          ? "Archive notes you’re done with: they leave the shelf but stay searchable. Open it with ⇧⌘A."
-          : "Archive notes you’re done with: they leave the shelf but stay searchable. Open it with Shift+Ctrl+A.",
+          ? "Archive notes you’re done with: they leave the shelf but stay searchable. Open it from the ⋯ menu or with ⇧⌘A."
+          : "Archive notes you’re done with: they leave the shelf but stay searchable. Open it from the ⋯ menu or with Shift+Ctrl+A.",
         title: "Archive",
       },
       {
@@ -64,9 +90,9 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
     ],
     spotlight: [
       {
-        anchor: "open-archive",
+        anchor: "shelf-menu",
         id: "open-archive",
-        text: "Open the Archive here to search, restore or delete archived notes.",
+        text: "The Archive is in this menu: search, restore or delete archived notes.",
         title: "Archive",
       },
     ],

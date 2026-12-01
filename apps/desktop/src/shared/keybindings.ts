@@ -13,6 +13,8 @@ import { keyText } from "./shortcut";
 export const SHORTCUT_IDS = [
   "captureSelection",
   "toggleShelf",
+  "attachFiles",
+  "takeScreenshot",
   "newNote",
   "newSection",
   "newDrawing",
@@ -46,9 +48,14 @@ export interface ShortcutDefinition {
 }
 
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
+  attachFiles: {
+    default: "Shift+CommandOrControl+U",
+    label: "Attach files",
+    scope: "app",
+  },
   captureSelection: {
     default: "DoubleShift",
-    label: "Save the selected text, or show the shelf",
+    label: "Save the selected text, or open Quick Capture",
     scope: "global",
   },
   copyAsList: {
@@ -117,6 +124,11 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   steps: {
     default: "Shift+CommandOrControl+S",
     label: "Next steps",
+    scope: "app",
+  },
+  takeScreenshot: {
+    default: "Shift+CommandOrControl+P",
+    label: "Take a screenshot",
     scope: "app",
   },
   toggleShelf: {
@@ -361,6 +373,7 @@ export const reservedKeys = (
   { keys: "CommandOrControl+V", label: "Paste" },
   { keys: "CommandOrControl+A", label: "Select all" },
   { keys: "CommandOrControl+W", label: "Close" },
+  { keys: "CommandOrControl+S", label: "Choose a section in Quick Capture" },
   { keys: "CommandOrControl+Enter", label: "Save to the shelf" },
   ...Array.from({ length: 9 }, (_, index) => ({
     keys: `CommandOrControl+${index + 1}`,
@@ -382,6 +395,7 @@ export const reservedKeys = (
 const mapShortcuts = (
   pick: (id: ShortcutId) => string | null
 ): ShortcutMap => ({
+  attachFiles: pick("attachFiles"),
   captureSelection: pick("captureSelection"),
   copyAsList: pick("copyAsList"),
   copyDetails: pick("copyDetails"),
@@ -399,11 +413,37 @@ const mapShortcuts = (
   settings: pick("settings"),
   shortcuts: pick("shortcuts"),
   steps: pick("steps"),
+  takeScreenshot: pick("takeScreenshot"),
   toggleShelf: pick("toggleShelf"),
 });
 
 /** Each shortcut's keys: the stored ones where they can be used, else the default. */
 export const resolveShortcuts = (
+  overrides: ShortcutOverrides,
+  mac: boolean
+): ShortcutMap => {
+  const resolved = resolveStored(overrides, mac);
+
+  // Attach Files' default is newer than saved overrides: leave it unassigned
+  // where someone already gave those keys to another action.
+  if (
+    Object.hasOwn(overrides, "attachFiles") ||
+    resolved.attachFiles === null
+  ) {
+    return resolved;
+  }
+
+  const taken = Object.entries(resolved).some(
+    ([id, binding]) =>
+      id !== "attachFiles" &&
+      binding !== null &&
+      identity(binding, mac) === identity(resolved.attachFiles ?? "", mac)
+  );
+
+  return taken ? { ...resolved, attachFiles: null } : resolved;
+};
+
+const resolveStored = (
   overrides: ShortcutOverrides,
   mac: boolean
 ): ShortcutMap =>

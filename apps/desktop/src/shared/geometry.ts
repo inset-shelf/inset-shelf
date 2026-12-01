@@ -180,7 +180,7 @@ export const VIEWER_MARGIN = { bottom: 76, side: 24, top: 24 } as const;
 export const WINDOW_HEADER_DIP = 48;
 
 /** The smallest drawing window, which still fits the toolbar. */
-export const VIEWER_MIN = { height: 360, width: 600 } as const;
+export const VIEWER_MIN = { height: 360, width: 680 } as const;
 
 /** Where an image sits on the drawing page: centred, as large as fits, never above its own size. */
 export const viewerImageRect = (
@@ -231,3 +231,124 @@ export const viewerWindowSize = (
     )
   ),
 });
+
+export const CAPTURE_WIDTH_DIP = 420;
+export const CAPTURE_MIN_HEIGHT_DIP = 96;
+export const CAPTURE_MAX_HEIGHT_DIP = 380;
+export const CAPTURE_SHADOW_PAD_DIP = 12;
+
+/**
+ * Places the floating quick-capture window horizontally centred in the upper
+ * third of `workArea`, clamping width and height so it never overflows.
+ */
+export const captureWindowBounds = (
+  height: number,
+  workArea: Rect<"screen">
+): Rect<"screen"> => {
+  const totalWidth = Math.min(
+    CAPTURE_WIDTH_DIP + 2 * CAPTURE_SHADOW_PAD_DIP,
+    workArea.width
+  );
+
+  const clampedHeight = Math.round(
+    clamp(
+      height,
+      Math.min(CAPTURE_MIN_HEIGHT_DIP, workArea.height),
+      workArea.height
+    )
+  );
+
+  const x = Math.round(workArea.x + (workArea.width - totalWidth) / 2);
+
+  const preferredY = Math.round(
+    workArea.y + Math.max(24, (workArea.height - 260) * 0.28)
+  );
+
+  const y = clamp(
+    preferredY,
+    workArea.y,
+    workArea.y + workArea.height - clampedHeight
+  );
+
+  return rect(x, y, totalWidth, clampedHeight);
+};
+
+export const SCREENSHOT_CARD_WIDTH_DIP = 280;
+export const SCREENSHOT_COMPOSER_WIDTH_DIP = 320;
+export const SCREENSHOT_PANE_GAP_DIP = 10;
+export const SCREENSHOT_PAD_DIP = 8;
+export const SCREENSHOT_MIN_HEIGHT_DIP = 200;
+export const SCREENSHOT_MAX_HEIGHT_DIP = 260;
+export const SCREENSHOT_GAP_DIP = 12;
+
+/** The card's height follows the screenshot's shape, within bounds. */
+export const screenshotCardHeight = (
+  imageWidthPx: number,
+  imageHeightPx: number
+): number =>
+  Math.round(
+    clamp(
+      (SCREENSHOT_CARD_WIDTH_DIP * imageHeightPx) / Math.max(1, imageWidthPx),
+      SCREENSHOT_MIN_HEIGHT_DIP,
+      SCREENSHOT_MAX_HEIGHT_DIP
+    )
+  );
+
+/**
+ * Places the screenshot + quick-input window beside the shelf (left if it fits,
+ * else right, else clamped inside the work area), or at the bottom-right of
+ * the work area when the shelf is hidden.
+ */
+export const screenshotWindowBounds = (
+  cardHeight: number,
+  shelf: Rect<"screen"> | null,
+  workArea: Rect<"screen">
+): Rect<"screen"> => {
+  const totalWidth = Math.min(
+    SCREENSHOT_CARD_WIDTH_DIP +
+      SCREENSHOT_PANE_GAP_DIP +
+      SCREENSHOT_COMPOSER_WIDTH_DIP +
+      2 * SCREENSHOT_PAD_DIP,
+    Math.max(1, workArea.width - 2 * SCREENSHOT_GAP_DIP)
+  );
+
+  const totalHeight = Math.min(
+    cardHeight + 2 * SCREENSHOT_PAD_DIP,
+    workArea.height
+  );
+
+  if (shelf !== null) {
+    const left = shelf.x - totalWidth - SCREENSHOT_GAP_DIP;
+    const right = shelf.x + shelf.width + SCREENSHOT_GAP_DIP;
+    const maxX = workArea.x + workArea.width - totalWidth;
+
+    let x = clamp(maxX, workArea.x, maxX);
+
+    if (left >= workArea.x) {
+      x = left;
+    } else if (right <= maxX) {
+      x = right;
+    }
+
+    const y = clamp(
+      shelf.y + shelf.height - totalHeight,
+      workArea.y,
+      workArea.y + workArea.height - totalHeight
+    );
+
+    return rect(x, y, totalWidth, totalHeight);
+  }
+
+  return rect(
+    Math.max(
+      workArea.x,
+      workArea.x + workArea.width - totalWidth - SCREENSHOT_GAP_DIP
+    ),
+    Math.max(
+      workArea.y,
+      workArea.y + workArea.height - totalHeight - SCREENSHOT_GAP_DIP
+    ),
+    totalWidth,
+    totalHeight
+  );
+};

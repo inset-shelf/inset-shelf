@@ -26,19 +26,21 @@ Commit messages follow Conventional Commits, with a scope where one fits (`feat(
 
 ## Versions and releases
 
-Before you bump a version, write a changelog entry, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
+Before you bump a version, add to the changelog, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
 
-### Changelog and version, in every pull request
+### Changelog, in every pull request
 
-`apps/desktop/src/main/changelog.ts` holds one entry per release, newest first. It feeds the What's new card, the Changelog window and the stable release notes. `version` in `apps/desktop/package.json` is always the next unreleased version, and its entry collects the changes as they merge:
+`apps/desktop/src/main/changelog.ts` holds one entry per release, newest first. It feeds the What's new card, the Changelog window and the stable release notes. The entry at the top collects the changes for the next release as they merge, so the release PR only has to finish it:
 
-1. **A pull request users would notice** (`feat`, `fix`, `perf`, a dependency update they'd feel): add a line for it to the entry for `package.json`'s version, in the same pull request.
-2. **If that version is already tagged** (`git ls-remote --tags origin "v$VERSION"` prints a line), this is the first such change since the release: bump `version` first, a patch by default, and add a new entry for it at the top.
-3. **If the change is a headline** (you'd lead the release notes with it) and the pending version is only a patch bump, raise it to the next minor (`0.4.2` → `0.5.0`) and rename the entry to match. Never bump twice for one release.
-4. **Docs, CI, tests, the website, refactors and build changes** leave both `version` and the changelog alone.
+1. **A pull request users would notice** (`feat`, `fix`, `perf`, a dependency update they'd feel) adds a line for its change to the top entry, in the same pull request.
+2. **If the top entry's version is already released** (`git ls-remote --tags origin "v$VERSION"` prints a line), this is the first such change since the release: add a new entry above it, numbered as the next patch.
+3. **Never change `version` in `apps/desktop/package.json`** outside a release PR: merging a version bump releases it. The release PR judges the release as a whole, sets `version` and renumbers the top entry to match (a minor when What's new leads with something new to try), and tidies its wording.
+4. **Docs, CI, tests, the website, refactors and build changes** leave the changelog alone.
 
-Write each line for someone glancing at a card: a title of two to four words, and one sentence saying what they can do now and where. The comment at the top of `changelog.ts` has the rules; `changelog.test.ts` fails while the version has no entry.
+Write each line for someone glancing at a card: a title of two to four words, and one sentence saying what they can do now and where. The comment at the top of `changelog.ts` has the rules; `changelog.test.ts` fails while the released version has no entry. Entries above the installed version stay hidden in the app until it ships.
 
-There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: don't tag one per merged pull request, tag one when a batch is worth it.
+There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: merging a pull request that bumps `apps/desktop/package.json`'s `version` releases that commit to every installed app, and it can't be taken back. Prepare one when a batch is worth it, not per merged pull request.
 
-Create or push a stable `vX.Y.Z` tag only after the user explicitly agrees to that tag and commit in the current conversation: a pushed tag signs and publishes an update to every installed app, and it can't be taken back. Only the release workflow creates nightly tags.
+- A version bump appears only in a release PR (`chore(release): prepare vX.Y.Z`), opened as a draft.
+- Merge a pull request that changes the desktop `version`, or mark it ready, only after the user explicitly agrees to that pull request and its head SHA in the current conversation. Pullfrog and other unattended agents never do either.
+- Never create, push, move or delete a release tag, and never run the Release workflow with the channel `stable` except as a dry run. The workflow makes every tag.

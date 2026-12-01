@@ -1,0 +1,76 @@
+# The stable release button. Pullfrog's agent opens a draft pull request that
+# bumps `version` in apps/desktop/package.json and finishes its changelog entry, as
+# the versioning skill's "Prepare a release PR" describes. Nothing is released
+# until a person reviews that pull request, marks it ready and merges it: the
+# merge starts the Release workflow.
+#
+# Security notes, as in pullfrog.yml: this runs a third-party agent with
+# `id-token: write`, which lets it act through the Pullfrog GitHub App. It uses
+# the credentials and model set in the Pullfrog console and gets no secret from
+# this repository. `push: restricted` lets it push only a feature branch: never
+# the default branch, a tag, or a branch deletion. Only people with write access
+# can start it, and it never sees the signing key.
+name: Prepare release
+run-name: Prepare release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        description: Version to release, e.g. 0.4.1. Leave blank to pick it by the versioning skill's rules.
+        default: ""
+      notes:
+        type: string
+        description: What the release notes should lead with or leave out.
+        default: ""
+      model:
+        type: string
+        description: Model for this run only. Leave blank for the one set in the Pullfrog console.
+        default: ""
+
+permissions:
+  contents: read
+
+# Two presses at once would open two release pull requests.
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The agent finds the last stable release and the commits since it.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      # The agent runs the changelog test and `vp check` before it opens the pull request.
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+      - name: Run agent
+        uses: pullfrog/pullfrog@6c7f71f5f3883690dbf2d5a88663da12f4cc4712 # v0.1.149
+        with:
+          # Blank uses the model set in the Pullfrog console.
+          model: ${{ inputs.model }}
+          effort: high
+          push: restricted
+          prompt: |
+            Prepare a stable release pull request for Inset Shelf. Follow the
+            "Prepare a release PR" section of .agents/skills/versioning/SKILL.md
+            exactly, and AGENTS.md. Open the pull request as a draft. Never mark
+            it ready for review, never merge it, and never create or push a tag.
+
+            Version requested: ${{ inputs.version || '(none: pick it by the skill''s rules)' }}
+            Notes from the maintainer: ${{ inputs.notes || '(none)' }}
+
+            If nothing users would notice changed since the last published stable
+            release, or an open release pull request already exists, open no pull
+            request and say why.

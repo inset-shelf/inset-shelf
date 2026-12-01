@@ -73,11 +73,21 @@ Only a maintainer can release. `.github/workflows/release.yml` publishes two cha
 
 ### Stable
 
-1. Every pull request users would notice keeps `version` in `apps/desktop/package.json` at the next unreleased version and adds its line to that version's entry in `apps/desktop/src/main/changelog.ts`: the first one after a release bumps the version, later ones add to the same entry. Give each change its kind (`feature`, `improvement`, `fix` or `security`), and add spotlight steps for any new control on the shelf. See [Changelog and version](AGENTS.md#changelog-and-version-in-every-pull-request). The tests fail until the entry exists.
-2. When the batch on `main` is worth a release, check the entry reads well as a whole and the version matches its biggest change.
-3. Tag the latest commit on `main` and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
+Merging a pull request that bumps `version` in `apps/desktop/package.json` releases that commit. Only a release PR bumps it.
 
-The pushed `vX.Y.Z` tag starts the workflow. It builds, signs and publishes the release, marks the newest version as **Latest**, and offers it to nightly installs too. Pushes to `main` and pull requests only build and test, without secrets.
+1. Open **Actions › Prepare release › Run workflow**. Leave the version blank to let the agent pick it, or type one, and add notes on what to lead with or leave out. Pullfrog's agent opens a draft pull request titled `chore(release): prepare vX.Y.Z` with the version bump, the finished What's new entry in `apps/desktop/src/main/changelog.ts` with each change's kind (`feature`, `improvement`, `fix` or `security`), and a body that lists the included pull requests and explains the bump. It uses the credentials and model set in the Pullfrog console; the run's **model** field overrides the model once. When nothing users notice changed, it opens nothing and says why. You can also write the pull request by hand, following [Prepare a release PR](.agents/skills/versioning/SKILL.md#prepare-a-release-pr).
+2. Review the pull request: the version, the What's new wording and any spotlight steps. Wait for CI, including the macOS and Windows packages, then mark it ready and merge it.
+3. The merge's push to `main` starts the **Release** workflow. It tags the merged commit `vX.Y.Z`, then builds, signs and publishes the release, marks the newest version as **Latest** and offers it to nightly installs too.
+
+A push that changes `package.json` without a new version, such as a dependency update, starts the workflow too, and it releases nothing. So does a version that already has a published release, isn't above the newest stable, or whose tag is on another commit; the run's notice says which. A new version releases only from a pull request titled `chore(release): prepare vX.Y.Z` that a person squash-merged by hand under that title, and only above the version before it. A version bump in any other pull request, a merge a bot made, or auto-merge fails the run before anything is tagged or built.
+
+Merge release pull requests by hand, never with auto-merge: auto-merge would merge whatever the head is once checks pass, including commits pushed after you looked. Keep Pullfrog's auto-merge setting off in its console. Pullfrog never merges a release PR or marks it ready, and its auto-merge would merge a ready pull request it approves.
+
+**Recovery.** If a step fails after the tag exists, use **Re-run failed jobs** on that run. A re-run builds the same commit, even after `main` moved. That works for **Promote Latest** and **Update the nightly feed** at any time. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. A full re-run of a release that already published builds nothing and still promotes Latest. Once the tag exists, the version belongs to that commit: if the build needs a code fix, release it as the next patch in a new release PR. Never push, move or delete a release tag; a pushed tag starts nothing.
+
+**Rehearsal.** Open **Actions › Release › Run workflow** on any branch, pick the channel **stable**, type the version from `package.json` and check **Dry run**. It builds without the signing key and publishes nothing, and it only warns where a release would skip. A stable run without **Dry run** stops in Resolve. Neither the push to `main` nor the tagging can be rehearsed.
+
+Pull requests are built and tested by `ci.yml`, without secrets.
 
 ### Nightly
 

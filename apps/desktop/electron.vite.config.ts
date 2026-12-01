@@ -24,6 +24,7 @@ export default defineConfig({
       isolatedEntries: true,
       rolldownOptions: {
         input: {
+          capture: path.resolve(preload, "capture.ts"),
           archive: path.resolve(preload, "archive.ts"),
           changelog: path.resolve(preload, "changelog.ts"),
           drawing: path.resolve(preload, "drawing.ts"),
@@ -47,6 +48,7 @@ export default defineConfig({
         /\.(?:woff2?|ttf|otf)$/u.test(file) ? false : undefined,
       rolldownOptions: {
         input: {
+          capture: path.resolve(renderer, "capture.html"),
           archive: path.resolve(renderer, "archive.html"),
           changelog: path.resolve(renderer, "changelog.html"),
           drawing: path.resolve(renderer, "drawing.html"),

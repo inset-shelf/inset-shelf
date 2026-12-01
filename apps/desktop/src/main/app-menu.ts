@@ -7,13 +7,19 @@ import type { MenuItemConstructorOptions } from "electron";
 import { updateMenuItem } from "./update-state";
 import type { UpdateState } from "./update-state";
 
-export const HELP_URL = "https://inset-shelf.levexis.workers.dev/docs";
+const SITE_URL = "https://inset-shelf.levexis.workers.dev";
+
+export const HELP_URL = `${SITE_URL}/docs`;
+
+export const PRIVACY_URL = `${SITE_URL}/privacy`;
 
 /** Sections past the ninth have no shortcut. */
 const NUMBERED_SECTIONS = 9;
 
 export interface AppMenuState {
   readonly doc: ShelfDoc;
+  /** The Archive copies one card at a time: Copy with Details, Copy with Link and Copy as List are off there. */
+  readonly archiveFocused: boolean;
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
   readonly floatOnTop: boolean;
@@ -27,6 +33,8 @@ export interface AppMenuActions {
   readonly newSection: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  readonly attachFiles: () => void;
+  readonly takeScreenshot: () => void;
   /** ⌘D, ⌘⇧D, ⌘⇧S: details with that field. */
   readonly field: (field: DetailField) => void;
   readonly showShortcuts: () => void;
@@ -215,6 +223,16 @@ const fileSubmenu = (
     click: actions.newWindowLink,
     label: "New Window Link…",
   },
+  {
+    ...keyOf(state, "attachFiles"),
+    click: actions.attachFiles,
+    label: "Attach Files…",
+  },
+  {
+    ...keyOf(state, "takeScreenshot"),
+    click: actions.takeScreenshot,
+    label: "Take Screenshot…",
+  },
   SEPARATOR,
   // Without an app menu, Settings and Exit live here.
   ...(mac
@@ -267,17 +285,20 @@ export const appMenuTemplate = (
         click: () => {
           actions.item("copyDetails");
         },
+        enabled: !state.archiveFocused,
         label: "Copy with Details",
       },
       {
         click: () => {
           actions.item("copyWithLink");
         },
+        enabled: !state.archiveFocused,
         label: "Copy with Link",
       },
       {
         ...keyOf(state, "copyAsList"),
         click: actions.copyAsList,
+        enabled: !state.archiveFocused,
         label: "Copy as List",
       },
       { role: "paste" },

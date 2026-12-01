@@ -1,7 +1,9 @@
+import { tagOf } from "./colors";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasDetails, isArchived, sourceLines } from "./shelf";
 import type {
+  HexColor,
   ItemColor,
   ItemId,
   Section,
@@ -55,8 +57,10 @@ export type MenuChoice =
   | {
       readonly kind: "setColor";
       readonly id: ItemId;
-      readonly color: ItemColor | null;
+      readonly color: ItemColor | HexColor | null;
     }
+  /** Opens the colour picker for any colour, beside the item. */
+  | { readonly kind: "pickColor"; readonly id: ItemId }
   | { readonly kind: "edit"; readonly id: ItemId }
   | { readonly kind: "toggleDone"; readonly id: ItemId }
   | { readonly kind: "archive"; readonly id: ItemId }
@@ -67,47 +71,17 @@ export type MenuChoice =
       readonly sectionId: SectionId;
     };
 
-/**
- * A mark before an entry, where it helps tell the actions apart at a glance
- * (src/renderer/shelf/menus.tsx draws it). Lists of sections have none.
- */
-export type MenuIcon =
-  | "addHere"
-  | "archive"
-  | "clear"
-  | "newSection"
-  | "windowLink"
-  | "keyboard"
-  | "details"
-  | "settings"
-  | "float"
-  | "help"
-  | "checklist"
-  | "tour"
-  | "whatsNew"
-  | "changelog"
-  | "copy"
-  | "link"
-  | "open"
-  | "annotate"
-  | "edit"
-  | "check"
-  | "move"
-  | "delete";
-
 export type MenuEntry =
   | { readonly kind: "separator" }
   /** Entries in a submenu under this label, such as the sections to move to. */
   | {
       readonly kind: "group";
       readonly label: string;
-      readonly icon?: MenuIcon;
       readonly entries: readonly MenuEntry[];
     }
   | {
       readonly kind: "choice";
       readonly label: string;
-      readonly icon?: MenuIcon;
       readonly choice: MenuChoice;
       readonly enabled: boolean;
       /** Deletes something: shown in red. */
@@ -122,7 +96,7 @@ export type MenuEntry =
       readonly kind: "colors";
       readonly label: string;
       readonly id: ItemId;
-      readonly current: ItemColor | null;
+      readonly current: ItemColor | HexColor | null;
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };
@@ -153,7 +127,6 @@ export const shelfMenu = (
     ...keyOf(keys, "newSection"),
     choice: { kind: "newSection" },
     enabled: true,
-    icon: "newSection",
     kind: "choice",
     label: "New Section",
   },
@@ -161,7 +134,6 @@ export const shelfMenu = (
     ...keyOf(keys, "newWindowLink"),
     choice: { kind: "newWindowLink" },
     enabled: true,
-    icon: "windowLink",
     kind: "choice",
     label: "New Window Link…",
   },
@@ -170,7 +142,6 @@ export const shelfMenu = (
     ...keyOf(keys, "openArchive"),
     choice: { kind: "openArchive" },
     enabled: true,
-    icon: "archive",
     kind: "choice",
     label: "Archive",
   },
@@ -182,7 +153,6 @@ export const shelfMenu = (
           checked: windowMenu.floatOnTop,
           choice: { kind: "setFloatOnTop", on: !windowMenu.floatOnTop },
           enabled: true,
-          icon: "float",
           kind: "choice",
           label: "Float on Top",
         } as const,
@@ -192,7 +162,6 @@ export const shelfMenu = (
     ...keyOf(keys, "settings"),
     choice: { kind: "openSettings" },
     enabled: true,
-    icon: "settings",
     kind: "choice",
     label: "Settings",
   },
@@ -200,7 +169,6 @@ export const shelfMenu = (
     ...keyOf(keys, "shortcuts"),
     choice: { kind: "shortcuts" },
     enabled: true,
-    icon: "keyboard",
     kind: "choice",
     label: "Keyboard Shortcuts",
   },
@@ -210,35 +178,30 @@ export const shelfMenu = (
         {
           choice: { kind: "gettingStarted" },
           enabled: true,
-          icon: "checklist",
           kind: "choice",
           label: "Getting Started",
         } as const,
         {
           choice: { kind: "showMeAround" },
           enabled: true,
-          icon: "tour",
           kind: "choice",
           label: "Show Me Around",
         } as const,
         {
           choice: { kind: "whatsNew" },
           enabled: true,
-          icon: "whatsNew",
           kind: "choice",
           label: "What’s New",
         } as const,
         {
           choice: { kind: "changelog" },
           enabled: true,
-          icon: "changelog",
           kind: "choice",
           label: "Changelog",
         } as const,
         {
           choice: { kind: "openHelp" },
           enabled: true,
-          icon: "help",
           kind: "choice",
           label: "Inset Shelf Help",
         } as const,
@@ -256,7 +219,6 @@ export const sectionMenu = (
         {
           choice: { id: section.id, kind: "selectSection" },
           enabled: true,
-          icon: "addHere",
           kind: "choice",
           label: "Add Items Here",
         } satisfies MenuEntry,
@@ -264,7 +226,6 @@ export const sectionMenu = (
   {
     choice: { id: section.id, kind: "renameSection" },
     enabled: true,
-    icon: "edit",
     kind: "choice",
     label: "Rename",
   },
@@ -273,7 +234,6 @@ export const sectionMenu = (
     enabled: doc.items.some(
       (item) => !isArchived(item) && item.sectionId === section.id && item.done
     ),
-    icon: "archive",
     kind: "choice",
     label: "Archive Checked",
   },
@@ -282,7 +242,6 @@ export const sectionMenu = (
     choice: { id: section.id, kind: "removeSection" },
     destructive: true,
     enabled: doc.sections.length > 1,
-    icon: "delete",
     kind: "choice",
     label: "Delete Section",
   },
@@ -303,7 +262,6 @@ const moveTo = (item: ShelfItem, doc: ShelfDoc): readonly MenuEntry[] => {
             kind: "choice",
             label: section.name,
           })),
-          icon: "move",
           kind: "group",
           label: "Move to",
         },
@@ -327,7 +285,6 @@ const copyWithLink = (item: ShelfItem): readonly MenuEntry[] =>
         {
           choice: { id: item.id, kind: "copyWithLink" },
           enabled: true,
-          icon: "link",
           kind: "choice",
           label: "Copy with Link",
         },
@@ -341,7 +298,6 @@ const copySource = (item: ShelfItem): readonly MenuEntry[] =>
         {
           choice: { id: item.id, kind: "copySource" },
           enabled: true,
-          icon: "copy",
           kind: "choice",
           label: "Copy Source",
         },
@@ -358,7 +314,6 @@ const copyDetails = (
           ...keyOf(keys, "copyDetails"),
           choice: { id: item.id, kind: "copyDetails" },
           enabled: true,
-          icon: "copy",
           kind: "choice",
           label: "Copy with Details",
         },
@@ -377,7 +332,6 @@ const open = (
         ...keyOf(keys, "open"),
         choice: { id: item.id, kind: "open" },
         enabled: true,
-        icon: "annotate",
         kind: "choice",
         label: "Annotate",
       },
@@ -395,7 +349,6 @@ const open = (
       ...keyOf(keys, "open"),
       choice: { id: item.id, kind: "openSource" },
       enabled: true,
-      icon: "open",
       kind: "choice",
       label: app === null ? "Open Page" : `Open in ${app}`,
     },
@@ -421,7 +374,6 @@ export const itemMenu = (
     accelerator: "CommandOrControl+C",
     choice: { id: item.id, kind: "copy" },
     enabled: true,
-    icon: "copy",
     kind: "choice",
     label: "Copy",
   },
@@ -436,7 +388,6 @@ export const itemMenu = (
           accelerator: "Right",
           choice: { id: item.id, kind: "details" },
           enabled: true,
-          icon: "details",
           kind: "choice",
           label: "Details",
         } satisfies MenuEntry,
@@ -445,26 +396,23 @@ export const itemMenu = (
   {
     choice: { id: item.id, kind: "edit" },
     enabled: true,
-    icon: "edit",
     kind: "choice",
     label: item.kind === "text" ? "Edit" : "Edit Caption",
   },
   {
     choice: { id: item.id, kind: "toggleDone" },
     enabled: true,
-    icon: "check",
     kind: "choice",
     label: item.done ? "Uncheck" : "Check Off",
   },
   ...moveTo(item, doc),
   SEPARATOR,
-  { current: item.color, id: item.id, kind: "colors", label: "Colour" },
+  { current: tagOf(item), id: item.id, kind: "colors", label: "Colour" },
   SEPARATOR,
   {
     accelerator: "A",
     choice: { id: item.id, kind: "archive" },
     enabled: true,
-    icon: "archive",
     kind: "choice",
     label: "Archive",
   },
@@ -473,7 +421,6 @@ export const itemMenu = (
     choice: { id: item.id, kind: "remove" },
     destructive: true,
     enabled: true,
-    icon: "delete",
     kind: "choice",
     label: "Delete",
   },
@@ -497,7 +444,6 @@ export const pickedMenu = (
       ...keyOf(keys, "copyAsList"),
       choice: { ids, kind: "copyList" },
       enabled: true,
-      icon: "copy",
       kind: "choice",
       label: "Copy as List",
     },
@@ -505,7 +451,6 @@ export const pickedMenu = (
     {
       choice: { ids, kind: "toggleMany" },
       enabled: true,
-      icon: "check",
       kind: "choice",
       label: allDone ? "Uncheck All" : "Check Off All",
     },
@@ -519,7 +464,6 @@ export const pickedMenu = (
               kind: "choice",
               label: section.name,
             })),
-            icon: "move",
             kind: "group",
             label: "Move to",
           } satisfies MenuEntry,
@@ -529,7 +473,6 @@ export const pickedMenu = (
       accelerator: "A",
       choice: { ids, kind: "archiveMany" },
       enabled: true,
-      icon: "archive",
       kind: "choice",
       label: `Archive ${ids.length} Items`,
     },
@@ -538,7 +481,6 @@ export const pickedMenu = (
       choice: { ids, kind: "removeMany" },
       destructive: true,
       enabled: true,
-      icon: "delete",
       kind: "choice",
       label: `Delete ${ids.length} Items`,
     },

@@ -114,6 +114,21 @@ const input = (...args: string[]): void => {
   execFileSync(path.join(bin, "input"), args);
 };
 
+/** Return or Escape for Quick Capture: sent only while the app under test is in front, never to another app. */
+const captureKey = (key: "return" | "escape"): boolean => {
+  const front = frontmost();
+
+  if (front !== processName) {
+    console.log(`  skipped ${key}: ${front} is in front`);
+
+    return false;
+  }
+
+  input(key);
+
+  return true;
+};
+
 const pbcopy = (text: string): void => {
   execFileSync("pbcopy", { input: text });
 };
@@ -576,10 +591,19 @@ const checkSelection = async (): Promise<void> => {
     input("double-shift");
   });
 
+  // Quick Capture takes the keyboard, so Return is sent only while the app under test is in front: it saves.
+  const opened = await waitFor("captureShown", mark);
+
+  if (opened !== undefined) {
+    await delay(600);
+    record("Return reaches Quick Capture", captureKey("return"));
+  }
+
   const added = await waitFor("itemAdded", mark);
 
+  record("double Shift opens Quick Capture", opened !== undefined);
   record(
-    "double Shift saves the selection",
+    "Save in Quick Capture saves the selection",
     added?.via === "selection" &&
       items().some((item) => item.kind === "text" && item.text === text)
   );
@@ -608,6 +632,8 @@ const checkSelection = async (): Promise<void> => {
     "right Shift works the same",
     (await waitFor("selection", right)) !== undefined
   );
+  await delay(600);
+  captureKey("escape");
 };
 
 const checkNoFalseTaps = async (): Promise<void> => {
@@ -635,15 +661,18 @@ const checkToggle = async (): Promise<void> => {
   guardedKeys(() => {
     input("double-shift");
   });
-  const shown = await waitFor("shelfShown", before, Date.now() + 4000);
+  const opened = await waitFor("captureShown", before, Date.now() + 4000);
 
-  const toggled =
-    shown !== undefined ||
-    events()
-      .slice(before)
-      .some((event) => event.event === "shelfHidden");
+  record(
+    "double Shift with nothing selected opens an empty Quick Capture",
+    opened !== undefined
+  );
 
-  record("double Shift with nothing selected toggles the shelf", toggled);
+  if (opened !== undefined) {
+    await delay(600);
+    captureKey("escape");
+  }
+
   record(
     "nothing selected adds no item",
     !events()
@@ -816,6 +845,11 @@ const checkFailedWrite = async (): Promise<void> => {
     input("double-shift");
   });
   await delay(1500);
+  record(
+    "Return reaches Quick Capture for the failed write",
+    captureKey("return")
+  );
+  await delay(1000);
   enableWebAccessibility();
   showShelfFromTray();
   await delay(800);
