@@ -104,6 +104,14 @@ describe("release cli", () => {
     expect(piped(PUBLISHED, "previous-tag", "stable")).toBe("v0.3.1");
   });
 
+  it("finds the last published stable at a commit, its own tag included", () => {
+    expect({
+      atTag: piped(PUBLISHED, "last-stable", "v0.3.1"),
+      later: piped(PUBLISHED, "last-stable"),
+      none: cli("last-stable"),
+    }).toEqual({ atTag: "v0.3.1", later: "v0.3.1", none: "" });
+  });
+
   it("skips a tag whose release never published, and the feed's tag, as a release's base", () => {
     // v0.3.2's packaging failed, so no user has it; the feed's release is not a release.
     git(["tag", "v0.3.2", "HEAD~2"]);

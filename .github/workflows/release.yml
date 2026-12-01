@@ -169,6 +169,25 @@ jobs:
             fi
           fi
 
+          # Only a release pull request that a person merged releases. A version bump
+          # slipped into another pull request, a revert that lowers the version, or a
+          # merge a bot started (an agent, or auto-merge a bot turned on) fails here,
+          # before anything is tagged or built.
+          if [ "$channel" = stable ] && [ "$build" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+              --jq "[.[] | select(.merge_commit_sha == \"$GITHUB_SHA\")][0].number // empty")"
+            [ -n "$pr" ] \
+              || { echo "::error::$GITHUB_SHA sets version $version but no merged pull request made it. Release with a release pull request."; exit 1; }
+            # Its own lines, so set -e stops the run when a lookup fails.
+            title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
+            merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
+            [[ "$title" == "chore(release): prepare v$version"* ]] \
+              || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version' releases. Nothing was tagged or built."; exit 1; }
+            [ "${merger%% *}" = User ] \
+              || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
+            echo "Releasing #$pr, merged by ${merger#* }."
+          fi
+
           # A stable release tags its commit in the claim job before it builds.
           claim=false
           if [ "$channel" = stable ] && [ "$build" = true ] && [ "$DRY_RUN" != true ]; then

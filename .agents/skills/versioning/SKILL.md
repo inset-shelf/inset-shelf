@@ -44,12 +44,13 @@ Take the highest row any commit since the last stable release reaches, bump that
 Find what changed since the last published stable release. A `vX.Y.Z` tag whose release never published, because its run failed, reached no user, so it doesn't count:
 
 ```sh
-git fetch origin main --tags
-# The published stable releases' tags. Without gh, list them with your GitHub tools.
-PUBLISHED="$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' \
-  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" || { echo "No published stable release found"; exit 1; }
-# --tags: tags the workflow makes are lightweight. One --match per published tag skips every other tag.
-LAST="$(git describe --tags --abbrev=0 $(printf -- '--match=%s ' $PUBLISHED) origin/main)" || { echo "No published release on main"; exit 1; }
+git fetch origin main
+git fetch origin 'refs/tags/v*:refs/tags/v*'
+# The newest published stable release on main, from the published releases' tags.
+# Without gh, list those tags with your GitHub tools and pipe them in the same way.
+LAST="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
+  | node apps/desktop/scripts/release/cli.ts last-stable origin/main)"
+[ -n "$LAST" ] || { echo "No published stable release on main"; exit 1; }
 git log --oneline "$LAST..origin/main"
 ```
 
@@ -89,7 +90,7 @@ Before anyone marks it ready, check that CI passed on the pull request, includin
 
 A person reviews the release PR, marks it ready and merges it. An agent does either only under the rule above. The merge's push to `main` starts the **Release** workflow, which:
 
-1. checks that the push changed the version, that the version has no published release and is above the newest stable, and that its tag isn't on another commit. Otherwise it releases nothing and says why in a notice;
+1. checks that the push changed the version, that the version has no published release and is above the newest stable, and that its tag isn't on another commit. Otherwise it releases nothing and says why in a notice. It then checks that the commit is the merge of a pull request titled `chore(release): prepare vX.Y.Z` that a person merged, not a bot: a version bump in any other pull request, a revert that lowers the version, or a merge a bot started fails the run before anything is tagged;
 2. tags the merged commit `vX.Y.Z` through the GitHub API, so of two commits with the same version only one gets it;
 3. builds and signs both platforms, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest and offers it to nightly installs too.
 

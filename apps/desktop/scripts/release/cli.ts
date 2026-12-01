@@ -2,6 +2,7 @@
 //
 //   <published tags> | node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
 //   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag stable|nightly [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts last-stable [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts released-in [rev]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts stable-skip <version> [version before the push]
@@ -59,6 +60,33 @@ const git = (...args: string[]): string =>
 const publishedTags = (): string[] =>
   readFileSync(0, "utf-8").split("\n").filter(isReleaseTag);
 
+/** The nearest of `tags` at `rev` or in its history. Undefined when there is none. */
+const nearestTag = (
+  tags: readonly string[],
+  rev: string
+): string | undefined => {
+  if (tags.length === 0) {
+    return undefined;
+  }
+
+  try {
+    // Without a --match, describe would take any tag.
+    return git(
+      "describe",
+      "--tags",
+      "--abbrev=0",
+      ...tags.map((tag) => `--match=${tag}`),
+      rev
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/** The published stable releases' tags, `vX.Y.Z`. */
+const publishedStableTags = (): string[] =>
+  publishedTags().filter((tag) => !tag.includes("-"));
+
 /**
  * The tag the release's changes start after: the nearest published stable
  * `vX.Y.Z` before a stable release, or for a nightly the nearest published
@@ -68,28 +96,10 @@ const publishedTags = (): string[] =>
 const previousTag = (
   channel: "stable" | "nightly",
   rev: string
-): string | undefined => {
-  // Without a --match, describe would take any tag.
-  const matches = publishedTags()
-    .filter((tag) => channel === "nightly" || !tag.includes("-"))
-    .map((tag) => `--match=${tag}`);
-
-  if (matches.length === 0) {
-    return undefined;
-  }
-
-  try {
-    return git(
-      "describe",
-      "--tags",
-      "--abbrev=0",
-      ...matches,
-      channel === "stable" ? `${rev}^` : rev
-    );
-  } catch {
-    return undefined;
-  }
-};
+): string | undefined =>
+  channel === "stable"
+    ? nearestTag(publishedStableTags(), `${rev}^`)
+    : nearestTag(publishedTags(), rev);
 
 /** Whether `ancestor` is `rev` or in its history. Fails for a name git doesn't know. */
 const isAncestor = (ancestor: string, rev: string): boolean => {
@@ -162,6 +172,13 @@ switch (command) {
 
   case "previous-tag": {
     console.log(previousTag(parseChannel(first), second ?? "HEAD") ?? "");
+    break;
+  }
+
+  // The newest published stable release at `rev` or before it: where the next
+  // release pull request's changes start.
+  case "last-stable": {
+    console.log(nearestTag(publishedStableTags(), first ?? "HEAD") ?? "");
     break;
   }
 
