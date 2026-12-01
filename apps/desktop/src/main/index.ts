@@ -1167,12 +1167,10 @@ const start = async (): Promise<void> => {
     sectionId: SectionId | undefined,
     item: ItemId | null
   ): void => {
-    toast.send({
-      item,
-      title: `Saved to ${sectionNameFor(sectionId)}`,
-      tone: "done",
-      type: "notified",
-    });
+    const title = `Saved to ${sectionNameFor(sectionId)}`;
+
+    e2eLog("noticeSent", { text: title, tone: "done", via: "toast" });
+    toast.send({ item, title, tone: "done", type: "notified" });
   };
 
   let screenshotContents: WebContents | null = null;
