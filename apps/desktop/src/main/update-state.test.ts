@@ -25,6 +25,36 @@ const run = (
   return state;
 };
 
+describe("dismissing an update", () => {
+  it("sleeps a found update, so the next check starts and looks again", () => {
+    const asleep = updateTransition(
+      { kind: "available", version: "0.1.901" },
+      { type: "dismiss" }
+    );
+
+    expect(asleep).toStrictEqual(INITIAL_UPDATE_STATE);
+    expect(checkStarts(asleep)).toBeTruthy();
+  });
+
+  it("leaves a download or a ready installer alone", () => {
+    const downloading: UpdateState = {
+      kind: "downloading",
+      percent: 10,
+      version: "0.1.901",
+    };
+
+    expect(updateTransition(downloading, { type: "dismiss" })).toBe(
+      downloading
+    );
+    expect(
+      updateTransition(
+        { kind: "ready", version: "0.1.901" },
+        { type: "dismiss" }
+      )
+    ).toStrictEqual({ kind: "ready", version: "0.1.901" });
+  });
+});
+
 const checking: UpdateState = { kind: "checking" };
 const available: UpdateState = { kind: "available", version: "0.1.901" };
 const downloaded: UpdateState = { kind: "ready", version: "0.1.901" };

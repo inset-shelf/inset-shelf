@@ -17,6 +17,7 @@ export type UpdateEvent =
   | { readonly type: "found"; readonly version: string }
   | { readonly type: "notFound" }
   | { readonly type: "download" }
+  | { readonly type: "dismiss" }
   | { readonly type: "progress"; readonly percent: number }
   | { readonly type: "downloaded" }
   | { readonly type: "failed"; readonly message: string };
@@ -62,6 +63,12 @@ export const updateTransition = (
       return state.kind === "available"
         ? { kind: "downloading", percent: 0, version: state.version }
         : state;
+    }
+
+    case "dismiss": {
+      // "Continue with Current Version" puts the found update to sleep: the next check looks again,
+      // so a newer release is what the next offer names.
+      return state.kind === "available" ? INITIAL_UPDATE_STATE : state;
     }
 
     case "progress": {

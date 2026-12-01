@@ -22,7 +22,30 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
     ],
     spotlight: [],
-    version: "0.5.1",
+    version: "0.4.1",
+  },
+  {
+    changes: [
+      {
+        text: mac
+          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
+          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
+        title: "Archive",
+      },
+      {
+        text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
+        title: "Under-the-hood updates",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "open-archive",
+        id: "open-archive",
+        text: "Open the Archive from here to search, restore, copy or delete the notes you archived.",
+        title: "Archive",
+      },
+    ],
+    version: "0.4.0",
   },
   {
     changes: [
