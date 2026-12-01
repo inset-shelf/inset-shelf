@@ -3,6 +3,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  checkStarts,
   INITIAL_UPDATE_STATE,
   settleRequest,
   updateMenuItem,
@@ -23,6 +24,36 @@ const run = (
 
   return state;
 };
+
+describe("dismissing an update", () => {
+  it("sleeps a found update, so the next check starts and looks again", () => {
+    const asleep = updateTransition(
+      { kind: "available", version: "0.1.901" },
+      { type: "dismiss" }
+    );
+
+    expect(asleep).toStrictEqual(INITIAL_UPDATE_STATE);
+    expect(checkStarts(asleep)).toBeTruthy();
+  });
+
+  it("leaves a download or a ready installer alone", () => {
+    const downloading: UpdateState = {
+      kind: "downloading",
+      percent: 10,
+      version: "0.1.901",
+    };
+
+    expect(updateTransition(downloading, { type: "dismiss" })).toBe(
+      downloading
+    );
+    expect(
+      updateTransition(
+        { kind: "ready", version: "0.1.901" },
+        { type: "dismiss" }
+      )
+    ).toStrictEqual({ kind: "ready", version: "0.1.901" });
+  });
+});
 
 const checking: UpdateState = { kind: "checking" };
 const available: UpdateState = { kind: "available", version: "0.1.901" };
@@ -98,6 +129,15 @@ describe(updateTransition, () => {
     expect(run([{ type: "check" }], downloaded)).toBe(downloaded);
   });
 
+  it("replaces a found update when a refresh finds a newer release", () => {
+    expect(
+      updateTransition(
+        { kind: "available", version: "0.1.901" },
+        { type: "found", version: "0.1.902" }
+      )
+    ).toStrictEqual({ kind: "available", version: "0.1.902" });
+  });
+
   it("only downloads an update that a check found", () => {
     expect(run([{ type: "download" }])).toStrictEqual({ kind: "idle" });
     expect(run([{ type: "download" }], downloaded)).toBe(downloaded);
@@ -131,6 +171,25 @@ describe(updateTransition, () => {
 
   it("ignores a finished download it never asked for", () => {
     expect(run([{ type: "downloaded" }])).toStrictEqual({ kind: "idle" });
+  });
+});
+
+describe(checkStarts, () => {
+  it.each([
+    { kind: "idle" } as const,
+    { kind: "upToDate" } as const,
+    { kind: "error", message: "offline" } as const,
+  ])("starts from $kind", (state) => {
+    expect(checkStarts(state)).toBeTruthy();
+  });
+
+  it.each([
+    { kind: "checking" } as const,
+    { kind: "available", version: "0.3.0" } as const,
+    { kind: "downloading", percent: 5, version: "0.3.0" } as const,
+    { kind: "ready", version: "0.3.0" } as const,
+  ])("doesn't start while $kind", (state) => {
+    expect(checkStarts(state)).toBeFalsy();
   });
 });
 

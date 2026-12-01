@@ -26,8 +26,17 @@ export interface Updater {
   readonly state: () => UpdateState;
   /** A check the user asked for, answered with a notice. */
   readonly check: () => void;
+  /**
+   * Looks again while a found update waits for the shelf to open, so the offer names the latest
+   * release. Silent: a newer release replaces the found one; anything else leaves it as it is.
+   */
+  readonly refresh: (settled: () => void) => void;
+  /** True while a refresh is looking: an offer waits for it, and a download starts after it. */
+  readonly refreshing: () => boolean;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
+  /** Puts a found update the user declined to sleep: the next check looks for the latest again. */
+  readonly dismiss: () => void;
   /** Quits and installs the downloaded update; `failed` runs if macOS rejects it and the app stays. */
   readonly restart: (failed: () => void) => void;
 }
@@ -118,7 +127,18 @@ export const createUpdater = (): Updater => {
     void settleRequest(async () => await autoUpdater.checkForUpdates());
   };
 
+  let refreshing = false;
+  /** The version a click chose while a refresh was looking: only that release is downloaded. */
+  let downloadAfterRefresh: string | null = null;
+
   const download = (): void => {
+    // A refresh may be about to name a newer release: the download waits for it.
+    if (refreshing) {
+      downloadAfterRefresh = state.kind === "available" ? state.version : null;
+
+      return;
+    }
+
     const before = state;
 
     dispatch({ type: "download" });
@@ -128,6 +148,33 @@ export const createUpdater = (): Updater => {
     }
 
     void settleRequest(async () => await autoUpdater.downloadUpdate());
+  };
+
+  const refresh = (settled: () => void): void => {
+    if (state.kind !== "available" || refreshing || blocked !== null) {
+      return;
+    }
+
+    refreshing = true;
+    void (async () => {
+      await settleRequest(async () => await autoUpdater.checkForUpdates());
+      refreshing = false;
+
+      // A newer release found meanwhile is a new choice: the menu now names it.
+      const chosen = downloadAfterRefresh;
+
+      downloadAfterRefresh = null;
+
+      if (
+        chosen !== null &&
+        state.kind === "available" &&
+        state.version === chosen
+      ) {
+        download();
+      }
+
+      settled();
+    })();
   };
 
   const start = (): void => {
@@ -158,12 +205,20 @@ export const createUpdater = (): Updater => {
       dispatch({ type: "found", version: info.version });
     });
     autoUpdater.on("update-not-available", () => {
+      // A refresh finding nothing keeps the update it already found.
       dispatch({ type: "notFound" });
     });
     autoUpdater.on("download-progress", (progress) => {
       dispatch({ percent: progress.percent, type: "progress" });
     });
     autoUpdater.on("error", (error) => {
+      // A refresh that fails (offline) keeps the update it already found.
+      if (refreshing && state.kind === "available") {
+        log("warn", `refresh failed: ${firstLine(error)}`);
+
+        return;
+      }
+
       dispatch({ message: firstLine(error), type: "failed" });
     });
 
@@ -176,7 +231,12 @@ export const createUpdater = (): Updater => {
 
   return {
     check,
+    dismiss: () => {
+      dispatch({ type: "dismiss" });
+    },
     download,
+    refresh,
+    refreshing: () => refreshing,
     restart: (failed) => {
       if (state.kind !== "ready" || installing) {
         return;
