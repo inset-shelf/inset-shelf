@@ -23,6 +23,8 @@ import { chromium } from "playwright";
 import type { Browser, Locator, Page } from "playwright";
 import { z } from "zod";
 
+import { archivedToday } from "./archive-times.ts";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RENDERER = path.join(ROOT, "out", "renderer");
 
@@ -411,11 +413,13 @@ const dayAt = (days: number, hour: number): string =>
     hour
   ).toISOString();
 
+const [archivedFirst, archivedSecond, archivedThird] = archivedToday(now);
+
 /** When each sample item went to the archive: today, yesterday and last week; the upload test stays on the shelf. */
 const ARCHIVED_AT = new Map([
-  [uuid(10), ago(5)],
-  [uuid(11), ago(9)],
-  [uuid(12), ago(14)],
+  [uuid(10), archivedFirst],
+  [uuid(11), archivedSecond],
+  [uuid(12), archivedThird],
   [uuid(13), dayAt(-1, 16)],
   [uuid(15), dayAt(-1, 11)],
   [uuid(16), dayAt(-6, 9)],
@@ -446,7 +450,7 @@ const TALL_ARCHIVED_DOC = {
   items: [
     {
       ...IMAGE,
-      archivedAt: ago(5),
+      archivedAt: archivedFirst,
       image: { ...LOGIN, heightPx: 1920, widthPx: 1200 },
       pins: [
         { x: 1100, y: 300 },
