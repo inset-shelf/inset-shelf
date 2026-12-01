@@ -1,6 +1,8 @@
 import { textEntry } from "@shared/fixtures/entries";
+import { resolveShortcuts } from "@shared/keybindings";
 import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { ShelfDoc } from "@shared/shelf";
+import type { MenuItem } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appMenuTemplate } from "./app-menu";
@@ -22,12 +24,15 @@ const doc: ShelfDoc = {
 
 const actions: AppMenuActions = {
   checkForUpdates: vi.fn<() => void>(),
+  downloadUpdate: vi.fn<() => void>(),
   clearDone: vi.fn<() => void>(),
   closeWindow: vi.fn<() => void>(),
   copy: vi.fn<() => void>(),
   copyAsList: vi.fn<() => void>(),
   field: vi.fn<(field: string) => void>(),
   newWindowLink: vi.fn<() => void>(),
+  attachFiles: vi.fn<() => void>(),
+  takeScreenshot: vi.fn<() => void>(),
   showShortcuts: vi.fn<() => void>(),
   selectAll: vi.fn<() => void>(),
   find: vi.fn<() => void>(),
@@ -35,6 +40,7 @@ const actions: AppMenuActions = {
   newNote: vi.fn<() => void>(),
   newDrawing: vi.fn<() => void>(),
   newSection: vi.fn<() => void>(),
+  openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
@@ -42,14 +48,18 @@ const actions: AppMenuActions = {
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
+  whatsNew: vi.fn<() => void>(),
+  changelog: vi.fn<() => void>(),
   redo: vi.fn<() => void>(),
   restartToUpdate: vi.fn<() => void>(),
   undo: vi.fn<() => void>(),
 };
 
 const state: AppMenuState = {
+  archiveFocused: false,
   doc,
   floatOnTop: true,
+  keys: resolveShortcuts({}, true),
   setUpPermissions: true,
   update: { kind: "idle" },
 };
@@ -73,8 +83,18 @@ const appMenuLabels = (setUpPermissions: boolean) =>
 
 const clearItem = (current: ShelfDoc) =>
   submenu(appMenuTemplate({ ...state, doc: current }, actions), "Edit").find(
-    (item) => item.label === "Clear Checked Items"
+    (item) => item.label === "Archive Checked Items"
   );
+
+/** Whether Copy with Details, Copy with Link and Copy as List are on. */
+const copyVariants = (archiveFocused: boolean) =>
+  submenu(appMenuTemplate({ ...state, archiveFocused }, actions), "Edit")
+    .filter((item) =>
+      ["Copy with Details", "Copy with Link", "Copy as List"].includes(
+        item.label ?? ""
+      )
+    )
+    .map((item) => item.enabled ?? true);
 
 describe(appMenuTemplate, () => {
   it("has the menus of a regular Mac app", () => {
@@ -105,6 +125,11 @@ describe(appMenuTemplate, () => {
         label: "Later",
         type: "radio",
       },
+      { type: "separator" },
+      {
+        accelerator: "Shift+CommandOrControl+A",
+        label: "Archive",
+      },
     ]);
   });
 
@@ -129,7 +154,17 @@ describe(appMenuTemplate, () => {
     ]);
   });
 
-  it("puts the update after About, as a restart once it is ready", () => {
+  it("lists the Changelog in Help, after What's New", () => {
+    const help = submenu(appMenuTemplate(state, actions), "help");
+    const at = help.findIndex((item) => item.label === "What’s New");
+
+    expect(help[at + 1]).toStrictEqual({
+      click: actions.changelog,
+      label: "Changelog",
+    });
+  });
+
+  it("puts the update after About: check, then download, then restart", () => {
     const appMenu = (update: AppMenuState["update"]) =>
       submenu(appMenuTemplate({ ...state, update }, actions), "Inset Shelf");
 
@@ -137,9 +172,21 @@ describe(appMenuTemplate, () => {
       click: actions.checkForUpdates,
       label: "Check for Updates…",
     });
-    expect(appMenu({ kind: "checking", manual: true })[1]).toStrictEqual({
+    expect(appMenu({ kind: "checking" })[1]).toStrictEqual({
       enabled: false,
       label: "Checking for Updates…",
+    });
+    expect(appMenu({ kind: "available", version: "0.1.901" })[1]).toStrictEqual(
+      {
+        click: actions.downloadUpdate,
+        label: "Download Update to v0.1.901…",
+      }
+    );
+    expect(
+      appMenu({ kind: "downloading", percent: 42, version: "0.1.901" })[1]
+    ).toStrictEqual({
+      enabled: false,
+      label: "Downloading v0.1.901… 42%",
     });
     expect(appMenu({ kind: "ready", version: "0.1.901" })[1]).toStrictEqual({
       click: actions.restartToUpdate,
@@ -163,6 +210,35 @@ describe(appMenuTemplate, () => {
         ],
       })
     ).toMatchObject({ enabled: true });
+  });
+
+  it("turns off the shelf's copy variants while the Archive has the keyboard", () => {
+    expect(copyVariants(false)).toStrictEqual([true, true, true]);
+    expect(copyVariants(true)).toStrictEqual([false, false, false]);
+  });
+
+  it("puts Attach Files in File with its keys", () => {
+    expect(
+      submenu(appMenuTemplate(state, actions, true), "File")
+    ).toContainEqual(
+      expect.objectContaining({
+        accelerator: "Shift+CommandOrControl+U",
+        click: actions.attachFiles,
+        label: "Attach Files…",
+      })
+    );
+  });
+
+  it("puts Take Screenshot in File with its keys", () => {
+    expect(
+      submenu(appMenuTemplate(state, actions, true), "File")
+    ).toContainEqual(
+      expect.objectContaining({
+        accelerator: "Shift+CommandOrControl+P",
+        click: actions.takeScreenshot,
+        label: "Take Screenshot…",
+      })
+    );
   });
 
   it("puts Settings and Exit in File and uses Ctrl+Y for Redo without an app menu", () => {
@@ -233,6 +309,30 @@ describe(appMenuTemplate, () => {
           )
       )
     ).toStrictEqual([]);
+  });
+
+  it("runs Check Off when chosen, but not for a Space the page let through", () => {
+    const item = vi.fn<(action: string) => void>();
+    const items = submenu(appMenuTemplate(state, { ...actions, item }), "Item");
+    const checkOff = items.find((entry) => entry.label === "Check Off");
+    const open = items.find((entry) => entry.label === "Open");
+
+    const click = (
+      entry: (typeof items)[number] | undefined,
+      triggeredByAccelerator: boolean
+    ): void => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the Item menu's clicks never read their menu item.
+      const menuItem = {} as MenuItem;
+
+      entry?.click?.(menuItem, undefined, { triggeredByAccelerator });
+    };
+
+    click(checkOff, true);
+    expect(item).not.toHaveBeenCalled();
+
+    click(checkOff, false);
+    click(open, true);
+    expect(item.mock.calls).toStrictEqual([["toggleDone"], ["open"]]);
   });
 
   it("shows Float on Top as a checkbox in the Window menu", () => {

@@ -10,11 +10,13 @@ import {
   WINDOW_TITLE_MAX,
 } from "@shared/shelf";
 import type { ItemContext } from "@shared/shelf";
-import { desktopLink, t3Thread, webUrl } from "@shared/web-source";
+import { desktopLink, isAppLink, t3Thread, webUrl } from "@shared/web-source";
 import { app, screen, systemPreferences } from "electron";
 import type { Rectangle } from "electron";
 import { activeWindow } from "get-windows";
 
+import { gatedLookups } from "./chat-lookups";
+import type { ChatLookups } from "./chat-lookups";
 import { chatGptThreadLink } from "./codex-threads";
 import { E2E_EDITORS } from "./e2e-log";
 import { NO_WINDOW, readFocusedWindow } from "./page-address";
@@ -23,6 +25,21 @@ import { t3ThreadTitle } from "./t3-threads";
 import { isTaskbarWindow } from "./taskbar-window";
 import type { FrontKind } from "./tray-menu";
 import { documentPath } from "./window-origin";
+
+/** The id of the window in front, to tell whether focus moved; null when it can't be read. */
+export const frontWindowId = async (): Promise<number | null> => {
+  try {
+    // Neither permission is needed for the id, and asking for neither keeps the call quick.
+    const front = await activeWindow({
+      accessibilityPermission: false,
+      screenRecordingPermission: false,
+    });
+
+    return front?.id ?? null;
+  } catch {
+    return null;
+  }
+};
 
 export interface FrontWindow {
   /** Null for a window on no display, as a minimized one in front on Windows: there is nothing to dock beside. */
@@ -113,6 +130,18 @@ const fitted = (context: ItemContext): ItemContext => ({
 });
 
 /**
+ * The link to store: one the shelf would open again (never a t3code-dev://
+ * link in a packaged build). On Windows it opens only in an app that
+ * registered its scheme (T3 Code, ChatGPT, Claude); without one it is no link.
+ */
+const openable = (found: string | null): string | null =>
+  found !== null &&
+  isAppLink(found) &&
+  (isMac || app.getApplicationNameForProtocol(found) !== "")
+    ? found
+    : null;
+
+/**
  * Where an item comes from, filled in from the pages the window shows, when
  * they are asked for: the page address get-windows couldn't read, a better
  * title where the window only names its app (Claude, T3 Code), and the link
@@ -120,7 +149,8 @@ const fitted = (context: ItemContext): ItemContext => ({
  */
 const sourceContext = async (
   window: Omit<ItemContext, "appLink">,
-  areas: readonly WebArea[] | null
+  areas: readonly WebArea[] | null,
+  lookups: ChatLookups
 ): Promise<ItemContext> => {
   const page = shownPage(areas ?? []);
 
@@ -133,27 +163,20 @@ const sourceContext = async (
   const named = window.title === null || window.title === window.app;
 
   const threadTitle =
-    thread === null ? null : await t3ThreadTitle(thread.thread);
+    thread === null ? null : await lookups.t3Title(thread.thread);
 
   const title =
     threadTitle ??
     (named ? (orNull(page?.title) ?? window.title) : window.title);
 
-  const appLink =
+  const found =
     thread?.link ??
     desktopLink(window.app, url) ??
     (window.app === "ChatGPT" && areas !== null
-      ? await chatGptThreadLink(title, process.platform === "win32")
+      ? await lookups.chatGptLink(title)
       : null);
 
-  // On Windows a link opens only in an app that registered its scheme (T3 Code, ChatGPT, Claude); without one it is no link.
-  const openable =
-    appLink !== null &&
-    (isMac || app.getApplicationNameForProtocol(appLink) !== "")
-      ? appLink
-      : null;
-
-  return fitted({ ...window, appLink: openable, title, url });
+  return fitted({ ...window, appLink: openable(found), title, url });
 };
 
 /** What a window shows: its document and web areas, read with `pid`, and the page the copied text came from. */
@@ -196,6 +219,8 @@ export const frontWindow = async (
     readonly address?: boolean;
     /** The page the copied selection came from, known once the copy is read. */
     readonly copiedFrom?: Promise<string | null>;
+    /** The user allowed reading other apps' chat files (T3 Code, ChatGPT) for titles and links; off when left out. */
+    readonly chatLookups?: boolean;
   } = {}
 ): Promise<FrontWindow> => {
   try {
@@ -255,7 +280,13 @@ export const frontWindow = async (
         title,
         url: "url" in front ? pageUrl(front.url) : null,
       },
-      shown?.areas ?? null
+      shown?.areas ?? null,
+      gatedLookups(options.chatLookups === true, {
+        // A caption read at capture: only Windows adds ChatGPT's name to it.
+        chatGptLink: async (caption) =>
+          await chatGptThreadLink(caption, process.platform === "win32"),
+        t3Title: t3ThreadTitle,
+      })
     );
 
     return {

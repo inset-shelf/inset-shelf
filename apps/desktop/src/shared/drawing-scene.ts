@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 
+import { HexColorSchema } from "./shelf";
 import type { Pin } from "./shelf";
 
 export const DRAWING_COLORS = [
@@ -23,6 +24,12 @@ const PointSchema = z.object({ x: Coordinate, y: Coordinate });
 
 const ColorSchema = z.enum(DRAWING_COLORS);
 
+/**
+ * A mark's ink: a preset, or any colour beside the preset nearest it. Builds
+ * that know only presets drop the custom colour and draw the preset.
+ */
+const Ink = { color: ColorSchema, customColor: HexColorSchema.optional() };
+
 export const MARKS_MAX = 10_000;
 const POINTS_MAX = 100_000;
 const TEXT_MAX = 20_000;
@@ -30,13 +37,13 @@ const TEXT_MAX = 20_000;
 /** A pen stroke, line, arrow, box, ellipse or text; never a pin. */
 export const StrokeMarkSchema = z.discriminatedUnion("kind", [
   z.object({
-    color: ColorSchema,
+    ...Ink,
     kind: z.literal("pen"),
     points: z.array(PointSchema).max(POINTS_MAX).readonly(),
     width: Size,
   }),
   z.object({
-    color: ColorSchema,
+    ...Ink,
     from: PointSchema,
     kind: z.enum(["line", "arrow", "rect", "ellipse"]),
     to: PointSchema,
@@ -44,7 +51,7 @@ export const StrokeMarkSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     at: PointSchema,
-    color: ColorSchema,
+    ...Ink,
     kind: z.literal("text"),
     size: Size,
     text: z.string().max(TEXT_MAX),

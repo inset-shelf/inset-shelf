@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CAPTURE_SHADOW_PAD_DIP,
+  CAPTURE_WIDTH_DIP,
+  captureWindowBounds,
   dockedBeside,
   dockShelf,
   noticeBesidePointer,
@@ -9,6 +12,15 @@ import {
   resizeAtCorner,
   pt,
   rect,
+  SCREENSHOT_CARD_WIDTH_DIP,
+  SCREENSHOT_COMPOSER_WIDTH_DIP,
+  SCREENSHOT_GAP_DIP,
+  SCREENSHOT_MAX_HEIGHT_DIP,
+  SCREENSHOT_MIN_HEIGHT_DIP,
+  SCREENSHOT_PAD_DIP,
+  SCREENSHOT_PANE_GAP_DIP,
+  screenshotCardHeight,
+  screenshotWindowBounds,
   size,
   viewerImageRect,
   viewerWindowSize,
@@ -254,38 +266,39 @@ describe(workAreaOf, () => {
 });
 
 describe(placeShotCard, () => {
-  const card = size<"screen">(280, 200);
+  // The card's window, composer included, is 626 wide and 216 tall for a card 200 tall.
+  const card = 200;
   const main = rect<"screen">(0, 0, 1920, 1032);
   const left = rect<"screen">(-1920, 0, 1920, 1080);
 
   it("sits left of the shelf, its bottom on the shelf's", () => {
     expect(
       placeShotCard(card, rect(1101, 127, 340, 620), [main], main)
-    ).toStrictEqual(rect(809, 547, 280, 200));
+    ).toStrictEqual(rect(463, 531, 626, 216));
   });
 
   it("sits right of a shelf with no room on its left", () => {
     expect(
       placeShotCard(card, rect(0, 127, 340, 620), [main], main)
-    ).toStrictEqual(rect(352, 547, 280, 200));
+    ).toStrictEqual(rect(352, 531, 626, 216));
   });
 
   it("sits beside a shelf on a display left of the main one", () => {
     expect(
       placeShotCard(card, rect(-992, 90, 340, 620), [main, left], main)
-    ).toStrictEqual(rect(-1284, 510, 280, 200));
+    ).toStrictEqual(rect(-1630, 494, 626, 216));
   });
 
   it("sits in the bottom right corner under the pointer without a shelf", () => {
     expect(placeShotCard(card, null, [main, left], left)).toStrictEqual(
-      rect(-292, 868, 280, 200)
+      rect(-638, 852, 626, 216)
     );
   });
 
   it("sits under the pointer when the shelf is off every display", () => {
     expect(
       placeShotCard(card, rect(-31_983, 206, 340, 620), [main, left], main)
-    ).toStrictEqual(rect(1628, 820, 280, 200));
+    ).toStrictEqual(rect(1282, 804, 626, 216));
   });
 
   it.each([
@@ -361,7 +374,7 @@ describe(viewerWindowSize, () => {
   it("stays between the smallest window and 90% of the work area", () => {
     expect(viewerWindowSize(size(100, 50), work)).toStrictEqual({
       height: 360,
-      width: 600,
+      width: 680,
     });
     expect(viewerWindowSize(size(4000, 3000), work)).toStrictEqual({
       height: 929,
@@ -412,6 +425,86 @@ describe(noticeInWindowCorner, () => {
   it("takes the work area's corner without a window", () => {
     expect(noticeInWindowCorner(null, pill, workArea)).toStrictEqual(
       rect(1168, 844, 260, 44)
+    );
+  });
+});
+
+describe(captureWindowBounds, () => {
+  const work = rect<"screen">(0, 25, 1440, 850);
+
+  it("centres horizontally in the upper third of the work area", () => {
+    const totalWidth = CAPTURE_WIDTH_DIP + 2 * CAPTURE_SHADOW_PAD_DIP;
+
+    expect(captureWindowBounds(180, work)).toStrictEqual(
+      rect(
+        Math.round((1440 - totalWidth) / 2),
+        Math.round(25 + (850 - 260) * 0.28),
+        totalWidth,
+        180
+      )
+    );
+  });
+
+  it("clamps width and vertical placement inside a small work area", () => {
+    const small = rect<"screen">(10, 20, 360, 220);
+
+    expect(captureWindowBounds(200, small)).toStrictEqual(
+      rect(10, 40, 360, 200)
+    );
+  });
+});
+
+describe(screenshotCardHeight, () => {
+  it("clamps the card height between min and max bounds", () => {
+    expect(screenshotCardHeight(1000, 100)).toBe(SCREENSHOT_MIN_HEIGHT_DIP);
+    expect(screenshotCardHeight(100, 1000)).toBe(SCREENSHOT_MAX_HEIGHT_DIP);
+    expect(screenshotCardHeight(280, 230)).toBe(230);
+  });
+});
+
+describe(screenshotWindowBounds, () => {
+  const work = rect<"screen">(0, 25, 1440, 850);
+
+  const totalWidth =
+    SCREENSHOT_CARD_WIDTH_DIP +
+    SCREENSHOT_PANE_GAP_DIP +
+    SCREENSHOT_COMPOSER_WIDTH_DIP +
+    2 * SCREENSHOT_PAD_DIP;
+
+  it("places to the left of the shelf when there is room, bottom-aligned", () => {
+    const shelf = rect<"screen">(1092, 140, 340, 620);
+
+    expect(screenshotWindowBounds(220, shelf, work)).toStrictEqual(
+      rect(
+        1092 - totalWidth - SCREENSHOT_GAP_DIP,
+        140 + 620 - (220 + 2 * SCREENSHOT_PAD_DIP),
+        totalWidth,
+        220 + 2 * SCREENSHOT_PAD_DIP
+      )
+    );
+  });
+
+  it("flips to the right of the shelf when the left edge has no room", () => {
+    const shelf = rect<"screen">(100, 140, 340, 620);
+
+    expect(screenshotWindowBounds(220, shelf, work)).toStrictEqual(
+      rect(
+        100 + 340 + SCREENSHOT_GAP_DIP,
+        140 + 620 - (220 + 2 * SCREENSHOT_PAD_DIP),
+        totalWidth,
+        220 + 2 * SCREENSHOT_PAD_DIP
+      )
+    );
+  });
+
+  it("places at the bottom-right of the work area when the shelf is hidden", () => {
+    expect(screenshotWindowBounds(220, null, work)).toStrictEqual(
+      rect(
+        1440 - totalWidth - SCREENSHOT_GAP_DIP,
+        25 + 850 - (220 + 2 * SCREENSHOT_PAD_DIP) - SCREENSHOT_GAP_DIP,
+        totalWidth,
+        220 + 2 * SCREENSHOT_PAD_DIP
+      )
     );
   });
 });

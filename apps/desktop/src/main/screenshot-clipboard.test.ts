@@ -4,12 +4,14 @@ import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { rawFormat } from "./clipboard-privacy";
 import {
   followSnips,
   inTurn,
   isScreenshotClipboard,
   isSnip,
   parseClipboardChange,
+  readScreenshotPng,
   sightSnip,
   SNIP_PAIR_MS,
   snipPicture,
@@ -29,6 +31,107 @@ describe(isScreenshotClipboard, () => {
     ).toBeFalsy();
     expect(isScreenshotClipboard(["public.utf8-plain-text"])).toBeFalsy();
     expect(isScreenshotClipboard(["public.tiff"])).toBeFalsy();
+  });
+});
+
+/**
+ * The clipboard as Electron reads it, with its change counter: the list is taken at once, but the PNG is
+ * fetched as the clipboard is when asked for. `onList` runs after the list is taken.
+ */
+const liveBoard = (onList: (swap: () => void) => void = () => {}) => {
+  let count = 41;
+  let replaced = false;
+
+  // A password manager's private copy replaces the screenshot.
+  const swap = (): void => {
+    count += 1;
+    replaced = true;
+  };
+
+  return {
+    read: async () => {
+      const types = replaced
+        ? [rawFormat("org.nspasteboard.ConcealedType"), "image/png"]
+        : ["image/png"];
+
+      onList(swap);
+
+      return await Promise.resolve([
+        {
+          getType: async (type: string) =>
+            await Promise.resolve(
+              new Blob([type === "image/png" && !replaced ? "shot" : "secret"])
+            ),
+          types,
+        },
+      ]);
+    },
+    sequence: async () => await Promise.resolve(count),
+    swap,
+  };
+};
+
+/** An image copied from an app: the picture with its HTML. */
+const appCopy = async () =>
+  await Promise.resolve([
+    {
+      getType: async () => await Promise.resolve(new Blob(["pic"])),
+      types: ["text/html", "image/png"],
+    },
+  ]);
+
+const fixedSequence = async () => await Promise.resolve(41);
+
+describe(readScreenshotPng, () => {
+  it("reads the PNG of the change the watcher saw", async () => {
+    const board = liveBoard();
+    const png = await readScreenshotPng(41, board.read, board.sequence);
+
+    await expect(png?.text()).resolves.toBe("shot");
+  });
+
+  it("drops an image copied from an app when only a picture is wanted", async () => {
+    await expect(
+      readScreenshotPng(41, appCopy, fixedSequence, true)
+    ).resolves.toBeNull();
+    await expect(
+      readScreenshotPng(41, appCopy, fixedSequence)
+    ).resolves.not.toBeNull();
+  });
+
+  it("drops the image when the clipboard changed between the list and the PNG", async () => {
+    const board = liveBoard((swap) => {
+      swap();
+    });
+
+    await expect(
+      readScreenshotPng(41, board.read, board.sequence)
+    ).resolves.toBeNull();
+  });
+
+  it("drops the image when the clipboard changed after the watcher saw it", async () => {
+    const board = liveBoard();
+
+    board.swap();
+
+    await expect(
+      readScreenshotPng(41, board.read, board.sequence)
+    ).resolves.toBeNull();
+  });
+
+  it("drops the image when the change counter can't be read", async () => {
+    const board = liveBoard();
+
+    await expect(
+      readScreenshotPng(41, board.read, async () => await Promise.resolve(null))
+    ).resolves.toBeNull();
+    await expect(
+      readScreenshotPng(
+        41,
+        board.read,
+        async () => await Promise.reject(new Error("gone"))
+      )
+    ).resolves.toBeNull();
   });
 });
 
@@ -116,20 +219,26 @@ describe(isSnip, () => {
 const line = (owner: string | null, seq: number): string =>
   JSON.stringify({ owner, seq });
 
-/** A clipboard whose image is read only once the test lets it be, as Electron reads it after the helper's line. */
+/**
+ * A clipboard whose image is read only once the test lets it be, as Electron
+ * reads it after the helper's line. Given the change it holds then, it gives
+ * the image only to a read of that change, as `readScreenshotPng` does.
+ */
 const slowClipboard = () => {
   const board = new EventTarget();
   let held: string | null = null;
+  let at: number | null = null;
 
   return {
-    finish: (image: string | null): void => {
+    finish: (image: string | null, change: number | null = null): void => {
       held = image;
+      at = change;
       board.dispatchEvent(new Event("read"));
     },
-    read: async (): Promise<string | null> => {
+    read: async (seq: number): Promise<string | null> => {
       await once(board, "read");
 
-      return held;
+      return at === null || at === seq ? held : null;
     },
   };
 };
@@ -278,7 +387,7 @@ describe(followSnips, () => {
     await expect(copy).resolves.toBeNull();
   });
 
-  it("takes the image though the snip changes the clipboard again, under no owner or its own, before it is read", async () => {
+  it("takes the image at the snip's newest change though it changes the clipboard again, under no owner or its own, before it is read", async () => {
     const clipboard = slowClipboard();
     const take = followSnips(clipboard.read, atOnce);
 
@@ -286,9 +395,9 @@ describe(followSnips, () => {
     const unowned = take(line(null, 413));
     const again = take(line(SNIPPING_TOOL, 414));
 
-    clipboard.finish("snip");
+    clipboard.finish("snip", 414);
 
-    await expect(first).resolves.toBe("snip");
+    await expect(first).resolves.toBeNull();
     await expect(unowned).resolves.toBeNull();
     await expect(again).resolves.toBe("snip");
   });

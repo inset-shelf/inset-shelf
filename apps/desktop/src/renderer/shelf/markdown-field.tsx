@@ -73,6 +73,31 @@ const fieldAttributes = (
 };
 
 /**
+ * A field that fits shows whole and returns true. A taller one keeps its
+ * first line where it is when that shows, else its item's top comes into
+ * view, and returns false so the caret can sit at the visible start.
+ */
+const revealField = (field: HTMLElement): boolean => {
+  const list = field.closest<HTMLElement>(".shelf-list, [data-details-view]");
+  const box = field.getBoundingClientRect();
+  const view = list?.getBoundingClientRect();
+
+  if (view === undefined || box.height <= view.height) {
+    field.scrollIntoView({ block: "nearest" });
+
+    return true;
+  }
+
+  if (box.top < view.top || box.top > view.bottom - 24) {
+    (field.closest<HTMLElement>("[data-item-id]") ?? field).scrollIntoView({
+      block: "start",
+    });
+  }
+
+  return false;
+};
+
+/**
  * A note field that formats Markdown as it is typed: **bold**, *italic*,
  * `code`, lists, quotes and headings show at once, and pasted formatting is
  * kept. It still reads and writes Markdown, so notes are stored as before.
@@ -128,7 +153,8 @@ export const MarkdownField = ({
   });
 
   const editor = useEditor({
-    autofocus: autoFocus && caretAt === null ? "end" : false,
+    // Focused below without scrolling to the caret, which ends a long note off screen.
+    autofocus: false,
     content: value,
     contentType: "markdown",
     enableInputRules: headingRules ? true : RULES_WITHOUT_HEADINGS,
@@ -216,6 +242,17 @@ export const MarkdownField = ({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  // Opened for typing by key, a note that fits puts the caret at the end; a taller one keeps its start and caret in view.
+  useEffect(() => {
+    if (!autoFocus || caretAt !== null || editor === null) {
+      return;
+    }
+
+    const fits = revealField(editor.view.dom);
+
+    editor.commands.focus(fits ? "end" : "start", { scrollIntoView: false });
+  }, [autoFocus, caretAt, editor]);
 
   // Placed once the words are laid out where the read text was, so the point lands on the same word.
   const placed = useRef(false);

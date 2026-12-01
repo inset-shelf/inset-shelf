@@ -2,12 +2,62 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
+import { itemsConcealed } from "./clipboard-privacy";
+import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
+
 /** A screenshot copied to the clipboard holds a PNG and nothing else; an image copied from an app brings more. */
 const SCREENSHOT_TYPES = new Set(["public.png", "public.tiff"]);
 
 export const isScreenshotClipboard = (types: readonly string[]): boolean =>
   types.includes("public.png") &&
   types.every((type) => SCREENSHOT_TYPES.has(type));
+
+/**
+ * The PNG of the screenshot the clipboard watcher saw at change count `expected`, or null. Electron lists the
+ * formats at once but fetches the PNG from the clipboard as it is when asked for, so a password manager's
+ * copy made in between could be read under the screenshot's list. The change counter must be `expected`
+ * before the list and still `expected` after the PNG: the classification, the private-mark check and the
+ * image are then one and the same copy. A counter that moved or can't be read drops the image.
+ */
+export const readScreenshotPng = async (
+  expected: number,
+  read: () => Promise<readonly MarkedItem[]>,
+  sequence: ClipboardSequence,
+  /** Only a copy that holds the picture and nothing else: an image copied from an app brings more (HTML, text). */
+  pictureOnly = false
+): Promise<Blob | null> => {
+  const at = async (): Promise<number | null> =>
+    await sequence().catch(() => null);
+
+  if ((await at()) !== expected) {
+    return null;
+  }
+
+  const items = await read();
+
+  if (await itemsConcealed(items)) {
+    return null;
+  }
+
+  const item = items.find((candidate) => candidate.types.includes("image/png"));
+
+  if (
+    pictureOnly &&
+    !items.every((candidate) =>
+      candidate.types.every((type) => type === "image/png")
+    )
+  ) {
+    return null;
+  }
+
+  if (item === undefined) {
+    return null;
+  }
+
+  const png = await item.getType("image/png");
+
+  return png instanceof Blob && (await at()) === expected ? png : null;
+};
 
 /** One line from the Windows clipboard helper: a change of the clipboard, and the program that owned it then. */
 const ClipboardChangeSchema = z.object({
@@ -51,23 +101,26 @@ export const isSnip = (change: ClipboardChange): boolean =>
 /**
  * Takes each snip's image off the clipboard, from the Windows helper's lines.
  * The helper names a change's owner when Windows reports the change; `read`
- * gives the image the clipboard holds later, when the line is handled, and
- * says nothing of which change that image is. So the image is the snip's
- * only when no other named program's later change is known once `settle`
- * has waited for its line. The snip's own later changes, under Snipping Tool
- * or no owner, hold its picture still.
+ * gives the image of change `seq` only while the clipboard still holds that
+ * change, and null once it moved on. So a snip whose own second change came
+ * before the read is read at that change: one under Snipping Tool, or one
+ * under no owner while Snipping Tool made the newest named change. The image
+ * is the snip's only when no other named program's later change is known
+ * once `settle` has waited for its line.
  *
  * Three orders no line tells apart. Another program's line that comes later
  * than `settle` waits: its image is taken for the snip. Another program's
  * copy after the read, within `settle`: the snip is left. And a copy Windows
- * names no owner for reads as the snip's own second change.
+ * names no owner for, soon after a snip, reads as the snip's own second
+ * change.
  */
 export const followSnips = <I>(
-  read: () => Promise<I | null>,
+  read: (seq: number) => Promise<I | null>,
   settle: () => Promise<void>
 ): ((line: string) => Promise<I | null>) => {
-  // Windows' count at the newest change of a named program that is not Snipping Tool.
+  // Windows' count at the newest change of a named program that is not Snipping Tool, and at Snipping Tool's newest.
   let others = -1;
+  let snips = -1;
 
   const take = async (line: string): Promise<I | null> => {
     const change = parseClipboardChange(line);
@@ -76,15 +129,17 @@ export const followSnips = <I>(
       return null;
     }
 
-    if (!isSnip(change)) {
-      if (change.owner !== null) {
-        others = Math.max(others, change.seq);
-      }
+    if (isSnip(change)) {
+      snips = Math.max(snips, change.seq);
+    } else if (change.owner !== null) {
+      others = Math.max(others, change.seq);
+    }
 
+    if (!isSnip(change) && (change.owner !== null || others >= snips)) {
       return null;
     }
 
-    const image = await read();
+    const image = await read(change.seq);
 
     if (image === null) {
       return null;

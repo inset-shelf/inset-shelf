@@ -2,6 +2,7 @@ import path from "node:path";
 
 import type { AttachResult } from "@shared/contracts";
 import { OriginSchema } from "@shared/file-origin";
+import { isLocalAbsolutePath } from "@shared/local-path";
 import { ATTACHMENTS_MAX, fitText } from "@shared/shelf";
 import type {
   AttachedImage,
@@ -155,13 +156,22 @@ export const createAttachments = (deps: AttachmentDeps) => {
     name,
   });
 
-  /** Reads one added file into the data folder: a picture as PNG, anything else as itself; or says why it can't. */
+  /**
+   * Reads one added file into the data folder: a picture as PNG, anything else as itself; or says why it can't.
+   * A path that is not on this computer (a network share, a device path) is refused before anything reads it.
+   */
   const prepare = async (filePath: string): Promise<StoredUpload | Problem> => {
     const added = classifyAddedFile(filePath);
     const parsed = OriginSchema.safeParse(filePath);
 
     const from =
       parsed.success && !deps.isCopied(filePath) ? { origin: parsed.data } : {};
+
+    if (!isLocalAbsolutePath(filePath)) {
+      return {
+        problem: `${reasonName(added.name)} isn’t a file on this computer.`,
+      };
+    }
 
     try {
       const info = await deps.stat(filePath);

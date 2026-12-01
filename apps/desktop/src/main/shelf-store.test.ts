@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { fileEntry, textEntry } from "@shared/fixtures/entries";
+import { entry, fileEntry, textEntry } from "@shared/fixtures/entries";
 import {
   AttachmentIdSchema,
   emptyShelf,
@@ -91,6 +91,13 @@ const unreadableShelf = (): string => {
     ],
   });
 };
+
+/** A shelf file in src/shared/fixtures, as text. */
+const fixtureText = async (name: string): Promise<string> =>
+  await readFile(
+    path.join(import.meta.dirname, "../shared/fixtures", name),
+    "utf-8"
+  );
 
 const attachmentsIn = async (dir: string): Promise<string[]> => {
   const names = await readdir(path.join(dir, "attachments"));
@@ -430,7 +437,7 @@ const controllerOn = (store: ShelfStore) => {
 
 /** Each entry's words, else how it came. */
 const texts = (doc: ShelfDoc): string[] =>
-  doc.items.map((entry) => (entry.text === "" ? entry.via : entry.text));
+  doc.items.map((item) => (item.text === "" ? item.via : item.text));
 
 describe("the store under Discard changes and failing file operations (red-team round 8)", () => {
   let dir = "";
@@ -855,6 +862,15 @@ describe("attachments on an item (format 4)", () => {
     expect(parseShelfDocument(v3Text)).toStrictEqual(JSON.parse(golden));
   });
 
+  it.each([
+    ["shelf-v4-archived.json", "shelf-v5-from-v4-archived.json"],
+    ["shelf-v3-archived.json", "shelf-v5-from-v3-archived.json"],
+  ])("reads fixtures/%s as fixtures/%s holds it", async (from, to) => {
+    expect(parseShelfDocument(await fixtureText(from))).toStrictEqual(
+      JSON.parse(await fixtureText(to))
+    );
+  });
+
   it("keeps where a note's attached file was on disk, through a save and a reopen", async () => {
     const origin = "/Users/someone/Quotes/File 1.pdf";
 
@@ -887,6 +903,91 @@ describe("attachments on an item (format 4)", () => {
     }).toStrictEqual({
       opened: [{ ...attachedFile(1, REPORT), origin }],
       reopened: [{ ...attachedFile(1, REPORT), origin }],
+    });
+  });
+
+  it("keeps an archived entry's two attachments, its picture's marks, another entry's file and its linked windows' pictures through the tidy-up", async () => {
+    const store = await openShelfStore(dir, options);
+    const write = async () => await store.writeAttachment(new Uint8Array([1]));
+    const picture = await write();
+    const base = await write();
+    const thumb = await write();
+    const marks = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e01.json";
+    const report = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e02.pdf";
+    const notes = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e03.txt";
+
+    // Named by no shelf file.
+    await write();
+    await writeFile(path.join(dir, "attachments", marks), "{}");
+    await writeFile(path.join(dir, "attachments", report), "pdf");
+    await writeFile(path.join(dir, "attachments", notes), "txt");
+
+    const archived = {
+      archivedAt: "2026-11-20T16:05:00.000Z",
+      archivedFrom: "Inbox",
+      createdAt: "2026-10-22T10:00:00.000Z",
+      sectionId: SECTION,
+      text: "",
+    };
+
+    const image = { heightPx: 720, pixelsPerDip: 1, widthPx: 1152 };
+
+    await store.save({
+      ...store.initial,
+      items: [
+        entry({
+          ...archived,
+          attachments: [
+            {
+              addedAt: archived.createdAt,
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91",
+              image: { ...image, file: picture },
+              kind: "image",
+              name: "Screenshot",
+              pins: [],
+              scene: { base: { ...image, file: base }, file: marks },
+            },
+            {
+              addedAt: archived.createdAt,
+              file: { bytes: 3, name: "Notes.txt", stored: notes },
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b93",
+              kind: "file",
+            },
+          ],
+          id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91",
+          via: "screenshot",
+          windows: [
+            {
+              ...windowRef(captured, WINDOW_ID, options.now()),
+              thumb: { ...image, file: thumb },
+            },
+          ],
+        }),
+        entry({
+          ...archived,
+          archivedSectionGone: true,
+          attachments: [
+            {
+              addedAt: archived.createdAt,
+              file: { bytes: 3, name: "Report.pdf", stored: report },
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b92",
+              kind: "file",
+            },
+          ],
+          id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b92",
+          via: "file",
+        }),
+      ],
+    });
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      archived: reopened.initial.items.map((item) => item.archivedAt),
+      kept: await attachmentsIn(dir),
+    }).toStrictEqual({
+      archived: ["2026-11-20T16:05:00.000Z", "2026-11-20T16:05:00.000Z"],
+      kept: [picture, base, thumb, marks, report, notes].toSorted(),
     });
   });
 

@@ -33,6 +33,7 @@ import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
+  sourceLines,
   STEP_TEXT_MAX,
   withPinLabel,
 } from "@shared/shelf";
@@ -98,6 +99,7 @@ import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
 import { STAND_IN } from "./row-look";
 import { tabTarget } from "./tile-tab";
+import { keysText, useShortcuts } from "./use-shortcuts";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -1254,9 +1256,7 @@ const Content = ({
 interface FieldSpec {
   readonly field: DetailField;
   readonly label: string;
-  readonly icon: typeof File01Icon;
   readonly holds: (item: ShelfItem) => boolean;
-  readonly shortcut?: string;
 }
 
 /** The fields that show once they hold something, in the order details show them and Add to item offers them; until then Add to item offers each. */
@@ -1264,23 +1264,17 @@ const FIELDS: readonly FieldSpec[] = [
   {
     field: "description",
     holds: (item) => item.description !== "",
-    icon: TextAlignLeftIcon,
     label: "Description",
-    shortcut: "CommandOrControl+D",
   },
   {
     field: "steps",
     holds: (item) => item.steps.length > 0,
-    icon: CheckListIcon,
     label: "Next steps",
-    shortcut: "Shift+CommandOrControl+S",
   },
   {
     field: "due",
     holds: (item) => item.due !== null,
-    icon: Calendar03Icon,
     label: "Due",
-    shortcut: "Shift+CommandOrControl+D",
   },
 ];
 
@@ -1307,6 +1301,7 @@ const AddMenu = ({
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
   const chosen = useRef<DetailField | null>(null);
   const picture = firstPicture(item);
+  const keys = useShortcuts();
 
   return (
     <DropdownMenu modal={false}>
@@ -1340,15 +1335,13 @@ const AddMenu = ({
             onSelect={() => {
               chosen.current = spec.field;
             }}
-            shortcut={spec.shortcut}
+            shortcut={keys[spec.field] ?? undefined}
           >
-            <HugeiconsIcon icon={spec.icon} />
             {spec.label}
           </DropdownMenuItem>
         ))}
         {addable.length > 0 ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem onSelect={onLinkWindow}>
-          <HugeiconsIcon icon={AppWindowIcon} />
           Link Window…
         </DropdownMenuItem>
         {picture === null ? null : (
@@ -1357,7 +1350,6 @@ const AddMenu = ({
               onOpenAttachment(picture.id, true);
             }}
           >
-            <HugeiconsIcon icon={Location01Icon} />
             Add Pins…
           </DropdownMenuItem>
         )}
@@ -1376,7 +1368,7 @@ const DetailsHeader = ({
 }: Pick<DetailsProps, "onBack" | "onHide" | "onMenu"> & {
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) => (
-  <header className="drag-region flex h-12 shrink-0 items-center gap-1 px-2">
+  <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -1455,67 +1447,72 @@ const DueField = ({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onApply: (op: ShelfOp) => void;
-}) => (
-  <Field icon={Calendar03Icon} label="Due">
-    <div className="flex min-h-7 items-center">
-      {/* The × sits inside the chip's tint, as in the other Inset apps. */}
-      <span
-        className={cn(
-          "inline-flex h-6 shrink-0 items-center rounded-md text-xs font-medium whitespace-nowrap tabular-nums",
-          item.due !== null && dueTone(item.due, now)
-        )}
-      >
-        <DueMenu
-          due={item.due}
-          now={now}
-          onOpenChange={onOpenChange}
-          onSet={(due) => {
-            onApply({ due, id: item.id, type: "setDue" });
-          }}
-          open={open}
+}) => {
+  const keys = keysText(useShortcuts().due);
+
+  return (
+    <Field icon={Calendar03Icon} label="Due">
+      <div className="flex min-h-7 items-center">
+        {/* The × sits inside the chip's tint. */}
+        <span
+          className={cn(
+            "inline-flex h-6 shrink-0 items-center rounded-md text-xs font-medium whitespace-nowrap tabular-nums",
+            item.due !== null && dueTone(item.due, now)
+          )}
         >
-          {item.due === null ? (
+          <DueMenu
+            due={item.due}
+            keys={keys}
+            now={now}
+            onOpenChange={onOpenChange}
+            onSet={(due) => {
+              onApply({ due, id: item.id, type: "setDue" });
+            }}
+            open={open}
+          >
+            {item.due === null ? (
+              <button
+                className={buttonVariants({ size: "xs", variant: "outline" })}
+                type="button"
+              >
+                <HugeiconsIcon data-icon="inline-start" icon={Calendar03Icon} />
+                Set Due
+              </button>
+            ) : (
+              <button
+                aria-label={`${dueLabel(item.due, now)}. Change Due`}
+                className="focus-visible:ring-ring/50 flex h-full items-center gap-1 rounded-md pr-0.5 pl-1.5 outline-none focus-visible:ring-3"
+                title={dueLabel(item.due, now)}
+                type="button"
+              >
+                <HugeiconsIcon
+                  className="shrink-0"
+                  icon={Calendar03Icon}
+                  size={11}
+                  strokeWidth={2}
+                />
+                {dueChipText(item.due, now)}
+              </button>
+            )}
+          </DueMenu>
+          {item.due === null ? null : (
             <button
-              className={buttonVariants({ size: "xs", variant: "outline" })}
+              aria-label="Clear Due"
+              className="focus-visible:ring-ring/50 grid h-full w-6 place-items-center rounded-md opacity-70 outline-none hover:opacity-100 focus-visible:ring-3"
+              onClick={() => {
+                onApply({ due: null, id: item.id, type: "setDue" });
+              }}
+              title="Clear Due"
               type="button"
             >
-              <HugeiconsIcon data-icon="inline-start" icon={Calendar03Icon} />
-              Set Due
-            </button>
-          ) : (
-            <button
-              aria-label={`${dueLabel(item.due, now)}. Change Due`}
-              className="focus-visible:ring-ring/50 flex h-full items-center gap-1 rounded-md pr-0.5 pl-1.5 outline-none focus-visible:ring-3"
-              title={dueLabel(item.due, now)}
-              type="button"
-            >
-              <HugeiconsIcon
-                className="shrink-0"
-                icon={Calendar03Icon}
-                size={11}
-                strokeWidth={2}
-              />
-              {dueChipText(item.due, now)}
+              <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
             </button>
           )}
-        </DueMenu>
-        {item.due === null ? null : (
-          <button
-            aria-label="Clear Due"
-            className="focus-visible:ring-ring/50 grid h-full w-6 place-items-center rounded-md opacity-70 outline-none hover:opacity-100 focus-visible:ring-3"
-            onClick={() => {
-              onApply({ due: null, id: item.id, type: "setDue" });
-            }}
-            title="Clear Due"
-            type="button"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
-          </button>
-        )}
-      </span>
-    </div>
-  </Field>
-);
+        </span>
+      </div>
+    </Field>
+  );
+};
 
 const addedText = (item: ShelfItem): string => {
   const created = new Date(item.createdAt);
@@ -1565,7 +1562,7 @@ const FolderLink = ({
   );
 };
 
-/** Where the item came from (for the picked attachment, its folder, which shows it in Finder) and the links copied with it; nothing when there are none. */
+/** Where the item came from (for the picked attachment, its folder, which shows it in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
@@ -1603,6 +1600,19 @@ const SourceField = ({
               }}
             />
           </div>
+        )}
+        {sourceLines(item.context).length === 0 ? null : (
+          // The line above is shortened to fit: here the whole window title, app and address, to read or select.
+          <ul aria-label="Whole source" className="flex flex-col gap-0.5">
+            {sourceLines(item.context).map((line) => (
+              <li
+                className="text-muted-foreground text-xs leading-snug break-all select-text"
+                key={line}
+              >
+                {line}
+              </li>
+            ))}
+          </ul>
         )}
         {item.links.length > 0 ? (
           <LinkList

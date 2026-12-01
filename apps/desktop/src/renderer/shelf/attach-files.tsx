@@ -5,7 +5,7 @@ import type { AttachmentId, ItemId, ShelfItem } from "@shared/shelf";
 import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 
-import { filePath, shelfBridge } from "@/shared/bridge";
+import { addFiles, addFilesTo, shelfBridge } from "@/shared/bridge";
 
 import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { DROP_LOOK } from "./use-attach-drop";
@@ -18,28 +18,16 @@ const api = shelfBridge();
 
 const TOO_MANY = `Drop or paste up to ${DROPPED_PATHS_MAX} files at a time.`;
 
-/** The paths of files dropped or pasted in; none for files without one, such as an image copied from a page. */
-const pathsOf = (files: readonly File[]): string[] =>
-  files.flatMap((file) => {
-    const found = filePath(file);
-
-    return found === "" ? [] : [found];
-  });
-
 /** Files dropped or pasted in: by path when they have one, else as image bytes (an image copied from a page). Main's notice says how it went once they are on disk. */
 const addDataFiles = async (files: readonly File[]): Promise<void> => {
-  const paths = pathsOf(files);
-
   // Main takes no more than this at once.
-  if (paths.length > DROPPED_PATHS_MAX) {
+  if (files.length > DROPPED_PATHS_MAX) {
     toast.error(`Nothing was added. ${TOO_MANY}`, { duration: NOTICE_MS });
 
     return;
   }
 
-  if (paths.length > 0) {
-    api.addFiles(paths);
-
+  if ((await addFiles(files)) !== null) {
     return;
   }
 
@@ -57,15 +45,15 @@ const attachDataFiles = async (
   id: ItemId,
   files: readonly File[]
 ): Promise<AttachResult | null> => {
-  const paths = pathsOf(files);
-
   // Main takes no more than this at once.
-  if (paths.length > DROPPED_PATHS_MAX) {
+  if (files.length > DROPPED_PATHS_MAX) {
     return { attached: [], message: `Nothing was attached. ${TOO_MANY}` };
   }
 
-  if (paths.length > 0) {
-    return await api.addFilesTo({ id, paths });
+  const added = await addFilesTo(id, files);
+
+  if (added !== null) {
+    return added;
   }
 
   const images = await Promise.all(

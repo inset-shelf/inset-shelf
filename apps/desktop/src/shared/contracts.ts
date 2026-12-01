@@ -1,25 +1,43 @@
 import { z } from "zod";
 
+import type { CaptureDetails } from "./capture-details";
 import type { CodeEditor } from "./code-editors";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
 import { defineContract, event, invoke, out, send } from "./ipc";
+import { ShortcutIdSchema } from "./keybindings";
+import type { ShortcutsView } from "./keybindings";
+import { isLocalAbsolutePath } from "./local-path";
 import { HandOffChoiceSchema, PermissionIdSchema } from "./onboarding";
 import type { OnboardingView } from "./onboarding";
 import { WHY_MAX } from "./pill";
 import type { PillView } from "./pill";
-import { SettingsSchema } from "./settings";
+import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
 import {
   AttachmentIdSchema,
+  DESCRIPTION_MAX,
+  DueSchema,
+  ArchiveWindowOpSchema,
   ItemIdSchema,
   PinsSchema,
+  SECTION_NAME_MAX,
+  SectionIdSchema,
   ShelfOpSchema,
+  STEP_TEXT_MAX,
+  STEPS_MAX,
+  TEXT_MAX,
   WindowIdSchema,
 } from "./shelf";
-import type { AttachmentId, ItemId, ShelfDoc } from "./shelf";
+import type {
+  AttachmentId,
+  ItemContext,
+  ItemId,
+  SectionId,
+  ShelfDoc,
+} from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
-import type { TutorialView } from "./tutorial";
+import type { ReleaseNotes, TutorialView } from "./tutorial";
 
 export type Permission = "granted" | "missing" | "notNeeded";
 
@@ -128,6 +146,7 @@ export type ItemAction =
   | "toggleDone"
   | "previousSection"
   | "nextSection"
+  | "archive"
   | "remove";
 
 export type ShelfCommand =
@@ -143,7 +162,8 @@ export type ShelfCommand =
   | { readonly kind: "selectAll" }
   /** Edit › Clear Checked Items: the shelf asks first. */
   | { readonly kind: "clearDone" }
-  | { readonly kind: "newNote" }
+  /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
+  | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
   | { readonly kind: "copy" }
@@ -179,8 +199,15 @@ const PASTE_MAX_BYTES = 30 * 1024 * 1024;
 /** The most files one drop or paste hands main by path: the page says so for more, and main refuses them. */
 export const DROPPED_PATHS_MAX = 50;
 
-const DroppedPathsSchema = z
-  .array(z.string().min(1).max(4096))
+/** Paths of files the user dropped, pasted or picked; each must be an absolute local path. */
+const LocalPathsInput = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(4096)
+      .refine(isLocalAbsolutePath, "Not an absolute local path")
+  )
   .min(1)
   .max(DROPPED_PATHS_MAX);
 
@@ -199,11 +226,11 @@ const tutorialMethods = {
 const attachmentMethods = {
   /** The file dialog, for files to attach to this item. */
   pickFilesFor: send(ItemIdSchema),
-  /** Files dropped on an item's row, by path; main reads them. */
+  /** Files dropped on an item's row, by path; main reads them. Hidden from the page like addFiles: it reaches main only through insetFiles.addTo. */
   addFilesTo: invoke(
     z.object({
       id: ItemIdSchema,
-      paths: DroppedPathsSchema,
+      paths: LocalPathsInput,
     }),
     out<AttachResult>()
   ),
@@ -257,6 +284,8 @@ export const shelfContract = defineContract({
     view: event<ShelfView>(),
     /** Main showed the shelf: the page puts the caret in the note field unless something is under way. */
     shown: event<null>(),
+    /** The keyboard shortcuts changed, here or by a reset. */
+    shortcuts: event<ShortcutsView>(),
     ...tutorialEvents,
   },
   global: "insetShelf",
@@ -267,6 +296,10 @@ export const shelfContract = defineContract({
     gettingStarted: send(z.void()),
     /** Show Me Around in the ⋯ menu (Windows): the walkthrough. */
     showMeAround: send(z.void()),
+    /** What's New in the ⋯ menu (Windows): the card comes back. */
+    whatsNew: send(z.void()),
+    /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
+    openChangelog: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.
@@ -279,8 +312,33 @@ export const shelfContract = defineContract({
         tone: z.enum(["done", "failed"]),
       })
     ),
-    /** Files dropped or pasted into the shelf, by path; main reads them, and its notice says how it went once they are on disk. */
-    addFiles: send(DroppedPathsSchema),
+    getShortcuts: invoke(z.void(), out<ShortcutsView>()),
+    /** New keys for a shortcut, null to remove them; refused when they don't fit or are taken. */
+    setShortcut: invoke(
+      z.object({
+        binding: z.string().min(1).max(80).nullable(),
+        id: ShortcutIdSchema,
+      }),
+      out<ActionResult>()
+    ),
+    /** Puts a shortcut back to its default, or every shortcut (null). */
+    resetShortcut: invoke(ShortcutIdSchema.nullable(), out<ActionResult>()),
+    /**
+     * Keyboard Shortcuts is recording new keys (true) or stopped: meanwhile
+     * the global shortcuts and double taps are let go, so the keys reach the page.
+     */
+    recordingShortcut: send(z.boolean()),
+    /**
+     * Files dropped or pasted into the shelf, by path; main reads them, and its
+     * notice says how it went once they are on disk. NOT reachable from the
+     * page: the shelf preload hides this method (HIDDEN_METHODS in
+     * src/preload/shelf.ts) and exposes insetFiles.add(files: File[]) instead,
+     * which turns each File into its path with webUtils.getPathForFile (only
+     * a file the user dropped or picked has one). The path strings exist only
+     * between the preload and main; main re-checks each is an absolute local
+     * path and a regular file.
+     */
+    addFiles: invoke(LocalPathsInput, out<ActionResult>()),
     apply: send(ShelfOpSchema),
     /** The file dialog, from the "+" in the note field. */
     attachFiles: send(z.void()),
@@ -289,6 +347,8 @@ export const shelfContract = defineContract({
     copyList: invoke(z.array(ItemIdSchema).min(1).max(1000), out<CopyResult>()),
     /** The item's words and the page it came from, as text, with its metadata when it has any. */
     copyWithLink: invoke(ItemIdSchema, out<CopyResult>()),
+    /** The window title, app and address the item came from, whole, as text. */
+    copySource: invoke(ItemIdSchema, out<CopyResult>()),
     /** The item's title, words, page and every piece of metadata, as text. */
     copyDetails: invoke(ItemIdSchema, out<CopyResult>()),
     /** File › New Window Link…: the picker, in its own window; picking makes a note. */
@@ -326,6 +386,8 @@ export const shelfContract = defineContract({
     openLink: send(
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
+    /** Opens the Archive window, optionally pre-filtered to a search query. */
+    openArchive: send(z.string().max(500).optional()),
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
@@ -353,6 +415,51 @@ export type ToastView = PillView;
 
 export type { PillView } from "./pill";
 
+export interface SectionSummary {
+  readonly id: SectionId;
+  readonly name: string;
+}
+
+/** Raw accelerators (toggleShelf may be a double tap), formatted where shown; null when unset. */
+export interface AddMenuShortcuts {
+  readonly attachFiles: string | null;
+  readonly description: string | null;
+  readonly due: string | null;
+  readonly steps: string | null;
+  readonly takeScreenshot: string | null;
+  readonly toggleShelf: string | null;
+  readonly newDrawing: string | null;
+  readonly newWindowLink: string | null;
+}
+
+export interface CaptureSelection {
+  readonly text: string;
+  readonly context: ItemContext | null;
+}
+
+/** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
+export interface CaptureDraft {
+  readonly text: string;
+  readonly details: CaptureDetails | null;
+}
+
+/** What the floating Quick Capture window shows. */
+export interface CaptureView {
+  readonly seq: number;
+  readonly selection: CaptureSelection | null;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
+  /** The draft put aside before an attach, drawing, link, or screenshot, put back in the fields. */
+  readonly draft?: CaptureDraft;
+  /** Why the window came back, as after a screenshot that could not be saved. */
+  readonly error?: string;
+}
+
+export type CaptureSubmitResult =
+  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: false; readonly message: string };
+
 /** A new screenshot on its card beside the shelf. */
 export interface ScreenshotView {
   /** Changes with every screenshot; actions name it, so they never reach a newer one. */
@@ -362,6 +469,9 @@ export interface ScreenshotView {
   readonly heightPx: number;
   /** Where its save stands. */
   readonly save: ShotSave;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -406,6 +516,129 @@ const WhyTextSchema = z.object({
   text: z.string().max(WHY_MAX),
 });
 
+const ScreenshotSaveInput = z.object({
+  note: z.string().max(TEXT_MAX).optional(),
+  sectionId: SectionIdSchema.optional(),
+  seq: Seq,
+});
+
+const CaptureDetailsFields = {
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  due: DueSchema.nullable().optional(),
+  steps: z
+    .array(z.string().max(STEP_TEXT_MAX))
+    .max(STEPS_MAX)
+    .readonly()
+    .optional(),
+};
+
+/** What the page holds when an action hides it; main keeps it aside for the next open. */
+const CaptureDraftInput = z.object({
+  details: z.object(CaptureDetailsFields).nullable(),
+  keepSelection: z.boolean(),
+  text: z.string().max(TEXT_MAX),
+});
+
+const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
+
+interface OpenShelfCommand {
+  readonly kind: "openShelf";
+}
+
+/** The menu's Attach Files, New Drawing and New Window Link, run through the page's seq guard. */
+interface CaptureMenuCommand {
+  readonly kind:
+    | "attachFiles"
+    | "description"
+    | "due"
+    | "newDrawing"
+    | "newWindowLink"
+    | "steps"
+    | "takeScreenshot";
+}
+
+/** Main asks for the page's draft; the reply names `request`, so a late answer to an earlier ask is not taken for this one. */
+interface StashDraftCommand {
+  readonly kind: "stashDraft";
+  readonly request: number;
+}
+
+/** Something main asks the capture page to do; a new kind is one more `|` member. */
+export type CaptureCommand =
+  | OpenShelfCommand
+  | StashDraftCommand
+  | CaptureMenuCommand;
+
+export const captureContract = defineContract({
+  events: {
+    command: event<CaptureCommand>(),
+    view: event<CaptureView | null>(),
+  },
+  global: "insetCapture",
+  methods: {
+    /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
+    addFiles: invoke(LocalPathsInput, out<ActionResult>()),
+    attachFiles: send(CaptureActionInput),
+    /** Creates the section (or picks it if it exists) and makes it active. */
+    createSection: send(
+      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
+    ),
+    dismiss: send(Seq),
+    fitHeight: send(z.number().int().min(80).max(700)),
+    getView: invoke(z.void(), out<CaptureView | null>()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(CaptureActionInput),
+    newWindowLink: send(CaptureActionInput),
+    /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
+    openShelf: send(CaptureActionInput),
+    pasteImage: invoke(
+      z.object({
+        bytes: z
+          .instanceof(Uint8Array)
+          .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
+    selectSection: send(SectionIdSchema),
+    setHasDraft: send(z.boolean()),
+    /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
+    stashDraft: send(
+      z.object({
+        draft: CaptureDraftInput,
+        request: z.number().int(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      })
+    ),
+    /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
+    takeScreenshot: invoke(
+      z.object({
+        draft: CaptureDraftInput,
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
+    submit: invoke(
+      z.object({
+        ...CaptureDetailsFields,
+        keepSelection: z.boolean(),
+        sectionId: SectionIdSchema,
+        seq: Seq,
+        text: z.string().max(TEXT_MAX),
+      }),
+      out<CaptureSubmitResult>()
+    ),
+  },
+  name: "capture",
+});
+
+export type CaptureContract = typeof captureContract;
+
 export const toastContract = defineContract({
   events: { view: event<ToastView>() },
   global: "insetToast",
@@ -440,11 +673,12 @@ export const screenshotContract = defineContract({
   global: "insetScreenshot",
   methods: {
     ...tutorialMethods,
-    addToShelf: send(Seq),
+    addToShelf: send(ScreenshotSaveInput),
     /** The only Retry adding to “…”: main refuses it once the shelf shows the screenshot on another item, or on none. */
     addToItem: send(z.object({ id: ItemIdSchema, seq: Seq })),
     /** Adds it to the shelf and opens it to draw on. */
-    annotate: send(Seq),
+    annotate: send(ScreenshotSaveInput),
+    attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
@@ -452,10 +686,18 @@ export const screenshotContract = defineContract({
     hold: send(Seq),
     /** The pointer is on the card, which then stays. */
     hover: send(z.boolean()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(Seq),
+    newWindowLink: send(Seq),
+    openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. */
-    startDrag: send(Seq),
+    selectSection: send(SectionIdSchema),
+    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
+    startDrag: send(ScreenshotSaveInput),
+    /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
+    captioned: send(z.boolean()),
+    typing: send(z.boolean()),
   },
   name: "screenshot",
 });
@@ -554,13 +796,20 @@ export const settingsContract = defineContract({
     close: send(z.void()),
     getView: invoke(z.void(), out<SettingsView>()),
     /** The page's height, so the window fits it without empty space. */
-    fitHeight: send(z.number().int().min(120).max(1200)),
+    fitHeight: send(z.number().int().min(120).max(4000)),
+    /** Opens one of the privacy panes in System Settings (macOS). */
+    openPane: send(z.enum(PRIVACY_PANES)),
     /** Reset Tutorial: the checklist and hints start over. */
     resetTutorial: send(z.void()),
+    /** Shows the folder holding the shelf, its attachments and the settings. */
+    showDataFolder: send(z.void()),
+    /** The website's privacy page, in the browser. */
+    openPrivacyPolicy: send(z.void()),
     setOpenAtLogin: send(z.boolean()),
     /** Show tips: the tutorial's one-time hints. */
     setTips: send(z.boolean()),
-    update: send(SettingsSchema.partial()),
+    /** Shortcuts are changed in the shelf's Keyboard Shortcuts, where they are checked first. */
+    update: send(SettingsSchema.omit({ shortcuts: true }).partial()),
   },
   name: "settings",
 });
@@ -644,6 +893,67 @@ export const onboardingContract = defineContract({
 });
 
 export type OnboardingContract = typeof onboardingContract;
+
+export interface ArchiveView {
+  readonly doc: ShelfDoc;
+  /** The user's home folder, so a file's folder is searched from "~"; absent where it is not known. */
+  readonly home?: string;
+  /** Initial search query pushed when opening Archive from a Shelf search hint. */
+  readonly initialQuery: {
+    readonly query: string;
+    readonly seq: number;
+  } | null;
+}
+
+export type ArchiveCommand =
+  | { readonly kind: "copy" }
+  | { readonly kind: "find" }
+  | { readonly kind: "undo" };
+
+/** The Archive window: archived items to read, restore or delete. */
+export const archiveContract = defineContract({
+  events: {
+    command: event<ArchiveCommand>(),
+    view: event<ArchiveView>(),
+  },
+  global: "insetArchive",
+  methods: {
+    apply: send(ArchiveWindowOpSchema),
+    close: send(z.void()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
+    getView: invoke(z.void(), out<ArchiveView>()),
+    menuOpen: send(z.boolean()),
+    nativeEdit: send(z.enum(["copy", "undo"])),
+    openLink: send(
+      z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
+    ),
+    reopenWindow: send(
+      z.object({ id: ItemIdSchema, windowId: WindowIdSchema.optional() })
+    ),
+  },
+  name: "archive",
+});
+
+export type ArchiveContract = typeof archiveContract;
+
+/** The Changelog window: every release up to the installed one, newest first. */
+export interface ChangelogView {
+  /** The version installed, as package.json writes it. */
+  readonly current: string;
+  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+}
+
+export const changelogContract = defineContract({
+  events: {},
+  global: "insetChangelog",
+  methods: {
+    close: send(z.void()),
+    getView: invoke(z.void(), out<ChangelogView>()),
+  },
+  name: "changelog",
+});
+
+export type ChangelogContract = typeof changelogContract;
 
 export type ShelfContract = typeof shelfContract;
 

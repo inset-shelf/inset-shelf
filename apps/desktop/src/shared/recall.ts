@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { codeEditor, titleParts } from "./code-editors";
 import type { ShelfHere } from "./contracts";
-import { parseComposer } from "./shelf";
+import { activeItems, parseComposer } from "./shelf";
 import type {
   ItemContext,
   ItemGroup,
@@ -189,13 +189,13 @@ const fromHere = (item: ShelfItem, front: PlaceSource): boolean =>
   (item.context !== null && samePlace(item.context, front) !== null) ||
   item.windows.some((window) => samePlace(window, front) !== null);
 
-/** The open items from the front window, in shelf order. Done items and attachments, which hold no source, add nothing. */
+/** The open items from the front window, in shelf order. Done and archived items, and attachments, which hold no source, add nothing. */
 export const itemsFrom = (
   doc: ShelfDoc,
   front: PlaceSource
 ): readonly ItemId[] =>
   doc.sections.flatMap((section) =>
-    doc.items
+    activeItems(doc)
       .filter(
         (item) =>
           item.sectionId === section.id && !item.done && fromHere(item, front)
@@ -258,7 +258,7 @@ const madeHere = (item: ShelfItem, opening: Opening): boolean => {
 /** Every item this opening names: its own, deleted ones too, and each note typed under the chip since, checked ones too, and each open item from the window since. */
 const namedBy = (opening: Opening, doc: ShelfDoc): ShelfHere => {
   const kept = new Set(opening.here.ids);
-  const typed = doc.items.filter((item) => madeHere(item, opening));
+  const typed = activeItems(doc).filter((item) => madeHere(item, opening));
 
   const since = [
     ...new Set([
@@ -275,7 +275,7 @@ const namedBy = (opening: Opening, doc: ShelfDoc): ShelfHere => {
 /** The shelf's here for this opening: the items it names that are on the shelf now, so the chip counts no deleted one. */
 export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
   const here = namedBy(opening, doc);
-  const held = new Set(doc.items.map((item) => item.id));
+  const held = new Set(activeItems(doc).map((item) => item.id));
 
   return { ...here, ids: here.ids.filter((id) => held.has(id)) };
 };
@@ -310,7 +310,7 @@ export const openingAt = (
   }
 
   const named = new Set(namedBy(opening, doc).ids);
-  const left = doc.items.filter((item) => named.has(item.id));
+  const left = activeItems(doc).filter((item) => named.has(item.id));
 
   if (
     (named.size > 0 && left.length === 0) ||
@@ -353,7 +353,7 @@ export const typedNote = (
 
 /** Some open item has a source to match, so the front window is worth reading at all. An empty shelf costs nothing. */
 export const hasPlaces = (doc: ShelfDoc): boolean =>
-  doc.items.some(
+  activeItems(doc).some(
     (item) => !item.done && (item.context !== null || item.windows.length > 0)
   );
 
@@ -364,7 +364,7 @@ export const hasPlaces = (doc: ShelfDoc): boolean =>
  */
 export const holdsPagesFrom = (doc: ShelfDoc, app: string | null): boolean =>
   app !== null &&
-  doc.items.some(
+  activeItems(doc).some(
     (item) =>
       !item.done &&
       ((item.context?.app === app &&

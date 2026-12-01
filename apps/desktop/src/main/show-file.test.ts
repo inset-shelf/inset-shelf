@@ -46,6 +46,19 @@ describe(showFile, () => {
     expect(asked.asked).toStrictEqual([`reveal ${origin}`]);
   });
 
+  it("asks nothing of the system for a file on a network share", async () => {
+    const share = "\\\\server\\share\\Specs\\a.pdf";
+
+    const asked = system({
+      [share]: "gone",
+      "\\\\server\\share\\Specs": "folder",
+    });
+
+    await showFile(share, asked);
+
+    expect(asked.asked).toStrictEqual([]);
+  });
+
   it("shows the file when the disk won't say whether it is there", async () => {
     const asked = system({ [MAC]: "unsure" });
 
@@ -84,6 +97,33 @@ describe(showFile, () => {
       "open /Users/someone/Projects",
     ]);
   });
+
+  it.each([
+    ["/Applications/Foo.app/x.txt", "/Applications/Foo.app"],
+    ["/Applications/Foo.APP/x.txt", "/Applications/Foo.APP"],
+    [
+      "/Applications/Foo.app/Contents/Resources/x.txt",
+      "/Applications/Foo.app/Contents/Resources",
+    ],
+    [
+      "/Applications/Foo.app/Contents/../x.txt",
+      "/Applications/Foo.app/Contents/..",
+    ],
+    ["C:\\Apps\\Foo.app\\x.txt", "C:\\Apps\\Foo.app"],
+    ["C:/Apps/Foo.app/Contents/x.txt", "C:/Apps/Foo.app/Contents"],
+  ])(
+    "shows the folder of %s, an app or in one, and never opens it",
+    async (origin, folder) => {
+      const asked = system({ [folder]: "folder" });
+
+      await showFile(origin, asked);
+
+      expect(asked.asked).toStrictEqual([
+        "say x.txt is no longer at this path, so Inset shows its folder",
+        `reveal ${folder}`,
+      ]);
+    }
+  );
 
   it("says so when the folder won't open", async () => {
     const asked = system(

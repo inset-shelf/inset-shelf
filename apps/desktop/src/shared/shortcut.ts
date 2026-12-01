@@ -1,8 +1,4 @@
-/** Control+Alt combinations: rarely bound by other apps, and free of the input-source keys on macOS. */
-export const TOGGLE_ACCELERATOR = "Control+Alt+S";
-
 export interface ShortcutLabels {
-  readonly toggle: string;
   readonly doubleShift: string;
   readonly copy: string;
   /** The system's own screenshot keys: a screenshot taken with them shows a card to keep it. */
@@ -11,19 +7,21 @@ export interface ShortcutLabels {
 
 export const shortcutLabels = (isMac: boolean): ShortcutLabels =>
   isMac
-    ? { copy: "⌘C", doubleShift: "⇧ ⇧", screenshot: "⇧⌘4", toggle: "⌃⌥S" }
+    ? { copy: "⌘C", doubleShift: "⇧ ⇧", screenshot: "⇧⌘4" }
     : {
         copy: "Ctrl+C",
         doubleShift: "Shift Shift",
         screenshot: "Win+Shift+S",
-        toggle: "Ctrl+Alt+S",
       };
 
 const MAC_KEYS = new Map([
   ["Alt", "⌥"],
   ["Backspace", "⌫"],
+  ["Command", "⌘"],
   ["CommandOrControl", "⌘"],
   ["Control", "⌃"],
+  ["Delete", "⌦"],
+  ["Plus", "+"],
   ["Down", "↓"],
   ["Enter", "↩"],
   ["Esc", "Esc"],
@@ -37,7 +35,9 @@ const OTHER_KEYS = new Map([
   ["Backspace", "Del"],
   ["CommandOrControl", "Ctrl"],
   ["Control", "Ctrl"],
+  ["Command", "Win"],
   ["Down", "↓"],
+  ["Plus", "Plus"],
   ["Left", "←"],
   ["Right", "→"],
   ["Up", "↑"],

@@ -13,12 +13,15 @@ import { app, clipboard, nativeImage } from "electron";
 import type { NativeImage } from "electron";
 import { z } from "zod";
 
+import { isConcealedClipboard } from "./clipboard-privacy";
+import type { ClipboardSequence } from "./clipboard-privacy";
 import { followFolder } from "./follow-folder";
 import type { FolderFollower } from "./follow-folder";
 import {
   followSnips,
   inTurn,
   isScreenshotClipboard,
+  readScreenshotPng,
   sightSnip,
   snipPicture,
   snipPixels,
@@ -26,7 +29,7 @@ import {
 import type { SnipSeen, SnipShown, SnipSighting } from "./screenshot-clipboard";
 
 /**
- * Prints the clipboard's types, as JSON, each time it changes; it stops on
+ * Prints the clipboard's change count and types, as JSON, each time it changes; it stops on
  * its own once Inset Shelf is gone (its parent becomes launchd).
  */
 const CLIPBOARD_SCRIPT = `
@@ -35,17 +38,18 @@ ObjC.bindFunction("getppid", ["int", []]);
 function run() {
   var board = $.NSPasteboard.generalPasteboard;
   var out = $.NSFileHandle.fileHandleWithStandardOutput;
-  var last = board.changeCount;
+  // JXA bridges 64-bit NSInteger as a string; convert so JSON emits a number.
+  var last = Number(board.changeCount);
   while ($.getppid() !== 1) {
     delay(0.3);
-    var count = board.changeCount;
+    var count = Number(board.changeCount);
     if (count !== last) {
       last = count;
       // Each item's own types: the board's list adds converted and legacy names.
       var items = board.pasteboardItems.js;
       var types = [];
       for (var i = 0; i < items.length; i++) types = types.concat(ObjC.deepUnwrap(items[i].types) || []);
-      out.writeData($(JSON.stringify(types) + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
+      out.writeData($(JSON.stringify({ count: count, types: types }) + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
     }
   }
 }
@@ -358,20 +362,23 @@ const loadWritten = async (
   return await loadWritten(file, attempts - 1);
 };
 
-/** The PNG on the clipboard as an image, or null. */
-const readClipboardImage = async (): Promise<NativeImage | null> => {
+/** The screenshot's PNG on the clipboard as an image, read while the clipboard still holds change `count`; or null. */
+const readClipboardImage = async (
+  count: number,
+  sequence: ClipboardSequence,
+  pictureOnly = false
+): Promise<NativeImage | null> => {
   try {
-    const items = await clipboard.read();
-
-    const item = items.find((candidate) =>
-      candidate.types.includes("image/png")
+    const blob = await readScreenshotPng(
+      count,
+      async () => await clipboard.read(),
+      sequence,
+      pictureOnly
     );
 
-    if (item === undefined) {
+    if (blob === null) {
       return null;
     }
-
-    const blob = await item.getType("image/png");
 
     const image = nativeImage.createFromBuffer(
       Buffer.from(await blob.arrayBuffer())
@@ -384,17 +391,20 @@ const readClipboardImage = async (): Promise<NativeImage | null> => {
 };
 
 const isScreenCapture = async (file: string): Promise<boolean> => {
-  const attributes = await run("/usr/bin/xattr", [file]);
+  const attributes = await run("/usr/bin/xattr", ["--", file]);
 
   return attributes.split("\n").includes(SCREEN_CAPTURE_MARK);
 };
 
-/** One line from the macOS clipboard watcher: the clipboard's types. */
-const TypesSchema = z.array(z.string());
+/** One line from the macOS clipboard watcher: the clipboard's change count and types. */
+const ChangeSchema = z.object({
+  count: z.number().int(),
+  types: z.array(z.string()),
+});
 
-const parseTypes = (line: string): readonly string[] | null => {
+const parseChange = (line: string): z.infer<typeof ChangeSchema> | null => {
   try {
-    const parsed = TypesSchema.safeParse(JSON.parse(line));
+    const parsed = ChangeSchema.safeParse(JSON.parse(line));
 
     return parsed.success ? parsed.data : null;
   } catch {
@@ -408,6 +418,8 @@ export interface ScreenshotEvents {
   readonly onScreenshot: (image: NativeImage, file: string | null) => void;
   /** A screenshot told of without a file, a snip on the Windows clipboard, was then saved as this file. */
   readonly onSaved: (image: NativeImage, file: string) => void;
+  /** The clipboard's change counter, so the screenshot read is the copy the watcher saw. */
+  readonly sequence: ClipboardSequence;
 }
 
 /** A sighting with its image: the card that shows a snip is known by it. */
@@ -468,6 +480,7 @@ const readScreenshotFile = async (
 export const createScreenshotWatcher = ({
   onSaved,
   onScreenshot,
+  sequence,
 }: ScreenshotEvents): ScreenshotWatcher => {
   let running = false;
   let child: ChildProcess | null = null;
@@ -488,24 +501,30 @@ export const createScreenshotWatcher = ({
   };
 
   const onClipboard = async (line: string): Promise<void> => {
-    const types = parseTypes(line);
+    const change = parseChange(line);
 
+    // A password manager's copy (concealed or transient) is never looked at, let alone read.
     if (
       Date.now() < ignoreUntil ||
-      types === null ||
-      !isScreenshotClipboard(types)
+      change === null ||
+      isConcealedClipboard(change.types) ||
+      !isScreenshotClipboard(change.types)
     ) {
       return;
     }
 
-    const image = await readClipboardImage();
+    const image = await readClipboardImage(change.count, sequence);
 
     if (image !== null) {
       onScreenshot(image, null);
     }
   };
 
-  const takeSnip = followSnips(readClipboardImage, settleSnip);
+  // Only a picture Snipping Tool put there alone, as Quick Capture's own snip is read.
+  const takeSnip = followSnips(
+    async (seq) => await readClipboardImage(seq, sequence, true),
+    settleSnip
+  );
   // Files reach `sight` in the order they were noticed, though one decodes late. The clipboard's changes do without: each is read long before the next snip.
   const fileInTurn = inTurn();
 

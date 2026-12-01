@@ -1,9 +1,9 @@
 import {
   AppWindowIcon,
   Calendar03Icon,
-  CalendarRemove01Icon,
   CheckListIcon,
   Location01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
@@ -21,8 +21,7 @@ import {
 } from "@shared/due";
 import type { DueBucket } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
-import type { Pin, Step, WindowRef } from "@shared/shelf";
-import { keyText } from "@shared/shortcut";
+import type { Pin, ShelfItem, Step, WindowRef } from "@shared/shelf";
 import { windowName } from "@shared/window-title";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -53,8 +52,15 @@ import { Truncated } from "@/shared/clamp";
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 
-import { filledSteps, WINDOW_STRIP, windowsThatFit } from "./row-parts";
+import {
+  filledSteps,
+  rowParts,
+  WINDOW_STRIP,
+  windowsThatFit,
+} from "./row-parts";
 import type { RowBadge } from "./row-parts";
+
+export { filledSteps } from "./row-parts";
 
 const BADGE_TONE: Readonly<Record<DueBucket | "plain", string>> = {
   later: "bg-foreground/[0.06] text-muted-foreground",
@@ -179,46 +185,91 @@ export const badgeNodes = (
   now: Date
 ): readonly ReactElement[] => badges.map((badge) => badgeNode(badge, now));
 
-/** Checkable next steps, inline in the open row: ticking one never leaves the list. Each shows two lines at most. */
+/** The badges a row shows for an item, open or closed, as chips (the Archive draws them too). */
+export const metaBadges = (
+  item: ShelfItem,
+  now: Date,
+  open: boolean
+): readonly ReactElement[] => badgeNodes(rowParts(item, open).badges, now);
+
+/** The ticked checkbox as a picture only, for steps that can't be ticked here. */
+const DoneMark = ({ className }: { readonly className?: string }) => (
+  <span
+    aria-hidden="true"
+    className={cn(
+      "bg-primary text-primary-foreground flex size-4 shrink-0 items-center justify-center rounded-full",
+      className
+    )}
+  >
+    <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2} />
+  </span>
+);
+
+/** Next steps, inline in the open row: ticking one never leaves the list. Each shows two lines at most. With `onToggle` null they only show. */
 export const StepChecklist = ({
   onToggle,
   steps,
 }: {
   readonly steps: readonly Step[];
-  readonly onToggle: (step: Step) => void;
+  readonly onToggle: ((step: Step) => void) | null;
 }) => {
   const list = useId();
 
   return (
     <ul aria-label="Next steps" className="flex flex-col">
-      {filledSteps(steps).map((step) => (
-        <li
-          className="flex min-h-6 items-start gap-2 py-0.5"
-          data-step-id={step.id}
-          key={step.id}
-        >
-          <Checkbox
-            aria-label={step.text}
-            checked={step.done}
-            className="mt-0.5 size-3.5"
-            id={`${list}-${step.id}`}
-            onCheckedChange={() => {
-              onToggle(step);
-            }}
+      {filledSteps(steps).map((step) => {
+        const text = (
+          <Truncated
+            className={cn(
+              "min-w-0 text-sm leading-snug break-words",
+              step.done && "text-muted-foreground line-through"
+            )}
+            lines={2}
+            text={step.text}
           />
-          {/* Two lines in the row; details show the whole step. */}
-          <label className="min-w-0" htmlFor={`${list}-${step.id}`}>
-            <Truncated
-              className={cn(
-                "text-sm leading-snug break-words",
-                step.done && "text-muted-foreground line-through"
-              )}
-              lines={2}
-              text={step.text}
-            />
-          </label>
-        </li>
-      ))}
+        );
+
+        return (
+          <li
+            className="flex min-h-6 items-start gap-2 py-0.5"
+            data-step-id={step.id}
+            key={step.id}
+          >
+            {onToggle === null ? (
+              <>
+                <span className="mt-0.5 size-3.5 shrink-0">
+                  {step.done ? (
+                    <DoneMark className="size-3.5" />
+                  ) : (
+                    <span className="border-input block size-3.5 rounded-full border" />
+                  )}
+                  <span className="sr-only">
+                    {step.done ? "Done:" : "Not done:"}
+                  </span>
+                </span>
+                {/* Two lines in the row; details show the whole step. */}
+                {text}
+              </>
+            ) : (
+              <>
+                <Checkbox
+                  aria-label={step.text}
+                  checked={step.done}
+                  className="mt-0.5 size-3.5"
+                  id={`${list}-${step.id}`}
+                  onCheckedChange={() => {
+                    onToggle(step);
+                  }}
+                />
+                {/* Two lines in the row; details show the whole step. */}
+                <label className="min-w-0" htmlFor={`${list}-${step.id}`}>
+                  {text}
+                </label>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 };
@@ -248,7 +299,7 @@ export const PinLegend = ({
 );
 
 /**
- * Says what reopening a window does: it opens its page or file when it
+ * Says what reopening a window does: it opens its page, or shows its file in Finder or Explorer, when it
  * knows one. Elsewhere than macOS starting the app opens a new window of
  * it, so it says so.
  */
@@ -258,10 +309,15 @@ export const reopenLabel = (window: WindowRef): string => {
   }
 
   if (window.document !== null) {
-    return "Open file";
+    return isMac ? "Show in Finder" : "Show in Explorer";
   }
 
-  return isMac ? "Bring app forward" : "Open app";
+  if (isMac) {
+    return "Bring app forward";
+  }
+
+  // On Windows the app's file is shown, never run (reopenWindow in src/main/index.ts).
+  return window.appPath === null ? "Open app" : "Show in Explorer";
 };
 
 /** A linked window's picture, or its app's initial where there is none. */
@@ -305,7 +361,8 @@ export const WindowStrip = ({
 }: {
   readonly windows: readonly WindowRef[];
   readonly onReopen: (window: WindowRef) => void;
-  readonly onMore: () => void;
+  /** Shows the windows that don't fit the line; without it every window shows, wrapping (the Archive's card). */
+  readonly onMore?: () => void;
 }) => {
   const ref = useRef<HTMLUListElement>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -328,14 +385,16 @@ export const WindowStrip = ({
     };
   }, []);
 
-  const shown = width === null ? 0 : windowsThatFit(width, windows.length);
+  const wraps = onMore === undefined;
 
-  const more = width === null ? 0 : windows.length - shown;
+  const fit = width === null ? 0 : windowsThatFit(width, windows.length);
+  const shown = wraps ? windows.length : fit;
+  const more = wraps || width === null ? 0 : windows.length - shown;
 
   return (
     <ul
       aria-label="Linked windows"
-      className="flex items-center gap-(--gap)"
+      className={cn("flex items-center gap-(--gap)", wraps && "flex-wrap")}
       ref={ref}
       // The sizes windowsThatFit counted with, so what is drawn is what was counted.
       style={{
@@ -415,19 +474,31 @@ const WEEK_START = weekStartDay();
 export const DueMenu = ({
   children,
   due,
+  keys,
   now,
+  onCalendarOpenChange,
   onOpenChange,
   onSet,
   open,
 }: {
   readonly children: ReactNode;
   readonly due: string | null;
+  /** The Due shortcut as text, passed in so the capture window needs no shelf bridge. */
+  readonly keys: string | null;
   readonly now: Date;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Pick a date…'s calendar opened or closed, for a window that makes room for it. */
+  readonly onCalendarOpenChange?: (open: boolean) => void;
   readonly onSet: (due: string | null) => void;
 }) => {
   const [calendar, setCalendar] = useState(false);
+
+  const showCalendar = (next: boolean): void => {
+    setCalendar(next);
+    onCalendarOpenChange?.(next);
+  };
+
   // Pick a date… opens the calendar once the menu has closed, so the menu doesn't take focus back to the trigger.
   const pickDate = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -442,7 +513,7 @@ export const DueMenu = ({
   const day = due === null ? undefined : (parseDay(due) ?? undefined);
 
   return (
-    <Popover onOpenChange={setCalendar} open={calendar}>
+    <Popover onOpenChange={showCalendar} open={calendar}>
       <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
         <PopoverAnchor asChild>
           <DropdownMenuTrigger asChild ref={trigger}>
@@ -456,13 +527,13 @@ export const DueMenu = ({
             if (pickDate.current) {
               event.preventDefault();
               pickDate.current = false;
-              setCalendar(true);
+              showCalendar(true);
             }
           }}
         >
           <DropdownMenuLabel className="flex items-center justify-between">
             Due
-            <Kbd>{keyText("Shift+CommandOrControl+D", isMac)}</Kbd>
+            {keys === null ? null : <Kbd>{keys}</Kbd>}
           </DropdownMenuLabel>
           {DUE_CHOICES.map((choice) => {
             const choiceDay = dueFor(choice, now);
@@ -487,7 +558,6 @@ export const DueMenu = ({
               pickDate.current = true;
             }}
           >
-            <HugeiconsIcon icon={Calendar03Icon} />
             Pick a date…
           </DropdownMenuItem>
           {due === null ? null : (
@@ -497,7 +567,6 @@ export const DueMenu = ({
               }}
               variant="destructive"
             >
-              <HugeiconsIcon icon={CalendarRemove01Icon} />
               Clear
             </DropdownMenuItem>
           )}
@@ -564,7 +633,7 @@ export const DueMenu = ({
               onSet(isoDay(picked));
             }
 
-            setCalendar(false);
+            showCalendar(false);
           }}
           selected={day}
           today={now}
