@@ -667,11 +667,6 @@ const capture = async <S>(
       throw error;
     }
 
-    // The app's own copy lands once the capture ends, in place of whatever the read met.
-    if (turn.superseded()) {
-      return SUPERSEDED;
-    }
-
     // The clipboard couldn't be checked: what is on it now may be a newer copy another app made, which a
     // write would erase. It is left as it is, and the original is reported as not put back.
     if (refused === "unverified") {
