@@ -2646,6 +2646,7 @@ const start = async (): Promise<void> => {
       status.floatOnTop,
       updater.state(),
       currentShortcuts(),
+      archiveWindow.isFocused(),
     ]);
 
     if (shown === builtMenu) {
@@ -2658,6 +2659,7 @@ const start = async (): Promise<void> => {
       Menu.buildFromTemplate(
         heldMenuTemplate(
           {
+            archiveFocused: archiveWindow.isFocused(),
             doc,
             floatOnTop: status.floatOnTop,
             keys: currentShortcuts(),
@@ -2821,6 +2823,9 @@ const start = async (): Promise<void> => {
   };
 
   refreshAppMenu();
+  // The menu follows the focused window: the Archive turns off the copies it can't make.
+  app.on("browser-window-focus", refreshAppMenu);
+  app.on("browser-window-blur", refreshAppMenu);
   shortcutsChanged = () => {
     emitTutorial();
     refreshAppMenu();
