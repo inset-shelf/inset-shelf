@@ -167,12 +167,12 @@ body:has(.shelf-panel),
 /*
  * The shelf on Windows: the window is transparent and the page draws the
  * panel, rounded so its corners run parallel to the fields 8 px inside it.
- * Outside any layer, so it wins over the panel's macOS rounding. The
- * screenshot card's window is transparent too, around its rounded card,
- * and stays so between cards.
+ * Outside any layer, so it wins over the panel's macOS rounding. Floating
+ * capture and screenshot cards have transparent windows on every platform.
  */
 [data-platform="windows"] body:has(.shelf-panel),
-[data-platform="windows"] body.screenshot-page {
+body.capture-page,
+body.screenshot-page {
   background: transparent;
 }
 
@@ -212,6 +212,14 @@ body:has(.shelf-panel),
   .quit-prompt [data-variant="destructive"]:focus {
     @apply border-destructive/40 ring-destructive/20 dark:ring-destructive/40;
   }
+}
+
+/*
+ * The Archive's cards sit on the macOS material, a shade darker than a page,
+ * so its quiet text is a little darker in light mode to keep WCAG AA there.
+ */
+html[data-platform="mac"]:not(.dark) .archive-window {
+  --muted-foreground: oklch(0.5 0 0);
 }
 
 /* The list keeps room for its scrollbar, so nothing shifts when a long section opens. */
@@ -347,4 +355,29 @@ body:has(.shelf-panel),
     box-shadow: 1px 1px 0
       color-mix(in oklab, var(--foreground) 10%, transparent);
   }
+}
+
+/* react-colorful (components/ui/color-picker.tsx) adds its own styles unlayered; these, unlayered and more specific, size it to the popover. Where height is short, the saturation area gives way first. */
+[data-slot="color-picker"] .react-colorful {
+  width: 100%;
+  height: auto;
+  min-height: 5rem;
+  flex: 0 1 10rem;
+  gap: 0.625rem;
+}
+
+[data-slot="color-picker"] .react-colorful__saturation {
+  border-bottom: 0;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+[data-slot="color-picker"] .react-colorful__hue {
+  flex-shrink: 0;
+  height: 0.75rem;
+  border-radius: 9999px;
+}
+
+[data-slot="color-picker"] .react-colorful__pointer {
+  width: 1rem;
+  height: 1rem;
 }

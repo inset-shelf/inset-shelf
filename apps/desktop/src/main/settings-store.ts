@@ -20,11 +20,25 @@ export const openSettingsStore = async (
 
   let settings = readSettings(await fs.readFile(file).catch((): null => null));
 
+  // Writes run one after another, so the file always ends with the last change.
+  let queue: Promise<unknown> = Promise.resolve();
+
   return {
     current: () => settings,
     update: async (change) => {
       settings = { ...settings, ...change };
-      await fs.writeAtomic(file, `${JSON.stringify(settings, null, 2)}\n`);
+
+      const text = `${JSON.stringify(settings, null, 2)}\n`;
+
+      const before = queue;
+
+      const write = (async () => {
+        await before;
+        await fs.writeAtomic(file, text);
+      })();
+
+      queue = write.catch((): void => undefined);
+      await write;
 
       return settings;
     },
