@@ -1529,7 +1529,11 @@ describe("attachments on an item (format 4)", () => {
 
     expect(doc).toStrictEqual({
       ...v3Archived,
-      items: v3Archived.items.map((item) => ({ ...item, attachments: [] })),
+      items: v3Archived.items.map((item) =>
+        item.kind === "text"
+          ? { ...item, attachments: [], captured: null }
+          : { ...item, attachments: [] }
+      ),
       schemaVersion: 4,
     });
     expect(
@@ -1974,6 +1978,7 @@ describe(itemSourceText, () => {
   it("copies the whole window title, the app and the address, once each", () => {
     const item: ShelfItem = {
       ...NO_META,
+      captured: null,
       color: null,
       context: null,
       createdAt: "2026-10-22T10:00:00.000Z",
@@ -2455,6 +2460,7 @@ describe("archive", () => {
       ...NO_META,
       archivedAt,
       archivedFrom,
+      captured: null,
       color: null,
       context: null,
       createdAt: "2026-10-01T10:00:00.000Z",
