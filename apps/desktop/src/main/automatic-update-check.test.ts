@@ -34,6 +34,21 @@ describe(createAutomaticUpdateCheck, () => {
     expect(check.active()).toBeFalsy();
   });
 
+  it("offers what a check after a channel change found, and lets its other notices through", () => {
+    const check = createAutomaticUpdateCheck();
+
+    check.begin("now", { quiet: false });
+    expect(check.active()).toBeFalsy();
+    expect(check.observe({ kind: "checking" })).toBeNull();
+    expect(
+      check.observe({ kind: "available", version: "0.3.1" })
+    ).toStrictEqual({ timing: "now", version: "0.3.1" });
+
+    check.begin("now", { quiet: false });
+    expect(check.observe({ kind: "upToDate" })).toBeNull();
+    expect(check.observe({ kind: "available", version: "0.3.1" })).toBeNull();
+  });
+
   it("ignores checks the user started", () => {
     const check = createAutomaticUpdateCheck();
 
@@ -66,6 +81,16 @@ describe(createHeldUpdateOffer, () => {
     expect(offer.take({ kind: "available", version: "0.4.0" })).toBe("0.4.0");
   });
 
+  it("offers nothing once cleared, even when the same version is on offer again", () => {
+    const held = createHeldUpdateOffer();
+
+    held.hold("0.3.1");
+    held.clear();
+
+    expect(held.holds()).toBeFalsy();
+    expect(held.take({ kind: "available", version: "0.3.1" })).toBeNull();
+  });
+
   it("offers a held version once", () => {
     const offer = createHeldUpdateOffer();
 
@@ -96,6 +121,25 @@ describe(updatePromptText, () => {
     expect(text.detail).toContain("0.2.0");
     expect(text.buttons).toStrictEqual([
       "Update",
+      "Continue with Current Version",
+    ]);
+  });
+
+  it("offers the stable release that ends a nightly as an update", () => {
+    expect(
+      updatePromptText("0.3.2-nightly.20261130.1", "0.3.2").buttons[0]
+    ).toBe("Update");
+  });
+
+  it("calls an older stable version a switch, not an update", () => {
+    const text = updatePromptText("0.3.2-nightly.20261130.1", "0.3.1");
+
+    expect(text.message).toBe("Stable version 0.3.1 is available");
+    expect(text.detail).toContain(
+      "older than your nightly version 0.3.2-nightly.20261130.1"
+    );
+    expect(text.buttons).toStrictEqual([
+      "Switch to Stable",
       "Continue with Current Version",
     ]);
   });

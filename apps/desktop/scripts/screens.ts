@@ -965,7 +965,13 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
 
 // Scenes
 
-type PageName = "shelf" | "archive" | "picker" | "drawing" | "onboarding";
+type PageName =
+  | "shelf"
+  | "archive"
+  | "picker"
+  | "drawing"
+  | "onboarding"
+  | "settings";
 
 interface Scene {
   readonly name: string;
@@ -3190,7 +3196,100 @@ const clickElsewhereCheck = async (page: Page): Promise<string | null> => {
     : `a click on search with B's menu open left focus on “${String(searching)}”`;
 };
 
+/** The settings window's view: nothing changed, on a build of `version`. */
+const settingsView = (version: string, channelCanChange = true) => ({
+  channelCanChange,
+  openAtLogin: false,
+  settings: {
+    chatLookups: false,
+    iconIn: "dockAndMenuBar",
+    markDoneOnCopy: false,
+    screenshotCards: false,
+    shortcuts: {},
+    updateChannel: null,
+  },
+  tips: true,
+  version,
+});
+
+/** What the update channel's select shows. */
+const channelShown = async (page: Page, channel: string) => {
+  const shown = await page
+    .getByRole("combobox", { name: "Update channel" })
+    .textContent();
+
+  return shown?.trim() === channel
+    ? null
+    : `the update channel shows “${shown ?? ""}”, not “${channel}”`;
+};
+
 const SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await page.getByRole("combobox", { name: "Update channel" }).click();
+      await page.getByRole("option", { name: "Nightly" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await channelShown(on, "Nightly"),
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: { updateChannel: "nightly" }, call: "update" },
+          ])
+            ? null
+            : "choosing Nightly must save it as the update channel",
+        async (on) =>
+          await showsText(
+            on,
+            "Nightly gets new features first, and may have bugs."
+          ),
+      ]),
+    data: { view: settingsView("0.3.1") },
+    name: "settings-update-channel",
+    page: "settings",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("combobox", { name: "Update channel" })
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await channelShown(on, "Nightly"),
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [])
+            ? null
+            : "showing the channel must not save one",
+      ]),
+    data: { view: settingsView("0.3.2-nightly.20261130.1") },
+    name: "settings-nightly-build",
+    page: "settings",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("combobox", { name: "Update channel" })
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("combobox", { name: "Update channel" })
+            .isDisabled())
+            ? null
+            : "the update channel must wait while an update check or download runs",
+        async (on) =>
+          await showsText(on, "Available once the current update finishes."),
+      ]),
+    data: { view: settingsView("0.3.1", false) },
+    name: "settings-channel-busy",
+    page: "settings",
+    platforms: ["macos"],
+  },
   {
     check: async (page) => {
       const badges = z
@@ -6437,6 +6536,7 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },
+  settings: { height: 1000, width: 420 },
   shelf: { height: 620, width: 360 },
 };
 

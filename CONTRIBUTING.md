@@ -69,15 +69,31 @@ The script controls the mouse and keyboard for about three minutes. It overwrite
 
 ## Release
 
-Only a maintainer can release. Follow the [versioning skill](.agents/skills/versioning/SKILL.md) to pick the version.
+Only a maintainer can release. `.github/workflows/release.yml` publishes two channels to GitHub Releases. Follow the [versioning skill](.agents/skills/versioning/SKILL.md) to pick the version and to decide when a stable release is worth it.
+
+### Stable
 
 1. In a pull request, set `version` in `apps/desktop/package.json`.
 2. In the same pull request, add an entry for that version to `apps/desktop/src/main/shelf-whats-new.ts`. Say what changed, and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
 3. Merge the pull request to `main`.
 4. Tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
 
-The pushed `v*` tag starts `.github/workflows/release.yml`. It builds, signs and publishes the release, then marks the newest version as **Latest**. Pushes to `main` and pull requests only build and test, without secrets. The workflow's comments explain the update feed and the Latest promotion.
+The pushed `vX.Y.Z` tag starts the workflow. It builds, signs and publishes the release, marks the newest version as **Latest**, and offers it to nightly installs too. Pushes to `main` and pull requests only build and test, without secrets.
 
-The macOS release job signs with the certificate in the `MAC_SIGNING_P12_BASE64` and `MAC_SIGNING_P12_PASSWORD` secrets, and fails without them. A local `vp run package:mac` signs with that certificate when `~/Library/Keychains/inset-signing.keychain-db` exists, and signs ad hoc otherwise.
+### Nightly
+
+Every day at 02:17 UTC the workflow builds `main` when the app changed since the last published release. It publishes a signed pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`, where `X.Y.Z` is the next unreleased version, so the next stable sorts above it. Apps on the Nightly channel (Settings › Updates) read it from the `nightly` release, which the workflow keeps pointed at the newest release of either channel. Never delete the `nightly` release, and never tag a nightly by hand.
+
+- To build a nightly now, run the **Release** workflow by hand. It builds `main` when `main` has a commit no published release has.
+- Its **Dry run** option builds any branch without the signing key and publishes nothing.
+- To pause the daily runs, set the repository variable `PAUSE_NIGHTLY` to `true`.
+
+### Release notes
+
+Each release's page is its changelog. A stable release starts with its What's new entry. Every release then lists the features, fixes and dependency updates since the previous published release, linked to their pull requests. Only commits that touch the app count, as listed in `APP_PATHS` in `apps/desktop/scripts/release/cli.ts`; the same list decides whether a nightly builds. The notes read the squash-merge titles on `main`, so a pull request's title must be a Conventional Commit (`feat(shelf): …`, `fix: …`). To preview stable notes, run `gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' | node apps/desktop/scripts/release/cli.ts notes stable --version 0.3.1 --rev v0.3.1` from the root.
+
+The workflow's comments explain the update feeds, the Latest promotion and the checks that keep an old nightly from publishing.
+
+The macOS release job signs with the certificate in the `MAC_SIGNING_P12_BASE64` and `MAC_SIGNING_P12_PASSWORD` secrets, and fails without them. A dry run gets no secrets and signs ad hoc. A local `vp run package:mac` signs with that certificate when `~/Library/Keychains/inset-signing.keychain-db` exists, and signs ad hoc otherwise.
 
 Keep the `preview` release (**Legacy update feed**). Apps installed before versioned releases still read it.

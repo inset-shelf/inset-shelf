@@ -40,6 +40,7 @@ import type {
 } from "@shared/keybindings";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
+import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
   archivedItems,
@@ -179,7 +180,14 @@ import type { ShelfTray } from "./tray";
 import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
-import { checkStarts, updateNotice } from "./update-state";
+import { channelToKeep } from "./update-feed";
+import {
+  channelCanChange,
+  checkStarts,
+  promptStillOffers,
+  restartChoice,
+  updateNotice,
+} from "./update-state";
 import { createUpdater } from "./updater";
 import { createWindowLinker } from "./window-links";
 import {
@@ -718,12 +726,16 @@ const start = async (): Promise<void> => {
 
   menus.watch(shelf.webContents, shelf.dialogParent);
 
-  const updater = createUpdater();
+  const updateChannel = () =>
+    effectiveUpdateChannel(settings.current(), app.getVersion());
+
+  const updater = createUpdater(updateChannel);
   const automaticCheck = createAutomaticUpdateCheck();
   // An update the hourly check found waits here for the shelf to open.
   const heldOffer = createHeldUpdateOffer();
 
-  let installAfterDownload = false;
+  /** The version the user chose, in the update prompt, to restart into once downloaded. */
+  let installAfterDownload: string | null = null;
 
   const offerUpdate = async (version: string): Promise<void> => {
     const text = updatePromptText(app.getVersion(), version);
@@ -742,9 +754,14 @@ const start = async (): Promise<void> => {
       type: "info",
     });
 
+    // On Windows an old prompt can stay open while a newer one offers another channel's update.
+    if (!promptStillOffers(version, updater.state())) {
+      return;
+    }
+
     if (response === 0) {
-      installAfterDownload = true;
       updater.download();
+      installAfterDownload = restartChoice(version, updater.state());
     } else {
       // Asleep until the next hourly check, which offers the latest version at the next opening.
       updater.dismiss();
@@ -837,6 +854,8 @@ const start = async (): Promise<void> => {
   let askPageToSettle: (seq: number) => void = ignore;
   // Set once the onboarding exists.
   let onQuitCancelled: () => void = ignore;
+  // Whether the update channel can change follows the updater and the quit guard, both made first.
+  let updateRestChanged: () => void = ignore;
   let askDrawingToSave: () => void = ignore;
 
   // Quitting first asks the shelf page for an edit still being typed; it answers once it has sent it.
@@ -1688,6 +1707,7 @@ const start = async (): Promise<void> => {
     },
     quitting: (busy) => {
       drawing.setQuitting(busy);
+      updateRestChanged();
 
       // Only a cancelled quit goes back to idle: a reopen it carried is no longer armed.
       if (!busy) {
@@ -2776,7 +2796,28 @@ const start = async (): Promise<void> => {
 
     const quiet = automaticCheck.active();
     const offered = automaticCheck.observe(next);
-    const notice = quiet ? null : updateNotice(previous, next);
+
+    if (next.kind === "downloading" && previous.kind === "available") {
+      const keep = channelToKeep(
+        settings.current(),
+        app.getVersion(),
+        next.version
+      );
+
+      if (keep !== null) {
+        void (async () => {
+          try {
+            await settings.update({ updateChannel: keep });
+          } catch (error) {
+            console.warn(`Update channel not saved: ${errorMessage(error)}`);
+          }
+        })();
+      }
+    }
+
+    // An update the prompt offers needs no notice as well.
+    const notice =
+      quiet || offered !== null ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
@@ -2785,11 +2826,6 @@ const start = async (): Promise<void> => {
     // A refresh found the latest release while the shelf stayed closed.
     if (previous.kind === "available" && next.kind === "available") {
       heldOffer.hold(next.version);
-
-      // A newer release is a new choice, whatever was chosen for the one before.
-      if (next.version !== previous.version) {
-        installAfterDownload = false;
-      }
     }
 
     if (offered?.timing === "now") {
@@ -2800,15 +2836,20 @@ const start = async (): Promise<void> => {
 
     // The user chose to update: once the download is ready, restart into it.
     // A Quit the user already chose keeps its own outcome: the update then waits for Restart.
-    if (installAfterDownload && next.kind === "ready") {
-      installAfterDownload = false;
+    const restartInto = installAfterDownload;
 
-      if (!quitHold.pending() && !quitHold.exiting()) {
-        restartToUpdate();
-      }
-    } else if (next.kind === "error") {
-      installAfterDownload = false;
+    installAfterDownload = restartChoice(installAfterDownload, next);
+
+    if (
+      restartInto !== null &&
+      next.kind === "ready" &&
+      !quitHold.pending() &&
+      !quitHold.exiting()
+    ) {
+      restartToUpdate();
     }
+
+    updateRestChanged();
   });
   controller.subscribe(() => {
     shelfServer.emit("view", controller.view());
@@ -2956,6 +2997,10 @@ const start = async (): Promise<void> => {
   placeIcon(settings.current().iconIn);
 
   const settingsView = (): SettingsView => ({
+    channelCanChange: channelCanChange(updater.state(), {
+      quitting: quitHold.pending() || quitHold.exiting(),
+      refreshing: updater.refreshing(),
+    }),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
     settings: settings.current(),
     tips: tutorial.tips(),
@@ -2993,6 +3038,25 @@ const start = async (): Promise<void> => {
       update: (change) => {
         const before = settings.current().iconIn;
 
+        const channelChanges =
+          effectiveUpdateChannel(
+            { ...settings.current(), ...change },
+            app.getVersion()
+          ) !== updateChannel();
+
+        if (channelChanges) {
+          // A check, download or restart under way belongs to the channel it started on.
+          if (!settingsView().channelCanChange) {
+            settingsServer.emit("view", settingsView());
+
+            return;
+          }
+
+          // Before the save, so nothing the old channel found can be taken meanwhile.
+          updater.reset();
+          heldOffer.clear();
+        }
+
         void (async () => {
           try {
             await settings.update(change);
@@ -3013,6 +3077,12 @@ const start = async (): Promise<void> => {
             settingsWindow.open();
           }
 
+          // The user just chose this channel, so look for its newest version now.
+          if (channelChanges && updater.state().kind === "idle") {
+            automaticCheck.begin("now", { quiet: false });
+            updater.check();
+          }
+
           settingsServer.emit("view", settingsView());
         })();
       },
@@ -3024,6 +3094,11 @@ const start = async (): Promise<void> => {
       target: () => settingsWindow.webContents,
     }
   );
+
+  // The update channel's select turns off and on with the updater and the quit guard.
+  updateRestChanged = () => {
+    settingsServer.emit("view", settingsView());
+  };
 
   await Promise.all([
     shelf.load(),
@@ -3079,12 +3154,16 @@ const start = async (): Promise<void> => {
         automaticCheck.begin("whenShelfOpens");
         updater.check();
       } else if (heldOffer.holds()) {
+        // A refresh is a check: the update channel's select waits for it.
         updater.refresh(() => {
+          updateRestChanged();
+
           if (openedDuringRefresh && shelf.isVisible()) {
             openedDuringRefresh = false;
             offerHeldUpdate();
           }
         });
+        updateRestChanged();
       }
     }, UPDATE_CHECK_INTERVAL_MS);
   }
