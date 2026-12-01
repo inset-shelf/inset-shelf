@@ -4880,11 +4880,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf" as const,
   })),
   {
-    // Releases skipped: each one under its version, newest first.
+    // Releases skipped: one list for all of them, the range in the header.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "Version 0.2.0"),
-        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "· 0.1.22–0.2.0"),
+        async (on) =>
+          (await on.getByText("Version 0.2.0").count()) === 0
+            ? null
+            : "skipped releases must share one list, without a heading each",
       ]),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
