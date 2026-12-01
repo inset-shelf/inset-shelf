@@ -23,8 +23,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu."
-          : "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the ⋯ menu or the notification area icon’s menu.",
+          ? "Browse the release notes that ship with the app and see which version you have installed. Choose All Releases on this card, or open Changelog from the Help menu or the menu bar icon’s menu."
+          : "Browse the release notes that ship with the app and see which version you have installed. Choose All Releases on this card, or open Changelog from the shelf’s ⋯ menu or the notification area icon’s menu.",
         title: "Changelog",
       },
       {
@@ -33,8 +33,25 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Changes sorted by kind",
       },
     ],
-    spotlight: [],
-    version: "0.4.1",
+    spotlight: [
+      {
+        anchor: "whats-new",
+        id: "all-releases",
+        text: "Choose All Releases on this card to see the changes in earlier releases.",
+        title: "All Releases",
+      },
+      ...(mac
+        ? []
+        : [
+            {
+              anchor: "shelf-menu",
+              id: "changelog-menu",
+              text: "You can also open Changelog from the shelf’s ⋯ menu.",
+              title: "Changelog",
+            },
+          ]),
+    ],
+    version: "0.5.0",
   },
   {
     changes: [
