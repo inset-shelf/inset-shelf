@@ -17,9 +17,12 @@ export type UpdateEvent =
   | { readonly type: "found"; readonly version: string }
   | { readonly type: "notFound" }
   | { readonly type: "download" }
+  | { readonly type: "dismiss" }
   | { readonly type: "progress"; readonly percent: number }
   | { readonly type: "downloaded" }
-  | { readonly type: "failed"; readonly message: string };
+  | { readonly type: "failed"; readonly message: string }
+  /** The update channel changed: what was found on the old one no longer applies. */
+  | { readonly type: "reset" };
 
 export type UpdateAction =
   | "checkForUpdates"
@@ -34,21 +37,26 @@ export interface UpdateMenuItem {
 
 export const INITIAL_UPDATE_STATE: UpdateState = { kind: "idle" };
 
+/** A check or a download is under way: what it answers belongs to the channel it started on. */
+const working = (state: UpdateState): boolean =>
+  state.kind === "checking" || state.kind === "downloading";
+
+/** Nothing found yet, or nothing left to act on: a new check can start. */
+const settled = (state: UpdateState): boolean =>
+  state.kind === "idle" || state.kind === "upToDate" || state.kind === "error";
+
 export const updateTransition = (
   state: UpdateState,
   event: UpdateEvent
 ): UpdateState => {
   switch (event.type) {
     case "check": {
-      return state.kind === "idle" ||
-        state.kind === "upToDate" ||
-        state.kind === "error"
-        ? { kind: "checking" }
-        : state;
+      return settled(state) ? { kind: "checking" } : state;
     }
 
     case "found": {
-      return state.kind === "checking"
+      // From "available": a quiet refresh found the latest release, which may be a newer one.
+      return state.kind === "checking" || state.kind === "available"
         ? { kind: "available", version: event.version }
         : state;
     }
@@ -61,6 +69,12 @@ export const updateTransition = (
       return state.kind === "available"
         ? { kind: "downloading", percent: 0, version: state.version }
         : state;
+    }
+
+    case "dismiss": {
+      // "Continue with Current Version" puts the found update to sleep: the next check looks again,
+      // so a newer release is what the next offer names.
+      return state.kind === "available" ? INITIAL_UPDATE_STATE : state;
     }
 
     case "progress": {
@@ -85,11 +99,49 @@ export const updateTransition = (
       return { kind: "error", message: event.message };
     }
 
+    case "reset": {
+      // The channel never changes during a check or download (see channelCanChange).
+      return working(state) ? state : INITIAL_UPDATE_STATE;
+    }
+
     default: {
       return state;
     }
   }
 };
+
+/**
+ * The update channel changes only while the updater is at rest: a check, a refresh, a download or a
+ * quit or restart under way would otherwise answer for the channel the user just left.
+ */
+export const channelCanChange = (
+  state: UpdateState,
+  busy: { readonly quitting: boolean; readonly refreshing: boolean }
+): boolean => !busy.quitting && !busy.refreshing && !working(state);
+
+/** An update prompt still speaks for the offer on screen; one left open across a channel change doesn't. */
+export const promptStillOffers = (
+  version: string,
+  state: UpdateState
+): boolean => state.kind === "available" && state.version === version;
+
+/**
+ * The version the user chose, in the update prompt, to restart into once it is downloaded. The
+ * choice lasts only while that version waits for a refresh or downloads: a failure, a finished
+ * download, a reset or a newer release found meanwhile ends it.
+ */
+export const restartChoice = (
+  choice: string | null,
+  state: UpdateState
+): string | null =>
+  (state.kind === "available" || state.kind === "downloading") &&
+  state.version === choice
+    ? choice
+    : null;
+
+/** True when a check can start now: the updater is not already checking, downloading or holding an update. */
+export const checkStarts = (state: UpdateState): boolean =>
+  updateTransition(state, { type: "check" }) !== state;
 
 export const updateMenuItem = (state: UpdateState): UpdateMenuItem => {
   switch (state.kind) {

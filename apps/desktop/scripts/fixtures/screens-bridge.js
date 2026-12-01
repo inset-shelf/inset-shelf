@@ -333,6 +333,17 @@ if (page === "shelf") {
   globalThis.insetFiles = { add: () => Promise.resolve(null) };
 }
 
+if (page === "changelog") {
+  globalThis.insetChangelog = withFallback(
+    {
+      close: logged("close", nothing),
+      getView: resolved(data.view),
+      on,
+    },
+    nothing
+  );
+}
+
 if (page === "archive") {
   globalThis.insetArchive = withFallback(
     {
@@ -379,6 +390,24 @@ if (page === "onboarding") {
       reopen: logged("reopen", nothing),
       skip: logged("skip", nothing),
       startDrag: logged("startDrag", nothing),
+    },
+    nothing
+  );
+}
+
+if (page === "settings") {
+  let { view } = data;
+
+  // A change is saved and pushed back, as main does.
+  globalThis.insetSettings = withFallback(
+    {
+      getView: () => Promise.resolve(view),
+      on,
+      update: (change) => {
+        globalThis.__calls.push({ arg: change, call: "update" });
+        view = { ...view, settings: { ...view.settings, ...change } };
+        globalThis.__emit("view", view);
+      },
     },
     nothing
   );

@@ -6,6 +6,15 @@ export const ICON_PLACES = ["dockAndMenuBar", "dock", "menuBar"] as const;
 
 export type IconPlace = (typeof ICON_PLACES)[number];
 
+/** Stable gets the deliberate releases; Nightly gets a build of each day that changed something. */
+export const UPDATE_CHANNELS = ["stable", "nightly"] as const;
+
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
+/** The channel a build came from: nightly builds carry it in their version, as in 0.3.2-nightly.20261130.1. */
+export const channelOf = (version: string): UpdateChannel =>
+  version.includes("-nightly.") ? "nightly" : "stable";
+
 export const SettingsSchema = z.object({
   /** Where the app's icon shows; menu bar only makes it an accessory app without its own menu bar. */
   iconIn: z.enum(ICON_PLACES),
@@ -20,6 +29,8 @@ export const SettingsSchema = z.object({
   chatLookups: z.boolean(),
   /** The keyboard shortcuts the user changed in Keyboard Shortcuts; the rest keep their defaults. */
   shortcuts: ShortcutOverridesSchema,
+  /** The update channel the user chose; null follows the channel of the build that runs. */
+  updateChannel: z.enum(UPDATE_CHANNELS).nullable(),
 });
 
 export type Settings = z.output<typeof SettingsSchema>;
@@ -30,7 +41,14 @@ export const DEFAULT_SETTINGS: Settings = {
   screenshotCards: false,
   chatLookups: false,
   shortcuts: {},
+  updateChannel: null,
 };
+
+/** The channel updates come from: the user's choice, or else the running build's own. */
+export const effectiveUpdateChannel = (
+  settings: Pick<Settings, "updateChannel">,
+  version: string
+): UpdateChannel => settings.updateChannel ?? channelOf(version);
 
 const StoredSettingsSchema = z
   .string()
@@ -67,6 +85,8 @@ export type PrivacyPane = (typeof PRIVACY_PANES)[number];
 /** What the settings window shows: the stored settings, the system's login item and the app's version. */
 export interface SettingsView {
   readonly settings: Settings;
+  /** False while an update check, download or restart is under way: the channel waits for it. */
+  readonly channelCanChange: boolean;
   readonly openAtLogin: boolean;
   /** The tutorial's one-time hints show (kept with the tutorial, in tutorial.json). */
   readonly tips: boolean;

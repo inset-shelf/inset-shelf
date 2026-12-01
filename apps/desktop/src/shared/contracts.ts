@@ -27,7 +27,7 @@ import {
 } from "./shelf";
 import type { ItemContext, ItemId, SectionId, ShelfDoc } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
-import type { TutorialView } from "./tutorial";
+import type { ReleaseNotes, TutorialView } from "./tutorial";
 
 export type Permission = "granted" | "missing" | "notNeeded";
 
@@ -181,6 +181,8 @@ export const shelfContract = defineContract({
     showMeAround: send(z.void()),
     /** What's New in the ⋯ menu (Windows): the card comes back. */
     whatsNew: send(z.void()),
+    /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
+    openChangelog: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.
@@ -788,6 +790,25 @@ export const archiveContract = defineContract({
 });
 
 export type ArchiveContract = typeof archiveContract;
+
+/** The Changelog window: every release up to the installed one, newest first. */
+export interface ChangelogView {
+  /** The version installed, as package.json writes it. */
+  readonly current: string;
+  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+}
+
+export const changelogContract = defineContract({
+  events: {},
+  global: "insetChangelog",
+  methods: {
+    close: send(z.void()),
+    getView: invoke(z.void(), out<ChangelogView>()),
+  },
+  name: "changelog",
+});
+
+export type ChangelogContract = typeof changelogContract;
 
 export type ShelfContract = typeof shelfContract;
 

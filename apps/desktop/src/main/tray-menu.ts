@@ -10,6 +10,7 @@ export type TrayAction =
   | "gettingStarted"
   | "showMeAround"
   | "whatsNew"
+  | "changelog"
   | "openSettings"
   | "showShortcuts"
   | UpdateAction;
@@ -99,6 +100,7 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => [
   { action: "gettingStarted", kind: "item", label: "Getting Started" },
   { action: "showMeAround", kind: "item", label: "Show Me Around" },
   { action: "whatsNew", kind: "item", label: "What’s New" },
+  { action: "changelog", kind: "item", label: "Changelog" },
   SEPARATOR,
   { kind: "label", label: `Version ${model.version}` },
   updateItem(model.update),

@@ -754,18 +754,22 @@ const WHATS_NEW_RELEASES = [
   {
     changes: [
       {
+        kind: "feature",
         text: "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back.",
         title: "What’s new, after every update",
       },
       {
+        kind: "feature",
         text: "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.",
         title: "Updates when you choose",
       },
       {
+        kind: "security",
         text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
         title: "Privacy & permissions in Settings",
       },
       {
+        kind: "security",
         text: "Double Shift skips text a password manager marks as private, and never leaves your clipboard changed.",
         title: "Safer Double Shift",
       },
@@ -775,6 +779,7 @@ const WHATS_NEW_RELEASES = [
   {
     changes: [
       {
+        kind: "improvement",
         text: "Notices show as small pills at the pointer. Click one to open the shelf.",
         title: "Smaller notices",
       },
@@ -965,7 +970,14 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
 
 // Scenes
 
-type PageName = "shelf" | "archive" | "picker" | "drawing" | "onboarding";
+type PageName =
+  | "shelf"
+  | "archive"
+  | "changelog"
+  | "picker"
+  | "drawing"
+  | "onboarding"
+  | "settings";
 
 interface Scene {
   readonly name: string;
@@ -3190,7 +3202,100 @@ const clickElsewhereCheck = async (page: Page): Promise<string | null> => {
     : `a click on search with B's menu open left focus on “${String(searching)}”`;
 };
 
+/** The settings window's view: nothing changed, on a build of `version`. */
+const settingsView = (version: string, channelCanChange = true) => ({
+  channelCanChange,
+  openAtLogin: false,
+  settings: {
+    chatLookups: false,
+    iconIn: "dockAndMenuBar",
+    markDoneOnCopy: false,
+    screenshotCards: false,
+    shortcuts: {},
+    updateChannel: null,
+  },
+  tips: true,
+  version,
+});
+
+/** What the update channel's select shows. */
+const channelShown = async (page: Page, channel: string) => {
+  const shown = await page
+    .getByRole("combobox", { name: "Update channel" })
+    .textContent();
+
+  return shown?.trim() === channel
+    ? null
+    : `the update channel shows “${shown ?? ""}”, not “${channel}”`;
+};
+
 const SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await page.getByRole("combobox", { name: "Update channel" }).click();
+      await page.getByRole("option", { name: "Nightly" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await channelShown(on, "Nightly"),
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: { updateChannel: "nightly" }, call: "update" },
+          ])
+            ? null
+            : "choosing Nightly must save it as the update channel",
+        async (on) =>
+          await showsText(
+            on,
+            "Nightly gets new features first, and may have bugs."
+          ),
+      ]),
+    data: { view: settingsView("0.3.1") },
+    name: "settings-update-channel",
+    page: "settings",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("combobox", { name: "Update channel" })
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await channelShown(on, "Nightly"),
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [])
+            ? null
+            : "showing the channel must not save one",
+      ]),
+    data: { view: settingsView("0.3.2-nightly.20261130.1") },
+    name: "settings-nightly-build",
+    page: "settings",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("combobox", { name: "Update channel" })
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("combobox", { name: "Update channel" })
+            .isDisabled())
+            ? null
+            : "the update channel must wait while an update check or download runs",
+        async (on) =>
+          await showsText(on, "Available once the current update finishes."),
+      ]),
+    data: { view: settingsView("0.3.1", false) },
+    name: "settings-channel-busy",
+    page: "settings",
+    platforms: ["macos"],
+  },
   {
     check: async (page) => {
       const badges = z
@@ -4673,6 +4778,13 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "What’s new"),
         async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Show Me"),
+        async (on) => await showsText(on, "All Releases"),
+        // Fixes and security changes fold away under what's new.
+        async (on) => await showsText(on, "Also 2 security changes"),
+        async (on) =>
+          (await on.getByText("Safer Double Shift").isVisible())
+            ? "folded security changes must stay hidden until opened"
+            : null,
         async (on) =>
           (await on.getByText("Getting started").count()) === 0
             ? null
@@ -6283,6 +6395,36 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Every release, newest first: what's new and improved lead, fixes and security under them.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Version 0.2.0"),
+        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "Installed"),
+        async (on) => await showsText(on, "Safer Double Shift"),
+        async (on) => {
+          const kinds = await on
+            .locator("[aria-label='Version 0.2.0'] [data-change-kind]")
+            .evaluateAll((all) => all.map((each) => each.dataset.changeKind));
+
+          return kinds.join(",") === "feature,security"
+            ? null
+            : `the changes must lead with features (${kinds.join(",")})`;
+        },
+      ]),
+    data: {
+      view: { current: "0.2.0", releases: WHATS_NEW_RELEASES },
+    },
+    name: "changelog",
+    page: "changelog",
+  },
+  {
+    check: async (page) => await showsText(page, "No release notes yet."),
+    data: { view: { current: "0.2.0", releases: [] } },
+    name: "changelog-empty",
+    page: "changelog",
+  },
+  {
     // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
     check: async (page) =>
       await firstProblem(page, [
@@ -6434,9 +6576,11 @@ const SCENES: readonly Scene[] = [
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   archive: { height: 540, width: 780 },
+  changelog: { height: 600, width: 520 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },
+  settings: { height: 1000, width: 420 },
   shelf: { height: 620, width: 360 },
 };
 
