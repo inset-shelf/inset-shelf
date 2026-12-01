@@ -32,6 +32,12 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         text: "New features and improvements come first on this card; fixes and security changes sit below them, under a single line you can open.",
         title: "Changes sorted by kind",
       },
+    ],
+    spotlight: [],
+    version: "0.4.1",
+  },
+  {
+    changes: [
       {
         kind: "improvement",
         text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
