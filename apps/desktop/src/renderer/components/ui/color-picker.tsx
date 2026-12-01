@@ -19,6 +19,13 @@ function ColorPicker({
   onChange: (hex: string | null) => void;
 }) {
   const [text, setText] = React.useState(value);
+  const [shown, setShown] = React.useState(value);
+
+  // A colour set from outside (the drawing's ink after a theme change) replaces the field's text.
+  if (value !== shown) {
+    setShown(value);
+    setText(value);
+  }
 
   return (
     <div
