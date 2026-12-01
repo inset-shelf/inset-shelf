@@ -642,7 +642,13 @@ const release = (
   version: string,
   steps = 1
 ): TutorialWhatsNew["releases"][number] => ({
-  changes: [{ text: `What ${version} brings.`, title: `New in ${version}` }],
+  changes: [
+    {
+      kind: "feature",
+      text: `What ${version} brings.`,
+      title: `New in ${version}`,
+    },
+  ],
   spotlight: Array.from({ length: steps }, (_, at) => ({
     anchor: `anchor-${version}-${at}`,
     id: `step-${version}-${at}`,

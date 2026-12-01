@@ -51,6 +51,7 @@ const actions: AppMenuActions = {
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
   whatsNew: vi.fn<() => void>(),
+  changelog: vi.fn<() => void>(),
   redo: vi.fn<() => void>(),
   restartToUpdate: vi.fn<() => void>(),
   undo: vi.fn<() => void>(),
@@ -142,6 +143,16 @@ describe(appMenuTemplate, () => {
       "Getting Started",
       "Show Me Around",
     ]);
+  });
+
+  it("lists the Changelog in Help, after What's New", () => {
+    const help = submenu(appMenuTemplate(state, actions), "help");
+    const at = help.findIndex((item) => item.label === "What’s New");
+
+    expect(help[at + 1]).toStrictEqual({
+      click: actions.changelog,
+      label: "Changelog",
+    });
   });
 
   it("puts the update after About: check, then download, then restart", () => {
