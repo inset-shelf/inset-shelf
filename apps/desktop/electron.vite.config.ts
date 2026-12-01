@@ -8,8 +8,12 @@ const renderer = path.resolve(import.meta.dirname, "src/renderer");
 const shared = path.resolve(import.meta.dirname, "src/shared");
 const preload = path.resolve(import.meta.dirname, "src/preload");
 
+// Only the build packaged for scripts/e2e/verify-macos.ts keeps its test hooks.
+const e2eBuild = process.env.INSET_E2E_BUILD === "1";
+
 export default defineConfig({
   main: {
+    define: { __INSET_E2E__: JSON.stringify(e2eBuild) },
     resolve: { alias: { "@shared": shared } },
   },
   preload: {
@@ -20,6 +24,9 @@ export default defineConfig({
       isolatedEntries: true,
       rolldownOptions: {
         input: {
+          capture: path.resolve(preload, "capture.ts"),
+          archive: path.resolve(preload, "archive.ts"),
+          changelog: path.resolve(preload, "changelog.ts"),
           drawing: path.resolve(preload, "drawing.ts"),
           onboarding: path.resolve(preload, "onboarding.ts"),
           picker: path.resolve(preload, "picker.ts"),
@@ -41,6 +48,9 @@ export default defineConfig({
         /\.(?:woff2?|ttf|otf)$/u.test(file) ? false : undefined,
       rolldownOptions: {
         input: {
+          capture: path.resolve(renderer, "capture.html"),
+          archive: path.resolve(renderer, "archive.html"),
+          changelog: path.resolve(renderer, "changelog.html"),
           drawing: path.resolve(renderer, "drawing.html"),
           onboarding: path.resolve(renderer, "onboarding.html"),
           picker: path.resolve(renderer, "picker.html"),

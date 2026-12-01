@@ -19,15 +19,19 @@ const note = textEntry({
 /** What reached main's addFilesTo handler: only input its contract accepts, as ipc-kit.ts checks it. */
 const reached: unknown[] = [];
 
-// The shelf window's preload, as src/preload/expose.ts gives it: main refuses input its contract doesn't accept, and the invoke rejects.
+// The shelf window's preload, as src/preload/shelf.ts gives it: it turns each file into its path, and main refuses input its contract doesn't accept.
 vi.stubGlobal("window", {
-  insetFiles: { pathFor: (file: File) => `/Users/anna/Photos/${file.name}` },
-  insetShelf: {
-    addFilesTo: async (input: {
-      readonly id: ItemId;
-      readonly paths: readonly string[];
-    }): Promise<AttachResult> => {
+  insetFiles: {
+    addTo: async (
+      id: ItemId,
+      files: readonly File[]
+    ): Promise<AttachResult> => {
       await Promise.resolve();
+
+      const input = {
+        id,
+        paths: files.map((file) => `/Users/anna/Photos/${file.name}`),
+      };
 
       if (!shelfContract.methods.addFilesTo.input.safeParse(input).success) {
         throw new Error(
@@ -43,6 +47,7 @@ vi.stubGlobal("window", {
       };
     },
   },
+  insetShelf: {},
 });
 
 const { attachDropped } = await import("./attach-files");

@@ -1,4 +1,9 @@
-import { Cancel01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import {
+  ArchiveIcon,
+  ArrowRight01Icon,
+  Cancel01Icon,
+  MoreHorizontalIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -16,7 +21,13 @@ import type {
 import { parseSearch } from "@shared/due";
 import { cameAsPicture, openTarget } from "@shared/entry";
 import type { MenuChoice } from "@shared/menus";
-import { groupItems, UNDO_MAX } from "@shared/shelf";
+import {
+  countArchivedMatches,
+  groupItems,
+  idBatches,
+  isArchived,
+  UNDO_MAX,
+} from "@shared/shelf";
 import type {
   AttachmentId,
   ItemId,
@@ -41,12 +52,14 @@ import { onMenusOpen } from "@/lib/menu-keys";
 import { shelfBridge } from "@/shared/bridge";
 import { isMac } from "@/shared/platform";
 import { useExpiringState } from "@/shared/use-expiring-state";
+import { useNow } from "@/shared/use-now";
 import { usePushedView } from "@/shared/use-pushed-view";
 import { coach } from "@/tutorial/anchors";
 import { Checklist } from "@/tutorial/checklist";
 import { HintLayer } from "@/tutorial/hint-layer";
 import { Spotlight } from "@/tutorial/spotlight";
 import { useTutorial } from "@/tutorial/use-tutorial";
+import { WhatsNew } from "@/tutorial/whats-new";
 
 import { noteFieldTakesKeyboard } from "./arrival";
 import type { Arrival, KeyboardPlace } from "./arrival";
@@ -61,8 +74,11 @@ import {
 import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { Composer } from "./composer";
+import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
+import { colorPicked, colorPickFor, CustomColorPopover } from "./custom-color";
+import type { ColorPick } from "./custom-color";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
 import { liveEdits } from "./drafts";
@@ -73,7 +89,6 @@ import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
 import { editorWithFocus } from "./markdown-field";
-import type { MarkdownFieldHandle } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
@@ -104,7 +119,7 @@ import { useDetails } from "./use-details";
 import type { Details } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
-import { isTextField, useShelfKeys } from "./use-shelf-keys";
+import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
 import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
@@ -150,17 +165,38 @@ const endWalk = (): void => {
   api.tutorial({ kind: "spotlightDone" });
 };
 
-/** Getting started at the top of the list, out of the way of a search. */
+/** A tutorial card, What's new or Getting started, is at the top of the list. */
+const hasTutorialCard = (view: TutorialView): boolean =>
+  view.checklist !== null || view.whatsNew !== null;
+
+/** What's new, else Getting started, at the top of the list, out of the way of a search. */
 const ShelfChecklist = ({
   hidden,
   view,
 }: {
   readonly view: TutorialView;
   readonly hidden: boolean;
-}) =>
-  view.checklist === null || hidden ? null : (
+}) => {
+  if (hidden) {
+    return null;
+  }
+
+  if (view.whatsNew !== null) {
+    return (
+      <WhatsNew
+        act={actTutorial}
+        onAllReleases={() => {
+          api.openChangelog();
+        }}
+        view={view.whatsNew}
+      />
+    );
+  }
+
+  return view.checklist === null ? null : (
     <Checklist act={actTutorial} view={view.checklist} />
   );
+};
 
 const reveal = (id: ItemId): void => {
   requestAnimationFrame(() => {
@@ -179,16 +215,20 @@ type MainChoice = Extract<
       | "setFloatOnTop"
       | "openHelp"
       | "gettingStarted"
-      | "showMeAround";
+      | "showMeAround"
+      | "whatsNew"
+      | "changelog";
   }
 >;
 
 const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
+  "changelog",
   "gettingStarted",
   "openHelp",
   "openSettings",
   "setFloatOnTop",
   "showMeAround",
+  "whatsNew",
 ]);
 
 const isMainChoice = (choice: MenuChoice): choice is MainChoice =>
@@ -221,6 +261,16 @@ const chooseInMain = (choice: MainChoice): void => {
       break;
     }
 
+    case "whatsNew": {
+      api.whatsNew();
+      break;
+    }
+
+    case "changelog": {
+      api.openChangelog();
+      break;
+    }
+
     default: {
       break;
     }
@@ -229,10 +279,12 @@ const chooseInMain = (choice: MainChoice): void => {
 
 /** A text field, or a text selection anywhere, keeps the normal Copy and Undo. */
 const ITEM_CHOICES = new Set<MenuChoice["kind"]>([
+  "archive",
   "details",
   "copyDetails",
   "copy",
   "copyWithLink",
+  "copySource",
   "open",
   "openSource",
   "setColor",
@@ -246,10 +298,12 @@ type ItemChoice = Extract<
   MenuChoice,
   {
     readonly kind:
+      | "archive"
       | "details"
       | "copyDetails"
       | "copy"
       | "copyWithLink"
+      | "copySource"
       | "open"
       | "openSource"
       | "setColor"
@@ -262,10 +316,6 @@ type ItemChoice = Extract<
 
 const isItemChoice = (choice: MenuChoice): choice is ItemChoice =>
   ITEM_CHOICES.has(choice.kind);
-
-const inTextContext = (): boolean =>
-  isTextField(document.activeElement) ||
-  window.getSelection()?.isCollapsed === false;
 
 const wordsToCopy = (): boolean => {
   const active = document.activeElement;
@@ -352,7 +402,58 @@ const hideShelf = (): void => {
   api.hide();
 };
 
-const deletedToast = (id: ItemId): string => `deleted-${id}`;
+const deletedToast = (id: string): string => `deleted-${id}`;
+const archivedToast = (id: string): string => `archived-${id}`;
+
+let shelfUndoCounter = 0;
+
+const nextShelfToastId = (prefix: string): string => {
+  shelfUndoCounter += 1;
+
+  return `${prefix}-${shelfUndoCounter}`;
+};
+
+interface ShelfUndoEntry {
+  readonly kind: "archive" | "delete";
+  readonly ids: readonly ItemId[];
+  readonly toastId: string;
+}
+
+const ArchiveMatchesLink = ({
+  count,
+  onOpen,
+}: {
+  readonly count: number;
+  readonly onOpen: () => void;
+}) =>
+  count === 0 ? null : (
+    <div className="px-1 pt-2 pb-1">
+      <button
+        className="text-muted-foreground hover:text-foreground hover:bg-foreground/5 focus-visible:ring-ring/50 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors outline-none focus-visible:ring-3"
+        onClick={onOpen}
+        type="button"
+      >
+        <span className="flex items-center gap-1.5">
+          <HugeiconsIcon icon={ArchiveIcon} size={14} />
+          <span>
+            {count === 1 ? "1 match in Archive" : `${count} matches in Archive`}
+          </span>
+        </span>
+        <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+      </button>
+    </div>
+  );
+
+const archiveKeyAction = (
+  detailsItem: ShelfItem | undefined,
+  archiveOne: (id: ItemId) => void,
+  fallback: (() => void) | null
+): (() => void) | null =>
+  detailsItem === undefined
+    ? fallback
+    : () => {
+        archiveOne(detailsItem.id);
+      };
 
 /**
  * Ends a text edit still open in a row or in details, so a copy, export or
@@ -477,28 +578,6 @@ const chosenItems = (
 
 const itemCount = (count: number): string =>
   count === 1 ? "1 item" : `${count} items`;
-
-/** Today, kept fresh: the Due chips turn at midnight and when the shelf comes back. */
-const useNow = (): Date => {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const tick = (): void => {
-      setNow(new Date());
-    };
-
-    const timer = setInterval(tick, 60_000);
-
-    window.addEventListener("focus", tick);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", tick);
-    };
-  }, []);
-
-  return now;
-};
 
 const PICK_ONE = "Pick one item to see its details";
 
@@ -666,6 +745,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // ↑ and ↓ walk the items in the order they are shown, across sections.
   const ids = items.map((item) => item.id);
 
+  const archivedMatches = countArchivedMatches(
+    doc,
+    query,
+    now,
+    view.home ?? null
+  );
+
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Several items picked together (⌘-click, ⇧-click, ⌘A), apart from the one open item.
@@ -732,11 +818,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [selectedId, setSelectedId] = useState<ItemId | null>(null);
   const [handledFocus, setHandledFocus] = useState(0);
   const [copiedId, setCopiedId] = useExpiringState<ItemId>(COPIED_MS);
-  // The deletions shown as toasts, newest last, so ⌘Z can close the one it undoes.
-  const [deletions, setDeletions] = useState<readonly ItemId[]>([]);
+  // Recent archives and deletions shown as toasts, newest last, so ⌘Z undoes the latest action.
+  const [undoStack, setUndoStack] = useState<readonly ShelfUndoEntry[]>([]);
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
+  const [colorPick, setColorPick] = useState<ColorPick | null>(null);
+  // Opened once the menu has gone, so the menu handing focus back can't close it at once.
+  const askedColorPick = useRef<ColorPick | null>(null);
 
   const isMenuOpener = (button: Element | null): boolean =>
     pressesOpener(
@@ -768,7 +857,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [renamingId, setRenamingId] = useState<SectionId | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [namingSection, setNamingSection] = useState(false);
-  const composerRef = useRef<MarkdownFieldHandle>(null);
+  const composerRef = useRef<ComposerHandle>(null);
   /** The frame that gives the selected row the keyboard, after a key selects it. */
   const rowHandoff = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -807,26 +896,70 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const countOf = (sectionId: SectionId, done: boolean | null): number =>
     doc.items.filter(
       (item) =>
-        item.sectionId === sectionId && (done === null || item.done === done)
+        !isArchived(item) &&
+        item.sectionId === sectionId &&
+        (done === null || item.done === done)
     ).length;
 
-  /** Checked items go for good, so the shelf asks first. */
+  /** Archives checked items immediately with an Undo toast (non-destructive). */
   const clearDone = (sectionId: SectionId): void => {
-    const count = countOf(sectionId, true);
-    const name = doc.sections.find((section) => section.id === sectionId)?.name;
+    const list = doc.items
+      .filter(
+        (item) => !isArchived(item) && item.sectionId === sectionId && item.done
+      )
+      .map((item) => item.id);
 
-    if (count === 0) {
+    if (list.length === 0) {
       return;
     }
 
-    setConfirming({
-      action: "Clear",
-      description: `${itemCount(count)} checked off in ${name ?? "this section"} will be deleted. This can’t be undone.`,
-      run: () => {
-        apply({ sectionId, type: "clearDone" });
-        noticeToast(`Cleared ${itemCount(count)}`);
+    flushEdits();
+
+    if (selectedId !== null && list.includes(selectedId)) {
+      setSelectedId(selectionAfterRemoval(ids, list));
+    }
+
+    if (editingId !== null && list.includes(editingId)) {
+      setEditingId(null);
+    }
+
+    if (detailsItem !== undefined && list.includes(detailsItem.id)) {
+      setEditingId(null);
+      details.close();
+    }
+
+    setPicked([]);
+    apply({ sectionId, type: "clearDone" });
+
+    const toastId = archivedToast(nextShelfToastId("clear"));
+
+    setUndoStack((current) =>
+      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
+        -UNDO_MAX
+      )
+    );
+
+    toast(`Archived ${itemCount(list.length)}`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          for (const batch of idBatches(list)) {
+            apply({ ids: batch, type: "unarchive" });
+          }
+
+          setUndoStack((current) =>
+            current.filter((entry) => entry.toastId !== toastId)
+          );
+          toast.dismiss(toastId);
+        },
       },
-      title: "Clear checked items?",
+      duration: UNDO_VISIBLE_MS,
+      id: toastId,
+      onAutoClose: () => {
+        setUndoStack((current) =>
+          current.filter((entry) => entry.toastId !== toastId)
+        );
+      },
     });
   };
 
@@ -890,7 +1023,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [focus]);
 
-  const hasChecklist = tutorial.checklist !== null;
+  const hasChecklist = hasTutorialCard(tutorial);
   // An item made now comes into view. The items the shelf opens with are
   // not new, so the first paint leaves the list where it starts (on the
   // checklist while it shows), and so does deleting or moving the newest
@@ -936,15 +1069,31 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
   const walked = useRef<number | null>(null);
+  // Help › What's New shows the card at once, as the walkthrough does: out of a search or details.
+  const askedNotes = useRef(0);
 
   const onTutorial = useEffectEvent((next: TutorialView) => {
     const seq = next.spotlight?.seq ?? null;
+    const request = next.whatsNew?.request ?? 0;
+    const walk = seq !== null && seq !== walked.current;
+    const notes = request > askedNotes.current;
 
-    if (seq !== null && seq !== walked.current) {
-      walked.current = seq;
+    walked.current = seq ?? walked.current;
+    askedNotes.current = Math.max(askedNotes.current, request);
+
+    if (walk || notes) {
       closeDetails();
       setOpenMenu(null);
       setQuery("");
+    }
+
+    // The card may be up already, scrolled past: back to the top, after details closing puts the list back where it was.
+    if (notes) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          listRef.current?.scrollTo({ top: 0 });
+        });
+      });
     }
   });
 
@@ -976,6 +1125,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         ? chosen
         : doc.items.filter(
             (item) =>
+              !isArchived(item) &&
               item.sectionId === doc.activeSectionId &&
               !item.done &&
               !examples.has(item.id)
@@ -1025,25 +1175,127 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** ⌥⌘C and Copy with Link: the item as text, with its link or every detail. */
+  /** ⌥⌘C, Copy with Link and Copy Source: the item as text, with its link, every detail, or only where it came from. */
   const copyAsText = async (
     id: ItemId,
-    kind: "copyDetails" | "copyWithLink"
+    kind: "copyDetails" | "copyWithLink" | "copySource"
   ): Promise<void> => {
     if (await requestCopy(async () => await api[kind](id))) {
       setCopiedId(id);
 
       if (kind === "copyDetails") {
         noticeToast("Copied with details");
+      } else if (kind === "copySource") {
+        noticeToast("Copied source");
       }
     }
   };
 
   /** Puts back one deleted item and closes its toast. */
   const restore = (id: ItemId): void => {
+    const toastId = deletedToast(id);
+
     apply({ id, type: "undoRemove" });
-    setDeletions((current) => current.filter((other) => other !== id));
-    toast.dismiss(deletedToast(id));
+    setUndoStack((current) =>
+      current.filter((entry) => entry.toastId !== toastId)
+    );
+    toast.dismiss(toastId);
+  };
+
+  /** Unarchives one or more items and closes their toast. */
+  const undoArchive = (list: readonly ItemId[], toastId: string): void => {
+    for (const batch of idBatches(list)) {
+      apply({ ids: batch, type: "unarchive" });
+    }
+
+    setUndoStack((current) =>
+      current.filter((entry) => entry.toastId !== toastId)
+    );
+    toast.dismiss(toastId);
+  };
+
+  /** Archives one item with an Undo toast; if open in details, returns to the list. */
+  const archiveItem = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item === undefined || isArchived(item)) {
+      return;
+    }
+
+    flushEdits();
+
+    if (detailsItem?.id === id) {
+      closeDetails();
+    }
+
+    setSelectedId(selectionAfterRemoval(ids, [id]));
+    setEditingId(null);
+    apply({ ids: [id], type: "archive" });
+
+    const toastId = archivedToast(id);
+
+    setUndoStack((current) =>
+      [...current, { ids: [id], kind: "archive" as const, toastId }].slice(
+        -UNDO_MAX
+      )
+    );
+
+    toast("Archived", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          undoArchive([id], toastId);
+        },
+      },
+      description: <Excerpt item={item} />,
+      duration: UNDO_VISIBLE_MS,
+      id: toastId,
+      onAutoClose: () => {
+        setUndoStack((current) =>
+          current.filter((entry) => entry.toastId !== toastId)
+        );
+      },
+    });
+  };
+
+  /** Archives several picked items at once with a single Undo toast. */
+  const archiveMany = (list: readonly ItemId[]): void => {
+    if (list.length === 0) {
+      return;
+    }
+
+    flushEdits();
+    unpick();
+    setSelectedId(selectionAfterRemoval(ids, list));
+    setEditingId(null);
+
+    for (const batch of idBatches(list)) {
+      apply({ ids: batch, type: "archive" });
+    }
+
+    const toastId = archivedToast(nextShelfToastId("many"));
+
+    setUndoStack((current) =>
+      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
+        -UNDO_MAX
+      )
+    );
+
+    toast(`Archived ${itemCount(list.length)}`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          undoArchive(list, toastId);
+        },
+      },
+      duration: UNDO_VISIBLE_MS,
+      id: toastId,
+      onAutoClose: () => {
+        setUndoStack((current) =>
+          current.filter((entry) => entry.toastId !== toastId)
+        );
+      },
+    });
   };
 
   /** Each deletion gets its own toast, and its Undo puts back that item. */
@@ -1053,7 +1305,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     setSelectedId(selectionAfterRemoval(ids, [id]));
     setEditingId(null);
     apply({ id, type: "remove" });
-    setDeletions((current) => [...current, id].slice(-UNDO_MAX));
+
+    const toastId = deletedToast(id);
+
+    setUndoStack((current) =>
+      [...current, { ids: [id], kind: "delete" as const, toastId }].slice(
+        -UNDO_MAX
+      )
+    );
 
     const said =
       item === undefined ? (
@@ -1072,9 +1331,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         },
       },
       duration: UNDO_VISIBLE_MS,
-      id: deletedToast(id),
+      id: toastId,
       onAutoClose: () => {
-        setDeletions((current) => current.filter((other) => other !== id));
+        setUndoStack((current) =>
+          current.filter((entry) => entry.toastId !== toastId)
+        );
       },
     });
   };
@@ -1095,7 +1356,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         return;
       }
 
-      setDeletions((current) => [...current, ...list].slice(-UNDO_MAX));
+      const toastId = deletedToast(nextShelfToastId("many"));
+
+      setUndoStack((current) =>
+        [...current, { ids: list, kind: "delete" as const, toastId }].slice(
+          -UNDO_MAX
+        )
+      );
 
       toast(`Deleted ${list.length} items`, {
         action: {
@@ -1105,12 +1372,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               apply({ id, type: "undoRemove" });
             }
 
-            setDeletions((current) =>
-              current.filter((other) => !list.includes(other))
+            setUndoStack((current) =>
+              current.filter((entry) => entry.toastId !== toastId)
             );
+            toast.dismiss(toastId);
           },
         },
         duration: UNDO_VISIBLE_MS,
+        id: toastId,
+        onAutoClose: () => {
+          setUndoStack((current) =>
+            current.filter((entry) => entry.toastId !== toastId)
+          );
+        },
       });
     };
 
@@ -1151,14 +1425,27 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** ⌘Z: the last deletion comes back. */
+  /** ⌘Z: the last archive or deletion comes back. */
   const undo = (): void => {
-    const last = deletions.at(-1);
+    const last = undoStack.at(-1);
 
     if (last === undefined) {
       apply({ type: "undoRemove" });
+
+      return;
+    }
+
+    if (last.kind === "archive") {
+      undoArchive(last.ids, last.toastId);
     } else {
-      restore(last);
+      for (const id of last.ids) {
+        apply({ id, type: "undoRemove" });
+      }
+
+      setUndoStack((current) =>
+        current.filter((entry) => entry.toastId !== last.toastId)
+      );
+      toast.dismiss(last.toastId);
     }
   };
 
@@ -1225,6 +1512,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       : onSelected(one);
 
   const listKeys = {
+    archive: archiveKeyAction(
+      detailsItem,
+      archiveItem,
+      onChosen(archiveItem, (list) => {
+        archiveMany(list.map((item) => item.id));
+      })
+    ),
     edit: onSelected(setEditingId),
     forward: () => {
       detailsFor();
@@ -1336,7 +1630,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "copyDetails":
-      case "copyWithLink": {
+      case "copyWithLink":
+      case "copySource": {
         void copyAsText(choice.id, choice.kind);
         break;
       }
@@ -1377,6 +1672,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "archive": {
+        archiveItem(choice.id);
+        break;
+      }
+
       case "remove": {
         remove(choice.id);
         break;
@@ -1412,6 +1712,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "pickColor": {
+        askedColorPick.current = colorPickFor(doc, choice.id, openMenu);
+        break;
+      }
+
       case "clearDone": {
         clearDone(choice.sectionId);
         break;
@@ -1438,6 +1743,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "openArchive": {
+        api.openArchive(undefined);
+        break;
+      }
+
       case "shortcuts": {
         setSheetOpen(true);
         break;
@@ -1455,6 +1765,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "moveMany": {
         moveItems(choice.ids, choice.sectionId);
+        break;
+      }
+
+      case "archiveMany": {
+        archiveMany(choice.ids);
         break;
       }
 
@@ -1493,53 +1808,43 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     flushEdits();
 
-    switch (action) {
-      case "copyDetails":
-      case "copyWithLink": {
-        void copyAsText(id, action);
-        break;
-      }
-
-      case "open": {
-        openItem(selected);
-        break;
-      }
-
-      case "edit": {
-        setEditingId(id);
-        break;
-      }
-
-      case "details": {
+    const handlers: Record<Exclude<ItemAction, "copyList">, () => void> = {
+      archive: () => {
+        archiveItem(id);
+      },
+      copyDetails: () => {
+        void copyAsText(id, "copyDetails");
+      },
+      copyWithLink: () => {
+        void copyAsText(id, "copyWithLink");
+      },
+      details: () => {
         detailsFor();
-        break;
-      }
-
-      case "linkWindow": {
+      },
+      edit: () => {
+        setEditingId(id);
+      },
+      linkWindow: () => {
         api.linkWindows(id);
-        break;
-      }
-
-      case "toggleDone": {
-        apply({ id, type: "toggleDone" });
-        break;
-      }
-
-      case "previousSection":
-      case "nextSection": {
-        moveToNeighbour(id, action === "nextSection" ? 1 : -1);
-        break;
-      }
-
-      case "remove": {
+      },
+      nextSection: () => {
+        moveToNeighbour(id, 1);
+      },
+      open: () => {
+        openItem(selected);
+      },
+      previousSection: () => {
+        moveToNeighbour(id, -1);
+      },
+      remove: () => {
         remove(id);
-        break;
-      }
+      },
+      toggleDone: () => {
+        apply({ id, type: "toggleDone" });
+      },
+    };
 
-      default: {
-        break;
-      }
-    }
+    handlers[action]();
   };
 
   /** ⌘Z: a note field's own history, another field's native one, a removal in details, else the last deletion. */
@@ -1560,7 +1865,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       api.nativeEdit("undo");
     } else if (details.undo()) {
       noticeToast("Put back");
-    } else if (canUndo && !inDetails) {
+    } else if ((undoStack.length > 0 || canUndo) && !inDetails) {
       undo();
     }
   };
@@ -1634,6 +1939,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "newNote": {
         closeDetails();
+
+        if (command.text !== undefined) {
+          const { text } = command;
+
+          composerRef.current?.addDraft(text);
+        }
+
         requestAnimationFrame(focusComposer);
         break;
       }
@@ -1887,6 +2199,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       onPointerDownCapture={onPanelPointerDown}
     >
       <h1 className="sr-only">Inset Shelf</h1>
+      {/* The search field fills the header, so this strip above it moves the window too. */}
+      <div
+        aria-hidden="true"
+        className="drag-region flex h-3 shrink-0 items-end justify-center"
+      >
+        <span className="bg-foreground/15 h-1 w-9 rounded-full" />
+      </div>
       {detailsItem === undefined ? null : (
         <DetailsView
           banner={
@@ -1964,7 +2283,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        <header className="drag-region flex h-12 shrink-0 items-center gap-1 px-2">
+        <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
           <SearchBar
             here={view.here}
             inputRef={searchRef}
@@ -2135,6 +2454,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               />
             </div>
           ) : null}
+          <ArchiveMatchesLink
+            count={archivedMatches}
+            onOpen={() => {
+              api.openArchive(query.trim());
+            }}
+          />
         </div>
       </div>
       <PointerMenu
@@ -2147,8 +2472,31 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           setOpenMenu(null);
         }}
         onClosed={() => {
+          const asked = askedColorPick.current;
+
+          askedColorPick.current = null;
+
+          if (asked === null) {
+            returnFocus(menuReturn.current);
+          } else {
+            setColorPick(asked);
+          }
+        }}
+      />
+      <CustomColorPopover
+        onClose={(ended, color) => {
+          const op = colorPicked(doc, ended, color);
+
+          if (op !== null) {
+            apply(op);
+          }
+
+          setColorPick(null);
+        }}
+        onClosed={() => {
           returnFocus(menuReturn.current);
         }}
+        pick={colorPick}
       />
       <ConfirmDialog
         onClose={() => {

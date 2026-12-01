@@ -92,6 +92,10 @@ const ENTRY_POINTS: Record<keyof CopyCommands, EntryPoint> = {
       await commands.copyScreenshot(new Uint8Array([80, 78, 71])),
     waitsForSave: false,
   },
+  copySource: {
+    run: async (commands, items) => await commands.copySource(items.text),
+    waitsForSave: true,
+  },
   copyWithLink: {
     run: async (commands, items) => await commands.copyWithLink(items.text),
     waitsForSave: true,
@@ -573,12 +577,15 @@ const doubleShift = async (
       shelf.clip.holds = [{ "text/plain": new Blob(["in front"]) }];
       during.copied?.();
     },
+    front: async () => await Promise.resolve(1),
     holds: sameClipboard,
     now: () => time,
-    readFiles: async () => await Promise.resolve([]),
-    readHtml: async () => await Promise.resolve(""),
-    readSource: async () => await Promise.resolve(""),
-    readText: async () => await plainText(shelf.clip.holds),
+    readSelection: async () => ({
+      files: [],
+      html: "",
+      source: "",
+      text: await plainText(shelf.clip.holds),
+    }),
     readable: readableClipboard,
     same: sameClipboard,
     snapshot: async () => {
@@ -590,6 +597,7 @@ const doubleShift = async (
       return await Promise.resolve(held);
     },
     turn: shelf.gate.selectionTurn,
+    unchanged: async () => await Promise.resolve(true),
     wait: async (ms) => {
       time += ms;
       await sleep(0);
@@ -798,6 +806,7 @@ describe(createCopyCommands, () => {
       { name: "copyOwnPicture", result: { ok: true } },
       { name: "copyPicture", result: NOT_SAVED },
       { name: "copyScreenshot", result: { ok: true } },
+      { name: "copySource", result: NOT_SAVED },
       { name: "copyWithLink", result: NOT_SAVED },
     ]);
     // The first copy wrote the edit still waiting for its pause; once that failed, no copy writes again.

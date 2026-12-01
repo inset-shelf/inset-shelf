@@ -9,6 +9,7 @@ import {
   ContextSchema,
   DrawingSceneSchema,
   DueSchema,
+  HexColorSchema,
   HTML_MAX,
   ImageSchema,
   ItemIdSchema,
@@ -58,7 +59,15 @@ const ItemBaseV1 = {
 const ItemBase = {
   ...ItemBaseV1,
   color: ColorSchema.nullable(),
+  customColor: HexColorSchema.optional(),
   context: ContextSchema.nullable(),
+};
+
+/** What an archived item kept in versions 3 and 4; an active item has none of it. */
+const ArchiveFieldsV4 = {
+  archivedAt: z.iso.datetime().optional(),
+  archivedFrom: z.string().max(60).optional(),
+  archivedSectionGone: z.literal(true).optional(),
 };
 
 /** What every item could hold besides its content in version 3. */
@@ -155,6 +164,7 @@ export const TextItemV4Schema = z
   .object({
     ...ItemBase,
     ...MetaFieldsV4,
+    ...ArchiveFieldsV4,
     ...TextFields,
     captured: z.string().max(TEXT_MAX_V4).nullable().optional(),
     capturedHtml: z.string().max(HTML_MAX).optional(),
@@ -169,6 +179,7 @@ export const TextItemV4Schema = z
 export const ImageItemV4Schema = z.object({
   ...ItemBase,
   ...MetaFieldsV4,
+  ...ArchiveFieldsV4,
   ...ImageFields,
 });
 
@@ -176,6 +187,7 @@ export const ImageItemV4Schema = z.object({
 export const FileItemV4Schema = z.object({
   ...ItemBase,
   ...MetaFieldsV4,
+  ...ArchiveFieldsV4,
   ...FileFieldsV2,
   origin: OriginSchema.optional().catch(undefined),
   title: z.string().max(TITLE_MAX_V4).nullable(),
@@ -212,11 +224,22 @@ const ShelfDocV3Schema = z
     activeSectionId: SectionIdSchema,
     items: z.array(
       z.discriminatedUnion("kind", [
-        z.object({ ...ItemBase, ...MetaFieldsV3, ...TextFields }),
-        z.object({ ...ItemBase, ...MetaFieldsV3, ...ImageFields }),
         z.object({
           ...ItemBase,
           ...MetaFieldsV3,
+          ...ArchiveFieldsV4,
+          ...TextFields,
+        }),
+        z.object({
+          ...ItemBase,
+          ...MetaFieldsV3,
+          ...ArchiveFieldsV4,
+          ...ImageFields,
+        }),
+        z.object({
+          ...ItemBase,
+          ...MetaFieldsV3,
+          ...ArchiveFieldsV4,
           ...FileFieldsV2,
           title: z.string().max(TITLE_MAX_V4).nullable(),
         }),
@@ -419,9 +442,14 @@ export const upgradeItemV4 = (item: ItemV4): ShelfItem => {
 
   const { color, context, createdAt, description, done, due, id } = item;
   const { sectionId, steps, windows } = item;
+  const { archivedAt, archivedFrom, archivedSectionGone, customColor } = item;
   const text = entryWords(item.title, item.note, ownName(item));
 
   return {
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+    ...(archivedFrom === undefined ? {} : { archivedFrom }),
+    ...(archivedSectionGone === undefined ? {} : { archivedSectionGone }),
+    ...(customColor === undefined ? {} : { customColor }),
     attachments: [ownAttachment(item), ...item.attachments],
     captured: text === "" ? null : text,
     color,

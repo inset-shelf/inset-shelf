@@ -69,6 +69,8 @@ const workAreaAt = (point: Point<"screen">): Rect<"screen"> => {
 export const createToastWindow = (options: {
   readonly preload: string;
   readonly url: string;
+  /** The capture shortcut as it stands now, for the pill to name; null when there is none to press. */
+  readonly captureKeys: () => string | null;
   /** A click on the pill: the shelf opens at the item it named, in its details at `field` when one is given. */
   readonly openShelf: (
     item: ItemId | null,
@@ -139,7 +141,7 @@ export const createToastWindow = (options: {
     bounds: Rect<"screen">,
     corner: NoticeCorner
   ): void => {
-    current = { ...view, corner };
+    current = { ...view, captureKeys: options.captureKeys(), corner };
     listener(current);
     window.setBounds(bounds);
 

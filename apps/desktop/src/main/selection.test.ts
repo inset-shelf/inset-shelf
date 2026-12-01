@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { ClipboardChangedError } from "./clipboard-changed";
 import { readableClipboard, sameClipboard } from "./clipboard-match";
+import { ConcealedClipboardError } from "./clipboard-privacy";
+import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { captureSelection } from "./selection";
 import type { ClipboardTurn, SelectionDeps } from "./selection";
 
@@ -104,17 +107,20 @@ const fakeClipboard = (
       text: (await read[0]?.["text/plain"]?.text()) ?? "",
     }),
     holds: async (saved, current) => await sameClipboard(saved, current),
+    front: async () => await Promise.resolve(1),
+    unchanged: async () => await Promise.resolve(true),
     now: () => time,
     readable: readableClipboard,
-    readFiles: async () => await Promise.resolve([]),
-    readHtml: async () => await Promise.resolve(html),
-    readSource: async () => await Promise.resolve(source),
-    readText: async () => {
+    readSelection: async () => {
       const wasHeld = holding();
 
       time += wasHeld ? 350 : 1;
 
-      return await Promise.resolve(wasHeld ? "" : content);
+      return await Promise.resolve(
+        wasHeld
+          ? { files: [], html: "", source: "", text: "" }
+          : { files: [], html, source, text: content }
+      );
     },
     same: sameClipboard,
     snapshot: readSnapshot,
@@ -130,6 +136,7 @@ const fakeClipboard = (
     content: () => content,
     deps,
     hands,
+    html: () => html,
     replace: (text: string, markup = "") => {
       content = text;
       html = markup;
@@ -159,7 +166,10 @@ const withFiles = (paths: readonly string[], names: string | null) => {
       clip.deps.copy();
       files = paths;
     },
-    readFiles: async () => await Promise.resolve(files),
+    readSelection: async () => ({
+      ...(await clip.deps.readSelection()),
+      files,
+    }),
     snapshot: async () => {
       const read = await clip.deps.snapshot();
 
@@ -371,7 +381,7 @@ otes.txt`,
       ).resolves.toMatchObject({ restored: false, text: "x" });
       expect(clip.restoredWith).toHaveLength(0);
       expect(clip.content()).toBe(text);
-      await expect(clip.deps.readHtml()).resolves.toBe(markup);
+      expect(clip.html()).toBe(markup);
     }
   );
 
@@ -419,7 +429,73 @@ otes.txt`,
       })
     ).resolves.toMatchObject({ restored: false, text: "x" });
     expect(clip.restoredWith).toHaveLength(1);
-    await expect(clip.deps.readHtml()).resolves.toBe("<i>x</i>");
+    expect(clip.html()).toBe("<i>x</i>");
+  });
+
+  it("leaves a newer copy alone when it arrives during the post-copy baseline read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The first read is the original clipboard; the next sees another app copy while it reads.
+          return snapshots === 2
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ kind: "text", restored: false, text: "x" });
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("leaves a newer copy alone when it arrives on the retry after a held baseline read", async () => {
+    const clip = fakeClipboard("earlier", "x", "<i>x</i>");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The original reads fine; the baseline is held, then another app copies while it is read again.
+          // The newer copy has the capture's text and HTML, so only the change signal tells it apart.
+          if (snapshots === 2) {
+            return HELD_READ;
+          }
+
+          return snapshots === 3
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ kind: "text", restored: false, text: "x" });
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("does not write again when the clipboard changes while a put back is looked at", async () => {
+    // The first put back is swallowed by another app's hold, so the capture is still there to retry over.
+    const clip = fakeClipboard("earlier", "x", "", "", 1);
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // 1: the original, 2: the baseline, 3: the look after the first put back sees a newer copy land.
+          return snapshots === 3
+            ? await Promise.reject(new ClipboardChangedError())
+            : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ restored: false, unchecked: false });
+    expect(clip.restoredWith).toHaveLength(1);
   });
 
   it("does not retry when the clipboard cannot be checked for a newer copy", async () => {
@@ -625,7 +701,7 @@ otes.txt`,
       });
       expect(clip.restoredWith).toHaveLength(0);
       expect(clip.content()).toBe(text);
-      await expect(clip.deps.readHtml()).resolves.toBe(markup);
+      expect(clip.html()).toBe(markup);
     }
   );
 
@@ -795,5 +871,296 @@ otes.txt`,
       })
     ).resolves.toMatchObject({ restored: false, text: "x", unchecked: false });
     expect(tried).toBe(1);
+  });
+});
+
+describe("captureSelection with a private clipboard", () => {
+  it("stops at the first private read of the original clipboard, without waiting", async () => {
+    const clip = fakeClipboard("secret", "x");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          return await Promise.reject(new ConcealedClipboardError());
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "concealed",
+      restored: true,
+      unchecked: false,
+      which: "original",
+    });
+    expect(snapshots).toBe(1);
+    expect(clip.cleared()).toBe(0);
+  });
+
+  it("stops polling at a private selection and puts the original clipboard back", async () => {
+    const clip = fakeClipboard("earlier", "hunter2");
+    let reads = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () => {
+          reads += 1;
+
+          return await Promise.reject(new ConcealedClipboardError());
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "concealed",
+      restored: true,
+      unchecked: false,
+      which: "selection",
+    });
+    expect(reads).toBe(1);
+    expect(clip.restoredWith).toStrictEqual([clip.snapshot]);
+  });
+
+  it("says the private selection may still be on the clipboard when putting it back fails", async () => {
+    const clip = fakeClipboard("earlier", "hunter2");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () =>
+          await Promise.reject(new ConcealedClipboardError()),
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.reject(new Error("busy")),
+          }),
+      })
+    ).resolves.toStrictEqual({
+      kind: "concealed",
+      restored: false,
+      unchecked: false,
+      which: "selection",
+    });
+  });
+
+  it("says the private selection may still be on the clipboard when the put back didn't take", async () => {
+    const clip = fakeClipboard("earlier", "hunter2");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () =>
+          await Promise.reject(new ConcealedClipboardError()),
+        // The write is dropped without an error: the private selection is still there.
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.resolve(true),
+          }),
+        snapshot: async () => {
+          snapshots += 1;
+
+          return snapshots === 1
+            ? await clip.deps.snapshot()
+            : await Promise.reject(new ConcealedClipboardError());
+        },
+      })
+    ).resolves.toMatchObject({ kind: "concealed", restored: false });
+  });
+
+  it("keeps a normal capture when a password manager conceals the clipboard during the restore", async () => {
+    const clip = fakeClipboard("earlier", "Total ignores the discount");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The first read is the original clipboard; every later one meets the new secret.
+          return snapshots === 1
+            ? await clip.deps.snapshot()
+            : await Promise.reject(new ConcealedClipboardError());
+        },
+      })
+    ).resolves.toMatchObject({
+      kind: "text",
+      text: "Total ignores the discount",
+    });
+  });
+});
+
+describe("captureSelection without the clipboard's change counter", () => {
+  it("leaves an unverifiable clipboard alone and copies nothing", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () =>
+          await Promise.reject(new UnverifiedClipboardError()),
+      })
+    ).resolves.toStrictEqual({
+      kind: "unverified",
+      restored: true,
+      unchecked: false,
+      which: "original",
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("refuses a selection it can't verify and leaves the clipboard as it is", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () => {
+          // Another app copies while the counter query fails.
+          clip.replace("newer copy");
+
+          return await Promise.reject(new UnverifiedClipboardError());
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "unverified",
+      restored: false,
+      unchecked: false,
+      which: "selection",
+    });
+    expect(clip.restoredWith).toHaveLength(0);
+    expect(clip.content()).toBe("newer copy");
+  });
+
+  it("keeps a verified capture but stops restoring once the clipboard can't be checked", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let snapshots = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          snapshots += 1;
+
+          // The original reads fine; the post-copy read can't be verified.
+          return snapshots === 1
+            ? await clip.deps.snapshot()
+            : await Promise.reject(new UnverifiedClipboardError());
+        },
+      })
+    ).resolves.toMatchObject({
+      kind: "text",
+      restored: false,
+      text: "x",
+      unchecked: false,
+    });
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+});
+
+describe("captureSelection when focus moves", () => {
+  it("copies nothing when another window came to the front while the clipboard was read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let fronts = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        // Double Shift was pressed in window 1; by the time the snapshot was read, window 2 is in front.
+        front: async () => {
+          fronts += 1;
+
+          return await Promise.resolve(fronts === 1 ? 1 : 2);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.content()).toBe("earlier");
+  });
+
+  it("leaves a copy another app made during the focus check on the clipboard", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => {
+          // Focus stays put, but another app copies while the window is looked up.
+          clip.replace("newer copy");
+
+          return await Promise.resolve(1);
+        },
+        unchanged: async () => await Promise.resolve(false),
+      })
+    ).resolves.toStrictEqual({
+      kind: "busy",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.restoredWith).toHaveLength(0);
+    expect(clip.content()).toBe("newer copy");
+  });
+
+  it("copies nothing when focus moves while the clipboard counter is checked", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let focus = 1;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        // The front window is read as the lookup answers, after the counter query has begun.
+        front: async () => {
+          await Promise.resolve();
+
+          return focus;
+        },
+        unchanged: async () => {
+          // The user switches windows while the counter query is pending.
+          focus = 2;
+
+          return await Promise.resolve(true);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+  });
+
+  it("copies nothing when it can't tell the clipboard is unchanged", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        unchanged: async () => await Promise.reject(new Error("no counter")),
+      })
+    ).resolves.toStrictEqual({
+      kind: "busy",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+  });
+
+  it("copies as usual when the window in front can't be read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => await Promise.reject(new Error("unavailable")),
+      })
+    ).resolves.toMatchObject({ kind: "text", text: "x" });
   });
 });
