@@ -585,6 +585,7 @@ if (page === "settings") {
   // A change is saved and pushed back, as main does.
   globalThis.insetSettings = withFallback(
     {
+      close: logged("close", nothing),
       getView: () => Promise.resolve(view),
       on,
       openPane: logged("openPane", nothing),
@@ -723,17 +724,6 @@ if (page === "screenshot") {
       startDrag: logged("startDrag", nothing),
       selectSection: logged("selectSection", nothing),
       tutorial: logged("tutorial", nothing),
-    },
-    nothing
-  );
-}
-
-if (page === "settings") {
-  globalThis.insetSettings = withFallback(
-    {
-      close: logged("close", nothing),
-      getView: resolved(data.view),
-      on,
     },
     nothing
   );
