@@ -943,6 +943,29 @@ describe("captureSelection with a private clipboard", () => {
     });
   });
 
+  it("still says the private selection may be on the clipboard when words copied in Inset meanwhile keep it from being put back", async () => {
+    const clip = fakeClipboard("earlier", "hunter2");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () =>
+          await Promise.reject(new ConcealedClipboardError()),
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.resolve(false),
+            superseded: () => true,
+          }),
+      })
+    ).resolves.toStrictEqual({
+      kind: "concealed",
+      restored: false,
+      unchecked: false,
+      which: "selection",
+    });
+  });
+
   it("says the private selection may still be on the clipboard when the put back didn't take", async () => {
     const clip = fakeClipboard("earlier", "hunter2");
     let snapshots = 0;
