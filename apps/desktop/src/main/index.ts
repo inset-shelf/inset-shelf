@@ -3896,8 +3896,8 @@ const start = async (): Promise<void> => {
   const captureServer = serveContract(
     captureContract,
     {
-      // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file.
-      addFiles: async (paths) => await addFiles(paths),
+      // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file. The card's own file goes the card's way, so a screenshot keeps one place.
+      addFiles: shotDrop.onShelf,
       attachFiles: ({ draft, seq }) => {
         if (pendingCapture?.seq !== seq) {
           return;
