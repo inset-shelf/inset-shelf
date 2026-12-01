@@ -233,6 +233,15 @@ export const useHashAutocomplete = ({
       return false;
     }
 
+    // Escape closes the list from any control in the composer, so focus on Add can't trap it.
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+
+      return true;
+    }
+
     // Only the editor itself drives the list: Add, the section button and the like keep their own keys.
     const inEditor = targetElement(event.target)?.closest(".ProseMirror");
 
@@ -262,14 +271,6 @@ export const useHashAutocomplete = ({
       event.preventDefault();
       event.stopPropagation();
       pick(shownHighlight);
-
-      return true;
-    }
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      dismiss();
 
       return true;
     }
