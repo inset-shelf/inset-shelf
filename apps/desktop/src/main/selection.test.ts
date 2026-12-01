@@ -1108,6 +1108,31 @@ describe("captureSelection when focus moves", () => {
     expect(clip.content()).toBe("earlier");
   });
 
+  it("copies nothing when another window came to the front while the capture waited for its turn at the clipboard", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let focus = 1;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => await Promise.resolve(focus),
+        // A copy of the shelf's is still landing: the user switches windows before the turn comes.
+        turn: async (capture) => {
+          await Promise.resolve();
+          focus = 2;
+
+          return await capture(clip.hands);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.content()).toBe("earlier");
+  });
+
   it("leaves a copy another app made during the focus check on the clipboard", async () => {
     const clip = fakeClipboard("earlier", "x");
 
