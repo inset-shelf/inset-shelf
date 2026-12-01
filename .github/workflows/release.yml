@@ -181,12 +181,14 @@ jobs:
             # The merge commit's subject, which nobody can edit after the merge, unlike
             # the pull request's title. A squash merge writes "<title> (#<number>)".
             subject="$(git log -1 --format=%s "$GITHUB_SHA")"
-            # Its own lines, so set -e stops the run when a lookup fails. The pull
-            # request's events, oldest first, one "<event><tab><old title of a rename>" a line.
-            events="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
-              --jq '.[] | [.event, .rename.from // ""] | @tsv')"
+            # Its own lines, so set -e stops the run when a lookup fails.
             title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
             merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
+            # The pull request's events, oldest first, one "<event><tab><old title of a
+            # rename>" a line. Read after the title, so they include any rename that
+            # title already shows.
+            events="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
+              --jq '.[] | [.event, .rename.from // ""] | @tsv')"
             # The title at the merge: the first rename after the merge started from it.
             # A rename after the merge then neither makes another pull request a release
             # nor stops a re-run of a real one.
