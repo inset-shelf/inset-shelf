@@ -111,8 +111,8 @@ export const isSnip = (change: ClipboardChange): boolean =>
  * Three orders no line tells apart. Another program's line that comes later
  * than `settle` waits: its image is taken for the snip. Another program's
  * copy after the read, within `settle`: the snip is left. And a copy Windows
- * names no owner for, soon after a snip, reads as the snip's own second
- * change.
+ * names no owner for, after a snip and before any other named program's
+ * change, however late, reads as the snip's own second change.
  */
 export const followSnips = <I>(
   read: (seq: number) => Promise<I | null>,
