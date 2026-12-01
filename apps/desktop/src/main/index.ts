@@ -2821,8 +2821,7 @@ const start = async (): Promise<void> => {
         if (shelf.isVisible()) {
           shelf.hide();
         } else {
-          // The held update waits for a normal opening, not the quit prompt.
-          void showShelf({ dock: isMac, offerUpdate: false });
+          void showShelf({ dock: isMac });
         }
 
         break;
@@ -2835,8 +2834,7 @@ const start = async (): Promise<void> => {
 
       case "gettingStarted": {
         tutorial.showChecklist();
-        // The held update waits for a normal opening, not the quit prompt.
-        void showShelf({ dock: isMac, offerUpdate: false });
+        void showShelf({ dock: isMac });
         break;
       }
 
@@ -2851,8 +2849,7 @@ const start = async (): Promise<void> => {
 
       case "whatsNew": {
         tutorial.showWhatsNew();
-        // The held update waits for a normal opening, not the quit prompt.
-        void showShelf({ dock: isMac, offerUpdate: false });
+        void showShelf({ dock: isMac });
         break;
       }
 
