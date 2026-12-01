@@ -1,14 +1,4 @@
-import {
-  AppWindowIcon,
-  Attachment01Icon,
-  Calendar03Icon,
-  CheckListIcon,
-  CropIcon,
-  Edit02Icon,
-  PlusSignIcon,
-  SidebarRightIcon,
-  TextAlignLeftIcon,
-} from "@hugeicons/core-free-icons";
+import { PlusSignIcon, SidebarRightIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -121,7 +111,6 @@ const ComposerAddMenu = ({
         }}
         shortcut={shortcuts.attachFiles ?? undefined}
       >
-        <HugeiconsIcon icon={Attachment01Icon} />
         Attach Files
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -130,7 +119,6 @@ const ComposerAddMenu = ({
         }}
         shortcut={shortcuts.newDrawing ?? undefined}
       >
-        <HugeiconsIcon icon={Edit02Icon} />
         New Drawing
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -139,7 +127,6 @@ const ComposerAddMenu = ({
         }}
         shortcut={shortcuts.newWindowLink ?? undefined}
       >
-        <HugeiconsIcon icon={AppWindowIcon} />
         New Window Link…
       </DropdownMenuItem>
       {actions.takeScreenshot === undefined ? null : (
@@ -149,7 +136,6 @@ const ComposerAddMenu = ({
           }}
           shortcut={shortcuts.takeScreenshot ?? undefined}
         >
-          <HugeiconsIcon icon={CropIcon} />
           Take Screenshot
         </DropdownMenuItem>
       )}
@@ -162,7 +148,6 @@ const ComposerAddMenu = ({
             }}
             shortcut={shortcuts.description ?? undefined}
           >
-            <HugeiconsIcon icon={TextAlignLeftIcon} />
             Description
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -171,7 +156,6 @@ const ComposerAddMenu = ({
             }}
             shortcut={shortcuts.steps ?? undefined}
           >
-            <HugeiconsIcon icon={CheckListIcon} />
             Next Steps
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -180,7 +164,6 @@ const ComposerAddMenu = ({
             }}
             shortcut={shortcuts.due ?? undefined}
           >
-            <HugeiconsIcon icon={Calendar03Icon} />
             Due Date…
           </DropdownMenuItem>
         </>
