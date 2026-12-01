@@ -87,7 +87,7 @@ export const shelfTasks = (
   return [
     {
       anchor: null,
-      how: `Select text in any app, then ${keys.captureHow}. It lands here, with the page it came from.`,
+      how: `Select text in any app, then ${keys.captureHow}, or use ${keys.captureHow} alone to open Quick Capture.`,
       id: SHELF_TASK_IDS.doubleShift,
       keys: keys.capture,
       title:
@@ -97,7 +97,7 @@ export const shelfTasks = (
     },
     {
       anchor: null,
-      how: `Press ${keys.screenshot} and drag over an area. Click Add to Shelf on the card that appears beside the shelf.`,
+      how: `Press ${keys.screenshot} and drag over an area. Add a note or click Save on the card that appears.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
       title: "Capture part of the screen",

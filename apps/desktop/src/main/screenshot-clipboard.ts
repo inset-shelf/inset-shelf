@@ -18,7 +18,9 @@ export const isScreenshotClipboard = (types: readonly string[]): boolean =>
 export const readScreenshotPng = async (
   expected: number,
   read: () => Promise<readonly MarkedItem[]>,
-  sequence: ClipboardSequence
+  sequence: ClipboardSequence,
+  /** Only a copy that holds the picture and nothing else: an image copied from an app brings more (HTML, text). */
+  pictureOnly = false
 ): Promise<Blob | null> => {
   const at = async (): Promise<number | null> =>
     await sequence().catch(() => null);
@@ -34,6 +36,15 @@ export const readScreenshotPng = async (
   }
 
   const item = items.find((candidate) => candidate.types.includes("image/png"));
+
+  if (
+    pictureOnly &&
+    !items.every((candidate) =>
+      candidate.types.every((type) => type === "image/png")
+    )
+  ) {
+    return null;
+  }
 
   if (item === undefined) {
     return null;

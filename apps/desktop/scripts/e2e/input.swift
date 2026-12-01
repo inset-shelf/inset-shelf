@@ -4,7 +4,7 @@ import Foundation
 // Real input events for the desktop test. Shift is posted as flag changes, as a keyboard does;
 // System Events' "key down shift" posts none, so a key hook never sees it.
 //   input move <x> <y> | click <x> <y> | drag <x1> <y1> <x2> <y2>
-//   input double-shift [left|right] [hold-ms] [gap-ms] | capitals
+//   input double-shift [left|right] [hold-ms] [gap-ms] | capitals | return | escape
 
 let source = CGEventSource(stateID: .hidSystemState)
 let args = Array(CommandLine.arguments.dropFirst())
@@ -75,6 +75,10 @@ case "capitals":
     key(0, flags: .maskShift); usleep(20_000)
     shift(56, down: false); usleep(100_000)
   }
+case "return":
+  key(36, flags: [])
+case "escape":
+  key(53, flags: [])
 default:
   fail()
 }

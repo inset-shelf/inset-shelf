@@ -40,6 +40,16 @@ describe(resolveShortcuts, () => {
     );
   });
 
+  it("leaves Attach Files unassigned when a saved shortcut already uses its default keys", () => {
+    const keys = resolveShortcuts({ find: "Shift+CommandOrControl+U" }, true);
+
+    expect(keys.find).toBe("Shift+CommandOrControl+U");
+    expect(keys.attachFiles).toBeNull();
+    expect(resolveShortcuts({}, true).attachFiles).toBe(
+      "Shift+CommandOrControl+U"
+    );
+  });
+
   it("takes the user's keys and removed ones, but not damaged or unknown ones", () => {
     const keys = resolveShortcuts(
       {
@@ -117,6 +127,23 @@ describe(changeShortcut, () => {
     expect(
       changeShortcut({}, "toggleShelf", "DoubleShift", true)
     ).toMatchObject({ ok: false });
+  });
+
+  it("takes the Quick Capture defaults without a conflict, and keeps ⌘S for choosing a section", () => {
+    for (const mac of [true, false]) {
+      for (const id of ["attachFiles", "takeScreenshot"] as const) {
+        expect(
+          changeShortcut({}, id, SHORTCUTS[id].default, mac)
+        ).toMatchObject({ ok: true });
+      }
+
+      expect(
+        changeShortcut({}, "newNote", "CommandOrControl+S", mac)
+      ).toStrictEqual({
+        message: `${mac ? "⌘" : "Ctrl+"}S is already used by Choose a section in Quick Capture.`,
+        ok: false,
+      });
+    }
   });
 
   it("refuses the keys the shelf keeps for itself", () => {

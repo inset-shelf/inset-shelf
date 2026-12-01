@@ -61,6 +61,7 @@ import { PinGlyph, PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
+import { LinkList, SourceLine } from "./item-card";
 import {
   dueLabel,
   DueMenu,
@@ -69,10 +70,10 @@ import {
   windowName,
   WindowThumb,
 } from "./item-meta";
-import { LinkList, SourceLine, TextEditor } from "./item-row";
+import { TextEditor } from "./item-row";
 import { Markdown } from "./markdown";
 import type { MenuAnchor } from "./menus";
-import { useShortcuts } from "./use-shortcuts";
+import { keysText, useShortcuts } from "./use-shortcuts";
 
 /** What ⌘Z in details can bring back. */
 export type DetailsUndo =
@@ -945,12 +946,6 @@ const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
   steps: "Next steps",
 };
 
-const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
-  description: TextAlignLeftIcon,
-  due: Calendar03Icon,
-  steps: CheckListIcon,
-};
-
 const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
 
 /**
@@ -1006,20 +1001,15 @@ const AddMenu = ({
               }}
               shortcut={keys[field] ?? undefined}
             >
-              <HugeiconsIcon icon={FIELD_ICON[field]} />
               {FIELD_LABEL[field]}
             </DropdownMenuItem>
           ))}
           {addable.length > 0 ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onSelect={onLinkWindow}>
-            <HugeiconsIcon icon={AppWindowIcon} />
             Link Window…
           </DropdownMenuItem>
           {item.kind === "image" ? (
-            <DropdownMenuItem onSelect={onOpenPins}>
-              <HugeiconsIcon icon={Location01Icon} />
-              Add Pins…
-            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenPins}>Add Pins…</DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -1115,67 +1105,72 @@ const DueField = ({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onApply: (op: ShelfOp) => void;
-}) => (
-  <Field icon={Calendar03Icon} label="Due">
-    <div className="flex min-h-7 items-center">
-      {/* The × sits inside the chip's tint. */}
-      <span
-        className={cn(
-          "inline-flex h-6 shrink-0 items-center rounded-md text-xs font-medium whitespace-nowrap tabular-nums",
-          item.due !== null && dueTone(item.due, now)
-        )}
-      >
-        <DueMenu
-          due={item.due}
-          now={now}
-          onOpenChange={onOpenChange}
-          onSet={(due) => {
-            onApply({ due, id: item.id, type: "setDue" });
-          }}
-          open={open}
+}) => {
+  const keys = keysText(useShortcuts().due);
+
+  return (
+    <Field icon={Calendar03Icon} label="Due">
+      <div className="flex min-h-7 items-center">
+        {/* The × sits inside the chip's tint. */}
+        <span
+          className={cn(
+            "inline-flex h-6 shrink-0 items-center rounded-md text-xs font-medium whitespace-nowrap tabular-nums",
+            item.due !== null && dueTone(item.due, now)
+          )}
         >
-          {item.due === null ? (
+          <DueMenu
+            due={item.due}
+            keys={keys}
+            now={now}
+            onOpenChange={onOpenChange}
+            onSet={(due) => {
+              onApply({ due, id: item.id, type: "setDue" });
+            }}
+            open={open}
+          >
+            {item.due === null ? (
+              <button
+                className={buttonVariants({ size: "xs", variant: "outline" })}
+                type="button"
+              >
+                <HugeiconsIcon data-icon="inline-start" icon={Calendar03Icon} />
+                Set Due
+              </button>
+            ) : (
+              <button
+                aria-label={`${dueLabel(item.due, now)}. Change Due`}
+                className="focus-visible:ring-ring/50 flex h-full items-center gap-1 rounded-md pr-0.5 pl-1.5 outline-none focus-visible:ring-3"
+                title={dueLabel(item.due, now)}
+                type="button"
+              >
+                <HugeiconsIcon
+                  className="shrink-0"
+                  icon={Calendar03Icon}
+                  size={11}
+                  strokeWidth={2}
+                />
+                {dueChipText(item.due, now)}
+              </button>
+            )}
+          </DueMenu>
+          {item.due === null ? null : (
             <button
-              className={buttonVariants({ size: "xs", variant: "outline" })}
+              aria-label="Clear Due"
+              className="focus-visible:ring-ring/50 grid h-full w-6 place-items-center rounded-md opacity-70 outline-none hover:opacity-100 focus-visible:ring-3"
+              onClick={() => {
+                onApply({ due: null, id: item.id, type: "setDue" });
+              }}
+              title="Clear Due"
               type="button"
             >
-              <HugeiconsIcon data-icon="inline-start" icon={Calendar03Icon} />
-              Set Due
-            </button>
-          ) : (
-            <button
-              aria-label={`${dueLabel(item.due, now)}. Change Due`}
-              className="focus-visible:ring-ring/50 flex h-full items-center gap-1 rounded-md pr-0.5 pl-1.5 outline-none focus-visible:ring-3"
-              title={dueLabel(item.due, now)}
-              type="button"
-            >
-              <HugeiconsIcon
-                className="shrink-0"
-                icon={Calendar03Icon}
-                size={11}
-                strokeWidth={2}
-              />
-              {dueChipText(item.due, now)}
+              <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
             </button>
           )}
-        </DueMenu>
-        {item.due === null ? null : (
-          <button
-            aria-label="Clear Due"
-            className="focus-visible:ring-ring/50 grid h-full w-6 place-items-center rounded-md opacity-70 outline-none hover:opacity-100 focus-visible:ring-3"
-            onClick={() => {
-              onApply({ due: null, id: item.id, type: "setDue" });
-            }}
-            title="Clear Due"
-            type="button"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
-          </button>
-        )}
-      </span>
-    </div>
-  </Field>
-);
+        </span>
+      </div>
+    </Field>
+  );
+};
 
 const addedText = (item: ShelfItem): string => {
   const created = new Date(item.createdAt);

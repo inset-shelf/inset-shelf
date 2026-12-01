@@ -112,6 +112,14 @@ const applyOp = (doc, op) => {
       }));
     }
 
+    case "setColor": {
+      return updateItem(doc, op.id, ({ customColor: _replaced, ...item }) =>
+        op.color?.startsWith("#") === true
+          ? { ...item, customColor: op.color }
+          : { ...item, color: op.color }
+      );
+    }
+
     case "setDue": {
       return updateItem(doc, op.id, (item) => ({ ...item, due: op.due }));
     }
@@ -209,6 +217,7 @@ if (page === "shelf") {
 
   /** Keyboard Shortcuts' keys, as main keeps them: `shortcuts` in a scene's data changes some. */
   const DEFAULT_KEYS = {
+    attachFiles: "Shift+CommandOrControl+U",
     captureSelection: "DoubleShift",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
@@ -226,6 +235,7 @@ if (page === "shelf") {
     settings: "CommandOrControl+,",
     shortcuts: "CommandOrControl+/",
     steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
   };
 
@@ -347,10 +357,7 @@ if (page === "archive") {
     {
       apply: logged("apply", nothing),
       close: logged("close", nothing),
-      copy: copied,
-      copyDetails: logged("copyDetails", copied),
-      copyList: logged("copyList", copied),
-      copyWithLink: logged("copyWithLink", copied),
+      copy: logged("copy", copied),
       getView: resolved(data.view),
       menuOpen: (open) => {
         globalThis.__menuOpen.push(open);
@@ -401,6 +408,9 @@ if (page === "settings") {
     {
       getView: () => Promise.resolve(view),
       on,
+      openPane: logged("openPane", nothing),
+      openPrivacyPolicy: logged("openPrivacyPolicy", nothing),
+      showDataFolder: logged("showDataFolder", nothing),
       update: (change) => {
         globalThis.__calls.push({ arg: change, call: "update" });
         view = { ...view, settings: { ...view.settings, ...change } };
@@ -452,6 +462,41 @@ if (page === "drawing") {
       setDirty: (dirty) => {
         globalThis.__dirty.push(dirty);
       },
+    },
+    nothing
+  );
+}
+
+if (page === "capture") {
+  globalThis.insetCapture = withFallback(
+    {
+      createSection: logged("createSection", nothing),
+      dismiss: logged("dismiss", nothing),
+      fitHeight: nothing,
+      getView: resolved(data.view),
+      menuOpen: nothing,
+      on,
+      selectSection: logged("selectSection", nothing),
+      setHasDraft: nothing,
+      submit: logged("submit", ok),
+    },
+    nothing
+  );
+  globalThis.insetFiles = { add: () => Promise.resolve(null) };
+}
+
+if (page === "screenshot") {
+  globalThis.insetScreenshot = withFallback(
+    {
+      addToShelf: logged("addToShelf", nothing),
+      annotate: logged("annotate", nothing),
+      copy: logged("copy", nothing),
+      dismiss: logged("dismiss", nothing),
+      getTutorial: resolved(data.tutorial),
+      getView: resolved(data.view),
+      on,
+      selectSection: logged("selectSection", nothing),
+      tutorial: logged("tutorial", nothing),
     },
     nothing
   );

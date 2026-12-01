@@ -1,11 +1,10 @@
 import type { ReleaseNotes } from "@shared/tutorial";
 
 /**
- * Inset Shelf's What's new: one entry for every release, newest first. The
- * card on the shelf lists the changes once after an update, and its Show Me
- * spotlights the new controls (anchors marked with `data-coach`, on the
- * shelf). shelf-whats-new.test.ts fails while package.json's version has no
- * entry, so a release can't ship without one.
+ * Inset Shelf's What's new: one entry for every version, newest first. This
+ * list feeds both the in-app card and the public changelog, and its Show Me
+ * spotlights new controls (anchors marked with `data-coach`, on the shelf).
+ * shelf-whats-new.test.ts fails while package.json's version has no entry.
  *
  * Write for the person using the app: what they can do now, and where. Give
  * each change its kind: a `feature` (something new to try), an `improvement`
@@ -18,6 +17,40 @@ import type { ReleaseNotes } from "@shared/tutorial";
 export const WHATS_NEW_TITLE = "What’s new";
 
 export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: mac
+          ? "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Return to save."
+          : "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Enter to save.",
+        title: "Quick Capture window",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press ⌘S (or ⌘1–9) to switch sections."
+          : "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press Ctrl+S (or Ctrl+1–9) to switch sections.",
+        title: "Save straight to a section",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview."
+          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview.",
+        title: "Screenshots and files",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Screenshots now check for Screen Recording permission first and explain if something goes wrong. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten."
+          : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",
+        title: "Safer and more reliable",
+      },
+    ],
+    spotlight: [],
+    version: "0.5.0",
+  },
   {
     changes: [
       {
@@ -46,8 +79,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
-          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
+          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the app menu, or ⇧⌘A."
+          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the tray menu, or Shift+Ctrl+A.",
         title: "Archive",
       },
       {
@@ -63,9 +96,9 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
     ],
     spotlight: [
       {
-        anchor: "open-archive",
+        anchor: "shelf-menu",
         id: "open-archive",
-        text: "Open the Archive from here to search, restore, copy or delete the notes you archived.",
+        text: "The Archive is in this menu. Open it to search, restore, copy or delete the notes you archived.",
         title: "Archive",
       },
     ],

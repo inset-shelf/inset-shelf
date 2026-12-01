@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { CaptureDetails } from "./capture-details";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
 import { defineContract, event, invoke, out, send } from "./ipc";
@@ -11,13 +12,20 @@ import type { OnboardingView } from "./onboarding";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
 import {
+  DESCRIPTION_MAX,
+  DueSchema,
   ArchiveWindowOpSchema,
   ItemIdSchema,
   PinsSchema,
+  SECTION_NAME_MAX,
+  SectionIdSchema,
   ShelfOpSchema,
+  STEP_TEXT_MAX,
+  STEPS_MAX,
+  TEXT_MAX,
   WindowIdSchema,
 } from "./shelf";
-import type { ItemId, ShelfDoc } from "./shelf";
+import type { ItemContext, ItemId, SectionId, ShelfDoc } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
 import type { ReleaseNotes, TutorialView } from "./tutorial";
 
@@ -123,7 +131,8 @@ export type ShelfCommand =
   | { readonly kind: "selectAll" }
   /** Edit › Clear Checked Items: the shelf asks first. */
   | { readonly kind: "clearDone" }
-  | { readonly kind: "newNote" }
+  /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
+  | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
   | { readonly kind: "copy" }
@@ -304,6 +313,51 @@ export interface ToastView {
   readonly tone: NoticeTone;
 }
 
+export interface SectionSummary {
+  readonly id: SectionId;
+  readonly name: string;
+}
+
+/** Raw accelerators (toggleShelf may be a double tap), formatted where shown; null when unset. */
+export interface AddMenuShortcuts {
+  readonly attachFiles: string | null;
+  readonly description: string | null;
+  readonly due: string | null;
+  readonly steps: string | null;
+  readonly takeScreenshot: string | null;
+  readonly toggleShelf: string | null;
+  readonly newDrawing: string | null;
+  readonly newWindowLink: string | null;
+}
+
+export interface CaptureSelection {
+  readonly text: string;
+  readonly context: ItemContext | null;
+}
+
+/** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
+export interface CaptureDraft {
+  readonly text: string;
+  readonly details: CaptureDetails | null;
+}
+
+/** What the floating Quick Capture window shows. */
+export interface CaptureView {
+  readonly seq: number;
+  readonly selection: CaptureSelection | null;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
+  /** The draft put aside before an attach, drawing, link, or screenshot, put back in the fields. */
+  readonly draft?: CaptureDraft;
+  /** Why the window came back, as after a screenshot that could not be saved. */
+  readonly error?: string;
+}
+
+export type CaptureSubmitResult =
+  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: false; readonly message: string };
+
 /** A new screenshot on its card beside the shelf. */
 export interface ScreenshotView {
   /** Changes with every screenshot; actions name it, so they never reach a newer one. */
@@ -311,9 +365,146 @@ export interface ScreenshotView {
   readonly imageUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
+  readonly sections: readonly SectionSummary[];
+  readonly activeSectionId: SectionId;
+  readonly shortcuts: AddMenuShortcuts;
 }
 
 const Seq = z.number().int().min(0);
+
+const ScreenshotSaveInput = z.object({
+  note: z.string().max(TEXT_MAX).optional(),
+  sectionId: SectionIdSchema.optional(),
+  seq: Seq,
+});
+
+const LocalPathsInput = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(4096)
+      .refine(isLocalAbsolutePath, "Not an absolute local path")
+  )
+  .min(1)
+  .max(50);
+
+const CaptureDetailsFields = {
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  due: DueSchema.nullable().optional(),
+  steps: z
+    .array(z.string().max(STEP_TEXT_MAX))
+    .max(STEPS_MAX)
+    .readonly()
+    .optional(),
+};
+
+/** What the page holds when an action hides it; main keeps it aside for the next open. */
+const CaptureDraftInput = z.object({
+  details: z.object(CaptureDetailsFields).nullable(),
+  keepSelection: z.boolean(),
+  text: z.string().max(TEXT_MAX),
+});
+
+const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
+
+interface OpenShelfCommand {
+  readonly kind: "openShelf";
+}
+
+/** The menu's Attach Files, New Drawing and New Window Link, run through the page's seq guard. */
+interface CaptureMenuCommand {
+  readonly kind:
+    | "attachFiles"
+    | "description"
+    | "due"
+    | "newDrawing"
+    | "newWindowLink"
+    | "steps"
+    | "takeScreenshot";
+}
+
+/** Main asks for the page's draft; the reply names `request`, so a late answer to an earlier ask is not taken for this one. */
+interface StashDraftCommand {
+  readonly kind: "stashDraft";
+  readonly request: number;
+}
+
+/** Something main asks the capture page to do; a new kind is one more `|` member. */
+export type CaptureCommand =
+  | OpenShelfCommand
+  | StashDraftCommand
+  | CaptureMenuCommand;
+
+export const captureContract = defineContract({
+  events: {
+    command: event<CaptureCommand>(),
+    view: event<CaptureView | null>(),
+  },
+  global: "insetCapture",
+  methods: {
+    /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
+    addFiles: invoke(LocalPathsInput, out<ActionResult>()),
+    attachFiles: send(CaptureActionInput),
+    /** Creates the section (or picks it if it exists) and makes it active. */
+    createSection: send(
+      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
+    ),
+    dismiss: send(Seq),
+    fitHeight: send(z.number().int().min(80).max(700)),
+    getView: invoke(z.void(), out<CaptureView | null>()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(CaptureActionInput),
+    newWindowLink: send(CaptureActionInput),
+    /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
+    openShelf: send(CaptureActionInput),
+    pasteImage: invoke(
+      z.object({
+        bytes: z
+          .instanceof(Uint8Array)
+          .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
+    selectSection: send(SectionIdSchema),
+    setHasDraft: send(z.boolean()),
+    /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
+    stashDraft: send(
+      z.object({
+        draft: CaptureDraftInput,
+        request: z.number().int(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      })
+    ),
+    /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
+    takeScreenshot: invoke(
+      z.object({
+        draft: CaptureDraftInput,
+        note: z.string().max(TEXT_MAX).optional(),
+        sectionId: SectionIdSchema.optional(),
+        seq: Seq,
+      }),
+      out<ActionResult>()
+    ),
+    submit: invoke(
+      z.object({
+        ...CaptureDetailsFields,
+        keepSelection: z.boolean(),
+        sectionId: SectionIdSchema,
+        seq: Seq,
+        text: z.string().max(TEXT_MAX),
+      }),
+      out<CaptureSubmitResult>()
+    ),
+  },
+  name: "capture",
+});
+
+export type CaptureContract = typeof captureContract;
 
 export const toastContract = defineContract({
   events: { view: event<ToastView>() },
@@ -333,9 +524,10 @@ export const screenshotContract = defineContract({
   global: "insetScreenshot",
   methods: {
     ...tutorialMethods,
-    addToShelf: send(Seq),
+    addToShelf: send(ScreenshotSaveInput),
     /** Adds it to the shelf and opens it to draw on. */
-    annotate: send(Seq),
+    annotate: send(ScreenshotSaveInput),
+    attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
@@ -343,10 +535,18 @@ export const screenshotContract = defineContract({
     hold: send(Seq),
     /** The pointer is on the card, which then stays. */
     hover: send(z.boolean()),
+    menuOpen: send(z.boolean()),
+    newDrawing: send(Seq),
+    newWindowLink: send(Seq),
+    openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
+    selectSection: send(SectionIdSchema),
     /** Drags the screenshot out as a file. */
     startDrag: send(Seq),
+    /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
+    captioned: send(z.boolean()),
+    typing: send(z.boolean()),
   },
   name: "screenshot",
 });
@@ -450,6 +650,8 @@ export const settingsContract = defineContract({
     resetTutorial: send(z.void()),
     /** Shows the folder holding the shelf, its attachments and the settings. */
     showDataFolder: send(z.void()),
+    /** The website's privacy page, in the browser. */
+    openPrivacyPolicy: send(z.void()),
     setOpenAtLogin: send(z.boolean()),
     /** Show tips: the tutorial's one-time hints. */
     setTips: send(z.boolean()),
@@ -550,14 +752,10 @@ export interface ArchiveView {
 
 export type ArchiveCommand =
   | { readonly kind: "copy" }
-  | { readonly kind: "copyDetails" }
-  | { readonly kind: "copyWithLink" }
-  | { readonly kind: "copyList" }
   | { readonly kind: "find" }
-  | { readonly kind: "selectAll" }
   | { readonly kind: "undo" };
 
-/** The Archive window: searchable, read-only history of archived items. */
+/** The Archive window: archived items to read, restore or delete. */
 export const archiveContract = defineContract({
   events: {
     command: event<ArchiveCommand>(),
@@ -568,23 +766,15 @@ export const archiveContract = defineContract({
     apply: send(ArchiveWindowOpSchema),
     close: send(z.void()),
     copy: invoke(ItemIdSchema, out<ActionResult>()),
-    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
-    copyList: invoke(
-      z.array(ItemIdSchema).min(1).max(1000),
-      out<ActionResult>()
-    ),
-    copySource: invoke(ItemIdSchema, out<ActionResult>()),
-    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
     getView: invoke(z.void(), out<ArchiveView>()),
     menuOpen: send(z.boolean()),
-    nativeEdit: send(z.enum(["copy", "undo", "selectAll"])),
+    nativeEdit: send(z.enum(["copy", "undo"])),
     openLink: send(
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
     reopenWindow: send(
       z.object({ id: ItemIdSchema, windowId: WindowIdSchema.optional() })
     ),
-    startDrag: send(ItemIdSchema),
   },
   name: "archive",
 });

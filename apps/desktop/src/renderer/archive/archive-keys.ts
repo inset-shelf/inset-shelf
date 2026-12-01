@@ -1,13 +1,13 @@
 import type { ArchiveCommand } from "@shared/contracts";
-import type { ItemId } from "@shared/shelf";
 
 export type ArchiveKeyAction =
   | { readonly kind: "command"; readonly command: ArchiveCommand }
-  | { readonly kind: "clearPicked" }
-  | { readonly kind: "close" }
+  /** Collapses the open card, else clears the search, else closes the window. */
+  | { readonly kind: "escape" }
   | { readonly kind: "step"; readonly offset: 1 | -1 }
-  | { readonly kind: "restore" }
-  | { readonly kind: "delete" };
+  | { readonly kind: "delete" }
+  /** A letter typed on the list goes to the search field. */
+  | { readonly kind: "search" };
 
 export interface ArchiveKeyEvent {
   readonly key: string;
@@ -24,51 +24,15 @@ export interface ArchiveKeyState {
   readonly isMac: boolean;
   /** Focus is in an input/textarea/contenteditable field. */
   readonly inTextField: boolean;
-  /** Focus is in a text field or text is currently selected, so Copy/Select All/Undo stay native. */
+  /** Focus is in a text field or text is selected, so Copy and Undo stay native. */
   readonly inTextContext: boolean;
   readonly inOverlay: boolean;
-  readonly hasPicked: boolean;
-  readonly hasTargets: boolean;
+  /** A card has focus or is open, for ⌫ to act on. */
+  readonly hasTarget: boolean;
 }
 
-/** The picks the list shows: a search or section filter can hide some of them. */
-export const visiblePicks = (
-  picked: readonly ItemId[],
-  ids: readonly ItemId[]
-): readonly ItemId[] => picked.filter((id) => ids.includes(id));
-
-/**
- * Keeps the single-selection highlight valid when the filtered list or
- * multi-selection changes. `picked` is what the list shows (visiblePicks):
- * a single pick left after ⌘-clicking the others away is the selection.
- */
-export const resolveSelectedId = (
-  picked: readonly ItemId[],
-  selectedId: ItemId | null,
-  ids: readonly ItemId[]
-): ItemId | null => {
-  if (picked.length > 1) {
-    return null;
-  }
-
-  const [only] = picked;
-
-  if (only !== undefined) {
-    return only;
-  }
-
-  if (selectedId !== null && ids.includes(selectedId)) {
-    return selectedId;
-  }
-
-  return ids[0] ?? null;
-};
-
-const hasCommandModifier = (event: ArchiveKeyEvent): boolean =>
-  event.metaKey || (event.ctrlKey && !event.altGraph);
-
-const WINDOWS_COMMAND_MAP = new Map<string, ArchiveCommand["kind"]>([
-  ["a", "selectAll"],
+/** Ctrl's commands on Windows, where the app menu's accelerators don't reach this window. */
+const WINDOWS_COMMANDS = new Map<string, ArchiveCommand["kind"]>([
   ["c", "copy"],
   ["z", "undo"],
 ]);
@@ -87,7 +51,7 @@ const commandAction = (
     return null;
   }
 
-  const mapped = WINDOWS_COMMAND_MAP.get(lower);
+  const mapped = WINDOWS_COMMANDS.get(lower);
 
   return mapped === undefined
     ? null
@@ -99,32 +63,27 @@ const plainKeyAction = (
   state: ArchiveKeyState
 ): ArchiveKeyAction | null => {
   if (event.key === "Escape") {
-    return state.hasPicked ? { kind: "clearPicked" } : { kind: "close" };
+    return { kind: "escape" };
   }
 
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     return { kind: "step", offset: event.key === "ArrowDown" ? 1 : -1 };
   }
 
-  if (!state.hasTargets) {
-    return null;
+  if (event.key === "Backspace" || event.key === "Delete") {
+    return state.hasTarget ? { kind: "delete" } : null;
   }
 
-  if (!event.altKey && event.key.toLowerCase() === "a") {
-    return { kind: "restore" };
-  }
-
-  return event.key === "Backspace" || event.key === "Delete"
-    ? { kind: "delete" }
+  // Space presses the focused card, as on any button.
+  return event.key.length === 1 && event.key !== " " && !event.altKey
+    ? { kind: "search" }
     : null;
 };
 
 /**
- * Pure key router for the Archive window.
- *
- * Returns the action to run, or `null` when the browser or app menu owns the key.
- * Any command-modified key (`Cmd` on macOS, `Ctrl` on Windows/Linux) is either
- * handled here or ignored—never allowed to fall through to plain keys like `A` or `Backspace`.
+ * The Archive window's keys: the action to run, or null when the browser or
+ * the app menu owns the key. A key held with ⌘ (Ctrl elsewhere) is handled
+ * here or left alone, never taken for a plain key such as ⌫.
  */
 export const archiveKeyAction = (
   event: ArchiveKeyEvent,
@@ -140,7 +99,9 @@ export const archiveKeyAction = (
     return commandAction(event, state);
   }
 
-  if (hasCommandModifier(event) || state.inTextField || state.inOverlay) {
+  const modified = event.metaKey || (event.ctrlKey && !event.altGraph);
+
+  if (modified || state.inTextField || state.inOverlay) {
     return null;
   }
 

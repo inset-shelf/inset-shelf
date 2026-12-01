@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { tagHex, tagOf } from "./colors";
 import {
   activeItems,
   applyOp,
-  archiveDateBucket,
   archivedItems,
   archivedSectionName,
-  archivedSectionNames,
   archivedStates,
   attachmentsOf,
   countArchivedMatches,
@@ -15,6 +14,7 @@ import {
   fitText,
   groupArchivedByDate,
   groupItems,
+  HexColorSchema,
   idBatches,
   isArchived,
   ITEM_IDS_MAX,
@@ -25,11 +25,14 @@ import {
   itemText,
   itemTextWithLink,
   listHtmlWithImage,
+  nearestPreset,
   NO_META,
   parseComposer,
+  sectionTag,
   parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
+  ShelfOpSchema,
   StoredFileSchema,
   UNDO_MAX,
   withPinLabel,
@@ -109,6 +112,72 @@ describe(parseComposer, () => {
       text: "# Title\nbody",
     });
     expect(parseComposer("  \n ")).toStrictEqual({ kind: "empty" });
+  });
+});
+
+const tagId = (n: number) =>
+  SectionIdSchema.parse(
+    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+  );
+
+describe(sectionTag, () => {
+  const sections = [
+    { id: tagId(1), name: "Work" },
+    { id: tagId(2), name: "Work Stuff" },
+    { id: tagId(3), name: "Ideas" },
+  ];
+
+  it("matches a trailing #Section and strips it", () => {
+    expect(sectionTag("buy milk #Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "buy milk",
+    });
+  });
+
+  it("matches case-insensitively and returns the real name", () => {
+    expect(sectionTag("x #iDeAs", sections)?.name).toBe("Ideas");
+  });
+
+  it("picks the longest matching name", () => {
+    expect(sectionTag("x #Work Stuff", sections)).toStrictEqual({
+      name: "Work Stuff",
+      sectionId: tagId(2),
+      text: "x",
+    });
+    expect(sectionTag("x #Work", sections)?.sectionId).toBe(tagId(1));
+  });
+
+  it("needs whitespace or the start before the #", () => {
+    expect(sectionTag("C#Ideas", sections)).toBeNull();
+    expect(sectionTag("issue#Work", sections)).toBeNull();
+  });
+
+  it("leaves the whole-text # Name command alone", () => {
+    expect(sectionTag("# Ideas", sections)).toBeNull();
+    expect(sectionTag("x # Ideas", sections)).toBeNull();
+  });
+
+  it("ignores unknown names", () => {
+    expect(sectionTag("x #Nope", sections)).toBeNull();
+    expect(sectionTag("x #Ideas more", sections)).toBeNull();
+  });
+
+  it("only looks at the end of the last line", () => {
+    expect(sectionTag("a\nb #Ideas", sections)?.text).toBe("a\nb");
+    expect(sectionTag("a #Ideas\nb", sections)).toBeNull();
+  });
+
+  it("ignores trailing whitespace", () => {
+    expect(sectionTag("x #Ideas  \n ", sections)?.text).toBe("x");
+  });
+
+  it("accepts tag-only text with an empty body", () => {
+    expect(sectionTag("#Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "",
+    });
   });
 });
 
@@ -279,6 +348,126 @@ describe(applyOp, () => {
       ]).doc.items[0]
     ).toMatchObject({
       note: "Total ignores the discount",
+    });
+  });
+
+  it("adds text with a description and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          description: "  Check pricing tier  ",
+          html: null,
+          sectionId: INBOX,
+          text: "Selected quote",
+          type: "addText",
+          via: "selection",
+        },
+        {
+          context: null,
+          description: "  Ignored unknown section  ",
+          html: null,
+          sectionId: unknownId,
+          text: "Falls back to active",
+          type: "addText",
+          via: "selection",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      description: "Check pricing tier",
+      kind: "text",
+      sectionId: INBOX,
+      text: "Selected quote",
+      via: "selection",
+    });
+    expect(doc.items[1]).toMatchObject({
+      description: "Ignored unknown section",
+      kind: "text",
+      sectionId: laterId,
+      text: "Falls back to active",
+    });
+  });
+
+  it("adds images with a note and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const image = {
+      file: `${uuid(51)}.png`,
+      heightPx: 400,
+      pixelsPerDip: 1,
+      widthPx: 600,
+    };
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          image,
+          note: "  Layout spacing bug  ",
+          pins: [],
+          sectionId: INBOX,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+        {
+          context: null,
+          image,
+          note: "  Fallback section  ",
+          pins: [],
+          sectionId: unknownId,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      kind: "image",
+      note: "Layout spacing bug",
+      sectionId: INBOX,
+      via: "screenshot",
+    });
+    expect(doc.items[1]).toMatchObject({
+      kind: "image",
+      note: "Fallback section",
+      sectionId: laterId,
+      via: "screenshot",
     });
   });
 
@@ -939,33 +1128,92 @@ describe(listHtmlWithImage, () => {
   });
 });
 
+const UNTAGGED = { color: null };
+
+const tagged = (ops: (item: ShelfItem) => readonly ShelfOp[]) => {
+  const e = env();
+
+  const { doc } = apply(emptyShelf(INBOX), [{ text: "x", type: "compose" }], e);
+
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("missing item");
+  }
+
+  return apply(doc, ops(item), e).doc;
+};
+
+const setColor = (item: ShelfItem, color: string | null): ShelfOp =>
+  ShelfOpSchema.parse({ color, id: item.id, type: "setColor" });
+
 describe("setColor", () => {
-  it("tags an item with a colour and clears it again", () => {
-    const e = env();
+  it("tags an item with a preset and clears it again", () => {
+    const doc = tagged((item) => [setColor(item, "green")]);
 
-    const { doc } = apply(
-      emptyShelf(INBOX),
-      [{ text: "x", type: "compose" }],
-      e
-    );
-
-    const [item] = doc.items;
-
-    if (item === undefined) {
-      throw new Error("missing item");
-    }
-
-    const tagged = apply(
-      doc,
-      [{ color: "green", id: item.id, type: "setColor" }],
-      e
-    ).doc;
-
-    expect(tagged.items[0]?.color).toBe("green");
+    expect(tagOf(doc.items[0] ?? UNTAGGED)).toBe("green");
     expect(
-      apply(tagged, [{ color: null, id: item.id, type: "setColor" }], e).doc
-        .items[0]?.color
+      tagged((item) => [setColor(item, "green"), setColor(item, null)]).items[0]
+        ?.color
     ).toBeNull();
+  });
+
+  it("keeps a custom colour in lowercase, with its nearest preset beside it", () => {
+    const [item] = tagged((each) => [setColor(each, "#EC4899")]).items;
+
+    expect(item?.customColor).toBe("#ec4899");
+    expect(item?.color).toBe("red");
+    expect(tagHex(item ?? UNTAGGED)).toBe("#ec4899");
+  });
+
+  it("drops a custom colour for a preset or for none", () => {
+    const [preset] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, "blue"),
+    ]).items;
+
+    const [none] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, null),
+    ]).items;
+
+    expect(preset).not.toHaveProperty("customColor");
+    expect(tagOf(preset ?? UNTAGGED)).toBe("blue");
+    expect(none).not.toHaveProperty("customColor");
+    expect(tagOf(none ?? UNTAGGED)).toBeNull();
+  });
+
+  it("gives colours with little colour in them grey", () => {
+    expect(
+      ["#000000", "#ffffff", "#808080"].map((hex) =>
+        nearestPreset(HexColorSchema.parse(hex))
+      )
+    ).toStrictEqual(["gray", "gray", "gray"]);
+  });
+
+  it("rejects a colour that is neither a preset nor #rrggbb", () => {
+    expect(
+      ShelfOpSchema.safeParse({ color: "#abc", id: uuid(1), type: "setColor" })
+        .success
+    ).toBeFalsy();
+  });
+
+  it("reads a custom colour back, and a build without them shows its preset", () => {
+    const doc = tagged((item) => [setColor(item, "#14b8a6")]);
+    const saved = JSON.stringify(doc);
+
+    expect(parseShelfDocument(saved)).toStrictEqual(doc);
+
+    // What a build without custom colours writes back: the key it doesn't know is gone.
+    const olderCopy = JSON.stringify({
+      ...doc,
+      items: doc.items.map(({ customColor: _dropped, ...item }) => item),
+    });
+
+    const [item] = parseShelfDocument(olderCopy)?.items ?? [];
+
+    expect(item?.color).toBe("green");
+    expect(tagOf(item ?? UNTAGGED)).toBe("green");
   });
 });
 
@@ -1495,24 +1743,7 @@ describe("archive", () => {
     expect(archivedItems(emptied.doc)).toHaveLength(0);
   });
 
-  it("classifies archived timestamps into date buckets", () => {
-    const now = new Date(2026, 9, 25, 14, 0, 0);
-
-    expect(
-      archiveDateBucket(new Date(2026, 9, 25, 8, 0, 0).toISOString(), now)
-    ).toBe("today");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 24, 23, 0, 0).toISOString(), now)
-    ).toBe("yesterday");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 22, 10, 0, 0).toISOString(), now)
-    ).toBe("week");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 10, 10, 0, 0).toISOString(), now)
-    ).toBe("earlier");
-  });
-
-  it("filters, counts, and groups archived items by date bucket and section", () => {
+  it("filters, counts, and groups archived items by calendar day and section", () => {
     const now = new Date(2026, 9, 25, 14, 0, 0);
 
     const makeItem = (
@@ -1571,6 +1802,20 @@ describe("archive", () => {
           new Date(2026, 9, 22, 12, 0, 0).toISOString(),
           "Inbox"
         ),
+        makeItem(
+          15,
+          "Another yesterday note",
+          INBOX,
+          new Date(2026, 9, 24, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          16,
+          "Another date earlier this week",
+          INBOX,
+          new Date(2026, 9, 23, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
       ],
       schemaVersion: 3,
       sections: [
@@ -1579,27 +1824,38 @@ describe("archive", () => {
       ],
     };
 
-    expect(archivedSectionNames(doc)).toStrictEqual(["Inbox", "Work"]);
-    expect(countArchivedMatches(doc, "note", now)).toBe(3);
-    expect(countArchivedMatches(doc, "", now)).toBe(0);
+    expect([
+      countArchivedMatches(doc, "note", now),
+      countArchivedMatches(doc, "", now),
+    ]).toStrictEqual([4, 0]);
 
-    const workOnly = filterArchivedItems(doc, "", "Work", now);
+    // The section an item came from is searched as part of it.
+    const fromWork = filterArchivedItems(doc, "work", now);
 
-    expect(workOnly.map((item) => item.id)).toStrictEqual([
+    expect(fromWork.map((item) => item.id)).toStrictEqual([
       ItemIdSchema.parse(uuid(12)),
       ItemIdSchema.parse(uuid(13)),
     ]);
 
-    const grouped = groupArchivedByDate(
-      filterArchivedItems(doc, "", null, now),
-      now
-    );
+    const grouped = groupArchivedByDate(filterArchivedItems(doc, "", now), now);
 
-    expect(grouped.map((g) => g.bucket)).toStrictEqual([
-      "today",
-      "yesterday",
-      "week",
-      "earlier",
+    expect(grouped.map((group) => group.day)).toStrictEqual([
+      "2026-10-25",
+      "2026-10-24",
+      "2026-10-23",
+      "2026-10-22",
+      "2026-10-10",
+    ]);
+    expect(
+      grouped
+        .slice(0, 2)
+        .map((group) => [group.label, group.items.map((item) => item.id)])
+    ).toStrictEqual([
+      ["Today", [ItemIdSchema.parse(uuid(11))]],
+      [
+        "Yesterday",
+        [ItemIdSchema.parse(uuid(12)), ItemIdSchema.parse(uuid(15))],
+      ],
     ]);
   });
 });
