@@ -70,28 +70,25 @@ const clipboard = (options: {
     copy: () => {
       items = options.copied;
     },
+    front: async () => await Promise.resolve(1),
     holds: holdsAgainIn,
     now: () => time,
     readable: readableClipboard,
-    readFiles: async () =>
-      await copiedFilePaths(
-        toSnapshot(items).map((item) => ({
-          getType: async (type: string) =>
-            await Promise.resolve(item[type] ?? new Blob([])),
-          types: Object.keys(item),
-        }))
-      ),
-    readHtml: async () =>
-      await Promise.resolve(
-        items.find((item) => "text/html" in item)?.["text/html"] ?? ""
-      ),
-    readSource: async () => await Promise.resolve(""),
-    readText: async () => {
+    readSelection: async () => {
       time += 1;
 
-      return await Promise.resolve(
-        items.find((item) => "text/plain" in item)?.["text/plain"] ?? ""
-      );
+      return {
+        files: await copiedFilePaths(
+          toSnapshot(items).map((item) => ({
+            getType: async (type: string) =>
+              await Promise.resolve(item[type] ?? new Blob([])),
+            types: Object.keys(item),
+          }))
+        ),
+        html: items.find((item) => "text/html" in item)?.["text/html"] ?? "",
+        source: "",
+        text: items.find((item) => "text/plain" in item)?.["text/plain"] ?? "",
+      };
     },
     restore: async (saved) => {
       restored.push(saved);
@@ -106,6 +103,7 @@ const clipboard = (options: {
       items = await toItems(saved);
     },
     same: sameClipboard,
+    unchanged: async () => await Promise.resolve(true),
     snapshot: async () => {
       reads += 1;
       time += 5;

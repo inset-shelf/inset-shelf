@@ -58,7 +58,15 @@ const toMenuItem = (
 export const createTray = (options: TrayOptions): ShelfTray => {
   const tray = new Tray(nativeImage.createFromPath(options.iconPath()));
   const windows = process.platform === "win32";
-  const tooltip = trayTooltip(process.platform === "darwin");
+
+  const tooltip = (): string =>
+    trayTooltip(
+      process.platform === "darwin",
+      options.model().keys.toggleShelf
+    );
+
+  // Windows: whether the icon's menu shows, which keeps the tooltip off it.
+  let menuShows = false;
 
   const updateIcon = (): void => {
     tray.setImage(nativeImage.createFromPath(options.iconPath()));
@@ -71,12 +79,15 @@ export const createTray = (options: TrayOptions): ShelfTray => {
 
   // Windows pops the menu on a right-click, built then; elsewhere the menu is the icon's.
   const refresh = (): void => {
+    if (!menuShows) {
+      tray.setToolTip(tooltip());
+    }
+
     if (!windows) {
       tray.setContextMenu(buildMenu());
     }
   };
 
-  tray.setToolTip(tooltip);
   refresh();
   nativeTheme.on("updated", updateIcon);
 
@@ -94,10 +105,12 @@ export const createTray = (options: TrayOptions): ShelfTray => {
       const menu = buildMenu();
 
       menu.once("menu-will-show", () => {
+        menuShows = true;
         tray.setToolTip("");
       });
       menu.once("menu-will-close", () => {
-        tray.setToolTip(tooltip);
+        menuShows = false;
+        tray.setToolTip(tooltip());
       });
       tray.popUpContextMenu(menu);
     });

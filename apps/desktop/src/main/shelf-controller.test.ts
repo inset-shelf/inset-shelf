@@ -1040,6 +1040,53 @@ describe("Discard changes and each item's saved version", () => {
       typed: [],
     });
   });
+
+  it("purges recently deleted archived items from undo history on emptyArchive without touching active undo", async () => {
+    const { add, controller, deleted } = onDisk();
+
+    const activeDeleted = add("Active item");
+
+    const archivedPending = controller.apply({
+      context: null,
+      file: { bytes: 10, name: "a.txt", stored: "stored-a.txt" },
+      type: "addFile",
+    });
+
+    const archivedKept = controller.apply({
+      context: null,
+      file: { bytes: 10, name: "b.txt", stored: "stored-b.txt" },
+      type: "addFile",
+    });
+
+    if (archivedPending === null || archivedKept === null) {
+      throw new Error("not added");
+    }
+
+    controller.apply({
+      ids: [archivedPending, archivedKept],
+      type: "archive",
+    });
+    controller.apply({ id: activeDeleted, type: "remove" });
+    controller.apply({ id: archivedPending, type: "remove" });
+    await controller.flush();
+
+    controller.apply({ type: "emptyArchive" });
+    await controller.flush();
+
+    // Emptied archived item cannot be resurrected by undoRemove, while the active item's undo remains.
+    controller.apply({ id: archivedPending, type: "undoRemove" });
+    controller.apply({ id: activeDeleted, type: "undoRemove" });
+
+    expect({
+      activeRestored: controller.item(activeDeleted) !== undefined,
+      archivedPendingRestored: controller.item(archivedPending) !== undefined,
+      deleted: deleted.toSorted(),
+    }).toStrictEqual({
+      activeRestored: true,
+      archivedPendingRestored: false,
+      deleted: ["stored-a.txt", "stored-b.txt"],
+    });
+  });
 });
 
 describe("attachments", () => {
