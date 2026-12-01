@@ -6,6 +6,7 @@ import {
   isCapturedText,
 } from "@shared/code-place";
 import type { CodePlace } from "@shared/code-place";
+import { isLocalAbsolutePath } from "@shared/local-path";
 
 import type { QuietDisk } from "./quiet-disk";
 
@@ -51,13 +52,13 @@ const lineToOpen = async (
 /**
  * Opens a code item's file in its editor, at the line its words are on now
  * when it holds the words it was captured with (`text`). Only an item whose
- * app has a row among `editors` starts anything: for any other app nothing
- * is looked at, opened or shown. Only an address the row builds opens, and
- * only when its scheme is registered here; only then is the file read for
- * its line. A file no address opens as itself is shown in its folder, as its
- * tooltip says. When the editor was to open it and can't, the file is shown
- * in its folder and the shelf says so. A file that is gone opens nothing:
- * the shelf says so and the editor comes forward.
+ * app has a row among `editors`, and whose file is on this computer, starts
+ * anything: for any other nothing is looked at, opened or shown. Only an
+ * address the row builds opens, and only when its scheme is registered here;
+ * only then is the file read for its line. A file no address opens as itself
+ * is shown in its folder, as its tooltip says. When the editor was to open it
+ * and can't, the file is shown in its folder and the shelf says so. A file
+ * that is gone opens nothing: the shelf says so and the editor comes forward.
  */
 export const openCode = async (
   app: string | null,
@@ -68,7 +69,11 @@ export const openCode = async (
 ): Promise<void> => {
   const editor = codeEditor(app, editors);
 
-  if (app === null || editor === undefined) {
+  if (
+    app === null ||
+    editor === undefined ||
+    !isLocalAbsolutePath(place.file)
+  ) {
     return;
   }
 
