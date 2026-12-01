@@ -97,6 +97,7 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updatePromptText,
 } from "./automatic-update-check";
+import { changelog } from "./changelog";
 import { createChangelogWindow } from "./changelog-window";
 import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
@@ -174,7 +175,6 @@ import {
   shelfSpotlight,
   shelfTasks,
 } from "./shelf-tutorial";
-import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { t3ThreadTitle } from "./t3-threads";
 import { createToastWindow } from "./toast-window";
@@ -193,6 +193,7 @@ import {
   updateNotice,
 } from "./update-state";
 import { createUpdater } from "./updater";
+import { WHATS_NEW_TITLE } from "./whats-new";
 import { createWindowLinker } from "./window-links";
 import {
   appOrigin,
@@ -703,7 +704,7 @@ const start = async (): Promise<void> => {
     title: CHECKLIST_TITLE,
     whatsNew: {
       current: app.getVersion(),
-      releases: shelfReleaseNotes(isMac),
+      releases: changelog(isMac),
       title: WHATS_NEW_TITLE,
     },
     warn: (message) => {
@@ -893,11 +894,9 @@ const start = async (): Promise<void> => {
   // Every release up to the installed one: notes written ahead of a release stay out until it ships.
   const changelogView = (): ChangelogView => ({
     current: app.getVersion(),
-    releases: releasesBetween(
-      shelfReleaseNotes(isMac),
-      "0.0.0",
-      app.getVersion()
-    ).map(({ changes, version }) => ({ changes, version })),
+    releases: releasesBetween(changelog(isMac), "0.0.0", app.getVersion()).map(
+      ({ changes, version }) => ({ changes, version })
+    ),
   });
 
   serveContract(

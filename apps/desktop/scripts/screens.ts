@@ -749,7 +749,7 @@ const EXAMPLE_DOC = {
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
-/** What's new as src/main/shelf-whats-new.ts writes it for a Mac, and an older release under it. */
+/** What's new as src/main/changelog.ts writes it for a Mac, and an older release under it. */
 const WHATS_NEW_RELEASES = [
   {
     changes: [

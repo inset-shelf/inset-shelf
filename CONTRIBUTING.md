@@ -74,7 +74,7 @@ Only a maintainer can release. `.github/workflows/release.yml` publishes two cha
 ### Stable
 
 1. In a pull request, set `version` in `apps/desktop/package.json`.
-2. In the same pull request, add an entry for that version to `apps/desktop/src/main/shelf-whats-new.ts`. Say what changed, give each change its kind (`feature`, `improvement`, `fix` or `security`), and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
+2. In the same pull request, add an entry for that version to `apps/desktop/src/main/changelog.ts`. Say what changed, give each change its kind (`feature`, `improvement`, `fix` or `security`), and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
 3. Merge the pull request to `main`.
 4. Tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
 
