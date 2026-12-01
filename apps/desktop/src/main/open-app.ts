@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 
+import { isAppBundlePath, isAppName } from "@shared/local-path";
+
 /** How a command is started: Node's `spawn`, or a test's stand-in. */
 export type Start = (
   command: string,
@@ -37,21 +39,34 @@ const macOpen = (
 
 /**
  * Brings a Mac app to the front by name, as `open -a` does. Only for the
- * desktop apps the shelf knows (desktopApp in src/shared/web-source.ts).
+ * desktop apps the shelf knows (desktopApp in src/shared/web-source.ts); a
+ * name that is not a plain app name (a path, a leading dash) is ignored.
  */
 export const openApp = (
   name: string,
   platform: string = process.platform,
   start: Start = spawn
 ): void => {
-  macOpen(["-a", name], platform, start);
+  if (isAppName(name)) {
+    macOpen(["-a", name], platform, start);
+  }
 };
 
-/** Brings a Mac app to the front by its bundle, read from the system when a window was linked. */
+/**
+ * Brings a Mac app to the front by its bundle, read from the system when a
+ * window was linked. Only an absolute *.app path is opened; `--` ends the
+ * options so the path can never be read as one.
+ */
 export const openAppAt = (
   bundle: string,
   platform: string = process.platform,
   start: Start = spawn
-): void => {
-  macOpen([bundle], platform, start);
+): boolean => {
+  if (platform !== "darwin" || !isAppBundlePath(bundle)) {
+    return false;
+  }
+
+  macOpen(["--", bundle], platform, start);
+
+  return true;
 };

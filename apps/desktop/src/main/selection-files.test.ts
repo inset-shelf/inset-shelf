@@ -6,6 +6,8 @@ import {
   readableClipboard,
   sameClipboard,
 } from "./clipboard-match";
+import { ConcealedClipboardError } from "./clipboard-privacy";
+import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { copiedFilePaths } from "./copied-files";
 import { captureSelection } from "./selection";
 import type { SelectionDeps } from "./selection";
@@ -70,28 +72,25 @@ const clipboard = (options: {
     copy: () => {
       items = options.copied;
     },
+    front: async () => await Promise.resolve(1),
     holds: holdsAgainIn,
     now: () => time,
     readable: readableClipboard,
-    readFiles: async () =>
-      await copiedFilePaths(
-        toSnapshot(items).map((item) => ({
-          getType: async (type: string) =>
-            await Promise.resolve(item[type] ?? new Blob([])),
-          types: Object.keys(item),
-        }))
-      ),
-    readHtml: async () =>
-      await Promise.resolve(
-        items.find((item) => "text/html" in item)?.["text/html"] ?? ""
-      ),
-    readSource: async () => await Promise.resolve(""),
-    readText: async () => {
+    readSelection: async () => {
       time += 1;
 
-      return await Promise.resolve(
-        items.find((item) => "text/plain" in item)?.["text/plain"] ?? ""
-      );
+      return {
+        files: await copiedFilePaths(
+          toSnapshot(items).map((item) => ({
+            getType: async (type: string) =>
+              await Promise.resolve(item[type] ?? new Blob([])),
+            types: Object.keys(item),
+          }))
+        ),
+        html: items.find((item) => "text/html" in item)?.["text/html"] ?? "",
+        source: "",
+        text: items.find((item) => "text/plain" in item)?.["text/plain"] ?? "",
+      };
     },
     restore: async (saved) => {
       restored.push(saved);
@@ -106,6 +105,7 @@ const clipboard = (options: {
       items = await toItems(saved);
     },
     same: sameClipboard,
+    unchanged: async () => await Promise.resolve(true),
     snapshot: async () => {
       reads += 1;
       time += 5;
@@ -204,6 +204,52 @@ describe("a file copy followed by the user's own copy of another file", () => {
       restored: true,
     });
     expect(clip.items()).toStrictEqual([EARLIER]);
+  });
+});
+
+/** The first read finds the copied files; the next, which checks they are still there, meets `refusal`. */
+const refusedAfterTheCopy = (refusal: Error) => {
+  const clip = clipboard({ copied: [list(A)], initial: [EARLIER] });
+  let reads = 0;
+
+  return {
+    clip,
+    deps: {
+      ...clip.deps,
+      readSelection: async () => {
+        reads += 1;
+
+        return reads === 1
+          ? await clip.deps.readSelection()
+          : await Promise.reject(refusal);
+      },
+    },
+  };
+};
+
+describe("a file copy whose clipboard can't be vouched for as the capture checks it", () => {
+  it("keeps the files and leaves alone a private copy a password manager made meanwhile", async () => {
+    const { clip, deps } = refusedAfterTheCopy(new ConcealedClipboardError());
+
+    await expect(captureSelection(deps)).resolves.toStrictEqual({
+      kind: "files",
+      paths: ["/Users/me/a.pdf"],
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.restored).toStrictEqual([]);
+  });
+
+  it("keeps the files and writes nothing over a clipboard it can no longer check", async () => {
+    const { clip, deps } = refusedAfterTheCopy(new UnverifiedClipboardError());
+
+    await expect(captureSelection(deps)).resolves.toStrictEqual({
+      kind: "files",
+      paths: ["/Users/me/a.pdf"],
+      restored: false,
+      unchecked: false,
+    });
+    expect(clip.restored).toStrictEqual([]);
   });
 });
 
