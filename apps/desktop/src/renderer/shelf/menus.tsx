@@ -1,29 +1,6 @@
 import {
-  AppWindowIcon,
-  ArchiveIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  ArrowUpRight01Icon,
-  Attachment01Icon,
-  CheckListIcon,
-  CheckmarkCircle02Icon,
-  CleanIcon,
-  Copy01Icon,
-  Delete02Icon,
-  Edit02Icon,
-  FolderAddIcon,
-  FolderExportIcon,
-  HelpCircleIcon,
-  InboxDownloadIcon,
-  KeyboardIcon,
-  SidebarRightIcon,
-  Link01Icon,
-  PaintBrush01Icon,
-  PencilEdit02Icon,
-  PinIcon,
-  Route01Icon,
-  Settings02Icon,
-  SparklesIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -38,12 +15,7 @@ import {
   sectionMenu,
   shelfMenu,
 } from "@shared/menus";
-import type {
-  ItemMenuPlace,
-  MenuChoice,
-  MenuEntry,
-  MenuIcon,
-} from "@shared/menus";
+import type { ItemMenuPlace, MenuChoice, MenuEntry } from "@shared/menus";
 import { COLORS } from "@shared/shelf";
 import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
 import { useState } from "react";
@@ -67,33 +39,6 @@ import { useShortcuts } from "./use-shortcuts";
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
 
 type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
-
-const ICONS: Record<MenuIcon, typeof Copy01Icon> = {
-  addHere: InboxDownloadIcon,
-  annotate: PaintBrush01Icon,
-  archive: ArchiveIcon,
-  check: CheckmarkCircle02Icon,
-  checklist: CheckListIcon,
-  clear: CleanIcon,
-  copy: Copy01Icon,
-  delete: Delete02Icon,
-  details: SidebarRightIcon,
-  edit: PencilEdit02Icon,
-  float: PinIcon,
-  help: HelpCircleIcon,
-  keyboard: KeyboardIcon,
-  link: Link01Icon,
-  move: FolderExportIcon,
-  newSection: FolderAddIcon,
-  open: ArrowUpRight01Icon,
-  settings: Settings02Icon,
-  tour: Route01Icon,
-  whatsNew: SparklesIcon,
-  windowLink: AppWindowIcon,
-};
-
-const EntryIcon = ({ icon }: { readonly icon?: MenuIcon }) =>
-  icon === undefined ? null : <HugeiconsIcon icon={ICONS[icon]} />;
 
 const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
 
@@ -199,7 +144,6 @@ const Entries = ({
               onOpenGroup(entry);
             }}
           >
-            <EntryIcon icon={entry.icon} />
             {entry.label}
             <HugeiconsIcon className="ml-auto" icon={ArrowRight01Icon} />
           </DropdownMenuItem>
@@ -221,7 +165,6 @@ const Entries = ({
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
-            <EntryIcon icon={entry.icon} />
             <span className="truncate">{entry.label}</span>
             {entry.checked === true ? (
               <HugeiconsIcon className="ml-auto" icon={Tick02Icon} />
@@ -543,7 +486,6 @@ export const AddMenu = ({
             actions.attachFiles();
           }}
         >
-          <HugeiconsIcon icon={Attachment01Icon} />
           Attach Files
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -552,7 +494,6 @@ export const AddMenu = ({
           }}
           shortcut={keys.newDrawing ?? undefined}
         >
-          <HugeiconsIcon icon={Edit02Icon} />
           New Drawing
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -561,7 +502,6 @@ export const AddMenu = ({
           }}
           shortcut={keys.newWindowLink ?? undefined}
         >
-          <HugeiconsIcon icon={AppWindowIcon} />
           New Window Link…
         </DropdownMenuItem>
       </DropdownMenuContent>

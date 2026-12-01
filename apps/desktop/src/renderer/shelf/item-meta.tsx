@@ -1,7 +1,6 @@
 import {
   AppWindowIcon,
   Calendar03Icon,
-  CalendarRemove01Icon,
   CheckListIcon,
   Location01Icon,
 } from "@hugeicons/core-free-icons";
@@ -420,7 +419,6 @@ export const DueMenu = ({
               pickDate.current = true;
             }}
           >
-            <HugeiconsIcon icon={Calendar03Icon} />
             Pick a date…
           </DropdownMenuItem>
           {due === null ? null : (
@@ -430,7 +428,6 @@ export const DueMenu = ({
               }}
               variant="destructive"
             >
-              <HugeiconsIcon icon={CalendarRemove01Icon} />
               Clear
             </DropdownMenuItem>
           )}

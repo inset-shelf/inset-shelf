@@ -1,10 +1,7 @@
 import {
   ArchiveIcon,
-  ArchiveRestoreIcon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
-  Copy01Icon,
-  Delete02Icon,
   File01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -705,7 +702,6 @@ const ArchiveContextMenu = ({
           }}
           shortcut="A"
         >
-          <HugeiconsIcon icon={ArchiveRestoreIcon} />
           {many ? `Restore ${menuItems.length} Items` : "Restore"}
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -718,7 +714,6 @@ const ArchiveContextMenu = ({
           }}
           shortcut="CommandOrControl+C"
         >
-          <HugeiconsIcon icon={Copy01Icon} />
           {many ? "Copy as List" : "Copy"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -731,7 +726,6 @@ const ArchiveContextMenu = ({
           shortcut="Backspace"
           variant="destructive"
         >
-          <HugeiconsIcon icon={Delete02Icon} />
           {many ? `Delete ${menuItems.length} Items` : "Delete"}
         </DropdownMenuItem>
       </DropdownMenuContent>

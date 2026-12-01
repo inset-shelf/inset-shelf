@@ -945,12 +945,6 @@ const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
   steps: "Next steps",
 };
 
-const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
-  description: TextAlignLeftIcon,
-  due: Calendar03Icon,
-  steps: CheckListIcon,
-};
-
 const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
 
 /**
@@ -1006,20 +1000,15 @@ const AddMenu = ({
               }}
               shortcut={keys[field] ?? undefined}
             >
-              <HugeiconsIcon icon={FIELD_ICON[field]} />
               {FIELD_LABEL[field]}
             </DropdownMenuItem>
           ))}
           {addable.length > 0 ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onSelect={onLinkWindow}>
-            <HugeiconsIcon icon={AppWindowIcon} />
             Link Window…
           </DropdownMenuItem>
           {item.kind === "image" ? (
-            <DropdownMenuItem onSelect={onOpenPins}>
-              <HugeiconsIcon icon={Location01Icon} />
-              Add Pins…
-            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenPins}>Add Pins…</DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>

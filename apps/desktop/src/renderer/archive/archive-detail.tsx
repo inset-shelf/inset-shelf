@@ -8,7 +8,6 @@ import {
   Copy01Icon,
   Delete02Icon,
   File01Icon,
-  Link01Icon,
   Location01Icon,
   TextAlignLeftIcon,
 } from "@hugeicons/core-free-icons";
@@ -402,19 +401,16 @@ const CopyActions = ({
           <DropdownMenuContent align="end">
             {showDetailsCopy ? (
               <DropdownMenuItem onSelect={onCopyDetails}>
-                <HugeiconsIcon icon={Copy01Icon} />
                 Copy with Details
               </DropdownMenuItem>
             ) : null}
             {showLinkCopy ? (
               <DropdownMenuItem onSelect={onCopyWithLink}>
-                <HugeiconsIcon icon={Link01Icon} />
                 Copy with Link
               </DropdownMenuItem>
             ) : null}
             {showSourceCopy ? (
               <DropdownMenuItem onSelect={onCopySource}>
-                <HugeiconsIcon icon={Copy01Icon} />
                 Copy Source
               </DropdownMenuItem>
             ) : null}
