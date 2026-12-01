@@ -20,7 +20,7 @@ import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import { codeAction, codeWay, isCodeCapture } from "@shared/code-editors";
 import type { CodeEditor } from "@shared/code-editors";
-import { COLOR_HEX } from "@shared/colors";
+import { tagHex } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
 import { insetUrl } from "@shared/inset-url";
 import { itemText, PICTURE_KIND } from "@shared/shelf";
@@ -1254,14 +1254,17 @@ const Expansion = ({
 };
 
 /** A colour tag shows as a coloured bar along the card's left edge. */
-const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
-  item.color === null ? null : (
+const TagStripe = ({ item }: { readonly item: ShelfItem }) => {
+  const tag = tagHex(item);
+
+  return tag === null ? null : (
     <span
       aria-hidden="true"
       className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-(--tag)"
-      style={{ "--tag": COLOR_HEX[item.color] }}
+      style={{ "--tag": tag }}
     />
   );
+};
 
 /** ⋯, which opens the item's menu under it: shown on the open row, on hover or focus, and as a tick once copied. */
 const MoreButton = ({
