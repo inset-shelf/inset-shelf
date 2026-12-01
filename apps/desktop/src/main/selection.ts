@@ -630,10 +630,9 @@ const readSaved = async <S>(
 
 const capture = async <S>(
   deps: SelectionDeps<S>,
-  turn: ClipboardTurn<S>
+  turn: ClipboardTurn<S>,
+  frontAtStart: Promise<number | null>
 ): Promise<SelectionResult> => {
-  // Where focus was when Double Shift was pressed, sampled alongside the snapshot.
-  const frontAtStart = deps.front().catch(() => null);
   const read = await readSaved(deps);
 
   if ("ended" in read) {
@@ -753,5 +752,11 @@ const capture = async <S>(
  */
 export const captureSelection = async <S>(
   deps: SelectionDeps<S>
-): Promise<SelectionResult> =>
-  await deps.turn(async (turn) => await capture(deps, turn));
+): Promise<SelectionResult> => {
+  // Where focus was when Double Shift was pressed: asked before the turn, which can wait behind a copy of the shelf's.
+  const frontAtStart = deps.front().catch(() => null);
+
+  return await deps.turn(
+    async (turn) => await capture(deps, turn, frontAtStart)
+  );
+};

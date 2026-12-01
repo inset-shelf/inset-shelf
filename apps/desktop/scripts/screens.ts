@@ -5543,6 +5543,9 @@ const reachedDetails = (n: number) =>
 /** A linked window's button in a row, by what reopening it does (item-meta.tsx reopenLabel). */
 const REOPENS = /^(?:Open|Bring|Show in)/u;
 
+/** The reopen mark beside a window in details: that label alone, without the window's name after a colon. */
+const REOPEN_MARK = /^(?:Open|Bring|Show in)[^:]*$/u;
+
 /**
  * Item 711 with 30 labelled pins, 20 steps and 10 windows, open: three pin
  * labels, five steps, a line of windows, each list with its own more line,
@@ -12407,7 +12410,8 @@ const POLISH_SCENES: readonly Scene[] = [
         },
         {
           at: page
-            .getByRole("button", { exact: true, name: "Open file" })
+            .getByRole("region", { name: "Linked windows" })
+            .getByRole("button", { name: REOPEN_MARK })
             .first()
             .locator("svg"),
           min: MARK_CONTRAST,
