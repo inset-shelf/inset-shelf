@@ -153,11 +153,13 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   clock = NOW;
 
   const saves = createShotSaves<Shot>({
-    addItem: (image) =>
+    addItem: (image, caption) =>
       controller.apply({
         context: null,
         image,
+        note: caption.note,
         pins: [],
+        sectionId: caption.sectionId,
         source: null,
         type: "addImage",
         via: "screenshot",
@@ -379,6 +381,27 @@ describe("the screenshot card's save path", () => {
     expect(id).not.toBeNull();
     expect(card.view()).toBeNull();
     expect(card.images()).toHaveLength(1);
+  });
+
+  it("adds the screenshot with the composer's words, in the section the composer names", async () => {
+    const card = setup();
+    const inbox = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Movers", type: "addSection" });
+
+    const movers = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ id: inbox, type: "selectSection" });
+    card.saves.show(shot(1));
+
+    await card.saves.addToShelf(1, {
+      note: "  the red banner ",
+      sectionId: movers,
+    });
+
+    expect(card.images()).toMatchObject([
+      { note: "the red banner", sectionId: movers },
+    ]);
   });
 
   it("keeps the card and says why when the attachment can't be written", async () => {
