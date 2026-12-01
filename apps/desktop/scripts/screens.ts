@@ -475,6 +475,14 @@ const archiveView = (
 const archiveCard = (page: Page, n: number) =>
   page.locator(`[data-archive-item="${uuid(n)}"]`);
 
+/** Opens a card with a click and waits for the keyboard to follow it there a frame later. */
+const openArchiveCard = async (page: Page, n: number): Promise<void> => {
+  await archiveCard(page, n).locator("[data-archive-toggle]").click();
+  await page.waitForFunction(
+    `document.activeElement?.matches('[data-archive-item="${uuid(n)}"] [data-archive-open]') === true`
+  );
+};
+
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
@@ -7523,7 +7531,7 @@ const SCENES: readonly Scene[] = [
   {
     // With one card open, Escape on another card's menu hands the keyboard back to that card: ⌘C copies it, not the open one.
     act: async (page) => {
-      await archiveCard(page, 10).locator("[data-archive-toggle]").click();
+      await openArchiveCard(page, 10);
       await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
       await page.keyboard.press("Enter");
       await page.getByRole("menu").waitFor();
@@ -7558,6 +7566,51 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: archiveView() },
     name: "archive-menu-escape",
+    page: "archive",
+  },
+  {
+    // While a dismissed menu fades out, the keys are already the card's: ⌘C the moment main lets it through copies the menu's card, and Return can't choose Restore.
+    act: async (page) => {
+      await openArchiveCard(page, 10);
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+    },
+    check: async (page) => {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction("globalThis.__menuOpen.at(-1) === false");
+      await page.evaluate(`globalThis.__emit("command", { kind: "copy" })`);
+
+      const afterEscape = await calls(page);
+
+      const copied = afterEscape
+        .filter((each) => each.call === "copy")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(copied, [uuid(12)])) {
+        return `⌘C as a dismissed menu fades should copy its card, copied ${JSON.stringify(copied)}`;
+      }
+
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+
+      const afterReturn = await calls(page);
+
+      const sent = afterReturn
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      return sent.length === 0
+        ? null
+        : `Return as a dismissed menu fades should not choose from it, sent ${sent.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-menu-fade",
     page: "archive",
   },
   {

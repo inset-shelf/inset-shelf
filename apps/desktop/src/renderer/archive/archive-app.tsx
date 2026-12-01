@@ -174,6 +174,16 @@ const ItemMenu = ({
     modal={false}
     onOpenChange={(open) => {
       if (!open) {
+        // The keyboard is back on the card before main lets its shortcuts through again, unless Restore or Delete… has moved it on.
+        const at = document.activeElement;
+
+        if (
+          menu !== null &&
+          (at === document.body || at?.closest("[role=menu]") !== null)
+        ) {
+          moreOf(menu.id)?.focus({ preventScroll: true });
+        }
+
         onClose();
       }
     }}
@@ -188,10 +198,12 @@ const ItemMenu = ({
     </DropdownMenuTrigger>
     <DropdownMenuContent
       align={menu?.align ?? "start"}
+      // Fading out, it takes no click or key.
+      inert={menu?.open !== true}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
 
-        // Escape leaves the keyboard nowhere; Restore or Delete… has already moved it on.
+        // A click outside it may have left the keyboard nowhere.
         if (menu !== null && document.activeElement === document.body) {
           moreOf(menu.id)?.focus({ preventScroll: true });
         }
