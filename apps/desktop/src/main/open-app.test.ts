@@ -96,4 +96,41 @@ describe("bringing a Mac app forward", () => {
       ["/usr/bin/open", "--", "/Applications/Code.app"],
     ]);
   });
+
+  it.each([
+    [
+      "a name that is a path",
+      (start: Start) => {
+        openApp("/Applications/Code.app", "darwin", start);
+      },
+    ],
+    [
+      "a name that reads as an option",
+      (start: Start) => {
+        openApp("-n", "darwin", start);
+      },
+    ],
+    [
+      "a bundle that is no app",
+      (start: Start) => {
+        openAppAt("/Users/anna/run.sh", "darwin", start);
+      },
+    ],
+    [
+      "a bundle on a network share",
+      (start: Start) => {
+        openAppAt("//fileserver/share/Code.app", "darwin", start);
+      },
+    ],
+  ])("starts nothing for %s", (_, bring) => {
+    const started: string[] = [];
+
+    bring((command) => {
+      started.push(command);
+
+      return stillborn().child;
+    });
+
+    expect(started).toStrictEqual([]);
+  });
 });
