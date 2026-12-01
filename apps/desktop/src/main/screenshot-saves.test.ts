@@ -2537,11 +2537,9 @@ describe("a drag's copy of the card's screenshot on disk", () => {
       card.saves.show(shot(2));
       card.failWrites(DISK_REFUSES);
 
-      if (to === "item") {
-        await drop.onItem(card.note, [file]);
-      } else {
-        drop.onShelf([file]);
-      }
+      await (to === "item"
+        ? drop.onItem(card.note, [file])
+        : drop.onShelf([file]));
 
       await vi.waitFor(() => {
         expect(card.notices).toStrictEqual([DISK_REFUSES.message]);
