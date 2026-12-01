@@ -751,11 +751,18 @@ const start = async (): Promise<void> => {
     }
   };
 
+  // The shelf opened while a refresh was looking: its offer is made once the refresh is done.
+  let openedDuringRefresh = false;
+
   const offerHeldUpdate = (): void => {
     // A refresh may name a newer release: the offer stays held until it has finished.
     if (updater.refreshing()) {
+      openedDuringRefresh = true;
+
       return;
     }
+
+    openedDuringRefresh = false;
 
     const version = heldOffer.take(updater.state());
 
@@ -3065,7 +3072,12 @@ const start = async (): Promise<void> => {
         automaticCheck.begin("whenShelfOpens");
         updater.check();
       } else if (heldOffer.holds()) {
-        updater.refresh();
+        updater.refresh(() => {
+          if (openedDuringRefresh && shelf.isVisible()) {
+            openedDuringRefresh = false;
+            offerHeldUpdate();
+          }
+        });
       }
     }, UPDATE_CHECK_INTERVAL_MS);
   }

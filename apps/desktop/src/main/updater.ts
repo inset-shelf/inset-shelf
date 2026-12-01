@@ -30,7 +30,7 @@ export interface Updater {
    * Looks again while a found update waits for the shelf to open, so the offer names the latest
    * release. Silent: a newer release replaces the found one; anything else leaves it as it is.
    */
-  readonly refresh: () => void;
+  readonly refresh: (settled: () => void) => void;
   /** True while a refresh is looking: an offer waits for it, and a download starts after it. */
   readonly refreshing: () => boolean;
   /** Downloads the update a check found, once the user chooses to. */
@@ -149,7 +149,7 @@ export const createUpdater = (): Updater => {
     void settleRequest(async () => await autoUpdater.downloadUpdate());
   };
 
-  const refresh = (): void => {
+  const refresh = (settled: () => void): void => {
     if (state.kind !== "available" || refreshing || blocked !== null) {
       return;
     }
@@ -163,6 +163,8 @@ export const createUpdater = (): Updater => {
         downloadAfterRefresh = false;
         download();
       }
+
+      settled();
     })();
   };
 
