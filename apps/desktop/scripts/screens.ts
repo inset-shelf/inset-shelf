@@ -8817,7 +8817,7 @@ const opensSince = async (page: Page, from: number) => {
 
 let extensionless = false;
 
-/** The app's own modules import without extensions, as its bundler allows; Node finds them once this has run. */
+/** The app's own modules import without extensions and through the `@shared` alias, as its bundler allows; Node finds them once this has run. */
 const importsWithoutExtensions = (): void => {
   if (extensionless) {
     return;
@@ -8826,6 +8826,16 @@ const importsWithoutExtensions = (): void => {
   extensionless = true;
   registerHooks({
     resolve: (specifier, context, next) => {
+      if (specifier.startsWith("@shared/")) {
+        return next(
+          new URL(
+            `../src/shared/${specifier.slice("@shared/".length)}.ts`,
+            import.meta.url
+          ).href,
+          context
+        );
+      }
+
       try {
         return next(specifier, context);
       } catch (error) {
@@ -9759,7 +9769,11 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         const sent = await calls(page);
 
-        return sent.some((each) => each.call === "addToShelf" && each.arg === 1)
+        return sent.some(
+          (each) =>
+            each.call === "addToShelf" &&
+            ShotSaveSchema.safeParse(each.arg).data?.seq === 1
+        )
           ? null
           : `Add to Shelf after a failed drop sent ${JSON.stringify(sent)}`;
       },
