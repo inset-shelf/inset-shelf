@@ -9391,7 +9391,11 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos"],
   },
   {
+    // The row is scrolled to the list's middle first: where it sits by itself depends on how tall the rows above it are.
     act: async (page) => {
+      await item(page, 12).evaluate((row) => {
+        row.scrollIntoView({ block: "center" });
+      });
       await openCustomColor(page, 12);
     },
     check: async (page) => {
