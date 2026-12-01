@@ -440,7 +440,7 @@ const hideWrapped = (line: HTMLElement): void => {
  * sight, lowest priority first, so the line never grows. `reach` lets the
  * badges run on under the More button's column, below its button.
  */
-const BadgeLine = ({
+export const BadgeLine = ({
   badges,
   children,
   reach,
@@ -1027,7 +1027,7 @@ const KindWords = ({ parts }: { readonly parts: readonly KindPart[] }) => {
  * row, what it is; its metadata badges on the right. An open row without a
  * source has its badges on its foot, which says what it is.
  */
-const SourceRow = ({
+export const SourceRow = ({
   badges,
   context,
   kind,
@@ -1156,7 +1156,7 @@ const Expansion = ({
 };
 
 /** A colour tag shows as a coloured bar along the card's left edge. */
-const TagStripe = ({ item }: { readonly item: ShelfItem }) => {
+export const TagStripe = ({ item }: { readonly item: ShelfItem }) => {
   const tag = tagHex(item);
 
   return tag === null ? null : (
@@ -1169,7 +1169,7 @@ const TagStripe = ({ item }: { readonly item: ShelfItem }) => {
 };
 
 /** A chip on a row's picture, which reads on any picture: its +N, and the tile ⋯ sits on. Its corner is the picture's less the 2 px it sits inside. */
-const PICTURE_CHIP =
+export const PICTURE_CHIP =
   "bg-background/85 text-foreground rounded-sm shadow-xs backdrop-blur-sm";
 
 /**
@@ -1238,7 +1238,31 @@ const MoreButton = ({
 );
 
 /** How much of a closed row's end its picture takes, narrower in a shelf dragged under 330 px; set on the row, so the words leave it that room. */
-const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
+export const PREVIEW_ROOM =
+  "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
+
+/** A closed row's picture: it fills the row's trailing end (PREVIEW_ROOM), a field's inset inside the card's edges. */
+export const PREVIEW_FRAME =
+  "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 absolute inset-y-1.5 right-1.5 flex w-[calc(var(--preview)-0.375rem)] items-center justify-center overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3";
+
+/** What a linked window is called where its picture stands for an entry. */
+export const windowLabel = (window: WindowRef): string =>
+  [window.app, window.title].filter(Boolean).join(" · ") || "Linked window";
+
+/** A linked window's picture at a row's end, or its app's first letter when it has none. */
+export const WindowFace = ({ window }: { readonly window: WindowRef }) =>
+  window.thumb === null ? (
+    <span className="text-muted-foreground text-xs font-medium">
+      {(window.app ?? "?").slice(0, 1)}
+    </span>
+  ) : (
+    <img
+      alt=""
+      className="size-full object-cover object-top"
+      draggable={false}
+      src={insetUrl.attachment(window.thumb.file)}
+    />
+  );
 
 /** What a row's picture shows, what it is called, and what it does besides selecting the row. */
 interface PreviewFace {
@@ -1304,24 +1328,10 @@ const previewFace = (
   }
 
   const { window } = preview;
-
-  const label =
-    [window.app, window.title].filter(Boolean).join(" · ") || "Linked window";
+  const label = windowLabel(window);
 
   return {
-    face:
-      window.thumb === null ? (
-        <span className="text-muted-foreground text-xs font-medium">
-          {(window.app ?? "?").slice(0, 1)}
-        </span>
-      ) : (
-        <img
-          alt=""
-          className="size-full object-cover object-top"
-          draggable={false}
-          src={insetUrl.attachment(window.thumb.file)}
-        />
-      ),
+    face: <WindowFace window={window} />,
     label,
     tab: false,
     title: tooltipText(label),
@@ -1430,7 +1440,7 @@ const TrailingPreview = ({
     <button
       aria-label={label}
       className={cn(
-        "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 absolute inset-y-1.5 right-1.5 flex w-[calc(var(--preview)-0.375rem)] items-center justify-center overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3",
+        PREVIEW_FRAME,
         onDragStart !== undefined && "cursor-grab active:cursor-grabbing"
       )}
       data-row-keys

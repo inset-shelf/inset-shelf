@@ -575,16 +575,22 @@ const ARCHIVED_DOC = {
 /** A tall screenshot, archived, with pins near its edges: the pins must land on the image, not beside it. */
 const TALL_ARCHIVED_DOC = {
   activeSectionId: INBOX,
-  schemaVersion: 3,
+  schemaVersion: 5,
   sections: [{ id: INBOX, name: "Inbox" }],
   items: [
     {
       ...IMAGE,
       archivedAt: archivedFirst,
-      image: { ...LOGIN, heightPx: 1920, widthPx: 1200 },
-      pins: [
-        { x: 1100, y: 300 },
-        { x: 100, y: 1800 },
+      attachments: [
+        heldPicture({
+          display: LOGIN_DISPLAY,
+          image: { ...LOGIN, heightPx: 1920, widthPx: 1200 },
+          n: 11,
+          pins: [
+            { x: 1100, y: 300 },
+            { x: 100, y: 1800 },
+          ],
+        }),
       ],
       sectionId: INBOX,
     },
@@ -595,23 +601,62 @@ const TALL_ARCHIVED_DOC = {
 const LONG_FILE_ARCHIVED_DOC = {
   ...ARCHIVED_DOC,
   items: ARCHIVED_DOC.items.map((entry) =>
-    entry.id === uuid(13) && entry.kind === "file"
+    entry.id === uuid(13)
       ? {
           ...entry,
-          file: {
-            bytes: 2_480_000,
-            name: "building-inspection-report-unit-307-september-2026.pdf",
-            stored: `${uuid(500)}.pdf`,
-          },
-          title: "Building inspection report for unit 307, September 2026",
+          ...cameWith(
+            "Building inspection report for unit 307, September 2026"
+          ),
+          attachments: [
+            heldFile({
+              bytes: 2_480_000,
+              n: 13,
+              name: "building-inspection-report-unit-307-september-2026.pdf",
+              stored: `${uuid(500)}.pdf`,
+            }),
+          ],
         }
       : entry
   ),
 };
 
+const ENTRY_PICTURE = LOGIN.file;
+const ENTRY_FILE = "movers-quote-2026.pdf";
+const ENTRY_WORDS = "Quote from the movers, with the floor plan marked";
+
+/** One archived entry with words, a picture with a pin and a file: the Archive reads it as the shelf's row does. */
+const ENTRY_ARCHIVED_DOC = {
+  activeSectionId: INBOX,
+  schemaVersion: 5,
+  sections: [{ id: INBOX, name: "Inbox" }],
+  items: [
+    {
+      ...base(1400, 30, INBOX),
+      ...cameWith(ENTRY_WORDS),
+      archivedAt: archivedFirst,
+      archivedFrom: "Inbox",
+      attachments: [
+        heldPicture({
+          image: LOGIN,
+          n: 1401,
+          pins: [{ label: "Lift here", x: 960, y: 600 }],
+        }),
+        heldFile({
+          bytes: 2_480_000,
+          n: 1402,
+          name: ENTRY_FILE,
+          stored: `${uuid(1403)}.pdf`,
+        }),
+      ],
+      via: "screenshot",
+    },
+  ],
+};
+
 const archiveView = (
   doc:
     | typeof ARCHIVED_DOC
+    | typeof ENTRY_ARCHIVED_DOC
     | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
     | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
@@ -630,6 +675,58 @@ const openArchiveCard = async (page: Page, n: number): Promise<void> => {
   await page.waitForFunction(
     `document.activeElement?.matches('[data-archive-item="${uuid(n)}"] [data-archive-open]') === true`
   );
+};
+
+/**
+ * What is wrong with the archived entry's card, closed or open: its words,
+ * its picture and its file's name are in it (closed, the file in the
+ * picture's tooltip), and nothing on it ticks, edits or removes.
+ */
+const archiveEntryProblem = async (page: Page): Promise<string | null> => {
+  const card = archiveCard(page, 1400);
+
+  const shows = await card.evaluate(
+    (element, { file, picture }) => ({
+      file:
+        (element.textContent ?? "").includes(file) ||
+        [...element.querySelectorAll("[title]")].some((each) =>
+          (each.getAttribute("title") ?? "").includes(file)
+        ),
+      picture: [...element.querySelectorAll("img")].some((image) =>
+        image.src.includes(picture)
+      ),
+    }),
+    { file: ENTRY_FILE, picture: ENTRY_PICTURE }
+  );
+
+  const words = await card.getByText(ENTRY_WORDS).count();
+  const checkboxes = await card.getByRole("checkbox").count();
+
+  const fields = await card
+    .locator("textarea, input, [contenteditable='true'], [role='textbox']")
+    .count();
+
+  const removers = await card
+    .getByRole("button", { name: /remove|delete/iu })
+    .count();
+
+  if (words === 0) {
+    return "the card shows the entry's words";
+  }
+
+  if (!shows.picture) {
+    return "the card shows the entry's picture";
+  }
+
+  if (!shows.file) {
+    return `the card names the entry's file, ${ENTRY_FILE}`;
+  }
+
+  if (checkboxes > 0 || fields > 0 || removers > 0) {
+    return `an archived card has nothing to tick, edit or remove: ${checkboxes} checkboxes, ${fields} fields, ${removers} remove buttons`;
+  }
+
+  return null;
 };
 
 /** ↓ in the Archive, and waits for the keyboard to reach that card a frame later. The page's fixed clock runs a frame as a timer, so the next key would come before it. */
@@ -20329,6 +20426,48 @@ const SCENES: readonly Scene[] = [
     data: { view: archiveView(TALL_ARCHIVED_DOC) },
     name: "archive-tall-image-pins",
     page: "archive",
+  },
+  {
+    // Closed, as the shelf's closed row: two lines of words, the picture at the end with +1 for the file.
+    check: async (page) =>
+      await firstProblem(page, [
+        archiveEntryProblem,
+        async (on) =>
+          (await archiveCard(on, 1400).getByText("+1").count()) === 1
+            ? null
+            : "the closed card's picture counts the file it leaves for the open card",
+      ]),
+    data: { view: archiveView(ENTRY_ARCHIVED_DOC) },
+    name: "archive-entry",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Open: the words whole, the picture large with its pin, then the file as a tile beside its name.
+    act: async (page) => {
+      await openArchiveCard(page, 1400);
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        archiveEntryProblem,
+        async (on) =>
+          (await archiveCard(on, 1400)
+            .locator("[data-archive-open] span[style*='--pin-x']")
+            .count()) === 1
+            ? null
+            : "the open card's picture shows its pin",
+        async (on) =>
+          (await archiveCard(on, 1400)
+            .getByRole("list", { name: "Attachments" })
+            .getByText(ENTRY_FILE)
+            .count()) === 1
+            ? null
+            : "the open card lists the file by its name",
+      ]),
+    data: { view: archiveView(ENTRY_ARCHIVED_DOC) },
+    name: "archive-entry-open",
+    page: "archive",
+    platforms: ["macos", "windows"],
   },
   {
     // The pointer stays on the card, so its Restore and ⋯ show as they do under it.
