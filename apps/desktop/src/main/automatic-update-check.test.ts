@@ -34,6 +34,21 @@ describe(createAutomaticUpdateCheck, () => {
     expect(check.active()).toBeFalsy();
   });
 
+  it("offers what a check after a channel change found, and lets its other notices through", () => {
+    const check = createAutomaticUpdateCheck();
+
+    check.begin("now", { quiet: false });
+    expect(check.active()).toBeFalsy();
+    expect(check.observe({ kind: "checking" })).toBeNull();
+    expect(
+      check.observe({ kind: "available", version: "0.3.1" })
+    ).toStrictEqual({ timing: "now", version: "0.3.1" });
+
+    check.begin("now", { quiet: false });
+    expect(check.observe({ kind: "upToDate" })).toBeNull();
+    expect(check.observe({ kind: "available", version: "0.3.1" })).toBeNull();
+  });
+
   it("ignores checks the user started", () => {
     const check = createAutomaticUpdateCheck();
 

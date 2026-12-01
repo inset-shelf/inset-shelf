@@ -22,9 +22,15 @@ export interface UpdateOffer {
  * user asked for nothing.
  */
 export interface AutomaticUpdateCheck {
-  /** Marks the next check as an automatic one, answered with an offer at `timing`. */
-  readonly begin: (timing: UpdateOfferTiming) => void;
-  /** True while a state change belongs to an automatic check, so its notices are held back. */
+  /**
+   * Marks the next check as one answered with an offer at `timing`. A check the user caused, by
+   * changing the update channel, isn't quiet: its "up to date" and failure notices still show.
+   */
+  readonly begin: (
+    timing: UpdateOfferTiming,
+    options?: { readonly quiet: boolean }
+  ) => void;
+  /** True while a state change belongs to a quiet check, so its notices are held back. */
   readonly active: () => boolean;
   /** Follows the updater; returns the offer to make once, when the check found an update. */
   readonly observe: (next: UpdateState) => UpdateOffer | null;
@@ -32,11 +38,13 @@ export interface AutomaticUpdateCheck {
 
 export const createAutomaticUpdateCheck = (): AutomaticUpdateCheck => {
   let pending: UpdateOfferTiming | null = null;
+  let quiet = true;
 
   return {
-    active: () => pending !== null,
-    begin: (timing) => {
+    active: () => pending !== null && quiet,
+    begin: (timing, options) => {
       pending = timing;
+      quiet = options?.quiet ?? true;
     },
     observe: (next) => {
       if (pending === null) {

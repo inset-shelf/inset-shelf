@@ -2815,7 +2815,9 @@ const start = async (): Promise<void> => {
       }
     }
 
-    const notice = quiet ? null : updateNotice(previous, next);
+    // An update the prompt offers needs no notice as well.
+    const notice =
+      quiet || offered !== null ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
@@ -3076,7 +3078,7 @@ const start = async (): Promise<void> => {
 
           // The user just chose this channel, so look for its newest version now.
           if (channelChanges && updater.state().kind === "idle") {
-            automaticCheck.begin("now");
+            automaticCheck.begin("now", { quiet: false });
             updater.check();
           }
 
