@@ -4286,8 +4286,28 @@ const failedCardCheck = (names: readonly string[]) =>
   };
 
 /** Tabs until the keyboard is on the failure message, or says it never got there. */
+/** Tabs from the composer into the card: true once the keyboard is on one of the card's controls. */
+const tabIntoCard = async (page: Page): Promise<boolean> => {
+  for (let key = 0; key < 20; key += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- read after each key.
+    const inCard = await page.evaluate(
+      "document.activeElement?.closest('[data-coach=screenshot-card]') !== null"
+    );
+
+    if (inCard === true) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const tabToFailure = async (page: Page): Promise<boolean> => {
-  for (let key = 0; key < 12; key += 1) {
+  // The composer's controls come first, then the card's.
+  for (let key = 0; key < 24; key += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one key after another.
     await page.keyboard.press("Tab");
 
@@ -5882,8 +5902,9 @@ const STRESS_SCENES: readonly Scene[] = (
       page: "screenshot",
     },
     {
+      // The composer beside the card has the keyboard first; Tab goes on into the card.
       act: async (page) => {
-        await page.keyboard.press("Tab");
+        await tabIntoCard(page);
         await page.waitForTimeout(300);
       },
       check: async (page) => {
@@ -5895,7 +5916,7 @@ const STRESS_SCENES: readonly Scene[] = (
           .at(-1);
 
         if (label !== "Add to Shelf") {
-          return `the first Tab put the keyboard on “${label}”, not on Add to Shelf`;
+          return `the first Tab into the card put the keyboard on “${label}”, not on Add to Shelf`;
         }
 
         if (opacity <= 0.5) {
