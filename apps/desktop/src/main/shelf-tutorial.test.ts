@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { resolveShortcuts } from "@shared/keybindings";
 import { ItemIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { shortcutLabels } from "@shared/shortcut";
@@ -21,13 +22,12 @@ const realKeys = (mac: boolean): ReadonlySet<string> => {
   const labels = shortcutLabels(mac);
 
   return new Set<string>([
-    ...shortcutSheet(mac).flatMap((group) =>
+    ...shortcutSheet(mac, resolveShortcuts({}, mac)).flatMap((group) =>
       group.rows.flatMap((row) => row.keys)
     ),
     labels.copy,
     labels.doubleShift,
     labels.screenshot,
-    labels.toggle,
     ...Object.values(DRAWING_TOOL_KEYS),
   ]);
 };
@@ -153,5 +153,23 @@ describe(removeShelfExamples, () => {
 
     await expect(removeShelfExamples(ids, failing)).resolves.toStrictEqual([]);
     expect(failing.items.size).toBe(0);
+  });
+});
+
+describe("Inset Shelf's tutorial with the user's own keys", () => {
+  it("teaches the keys the user chose", () => {
+    const keys = resolveShortcuts(
+      { captureSelection: "DoubleControl", newDrawing: null },
+      true
+    );
+
+    const tasks = shelfTasks(true, keys);
+    const save = tasks.find((task) => task.id === SHELF_TASK_IDS.doubleShift);
+    const draw = tasks.find((task) => task.id === SHELF_TASK_IDS.pinOrSketch);
+
+    expect(save?.how).toContain("tap Control twice (⌃ ⌃)");
+    expect(save?.how).not.toContain("Shift");
+    expect(draw?.how.startsWith("+ › New Drawing")).toBeTruthy();
+    expect(draw?.keys).toBeNull();
   });
 });

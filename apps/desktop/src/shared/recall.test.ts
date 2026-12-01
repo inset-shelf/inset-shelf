@@ -398,6 +398,28 @@ describe(itemsFrom, () => {
     ).toStrictEqual(["from the pull request", "linked to the pull request"]);
   });
 
+  it("an archived item from the window in front counts for nothing", () => {
+    const pr = source({
+      app: "Safari",
+      url: "https://github.com/acme/app/pull/12",
+    });
+
+    const [first] = itemsFrom(doc, pr);
+
+    const archived =
+      first === undefined
+        ? doc
+        : applyOp(doc, { ids: [first], type: "archive" }, env(), []).doc;
+
+    expect({
+      from: text(itemsFrom(archived, pr)),
+      here: hereOf(archived, pr)?.ids.length,
+    }).toStrictEqual({
+      from: ["linked to the pull request"],
+      here: 1,
+    });
+  });
+
   it("finds nothing for a window no item came from", () => {
     expect(
       itemsFrom(

@@ -1,3 +1,5 @@
+import { isHexColor } from "@shared/colors";
+
 import {
   arrowhead,
   EXPORT_SCALE,
@@ -9,6 +11,7 @@ import {
 import type {
   Color,
   ExportFrame,
+  Ink,
   MeasureText,
   PenMark,
   Point,
@@ -48,9 +51,12 @@ const pageColor = (dark: boolean): string => (dark ? "#0a0a0a" : "#ffffff");
 /** Rectangles get the rounded corners the rest of the app has, in page pixels. */
 const RECT_RADIUS = 8;
 
+const inkIn = (ink: Ink, palette: Palette): string =>
+  isHexColor(ink) ? ink : palette[ink];
+
 /** The colour a swatch or the text field shows for an ink, matching the canvas. */
-export const inkColor = (color: Color, dark: boolean): string =>
-  paletteFor(dark)[color];
+export const inkColor = (ink: Ink, dark: boolean): string =>
+  inkIn(ink, paletteFor(dark));
 
 export interface RenderOptions {
   readonly palette: Palette;
@@ -184,7 +190,7 @@ const drawMark = (ctx: Context2D, mark: Mark, palette: Palette): void => {
     return;
   }
 
-  const color = palette[mark.color];
+  const color = inkIn(mark.color, palette);
 
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
