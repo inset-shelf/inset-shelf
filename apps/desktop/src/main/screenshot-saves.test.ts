@@ -1794,6 +1794,32 @@ describe("a screenshot dropped on an item", () => {
     });
   });
 
+  it("adds the screenshot once, with the composer's words, when Add to Shelf is pressed after a drop whose picture file was refused, and a second press adds no other", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    card.failAttachments(DISK_FULL);
+    await dropOn(card, card.note);
+    card.failAttachments(null);
+
+    const row = await card.saves.addToShelf(1, { note: "the red banner" });
+
+    await expect(
+      card.saves.addToShelf(1, { note: "the red banner" })
+    ).resolves.toBeNull();
+    expect({
+      images: card.images().map(({ id, note }) => ({ id, note })),
+      onNote: card.attachmentsOn(card.note),
+      view: card.view(),
+      written: written(card),
+    }).toStrictEqual({
+      images: [{ id: row, note: "the red banner" }],
+      onNote: 0,
+      view: null,
+      written: { doubled: [], last: { attached: 0, items: 1 } },
+    });
+  });
+
   it("refuses the only Retry's late press for the note once the shelf shows the screenshot on another item, and attaches nothing there", async () => {
     const card = await refused("item");
 
