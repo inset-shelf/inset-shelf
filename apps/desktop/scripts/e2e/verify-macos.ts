@@ -26,6 +26,10 @@ import type { NoticeFate } from "../../src/shared/notice-fate.ts";
 // Drives Inset Shelf on the real macOS desktop: real Shift taps, real clicks
 // and drags, the real clipboard. Keys are only sent while the test's own
 // source app is in front.
+//
+// Packaged mode needs the build from `pnpm package:e2e`. A release build
+// (package:dir / package:mac) ignores INSET_E2E_LOG, INSET_USER_DATA_DIR and
+// INSET_FAIL_NEXT_WRITE on purpose.
 
 const root = path.resolve(import.meta.dirname, "../..");
 const mode = process.argv[2] === "packaged" ? "packaged" : "dev";
@@ -118,6 +122,21 @@ const frontmost = (): string =>
 
 const input = (...args: string[]): void => {
   execFileSync(path.join(bin, "input"), args);
+};
+
+/** Return or Escape for Quick Capture: sent only while the app under test is in front, never to another app. */
+const captureKey = (key: "return" | "escape"): boolean => {
+  const front = frontmost();
+
+  if (front !== processName) {
+    console.log(`  skipped ${key}: ${front} is in front`);
+
+    return false;
+  }
+
+  input(key);
+
+  return true;
 };
 
 const pbcopy = (text: string): void => {
@@ -563,6 +582,13 @@ const items = (): ShelfDoc["items"] => shelfDoc()?.items ?? [];
 
 const checkLaunch = async (): Promise<void> => {
   const launched = await waitFor("launch", 0, Date.now() + 15_000);
+
+  if (launched === undefined && mode === "packaged") {
+    throw new Error(
+      "The packaged app wrote no E2E log: it ignores the test hooks. Build it with `pnpm package:e2e`, not a release build."
+    );
+  }
+
   const shown = await waitFor("shelfShown", 0);
   const keys = events().some((event) => event.event === "keysReady");
 
@@ -779,10 +805,19 @@ const checkSelection = async (): Promise<void> => {
     input("double-shift");
   });
 
+  // Quick Capture takes the keyboard, so Return is sent only while the app under test is in front: it saves.
+  const opened = await waitFor("captureShown", mark);
+
+  if (opened !== undefined) {
+    await delay(600);
+    record("Return reaches Quick Capture", captureKey("return"));
+  }
+
   const added = await waitFor("itemAdded", mark);
 
+  record("double Shift opens Quick Capture", opened !== undefined);
   record(
-    "double Shift saves the selection",
+    "Save in Quick Capture saves the selection",
     added?.via === "selection" &&
       items().some((item) => item.kind === "text" && item.text === text)
   );
@@ -814,6 +849,8 @@ const checkSelection = async (): Promise<void> => {
     "right Shift works the same",
     (await waitFor("selection", right)) !== undefined
   );
+  await delay(600);
+  captureKey("escape");
 };
 
 /**
@@ -844,12 +881,7 @@ const checkCodePlace = async (): Promise<void> => {
 
   const capture = async (text: string, document?: string) => {
     if (await showSource(text, "all", { document, title: "a.ts — proj" })) {
-      const mark = events().length;
-
-      guardedKeys(() => {
-        input("double-shift");
-      });
-      await waitFor("itemAdded", mark);
+      await captureSelected(events().length);
     } else {
       record("source app in front for the code place", false, frontmost());
     }
@@ -911,15 +943,18 @@ const checkToggle = async (): Promise<void> => {
   guardedKeys(() => {
     input("double-shift");
   });
-  const shown = await waitFor("shelfShown", before, Date.now() + 4000);
+  const opened = await waitFor("captureShown", before, Date.now() + 4000);
 
-  const toggled =
-    shown !== undefined ||
-    events()
-      .slice(before)
-      .some((event) => event.event === "shelfHidden");
+  record(
+    "double Shift with nothing selected opens an empty Quick Capture",
+    opened !== undefined
+  );
 
-  record("double Shift with nothing selected toggles the shelf", toggled);
+  if (opened !== undefined) {
+    await delay(600);
+    captureKey("escape");
+  }
+
   record(
     "nothing selected adds no item",
     !events()
@@ -1105,6 +1140,11 @@ const checkFailedWrite = async (): Promise<void> => {
     input("double-shift");
   });
   await delay(1500);
+  record(
+    "Return reaches Quick Capture for the failed write",
+    captureKey("return")
+  );
+  await delay(1000);
   enableWebAccessibility();
   showShelfFromTray();
   await delay(800);
@@ -2903,7 +2943,24 @@ const checkCopyDetails = async (): Promise<void> => {
   }
 };
 
-// Say why (src/shared/pill.ts): a second Double Shift opens a field in the capture notice; Return saves it.
+// Say why (src/shared/pill.ts): Double Shift opens Quick Capture, whose Return saves the selection; a second Double Shift while its notice shows opens a field in the notice; Return saves it.
+
+/**
+ * Captures the selection as a user does: Double Shift opens Quick Capture,
+ * and Return there saves it. Resolves with the item's event once added.
+ */
+const captureSelected = async (mark: number) => {
+  guardedKeys(() => {
+    input("double-shift");
+  });
+
+  if ((await waitFor("captureShown", mark)) !== undefined) {
+    await delay(600);
+    captureKey("return");
+  }
+
+  return await waitFor("itemAdded", mark);
+};
 
 /** What the source app's text view holds now. */
 const sourceText = (): string =>
@@ -2934,11 +2991,7 @@ const sayWhyTrial = async (
 
   const mark = events().length;
 
-  guardedKeys(() => {
-    input("double-shift");
-  });
-
-  if ((await waitFor("itemAdded", mark)) === undefined) {
+  if ((await captureSelected(mark)) === undefined) {
     return "the capture added no item";
   }
 
@@ -3019,10 +3072,7 @@ const checkSayWhyFailed = async (): Promise<void> => {
 
   const mark = events().length;
 
-  guardedKeys(() => {
-    input("double-shift");
-  });
-  await waitFor("itemAdded", mark);
+  await captureSelected(mark);
 
   const second = events().length;
 
@@ -3110,10 +3160,7 @@ const checkSayWhy = async (): Promise<void> => {
   if (await showSource(escText, "all")) {
     const mark = events().length;
 
-    guardedKeys(() => {
-      input("double-shift");
-    });
-    await waitFor("itemAdded", mark);
+    await captureSelected(mark);
 
     const second = events().length;
 
@@ -3146,10 +3193,7 @@ const checkSayWhy = async (): Promise<void> => {
   if (await showSource(burstText, "all")) {
     const mark = events().length;
 
-    guardedKeys(() => {
-      input("double-shift");
-    });
-    await waitFor("itemAdded", mark);
+    await captureSelected(mark);
 
     const second = events().length;
 
@@ -3181,10 +3225,7 @@ const checkSayWhy = async (): Promise<void> => {
   if (await showSource(plainText, "all")) {
     const mark = events().length;
 
-    guardedKeys(() => {
-      input("double-shift");
-    });
-    await waitFor("itemAdded", mark);
+    await captureSelected(mark);
     await delay(3000);
     guardedKeys(() => {
       input("type", "x");

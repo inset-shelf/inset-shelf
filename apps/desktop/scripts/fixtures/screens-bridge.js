@@ -166,6 +166,14 @@ const applyOp = (doc, op) => {
       }));
     }
 
+    case "setColor": {
+      return updateItem(doc, op.id, ({ customColor: _replaced, ...item }) =>
+        op.color?.startsWith("#") === true
+          ? { ...item, customColor: op.color }
+          : { ...item, color: op.color }
+      );
+    }
+
     case "setDue": {
       return updateItem(doc, op.id, (item) => ({ ...item, due: op.due }));
     }
@@ -265,8 +273,66 @@ if (page === "shelf") {
     }
   };
 
+  /** Keyboard Shortcuts' keys, as main keeps them: `shortcuts` in a scene's data changes some. */
+  const DEFAULT_KEYS = {
+    attachFiles: "Shift+CommandOrControl+U",
+    captureSelection: "DoubleShift",
+    copyAsList: "Shift+CommandOrControl+C",
+    copyDetails: "Alt+CommandOrControl+C",
+    description: "CommandOrControl+D",
+    due: "Shift+CommandOrControl+D",
+    find: "CommandOrControl+F",
+    newDrawing: "Alt+CommandOrControl+N",
+    newNote: "CommandOrControl+N",
+    newSection: "Shift+CommandOrControl+N",
+    newWindowLink: "Shift+CommandOrControl+L",
+    nextSection: "Alt+CommandOrControl+Down",
+    open: "CommandOrControl+O",
+    openArchive: "Shift+CommandOrControl+A",
+    previousSection: "Alt+CommandOrControl+Up",
+    settings: "CommandOrControl+,",
+    shortcuts: "CommandOrControl+/",
+    steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
+    toggleShelf: "Control+Alt+S",
+  };
+
+  let shortcuts = {
+    keys: { ...DEFAULT_KEYS, ...data.shortcuts?.keys },
+    unavailable: data.shortcuts?.unavailable ?? [],
+  };
+
+  const publishShortcuts = (keys) => {
+    shortcuts = { keys, unavailable: [] };
+    globalThis.__emit("shortcuts", shortcuts);
+
+    return Promise.resolve({ ok: true });
+  };
+
   globalThis.insetShelf = withFallback(
     {
+      getShortcuts: () => Promise.resolve(shortcuts),
+      recordingShortcut: logged("recordingShortcut", nothing),
+      // Keys another shortcut has are refused, as main refuses them.
+      setShortcut: logged("setShortcut", ({ binding, id }) => {
+        const holder = Object.entries(shortcuts.keys).find(
+          ([other, keys]) => other !== id && keys !== null && keys === binding
+        );
+
+        return holder === undefined
+          ? publishShortcuts({ ...shortcuts.keys, [id]: binding })
+          : Promise.resolve({
+              message: `These keys are already used by ${holder[0]}.`,
+              ok: false,
+            });
+      }),
+      resetShortcut: logged("resetShortcut", (id) =>
+        publishShortcuts(
+          id === null
+            ? { ...DEFAULT_KEYS }
+            : { ...shortcuts.keys, [id]: DEFAULT_KEYS[id] }
+        )
+      ),
       apply: logged("apply", (op) => {
         globalThis.__applied.push(op);
         view = {
@@ -295,6 +361,7 @@ if (page === "shelf") {
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),
       copyWithLink: logged("copyWithLink", copied),
+      copySource: logged("copySource", copied),
       getView: () => Promise.resolve(view),
       // `tutorial`: the in-app tutorial's view for this page; without it the page shows none.
       getTutorial: resolved(data.tutorial),
@@ -308,6 +375,7 @@ if (page === "shelf") {
         globalThis.__noticesShown.push(notice);
       },
       newWindowLink: logged("newWindowLink", nothing),
+      openArchive: logged("openArchive", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {
@@ -379,11 +447,61 @@ if (page === "shelf") {
     },
     nothing
   );
+
   // A scene's `filePaths` gives dropped files a path, as Finder's have; otherwise they have none, as a picture copied from a page.
+  // The page hands File objects to the preload, which sends their paths to main's addFiles or addFilesTo, logged as main gets them.
+  const pathsOf = (files) =>
+    data.filePaths === true
+      ? [...files].map((file) => `/Users/anna/Desktop/${file.name}`)
+      : [];
+
   globalThis.insetFiles = {
-    pathFor: (file) =>
-      data.filePaths === true ? `/Users/anna/Desktop/${file.name}` : "",
+    add: async (files) => {
+      const paths = pathsOf(files);
+
+      if (paths.length === 0) {
+        return null;
+      }
+
+      await globalThis.insetShelf.addFiles(paths);
+
+      return { count: paths.length, ok: true };
+    },
+    addTo: async (id, files) => {
+      const paths = pathsOf(files);
+
+      return paths.length === 0
+        ? null
+        : await globalThis.insetShelf.addFilesTo({ id, paths });
+    },
   };
+}
+
+if (page === "changelog") {
+  globalThis.insetChangelog = withFallback(
+    {
+      close: logged("close", nothing),
+      getView: resolved(data.view),
+      on,
+    },
+    nothing
+  );
+}
+
+if (page === "archive") {
+  globalThis.insetArchive = withFallback(
+    {
+      apply: logged("apply", nothing),
+      close: logged("close", nothing),
+      copy: logged("copy", copied),
+      getView: resolved(data.view),
+      menuOpen: (open) => {
+        globalThis.__menuOpen.push(open);
+      },
+      on,
+    },
+    nothing
+  );
 }
 
 if (page === "picker") {
@@ -413,6 +531,27 @@ if (page === "onboarding") {
       reopen: logged("reopen", nothing),
       skip: logged("skip", nothing),
       startDrag: logged("startDrag", nothing),
+    },
+    nothing
+  );
+}
+
+if (page === "settings") {
+  let { view } = data;
+
+  // A change is saved and pushed back, as main does.
+  globalThis.insetSettings = withFallback(
+    {
+      getView: () => Promise.resolve(view),
+      on,
+      openPane: logged("openPane", nothing),
+      openPrivacyPolicy: logged("openPrivacyPolicy", nothing),
+      showDataFolder: logged("showDataFolder", nothing),
+      update: (change) => {
+        globalThis.__calls.push({ arg: change, call: "update" });
+        view = { ...view, settings: { ...view.settings, ...change } };
+        globalThis.__emit("view", view);
+      },
     },
     nothing
   );
@@ -502,6 +641,24 @@ if (page === "toast") {
   );
 }
 
+if (page === "capture") {
+  globalThis.insetCapture = withFallback(
+    {
+      createSection: logged("createSection", nothing),
+      dismiss: logged("dismiss", nothing),
+      fitHeight: nothing,
+      getView: resolved(data.view),
+      menuOpen: nothing,
+      on,
+      selectSection: logged("selectSection", nothing),
+      setHasDraft: nothing,
+      submit: logged("submit", ok),
+    },
+    nothing
+  );
+  globalThis.insetFiles = { add: () => Promise.resolve(null) };
+}
+
 if (page === "screenshot") {
   /** Each time the card told main the pointer or the keyboard is on it (true) or has left (false). */
   globalThis.__hover = [];
@@ -521,6 +678,7 @@ if (page === "screenshot") {
       on,
       saveToDownloads: logged("saveToDownloads", nothing),
       startDrag: logged("startDrag", nothing),
+      selectSection: logged("selectSection", nothing),
       tutorial: logged("tutorial", nothing),
     },
     nothing

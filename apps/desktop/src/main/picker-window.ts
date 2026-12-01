@@ -1,9 +1,10 @@
-import { app, BrowserWindow, nativeTheme, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import type { WebContents } from "electron";
 
 import { followThemeInCaption, headerChrome } from "./caption-buttons";
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
+import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
 const WIDTH = 600;
@@ -31,7 +32,7 @@ export const createPickerWindow = (options: {
   readonly handOff: () => boolean;
 }): PickerWindow => {
   const window = new BrowserWindow({
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
+    ...windowMaterial(),
     fullscreenable: false,
     height: HEIGHT,
     maximizable: false,

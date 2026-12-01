@@ -3,13 +3,15 @@
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": ["node", "electron-vite/node"],
-    "paths": { "@shared/*": ["./src/shared/*"] }
+    "paths": { "@shared/*": ["./src/shared/*"] },
+    "allowImportingTsExtensions": true
   },
   "include": [
     "electron.vite.config.ts",
     "vite.config.ts",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "scripts/release/**/*"
   ]
 }

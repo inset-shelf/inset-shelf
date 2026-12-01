@@ -1,3 +1,4 @@
+import { resolveShortcuts } from "@shared/keybindings";
 import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { MenuItemConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -98,7 +99,10 @@ describe(matchesAccelerator, () => {
 });
 
 const actions: AppMenuActions = {
+  attachFiles: vi.fn<() => void>(),
+  takeScreenshot: vi.fn<() => void>(),
   checkForUpdates: vi.fn<() => void>(),
+  downloadUpdate: vi.fn<() => void>(),
   clearDone: vi.fn<() => void>(),
   closeWindow: vi.fn<() => void>(),
   copy: vi.fn<() => void>(),
@@ -110,6 +114,7 @@ const actions: AppMenuActions = {
   newNote: vi.fn<() => void>(),
   newSection: vi.fn<() => void>(),
   newWindowLink: vi.fn<() => void>(),
+  openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   redo: vi.fn<() => void>(),
@@ -121,6 +126,8 @@ const actions: AppMenuActions = {
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
+  whatsNew: vi.fn<() => void>(),
+  changelog: vi.fn<() => void>(),
   undo: vi.fn<() => void>(),
 };
 
@@ -146,8 +153,10 @@ describe(menuEntryForKey, () => {
   const menu = toNodes(
     appMenuTemplate(
       {
+        archiveFocused: false,
         doc: emptyShelf(section),
         floatOnTop: true,
+        keys: resolveShortcuts({ newNote: "Alt+CommandOrControl+J" }, false),
         setUpPermissions: false,
         update: { kind: "idle" },
       },
@@ -158,6 +167,11 @@ describe(menuEntryForKey, () => {
 
   const labelFor = (input: KeyInput): string | undefined =>
     menuEntryForKey(menu, input)?.label;
+
+  it("runs the keys the user chose, and no longer the ones they replaced", () => {
+    expect(labelFor(press("j", { alt: true, control: true }))).toBe("New Note");
+    expect(labelFor(press("n", { control: true }))).toBeUndefined();
+  });
 
   it("runs New Section on Ctrl+Shift+N (item 8)", () => {
     expect(labelFor(press("N", { control: true, shift: true }))).toBe(
@@ -216,5 +230,28 @@ describe(menuEntryForKey, () => {
     expect(
       menuEntryForKey(disabled, press("k", { control: true }))?.label
     ).toBe("On");
+  });
+});
+
+describe("Plus", () => {
+  it("matches Ctrl+Plus, which Windows reports as + with Shift", () => {
+    const accelerator = parseAccelerator("CommandOrControl+Plus");
+
+    expect(accelerator).not.toBeNull();
+    expect(
+      accelerator !== null &&
+        matchesAccelerator(
+          {
+            alt: false,
+            control: true,
+            isAutoRepeat: false,
+            key: "+",
+            meta: false,
+            shift: true,
+            type: "keyDown",
+          },
+          accelerator
+        )
+    ).toBeTruthy();
   });
 });

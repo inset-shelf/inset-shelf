@@ -1,32 +1,12 @@
 import {
-  AppWindowIcon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  ArrowUpRight01Icon,
-  Attachment01Icon,
-  CheckListIcon,
-  CheckmarkCircle02Icon,
-  CleanIcon,
-  Copy01Icon,
-  Delete02Icon,
-  Edit02Icon,
-  FolderAddIcon,
-  FolderExportIcon,
-  HelpCircleIcon,
-  InboxDownloadIcon,
-  KeyboardIcon,
-  SidebarRightIcon,
-  Link01Icon,
-  PaintBrush01Icon,
-  PencilEdit02Icon,
-  PinIcon,
-  Route01Icon,
-  Settings02Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
+import { COLOR_HEX, isHexColor } from "@shared/colors";
+import type { ShortcutMap } from "@shared/keybindings";
 import {
   COLOR_NAMES,
   itemMenu,
@@ -35,12 +15,7 @@ import {
   sectionMenu,
   shelfMenu,
 } from "@shared/menus";
-import type {
-  ItemMenuPlace,
-  MenuChoice,
-  MenuEntry,
-  MenuIcon,
-} from "@shared/menus";
+import type { ItemMenuPlace, MenuChoice, MenuEntry } from "@shared/menus";
 import { COLORS } from "@shared/shelf";
 import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
 import { useState } from "react";
@@ -56,85 +31,85 @@ import {
   DropdownMenuSwatchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ANY_COLOR } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
+
+import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
 
 type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
 
-const ICONS: Record<MenuIcon, typeof Copy01Icon> = {
-  addHere: InboxDownloadIcon,
-  annotate: PaintBrush01Icon,
-  check: CheckmarkCircle02Icon,
-  checklist: CheckListIcon,
-  clear: CleanIcon,
-  copy: Copy01Icon,
-  delete: Delete02Icon,
-  details: SidebarRightIcon,
-  edit: PencilEdit02Icon,
-  float: PinIcon,
-  help: HelpCircleIcon,
-  keyboard: KeyboardIcon,
-  link: Link01Icon,
-  move: FolderExportIcon,
-  newSection: FolderAddIcon,
-  open: ArrowUpRight01Icon,
-  settings: Settings02Icon,
-  tour: Route01Icon,
-  windowLink: AppWindowIcon,
-};
+const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
 
-const EntryIcon = ({ icon }: { readonly icon?: MenuIcon }) =>
-  icon === undefined ? null : <HugeiconsIcon icon={ICONS[icon]} />;
-
-/** The colours as one row of swatches, without a heading; the item's own is ringed. */
+/** The colours as one row of swatches, without a heading; the item's own is ringed. The last picks any colour, and shows the item's when it has one. */
 const ColorRow = ({
   entry,
   onChoose,
 }: {
   readonly entry: ColorsEntry;
   readonly onChoose: (choice: MenuChoice) => void;
-}) => (
-  // The swatches speak for themselves; the label is for assistive technology.
-  <DropdownMenuGroup aria-label={entry.label}>
-    <div className="flex items-center justify-between px-1 py-0.5">
-      {COLORS.map((color) => (
+}) => {
+  const custom =
+    entry.current !== null && isHexColor(entry.current) ? entry.current : null;
+
+  return (
+    // The swatches speak for themselves; the label is for assistive technology.
+    <DropdownMenuGroup aria-label={entry.label}>
+      <div className="flex items-center justify-between px-1 py-0.5">
+        {COLORS.map((color) => (
+          <DropdownMenuSwatchItem
+            aria-label={COLOR_NAMES[color]}
+            key={color}
+            onSelect={() => {
+              onChoose({ color, id: entry.id, kind: "setColor" });
+            }}
+            title={COLOR_NAMES[color]}
+          >
+            <span
+              className={cn(
+                "size-3.5 rounded-full bg-(--swatch)",
+                entry.current === color && RING
+              )}
+              style={{ "--swatch": COLOR_HEX[color] }}
+            />
+          </DropdownMenuSwatchItem>
+        ))}
         <DropdownMenuSwatchItem
-          aria-label={COLOR_NAMES[color]}
-          key={color}
+          aria-label="No Colour"
           onSelect={() => {
-            onChoose({ color, id: entry.id, kind: "setColor" });
+            onChoose({ color: null, id: entry.id, kind: "setColor" });
           }}
-          title={COLOR_NAMES[color]}
+          title="No Colour"
         >
           <span
             className={cn(
-              "size-3.5 rounded-full bg-(--swatch)",
-              entry.current === color &&
-                "ring-foreground ring-offset-popover ring-2 ring-offset-1"
+              "border-muted-foreground size-3.5 rounded-full border border-dashed",
+              entry.current === null && RING
             )}
-            style={{ "--swatch": COLOR_HEX[color] }}
           />
         </DropdownMenuSwatchItem>
-      ))}
-      <DropdownMenuSwatchItem
-        aria-label="No Colour"
-        onSelect={() => {
-          onChoose({ color: null, id: entry.id, kind: "setColor" });
-        }}
-        title="No Colour"
-      >
-        <span
-          className={cn(
-            "border-muted-foreground size-3.5 rounded-full border border-dashed",
-            entry.current === null &&
-              "ring-foreground ring-offset-popover ring-2 ring-offset-1"
-          )}
-        />
-      </DropdownMenuSwatchItem>
-    </div>
-  </DropdownMenuGroup>
-);
+        <DropdownMenuSwatchItem
+          aria-label="Custom Colour…"
+          onSelect={() => {
+            onChoose({ id: entry.id, kind: "pickColor" });
+          }}
+          title="Custom Colour…"
+        >
+          <span
+            className={cn(
+              "size-3.5 rounded-full",
+              custom === null
+                ? "bg-(image:--swatch)"
+                : cn("bg-(--swatch)", RING)
+            )}
+            style={{ "--swatch": custom ?? ANY_COLOR }}
+          />
+        </DropdownMenuSwatchItem>
+      </div>
+    </DropdownMenuGroup>
+  );
+};
 
 /**
  * A menu's entries. A group (the sections to move to) is one entry that
@@ -169,7 +144,6 @@ const Entries = ({
               onOpenGroup(entry);
             }}
           >
-            <EntryIcon icon={entry.icon} />
             {entry.label}
             <HugeiconsIcon className="ml-auto" icon={ArrowRight01Icon} />
           </DropdownMenuItem>
@@ -191,11 +165,15 @@ const Entries = ({
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
-            <EntryIcon icon={entry.icon} />
-            {/* Entries without a mark name sections, which may be too long to show whole. */}
+            {/* A section to move to may be too long to show whole. */}
             <span
               className="truncate"
-              title={entry.icon === undefined ? entry.label : undefined}
+              title={
+                entry.choice.kind === "moveTo" ||
+                entry.choice.kind === "moveMany"
+                  ? entry.label
+                  : undefined
+              }
             >
               {entry.label}
             </span>
@@ -345,16 +323,17 @@ const windowMenu = (floatOnTop: boolean) => (isMac ? null : { floatOnTop });
 const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
-  floatOnTop: boolean
+  floatOnTop: boolean,
+  keys: ShortcutMap
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop));
+    return shelfMenu(windowMenu(floatOnTop), keys);
   }
 
   if (target.kind === "items") {
     const items = doc.items.filter((item) => target.ids.includes(item.id));
 
-    return items.length === 0 ? null : pickedMenu(items, doc);
+    return items.length === 0 ? null : pickedMenu(items, doc, keys);
   }
 
   if (target.kind === "section") {
@@ -367,7 +346,9 @@ const entriesFor = (
 
   const item = doc.items.find((candidate) => candidate.id === target.id);
 
-  return item === undefined ? null : itemMenu(item, doc, isMac, target.place);
+  return item === undefined
+    ? null
+    : itemMenu(item, doc, isMac, target.place, keys);
 };
 
 /**
@@ -393,8 +374,10 @@ export const PointerMenu = ({
   /** The menu has left the page, by Escape, a click elsewhere or a choice. */
   readonly onClosed: () => void;
 }) => {
+  const keys = useShortcuts();
+
   const entries =
-    menu === null ? null : entriesFor(menu.target, doc, floatOnTop);
+    menu === null ? null : entriesFor(menu.target, doc, floatOnTop, keys);
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -465,21 +448,33 @@ export const ShelfMenu = ({
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
   readonly onChoose: (choice: MenuChoice) => void;
-}) => (
-  <DropdownMenu modal={false}>
-    <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-    <MenuContent
-      align="end"
-      entries={shelfMenu(windowMenu(floatOnTop))}
-      onChoose={onChoose}
-    />
-  </DropdownMenu>
-);
+}) => {
+  const keys = useShortcuts();
+
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <MenuContent
+        align="end"
+        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        onChoose={onChoose}
+      />
+    </DropdownMenu>
+  );
+};
 
 export interface AddActions {
   readonly attachFiles: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  /** Only where a screenshot can be taken from the card (Quick Capture). */
+  readonly takeScreenshot?: () => void;
+  /** Only where the note can carry details before it is saved (Quick Capture). */
+  readonly details?: {
+    readonly description: () => void;
+    readonly due: () => void;
+    readonly steps: () => void;
+  };
 }
 
 /** The "+" in the note field opens upward, above the field, so it never covers it; closing it goes back to the field. */
@@ -491,43 +486,45 @@ export const AddMenu = ({
   readonly actions: AddActions;
   readonly children: ReactNode;
   readonly onClosed: () => void;
-}) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="start"
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        onClosed();
-      }}
-      side="top"
-    >
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.attachFiles();
+}) => {
+  const keys = useShortcuts();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
         }}
+        side="top"
       >
-        <HugeiconsIcon icon={Attachment01Icon} />
-        Attach Files
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newDrawing();
-        }}
-        shortcut="Alt+CommandOrControl+N"
-      >
-        <HugeiconsIcon icon={Edit02Icon} />
-        New Drawing
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newWindowLink();
-        }}
-        shortcut="Shift+CommandOrControl+L"
-      >
-        <HugeiconsIcon icon={AppWindowIcon} />
-        New Window Link…
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.attachFiles();
+          }}
+          shortcut={keys.attachFiles ?? undefined}
+        >
+          Attach Files
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newDrawing();
+          }}
+          shortcut={keys.newDrawing ?? undefined}
+        >
+          New Drawing
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newWindowLink();
+          }}
+          shortcut={keys.newWindowLink ?? undefined}
+        >
+          New Window Link…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
