@@ -81,6 +81,16 @@ describe(createHeldUpdateOffer, () => {
     expect(offer.take({ kind: "available", version: "0.4.0" })).toBe("0.4.0");
   });
 
+  it("offers nothing once cleared, even when the same version is on offer again", () => {
+    const held = createHeldUpdateOffer();
+
+    held.hold("0.3.1");
+    held.clear();
+
+    expect(held.holds()).toBeFalsy();
+    expect(held.take({ kind: "available", version: "0.3.1" })).toBeNull();
+  });
+
   it("offers a held version once", () => {
     const offer = createHeldUpdateOffer();
 

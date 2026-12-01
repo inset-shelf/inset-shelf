@@ -3054,6 +3054,7 @@ const start = async (): Promise<void> => {
 
           // Before the save, so nothing the old channel found can be taken meanwhile.
           updater.reset();
+          heldOffer.clear();
         }
 
         void (async () => {

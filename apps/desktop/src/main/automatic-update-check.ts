@@ -85,6 +85,8 @@ export const createAutomaticUpdateCheck = (): AutomaticUpdateCheck => {
 /** An update an hourly check found, held until the shelf next opens. */
 export interface HeldUpdateOffer {
   readonly hold: (version: string) => void;
+  /** Forgets the held update, when the update channel changed and its offer no longer applies. */
+  readonly clear: () => void;
   /** True while an update waits for the shelf to open. */
   readonly holds: () => boolean;
   /**
@@ -98,6 +100,9 @@ export const createHeldUpdateOffer = (): HeldUpdateOffer => {
   let held: string | null = null;
 
   return {
+    clear: () => {
+      held = null;
+    },
     hold: (version) => {
       held = version;
     },
