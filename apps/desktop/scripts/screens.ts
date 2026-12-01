@@ -977,6 +977,126 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
     : `the pulse must stop with reduced motion (${moving} → ${reduced})`;
 };
 
+const ContrastSchema = z.array(
+  z.object({ found: z.boolean(), name: z.string(), ratio: z.number() })
+);
+
+/**
+ * The WCAG contrast of the first element each selector finds, its text over
+ * the backgrounds behind it, down to the page's (the material's stand-in on
+ * macOS). Colours go through a canvas, which turns oklch and alpha into sRGB.
+ */
+const contrasts = async (
+  page: Page,
+  selectors: Readonly<Record<string, string>>
+) =>
+  ContrastSchema.parse(
+    await page.evaluate((wanted) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      const rgba = (color: string): readonly number[] => {
+        if (context === null) {
+          return [0, 0, 0, 0];
+        }
+
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+
+        const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
+          0,
+          0,
+          1,
+          1
+        ).data;
+
+        return [r, g, b, a / 255];
+      };
+
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which sees nothing outside this function.
+      const over = (top: readonly number[], under: readonly number[]) => {
+        const alpha = top[3] ?? 0;
+
+        return [0, 1, 2].map(
+          (channel) =>
+            (top[channel] ?? 0) * alpha + (under[channel] ?? 0) * (1 - alpha)
+        );
+      };
+
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- as above.
+      const luminance = (rgb: readonly number[]) => {
+        const [r = 0, g = 0, b = 0] = rgb.map((value) => {
+          const unit = value / 255;
+
+          return unit <= 0.04045
+            ? unit / 12.92
+            : ((unit + 0.055) / 1.055) ** 2.4;
+        });
+
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+
+      return Object.entries(wanted).map(([name, selector]) => {
+        const element = document.querySelector(selector);
+
+        if (element === null) {
+          return { found: false, name, ratio: 0 };
+        }
+
+        const chain: Element[] = [];
+
+        for (
+          let at: Element | null = element;
+          at !== null;
+          at = at.parentElement
+        ) {
+          chain.unshift(at);
+        }
+
+        let background: readonly number[] = [255, 255, 255];
+
+        for (const each of chain) {
+          background = over(
+            rgba(getComputedStyle(each).backgroundColor),
+            background
+          );
+        }
+
+        const text = luminance(
+          over(rgba(getComputedStyle(element).color), background)
+        );
+
+        const behind = luminance(background);
+        const light = Math.max(text, behind);
+        const dark = Math.min(text, behind);
+
+        return {
+          found: true,
+          name,
+          ratio:
+            Math.round((((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)) * 100) /
+            100,
+        };
+      });
+    }, selectors)
+  );
+
+/** Text below WCAG AA (4.5:1), or a selector that found nothing. */
+const contrastCheck =
+  (selectors: Readonly<Record<string, string>>) =>
+  async (page: Page): Promise<string | null> => {
+    const measured = await contrasts(page, selectors);
+
+    const low = measured.filter((each) => !each.found || each.ratio < 4.5);
+
+    return low.length === 0
+      ? null
+      : `below WCAG AA: ${low.map((each) => (each.found ? `${each.name} ${each.ratio}:1` : `${each.name} not found`)).join(", ")}`;
+  };
+
 // Scenes
 
 type PageName =
@@ -7043,6 +7163,50 @@ const SCENES: readonly Scene[] = [
       ]),
     data: { view: archiveView() },
     name: "archive",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "Book the movers for Monday" })
+        .click();
+    },
+    check: contrastCheck({
+      "date heading": "section[aria-label] > h2",
+      "detail meta": "main p",
+      "row meta":
+        "[data-archive-item] button:not([aria-current]) > div > span:nth-child(2)",
+      "row title":
+        "[data-archive-item] button:not([aria-current]) > div > span",
+      "selected row meta":
+        "[data-archive-item] button[aria-current] > div > span:nth-child(2)",
+      "selected row title":
+        "[data-archive-item] button[aria-current] > div > span",
+      "window title count": "header h1 span",
+    }),
+    data: { view: archiveView() },
+    name: "archive-contrast",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Rieder’s quote" }).click();
+    },
+    check: contrastCheck({
+      "Description label": "main section[aria-label=Description] h3",
+      "Next steps label": "main section[aria-label='Next steps'] h3",
+    }),
+    data: { view: archiveView() },
+    name: "archive-contrast-details",
+    page: "archive",
+  },
+  {
+    check: contrastCheck({
+      "empty archive note": "p.max-w-72",
+    }),
+    data: { view: archiveView(EMPTY_DOC) },
+    name: "archive-contrast-empty",
     page: "archive",
   },
   {

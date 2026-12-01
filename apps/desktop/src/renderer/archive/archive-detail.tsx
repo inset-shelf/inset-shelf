@@ -1,15 +1,12 @@
 import {
-  AppWindowIcon,
   ArchiveRestoreIcon,
   ArrowDown01Icon,
   Calendar03Icon,
-  CheckListIcon,
   CheckmarkCircle02Icon,
   Copy01Icon,
+  Tick02Icon,
   Delete02Icon,
   File01Icon,
-  Location01Icon,
-  TextAlignLeftIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
@@ -47,7 +44,7 @@ import { dueTone } from "@/shelf/item-meta";
 import { LinkList, SourceLine } from "@/shelf/item-row";
 import { Markdown } from "@/shelf/markdown";
 
-const SURFACE = "border-foreground/10 bg-background/60 rounded-lg border";
+const SURFACE = "border-foreground/10 rounded-lg border";
 
 export const TagDot = ({
   className,
@@ -88,22 +85,13 @@ const percent = (value: number, total: number): string =>
 
 const DetailSection = ({
   children,
-  icon,
   label,
 }: {
   readonly label: string;
-  readonly icon: typeof File01Icon;
   readonly children: ReactNode;
 }) => (
   <section aria-label={label} className="flex flex-col gap-1.5">
-    <div className="flex h-6 items-center gap-1.5">
-      <HugeiconsIcon
-        className="text-muted-foreground shrink-0"
-        icon={icon}
-        size={13}
-      />
-      <h3 className="text-muted-foreground text-xs font-medium">{label}</h3>
-    </div>
+    <h3 className="text-muted-foreground text-xs font-medium">{label}</h3>
     {children}
   </section>
 );
@@ -118,7 +106,7 @@ const ReadOnlyPins = ({ pins }: { readonly pins: readonly Pin[] }) => {
   }
 
   return (
-    <DetailSection icon={Location01Icon} label="Pins">
+    <DetailSection label="Pins">
       <ol className={cn(SURFACE, "flex flex-col gap-1.5 px-3 py-2.5")}>
         {labelled.map(({ index, label }) => (
           <li className="flex items-baseline gap-2 text-sm" key={index}>
@@ -139,7 +127,7 @@ const ReadOnlySteps = ({ steps }: { readonly steps: readonly Step[] }) => {
   }
 
   return (
-    <DetailSection icon={CheckListIcon} label="Next steps">
+    <DetailSection label="Next steps">
       <ul className={cn(SURFACE, "flex flex-col gap-1.5 px-3 py-2.5")}>
         {filled.map((step) => (
           <li className="flex items-start gap-2 text-sm" key={step.id}>
@@ -178,7 +166,7 @@ const ReadOnlyWindows = ({
   }
 
   return (
-    <DetailSection icon={AppWindowIcon} label="Linked windows">
+    <DetailSection label="Linked windows">
       <div className="flex flex-col gap-2">
         {windows.map((window) => {
           const title = window.title ?? window.app ?? "Window";
@@ -334,14 +322,12 @@ const PrimaryContent = ({
 }) => {
   if (item.kind === "text") {
     return (
-      <div className={cn(SURFACE, "px-3.5 py-3")}>
-        <Markdown
-          className="text-sm leading-relaxed break-words"
-          interactive
-          onOpenLink={onOpenLink}
-          text={item.text}
-        />
-      </div>
+      <Markdown
+        className="text-base leading-relaxed break-words"
+        interactive
+        onOpenLink={onOpenLink}
+        text={item.text}
+      />
     );
   }
 
@@ -378,9 +364,13 @@ const CopyActions = ({
     <div className="flex items-center gap-1">
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button onClick={onCopy} size="sm" variant="outline">
-            <HugeiconsIcon icon={Copy01Icon} />
-            {copied ? "Copied" : "Copy"}
+          <Button
+            aria-label={copied ? "Copied" : "Copy"}
+            onClick={onCopy}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom">
@@ -392,8 +382,9 @@ const CopyActions = ({
           <DropdownMenuTrigger asChild>
             <Button
               aria-label="More copy options"
+              className="w-5"
               size="icon-sm"
-              variant="outline"
+              variant="ghost"
             >
               <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
             </Button>
@@ -435,7 +426,7 @@ const DetailDue = ({
   const dueDate = parseDay(due);
 
   return (
-    <DetailSection icon={Calendar03Icon} label="Due">
+    <DetailSection label="Due">
       <div className="flex items-center gap-2">
         <span
           className={cn(
@@ -456,21 +447,34 @@ const DetailDue = ({
   );
 };
 
-const DetailFooter = ({ item }: { readonly item: ShelfItem }) => (
-  <div className="text-muted-foreground mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs">
-    {item.archivedAt === undefined ? null : (
-      <span>Archived {whenText(item.archivedAt)}</span>
-    )}
-    <span>Created {whenText(item.createdAt)}</span>
-    {item.kind === "text" && item.via === "selection" ? (
-      <span>From a selection</span>
-    ) : null}
-    {item.kind === "image" ? <span>{KIND_LABEL[item.via]}</span> : null}
-    {item.kind === "file" ? (
-      <span>{FILE_SIZE.format(item.file.bytes)}</span>
-    ) : null}
-  </div>
-);
+/** Where the item was, when it was archived and made, and how: one muted line above it. */
+const DetailMeta = ({
+  item,
+  sectionName,
+}: {
+  readonly item: ShelfItem;
+  readonly sectionName: string;
+}) => {
+  const parts = [
+    item.archivedAt === undefined
+      ? sectionName
+      : `Archived ${whenText(item.archivedAt)} from ${sectionName}`,
+    `Created ${whenText(item.createdAt)}`,
+    item.kind === "text" && item.via === "selection"
+      ? "From a selection"
+      : null,
+    item.kind === "image" ? KIND_LABEL[item.via] : null,
+    item.kind === "file" ? FILE_SIZE.format(item.file.bytes) : null,
+    item.done ? "Checked" : null,
+  ].filter((part) => part !== null);
+
+  return (
+    <p className="text-muted-foreground flex items-start gap-2 text-xs leading-4">
+      <TagDot className="mt-1 size-2" item={item} />
+      <span className="min-w-0">{parts.join(" · ")}</span>
+    </p>
+  );
+};
 
 export interface ArchiveDetailProps {
   readonly item: ShelfItem;
@@ -505,56 +509,43 @@ export const ArchiveDetail = ({
   sectionName,
 }: ArchiveDetailProps) => (
   <div className="flex min-h-0 flex-1 flex-col">
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
-      <div className="flex min-w-0 items-center gap-2">
-        <TagDot className="size-2.5" item={item} />
-        <span className="bg-foreground/[0.06] text-muted-foreground inline-flex h-5 max-w-36 items-center truncate rounded-md px-1.5 text-xs font-medium">
-          {sectionName}
-        </span>
-        {item.done ? (
-          <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} />
-            Checked
-          </span>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button onClick={onRestore} size="sm" variant="default">
-              <HugeiconsIcon icon={ArchiveRestoreIcon} />
-              Restore
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Restore to shelf (A)</TooltipContent>
-        </Tooltip>
-        <CopyActions
-          copied={copied}
-          item={item}
-          onCopy={onCopy}
-          onCopyDetails={onCopyDetails}
-          onCopySource={onCopySource}
-          onCopyWithLink={onCopyWithLink}
-        />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label="Delete permanently"
-              onClick={onDelete}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <HugeiconsIcon className="text-destructive" icon={Delete02Icon} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            Delete ({keyText("Backspace", isMac)})
-          </TooltipContent>
-        </Tooltip>
-      </div>
+    <div className="flex shrink-0 items-center justify-end gap-1 border-b px-3 py-2">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button onClick={onRestore} size="sm" variant="default">
+            <HugeiconsIcon icon={ArchiveRestoreIcon} />
+            Restore
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Restore to the shelf (A)</TooltipContent>
+      </Tooltip>
+      <CopyActions
+        copied={copied}
+        item={item}
+        onCopy={onCopy}
+        onCopyDetails={onCopyDetails}
+        onCopySource={onCopySource}
+        onCopyWithLink={onCopyWithLink}
+      />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            aria-label="Delete permanently"
+            onClick={onDelete}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <HugeiconsIcon className="text-destructive" icon={Delete02Icon} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">
+          Delete ({keyText("Backspace", isMac)})
+        </TooltipContent>
+      </Tooltip>
     </div>
 
-    <div className="shelf-list flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+    <div className="shelf-list flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+      <DetailMeta item={item} sectionName={sectionName} />
       <PrimaryContent
         item={item}
         onDragOut={onDragOut}
@@ -581,22 +572,19 @@ export const ArchiveDetail = ({
       {item.kind === "image" ? <ReadOnlyPins pins={item.pins} /> : null}
 
       {item.description.trim() === "" ? null : (
-        <DetailSection icon={TextAlignLeftIcon} label="Description">
-          <div className={cn(SURFACE, "px-3.5 py-2.5")}>
-            <Markdown
-              className="text-sm leading-relaxed break-words"
-              interactive
-              onOpenLink={onOpenLink}
-              text={item.description}
-            />
-          </div>
+        <DetailSection label="Description">
+          <Markdown
+            className="text-sm leading-relaxed break-words"
+            interactive
+            onOpenLink={onOpenLink}
+            text={item.description}
+          />
         </DetailSection>
       )}
 
       <ReadOnlySteps steps={item.steps} />
       <DetailDue due={item.due} now={now} />
       <ReadOnlyWindows onReopenWindow={onReopenWindow} windows={item.windows} />
-      <DetailFooter item={item} />
     </div>
   </div>
 );
@@ -620,11 +608,9 @@ export const ArchiveMultiSelect = ({
         Restore {count} Items
       </Button>
       <Button onClick={onCopyList} size="sm" variant="outline">
-        <HugeiconsIcon icon={Copy01Icon} />
         Copy as List
       </Button>
       <Button onClick={onDelete} size="sm" variant="destructive">
-        <HugeiconsIcon icon={Delete02Icon} />
         Delete {count} Items
       </Button>
     </div>

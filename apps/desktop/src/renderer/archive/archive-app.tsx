@@ -1,7 +1,6 @@
 import {
   ArchiveIcon,
   Cancel01Icon,
-  CheckmarkCircle02Icon,
   File01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
@@ -227,7 +226,8 @@ const ArchiveRow = ({
   selected,
 }: {
   readonly item: ShelfItem;
-  readonly sectionName: string;
+  /** Null when every row would show the same one. */
+  readonly sectionName: string | null;
   readonly selected: boolean;
   readonly picked: boolean;
   readonly onSelect: () => void;
@@ -241,10 +241,10 @@ const ArchiveRow = ({
       <button
         aria-current={selected ? "true" : undefined}
         className={cn(
-          "focus-visible:ring-ring/50 relative flex w-full items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2",
+          "focus-visible:ring-ring/50 relative flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2",
           selected || picked
-            ? "border-foreground/20 bg-foreground/[0.06]"
-            : "hover:bg-foreground/[0.04] border-transparent"
+            ? "bg-primary/20 dark:bg-primary/35"
+            : "hover:bg-foreground/[0.05]"
         )}
         onClick={(event) => {
           const toggle = isMac ? event.metaKey : event.ctrlKey;
@@ -263,31 +263,27 @@ const ArchiveRow = ({
         }}
         type="button"
       >
-        <TagDot className="mt-1.5 size-2" item={item} />
+        {/* A column for the colour, kept when there is none, so every row's words line up. */}
+        <span className="mt-1.5 flex size-2 shrink-0">
+          <TagDot className="size-2" item={item} />
+        </span>
         <RowThumbnail item={item} label={label} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
             className={cn(
               "line-clamp-2 text-sm leading-snug break-words",
-              item.done && "text-muted-foreground line-through"
+              item.done && "text-foreground/65 line-through"
             )}
           >
             {label}
+            {item.done ? <span className="sr-only"> (checked)</span> : null}
           </span>
-          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            <span className="bg-foreground/[0.06] max-w-28 truncate rounded px-1.5 py-0.5 text-xs font-medium">
-              {sectionName}
-            </span>
-            {item.done ? (
-              <HugeiconsIcon
-                aria-label="Checked"
-                className="shrink-0"
-                icon={CheckmarkCircle02Icon}
-                size={12}
-              />
-            ) : null}
+          <span className="text-foreground/65 flex items-center gap-1.5 text-xs">
+            {sectionName === null ? null : (
+              <span className="min-w-0 truncate">{sectionName}</span>
+            )}
             {item.archivedAt === undefined ? null : (
-              <span className="ml-auto shrink-0 truncate">
+              <span className="ml-auto shrink-0 tabular-nums">
                 {whenText(item.archivedAt)}
               </span>
             )}
@@ -399,8 +395,11 @@ const ArchiveListPane = ({
   picked,
   query,
   sections,
+  showSection,
 }: {
   readonly query: string;
+  /** The archive holds more than one section, and no filter picks one. */
+  readonly showSection: boolean;
   readonly activeSectionFilter: string | null;
   readonly filtering: boolean;
   readonly groups: readonly ArchiveDateGroup[];
@@ -433,7 +432,7 @@ const ArchiveListPane = ({
         <div className="flex flex-col gap-3">
           {groups.map((group) => (
             <section aria-label={group.label} key={group.bucket}>
-              <h2 className="text-muted-foreground px-2 pb-1 text-xs font-medium">
+              <h2 className="text-foreground/65 px-2 pb-1 text-xs font-medium">
                 {group.label}
               </h2>
               <ul className="flex flex-col gap-0.5">
@@ -451,7 +450,9 @@ const ArchiveListPane = ({
                       onSelect(item.id);
                     }}
                     picked={picked.includes(item.id)}
-                    sectionName={archivedSectionName(item, sections)}
+                    sectionName={
+                      showSection ? archivedSectionName(item, sections) : null
+                    }
                     selected={effectiveSelectedId === item.id}
                   />
                 ))}
@@ -646,7 +647,7 @@ const EmptyArchiveState = () => (
       size={28}
     />
     <p className="text-sm font-medium">No archived notes</p>
-    <p className="text-muted-foreground max-w-72 text-xs leading-relaxed">
+    <p className="text-foreground/65 max-w-72 text-xs leading-relaxed">
       Press <kbd className="font-sans font-medium">A</kbd> on any note on the
       shelf, or archive checked items from a section menu to keep them here.
     </p>
@@ -1102,7 +1103,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
         <WindowTitle>
           Archive
           {allArchived.length > 0 ? (
-            <span className="text-muted-foreground ml-1.5 font-normal tabular-nums">
+            <span className="text-foreground/65 ml-1.5 font-normal tabular-nums">
               {allArchived.length}
             </span>
           ) : null}
@@ -1171,8 +1172,10 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
               picked={picked}
               query={query}
               sections={doc.sections}
+              showSection={sections.length > 1 && activeSectionFilter === null}
             />
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* The list sits on the window's material; the item reads on an opaque page, as in Mail and Notes. */}
+            <main className="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
               <ArchiveInspectorPane
                 copiedId={copiedId}
                 now={now}
