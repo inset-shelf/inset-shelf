@@ -8968,7 +8968,11 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         const sent = await calls(page);
 
-        return sent.some((each) => each.call === "addToShelf" && each.arg === 1)
+        return sent.some(
+          (each) =>
+            each.call === "addToShelf" &&
+            ShotSaveSchema.safeParse(each.arg).data?.seq === 1
+        )
           ? null
           : `Add to Shelf after a failed drop sent ${JSON.stringify(sent)}`;
       },
