@@ -2105,6 +2105,32 @@ describe("the card's file dropped on the shelf", () => {
     });
   });
 
+  it("adds the composer's words and section with the screenshot dropped on the shelf off any item, as the drag carried them", async () => {
+    const card = setup();
+    const inbox = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Movers", type: "addSection" });
+
+    const movers = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ id: inbox, type: "selectSection" });
+    card.saves.show(shot(1));
+
+    const { added, drop } = dropping(card);
+
+    const file =
+      drop.drag(1, { note: "  the red banner ", sectionId: movers })?.file ??
+      "";
+
+    await drop.onShelf([file]);
+    await vi.waitFor(() => {
+      expect(added).toHaveLength(1);
+    });
+    expect(card.images()).toMatchObject([
+      { note: "the red banner", sectionId: movers },
+    ]);
+  });
+
   it("resolves the shelf's drop with nothing, and says once what went wrong, when a step after the card's add throws", async () => {
     const card = setup();
     const noticeFailed = new Error("The toast window is gone.");
