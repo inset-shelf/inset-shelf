@@ -35,6 +35,8 @@ const actions: AppMenuActions = {
   copyAsList: vi.fn<() => void>(),
   field: vi.fn<(field: string) => void>(),
   newWindowLink: vi.fn<() => void>(),
+  attachFiles: vi.fn<() => void>(),
+  takeScreenshot: vi.fn<() => void>(),
   showShortcuts: vi.fn<() => void>(),
   selectAll: vi.fn<() => void>(),
   find: vi.fn<() => void>(),
@@ -224,6 +226,30 @@ describe(appMenuTemplate, () => {
   it("turns off the shelf's copy variants while the Archive has the keyboard", () => {
     expect(copyVariants(false)).toStrictEqual([true, true, true]);
     expect(copyVariants(true)).toStrictEqual([false, false, false]);
+  });
+
+  it("puts Attach Files in File with its keys", () => {
+    expect(
+      submenu(appMenuTemplate(state, actions, true), "File")
+    ).toContainEqual(
+      expect.objectContaining({
+        accelerator: "Shift+CommandOrControl+U",
+        click: actions.attachFiles,
+        label: "Attach Files…",
+      })
+    );
+  });
+
+  it("puts Take Screenshot in File with its keys", () => {
+    expect(
+      submenu(appMenuTemplate(state, actions, true), "File")
+    ).toContainEqual(
+      expect.objectContaining({
+        accelerator: "Shift+CommandOrControl+P",
+        click: actions.takeScreenshot,
+        label: "Take Screenshot…",
+      })
+    );
   });
 
   it("puts Settings and Exit in File and uses Ctrl+Y for Redo without an app menu", () => {

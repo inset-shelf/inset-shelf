@@ -33,6 +33,8 @@ export interface AppMenuActions {
   readonly newSection: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  readonly attachFiles: () => void;
+  readonly takeScreenshot: () => void;
   /** ⌘D, ⌘⇧D, ⌘⇧S: details with that field. */
   readonly field: (field: DetailField) => void;
   readonly showShortcuts: () => void;
@@ -220,6 +222,16 @@ const fileSubmenu = (
     ...keyOf(state, "newWindowLink"),
     click: actions.newWindowLink,
     label: "New Window Link…",
+  },
+  {
+    ...keyOf(state, "attachFiles"),
+    click: actions.attachFiles,
+    label: "Attach Files…",
+  },
+  {
+    ...keyOf(state, "takeScreenshot"),
+    click: actions.takeScreenshot,
+    label: "Take Screenshot…",
   },
   SEPARATOR,
   // Without an app menu, Settings and Exit live here.

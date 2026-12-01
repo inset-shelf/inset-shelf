@@ -456,6 +456,14 @@ export interface AddActions {
   readonly attachFiles: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  /** Only where a screenshot can be taken from the card (Quick Capture). */
+  readonly takeScreenshot?: () => void;
+  /** Only where the note can carry details before it is saved (Quick Capture). */
+  readonly details?: {
+    readonly description: () => void;
+    readonly due: () => void;
+    readonly steps: () => void;
+  };
 }
 
 /** The "+" in the note field opens upward, above the field, so it never covers it; closing it goes back to the field. */
@@ -485,6 +493,7 @@ export const AddMenu = ({
           onSelect={() => {
             actions.attachFiles();
           }}
+          shortcut={keys.attachFiles ?? undefined}
         >
           Attach Files
         </DropdownMenuItem>
