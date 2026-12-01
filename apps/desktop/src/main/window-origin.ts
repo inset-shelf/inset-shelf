@@ -7,9 +7,8 @@ import { AX_PRELUDE, runAutomation } from "./page-address";
 
 /**
  * Reads the file (AXDocument) and the web page (the first AXWebArea's AXURL)
- * a window shows, from its app's accessibility tree, as Inset Window Links
- * does (src/main/capture/origin.ts there). The window is the one window with
- * the given title; when none or two match, it answers nothing. Runs as
+ * a window shows, from its app's accessibility tree. The window is the one
+ * window with the given title; when none or two match, it answers nothing. Runs as
  * JavaScript for Automation, needs Accessibility, and never asks for it.
  */
 const SCRIPT = `${AX_PRELUDE}

@@ -1,5 +1,6 @@
 /** The drawing as data: marks (pen strokes, lines, arrows, boxes, ellipses, text) in page coordinates, with undo history. */
 import { DRAWING_COLORS } from "@shared/drawing-scene";
+import type { HexColor } from "@shared/shelf";
 
 /** A point on the drawing page, in CSS pixels from its top-left corner. */
 export interface Point {
@@ -19,12 +20,15 @@ export const COLORS = DRAWING_COLORS;
 
 export type Color = (typeof COLORS)[number];
 
+/** What a mark is drawn in: a preset ink, which follows the theme, or any colour, which doesn't. */
+export type Ink = Color | HexColor;
+
 export type Stroke = "thin" | "thick";
 
 export interface PenMark {
   readonly kind: "pen";
   readonly points: readonly Point[];
-  readonly color: Color;
+  readonly color: Ink;
   readonly width: number;
 }
 
@@ -32,7 +36,7 @@ export interface SegmentMark {
   readonly kind: "line" | "arrow" | "rect" | "ellipse";
   readonly from: Point;
   readonly to: Point;
-  readonly color: Color;
+  readonly color: Ink;
   readonly width: number;
 }
 
@@ -41,7 +45,7 @@ export interface TextMark {
   /** The top-left corner of the first line. */
   readonly at: Point;
   readonly text: string;
-  readonly color: Color;
+  readonly color: Ink;
   readonly size: number;
 }
 

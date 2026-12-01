@@ -92,6 +92,8 @@ describe("bringing a Mac app forward", () => {
       return stillborn().child;
     });
 
-    expect(asked).toStrictEqual([["/usr/bin/open", "/Applications/Code.app"]]);
+    expect(asked).toStrictEqual([
+      ["/usr/bin/open", "--", "/Applications/Code.app"],
+    ]);
   });
 });
