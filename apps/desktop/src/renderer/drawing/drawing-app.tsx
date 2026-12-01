@@ -32,6 +32,7 @@ import { Page } from "./page";
 import type { PageImage } from "./page";
 import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
 import { exportAnnotated, exportPng, measureText } from "./render";
+import { fromScene, toScene } from "./scene-marks";
 import {
   draftEdit,
   duplicateMarks,
@@ -60,7 +61,7 @@ import {
   undo,
 } from "./sketch";
 import type {
-  Color,
+  Ink,
   History,
   Mark,
   PinMark,
@@ -199,7 +200,7 @@ const saveDrawing = async (
     const result = await api.save({
       copy,
       forQuit,
-      marks: saved.marks,
+      marks: saved.marks.map(toScene),
       pins: saved.pins,
       png: saved.png,
     });
@@ -325,7 +326,7 @@ const Editor = ({
   readonly quitting: boolean;
 }) => {
   const { image } = opened;
-  const initial: readonly Mark[] = opened.marks;
+  const initial = useMemo(() => opened.marks.map(fromScene), [opened.marks]);
 
   const [history, setHistory] = useState<History>(() => ({
     future: [],
@@ -357,12 +358,17 @@ const Editor = ({
     }
   };
 
+  // The custom colour picker has focus while it is open; the selection it colours stays.
+  const pickingColor = useRef(false);
+
   // Focus leaving the page and its toolbar, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
     const letGo = (): void => {
-      setSelection(NOTHING);
+      if (!pickingColor.current) {
+        setSelection(NOTHING);
+      }
     };
 
     const onFocusOut = (event: FocusEvent): void => {
@@ -382,7 +388,7 @@ const Editor = ({
     };
   }, [areaRef]);
   // Marks on a picture stand out in red; a blank page starts in ink.
-  const [color, setColor] = useState<Color>(image === null ? "ink" : "red");
+  const [color, setColor] = useState<Ink>(image === null ? "ink" : "red");
   const [stroke, setStroke] = useState<Stroke>("thin");
   // Screen pixels per drawing unit, as the page shows it: restyled marks get the size new ones would.
   const [scale, setScale] = useState(1);
@@ -839,6 +845,13 @@ const Editor = ({
             }}
             onCopyAndSave={() => {
               void save(true, toSave);
+            }}
+            onPickColor={() => {
+              pickingColor.current = true;
+              closeText(true);
+            }}
+            onPickedColor={() => {
+              pickingColor.current = false;
             }}
             onRedo={() => {
               historyStep("redo");

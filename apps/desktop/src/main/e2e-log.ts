@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 
-import { BrowserWindow } from "electron";
+import { app, BrowserWindow } from "electron";
 import type { Rectangle } from "electron";
 
 export type E2eEvent =
@@ -9,6 +9,8 @@ export type E2eEvent =
   | "shelfShown"
   | "shelfHidden"
   | "doubleTap"
+  /** Quick Capture opened, on a selection or empty. */
+  | "captureShown"
   | "selection"
   | "itemAdded"
   /** The item selected or open in details in the shelf changed. */
@@ -24,6 +26,11 @@ export type E2eEvent =
   | "whyFallback"
   // Recall: the pill showed, with `count` open items from the window in front.
   | "recallShown"
+  /** A global key combination fired: capture or show/hide. */
+  | "captureKeys"
+  | "toggleKeys"
+  | "recordingShortcut"
+  | "shortcutsChanged"
   // A notice: main sent it (`text`, `tone`, and `via` the shelf page or the toast window), then the shelf page put it on screen. The toast window reports nothing, so a notice sent its way is never logged as shown.
   | "noticeSent"
   | "noticeShown";
@@ -43,11 +50,24 @@ export interface E2eDetails {
   /** Why something couldn't be saved. */
   readonly reason?: string;
   readonly tone?: string;
+  /** Keyboard Shortcuts started (true) or stopped recording. */
+  readonly on?: boolean;
+  /** Every shortcut's keys after a change. */
+  readonly keys?: Readonly<Record<string, string | null>>;
 }
 
-const logFile = process.env.INSET_E2E_LOG;
+/**
+ * An environment variable that only the dev run and the `package:e2e` build
+ * honour: a released app ignores it, so no other process can steer it.
+ */
+export const e2eEnv = (name: string): string | undefined =>
+  !app.isPackaged || (typeof __INSET_E2E__ !== "undefined" && __INSET_E2E__)
+    ? process.env[name]
+    : undefined;
 
 export const e2eLog = (event: E2eEvent, details: E2eDetails = {}): void => {
+  const logFile = e2eEnv("INSET_E2E_LOG");
+
   if (logFile === undefined || logFile === "") {
     return;
   }

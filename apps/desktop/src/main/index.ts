@@ -5,6 +5,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import {
+  detailOps,
+  hasDetails,
+  mergeDescription,
+} from "@shared/capture-details";
+import type { CaptureDetails } from "@shared/capture-details";
+import {
+  archiveContract,
+  captureContract,
+  changelogContract,
   drawingContract,
   onboardingContract,
   pickerContract,
@@ -16,9 +25,17 @@ import {
 import type {
   ActionResult,
   AttachResult,
+  AddMenuShortcuts,
+  CaptureCommand,
+  CaptureDraft,
+  CaptureSubmitResult,
+  CaptureView,
+  ArchiveView,
+  ChangelogView,
   NoticeTone,
   Permission,
   PickerView,
+  SectionSummary,
   ShelfCommand,
   ShelfHere,
   ShotSaveTo,
@@ -26,14 +43,38 @@ import type {
 import { openedMarks } from "@shared/drawing-scene";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
+import {
+  bindingText,
+  changeShortcut,
+  GLOBAL_SHORTCUT_IDS,
+  resetShortcut,
+  resolveShortcuts,
+  SHORTCUTS,
+  tapOf,
+} from "@shared/keybindings";
+import type {
+  ShortcutChange,
+  ShortcutId,
+  ShortcutMap,
+  ShortcutsView,
+} from "@shared/keybindings";
+import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { secondTap } from "@shared/pill";
 import { hereOf } from "@shared/recall";
+import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
   AttachmentIdSchema,
+  activeItems,
+  archivedItems,
+  isArchived,
   ItemIdSchema,
+  parseComposer,
+  resolveSectionId,
   SectionIdSchema,
+  sectionTag,
+  TEXT_MAX,
   itemText,
 } from "@shared/shelf";
 import type {
@@ -43,12 +84,13 @@ import type {
   MainOp,
   Picture,
   Pin,
+  SectionId,
   ShelfImage,
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
-import { TOGGLE_ACCELERATOR } from "@shared/shortcut";
 import {
+  allowDevAppLinks,
   desktopLink,
   isAppLink,
   isPageAddress,
@@ -75,19 +117,35 @@ import {
 import type {
   MenuItemConstructorOptions,
   NativeImage,
+  OpenDialogOptions,
   WebContents,
 } from "electron";
 
 import { addedNotice } from "./added-file";
-import { appMenuTemplate, HELP_URL } from "./app-menu";
+import { appMenuTemplate, HELP_URL, PRIVACY_URL } from "./app-menu";
+import { createArchiveWindow } from "./archive-window";
 import { attachResult, createAttachments } from "./attachments";
 import type { AttachOutcome, DecodedImage } from "./attachments";
+import {
+  createAutomaticUpdateCheck,
+  createHeldUpdateOffer,
+  UPDATE_CHECK_INTERVAL_MS,
+  updatePromptText,
+} from "./automatic-update-check";
+import { nextStash, stashedDraft } from "./capture-stash";
+import type { CaptureStash, PageDraft } from "./capture-stash";
+import { createCaptureWindow } from "./capture-window";
+import { createChangelogWindow } from "./changelog-window";
+import { gatedLookups } from "./chat-lookups";
+import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
 } from "./clipboard-match";
+import { readUnconcealed } from "./clipboard-privacy";
+import { createSequenceReader, sequenceCommand } from "./clipboard-sequence";
 import { chatGptThreadLink } from "./codex-threads";
 import { createContextRecall } from "./context-recall";
 import { createCopyCommands } from "./copy-commands";
@@ -97,10 +155,11 @@ import { copySource } from "./copy-source";
 import { createDrawingSaves, sameTarget } from "./drawing-save";
 import type { DrawingTarget } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
-import { e2eLog } from "./e2e-log";
+import { e2eEnv, e2eLog } from "./e2e-log";
 import { exportFileName } from "./export-name";
 import { createDragStaging, exportImage } from "./exports";
-import { frontWindow } from "./front-window";
+import { frontWindow, frontWindowId } from "./front-window";
+import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
 import {
@@ -115,7 +174,10 @@ import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
 import { createPoller } from "./permissions/poller";
 import { createOnboardingStore } from "./permissions/store";
-import { createPermissionChecks } from "./permissions/system";
+import {
+  createPermissionChecks,
+  PRIVACY_PANE_URLS,
+} from "./permissions/system";
 import { createPickerWindow } from "./picker-window";
 import { handleInsetProtocol, registerInsetScheme } from "./protocol";
 import {
@@ -127,11 +189,11 @@ import {
 } from "./quit-hold";
 import { causeText, FsErrorSchema, reportSaveError } from "./save-error";
 import { createShotSaves } from "./screenshot-saves";
-import type { Shot } from "./screenshot-saves";
+import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
-import type { SelectionResult } from "./selection";
+import type { CopiedSelection, SelectionResult } from "./selection";
 import { openSettingsStore } from "./settings-store";
 import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
@@ -154,14 +216,26 @@ import {
   shelfSpotlight,
   shelfTasks,
 } from "./shelf-tutorial";
+import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
+import { t3ThreadTitle } from "./t3-threads";
+import { screenshotTaker } from "./take-screenshot";
+import type { ScreenshotResult } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
 import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
-import { updateNotice } from "./update-state";
+import { releasesBetween } from "./tutorial/versions";
+import { channelToKeep } from "./update-feed";
+import {
+  channelCanChange,
+  checkStarts,
+  promptStillOffers,
+  restartChoice,
+  updateNotice,
+} from "./update-state";
 import { createUpdater } from "./updater";
 import { createWhySave } from "./why-save";
 import { createWindowLinker } from "./window-links";
@@ -170,6 +244,7 @@ import {
   pageUrl,
   preloadPath,
   rendererRoot,
+  hardenEveryWebContents,
   secureSession,
 } from "./window-security";
 
@@ -233,6 +308,30 @@ const trayIconPath = (): string => {
 
 /** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
 const selectionProblem = (result: SelectionResult): string | null => {
+  if (result.kind === "unverified") {
+    if (result.which === "original") {
+      return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";
+    }
+
+    return result.restored
+      ? "Inset couldn't check that selection for passwords, so it wasn’t captured."
+      : "Inset couldn't check that selection for passwords, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the selection.";
+  }
+
+  if (result.kind === "concealed") {
+    if (result.which === "original") {
+      return "The clipboard holds something marked private, such as a password, so Inset left it alone and copied nothing. Try again once it has cleared.";
+    }
+
+    return result.restored
+      ? "That selection is marked private, such as a password, so it wasn’t captured."
+      : "That selection is marked private, such as a password, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the private selection.";
+  }
+
+  if (result.kind === "moved") {
+    return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
+  }
+
   if (result.unchecked) {
     return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
   }
@@ -259,20 +358,34 @@ const withFormats = (
   items: readonly ClipboardItem[]
 ): readonly ClipboardItem[] => items.filter((item) => item.types.length > 0);
 
-const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
-  const items = withFormats(await clipboard.read());
+const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
+  withFormats(await clipboard.read());
 
-  return await Promise.all(
-    items.map(async (item) =>
-      Object.fromEntries(
-        await Promise.all(
-          item.types.map(
-            async (type) => [type, await item.getType(type)] as const
-          )
-        )
-      )
-    )
-  );
+/** The clipboard's change counter, so a read's private-mark check and its data are known to be one copy. */
+const clipboardSequence = createSequenceReader(
+  sequenceCommand(process.platform, process.env.SystemRoot)
+);
+
+/** The change counter each snapshot was read at. */
+const snapshotSequences = new WeakMap<object, number>();
+
+/**
+ * The clipboard as it is, to be put back. A clipboard a password manager marked private (concealed or
+ * transient) is not copied: the capture ends here, and the clipboard is left untouched. Rewriting it would
+ * be the only way to keep it, and a rewrite without the marks would let clipboard managers record the
+ * password. A clipboard that changed while it was read is no snapshot: ClipboardChangedError tells the
+ * restore that a newer copy is there, so it is left alone.
+ */
+const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
+
+  if (read === null) {
+    throw new ClipboardChangedError();
+  }
+
+  snapshotSequences.set(read.contents, read.sequence);
+
+  return read.contents;
 };
 
 /** A picture as PNG with its size; null when it is empty, as an unreadable one is. */
@@ -292,28 +405,39 @@ const COPIED_FILE_TYPES = [
   "text/uri-list",
 ] as const;
 
-/** The picture on the clipboard as PNG, else the path of a file copied in Finder or Explorer; null for neither. */
+/**
+ * The picture on the clipboard as PNG, else the path of a file copied in Finder or Explorer; null for
+ * neither. One read checked for the private marks: a clipboard marked private, or one that changed while
+ * it was read, gives nothing.
+ */
 const readClipboardUpload = async (): Promise<
   | { readonly kind: "png"; readonly png: Uint8Array }
   | { readonly kind: "file"; readonly path: string }
   | null
 > => {
-  const items = withFormats(await clipboard.read());
-  const picture = items.find((item) => item.types.includes("image/png"));
+  const read = await readUnconcealed(
+    readClipboard,
+    clipboardSequence.read
+  ).catch(() => null);
 
-  if (picture !== undefined) {
-    const blob = await picture.getType("image/png");
-
-    return { kind: "png", png: new Uint8Array(await blob.arrayBuffer()) };
+  if (read === null) {
+    return null;
   }
 
-  for (const item of items) {
-    const type = COPIED_FILE_TYPES.find((known) => item.types.includes(known));
+  const picture = read.contents
+    .map((entry) => entry["image/png"])
+    .find((value) => value instanceof Blob);
 
-    if (type !== undefined) {
+  if (picture instanceof Blob) {
+    return { kind: "png", png: new Uint8Array(await picture.arrayBuffer()) };
+  }
+
+  for (const entry of read.contents) {
+    const type = COPIED_FILE_TYPES.find((known) => known in entry);
+    const blob = type === undefined ? undefined : entry[type];
+
+    if (blob instanceof Blob) {
       // oxlint-disable-next-line no-await-in-loop -- the first item holding a file.
-      const blob = await item.getType(type);
-      // oxlint-disable-next-line no-await-in-loop -- the same item's words.
       const text = await blob.text();
       const [url = ""] = text.split(/\r?\n/u);
 
@@ -328,33 +452,61 @@ const readClipboardUpload = async (): Promise<
   return null;
 };
 
-/** The HTML on the clipboard, or "" without any. */
-const readClipboardHtml = async (): Promise<string> => {
-  const items = await clipboard.read();
-  const item = items.find((candidate) => candidate.types.includes("text/html"));
+/** Whether the clipboard still holds `snapshot`: its change counter hasn't moved since it was read. */
+const stillHolds = async (
+  snapshot: readonly ClipboardContents[]
+): Promise<boolean> => {
+  const at = snapshotSequences.get(snapshot);
 
-  if (item === undefined) {
-    return "";
+  return at !== undefined && (await clipboardSequence.read()) === at;
+};
+
+/** The copied selection, from one read checked for the private marks (selection.ts). */
+const readSelection = async (): Promise<CopiedSelection> => {
+  const read = await readUnconcealed(readClipboard, clipboardSequence.read);
+
+  if (read === null) {
+    return { html: "", source: "", text: "" };
   }
 
-  const html = await item.getType("text/html");
+  const { contents } = read;
 
-  return await html.text();
+  const { html, text } = await clipboardContent(contents);
+
+  const source = await copySource(
+    contents.map((entry) => ({
+      getType: async (type: string) =>
+        await Promise.resolve(entry[type] ?? new Blob([])),
+      types: Object.keys(entry),
+    }))
+  ).catch(() => "");
+
+  return { html, source, text };
 };
 
 /** Opens the chat or page an item came from in its desktop app, else (macOS only) just brings the app forward. */
 const openInApp = async (
   name: string,
-  context: ItemContext | null
+  context: ItemContext | null,
+  chatLookups: boolean
 ): Promise<void> => {
   const stored = context?.appLink ?? null;
 
-  const link =
+  // Reads ChatGPT's session index in ~/.codex only when the user allowed chat lookups.
+  const lookups = gatedLookups(chatLookups, {
+    chatGptLink: chatGptThreadLink,
+    t3Title: t3ThreadTitle,
+  });
+
+  const found =
     (stored !== null && isAppLink(stored) ? stored : null) ??
     desktopLink(name, context?.url ?? null) ??
     (name === "ChatGPT"
-      ? await chatGptThreadLink(context?.title ?? null)
+      ? await lookups.chatGptLink(context?.title ?? null)
       : null);
+
+  // Whatever its source, only a link of a shape the shelf makes is handed to the system.
+  const link = found !== null && isAppLink(found) ? found : null;
 
   if (link !== null) {
     await shell.openExternal(link);
@@ -379,22 +531,39 @@ const heldMenuTemplate = (
   );
 
 /**
- * Reopens a linked window: its page in the browser, its file in its app,
+ * Reopens a linked window: its page in the browser, its file revealed in
+ * Finder or Explorer (never opened, so a script or app document cannot run),
  * else its app brought forward. Every target was read by main when the
- * window was linked, never sent by a page.
+ * window was linked, never sent by a page, and is checked again here.
  */
 const reopenWindow = (window: WindowRef): void => {
   if (window.url !== null && /^https?:\/\//u.test(window.url)) {
     void shell.openExternal(window.url);
-  } else if (window.document !== null) {
-    void shell.openPath(window.document);
-  } else if (window.appPath !== null) {
+
+    return;
+  }
+
+  if (window.document !== null && isLocalAbsolutePath(window.document)) {
+    shell.showItemInFolder(window.document);
+
+    return;
+  }
+
+  if (window.appPath !== null) {
     if (isMac) {
-      openAppAt(window.appPath);
-    } else {
-      void shell.openPath(window.appPath);
+      // Only an absolute *.app bundle is opened; anything else falls back to the app's name.
+      if (openAppAt(window.appPath)) {
+        return;
+      }
+    } else if (isLocalAbsolutePath(window.appPath)) {
+      // Never executed: the app's file is only shown.
+      shell.showItemInFolder(window.appPath);
+
+      return;
     }
-  } else if (window.app !== null && isMac) {
+  }
+
+  if (window.app !== null && isMac) {
     openApp(window.app);
   }
 };
@@ -491,6 +660,41 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
+/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
+const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+  const picture = nativeImage.createFromBuffer(Buffer.from(png));
+
+  if (picture.isEmpty()) {
+    return false;
+  }
+
+  const { width } = picture.getSize();
+
+  const { response } = await dialog.showMessageBox({
+    buttons: ["Save", "Discard"],
+    cancelId: 1,
+    defaultId: 0,
+    detail:
+      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+    message: "Save this screenshot?",
+    noLink: true,
+    type: "question",
+  });
+
+  return response === 0;
+};
+
+/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
+const keepConfirmed = async (
+  taken: ScreenshotResult
+): Promise<ScreenshotResult> =>
+  taken.png !== null &&
+  process.platform === "win32" &&
+  !(await confirmSnip(taken.png))
+    ? { png: null, problem: "" }
+    : taken;
+
 const start = async (): Promise<void> => {
   await app.whenReady();
 
@@ -499,6 +703,9 @@ const start = async (): Promise<void> => {
     applicationVersion: app.getVersion(),
   });
   secureSession();
+  hardenEveryWebContents();
+  // T3 Code's development scheme is an app link only in a development run.
+  allowDevAppLinks(!app.isPackaged);
 
   // Item 8: Windows has no menu bar for the frameless shelf to take the menu's
   // keys from, so every window reads them itself and runs the entry.
@@ -527,19 +734,27 @@ const start = async (): Promise<void> => {
     (await exists(path.join(dataDir, "shelf.json"))) ||
     (await exists(path.join(dataDir, "settings.json")));
 
+  const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
+
   const store = await openShelfStore(dataDir, {
-    fs:
-      Number(process.env.INSET_FAIL_NEXT_WRITE ?? "0") > 0
-        ? failNextWrite(nodeStoreFs, Number(process.env.INSET_FAIL_NEXT_WRITE))
-        : nodeStoreFs,
+    fs: failWrite > 0 ? failNextWrite(nodeStoreFs, failWrite) : nodeStoreFs,
     newSectionId: () => SectionIdSchema.parse(randomUUID()),
     now: () => new Date(),
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
 
+  /** The keyboard shortcuts as the user set them, the rest at their defaults. */
+  const currentShortcuts = (): ShortcutMap =>
+    resolveShortcuts(settings.current().shortcuts, isMac);
+
   // Not on Linux, where the synthetic copy has never been tried.
   const selectionCapture = isMac || process.platform === "win32";
+
+  // Started now, so the first Double Shift finds the clipboard's change counter ready.
+  if (selectionCapture) {
+    clipboardSequence.start();
+  }
 
   // macOS 27 renamed the Accessibility list the onboarding names.
   const macVersion = osMajor(process.getSystemVersion());
@@ -606,7 +821,7 @@ const start = async (): Promise<void> => {
           },
         }),
       seed: () =>
-        shelfExamples(isMac).flatMap((example) => {
+        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
           const id = controller.apply({
             context: example.context,
             html: null,
@@ -619,7 +834,7 @@ const start = async (): Promise<void> => {
         }),
     },
     firstRun: async () => await Promise.resolve(!ranBefore),
-    hints: shelfHints(isMac),
+    hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
       emitTutorial();
@@ -637,8 +852,13 @@ const start = async (): Promise<void> => {
       nodeStoreFs
     ),
     doneText: checklistDoneText(isMac),
-    tasks: shelfTasks(isMac),
+    tasks: () => shelfTasks(isMac, currentShortcuts()),
     title: CHECKLIST_TITLE,
+    whatsNew: {
+      current: app.getVersion(),
+      releases: shelfReleaseNotes(isMac),
+      title: WHATS_NEW_TITLE,
+    },
     warn: (message) => {
       console.warn(message);
     },
@@ -662,6 +882,68 @@ const start = async (): Promise<void> => {
   });
 
   menus.watch(shelf.webContents, shelf.dialogParent);
+
+  const updateChannel = () =>
+    effectiveUpdateChannel(settings.current(), app.getVersion());
+
+  const updater = createUpdater(updateChannel);
+  const automaticCheck = createAutomaticUpdateCheck();
+  // An update the hourly check found waits here for the shelf to open.
+  const heldOffer = createHeldUpdateOffer();
+
+  /** The version the user chose, in the update prompt, to restart into once downloaded. */
+  let installAfterDownload: string | null = null;
+
+  const offerUpdate = async (version: string): Promise<void> => {
+    const text = updatePromptText(app.getVersion(), version);
+
+    if (isMac) {
+      app.focus({ steal: true });
+    }
+
+    const { response } = await dialog.showMessageBox({
+      buttons: [...text.buttons],
+      cancelId: 1,
+      defaultId: 0,
+      detail: text.detail,
+      message: text.message,
+      noLink: true,
+      type: "info",
+    });
+
+    // On Windows an old prompt can stay open while a newer one offers another channel's update.
+    if (!promptStillOffers(version, updater.state())) {
+      return;
+    }
+
+    if (response === 0) {
+      updater.download();
+      installAfterDownload = restartChoice(version, updater.state());
+    } else {
+      // Asleep until the next hourly check, which offers the latest version at the next opening.
+      updater.dismiss();
+    }
+  };
+
+  // The shelf opened while a refresh was looking: its offer is made once the refresh is done.
+  let openedDuringRefresh = false;
+
+  const offerHeldUpdate = (): void => {
+    // A refresh may name a newer release: the offer stays held until it has finished.
+    if (updater.refreshing()) {
+      openedDuringRefresh = true;
+
+      return;
+    }
+
+    openedDuringRefresh = false;
+
+    const version = heldOffer.take(updater.state());
+
+    if (version !== null) {
+      void offerUpdate(version);
+    }
+  };
 
   // The window the shelf last docked to, kept for when Inset itself is in front.
   let lastTarget: Rect<"screen"> | null = null;
@@ -698,11 +980,17 @@ const start = async (): Promise<void> => {
    * goes back beside the window it was docked to.
    */
   const showShelf = async (
-    options: { readonly dock?: boolean } = {}
+    options: { readonly dock?: boolean; readonly offerUpdate?: boolean } = {}
   ): Promise<void> => {
+    const offersUpdate = options.offerUpdate ?? true;
+
     // From the notification area, the window in front is a part of the taskbar.
     if (options.dock === false) {
       shelf.show(null);
+
+      if (offersUpdate) {
+        offerHeldUpdate();
+      }
 
       return;
     }
@@ -716,6 +1004,10 @@ const start = async (): Promise<void> => {
     }
 
     shelf.show(front.own ? lastTarget : front.bounds);
+
+    if (offersUpdate) {
+      offerHeldUpdate();
+    }
   };
 
   const toggleShelf = async (): Promise<void> => {
@@ -747,6 +1039,8 @@ const start = async (): Promise<void> => {
   let askPageToSettle: (seq: number) => void = ignore;
   // Set once the onboarding exists.
   let onQuitCancelled: () => void = ignore;
+  // Whether the update channel can change follows the updater and the quit guard, both made first.
+  let updateRestChanged: () => void = ignore;
   let askDrawingToSave: () => void = ignore;
 
   // Quitting first asks the shelf page for an edit still being typed; it answers once it has sent it.
@@ -796,16 +1090,142 @@ const start = async (): Promise<void> => {
     url: pageUrl("toast"),
   });
 
+  // Bound once the settings server exists.
+  let settingsFocused: () => void = ignore;
+
   const settingsWindow = createSettingsWindow({
     handOff: focusShelf,
+    onFocus: () => {
+      settingsFocused();
+    },
     preload: preloadPath("settings"),
     url: pageUrl("settings"),
   });
 
+  const hasOtherVisibleWindow = (except?: WebContents): boolean =>
+    BrowserWindow.getAllWindows().some(
+      (window) =>
+        !window.isDestroyed() &&
+        window.isVisible() &&
+        window.webContents !== except &&
+        window.webContents !== toast.webContents
+    );
+
+  const captureSections = () => {
+    const { doc } = controller.view();
+
+    const sections: readonly SectionSummary[] = doc.sections.map(
+      ({ id, name }) => ({ id, name })
+    );
+
+    return {
+      activeSectionId: doc.activeSectionId,
+      sections,
+    };
+  };
+
+  // The global keys are made further down; this reads their state once they are.
+  const globalKeyState = {
+    unavailable: (): readonly ShortcutId[] => [],
+  };
+
+  // Raw accelerators: the menus format them, and match them against a key pressed while open.
+  const addMenuShortcuts = (): AddMenuShortcuts => {
+    const keys = currentShortcuts();
+
+    return {
+      attachFiles: keys.attachFiles,
+      description: keys.description,
+      due: keys.due,
+      newDrawing: keys.newDrawing,
+      newWindowLink: keys.newWindowLink,
+      steps: keys.steps,
+      takeScreenshot: keys.takeScreenshot,
+      // Unavailable when another app holds the global key: nothing to show.
+      toggleShelf: globalKeyState.unavailable().includes("toggleShelf")
+        ? null
+        : keys.toggleShelf,
+    };
+  };
+
+  const sectionNameFor = (sectionId?: SectionId): string => {
+    const { doc } = controller.view();
+    const target = resolveSectionId(doc, sectionId);
+
+    return (
+      doc.sections.find((section) => section.id === target)?.name ?? "the shelf"
+    );
+  };
+
+  let screenshotContents: WebContents | null = null;
+
+  const archiveWindow = createArchiveWindow({
+    handOff: focusShelf,
+    preload: preloadPath("archive"),
+    url: pageUrl("archive"),
+  });
+
+  const changelogWindow = createChangelogWindow({
+    handOff: focusShelf,
+    preload: preloadPath("changelog"),
+    url: pageUrl("changelog"),
+  });
+
+  // Every release up to the installed one: notes written ahead of a release stay out until it ships.
+  const changelogView = (): ChangelogView => ({
+    current: app.getVersion(),
+    releases: releasesBetween(
+      shelfReleaseNotes(isMac),
+      "0.0.0",
+      app.getVersion()
+    ).map(({ changes, version }) => ({ changes, version })),
+  });
+
+  serveContract(
+    changelogContract,
+    {
+      close: () => {
+        changelogWindow.close();
+      },
+      getView: changelogView,
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => changelogWindow.webContents,
+    }
+  );
+
+  let archiveQuerySeq = 0;
+  let archiveQuery: ArchiveView["initialQuery"] = null;
+
+  const archiveView = (): ArchiveView => ({
+    doc: controller.view().doc,
+    initialQuery: archiveQuery,
+  });
+
   const screenshotCard = createScreenshotWindow({
+    hasOtherVisibleWindow: () =>
+      hasOtherVisibleWindow(screenshotContents ?? undefined),
     preload: preloadPath("screenshot"),
     url: pageUrl("screenshot"),
   });
+
+  screenshotContents = screenshotCard.webContents;
+  menus.watch(screenshotCard.webContents, screenshotCard.dialogParent);
+
+  let captureContents: WebContents | null = null;
+
+  const captureWindow = createCaptureWindow({
+    hasOtherVisibleWindow: () =>
+      hasOtherVisibleWindow(captureContents ?? undefined),
+    preload: preloadPath("capture"),
+    url: pageUrl("capture"),
+  });
+
+  captureContents = captureWindow.webContents;
+  menus.watch(captureWindow.webContents, captureWindow.dialogParent);
 
   // Set once the shelf's IPC server exists; a toast in the shelf, or the native one while it is hidden.
   let notify: (message: string, tone?: NoticeTone) => void = (
@@ -851,12 +1271,14 @@ const start = async (): Promise<void> => {
     writeAttachment: async (png) => await store.writeAttachment(png),
   });
 
-  /** Makes the card's screenshot an item in the section new items go to; the trials' log and the tutorial's screenshot step hear of it. */
-  const addShotItem = (image: ShelfImage) => {
+  /** Makes the card's screenshot an item with the composer's caption, in its section or the one new items go to; the trials' log and the tutorial's screenshot step hear of it. */
+  const addShotItem = (image: ShelfImage, caption: ShotCaption) => {
     const id = controller.apply({
       context: null,
       image,
+      note: caption.note,
       pins: [],
+      sectionId: caption.sectionId,
       source: null,
       type: "addImage",
       via: "screenshot",
@@ -916,12 +1338,16 @@ const start = async (): Promise<void> => {
   const shotSaves = createShotSaves<CardShot>({
     addItem: addShotItem,
     attach: attachShotTo,
+
     card: {
       hide: screenshotCard.hide,
       holdForSave: screenshotCard.holdForSave,
       isVisible: screenshotCard.isVisible,
       show: (view) => {
-        screenshotCard.show(view, shelf.bounds());
+        screenshotCard.show(
+          { ...view, ...captureSections(), shortcuts: addMenuShortcuts() },
+          shelf.bounds()
+        );
       },
       update: screenshotCard.update,
       view: screenshotCard.view,
@@ -931,7 +1357,8 @@ const start = async (): Promise<void> => {
     },
     imageUrl: (current) => insetUrl.shot(current.token),
     item: controller.item,
-    items: () => controller.snapshot().doc.items,
+    // Add to “…” never names an archived item.
+    items: () => activeItems(controller.snapshot().doc),
     notify: (message, tone) => {
       notify(message, tone);
     },
@@ -957,8 +1384,15 @@ const start = async (): Promise<void> => {
 
   let shotSeq = 0;
 
+  // Until when a screenshot taken from Quick Capture is still being saved: its file, on Windows, is no card.
+  let cardsHeldUntil = 0;
+
   const screenshots = createScreenshotWatcher((image, file) => {
-    if (!settings.current().screenshotCards) {
+    if (
+      !settings.current().screenshotCards ||
+      Date.now() < cardsHeldUntil ||
+      screenshotCard.isCaptioned()
+    ) {
       return;
     }
 
@@ -976,7 +1410,7 @@ const start = async (): Promise<void> => {
       widthPx: width,
     });
     e2eLog("screenshotShown");
-  });
+  }, clipboardSequence.read);
 
   handleInsetProtocol({
     // Only images are shown in the shelf; other attached files are never served to a page.
@@ -1007,17 +1441,395 @@ const start = async (): Promise<void> => {
 
   let capturingSelection = false;
 
+  // Set once the shelf's IPC server exists; menus built before then only reach it later.
+  let sendCommand: ((command: ShelfCommand) => void) | null = null;
+
+  // Likewise for the capture page's server.
+  let sendCaptureCommand: ((command: CaptureCommand) => void) | null = null;
+
+  interface CapturedSelection {
+    readonly context: ItemContext | null;
+    readonly html: string | null;
+    readonly text: string;
+  }
+
+  let pendingCapture: {
+    readonly seq: number;
+    readonly selection: CapturedSelection | null;
+    /** Opened from the stash: its Save or Dismiss ends the stash, and its next action replaces it. */
+    readonly fromStash: boolean;
+    readonly draft: CaptureDraft | undefined;
+    readonly error: string | undefined;
+  } | null = null;
+
+  let captureSeq = 0;
+
+  // The draft an attach, drawing, link or screenshot hid; the next open with no new selection brings it back.
+  let captureStash: CaptureStash<CapturedSelection> | null = null;
+
+  const captureViewFor = (
+    state: NonNullable<typeof pendingCapture>
+  ): CaptureView => ({
+    ...captureSections(),
+    draft: state.draft,
+    error: state.error,
+    selection:
+      state.selection === null
+        ? null
+        : { context: state.selection.context, text: state.selection.text },
+    seq: state.seq,
+    shortcuts: addMenuShortcuts(),
+  });
+
+  /** A new selection opens on its own; with none, the stashed draft comes back (and its section with it). */
+  const openCapture = (
+    selection: CapturedSelection | null,
+    error?: string
+  ): void => {
+    // Nothing new to show: the open capture, with whatever it holds, comes forward instead of an empty one.
+    if (
+      selection === null &&
+      error === undefined &&
+      captureWindow.isVisible()
+    ) {
+      captureWindow.focus();
+
+      return;
+    }
+
+    captureSeq += 1;
+
+    const stash = selection === null ? captureStash : null;
+    const sectionId = stash?.sectionId;
+
+    if (
+      sectionId !== undefined &&
+      controller.view().doc.sections.some((section) => section.id === sectionId)
+    ) {
+      controller.apply({ id: sectionId, type: "selectSection" });
+    }
+
+    pendingCapture = {
+      draft: stash === null ? undefined : stashedDraft(stash),
+      error,
+      fromStash: stash !== null,
+      selection: stash?.selection ?? selection,
+      seq: captureSeq,
+    };
+
+    captureWindow.show(captureViewFor(pendingCapture));
+    e2eLog("captureShown");
+  };
+
+  /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
+  const stashDraft = (draft: PageDraft, sectionId?: SectionId): boolean => {
+    if (pendingCapture === null) {
+      return false;
+    }
+
+    const before = captureStash;
+
+    captureStash = nextStash(captureStash, {
+      draft,
+      fromStash: pendingCapture.fromStash,
+      sectionId,
+      selection: pendingCapture.selection,
+    });
+
+    return captureStash !== null && captureStash !== before;
+  };
+
+  // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
+  // The ask now waiting, numbered: an answer to an earlier one that came late must not release it.
+  let draftRequest = 0;
+
+  let draftReply:
+    | ((reply: {
+        readonly draft: PageDraft;
+        readonly sectionId: SectionId | undefined;
+      }) => void)
+    | null = null;
+
+  /**
+   * A new selection is about to replace an open capture that holds a draft: the page hands the draft over and
+   * it waits in the stash, behind the selection, for the next empty open. False when the page didn't answer in
+   * time: the open capture, with its draft, stays as it is and the selection does not replace it.
+   */
+  const stashOpenDraft = async (): Promise<boolean> => {
+    if (
+      pendingCapture === null ||
+      !captureWindow.isVisible() ||
+      !captureWindow.hasDraft()
+    ) {
+      return true;
+    }
+
+    const { seq } = pendingCapture;
+
+    // oxlint-disable-next-line promise/avoid-new -- the answer comes by an IPC event, not a promise.
+    const reply = await new Promise<{
+      readonly draft: PageDraft;
+      readonly sectionId: SectionId | undefined;
+    } | null>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(null);
+      }, 500);
+
+      draftRequest += 1;
+      draftReply = (answer) => {
+        clearTimeout(timer);
+        resolve(answer);
+      };
+
+      sendCaptureCommand?.({ kind: "stashDraft", request: draftRequest });
+    });
+
+    draftReply = null;
+
+    if (reply === null || pendingCapture?.seq !== seq) {
+      return false;
+    }
+
+    stashDraft(reply.draft, reply.sectionId);
+
+    return true;
+  };
+
+  /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
+  const endCapture = (): void => {
+    if (pendingCapture?.fromStash === true) {
+      captureStash = null;
+    }
+
+    pendingCapture = null;
+  };
+
+  /** Saves a picture as an image item: pasted into Quick Capture, or taken from it. */
+  const saveImageItem = async ({
+    image,
+    note,
+    sectionId,
+    via,
+  }: {
+    readonly image: NativeImage;
+    readonly note: string | undefined;
+    readonly sectionId: SectionId | undefined;
+    readonly via: "paste" | "screenshot";
+  }): Promise<ItemId | null> => {
+    const { height, width } = image.getSize();
+    const file = await store.writeAttachment(image.toPNG());
+
+    const id = controller.apply({
+      context: null,
+      image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
+      note,
+      pins: [],
+      sectionId,
+      source: null,
+      type: "addImage",
+      via,
+    });
+
+    if (id !== null) {
+      e2eLog("itemAdded", { itemId: id, kind: "image", via });
+    }
+
+    return id;
+  };
+
+  const takeScreenshots = screenshotTaker(clipboardSequence.read);
+  let screenshotInFlight = false;
+
+  /** The details go on the saved picture; the stashed draft, now saved, needs no keeping unless a newer one took its place. */
+  const keepShotDraft = (
+    saved: ItemId,
+    {
+      details,
+      stash,
+    }: {
+      readonly details: CaptureDetails | null;
+      readonly stash: typeof captureStash;
+    }
+  ): void => {
+    for (const op of detailOps(saved, details ?? {}, randomUUID)) {
+      controller.apply(op);
+    }
+
+    if (stash !== null && captureStash === stash) {
+      // The note and details went on the picture; a selection kept in the draft is not on it, so it stays.
+      captureStash =
+        stash.selection === null ? null : { ...stash, details: null, text: "" };
+    }
+  };
+
+  /** The draft is never lost: it waits in the stash, and comes back now unless a capture is already open. */
+  const reopenAfterShot = (
+    stash: typeof captureStash,
+    message: string
+  ): void => {
+    if ((stash !== null || message !== "") && !captureWindow.isVisible()) {
+      openCapture(null, message === "" ? undefined : message);
+    }
+  };
+
+  /**
+   * Without Screen Recording, macOS's selection tool exits at once and nothing would show why: ask for it first.
+   * The notice is a toast, which outlives the capture panel when System Settings takes the focus.
+   */
+  const refuseWithoutScreenAccess = (): ActionResult | null => {
+    if (permissions.granted("screen")) {
+      return null;
+    }
+
+    permissions.prompt("screen");
+    permissions.openPane("screen");
+
+    const message =
+      "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
+
+    toast.send({ title: message, tone: "failed", type: "notified" });
+
+    return { message, ok: false };
+  };
+
+  /**
+   * Hides Quick Capture and the shelf for the selection, then saves the picture with the note and details.
+   * On a cancel or failure the shelf comes back if it was open, and Quick Capture reopens from the stash
+   * when it was the one asking (and nobody opened it meanwhile).
+   */
+  const takeScreenshot = async (
+    from: {
+      readonly note: string;
+      readonly sectionId: SectionId | undefined;
+      readonly details: CaptureDetails | null;
+      /** The stash holding the page's draft, null when it had nothing to keep. */
+      readonly stash: typeof captureStash;
+    } | null
+  ): Promise<ActionResult> => {
+    if (screenshotInFlight) {
+      return { message: "", ok: false };
+    }
+
+    const refused = refuseWithoutScreenAccess();
+
+    if (refused !== null) {
+      return refused;
+    }
+
+    screenshotInFlight = true;
+    cardsHeldUntil = Number.POSITIVE_INFINITY;
+
+    const shelfWasVisible = shelf.isVisible();
+    const note = from?.note ?? "";
+    const sectionId = from?.sectionId;
+
+    try {
+      // Hidden here, not left to the blur rule, so the two never race.
+      pendingCapture = null;
+      captureWindow.hide({ returnFocus: false });
+      shelf.hide();
+
+      const { png, problem } = await keepConfirmed(
+        await takeScreenshots.take()
+      );
+
+      const image =
+        png === null ? null : nativeImage.createFromBuffer(Buffer.from(png));
+
+      let saved: ItemId | null = null;
+
+      try {
+        saved =
+          image === null || image.isEmpty()
+            ? null
+            : await saveImageItem({
+                image,
+                note,
+                sectionId,
+                via: "screenshot",
+              });
+      } catch (error) {
+        logRejected("takeScreenshot", String(error));
+      }
+
+      if (saved !== null) {
+        if (from !== null) {
+          keepShotDraft(saved, from);
+        }
+
+        try {
+          if (shelfWasVisible) {
+            await showShelf();
+            controller.focus(saved);
+          } else {
+            toast.send({
+              title: `Saved to ${sectionNameFor(sectionId)}`,
+              tone: "done",
+              type: "notified",
+            });
+          }
+        } catch (error) {
+          // The picture is saved; only showing it failed.
+          logRejected("takeScreenshot", String(error));
+        }
+
+        return { ok: true };
+      }
+
+      if (shelfWasVisible) {
+        try {
+          await showShelf();
+        } catch (error) {
+          logRejected("takeScreenshot", String(error));
+        }
+      }
+
+      const message =
+        png === null ? problem : "That screenshot could not be saved.";
+
+      if (from !== null) {
+        reopenAfterShot(from.stash, message);
+      } else if (message !== "") {
+        // Nothing on screen to carry it: the shortcut alone started this.
+        toast.send({ title: message, tone: "failed", type: "notified" });
+      }
+
+      return { message, ok: false };
+    } finally {
+      screenshotInFlight = false;
+      cardsHeldUntil = Date.now() + 3000;
+    }
+  };
+
+  /** Double Shift over one of Inset's own windows: Quick Capture or the shelf hides, the screenshot card ignores it. True when it was. */
+  const tapOverOwnWindow = (): boolean => {
+    if (captureWindow.isFocused()) {
+      pendingCapture = null;
+      captureWindow.hide({ returnFocus: true });
+
+      return true;
+    }
+
+    // Inside the shelf, double Shift only hides it: copying would capture Inset's own text.
+    if (shelf.isFocused()) {
+      shelf.hide();
+
+      return true;
+    }
+
+    return screenshotCard.isFocused();
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
     // The why field has the keyboard: a copy now would copy from it.
-    if (capturingSelection || toast.holdsKeys()) {
+    if (capturingSelection || toast.holdsKeys() || tapOverOwnWindow()) {
       return;
     }
 
-    // Inside the shelf, double Shift only hides it: copying would capture Inset's own text.
-    if (!selectionCapture || shelf.isFocused()) {
-      void toggleShelf();
+    if (!selectionCapture) {
+      openCapture(null);
 
       return;
     }
@@ -1033,13 +1845,15 @@ const start = async (): Promise<void> => {
 
     try {
       const capture = captureSelection({
-        clear: gate.clearForSelection,
+        clear: () => {
+          gate.clearForSelection();
+        },
         copy: keyMonitor.copy,
         content: clipboardContent,
+        front: frontWindowId,
+        unchanged: stillHolds,
         holds: holdsAgainIn,
-        readHtml: readClipboardHtml,
-        readSource: async () => await copySource(await clipboard.read()),
-        readText: async () => await clipboard.readText(),
+        readSelection,
         restore: gate.restore,
         snapshot: snapshotClipboard,
         now: () => performance.now(),
@@ -1059,7 +1873,11 @@ const start = async (): Promise<void> => {
       };
 
       // Sampled alongside the copy, while the app with the selection is in front.
-      const front = frontWindow({ copiedFrom: copiedFrom(), page: true });
+      const front = frontWindow({
+        chatLookups: settings.current().chatLookups,
+        copiedFrom: copiedFrom(),
+        page: true,
+      });
 
       const result = await capture;
 
@@ -1071,6 +1889,21 @@ const start = async (): Promise<void> => {
       });
 
       const problem = selectionProblem(result);
+
+      if (
+        result.kind === "concealed" ||
+        result.kind === "unverified" ||
+        result.kind === "moved"
+      ) {
+        // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
+        controller.setStatus({ problem: null });
+
+        if (problem !== null) {
+          notify(problem, "failed");
+        }
+
+        return;
+      }
 
       if (problem !== null) {
         controller.setStatus({ problem });
@@ -1094,57 +1927,25 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
-        void toggleShelf();
+        openCapture(null);
 
         return;
       }
 
       const { context } = await front;
 
-      const id = controller.apply({
-        context,
-        html: result.html,
-        text: result.text,
-        type: "addText",
-        via: "selection",
-      });
+      if (!(await stashOpenDraft())) {
+        // The open capture keeps its draft; it comes forward instead of being replaced.
+        captureWindow.focus();
 
-      if (id === null) {
         return;
       }
 
-      e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
-      tutorial.complete(SHELF_TASK_IDS.doubleShift);
-
-      if (shelf.isVisible()) {
-        controller.focus(id);
-      } else {
-        const section = controller
-          .view()
-          .doc.sections.find(
-            (candidate) =>
-              candidate.id === controller.view().doc.activeSectionId
-          );
-
-        // The notice says saved, and offers the why field, only once the disk holds it; it says why not when it doesn't.
-        void (async () => {
-          const written = await withinWait(
-            controller.persisted(controller.snapshot().rev),
-            setTimer
-          );
-
-          toast.send(
-            written.ok
-              ? {
-                  item: id,
-                  text: result.text,
-                  title: `Saved to ${section?.name ?? "the shelf"}`,
-                  type: "captured",
-                }
-              : { title: written.message, tone: "failed", type: "notified" }
-          );
-        })();
-      }
+      openCapture({
+        context,
+        html: result.html,
+        text: result.text,
+      });
     } finally {
       capturingSelection = false;
 
@@ -1155,9 +1956,115 @@ const start = async (): Promise<void> => {
     }
   };
 
-  keyMonitor.onDoubleTap(() => {
-    void onDoubleTap();
+  /**
+   * The global shortcuts: Show or hide the shelf, and Save the selection,
+   * which is Double Shift unless the user chose other keys. A key
+   * combination fires while its keys are down, so the copy waits for them.
+   */
+  const globalKeys = createGlobalShortcuts(
+    {
+      register: (accelerator, run) => {
+        try {
+          return globalShortcut.register(accelerator, run);
+        } catch {
+          return false;
+        }
+      },
+      setTaps: keyMonitor.setTaps,
+      unregister: (accelerator) => {
+        globalShortcut.unregister(accelerator);
+      },
+    },
+    {
+      captureSelection: () => {
+        e2eLog("captureKeys");
+        void (async () => {
+          await keyMonitor.released(1000);
+          await onDoubleTap();
+        })();
+      },
+      toggleShelf: () => {
+        e2eLog("toggleKeys");
+
+        // Over Quick Capture the key opens the shelf with the draft, which only the page has.
+        if (captureWindow.isFocused()) {
+          sendCaptureCommand?.({ kind: "openShelf" });
+
+          return;
+        }
+
+        void toggleShelf();
+      },
+    }
+  );
+
+  globalKeyState.unavailable = globalKeys.unavailable;
+
+  globalKeys.apply(currentShortcuts());
+
+  const shortcutsView = (): ShortcutsView => ({
+    keys: currentShortcuts(),
+    unavailable: globalKeys.unavailable(),
   });
+
+  // Set once the menu and the shelf's IPC server exist: they show the keys too.
+  let shortcutsChanged = (): void => {
+    refreshTray();
+  };
+
+  // Recording in Keyboard Shortcuts ends with the window: the global keys come back.
+  shelf.dialogParent.on("blur", () => {
+    if (globalKeys.paused()) {
+      globalKeys.pause(false);
+      shortcutsChanged();
+    }
+  });
+
+  /**
+   * Keeps a change from Keyboard Shortcuts: saved, then every menu, the
+   * tray and the global keys take it. A new global key combination is
+   * tried first, since another app may hold it.
+   */
+  const saveShortcuts = async (
+    change: ShortcutChange
+  ): Promise<ActionResult> => {
+    if (!change.ok) {
+      return { message: change.message, ok: false };
+    }
+
+    const before = currentShortcuts();
+
+    const taken = GLOBAL_SHORTCUT_IDS.flatMap((id) => {
+      const keys = change.keys[id];
+
+      return keys !== null &&
+        keys !== before[id] &&
+        tapOf(keys) === null &&
+        !globalKeys.available(keys)
+        ? [keys]
+        : [];
+    }).at(0);
+
+    if (taken !== undefined) {
+      return {
+        message: `Another app already uses ${bindingText(taken, isMac)}. Choose other keys.`,
+        ok: false,
+      };
+    }
+
+    try {
+      await settings.update({ shortcuts: change.overrides });
+    } catch (error) {
+      // The store keeps the change for this run.
+      console.warn(`Shortcuts not saved: ${errorMessage(error)}`);
+    }
+
+    globalKeys.apply(currentShortcuts());
+    shortcutsChanged();
+    e2eLog("shortcutsChanged", { keys: currentShortcuts() });
+
+    return { ok: true };
+  };
 
   // Context recall: the front window, read after a click or shortcut settles, and a pill when open items came from it.
   const recall = createContextRecall({
@@ -1271,10 +2178,17 @@ const start = async (): Promise<void> => {
     notify(message, tone);
   };
 
-  /** Adds files in the order given; the last one added is shown, and a notice says how it went. */
-  const addFiles = async (paths: readonly string[]): Promise<void> => {
+  /**
+   * Adds files in the order given; the last one added is shown, and a notice
+   * says how it went. Fails, naming each file that couldn't be added, when
+   * any couldn't.
+   */
+  const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
     // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter((filePath) => !staging.contains(filePath));
+    const outside = paths.filter(
+      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
+    );
+
     const prepared = await Promise.all(outside.map(prepareFile));
     let lastId: ItemId | null = null;
     let added = 0;
@@ -1295,13 +2209,17 @@ const start = async (): Promise<void> => {
       controller.focus(lastId);
     }
 
+    const problems = prepared.flatMap((op) =>
+      "problem" in op ? [op.problem] : []
+    );
+
     if (outside.length > 0) {
-      await noticeAdded(
-        added,
-        outside.length,
-        prepared.flatMap((op) => ("problem" in op ? [op.problem] : []))
-      );
+      await noticeAdded(added, outside.length, problems);
     }
+
+    return problems.length === 0
+      ? { ok: true }
+      : { message: problems.join(" "), ok: false };
   };
 
   /** A picture pasted or dropped in without a file (copied from a page) becomes an image item. */
@@ -1351,20 +2269,24 @@ const start = async (): Promise<void> => {
     await noticeAdded(id === null ? 0 : 1, 1, [], "picture");
   };
 
-  /** Drags an image (with its pin drawn in) or a file out of the shelf as a named file. */
-  const dragOut = async (id: ItemId): Promise<void> => {
+  /** Drags an image (with its pin drawn in) or a file out of a window as a named file. */
+  const dragOut = async (id: ItemId, contents: WebContents): Promise<void> => {
     const item = controller.item(id);
 
     if (item?.kind === "file") {
       const stored = store.attachmentPath(item.file.stored);
 
       if (stored !== null) {
-        const file = staging.copy(id, item.file.name, stored);
+        try {
+          const file = staging.copy(id, item.file.name, stored);
 
-        shelf.webContents.startDrag({
-          file,
-          icon: await app.getFileIcon(file, { size: "normal" }),
-        });
+          contents.startDrag({
+            file,
+            icon: await app.getFileIcon(file, { size: "normal" }),
+          });
+        } catch (error) {
+          console.warn("Could not stage the dragged file.", error);
+        }
       }
 
       return;
@@ -1377,22 +2299,31 @@ const start = async (): Promise<void> => {
       item?.kind === "image" && file !== null ? exportImage(item, file) : null;
 
     if (item?.kind === "image" && exported !== null) {
-      shelf.webContents.startDrag({
+      contents.startDrag({
         file: staging.write(id, exportFileName(item.note), exported.png),
         icon: exported.image.resize({ width: 128 }),
       });
     }
   };
 
-  const pickFiles = async (): Promise<void> => {
-    const picked = await dialog.showOpenDialog(shelf.dialogParent, {
+  /** True when files were chosen, false on a cancel. The added files' notice says how it went. */
+  const pickFiles = async (): Promise<boolean> => {
+    const openOptions: OpenDialogOptions = {
       properties: ["openFile", "multiSelections"],
       title: "Attach Files",
-    });
+    };
 
-    if (!picked.canceled && picked.filePaths.length > 0) {
-      await addFiles(picked.filePaths);
+    const picked = await (shelf.isVisible()
+      ? dialog.showOpenDialog(shelf.dialogParent, openOptions)
+      : dialog.showOpenDialog(openOptions));
+
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return false;
     }
+
+    await addFiles(picked.filePaths);
+
+    return true;
   };
 
   const copies = createCopyCommands({
@@ -1411,10 +2342,12 @@ const start = async (): Promise<void> => {
     onCopied: (ids, kind) => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
-      // Checked off as the items are now: one checked off while the copy waited stays checked.
+      // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
-          if (controller.item(id)?.done === false) {
+          const item = controller.item(id);
+
+          if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
           }
         }
@@ -1437,9 +2370,17 @@ const start = async (): Promise<void> => {
     stageFile: (item) => {
       const stored = store.attachmentPath(item.file.stored);
 
-      return stored === null
-        ? null
-        : staging.copy(item.id, item.file.name, stored);
+      if (stored === null) {
+        return null;
+      }
+
+      try {
+        return staging.copy(item.id, item.file.name, stored);
+      } catch (error) {
+        console.warn("Could not stage the file to copy.", error);
+
+        return null;
+      }
     },
   });
 
@@ -1618,9 +2559,6 @@ const start = async (): Promise<void> => {
     pickerServer.emit("view", view);
   };
 
-  // Set once the shelf's IPC server exists; menus built before then only reach it later.
-  let sendCommand: ((command: ShelfCommand) => void) | null = null;
-
   /** Window › Float on Top; the menu bar and the shelf's ⋯ show the status. */
   const setFloatOnTop = (on: boolean): void => {
     shelf.setFloatOnTop(on);
@@ -1739,11 +2677,13 @@ const start = async (): Promise<void> => {
       if (shelf.isVisible()) {
         shelf.focus();
       } else {
-        void showShelf({ dock: isMac });
+        // The held update waits for a normal opening, not the quit prompt.
+        void showShelf({ dock: isMac, offerUpdate: false });
       }
     },
     quitting: (busy) => {
       drawing.setQuitting(busy);
+      updateRestChanged();
 
       // Only a cancelled quit goes back to idle: a reopen it carried is no longer armed.
       if (!busy) {
@@ -1787,6 +2727,7 @@ const start = async (): Promise<void> => {
   const exitNow = (): void => {
     keyMonitor.stop();
     screenshots.stop();
+    clipboardSequence.stop();
     staging.clear();
     globalShortcut.unregisterAll();
     app.exit(0);
@@ -2233,13 +3174,126 @@ const start = async (): Promise<void> => {
     },
   };
 
+  const openItemLink = ({
+    id,
+    url,
+  }: {
+    readonly id: ItemId;
+    readonly url?: string;
+  }): void => {
+    const item = controller.item(id);
+    const fromApp = openingApp(item?.context ?? null, isMac);
+
+    // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
+    if (url === undefined && fromApp !== null) {
+      void openInApp(
+        fromApp,
+        item?.context ?? null,
+        settings.current().chatLookups
+      );
+
+      return;
+    }
+
+    // Only the item's own page or a link in it opens, and only as a web page (http or https).
+    const target =
+      url === undefined
+        ? (item?.context?.url ?? null)
+        : itemAddresses(item, url).find((known) => known === url);
+
+    if (target !== undefined && target !== null && isPageAddress(target)) {
+      void shell.openExternal(target);
+    }
+  };
+
+  const reopenItemWindows = ({
+    id,
+    windowId,
+  }: {
+    readonly id: ItemId;
+    readonly windowId?: WindowRef["id"];
+  }): void => {
+    const windows = controller.item(id)?.windows ?? [];
+
+    for (const window of windows) {
+      if (windowId === undefined || window.id === windowId) {
+        reopenWindow(window);
+      }
+    }
+  };
+
+  const runNativeEdit = (
+    contents: WebContents,
+    action: "copy" | "undo" | "redo" | "selectAll"
+  ): void => {
+    if (action === "copy") {
+      gate.copySelection(contents);
+    } else if (action === "selectAll") {
+      contents.selectAll();
+    } else if (action === "redo") {
+      contents.redo();
+    } else {
+      contents.undo();
+    }
+  };
+
+  const archiveServer = serveContract(
+    archiveContract,
+    {
+      apply: (op) => {
+        // Only the emptied items' staged copies go: a file copied from the shelf may still be on the clipboard.
+        const emptied =
+          op.type === "emptyArchive"
+            ? archivedItems(controller.view().doc).map((item) => item.id)
+            : [];
+
+        controller.apply(op);
+
+        if (op.type === "remove") {
+          staging.clear(op.id);
+        }
+
+        for (const id of emptied) {
+          staging.clear(id);
+        }
+      },
+      close: () => {
+        archiveWindow.close();
+      },
+      copy: copies.copy,
+      getView: archiveView,
+      menuOpen: (open) => {
+        menus.set(archiveWindow.webContents, open);
+      },
+      nativeEdit: (action) => {
+        runNativeEdit(archiveWindow.webContents, action);
+      },
+      openLink: openItemLink,
+      reopenWindow: reopenItemWindows,
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => archiveWindow.webContents,
+    }
+  );
+
+  const openArchive = (query?: string): void => {
+    if (query !== undefined) {
+      archiveQuerySeq += 1;
+      archiveQuery = { query, seq: archiveQuerySeq };
+      archiveServer.emit("view", archiveView());
+    }
+
+    archiveWindow.open();
+  };
+
   const shelfServer = serveContract(
     shelfContract,
     {
       ...attachmentHandlers,
-      addFiles: (paths) => {
-        void addFiles(paths);
-      },
+      addFiles,
       apply: (op) => {
         controller.apply(op);
 
@@ -2257,6 +3311,7 @@ const start = async (): Promise<void> => {
       copy: copies.copy,
       copyDetails: copies.copyDetails,
       copyList: copies.copyList,
+      copySource: copies.copySource,
       copyWithLink: copies.copyWithLink,
       linkWindows: (id) => {
         openPicker(id);
@@ -2264,15 +3319,7 @@ const start = async (): Promise<void> => {
       newWindowLink: () => {
         openPicker(null);
       },
-      reopenWindow: ({ id, windowId }) => {
-        const windows = controller.item(id)?.windows ?? [];
-
-        for (const window of windows) {
-          if (windowId === undefined || window.id === windowId) {
-            reopenWindow(window);
-          }
-        }
-      },
+      reopenWindow: reopenItemWindows,
       dismissProblem: () => {
         controller.setStatus({ problem: null });
       },
@@ -2297,16 +3344,27 @@ const start = async (): Promise<void> => {
       noticeShown: ({ message, tone }) => {
         e2eLog("noticeShown", { text: message, tone, via: "shelf" });
       },
-      nativeEdit: (action) => {
-        if (action === "copy") {
-          gate.copySelection(shelf.webContents);
-        } else if (action === "selectAll") {
-          shelf.webContents.selectAll();
-        } else if (action === "redo") {
-          shelf.webContents.redo();
-        } else {
-          shelf.webContents.undo();
+      getShortcuts: shortcutsView,
+      recordingShortcut: (on) => {
+        globalKeys.pause(on);
+
+        if (!on) {
+          // The keys are tried again: the sheet and the tray learn which ones work.
+          shortcutsChanged();
         }
+
+        e2eLog("recordingShortcut", { on });
+      },
+      setShortcut: async ({ binding, id }) =>
+        await saveShortcuts(
+          changeShortcut(settings.current().shortcuts, id, binding, isMac)
+        ),
+      resetShortcut: async (id) =>
+        await saveShortcuts(
+          resetShortcut(settings.current().shortcuts, id, isMac)
+        ),
+      nativeEdit: (action) => {
+        runNativeEdit(shelf.webContents, action);
       },
       newDrawing,
       openHelp,
@@ -2320,26 +3378,9 @@ const start = async (): Promise<void> => {
         // oxlint-disable-next-line no-use-before-define -- the onboarding is made once the quit path it reopens through exists.
         onboarding.open("accessibility");
       },
-      openLink: ({ id, url }) => {
-        const item = controller.item(id);
-        const fromApp = openingApp(item?.context ?? null, isMac);
-
-        // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
-        if (url === undefined && fromApp !== null) {
-          void openInApp(fromApp, item?.context ?? null);
-
-          return;
-        }
-
-        // Only the item's own page or a link in it opens: a web page, or a page from a file.
-        const target =
-          url === undefined
-            ? (item?.context?.url ?? null)
-            : itemAddresses(item, url).find((known) => known === url);
-
-        if (target !== undefined && target !== null && isPageAddress(target)) {
-          void shell.openExternal(target);
-        }
+      openLink: openItemLink,
+      openArchive: (query) => {
+        openArchive(query);
       },
       openSettings: () => {
         settingsWindow.open();
@@ -2351,8 +3392,14 @@ const start = async (): Promise<void> => {
       showMeAround: () => {
         tutorial.showMeAround();
       },
+      whatsNew: () => {
+        tutorial.showWhatsNew();
+      },
+      openChangelog: () => {
+        changelogWindow.open();
+      },
       startDrag: (id) => {
-        void dragOut(id);
+        void dragOut(id, shelf.webContents);
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -2377,6 +3424,30 @@ const start = async (): Promise<void> => {
     drawingServer.emit("confirmClose", drawingSaves.kept());
   });
 
+  /** The card is done with its screenshot because the user went on from it in another window: it goes without taking the keyboard back. */
+  const leaveShot = (seq: number): boolean => {
+    const current = shotSaves.current(seq);
+
+    if (current === null) {
+      return false;
+    }
+
+    shotSaves.done(current, { returnFocus: false });
+
+    return true;
+  };
+
+  /** The card and its screenshot go, by a menu choice made while the card has the keyboard. */
+  const closeShot = (returnFocus: boolean): void => {
+    const current = shotSaves.shot();
+
+    if (current === null) {
+      screenshotCard.hide({ returnFocus });
+    } else {
+      shotSaves.done(current, { returnFocus });
+    }
+  };
+
   const screenshotServer = serveContract(
     screenshotContract,
     {
@@ -2391,9 +3462,9 @@ const start = async (): Promise<void> => {
           shotAdded("item", id);
         })();
       },
-      addToShelf: (seq) => {
+      addToShelf: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const id = await shotSaves.addToShelf(seq, { note, sectionId });
 
           if (id === null) {
             return;
@@ -2406,9 +3477,9 @@ const start = async (): Promise<void> => {
           shotAdded("shelf", id);
         })();
       },
-      annotate: (seq) => {
+      annotate: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await shotSaves.addToShelf(seq);
+          const id = await shotSaves.addToShelf(seq, { note, sectionId });
 
           // Not saved: the card says why and offers Retry.
           if (id === null) {
@@ -2425,6 +3496,11 @@ const start = async (): Promise<void> => {
           controller.focus(id);
           await openImage(id);
         })();
+      },
+      attachFiles: (seq) => {
+        if (leaveShot(seq)) {
+          void pickFiles();
+        }
       },
       copy: (seq) => {
         const current = shotSaves.current(seq);
@@ -2462,6 +3538,24 @@ const start = async (): Promise<void> => {
         }
       },
       hover: screenshotCard.hover,
+      menuOpen: (open) => {
+        menus.set(screenshotCard.webContents, open);
+      },
+      newDrawing: (seq) => {
+        if (leaveShot(seq)) {
+          newDrawing();
+        }
+      },
+      newWindowLink: (seq) => {
+        if (leaveShot(seq)) {
+          openPicker(null);
+        }
+      },
+      openShelf: (seq) => {
+        if (leaveShot(seq)) {
+          void showShelf();
+        }
+      },
       tutorial: (action) => {
         tutorial.act("screenshot", action);
       },
@@ -2490,6 +3584,9 @@ const start = async (): Promise<void> => {
           }
         })();
       },
+      selectSection: (id) => {
+        controller.apply({ id, type: "selectSection" });
+      },
       startDrag: (seq) => {
         const current = shotSaves.current(seq);
 
@@ -2506,6 +3603,12 @@ const start = async (): Promise<void> => {
           icon: current.image.resize({ width: 128 }),
         });
       },
+      captioned: (on) => {
+        screenshotCard.captioned(on);
+      },
+      typing: (active) => {
+        screenshotCard.typing(active);
+      },
     },
     {
       appOrigin: appOrigin(),
@@ -2517,6 +3620,341 @@ const start = async (): Promise<void> => {
 
   screenshotCard.onView((view) => {
     screenshotServer.emit("view", view);
+  });
+
+  /**
+   * The saved notice for a selection Quick Capture kept, once the disk holds
+   * it. It offers the why field only while the item has no description; it
+   * says why not when the disk doesn't hold it.
+   */
+  const noticeCaptured = (id: ItemId, text: string, title: string): void => {
+    void (async () => {
+      const written = await withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      );
+
+      if (!written.ok) {
+        toast.send({
+          title: written.message,
+          tone: "failed",
+          type: "notified",
+        });
+
+        return;
+      }
+
+      toast.send(
+        controller.item(id)?.description === ""
+          ? { item: id, text, title, type: "captured" }
+          : { title, tone: "done", type: "notified" }
+      );
+    })();
+  };
+
+  const submitCapture = ({
+    description,
+    due,
+    keepSelection,
+    sectionId,
+    seq,
+    steps,
+    text,
+  }: CaptureDetails & {
+    readonly keepSelection: boolean;
+    readonly sectionId: SectionId;
+    readonly seq: number;
+    readonly text: string;
+  }): CaptureSubmitResult => {
+    // Apply what the Description, Next Steps and Due fields hold to the item just added.
+    const applyDetails = (
+      id: ItemId | null,
+      explicit: string | undefined
+    ): void => {
+      if (id !== null) {
+        for (const op of detailOps(
+          id,
+          { description: explicit, due, steps },
+          randomUUID
+        )) {
+          controller.apply(op);
+        }
+      }
+    };
+
+    if (pendingCapture?.seq !== seq) {
+      return { message: "This capture is no longer active.", ok: false };
+    }
+
+    if (pendingCapture.selection !== null && keepSelection) {
+      const selected = pendingCapture.selection.text;
+
+      const id = controller.apply({
+        context: pendingCapture.selection.context,
+        description: mergeDescription(text, description ?? ""),
+        html: pendingCapture.selection.html,
+        sectionId,
+        text: pendingCapture.selection.text,
+        type: "addText",
+        via: "selection",
+      });
+
+      // The explicit Description already went into the merged one.
+      applyDetails(id, undefined);
+
+      endCapture();
+      captureWindow.hide({ returnFocus: true });
+      tutorial.complete(SHELF_TASK_IDS.doubleShift);
+
+      if (id !== null) {
+        e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
+      }
+
+      if (shelf.isVisible()) {
+        if (id !== null) {
+          controller.focus(id);
+        }
+      } else if (id !== null) {
+        noticeCaptured(id, selected, `Saved to ${sectionNameFor(sectionId)}`);
+      }
+
+      return { ok: true };
+    }
+
+    const entry = parseComposer(text);
+
+    if (entry.kind === "empty") {
+      return { message: "", ok: false };
+    }
+
+    if (entry.kind === "section") {
+      controller.apply({ name: entry.name, type: "addSection" });
+
+      return { keepOpen: true, ok: true };
+    }
+
+    const id = controller.apply({
+      context: null,
+      html: null,
+      sectionId,
+      text: entry.text.slice(0, TEXT_MAX),
+      type: "addText",
+      via: "typed",
+    });
+
+    applyDetails(id, description);
+
+    endCapture();
+    captureWindow.hide({ returnFocus: true });
+
+    if (id !== null) {
+      e2eLog("itemAdded", { itemId: id, kind: "text", via: "typed" });
+    }
+
+    if (shelf.isVisible()) {
+      if (id !== null) {
+        controller.focus(id);
+      }
+    } else {
+      notify(`Saved to ${sectionNameFor(sectionId)}`);
+    }
+
+    return { ok: true };
+  };
+
+  /** Sends a menu choice to the shelf, showing it first, since it acts on the shelf's own state. */
+  const commandShelf = async (command: ShelfCommand): Promise<void> => {
+    if (!shelf.isFocused()) {
+      await showShelf();
+    }
+
+    sendCommand?.(command);
+  };
+
+  const captureServer = serveContract(
+    captureContract,
+    {
+      // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file.
+      addFiles: async (paths) => await addFiles(paths),
+      attachFiles: ({ draft, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return;
+        }
+
+        const stashed = stashDraft(draft);
+
+        pendingCapture = null;
+        captureWindow.hide({ returnFocus: false });
+        void (async () => {
+          // A cancel goes straight back to the draft; added files leave it for the next open.
+          if (!(await pickFiles()) && stashed && !captureWindow.isVisible()) {
+            openCapture(null);
+          }
+        })();
+      },
+      dismiss: (seq) => {
+        if (pendingCapture?.seq === seq) {
+          endCapture();
+          captureWindow.hide({ returnFocus: true });
+        }
+      },
+      fitHeight: captureWindow.fitHeight,
+      getView: () => captureWindow.view(),
+      menuOpen: (open) => {
+        menus.set(captureWindow.webContents, open);
+      },
+      newDrawing: ({ draft, seq }) => {
+        if (pendingCapture?.seq === seq) {
+          stashDraft(draft);
+          pendingCapture = null;
+          captureWindow.hide({ returnFocus: false });
+          newDrawing();
+        }
+      },
+      newWindowLink: ({ draft, seq }) => {
+        if (pendingCapture?.seq === seq) {
+          stashDraft(draft);
+          pendingCapture = null;
+          captureWindow.hide({ returnFocus: false });
+          openPicker(null);
+        }
+      },
+      openShelf: ({ draft, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return;
+        }
+
+        // The shelf's composer takes plain text only: with details or a kept selection, Capture stays up beside it.
+        if (
+          (draft.details !== null && hasDetails(draft.details)) ||
+          (draft.keepSelection && pendingCapture.selection !== null)
+        ) {
+          void showShelf();
+
+          return;
+        }
+
+        // A trailing #tag picks the section the note goes to, as a save would.
+        const found = sectionTag(draft.text, captureSections().sections);
+        const text = found?.text ?? draft.text;
+        const hasDraft = text.trim() !== "";
+
+        // The walkthrough swallows shelf commands: capture stays, keeping the draft.
+        if (hasDraft && tutorial.walking()) {
+          return;
+        }
+
+        if (found !== null) {
+          controller.apply({ id: found.sectionId, type: "selectSection" });
+        }
+
+        // Capture hides only once the shelf has the draft; a failure leaves it open with the draft.
+        void (async () => {
+          try {
+            await commandShelf(
+              hasDraft ? { kind: "newNote", text } : { kind: "newNote" }
+            );
+          } catch (error) {
+            logRejected("openShelf", String(error));
+
+            return;
+          }
+
+          if (pendingCapture?.seq === seq) {
+            endCapture();
+            captureWindow.hide({ returnFocus: false });
+          }
+        })();
+      },
+      pasteImage: async ({ bytes, note, sectionId, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return { message: "This capture is no longer active.", ok: false };
+        }
+
+        const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+
+        if (image.isEmpty()) {
+          return {
+            message: "The pasted data is not an image Inset can read.",
+            ok: false,
+          };
+        }
+
+        const id = await saveImageItem({
+          image,
+          note,
+          sectionId,
+          via: "paste",
+        });
+
+        // The note went on the picture; the page clears it and keeps the details and the selection.
+        if (shelf.isVisible()) {
+          if (id !== null) {
+            controller.focus(id);
+          }
+        } else {
+          notify(`Saved to ${sectionNameFor(sectionId)}`);
+        }
+
+        return { ok: true };
+      },
+      createSection: ({ name }) => {
+        controller.apply({ name, type: "addSection" });
+      },
+      selectSection: (id) => {
+        controller.apply({ id, type: "selectSection" });
+      },
+      setHasDraft: captureWindow.setHasDraft,
+      stashDraft: ({ draft, request, sectionId, seq }) => {
+        // Only the answer to the ask now waiting counts.
+        if (pendingCapture?.seq === seq && request === draftRequest) {
+          draftReply?.({ draft, sectionId });
+        }
+      },
+      // `draft` is the raw text (its #tag too) and details, kept aside; `note` and `sectionId` are what is saved.
+      takeScreenshot: async ({ draft, note, sectionId, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return { message: "This capture is no longer active.", ok: false };
+        }
+
+        if (screenshotInFlight) {
+          return { message: "", ok: false };
+        }
+
+        // Before the draft is put aside: a refusal leaves nothing stashed behind.
+        const refused = refuseWithoutScreenAccess();
+
+        if (refused !== null) {
+          return refused;
+        }
+
+        return await takeScreenshot({
+          details: draft.details,
+          note: note ?? "",
+          sectionId,
+          stash: stashDraft(draft, sectionId) ? captureStash : null,
+        });
+      },
+      submit: submitCapture,
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => captureWindow.webContents,
+    }
+  );
+
+  sendCaptureCommand = (command) => {
+    captureServer.emit("command", command);
+  };
+
+  captureWindow.onView((view) => {
+    captureServer.emit("view", view);
+
+    if (view === null) {
+      pendingCapture = null;
+    }
   });
 
   const toastServer = serveContract(
@@ -2650,20 +4088,13 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Sends a menu choice to the shelf, showing it first, since it acts on the shelf's own state. */
-  const commandShelf = async (command: ShelfCommand): Promise<void> => {
-    if (!shelf.isFocused()) {
-      await showShelf();
-    }
-
-    sendCommand(command);
-  };
-
-  const updater = createUpdater();
-
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
-      quitHold.request(updater.restart);
+      quitHold.request(() => {
+        // A rejected update leaves the app running: the quit guard lets go of the drawing,
+        // and the next Restart or quit runs the save checks again.
+        updater.restart(quitHold.resume);
+      });
     }
   };
 
@@ -2677,10 +4108,15 @@ const start = async (): Promise<void> => {
       doc.sections,
       doc.activeSectionId,
       doc.items.some(
-        (item) => item.done && item.sectionId === doc.activeSectionId
+        (item) =>
+          !isArchived(item) &&
+          item.done &&
+          item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
       updater.state(),
+      currentShortcuts(),
+      archiveWindow.isFocused(),
     ]);
 
     if (shown === builtMenu) {
@@ -2693,26 +4129,47 @@ const start = async (): Promise<void> => {
       Menu.buildFromTemplate(
         heldMenuTemplate(
           {
+            archiveFocused: archiveWindow.isFocused(),
             doc,
             floatOnTop: status.floatOnTop,
+            keys: currentShortcuts(),
             update: updater.state(),
             setUpPermissions: isMac,
           },
           {
             checkForUpdates: updater.check,
+            downloadUpdate: updater.download,
             clearDone: () => {
               void commandShelf({ kind: "clearDone" });
             },
             item: (action) => {
-              void commandShelf({ action, kind: "item" });
+              // The Archive has no copy variants; the shelf would show itself and copy something else.
+              const archiveCopy =
+                archiveWindow.isFocused() &&
+                (action === "copyDetails" ||
+                  action === "copyWithLink" ||
+                  action === "copyList");
+
+              if (!archiveCopy) {
+                void commandShelf({ action, kind: "item" });
+              }
             },
             closeWindow: () => {
-              if (drawing.isFocused()) {
+              if (captureWindow.isFocused()) {
+                endCapture();
+                captureWindow.hide({ returnFocus: true });
+              } else if (screenshotCard.isFocused()) {
+                closeShot(true);
+              } else if (drawing.isFocused()) {
                 drawing.requestClose();
               } else if (onboardingWindow.isFocused()) {
                 onboarding.close();
               } else if (picker.isFocused()) {
                 picker.close();
+              } else if (archiveWindow.isFocused()) {
+                archiveWindow.close();
+              } else if (changelogWindow.isFocused()) {
+                changelogWindow.close();
               } else if (settingsWindow.isFocused()) {
                 settingsWindow.close();
               } else {
@@ -2723,41 +4180,97 @@ const start = async (): Promise<void> => {
               // Try it: the ⌘C that Double Shift sends copies the onboarding's sample text.
               if (onboardingWindow.isFocused()) {
                 onboardingWindow.webContents.copy();
+              } else if (captureWindow.isFocused()) {
+                captureWindow.webContents.copy();
+              } else if (screenshotCard.isFocused()) {
+                screenshotCard.webContents.copy();
+              } else if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "copy" });
               } else {
                 sendCommand?.({ kind: "copy" });
               }
             },
-            // The shelf knows what is picked: the picked items, else the section's open ones.
+            // The shelf knows what is picked: the picked items, else the section's open ones. The Archive copies no lists.
             copyAsList: () => {
-              void commandShelf({ action: "copyList", kind: "item" });
+              if (!archiveWindow.isFocused()) {
+                void commandShelf({ action: "copyList", kind: "item" });
+              }
             },
             find: () => {
-              void commandShelf({ kind: "find" });
+              if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "find" });
+              } else {
+                void commandShelf({ kind: "find" });
+              }
             },
             selectAll: () => {
               if (shelf.isFocused()) {
                 sendCommand?.({ kind: "selectAll" });
               } else {
-                // Settings and the drawing's text field keep their own Select All.
+                // Settings, the Archive and the drawing's text field keep their own Select All.
                 BrowserWindow.getFocusedWindow()?.webContents.selectAll();
               }
             },
-            newDrawing,
+            newDrawing: () => {
+              if (captureWindow.isFocused()) {
+                sendCaptureCommand?.({ kind: "newDrawing" });
+              } else {
+                newDrawing();
+              }
+            },
             newNote: () => {
-              void commandShelf({ kind: "newNote" });
+              // Quick Capture already is a new note.
+              if (!captureWindow.isFocused()) {
+                void commandShelf({ kind: "newNote" });
+              }
             },
             field: (field) => {
               // The drawing window has no fields: its ⌘D duplicates the selection, as in Excalidraw.
               if (drawing.isFocused()) {
-                if (field === "description") {
+                // Only ⌘D duplicates: Description's own keys, once moved, do nothing here.
+                if (
+                  field === "description" &&
+                  currentShortcuts().description ===
+                    SHORTCUTS.description.default
+                ) {
                   drawingServer.emit("edit", "duplicate");
                 }
+              } else if (captureWindow.isFocused()) {
+                // Quick Capture holds the note: its page adds the field, instead of the shelf popping over it.
+                sendCaptureCommand?.({ kind: field });
               } else {
                 void commandShelf({ field, kind: "field" });
               }
             },
             newWindowLink: () => {
-              openPicker(null);
+              if (captureWindow.isFocused()) {
+                sendCaptureCommand?.({ kind: "newWindowLink" });
+              } else {
+                openPicker(null);
+              }
+            },
+            takeScreenshot: () => {
+              // A visible capture, focused or not, holds a note: its page supplies it.
+              if (captureWindow.isVisible()) {
+                // The page answers with its own takeScreenshot, carrying the note.
+                sendCaptureCommand?.({ kind: "takeScreenshot" });
+              } else {
+                void takeScreenshot(null);
+              }
+            },
+            attachFiles: () => {
+              if (captureWindow.isFocused()) {
+                // The page answers with its own attachFiles(seq), which hides it.
+                sendCaptureCommand?.({ kind: "attachFiles" });
+
+                return;
+              }
+
+              if (screenshotCard.isFocused()) {
+                closeShot(false);
+              }
+
+              void pickFiles();
             },
             showShortcuts: () => {
               void commandShelf({ kind: "shortcuts" });
@@ -2770,6 +4283,9 @@ const start = async (): Promise<void> => {
               controller.apply({ id, type: "selectSection" });
             },
             setFloatOnTop,
+            openArchive: () => {
+              openArchive();
+            },
             openSettings: settingsWindow.open,
             restartToUpdate,
             redo: () => {
@@ -2794,9 +4310,22 @@ const start = async (): Promise<void> => {
                 tutorial.showMeAround();
               })();
             },
+            whatsNew: () => {
+              tutorial.showWhatsNew();
+              void showShelf();
+            },
+            changelog: () => {
+              changelogWindow.open();
+            },
             undo: () => {
               if (drawing.isFocused()) {
                 drawingServer.emit("edit", "undo");
+              } else if (captureWindow.isFocused()) {
+                captureWindow.webContents.undo();
+              } else if (screenshotCard.isFocused()) {
+                screenshotCard.webContents.undo();
+              } else if (archiveWindow.isFocused()) {
+                archiveServer.emit("command", { kind: "undo" });
               } else {
                 sendCommand?.({ kind: "undo" });
               }
@@ -2815,20 +4344,106 @@ const start = async (): Promise<void> => {
     }
   };
 
+  const refreshFloatingViews = (): void => {
+    const captureView = captureWindow.view();
+
+    if (captureView !== null) {
+      captureWindow.update({
+        ...captureView,
+        ...captureSections(),
+        shortcuts: addMenuShortcuts(),
+      });
+    }
+
+    const screenshotView = screenshotCard.view();
+
+    if (screenshotView !== null) {
+      screenshotCard.update({
+        ...screenshotView,
+        ...captureSections(),
+        shortcuts: addMenuShortcuts(),
+      });
+    }
+  };
+
   refreshAppMenu();
+  // The menu follows the focused window: the Archive turns off the copies it can't make.
+  app.on("browser-window-focus", refreshAppMenu);
+  app.on("browser-window-blur", refreshAppMenu);
+  shortcutsChanged = () => {
+    emitTutorial();
+    refreshAppMenu();
+    refreshTray();
+    refreshFloatingViews();
+    shelfServer.emit("shortcuts", shortcutsView());
+  };
+
   updater.subscribe((next, previous) => {
     refreshTray();
     refreshAppMenu();
 
-    const notice = updateNotice(previous, next);
+    const quiet = automaticCheck.active();
+    const offered = automaticCheck.observe(next);
+
+    if (next.kind === "downloading" && previous.kind === "available") {
+      const keep = channelToKeep(
+        settings.current(),
+        app.getVersion(),
+        next.version
+      );
+
+      if (keep !== null) {
+        void (async () => {
+          try {
+            await settings.update({ updateChannel: keep });
+          } catch (error) {
+            console.warn(`Update channel not saved: ${errorMessage(error)}`);
+          }
+        })();
+      }
+    }
+
+    // An update the prompt offers needs no notice as well.
+    const notice =
+      quiet || offered !== null ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
     }
+
+    // A refresh found the latest release while the shelf stayed closed.
+    if (previous.kind === "available" && next.kind === "available") {
+      heldOffer.hold(next.version);
+    }
+
+    if (offered?.timing === "now") {
+      void offerUpdate(offered.version);
+    } else if (offered !== null) {
+      heldOffer.hold(offered.version);
+    }
+
+    // The user chose to update: once the download is ready, restart into it.
+    // A Quit the user already chose keeps its own outcome: the update then waits for Restart.
+    const restartInto = installAfterDownload;
+
+    installAfterDownload = restartChoice(installAfterDownload, next);
+
+    if (
+      restartInto !== null &&
+      next.kind === "ready" &&
+      !quitHold.pending() &&
+      !quitHold.exiting()
+    ) {
+      restartToUpdate();
+    }
+
+    updateRestChanged();
   });
   controller.subscribe(() => {
     shelfServer.emit("view", viewWithHere());
     shotSaves.retarget();
+    refreshFloatingViews();
+    archiveServer.emit("view", archiveView());
     refreshTray();
     refreshAppMenu();
   });
@@ -2854,17 +4469,12 @@ const start = async (): Promise<void> => {
   });
   // A hidden shelf's selection is no target the user can know.
   shelf.onHidden(() => {
+    // An opening that closed before a refresh finished no longer counts: the offer waits for the next.
+    openedDuringRefresh = false;
     e2eLog("shelfHidden");
     refreshTray();
     shotSaves.retarget();
   });
-
-  const shortcutsRegistered = globalShortcut.register(
-    TOGGLE_ACCELERATOR,
-    () => {
-      void toggleShelf();
-    }
-  );
 
   const run = (action: TrayAction): void => {
     switch (action) {
@@ -2899,6 +4509,22 @@ const start = async (): Promise<void> => {
         break;
       }
 
+      case "whatsNew": {
+        tutorial.showWhatsNew();
+        void showShelf({ dock: isMac });
+        break;
+      }
+
+      case "changelog": {
+        changelogWindow.open();
+        break;
+      }
+
+      case "openArchive": {
+        openArchive();
+        break;
+      }
+
       case "openSettings": {
         settingsWindow.open();
         break;
@@ -2911,6 +4537,11 @@ const start = async (): Promise<void> => {
 
       case "checkForUpdates": {
         updater.check();
+        break;
+      }
+
+      case "downloadUpdate": {
+        updater.download();
         break;
       }
 
@@ -2939,7 +4570,14 @@ const start = async (): Promise<void> => {
         model: () => ({
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
-          shortcutsRegistered,
+          keys: {
+            openArchive: currentShortcuts().openArchive,
+            settings: currentShortcuts().settings,
+            shortcuts: currentShortcuts().shortcuts,
+            toggleShelf: globalKeys.unavailable().includes("toggleShelf")
+              ? null
+              : currentShortcuts().toggleShelf,
+          },
           update: updater.state(),
           version: app.getVersion(),
         }),
@@ -2958,7 +4596,15 @@ const start = async (): Promise<void> => {
   placeIcon(settings.current().iconIn);
 
   const settingsView = (): SettingsView => ({
+    channelCanChange: channelCanChange(updater.state(), {
+      quitting: quitHold.pending() || quitHold.exiting(),
+      refreshing: updater.refreshing(),
+    }),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
+    permissions: {
+      accessibility: permissions.granted("accessibility"),
+      screen: permissions.granted("screen"),
+    },
     settings: settings.current(),
     tips: tutorial.tips(),
     version: app.getVersion(),
@@ -2969,10 +4615,23 @@ const start = async (): Promise<void> => {
     {
       fitHeight: settingsWindow.fitHeight,
       getView: settingsView,
+      openPane: (pane) => {
+        // System Settings' panes exist on macOS only; the page shows no buttons elsewhere.
+        if (isMac) {
+          shell.openExternal(PRIVACY_PANE_URLS[pane]).catch(ignore);
+        }
+      },
       resetTutorial: () => {
         tutorial.reset();
         settingsServer.emit("view", settingsView());
         notify("Tutorial reset");
+      },
+      openPrivacyPolicy: () => {
+        void shell.openExternal(PRIVACY_URL);
+      },
+      showDataFolder: () => {
+        // The folder itself, never a file in it: opening a file would hand it to another app.
+        shell.openPath(dataDir).catch(ignore);
       },
       setOpenAtLogin: (on) => {
         app.setLoginItemSettings({ openAtLogin: on });
@@ -2984,6 +4643,25 @@ const start = async (): Promise<void> => {
       },
       update: (change) => {
         const before = settings.current().iconIn;
+
+        const channelChanges =
+          effectiveUpdateChannel(
+            { ...settings.current(), ...change },
+            app.getVersion()
+          ) !== updateChannel();
+
+        if (channelChanges) {
+          // A check, download or restart under way belongs to the channel it started on.
+          if (!settingsView().channelCanChange) {
+            settingsServer.emit("view", settingsView());
+
+            return;
+          }
+
+          // Before the save, so nothing the old channel found can be taken meanwhile.
+          updater.reset();
+          heldOffer.clear();
+        }
 
         void (async () => {
           try {
@@ -3007,6 +4685,12 @@ const start = async (): Promise<void> => {
             settingsWindow.open();
           }
 
+          // The user just chose this channel, so look for its newest version now.
+          if (channelChanges && updater.state().kind === "idle") {
+            automaticCheck.begin("now", { quiet: false });
+            updater.check();
+          }
+
           settingsServer.emit("view", settingsView());
         })();
       },
@@ -3019,9 +4703,21 @@ const start = async (): Promise<void> => {
     }
   );
 
+  // The update channel's select turns off and on with the updater and the quit guard.
+  updateRestChanged = () => {
+    settingsServer.emit("view", settingsView());
+  };
+
+  settingsFocused = () => {
+    settingsServer.emit("view", settingsView());
+  };
+
   await Promise.all([
     shelf.load(),
+    archiveWindow.load(),
+    changelogWindow.load(),
     toast.load(),
+    captureWindow.load(),
     screenshotCard.load(),
     drawing.load(),
     settingsWindow.load(),
@@ -3058,6 +4754,34 @@ const start = async (): Promise<void> => {
 
   startScreenshots();
   updater.start();
+
+  // The packaged end-to-end build has no business reaching GitHub.
+  if (e2eEnv("INSET_USER_DATA_DIR") === undefined) {
+    automaticCheck.begin("now");
+    updater.check();
+
+    // Then every hour, quietly: an update it finds is offered the next time the shelf opens.
+    // A check the updater is busy with skips the hour. An update still waiting for the shelf is
+    // looked at again, so the next opening offers the latest release.
+    setInterval(() => {
+      if (checkStarts(updater.state())) {
+        automaticCheck.begin("whenShelfOpens");
+        updater.check();
+      } else if (heldOffer.holds()) {
+        // A refresh is a check: the update channel's select waits for it.
+        updater.refresh(() => {
+          updateRestChanged();
+
+          if (openedDuringRefresh && shelf.isVisible()) {
+            openedDuringRefresh = false;
+            offerHeldUpdate();
+          }
+        });
+        updateRestChanged();
+      }
+    }, UPDATE_CHECK_INTERVAL_MS);
+  }
+
   e2eLog("launch");
 
   // Like any app's window, the shelf opens when the app starts.
@@ -3081,7 +4805,7 @@ const startOrExit = async (): Promise<void> => {
 // The instance lock is keyed by userData, so the path must be final before it is taken.
 app.setPath(
   "userData",
-  process.env.INSET_USER_DATA_DIR ??
+  e2eEnv("INSET_USER_DATA_DIR") ??
     path.join(app.getPath("appData"), PRODUCT_NAME)
 );
 

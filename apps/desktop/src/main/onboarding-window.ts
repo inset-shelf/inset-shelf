@@ -1,8 +1,9 @@
-import { app, BrowserWindow, nativeTheme, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import type { WebContents } from "electron";
 
 import { followThemeInCaption, headerChrome } from "./caption-buttons";
 import type { Presentation } from "./permissions/onboarding";
+import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
 const WIDTH = 460;
@@ -19,14 +20,6 @@ const ignore = (): void => undefined;
 
 const workArea = () =>
   screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-
-const background = (): string => {
-  if (isMac) {
-    return "#00000000";
-  }
-
-  return nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff";
-};
 
 export interface OnboardingWindowHandle {
   readonly webContents: WebContents;
@@ -51,7 +44,7 @@ export const createOnboardingWindow = (options: {
   readonly url: string;
 }): OnboardingWindowHandle => {
   const window = new BrowserWindow({
-    backgroundColor: background(),
+    ...windowMaterial(),
     fullscreenable: false,
     height: FIRST_HEIGHT,
     maximizable: false,
@@ -61,7 +54,6 @@ export const createOnboardingWindow = (options: {
     title: "Inset Shelf Setup",
     ...headerChrome(),
     useContentSize: true,
-    vibrancy: isMac ? "sidebar" : undefined,
     webPreferences: secureWebPreferences(options.preload),
     width: WIDTH,
   });
