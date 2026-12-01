@@ -41,13 +41,15 @@ The test for MINOR: **would you lead the release notes or the What's new entry w
 
 Take the highest row any commit since the last stable release reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
 
-Find what changed since the last release:
+Find what changed since the last published stable release. A `vX.Y.Z` tag whose release never published, because its run failed, reached no user, so it doesn't count:
 
 ```sh
 git fetch origin main --tags
-# --tags: tags the workflow makes are lightweight. Stop if there is none, rather than log all of history.
-# --exclude: skip the nightly tags, so this finds the last stable release.
-LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' origin/main)" || { echo "No release tag found"; exit 1; }
+# The published stable releases' tags. Without gh, list them with your GitHub tools.
+PUBLISHED="$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' \
+  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" || { echo "No published stable release found"; exit 1; }
+# --tags: tags the workflow makes are lightweight. One --match per published tag skips every other tag.
+LAST="$(git describe --tags --abbrev=0 $(printf -- '--match=%s ' $PUBLISHED) origin/main)" || { echo "No published release on main"; exit 1; }
 git log --oneline "$LAST..origin/main"
 ```
 
@@ -74,11 +76,12 @@ A maintainer starts **Actions › Prepare release**, which has Pullfrog follow t
 
 1. Find the last published stable release and the commits since it, with the command in [Which number to bump](#which-number-to-bump). Read each pull request the commits name. If none changed anything users notice (the "no stable release" row), open no pull request and say so.
 2. If an open pull request titled `chore(release): prepare v…` exists, open no new one and link it.
-3. Pick the bump with the table above, unless the maintainer gave a version. A given version must still be above the last stable `X.Y.Z`; if it isn't, stop and say so.
-4. Set `version` in `apps/desktop/package.json` to the new `X.Y.Z`. Change nothing else in that file, and no other package's version.
-5. Add the What's new entry for that version at the top of `shelfReleaseNotes` in `apps/desktop/src/main/shelf-whats-new.ts`, in the shape the entries below it have. Write for the person using the app: what they can do now and where, with Mac and Windows wording where the shortcuts or menus differ, and leave out what they would never notice. Lead with what the maintainer's notes asked for. Add spotlight steps for any new control on the shelf, anchored to a `data-coach` anchor the shelf marks.
-6. Run `vp test src/main/shelf-whats-new` in `apps/desktop`, then `vp check` from the root, and fix what they report.
-7. Commit on a branch named `release/vX.Y.Z` with the message `chore(release): prepare vX.Y.Z`, push it, and open a **draft** pull request against `main` with that title. Its body lists the pull requests the release includes, each linked, and explains why the bump is MAJOR, MINOR or PATCH by the table's row. Then stop.
+3. If `version` in `apps/desktop/package.json` on `main` is already above the last published stable, a release of it failed or is still running. Open no pull request: say to use **Re-run failed jobs** on its **Release** run. Only when the maintainer asks for a replacement, prepare one with a version above that one too, because its tag may exist.
+4. Pick the bump with the table above, unless the maintainer gave a version. A given version must be above the last published stable and must have no tag yet (`git ls-remote --tags origin "v$VERSION"` prints nothing); if not, stop and say so.
+5. Set `version` in `apps/desktop/package.json` to the new `X.Y.Z`. Change nothing else in that file, and no other package's version.
+6. Add the What's new entry for that version at the top of `shelfReleaseNotes` in `apps/desktop/src/main/shelf-whats-new.ts`, in the shape the entries below it have. Write for the person using the app: what they can do now and where, with Mac and Windows wording where the shortcuts or menus differ, and leave out what they would never notice. Lead with what the maintainer's notes asked for. Add spotlight steps for any new control on the shelf, anchored to a `data-coach` anchor the shelf marks.
+7. Run `vp test src/main/shelf-whats-new` in `apps/desktop`, then `vp check` from the root, and fix what they report.
+8. Commit on a branch named `release/vX.Y.Z` with the message `chore(release): prepare vX.Y.Z`, push it, and open a **draft** pull request against `main` with that title. Its body lists the pull requests the release includes, each linked, and explains why the bump is MAJOR, MINOR or PATCH by the table's row. Then stop.
 
 Before anyone marks it ready, check that CI passed on the pull request, including the macOS and Windows packages, and that no tag for that version exists: `git ls-remote --tags origin "v$VERSION"` prints nothing.
 
@@ -92,7 +95,7 @@ A person reviews the release PR, marks it ready and merges it. An agent does eit
 
 Tell the user to watch that **Release** run, and report its result rather than assuming it passed.
 
-**If a step fails**, use **Re-run failed jobs** on that run. A re-run builds the same commit, even after `main` moved, and keeps the tag it made. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. Never start a new release of the same version another way, and never move its tag; if the commit itself needs a fix, release the next patch.
+**If a step fails**, use **Re-run failed jobs** on that run. **Re-run all jobs** also finishes a release that already published: it builds nothing and promotes Latest. A re-run builds the same commit, even after `main` moved, and keeps the tag it made. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. Never start a new release of the same version another way, and never move its tag; if the commit itself needs a fix, release the next patch.
 
 A **dry run** of the stable channel rehearses a release from any branch: **Actions › Release › Run workflow**, channel `stable`, the version from `package.json`, and **Dry run** checked. It builds without the signing key and publishes nothing, and it only warns where a release would skip.
 
