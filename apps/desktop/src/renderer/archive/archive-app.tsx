@@ -454,8 +454,7 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
   const target = (): ItemId | null =>
     focusedId(ids) ?? (openId !== null && ids.includes(openId) ? openId : null);
 
-  const step = (offset: 1 | -1): void => {
-    const from = target();
+  const step = (offset: 1 | -1, from = target()): void => {
     const at = from === null ? -1 : ids.indexOf(from);
 
     const next =
@@ -644,7 +643,7 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
               inputRef={searchRef}
               onChange={setQuery}
               onLeave={() => {
-                step(1);
+                step(1, null);
               }}
               query={query}
             />

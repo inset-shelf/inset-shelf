@@ -7542,6 +7542,24 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
+    // ↓ from Search goes to the first card, whichever card was open.
+    act: async (page) => {
+      await archiveCard(page, 11).locator("[data-archive-toggle]").click();
+      await page.getByRole("textbox", { name: "Search archive" }).click();
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(100);
+    },
+    check: async (page) =>
+      (await archiveCard(page, 10).evaluate((card) =>
+        card.contains(document.activeElement)
+      ))
+        ? null
+        : "↓ from Search should put the keyboard on the first card",
+    data: { view: archiveView() },
+    name: "archive-search-down",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12).getByRole("button", { name: "More" }).click();
