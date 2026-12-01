@@ -128,12 +128,13 @@ export const createUpdater = (): Updater => {
   };
 
   let refreshing = false;
-  let downloadAfterRefresh = false;
+  /** The version a click chose while a refresh was looking: only that release is downloaded. */
+  let downloadAfterRefresh: string | null = null;
 
   const download = (): void => {
     // A refresh may be about to name a newer release: the download waits for it.
     if (refreshing) {
-      downloadAfterRefresh = true;
+      downloadAfterRefresh = state.kind === "available" ? state.version : null;
 
       return;
     }
@@ -159,8 +160,16 @@ export const createUpdater = (): Updater => {
       await settleRequest(async () => await autoUpdater.checkForUpdates());
       refreshing = false;
 
-      if (downloadAfterRefresh) {
-        downloadAfterRefresh = false;
+      // A newer release found meanwhile is a new choice: the menu now names it.
+      const chosen = downloadAfterRefresh;
+
+      downloadAfterRefresh = null;
+
+      if (
+        chosen !== null &&
+        state.kind === "available" &&
+        state.version === chosen
+      ) {
         download();
       }
 

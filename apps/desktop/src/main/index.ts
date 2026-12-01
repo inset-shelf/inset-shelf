@@ -2785,6 +2785,11 @@ const start = async (): Promise<void> => {
     // A refresh found the latest release while the shelf stayed closed.
     if (previous.kind === "available" && next.kind === "available") {
       heldOffer.hold(next.version);
+
+      // A newer release is a new choice, whatever was chosen for the one before.
+      if (next.version !== previous.version) {
+        installAfterDownload = false;
+      }
     }
 
     if (offered?.timing === "now") {
