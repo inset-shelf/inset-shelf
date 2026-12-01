@@ -2758,6 +2758,11 @@ const start = async (): Promise<void> => {
       notify(notice);
     }
 
+    // A refresh found the latest release while the shelf stayed closed.
+    if (previous.kind === "available" && next.kind === "available") {
+      heldOffer.hold(next.version);
+    }
+
     if (offered?.timing === "now") {
       void offerUpdate(offered.version);
     } else if (offered !== null) {
@@ -3036,11 +3041,14 @@ const start = async (): Promise<void> => {
     updater.check();
 
     // Then every hour, quietly: an update it finds is offered the next time the shelf opens.
-    // A check the updater is busy with, or an update already found, skips the hour.
+    // A check the updater is busy with skips the hour. An update still waiting for the shelf is
+    // looked at again, so the next opening offers the latest release.
     setInterval(() => {
       if (checkStarts(updater.state())) {
         automaticCheck.begin("whenShelfOpens");
         updater.check();
+      } else if (heldOffer.holds()) {
+        updater.refresh();
       }
     }, UPDATE_CHECK_INTERVAL_MS);
   }

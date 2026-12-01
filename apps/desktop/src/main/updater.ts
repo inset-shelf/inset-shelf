@@ -26,6 +26,11 @@ export interface Updater {
   readonly state: () => UpdateState;
   /** A check the user asked for, answered with a notice. */
   readonly check: () => void;
+  /**
+   * Looks again while a found update waits for the shelf to open, so the offer names the latest
+   * release. Silent: a newer release replaces the found one; anything else leaves it as it is.
+   */
+  readonly refresh: () => void;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
   /** Quits and installs the downloaded update; `failed` runs if macOS rejects it and the app stays. */
@@ -118,6 +123,20 @@ export const createUpdater = (): Updater => {
     void settleRequest(async () => await autoUpdater.checkForUpdates());
   };
 
+  let refreshing = false;
+
+  const refresh = (): void => {
+    if (state.kind !== "available" || refreshing || blocked !== null) {
+      return;
+    }
+
+    refreshing = true;
+    void (async () => {
+      await settleRequest(async () => await autoUpdater.checkForUpdates());
+      refreshing = false;
+    })();
+  };
+
   const download = (): void => {
     const before = state;
 
@@ -158,12 +177,20 @@ export const createUpdater = (): Updater => {
       dispatch({ type: "found", version: info.version });
     });
     autoUpdater.on("update-not-available", () => {
+      // A refresh finding nothing keeps the update it already found.
       dispatch({ type: "notFound" });
     });
     autoUpdater.on("download-progress", (progress) => {
       dispatch({ percent: progress.percent, type: "progress" });
     });
     autoUpdater.on("error", (error) => {
+      // A refresh that fails (offline) keeps the update it already found.
+      if (refreshing && state.kind === "available") {
+        log("warn", `refresh failed: ${firstLine(error)}`);
+
+        return;
+      }
+
       dispatch({ message: firstLine(error), type: "failed" });
     });
 
@@ -177,6 +204,7 @@ export const createUpdater = (): Updater => {
   return {
     check,
     download,
+    refresh,
     restart: (failed) => {
       if (state.kind !== "ready" || installing) {
         return;

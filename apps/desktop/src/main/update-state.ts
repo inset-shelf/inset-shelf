@@ -48,7 +48,8 @@ export const updateTransition = (
     }
 
     case "found": {
-      return state.kind === "checking"
+      // From "available": a quiet refresh found the latest release, which may be a newer one.
+      return state.kind === "checking" || state.kind === "available"
         ? { kind: "available", version: event.version }
         : state;
     }

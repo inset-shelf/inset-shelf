@@ -99,6 +99,15 @@ describe(updateTransition, () => {
     expect(run([{ type: "check" }], downloaded)).toBe(downloaded);
   });
 
+  it("replaces a found update when a refresh finds a newer release", () => {
+    expect(
+      updateTransition(
+        { kind: "available", version: "0.1.901" },
+        { type: "found", version: "0.1.902" }
+      )
+    ).toStrictEqual({ kind: "available", version: "0.1.902" });
+  });
+
   it("only downloads an update that a check found", () => {
     expect(run([{ type: "download" }])).toStrictEqual({ kind: "idle" });
     expect(run([{ type: "download" }], downloaded)).toBe(downloaded);

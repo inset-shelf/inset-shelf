@@ -48,6 +48,24 @@ describe(createHeldUpdateOffer, () => {
     expect(offer.take({ kind: "available", version: "0.3.0" })).toBeNull();
   });
 
+  it("says whether a version is held, until it is taken", () => {
+    const offer = createHeldUpdateOffer();
+
+    expect(offer.holds()).toBeFalsy();
+    offer.hold("0.3.0");
+    expect(offer.holds()).toBeTruthy();
+    offer.take({ kind: "available", version: "0.3.0" });
+    expect(offer.holds()).toBeFalsy();
+  });
+
+  it("replaces a held version with a newer one", () => {
+    const offer = createHeldUpdateOffer();
+
+    offer.hold("0.3.0");
+    offer.hold("0.4.0");
+    expect(offer.take({ kind: "available", version: "0.4.0" })).toBe("0.4.0");
+  });
+
   it("offers a held version once", () => {
     const offer = createHeldUpdateOffer();
 

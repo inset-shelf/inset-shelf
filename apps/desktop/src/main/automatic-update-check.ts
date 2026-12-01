@@ -76,6 +76,8 @@ export const createAutomaticUpdateCheck = (): AutomaticUpdateCheck => {
 /** An update an hourly check found, held until the shelf next opens. */
 export interface HeldUpdateOffer {
   readonly hold: (version: string) => void;
+  /** True while an update waits for the shelf to open. */
+  readonly holds: () => boolean;
   /**
    * The version to offer now, once. Null when nothing is held, or when the update moved on in the
    * meantime (the user downloaded it from the menu, or a later check failed).
@@ -90,6 +92,7 @@ export const createHeldUpdateOffer = (): HeldUpdateOffer => {
     hold: (version) => {
       held = version;
     },
+    holds: () => held !== null,
     take: (state) => {
       const version = held;
 
