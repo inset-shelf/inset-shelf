@@ -11549,9 +11549,20 @@ const ignore = (): void => undefined;
  * hands them every such key a page leaves unhandled, as macOS does.
  */
 const macMenuKeys = async () => {
-  // The main process's modules import without extensions, as its bundler allows.
+  // The main process's modules import without extensions and through the
+  // `@shared` alias, as its bundler allows.
   registerHooks({
     resolve: (specifier, context, next) => {
+      if (specifier.startsWith("@shared/")) {
+        return next(
+          new URL(
+            `../src/shared/${specifier.slice("@shared/".length)}.ts`,
+            import.meta.url
+          ).href,
+          context
+        );
+      }
+
       try {
         return next(specifier, context);
       } catch (error) {
