@@ -35,8 +35,8 @@ import {
 } from "@/components/ui/tooltip";
 import { PinGlyph, PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
+import { LinkList, SourceLine } from "@/shelf/item-card";
 import { dueTone } from "@/shelf/item-meta";
-import { LinkList, SourceLine } from "@/shelf/item-row";
 import { Markdown } from "@/shelf/markdown";
 
 const SURFACE = "border-foreground/10 rounded-lg border";

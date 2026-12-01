@@ -61,6 +61,7 @@ import { PinGlyph, PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
+import { LinkList, SourceLine } from "./item-card";
 import {
   dueLabel,
   DueMenu,
@@ -69,7 +70,7 @@ import {
   windowName,
   WindowThumb,
 } from "./item-meta";
-import { LinkList, SourceLine, TextEditor } from "./item-row";
+import { TextEditor } from "./item-row";
 import { Markdown } from "./markdown";
 import type { MenuAnchor } from "./menus";
 import { useShortcuts } from "./use-shortcuts";
