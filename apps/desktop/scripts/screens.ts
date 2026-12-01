@@ -10699,6 +10699,8 @@ const macMenuKeys = async () => {
 
   const { appMenuTemplate } = await import("../src/main/app-menu.ts");
 
+  const { resolveShortcuts } = await import("../src/shared/keybindings.ts");
+
   const { emptyShelf, SectionIdSchema } =
     await import("../src/shared/shelf.ts");
 
@@ -10707,17 +10709,22 @@ const macMenuKeys = async () => {
   // Main's Item entries reach the shelf as an item command (commandShelf in src/main/index.ts); no other entry has a plain key.
   const template = appMenuTemplate(
     {
+      archiveFocused: false,
       doc: emptyShelf(SectionIdSchema.parse(INBOX)),
       floatOnTop: false,
+      keys: resolveShortcuts({}, true),
       setUpPermissions: true,
       update: { kind: "idle" },
     },
     {
+      attachFiles: ignore,
+      changelog: ignore,
       checkForUpdates: ignore,
       clearDone: ignore,
       closeWindow: ignore,
       copy: ignore,
       copyAsList: ignore,
+      downloadUpdate: ignore,
       field: ignore,
       find: ignore,
       gettingStarted: ignore,
@@ -10728,6 +10735,7 @@ const macMenuKeys = async () => {
       newNote: ignore,
       newSection: ignore,
       newWindowLink: ignore,
+      openArchive: ignore,
       openHelp: ignore,
       openSettings: ignore,
       redo: ignore,
@@ -10738,7 +10746,9 @@ const macMenuKeys = async () => {
       setUpPermissions: ignore,
       showMeAround: ignore,
       showShortcuts: ignore,
+      takeScreenshot: ignore,
       undo: ignore,
+      whatsNew: ignore,
     }
   );
 
@@ -10754,8 +10764,12 @@ const macMenuKeys = async () => {
 
   return plain(template).map((entry) => {
     if (entry.click !== undefined) {
-      // oxlint-disable-next-line anti-slop/no-reflect-apply -- click takes Electron's MenuItem, which exists only in Electron; the Item entries read no argument.
-      Reflect.apply(entry.click, undefined, []);
+      // oxlint-disable-next-line anti-slop/no-reflect-apply -- click takes Electron's MenuItem, which exists only in Electron; the Item entries read only the event.
+      Reflect.apply(entry.click, undefined, [
+        {},
+        undefined,
+        { triggeredByAccelerator: false },
+      ]);
     }
 
     return {
