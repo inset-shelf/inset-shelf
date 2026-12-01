@@ -33,13 +33,14 @@ on:
         default: false
 
 # Nightlies wait for each other. Every stable run of one version, pushed tag or
-# started by hand from any branch, waits for the others, so two never upload to
-# the same release at once, and a nightly never holds up a stable release: a
-# group keeps one pending run, so the next queued nightly would cancel a waiting
-# one. Dry runs wait only for dry runs of the same branch, so one never replaces
-# a release waiting to start. A running release is never cancelled.
+# started by hand on main, waits for the others, so two never upload to the same
+# release at once, and a nightly never holds up a stable release: a group keeps
+# one pending run, so the next queued nightly would cancel a waiting one. A
+# stable run started on another branch, which Resolve refuses, waits apart, so it
+# can't replace a release waiting to start. Dry runs wait only for dry runs of
+# the same branch, for the same reason. A running release is never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && format('stable-{0}', github.ref_name) || inputs.channel == 'stable' && format('stable-v{0}', inputs.version) || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && format('stable-{0}', github.ref_name) || inputs.channel == 'stable' && github.ref == 'refs/heads/main' && format('stable-v{0}', inputs.version) || inputs.channel == 'stable' && format('stable-{0}-v{1}', github.ref, inputs.version) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -111,9 +112,11 @@ jobs:
             # again when it tags; this only stops before the build. A dry run
             # publishes nothing, so it only warns, as it skips the nightly's check.
             already=""
+            # Its own line, so set -e stops the run when the lookup fails.
+            tag_ref="$(git ls-remote origin "refs/tags/v$version")"
             if grep -qx "v$version" "$published"; then
               already="A published release already has v$version. Bump the version in a pull request to release again."
-            elif [ -n "$(git ls-remote origin "refs/tags/v$version")" ]; then
+            elif [ -n "$tag_ref" ]; then
               # refs/tags/ names the tag, not a branch of the same name; the commits
               # API peels an annotated tag to its commit.
               tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$version" --jq .sha)"
