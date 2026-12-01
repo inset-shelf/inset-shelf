@@ -15,7 +15,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
+import { tagHex } from "@shared/colors";
 import { dateText, dueChipText, parseDay } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
 import { hasDetails, itemText, sourceLines } from "@shared/shelf";
@@ -49,6 +49,24 @@ import { LinkList, SourceLine } from "@/shelf/item-row";
 import { Markdown } from "@/shelf/markdown";
 
 const SURFACE = "border-foreground/10 bg-background/60 rounded-lg border";
+
+export const TagDot = ({
+  className,
+  item,
+}: {
+  readonly className: string;
+  readonly item: ShelfItem;
+}) => {
+  const tag = tagHex(item);
+
+  return tag === null ? null : (
+    <span
+      aria-hidden="true"
+      className={cn("shrink-0 rounded-full bg-(--swatch)", className)}
+      style={{ "--swatch": tag }}
+    />
+  );
+};
 
 const FILE_SIZE = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
@@ -493,13 +511,7 @@ export const ArchiveDetail = ({
   <div className="flex min-h-0 flex-1 flex-col">
     <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
       <div className="flex min-w-0 items-center gap-2">
-        {item.color === null ? null : (
-          <span
-            aria-hidden="true"
-            className="size-2.5 shrink-0 rounded-full bg-(--swatch)"
-            style={{ "--swatch": COLOR_HEX[item.color] }}
-          />
-        )}
+        <TagDot className="size-2.5" item={item} />
         <span className="bg-foreground/[0.06] text-muted-foreground inline-flex h-5 max-w-36 items-center truncate rounded-md px-1.5 text-xs font-medium">
           {sectionName}
         </span>

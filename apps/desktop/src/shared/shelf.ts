@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { COLOR_HEX, isHexColor, toHsl } from "./colors";
 import { isValidDay, matchesDue, parseSearch } from "./due";
 import { safeFileName } from "./local-path";
 import {
@@ -244,9 +245,45 @@ export const ColorSchema = z.enum(COLORS);
 
 export type ItemColor = z.output<typeof ColorSchema>;
 
+/** A colour picked freely, kept as lowercase `#rrggbb`. */
+export const HexColorSchema = z
+  .string()
+  .regex(/^#[\da-f]{6}$/iu)
+  .transform((hex) => hex.toLowerCase())
+  .brand<"HexColor">();
+
+export type HexColor = z.output<typeof HexColorSchema>;
+
+/** The preset shown for a custom colour where only presets are known: grey for one with little colour in it, else the nearest hue. */
+export const nearestPreset = (hex: HexColor): ItemColor => {
+  const { h, l, s } = toHsl(hex);
+
+  if (s < 0.15 || l < 0.1 || l > 0.95) {
+    return "gray";
+  }
+
+  const away = (color: ItemColor): number => {
+    const apart = Math.abs(toHsl(COLOR_HEX[color]).h - h);
+
+    return Math.min(apart, 360 - apart);
+  };
+
+  let nearest: ItemColor = "red";
+
+  for (const color of COLORS) {
+    if (color !== "gray" && away(color) < away(nearest)) {
+      nearest = color;
+    }
+  }
+
+  return nearest;
+};
+
 const ItemBase = {
   ...ItemBaseV1,
   color: ColorSchema.nullable(),
+  /** Set with `color` as its nearest preset, which builds without custom colours keep and show. */
+  customColor: HexColorSchema.optional(),
   context: ContextSchema.nullable(),
 };
 
@@ -683,7 +720,7 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     type: z.literal("moveItem"),
   }),
   z.object({
-    color: ColorSchema.nullable(),
+    color: z.union([ColorSchema, HexColorSchema]).nullable(),
     id: ItemIdSchema,
     type: z.literal("setColor"),
   }),
@@ -841,6 +878,17 @@ const mapItem = (
     item.id === id ? (update(item) ?? item) : item
   ),
 });
+
+const withColor = (
+  item: ShelfItem,
+  color: ItemColor | HexColor | null
+): ShelfItem => {
+  const { customColor: _replaced, ...rest } = item;
+
+  return color !== null && isHexColor(color)
+    ? { ...rest, color: nearestPreset(color), customColor: color }
+    : { ...rest, color };
+};
 
 const addItem = (doc: ShelfDoc, item: ShelfItem): OpResult => ({
   addedId: item.id,
@@ -1718,9 +1766,7 @@ export const applyOp = (
     }
 
     case "setColor": {
-      return changed(
-        mapItem(doc, op.id, (item) => ({ ...item, color: op.color }))
-      );
+      return changed(mapItem(doc, op.id, (item) => withColor(item, op.color)));
     }
 
     case "moveItem": {

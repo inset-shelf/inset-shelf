@@ -28,7 +28,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
+import { COLOR_HEX, isHexColor } from "@shared/colors";
 import type { ShortcutMap } from "@shared/keybindings";
 import {
   COLOR_NAMES,
@@ -94,54 +94,84 @@ const ICONS: Record<MenuIcon, typeof Copy01Icon> = {
 const EntryIcon = ({ icon }: { readonly icon?: MenuIcon }) =>
   icon === undefined ? null : <HugeiconsIcon icon={ICONS[icon]} />;
 
-/** The colours as one row of swatches, without a heading; the item's own is ringed. */
+const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
+
+/** The swatch that picks any colour: every preset hue around a circle. */
+const RAINBOW = `conic-gradient(${[
+  ...COLORS.filter((color) => color !== "gray"),
+  "red" as const,
+]
+  .map((color) => COLOR_HEX[color])
+  .join(", ")})`;
+
+/** The colours as one row of swatches, without a heading; the item's own is ringed. The last picks any colour, and shows the item's when it has one. */
 const ColorRow = ({
   entry,
   onChoose,
 }: {
   readonly entry: ColorsEntry;
   readonly onChoose: (choice: MenuChoice) => void;
-}) => (
-  // The swatches speak for themselves; the label is for assistive technology.
-  <DropdownMenuGroup aria-label={entry.label}>
-    <div className="flex items-center justify-between px-1 py-0.5">
-      {COLORS.map((color) => (
+}) => {
+  const custom =
+    entry.current !== null && isHexColor(entry.current) ? entry.current : null;
+
+  return (
+    // The swatches speak for themselves; the label is for assistive technology.
+    <DropdownMenuGroup aria-label={entry.label}>
+      <div className="flex items-center justify-between px-1 py-0.5">
+        {COLORS.map((color) => (
+          <DropdownMenuSwatchItem
+            aria-label={COLOR_NAMES[color]}
+            key={color}
+            onSelect={() => {
+              onChoose({ color, id: entry.id, kind: "setColor" });
+            }}
+            title={COLOR_NAMES[color]}
+          >
+            <span
+              className={cn(
+                "size-3.5 rounded-full bg-(--swatch)",
+                entry.current === color && RING
+              )}
+              style={{ "--swatch": COLOR_HEX[color] }}
+            />
+          </DropdownMenuSwatchItem>
+        ))}
         <DropdownMenuSwatchItem
-          aria-label={COLOR_NAMES[color]}
-          key={color}
+          aria-label="No Colour"
           onSelect={() => {
-            onChoose({ color, id: entry.id, kind: "setColor" });
+            onChoose({ color: null, id: entry.id, kind: "setColor" });
           }}
-          title={COLOR_NAMES[color]}
+          title="No Colour"
         >
           <span
             className={cn(
-              "size-3.5 rounded-full bg-(--swatch)",
-              entry.current === color &&
-                "ring-foreground ring-offset-popover ring-2 ring-offset-1"
+              "border-muted-foreground size-3.5 rounded-full border border-dashed",
+              entry.current === null && RING
             )}
-            style={{ "--swatch": COLOR_HEX[color] }}
           />
         </DropdownMenuSwatchItem>
-      ))}
-      <DropdownMenuSwatchItem
-        aria-label="No Colour"
-        onSelect={() => {
-          onChoose({ color: null, id: entry.id, kind: "setColor" });
-        }}
-        title="No Colour"
-      >
-        <span
-          className={cn(
-            "border-muted-foreground size-3.5 rounded-full border border-dashed",
-            entry.current === null &&
-              "ring-foreground ring-offset-popover ring-2 ring-offset-1"
-          )}
-        />
-      </DropdownMenuSwatchItem>
-    </div>
-  </DropdownMenuGroup>
-);
+        <DropdownMenuSwatchItem
+          aria-label="Custom Colour…"
+          onSelect={() => {
+            onChoose({ id: entry.id, kind: "pickColor" });
+          }}
+          title="Custom Colour…"
+        >
+          <span
+            className={cn(
+              "size-3.5 rounded-full",
+              custom === null
+                ? "bg-(image:--swatch)"
+                : cn("bg-(--swatch)", RING)
+            )}
+            style={{ "--swatch": custom ?? RAINBOW }}
+          />
+        </DropdownMenuSwatchItem>
+      </div>
+    </DropdownMenuGroup>
+  );
+};
 
 /**
  * A menu's entries. A group (the sections to move to) is one entry that

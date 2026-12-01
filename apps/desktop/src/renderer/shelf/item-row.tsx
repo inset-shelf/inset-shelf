@@ -17,7 +17,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
+import { tagHex } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
 import { insetUrl } from "@shared/inset-url";
 import { itemText, sourceLines, TEXT_MAX } from "@shared/shelf";
@@ -974,14 +974,17 @@ const Expansion = ({
 };
 
 /** A colour tag shows as a coloured bar along the card's left edge. */
-const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
-  item.color === null ? null : (
+const TagStripe = ({ item }: { readonly item: ShelfItem }) => {
+  const tag = tagHex(item);
+
+  return tag === null ? null : (
     <span
       aria-hidden="true"
       className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-(--tag)"
-      style={{ "--tag": COLOR_HEX[item.color] }}
+      style={{ "--tag": tag }}
     />
   );
+};
 
 /** A file without a source line carries its badges on the file's own line, not on a line of their own. */
 const placedBadges = (

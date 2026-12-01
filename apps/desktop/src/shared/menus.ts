@@ -1,7 +1,9 @@
+import { tagOf } from "./colors";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasDetails, isArchived, sourceLines } from "./shelf";
 import type {
+  HexColor,
   ItemColor,
   ItemId,
   Section,
@@ -53,8 +55,10 @@ export type MenuChoice =
   | {
       readonly kind: "setColor";
       readonly id: ItemId;
-      readonly color: ItemColor | null;
+      readonly color: ItemColor | HexColor | null;
     }
+  /** Opens the colour picker for any colour, beside the item. */
+  | { readonly kind: "pickColor"; readonly id: ItemId }
   | { readonly kind: "edit"; readonly id: ItemId }
   | { readonly kind: "toggleDone"; readonly id: ItemId }
   | { readonly kind: "archive"; readonly id: ItemId }
@@ -119,7 +123,7 @@ export type MenuEntry =
       readonly kind: "colors";
       readonly label: string;
       readonly id: ItemId;
-      readonly current: ItemColor | null;
+      readonly current: ItemColor | HexColor | null;
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };
@@ -448,7 +452,7 @@ export const itemMenu = (
   },
   ...moveTo(item, doc),
   SEPARATOR,
-  { current: item.color, id: item.id, kind: "colors", label: "Colour" },
+  { current: tagOf(item), id: item.id, kind: "colors", label: "Colour" },
   SEPARATOR,
   {
     accelerator: "A",

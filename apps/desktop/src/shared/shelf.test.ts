@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { tagHex, tagOf } from "./colors";
 import {
   activeItems,
   applyOp,
@@ -15,6 +16,7 @@ import {
   fitText,
   groupArchivedByDate,
   groupItems,
+  HexColorSchema,
   idBatches,
   isArchived,
   ITEM_IDS_MAX,
@@ -25,11 +27,13 @@ import {
   itemText,
   itemTextWithLink,
   listHtmlWithImage,
+  nearestPreset,
   NO_META,
   parseComposer,
   parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
+  ShelfOpSchema,
   StoredFileSchema,
   UNDO_MAX,
   withPinLabel,
@@ -939,33 +943,92 @@ describe(listHtmlWithImage, () => {
   });
 });
 
+const UNTAGGED = { color: null };
+
+const tagged = (ops: (item: ShelfItem) => readonly ShelfOp[]) => {
+  const e = env();
+
+  const { doc } = apply(emptyShelf(INBOX), [{ text: "x", type: "compose" }], e);
+
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("missing item");
+  }
+
+  return apply(doc, ops(item), e).doc;
+};
+
+const setColor = (item: ShelfItem, color: string | null): ShelfOp =>
+  ShelfOpSchema.parse({ color, id: item.id, type: "setColor" });
+
 describe("setColor", () => {
-  it("tags an item with a colour and clears it again", () => {
-    const e = env();
+  it("tags an item with a preset and clears it again", () => {
+    const doc = tagged((item) => [setColor(item, "green")]);
 
-    const { doc } = apply(
-      emptyShelf(INBOX),
-      [{ text: "x", type: "compose" }],
-      e
-    );
-
-    const [item] = doc.items;
-
-    if (item === undefined) {
-      throw new Error("missing item");
-    }
-
-    const tagged = apply(
-      doc,
-      [{ color: "green", id: item.id, type: "setColor" }],
-      e
-    ).doc;
-
-    expect(tagged.items[0]?.color).toBe("green");
+    expect(tagOf(doc.items[0] ?? UNTAGGED)).toBe("green");
     expect(
-      apply(tagged, [{ color: null, id: item.id, type: "setColor" }], e).doc
-        .items[0]?.color
+      tagged((item) => [setColor(item, "green"), setColor(item, null)]).items[0]
+        ?.color
     ).toBeNull();
+  });
+
+  it("keeps a custom colour in lowercase, with its nearest preset beside it", () => {
+    const [item] = tagged((each) => [setColor(each, "#EC4899")]).items;
+
+    expect(item?.customColor).toBe("#ec4899");
+    expect(item?.color).toBe("red");
+    expect(tagHex(item ?? UNTAGGED)).toBe("#ec4899");
+  });
+
+  it("drops a custom colour for a preset or for none", () => {
+    const [preset] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, "blue"),
+    ]).items;
+
+    const [none] = tagged((item) => [
+      setColor(item, "#14b8a6"),
+      setColor(item, null),
+    ]).items;
+
+    expect(preset).not.toHaveProperty("customColor");
+    expect(tagOf(preset ?? UNTAGGED)).toBe("blue");
+    expect(none).not.toHaveProperty("customColor");
+    expect(tagOf(none ?? UNTAGGED)).toBeNull();
+  });
+
+  it("gives colours with little colour in them grey", () => {
+    expect(
+      ["#000000", "#ffffff", "#808080"].map((hex) =>
+        nearestPreset(HexColorSchema.parse(hex))
+      )
+    ).toStrictEqual(["gray", "gray", "gray"]);
+  });
+
+  it("rejects a colour that is neither a preset nor #rrggbb", () => {
+    expect(
+      ShelfOpSchema.safeParse({ color: "#abc", id: uuid(1), type: "setColor" })
+        .success
+    ).toBeFalsy();
+  });
+
+  it("reads a custom colour back, and a build without them shows its preset", () => {
+    const doc = tagged((item) => [setColor(item, "#14b8a6")]);
+    const saved = JSON.stringify(doc);
+
+    expect(parseShelfDocument(saved)).toStrictEqual(doc);
+
+    // What a build without custom colours writes back: the key it doesn't know is gone.
+    const olderCopy = JSON.stringify({
+      ...doc,
+      items: doc.items.map(({ customColor: _dropped, ...item }) => item),
+    });
+
+    const [item] = parseShelfDocument(olderCopy)?.items ?? [];
+
+    expect(item?.color).toBe("green");
+    expect(tagOf(item ?? UNTAGGED)).toBe("green");
   });
 });
 

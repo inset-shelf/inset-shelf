@@ -377,7 +377,21 @@ const STATUS = {
   selectionCapture: true,
 };
 
-type ShelfFixture = typeof DOC | typeof EMPTY_DOC | typeof EXAMPLE_DOC;
+/** The sample shelf with its first item in a custom colour. */
+const CUSTOM_COLOR_DOC = {
+  ...DOC,
+  items: DOC.items.map((entry) =>
+    entry.id === uuid(10)
+      ? { ...entry, color: "red", customColor: "#ec4899" }
+      : entry
+  ),
+};
+
+type ShelfFixture =
+  | typeof DOC
+  | typeof EMPTY_DOC
+  | typeof EXAMPLE_DOC
+  | typeof CUSTOM_COLOR_DOC;
 
 const shelfView = (doc: ShelfFixture = DOC) => ({
   canUndo: false,
@@ -1005,6 +1019,22 @@ const applied = async (page: Page) =>
 
 const item = (page: Page, n: number) =>
   page.locator(`[data-item-id="${uuid(n)}"]`);
+
+const openItemMenu = async (page: Page, n: number): Promise<void> => {
+  await item(page, n)
+    .locator("button:not([role=checkbox])")
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
+};
+
+/** Opens the first item's colour picker from its menu, and waits past the menu's fade, which hands focus back. */
+const openCustomColor = async (page: Page): Promise<void> => {
+  await openItemMenu(page, 10);
+  await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+  await page.getByRole("dialog", { name: "Custom Colour" }).waitFor();
+  await page.waitForTimeout(400);
+};
 
 /** Selects an item as a click does, on its words. */
 const select = async (page: Page, n: number): Promise<void> => {
@@ -3938,6 +3968,134 @@ const SCENES: readonly Scene[] = [
     name: "shelf-item-menu",
     page: "shelf",
     platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const menu = await page.getByRole("menu").boundingBox();
+
+      const custom = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .boundingBox();
+
+      return menu !== null &&
+        custom !== null &&
+        custom.x + custom.width <= menu.x + menu.width
+        ? null
+        : "the colour row's last swatch, Custom Colour…, must fit in the menu";
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-item-menu-custom-color",
+    page: "shelf",
+  },
+  {
+    act: openCustomColor,
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("dialog", { name: "Custom Colour" }).isVisible())
+            ? null
+            : "the colour picker must stay open once the menu has gone",
+        async (on) => {
+          const hex = await on
+            .getByRole("textbox", { name: "Hex colour" })
+            .inputValue();
+
+          return hex === "#ec4899"
+            ? null
+            : `the colour picker must start at the item's colour, not ${hex}`;
+        },
+        async (on) => {
+          const sent = await calls(on);
+
+          return sent.some((each) => each.call === "apply")
+            ? "opening the colour picker must not change the item"
+            : null;
+        },
+      ]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const ops = sent.filter((each) => each.call === "apply");
+
+      const color = z
+        .object({ color: z.string().regex(/^#[\da-f]{6}$/u) })
+        .safeParse(ops[0]?.arg);
+
+      return ops.length === 1 && color.success && color.data.color !== "#ec4899"
+        ? null
+        : `Return in the colour picker must send one setColor with a new lowercase hex, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-return",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const closed = !(await page
+        .getByRole("dialog", { name: "Custom Colour" })
+        .isVisible());
+
+      const onItem = await item(page, 10).evaluate((row) =>
+        row.contains(document.activeElement)
+      );
+
+      return closed && onItem && !sent.some((each) => each.call === "apply")
+        ? null
+        : `Escape must close the colour picker unchanged and give the item focus back: closed ${closed}, focus on item ${onItem}, sent ${JSON.stringify(sent)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-escape",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14B8A6");
+      await page.mouse.click(180, 1180 / 2);
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const ops = sent.filter((each) => each.call === "apply");
+
+      const open = await page
+        .getByRole("dialog", { name: "Custom Colour" })
+        .isVisible();
+
+      return !open &&
+        isDeepStrictEqual(
+          ops.map((each) => each.arg),
+          [{ color: "#14b8a6", id: uuid(10), type: "setColor" }]
+        )
+        ? null
+        : `a typed hex must be kept, in lowercase, once the picker is clicked away: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-typed",
+    page: "shelf",
+    platforms: ["macos"],
   },
   {
     act: openAThenMenuOnB,

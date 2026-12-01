@@ -112,6 +112,14 @@ const applyOp = (doc, op) => {
       }));
     }
 
+    case "setColor": {
+      return updateItem(doc, op.id, ({ customColor: _replaced, ...item }) =>
+        op.color?.startsWith("#") === true
+          ? { ...item, customColor: op.color }
+          : { ...item, color: op.color }
+      );
+    }
+
     case "setDue": {
       return updateItem(doc, op.id, (item) => ({ ...item, due: op.due }));
     }

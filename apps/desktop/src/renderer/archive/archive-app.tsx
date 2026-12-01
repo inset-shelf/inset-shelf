@@ -11,7 +11,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
 import type {
   ActionResult,
   ArchiveCommand,
@@ -86,6 +85,7 @@ import {
   ArchiveDetail,
   archiveExcerpt,
   ArchiveMultiSelect,
+  TagDot,
 } from "./archive-detail";
 import {
   archiveKeyAction,
@@ -266,13 +266,7 @@ const ArchiveRow = ({
         }}
         type="button"
       >
-        {item.color === null ? null : (
-          <span
-            aria-hidden="true"
-            className="mt-1.5 size-2 shrink-0 rounded-full bg-(--swatch)"
-            style={{ "--swatch": COLOR_HEX[item.color] }}
-          />
-        )}
+        <TagDot className="mt-1.5 size-2" item={item} />
         <RowThumbnail item={item} label={label} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span
