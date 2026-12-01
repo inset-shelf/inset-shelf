@@ -23,8 +23,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Every release’s changes in one window, newest first and sorted by kind. Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu."
-          : "Every release’s changes in one window, newest first and sorted by kind. Choose All Releases on this card, or Changelog in the ⋯ menu or the notification area icon’s menu.",
+          ? "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu."
+          : "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the ⋯ menu or the notification area icon’s menu.",
         title: "Changelog",
       },
       {
@@ -32,23 +32,11 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         text: "New features and improvements come first on this card; fixes and security changes sit below them, under a single line you can open.",
         title: "Changes sorted by kind",
       },
-    ],
-    spotlight: [],
-    version: "0.4.2",
-  },
-  {
-    changes: [
       {
         kind: "improvement",
         text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
         title: "Hourly update checks",
       },
-    ],
-    spotlight: [],
-    version: "0.4.1",
-  },
-  {
-    changes: [
       {
         kind: "feature",
         text: mac
