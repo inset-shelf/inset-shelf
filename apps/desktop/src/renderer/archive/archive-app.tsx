@@ -119,13 +119,13 @@ const focusCard = (id: ItemId): void => {
 };
 
 /** The card that has the keyboard, if any. */
-const focusedId = (ids: readonly ItemId[]): ItemId | null =>
-  ids.find(
-    (id) =>
-      document
-        .querySelector(`[data-archive-item="${id}"]`)
-        ?.contains(document.activeElement) === true
-  ) ?? null;
+const focusedId = (ids: readonly ItemId[]): ItemId | null => {
+  const card = document.activeElement?.closest<HTMLElement>(
+    "[data-archive-item]"
+  );
+
+  return ids.find((id) => id === card?.dataset.archiveItem) ?? null;
+};
 
 type UndoEntry =
   | {

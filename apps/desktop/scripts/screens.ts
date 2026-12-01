@@ -7512,6 +7512,36 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
+    // A key typed in Search finds the card with the keyboard in one step, not one lookup per card.
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Search archive" }).click();
+      await page.evaluate(`{
+        globalThis.__lookups = 0;
+
+        for (const name of ["querySelector", "querySelectorAll"]) {
+          const original = Document.prototype[name];
+
+          Document.prototype[name] = function count(selectors) {
+            globalThis.__lookups += 1;
+
+            return original.call(this, selectors);
+          };
+        }
+      }`);
+      await page.keyboard.press("r");
+    },
+    check: async (page) => {
+      const lookups = Number(await page.evaluate("globalThis.__lookups"));
+
+      return lookups < ARCHIVED_AT.size
+        ? null
+        : `one key in Search looked up the document ${lookups} times, once per card`;
+    },
+    data: { view: archiveView() },
+    name: "archive-search-lookups",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12).getByRole("button", { name: "More" }).click();
