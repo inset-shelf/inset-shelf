@@ -5,19 +5,24 @@ import { cn } from "@inset/ui/lib/utils";
 import type { TutorialAction, WhatsNewView } from "@shared/tutorial";
 
 import { coach } from "./anchors";
+import { ReleaseChanges } from "./release-changes";
 
 /**
  * What's new at the top of the list, once after an update: each release
  * since the one last seen, newest first, with what changed. Show Me
- * spotlights the new controls. Closing it keeps it closed until the next
- * update; Help › What's New brings it back.
+ * spotlights the new controls. New features and improvements lead; fixes and
+ * security changes fold away under them. Closing it keeps it closed until the
+ * next update; Help › What's New brings it back.
  */
 export const WhatsNew = ({
   act,
+  onAllReleases,
   view,
 }: {
   readonly view: WhatsNewView;
   readonly act: (action: TutorialAction) => void;
+  /** All Releases: every release's changes, where the app has a changelog. */
+  readonly onAllReleases?: () => void;
 }) => {
   const open = !view.collapsed;
   const [newest] = view.releases;
@@ -75,30 +80,27 @@ export const WhatsNew = ({
                   Version {release.version}
                 </h3>
               ) : null}
-              <ul className="flex flex-col gap-1.5">
-                {release.changes.map((change) => (
-                  <li className="text-xs leading-snug" key={change.title}>
-                    <span className="font-medium">{change.title}</span>
-                    <span className="text-muted-foreground">
-                      {" "}
-                      {change.text}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <ReleaseChanges changes={release.changes} foldMinor />
             </section>
           ))}
-          {view.tour ? (
-            <div className="flex justify-end">
-              <Button
-                onClick={() => {
-                  act({ kind: "whatsNewTour" });
-                }}
-                size="xs"
-                variant="outline"
-              >
-                Show Me
-              </Button>
+          {view.tour || onAllReleases !== undefined ? (
+            <div className="flex justify-end gap-1.5">
+              {onAllReleases === undefined ? null : (
+                <Button onClick={onAllReleases} size="xs" variant="quiet">
+                  All Releases
+                </Button>
+              )}
+              {view.tour ? (
+                <Button
+                  onClick={() => {
+                    act({ kind: "whatsNewTour" });
+                  }}
+                  size="xs"
+                  variant="outline"
+                >
+                  Show Me
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>

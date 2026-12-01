@@ -69,7 +69,7 @@ Don't tag a stable release for each merged PR. Every merge that changes the app 
 Before proposing a tag, check that:
 
 1. `version` in `apps/desktop/package.json` is bumped as above, in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
-2. `apps/desktop/src/main/shelf-whats-new.ts` has an entry for that version, newest first, written for the person using the app, with spotlight steps for any new control on the shelf. `shelf-whats-new.test.ts` fails without it.
+2. `apps/desktop/src/main/shelf-whats-new.ts` has an entry for that version, newest first, written for the person using the app, each change marked as a `feature`, `improvement`, `fix` or `security` change, with spotlight steps for any new control on the shelf. `shelf-whats-new.test.ts` fails without it.
 3. CI passed for that commit on `main`, including the macOS and Windows packages.
 4. No tag for that version exists yet, on GitHub or locally: `git ls-remote --tags origin "v$VERSION"` and `git tag -l "v$VERSION"` both print nothing.
 
