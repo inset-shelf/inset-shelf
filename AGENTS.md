@@ -28,4 +28,6 @@ Commit messages follow Conventional Commits, with a scope where one fits (`feat(
 
 Before you bump a version, write a What's new entry, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
 
-Create or push a `v*` tag only after the user explicitly agrees to that tag and commit in the current conversation: a pushed tag signs and publishes an update to every installed app, and it can't be taken back.
+There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: don't tag one per merged pull request, tag one when a batch is worth it.
+
+Create or push a stable `vX.Y.Z` tag only after the user explicitly agrees to that tag and commit in the current conversation: a pushed tag signs and publishes an update to every installed app, and it can't be taken back. Only the release workflow creates nightly tags.

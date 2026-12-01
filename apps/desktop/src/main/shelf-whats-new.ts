@@ -45,6 +45,11 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Archive",
       },
       {
+        kind: "feature",
+        text: "Want new features first? Choose Nightly under Updates in Settings to get a new build each day the app changed. Stable stays the default.",
+        title: "Nightly builds",
+      },
+      {
         kind: "improvement",
         text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
         title: "Under-the-hood updates",

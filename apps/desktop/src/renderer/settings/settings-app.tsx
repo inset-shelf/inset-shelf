@@ -1,5 +1,6 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { effectiveUpdateChannel } from "@shared/settings";
 import type { PrivacyPane, SettingsView } from "@shared/settings";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
@@ -37,6 +38,11 @@ const ICON_LABELS = {
 
 const isIconPlace = (value: string): value is keyof typeof ICON_LABELS =>
   Object.hasOwn(ICON_LABELS, value);
+
+const CHANNEL_LABELS = { nightly: "Nightly", stable: "Stable" } as const;
+
+const isUpdateChannel = (value: string): value is keyof typeof CHANNEL_LABELS =>
+  Object.hasOwn(CHANNEL_LABELS, value);
 
 /** A settings row, padded like an item on the shelf: the label on the left, its control on the right, an optional note below. */
 const Row = ({
@@ -116,6 +122,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const shotId = useId();
   const tipsId = useId();
   const chatId = useId();
+  const channelId = useId();
   const { settings } = view;
   const header = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -295,7 +302,8 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             </AccessRow>
             <AccessRow title="Network">
               Inset Shelf contacts the network only to look for updates, when it
-              starts and when you check: GitHub Releases. No telemetry,
+              starts, every hour while it runs, when you check and when you
+              change the update channel: GitHub Releases. No telemetry,
               analytics or crash reports.
             </AccessRow>
             <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
@@ -343,6 +351,39 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 Reset Tutorial
               </Button>
             </div>
+          </Group>
+          <Group title="Updates">
+            <Row
+              label="Update channel"
+              labelFor={channelId}
+              note={
+                view.channelCanChange
+                  ? "Nightly gets new features first, and may have bugs."
+                  : "Available once the current update finishes."
+              }
+            >
+              <Select
+                disabled={!view.channelCanChange}
+                onValueChange={(value) => {
+                  if (isUpdateChannel(value)) {
+                    api.update({ updateChannel: value });
+                  }
+                }}
+                value={effectiveUpdateChannel(settings, view.version)}
+              >
+                <SelectTrigger id={channelId} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="stable">
+                    {CHANNEL_LABELS.stable}
+                  </SelectItem>
+                  <SelectItem value="nightly">
+                    {CHANNEL_LABELS.nightly}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Row>
           </Group>
           {/* macOS has the app menu's About panel; elsewhere it is here. */}
           {isMac ? null : (

@@ -707,6 +707,39 @@ describe("What's new", () => {
     expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
   });
 
+  it("keeps a release's notes from the nightlies before it, and shows them once the release arrives", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+
+    const nightly = await setUp({
+      store,
+      whatsNew: notesAt("0.3.0-nightly.20261130.1"),
+    });
+
+    const shownOnNightly = shownVersions(nightly.tutorial);
+    const stable = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect({
+      nightly: shownOnNightly,
+      stable: shownVersions(stable.tutorial),
+    }).toStrictEqual({ nightly: null, stable: ["0.3.0"] });
+  });
+
+  it("shows a release's notes after a nightly that ran before they were written", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+
+    await setUp({
+      store,
+      whatsNew: {
+        current: "0.3.0-nightly.20261129.1",
+        releases: RELEASES.filter((each) => each.version !== "0.3.0"),
+        title: "What’s new",
+      },
+    });
+    const stable = await setUp({ store, whatsNew: notesAt("0.3.0") });
+
+    expect(shownVersions(stable.tutorial)).toStrictEqual(["0.3.0"]);
+  });
+
   it("stays until closed, across restarts, then gives the checklist back", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
     const first = await setUp({ store, whatsNew: notesAt("0.3.0") });
@@ -862,13 +895,29 @@ describe("What's new", () => {
 });
 
 describe(compareVersions, () => {
-  it("orders by number, not text, and ignores a v and a pre-release tag", () => {
+  it("orders by number, not text, and ignores a v and a build tag", () => {
     expect([
       compareVersions("0.10.0", "0.9.9") > 0,
       compareVersions("v1.2.3", "1.2.3"),
-      compareVersions("1.2.3-beta.1", "1.2.3"),
+      compareVersions("1.2.3+42", "1.2.3"),
       compareVersions("1.2", "1.2.1") < 0,
     ]).toStrictEqual([true, 0, 0, true]);
+  });
+
+  it("puts a pre-release before its release and orders pre-releases as SemVer does", () => {
+    const ascending = [
+      "0.3.1",
+      "0.3.2-alpha",
+      "0.3.2-nightly.20261129.9",
+      "0.3.2-nightly.20261129.10",
+      "0.3.2-nightly.20261130.1",
+      "0.3.2-nightly.20261130.1.1",
+      "0.3.2",
+    ];
+
+    expect(
+      ascending.toReversed().toSorted((a, b) => compareVersions(a, b))
+    ).toStrictEqual(ascending);
   });
 
   it("picks the releases in a range, newest first, and the one before", () => {

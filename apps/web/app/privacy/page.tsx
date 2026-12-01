@@ -146,9 +146,11 @@ const Privacy = () => (
     <ul>
       <li>
         <strong>Updates.</strong> When the app starts, every hour while it runs,
-        and when you check for updates: the app asks{" "}
-        <a href={RELEASES_URL}>GitHub Releases</a> for the latest release and
-        downloads a newer build from there only when you choose to. GitHub sees
+        when you check for updates and when you change the update channel in
+        Settings: the app asks <a href={RELEASES_URL}>GitHub Releases</a> for
+        the latest release on your channel and downloads it from there only when
+        you choose to. That is a newer build, or, when you switch from Nightly
+        back to Stable, the latest stable build, which can be older. GitHub sees
         the request, including your IP address. A copy run from a portable zip
         doesn’t check.
       </li>

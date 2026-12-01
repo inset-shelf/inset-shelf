@@ -3,8 +3,11 @@ import { setImmediate as tick } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  channelCanChange,
   checkStarts,
   INITIAL_UPDATE_STATE,
+  promptStillOffers,
+  restartChoice,
   settleRequest,
   updateMenuItem,
   updateNotice,
@@ -102,6 +105,32 @@ describe(updateTransition, () => {
     ).toStrictEqual({ kind: "downloading", percent: 42, version: "0.1.901" });
   });
 
+  it("forgets what the old channel found, so the new one can be checked", () => {
+    for (const from of [
+      available,
+      downloaded,
+      { kind: "upToDate" } as const,
+      { kind: "error", message: "offline" } as const,
+    ]) {
+      expect(run([{ type: "reset" }, { type: "check" }], from)).toStrictEqual(
+        checking
+      );
+    }
+  });
+
+  it("lets a check or download under way finish when the channel changes", () => {
+    const downloading: UpdateState = {
+      kind: "downloading",
+      percent: 30,
+      version: "0.1.901",
+    };
+
+    expect([
+      run([{ type: "reset" }], checking),
+      run([{ type: "reset" }], downloading),
+    ]).toStrictEqual([checking, downloading]);
+  });
+
   it("is up to date when the feed has nothing newer", () => {
     expect(run([{ type: "check" }, { type: "notFound" }])).toStrictEqual({
       kind: "upToDate",
@@ -171,6 +200,96 @@ describe(updateTransition, () => {
 
   it("ignores a finished download it never asked for", () => {
     expect(run([{ type: "downloaded" }])).toStrictEqual({ kind: "idle" });
+  });
+});
+
+const downloading = (version: string): UpdateState => ({
+  kind: "downloading",
+  percent: 0,
+  version,
+});
+
+describe(channelCanChange, () => {
+  const states: readonly UpdateState[] = [
+    INITIAL_UPDATE_STATE,
+    checking,
+    available,
+    downloading("0.1.901"),
+    downloaded,
+    { kind: "upToDate" },
+    { kind: "error", message: "offline" },
+  ];
+
+  it("lets the channel change only while no check, refresh, download or quit is under way", () => {
+    expect(
+      states.map((state) => [
+        state.kind,
+        channelCanChange(state, { quitting: false, refreshing: false }),
+        channelCanChange(state, { quitting: true, refreshing: false }),
+        channelCanChange(state, { quitting: false, refreshing: true }),
+      ])
+    ).toStrictEqual([
+      ["idle", true, false, false],
+      ["checking", false, false, false],
+      ["available", true, false, false],
+      ["downloading", false, false, false],
+      ["ready", true, false, false],
+      ["upToDate", true, false, false],
+      ["error", true, false, false],
+    ]);
+  });
+});
+
+describe(promptStillOffers, () => {
+  it("accepts the prompt for the update still on offer", () => {
+    expect(
+      promptStillOffers("0.3.2-nightly.20261130.5", {
+        kind: "available",
+        version: "0.3.2-nightly.20261130.5",
+      })
+    ).toBeTruthy();
+  });
+
+  it.each<UpdateState>([
+    { kind: "available", version: "0.3.1" },
+    { kind: "downloading", percent: 10, version: "0.3.2-nightly.20261130.5" },
+    { kind: "idle" },
+  ])("ignores a prompt whose offer is gone: %o", (state) => {
+    expect(promptStillOffers("0.3.2-nightly.20261130.5", state)).toBeFalsy();
+  });
+});
+
+describe(restartChoice, () => {
+  it("keeps the choice while the chosen version waits for a refresh, then downloads", () => {
+    expect([
+      restartChoice("0.1.901", { kind: "available", version: "0.1.901" }),
+      restartChoice("0.1.901", downloading("0.1.901")),
+    ]).toStrictEqual(["0.1.901", "0.1.901"]);
+  });
+
+  it("drops the choice when a refresh finds a newer release", () => {
+    expect(
+      restartChoice("0.1.901", { kind: "available", version: "0.1.902" })
+    ).toBeNull();
+  });
+
+  it("drops the choice once the download ends, fails or the channel resets", () => {
+    expect([
+      restartChoice("0.1.901", downloaded),
+      restartChoice("0.1.901", { kind: "error", message: "offline" }),
+      restartChoice("0.1.901", run([{ type: "reset" }], available)),
+    ]).toStrictEqual([null, null, null]);
+  });
+
+  it("never takes a choice for an update the prompt didn't offer", () => {
+    expect([
+      restartChoice(
+        "0.1.901",
+        run([{ type: "reset" }, { type: "check" }], available)
+      ),
+      restartChoice("0.1.901", downloading("0.1.902")),
+      restartChoice(null, downloading("0.1.901")),
+    ]).toStrictEqual([null, null, null]);
   });
 });
 

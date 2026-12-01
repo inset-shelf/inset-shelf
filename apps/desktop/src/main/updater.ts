@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { UpdateChannel } from "@shared/settings";
 import { app, autoUpdater as squirrel, BrowserWindow } from "electron";
 import electronUpdater from "electron-updater";
 
 import { listenersAddedBy } from "./added-listeners";
+import { updateFeed } from "./update-feed";
 import { appendCappedLog } from "./update-log";
 import {
   INITIAL_UPDATE_STATE,
@@ -26,6 +28,8 @@ export interface Updater {
   readonly state: () => UpdateState;
   /** A check the user asked for, answered with a notice. */
   readonly check: () => void;
+  /** Forgets what an earlier check found, after the update channel changed. */
+  readonly reset: () => void;
   /**
    * Looks again while a found update waits for the shelf to open, so the offer names the latest
    * release. Silent: a newer release replaces the found one; anything else leaves it as it is.
@@ -70,7 +74,8 @@ const closeWindows = (): void => {
 const firstLine = (error: Error): string =>
   error.message.split("\n")[0] ?? "unknown error";
 
-export const createUpdater = (): Updater => {
+/** `channel` is read before each check, so a changed setting applies to the next one. */
+export const createUpdater = (channel: () => UpdateChannel): Updater => {
   const { autoUpdater } = electronUpdater;
   const logFile = path.join(app.getPath("userData"), "updater.log");
 
@@ -123,6 +128,17 @@ export const createUpdater = (): Updater => {
 
       return;
     }
+
+    const feed = updateFeed(channel(), app.getVersion());
+
+    // The channel goes in the feed, not autoUpdater.channel: its setter also allows downgrades.
+    autoUpdater.setFeedURL({
+      channel: feed.channel,
+      provider: "generic",
+      url: feed.url,
+    });
+    autoUpdater.allowDowngrade = feed.allowDowngrade;
+    log("info", `checking ${feed.url} for ${feed.channel}`);
 
     void settleRequest(async () => await autoUpdater.checkForUpdates());
   };
@@ -235,6 +251,9 @@ export const createUpdater = (): Updater => {
       dispatch({ type: "dismiss" });
     },
     download,
+    reset: () => {
+      dispatch({ type: "reset" });
+    },
     refresh,
     refreshing: () => refreshing,
     restart: (failed) => {
