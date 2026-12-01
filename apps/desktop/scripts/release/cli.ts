@@ -2,8 +2,10 @@
 //
 //   <published tags> | node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
 //   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag stable|nightly [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts last-stable [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts released-in [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts stable-skip <version> [version before the push]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts notes stable|nightly --version <x> [--since <tag>] [--rev <rev>]
 //
 // <published tags> are the published releases' tags, one per line, as
@@ -18,7 +20,12 @@ import { parseArgs } from "node:util";
 import { shelfReleaseNotes } from "../../src/main/shelf-whats-new.ts";
 import { releaseNotes } from "./notes.ts";
 import type { Commit } from "./notes.ts";
-import { isReleaseTag, newestRelease, nightlyVersion } from "./versions.ts";
+import {
+  isReleaseTag,
+  newestRelease,
+  nightlyVersion,
+  stableSkipReason,
+} from "./versions.ts";
 
 const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
 
@@ -53,6 +60,33 @@ const git = (...args: string[]): string =>
 const publishedTags = (): string[] =>
   readFileSync(0, "utf-8").split("\n").filter(isReleaseTag);
 
+/** The nearest of `tags` at `rev` or in its history. Undefined when there is none. */
+const nearestTag = (
+  tags: readonly string[],
+  rev: string
+): string | undefined => {
+  if (tags.length === 0) {
+    return undefined;
+  }
+
+  try {
+    // Without a --match, describe would take any tag.
+    return git(
+      "describe",
+      "--tags",
+      "--abbrev=0",
+      ...tags.map((tag) => `--match=${tag}`),
+      rev
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/** The published stable releases' tags, `vX.Y.Z`. */
+const publishedStableTags = (): string[] =>
+  publishedTags().filter((tag) => !tag.includes("-"));
+
 /**
  * The tag the release's changes start after: the nearest published stable
  * `vX.Y.Z` before a stable release, or for a nightly the nearest published
@@ -62,28 +96,10 @@ const publishedTags = (): string[] =>
 const previousTag = (
   channel: "stable" | "nightly",
   rev: string
-): string | undefined => {
-  // Without a --match, describe would take any tag.
-  const matches = publishedTags()
-    .filter((tag) => channel === "nightly" || !tag.includes("-"))
-    .map((tag) => `--match=${tag}`);
-
-  if (matches.length === 0) {
-    return undefined;
-  }
-
-  try {
-    return git(
-      "describe",
-      "--tags",
-      "--abbrev=0",
-      ...matches,
-      channel === "stable" ? `${rev}^` : rev
-    );
-  } catch {
-    return undefined;
-  }
-};
+): string | undefined =>
+  channel === "stable"
+    ? nearestTag(publishedStableTags(), `${rev}^`)
+    : nearestTag(publishedTags(), rev);
 
 /** Whether `ancestor` is `rev` or in its history. Fails for a name git doesn't know. */
 const isAncestor = (ancestor: string, rev: string): boolean => {
@@ -159,6 +175,13 @@ switch (command) {
     break;
   }
 
+  // The newest published stable release at `rev` or before it: where the next
+  // release pull request's changes start.
+  case "last-stable": {
+    console.log(nearestTag(publishedStableTags(), first ?? "HEAD") ?? "");
+    break;
+  }
+
   case "app-changed": {
     const changed =
       first === undefined ||
@@ -183,6 +206,19 @@ switch (command) {
     const rev = first ?? "HEAD";
 
     console.log(newest !== undefined && isAncestor(rev, newest) ? newest : "");
+    break;
+  }
+
+  // Why a stable release of this version would publish nothing new. Prints
+  // that reason, or nothing when the version should be released.
+  case "stable-skip": {
+    console.log(
+      stableSkipReason({
+        before: second,
+        tags: publishedTags(),
+        version: first ?? "",
+      }) ?? ""
+    );
     break;
   }
 

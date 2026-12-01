@@ -15,9 +15,72 @@ const parseStable = (text: string): Stable | undefined => {
 const compareStable = (a: Stable, b: Stable): number =>
   a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-/** A stable `vX.Y.Z` tag name: the only tags a person pushes. */
+/** A stable release's tag name, `vX.Y.Z`. */
 export const isStableTag = (tag: string): boolean =>
   tag.startsWith("v") && parseStable(tag) !== undefined;
+
+/** The highest stable release among `tags`, if there is one. */
+const highestStable = (tags: readonly string[]): Stable | undefined =>
+  tags
+    .flatMap((tag) => {
+      const stable = isStableTag(tag) ? parseStable(tag) : undefined;
+
+      return stable === undefined ? [] : [stable];
+    })
+    .toSorted(compareStable)
+    .at(-1);
+
+const parseVersion = (version: string): Stable => {
+  const stable = parseStable(version);
+
+  if (stable === undefined || version.startsWith("v")) {
+    throw new Error(`package.json's version ${version} is not X.Y.Z`);
+  }
+
+  return stable;
+};
+
+/**
+ * Why a push to main that sets package.json's `version` releases nothing, or
+ * undefined when it releases that version. `before` is the version the push
+ * started from, so a push that changes package.json without bumping it, as a
+ * dependency update does, never releases. `tags` are the published releases'.
+ */
+export const stableSkipReason = ({
+  before,
+  tags,
+  version,
+}: {
+  readonly before?: string;
+  readonly tags: readonly string[];
+  readonly version: string;
+}): string | undefined => {
+  const own = parseVersion(version);
+
+  if (before === version) {
+    return `The version stayed ${version}.`;
+  }
+
+  if (tags.includes(`v${version}`)) {
+    return `v${version} is already published.`;
+  }
+
+  const highest = highestStable(tags);
+
+  if (highest !== undefined && compareStable(own, highest) <= 0) {
+    return `${version} isn't above the newest stable release, v${highest.join(".")}.`;
+  }
+
+  // A failed release leaves its version on main unpublished, so a lower one could
+  // still pass the check above.
+  const previous = before === undefined ? undefined : parseStable(before);
+
+  if (previous !== undefined && compareStable(own, previous) < 0) {
+    return `${version} is below ${before}, the version before this push.`;
+  }
+
+  return undefined;
+};
 
 const yyyymmdd = (date: Date): string =>
   date.toISOString().slice(0, 10).replaceAll("-", "");
@@ -39,20 +102,8 @@ export const nightlyVersion = ({
   readonly run: number;
   readonly tags: readonly string[];
 }): string => {
-  const own = parseStable(packageVersion);
-
-  if (own === undefined) {
-    throw new Error(`package.json's version ${packageVersion} is not X.Y.Z`);
-  }
-
-  const highest = tags
-    .flatMap((tag) => {
-      const stable = isStableTag(tag) ? parseStable(tag) : undefined;
-
-      return stable === undefined ? [] : [stable];
-    })
-    .toSorted(compareStable)
-    .at(-1);
+  const own = parseVersion(packageVersion);
+  const highest = highestStable(tags);
 
   const base: Stable =
     highest === undefined || compareStable(own, highest) > 0
