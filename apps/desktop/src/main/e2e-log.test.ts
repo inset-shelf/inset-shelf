@@ -4,9 +4,12 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-// Electron's native side doesn't load under Node. Only it is faked: a log line counts the visible windows, and there are none.
-// oxlint-disable-next-line anti-slop/no-module-mocking, vitest/prefer-import-in-mock -- e2eLog reads BrowserWindow itself, and the fake has only what it calls.
-vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+// Electron's native side doesn't load under Node. Only it is faked: an unpackaged app, whose log line counts the visible windows, and there are none.
+// oxlint-disable-next-line anti-slop/no-module-mocking, vitest/prefer-import-in-mock -- e2eLog reads app and BrowserWindow itself, and the fake has only what it calls.
+vi.mock("electron", () => ({
+  app: { isPackaged: false },
+  BrowserWindow: { getAllWindows: () => [] },
+}));
 
 describe("the trial's log", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "inset-e2e-log-"));

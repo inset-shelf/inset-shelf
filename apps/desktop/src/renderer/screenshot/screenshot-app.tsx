@@ -20,7 +20,9 @@ import {
 } from "@/components/ui/tooltip";
 import { screenshotBridge } from "@/shared/bridge";
 import { tooltipText } from "@/shared/clamp";
+import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { usePushedView } from "@/shared/use-pushed-view";
+import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import { coach } from "@/tutorial/anchors";
 import { PageHints } from "@/tutorial/hint-layer";
 
@@ -263,166 +265,275 @@ const FailureBar = ({
 );
 
 /**
- * A screenshot card beside the shelf. Add to Shelf shows at once and is the
- * first key stop. On hover or keyboard focus the picture dims, Copy shows
- * beside Add to Shelf, and the corner actions show. While a save runs the
- * pill reads Saving…; a failed save keeps every action in view, says why
- * under the picture, and offers Retry. Once the screenshot is on its item,
- * not saved, Retry is the one pill and a line under it only names the item.
- * Dragging the picture onto an item in the shelf attaches it there; into
- * another app, it drops as a file.
+ * A screenshot card beside the shelf, paired with an inline composer whose
+ * words save as its caption. On the card, Add to Shelf shows at once. On
+ * hover or keyboard focus the picture dims, Copy shows beside Add to Shelf,
+ * and the corner actions show. While a save runs the pill reads Saving…; a
+ * failed save keeps every action in view, says why under the picture, and
+ * offers Retry. Once the screenshot is on its item, not saved, Retry is the
+ * one pill and a line under it only names the item. Dragging the picture
+ * onto an item in the shelf attaches it there, and onto the shelf off any
+ * item adds it with the composer's caption; into another app, it drops as a
+ * file.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
   const [held, setHeld] = useState(false);
+  const [text, setText] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const fieldRef = useRef<MarkdownFieldHandle>(null);
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
+  const worded = text.trim() !== "";
 
-  /** A press of the pill: to the item it named, or to the shelf. */
-  const add = (item: ItemId | null): void => {
-    if (saving) {
-      return;
+  const typing = focused || menuOpen || worded;
+
+  useEffect(() => {
+    api.typing(typing);
+  }, [typing]);
+
+  // An open picker holds the card as a caption does: a newer screenshot must not close it.
+  const captioned = menuOpen || worded;
+
+  useEffect(() => {
+    api.captioned(captioned);
+  }, [captioned]);
+
+  useEffect(() => {
+    const onFocus = (): void => {
+      fieldRef.current?.focus();
+    };
+
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (!event.defaultPrevented && !menuOpen && event.key === "Escape") {
+        event.preventDefault();
+        api.dismiss(seq);
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen, seq]);
+
+  /** The composer's words go with it as its caption. */
+  const addToShelf = (note: string = text): void => {
+    if (!saving) {
+      api.addToShelf({
+        note: note.trim(),
+        sectionId: view.activeSectionId,
+        seq,
+      });
     }
+  };
 
+  /** A press of the pill: to the item it named, or to the shelf with the composer's words. */
+  const add = (item: ItemId | null): void => {
     if (item === null) {
-      api.addToShelf(seq);
-    } else {
+      addToShelf();
+    } else if (!saving) {
       api.addToItem({ id: item, seq });
     }
   };
 
   return (
-    <main
-      className="group bg-muted ring-foreground/10 relative flex h-svh flex-col overflow-hidden rounded-2xl ring-1 ring-inset"
-      data-failed={save.state === "failed" ? "" : undefined}
-      {...coach("screenshot-card")}
-    >
-      <div className="relative min-h-0 flex-1">
-        {/*
+    <main className="flex h-svh w-svw items-stretch gap-2.5 p-2">
+      <section
+        aria-label="Quick capture for screenshot"
+        className="bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg"
+      >
+        <QuickCaptureComposer
+          activeSectionId={view.activeSectionId}
+          addActions={{
+            attachFiles: () => {
+              api.attachFiles(seq);
+            },
+            newDrawing: () => {
+              api.newDrawing(seq);
+            },
+            newWindowLink: () => {
+              api.newWindowLink(seq);
+            },
+          }}
+          allowSectionCommand={false}
+          ariaLabel="Caption for screenshot"
+          autoFocus
+          canSubmitEmpty
+          className="flex min-h-0 flex-1 flex-col"
+          editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
+          fieldRef={fieldRef}
+          onEscape={() => {
+            api.dismiss(seq);
+          }}
+          onFocusChange={setFocused}
+          onMenuOpenChange={(open) => {
+            setMenuOpen(open);
+            api.menuOpen(open);
+          }}
+          onOpenShelf={() => {
+            api.openShelf(seq);
+          }}
+          onSelectSection={(id) => {
+            api.selectSection(id);
+          }}
+          onSubmit={(markdown) => {
+            addToShelf(markdown);
+          }}
+          onTextChange={setText}
+          placeholder="Add a thought or press ↩ to save…"
+          sections={view.sections}
+          shortcuts={view.shortcuts}
+          text={text}
+        />
+      </section>
+      <div
+        className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
+        data-failed={save.state === "failed" ? "" : undefined}
+        {...coach("screenshot-card")}
+      >
+        <div className="relative min-h-0 flex-1">
+          {/*
           First in the page, so Tab lands on Add to Shelf first, then Copy; drawn above the picture and its dimming.
           Add to Shelf is in the card's middle, and Copy shows beside it without taking room in the row, so it never moves; under the only Retry, a line names its item, between the corner buttons.
         */}
-        <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
-          <div className="relative flex">
-            {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
-            <Button
-              aria-disabled={saving ? true : undefined}
-              aria-label={pill.name}
-              key={pill.add}
-              onClick={() => {
-                add(pill.item);
-              }}
-              size="pill-sm"
-              variant="overlay"
-            >
-              <Steady labels={PILL_LABELS} shown={pill.label} />
-            </Button>
-            {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
-            <span
-              className={cn(
-                "pointer-events-none absolute inset-y-0 left-full ml-1.5 flex items-center",
-                REVEAL,
-                REVEAL_CLICKS
-              )}
-            >
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    aria-label="Copy"
-                    onClick={() => {
-                      api.copy(seq);
-                    }}
-                    size="icon-round-xs"
-                    variant="overlay"
-                  >
-                    <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Copy</TooltipContent>
-              </Tooltip>
-            </span>
+          <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
+            <div className="relative flex">
+              {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
+              <Button
+                aria-disabled={saving ? true : undefined}
+                aria-label={pill.name}
+                key={pill.add}
+                onClick={() => {
+                  add(pill.item);
+                }}
+                size="pill-sm"
+                variant="overlay"
+              >
+                <Steady labels={PILL_LABELS} shown={pill.label} />
+              </Button>
+              {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
+              <span
+                className={cn(
+                  "pointer-events-none absolute inset-y-0 left-full ml-1.5 flex items-center",
+                  REVEAL,
+                  REVEAL_CLICKS
+                )}
+              >
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      aria-label="Copy"
+                      onClick={() => {
+                        api.copy(seq);
+                      }}
+                      size="icon-round-xs"
+                      variant="overlay"
+                    >
+                      <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Copy</TooltipContent>
+                </Tooltip>
+              </span>
+            </div>
+            {line === null ? null : (
+              // The pill's name already says it all to a screen reader.
+              <p aria-hidden="true" className={FOOT_CAPTION}>
+                <Quoted lead={line.lead} name={line.name} />
+              </p>
+            )}
           </div>
+          <button
+            aria-label="Drag the screenshot onto an item or into another app"
+            className="block h-full w-full cursor-grab active:cursor-grabbing"
+            draggable
+            onDragStart={(event) => {
+              event.preventDefault();
+              api.startDrag({
+                note: text.trim(),
+                sectionId: view.activeSectionId,
+                seq,
+              });
+            }}
+            type="button"
+          >
+            <img
+              alt="New screenshot"
+              className="h-full w-full object-cover transition duration-200 group-hover:blur-xs group-has-[:focus-visible]:blur-xs group-data-[failed]:blur-xs"
+              draggable={false}
+              src={view.imageUrl}
+            />
+          </button>
+          {/* The line under the pill is white words with no pill of their own: the picture's foot darkens under them, so they read on a white picture too. */}
           {line === null ? null : (
-            // The pill's name already says it all to a screen reader.
-            <p aria-hidden="true" className={FOOT_CAPTION}>
-              <Quoted lead={line.lead} name={line.name} />
-            </p>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-t from-black/80 via-black/60 to-transparent" />
           )}
+          {/* The other actions show while the pointer is on the card or the keyboard is on one of them; between them the picture still drags. */}
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 bg-black/35",
+              REVEAL
+            )}
+          />
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 [&_button]:pointer-events-auto",
+              REVEAL
+            )}
+          >
+            <CornerButton
+              className="top-2.5 left-2.5"
+              icon={Cancel01Icon}
+              label="Dismiss"
+              onClick={() => {
+                api.dismiss(seq);
+              }}
+            />
+            <CornerButton
+              className="top-2.5 right-2.5"
+              icon={PinIcon}
+              label={held ? "Kept on Screen" : "Keep on Screen"}
+              onClick={() => {
+                setHeld(true);
+                api.hold(seq);
+              }}
+              pressed={held}
+            />
+            <CornerButton
+              className="bottom-2.5 left-2.5"
+              icon={PaintBrush01Icon}
+              label="Annotate"
+              off={sole ? ANNOTATE_OFF : undefined}
+              onClick={() => {
+                api.annotate({
+                  note: text.trim(),
+                  sectionId: view.activeSectionId,
+                  seq,
+                });
+              }}
+            />
+            <CornerButton
+              className="right-2.5 bottom-2.5"
+              icon={Download01Icon}
+              label="Save to Downloads"
+              onClick={() => {
+                api.saveToDownloads(seq);
+              }}
+            />
+          </div>
         </div>
-        <button
-          aria-label="Drag the screenshot onto an item or into another app"
-          className="block h-full w-full cursor-grab active:cursor-grabbing"
-          draggable
-          onDragStart={(event) => {
-            event.preventDefault();
-            api.startDrag(seq);
-          }}
-          type="button"
-        >
-          <img
-            alt="New screenshot"
-            className="h-full w-full object-cover transition duration-200 group-hover:blur-xs group-has-[:focus-visible]:blur-xs group-data-[failed]:blur-xs"
-            draggable={false}
-            src={view.imageUrl}
+        {save.state === "failed" ? (
+          <FailureBar
+            after={afterFailure(save.placed)}
+            message={save.message}
           />
-        </button>
-        {/* The line under the pill is white words with no pill of their own: the picture's foot darkens under them, so they read on a white picture too. */}
-        {line === null ? null : (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-t from-black/80 via-black/60 to-transparent" />
-        )}
-        {/* The other actions show while the pointer is on the card or the keyboard is on one of them; between them the picture still drags. */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0 bg-black/35",
-            REVEAL
-          )}
-        />
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0 [&_button]:pointer-events-auto",
-            REVEAL
-          )}
-        >
-          <CornerButton
-            className="top-2.5 left-2.5"
-            icon={Cancel01Icon}
-            label="Dismiss"
-            onClick={() => {
-              api.dismiss(seq);
-            }}
-          />
-          <CornerButton
-            className="top-2.5 right-2.5"
-            icon={PinIcon}
-            label={held ? "Kept on Screen" : "Keep on Screen"}
-            onClick={() => {
-              setHeld(true);
-              api.hold(seq);
-            }}
-            pressed={held}
-          />
-          <CornerButton
-            className="bottom-2.5 left-2.5"
-            icon={PaintBrush01Icon}
-            label="Annotate"
-            off={sole ? ANNOTATE_OFF : undefined}
-            onClick={() => {
-              api.annotate(seq);
-            }}
-          />
-          <CornerButton
-            className="right-2.5 bottom-2.5"
-            icon={Download01Icon}
-            label="Save to Downloads"
-            onClick={() => {
-              api.saveToDownloads(seq);
-            }}
-          />
-        </div>
+        ) : null}
       </div>
-      {save.state === "failed" ? (
-        <FailureBar after={afterFailure(save.placed)} message={save.message} />
-      ) : null}
     </main>
   );
 };

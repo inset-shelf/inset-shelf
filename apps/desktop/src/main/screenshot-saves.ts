@@ -11,6 +11,7 @@ import type {
   Attachment,
   AttachmentId,
   ItemId,
+  SectionId,
   ShelfImage,
   ShelfItem,
 } from "@shared/shelf";
@@ -78,20 +79,33 @@ export interface ShotDrag<S extends Shot> {
 export interface ShotDrop {
   /** Dropped on an item: attached to it, or Retry for its attachment there. */
   readonly onItem: (id: ItemId, png: Uint8Array) => Promise<ItemId | null>;
-  /** Dropped on the shelf off any item: Add to Shelf. */
+  /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer held as the drag started. */
   readonly onShelf: (png: Uint8Array) => Promise<ItemId | null>;
   /** The shelf shows the screenshot in a place an add made, and the disk holds it there. */
   readonly placed: () => boolean;
 }
 
+/** What the card shows of its screenshot and its save; the composer beside it adds the sections and keys. */
+export type ShotView = Omit<
+  ScreenshotView,
+  "activeSectionId" | "sections" | "shortcuts"
+>;
+
+/** The composer's words and section, which go with the screenshot when it becomes an item of its own. */
+export interface ShotCaption {
+  readonly note?: string;
+  readonly sectionId?: SectionId;
+}
+
 /** The card window, as the save path drives it. */
 export interface ShotCard {
-  readonly show: (view: ScreenshotView) => void;
-  readonly hide: () => void;
+  readonly show: (view: ShotView) => void;
+  /** `returnFocus` false when the user goes on in another window. */
+  readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   /** Stops its time while it shows a save, running or failed with its Retry (`on`), and gives it its time again once it shows none. */
   readonly holdForSave: (on: boolean) => void;
   readonly isVisible: () => boolean;
-  readonly view: () => ScreenshotView | null;
+  readonly view: () => ShotView | null;
   readonly update: (change: Pick<ScreenshotView, "save">) => void;
 }
 
@@ -104,8 +118,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly dropPicture: (file: string) => void;
   /** The scale of the display the pointer is on now. A picture keeps the one read when its add was pressed, before its file is written. */
   readonly scale: () => number;
-  /** Makes the screenshot, with its picture file written, an item in the section new items go to; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
-  readonly addItem: (image: ShelfImage) => ItemId | null;
+  /** Makes the screenshot, with its picture file written, an item with the caption's words, in its section or the one new items go to; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
+  readonly addItem: (image: ShelfImage, caption: ShotCaption) => ItemId | null;
   /** Attaches the screenshot, with its picture file written, to an item, and deletes the file when the item doesn't take it. Awaits nothing, as `addItem`. */
   readonly attach: (image: ShelfImage, id: ItemId) => AttachResult;
   /** The write of every change so far, however long the disk takes: how it ended. The card's wait for it has a limit, the write has none. */
@@ -619,10 +633,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     });
   };
 
-  /** The screenshot as a new item, or Retry for the row it already is. */
+  /** The screenshot as a new item with the composer's caption, or Retry for the row it already is. */
   const toShelf = async (
     state: Held | null,
-    png: Uint8Array
+    png: Uint8Array,
+    caption: ShotCaption
   ): Promise<ItemId | null> => {
     const start = ready(state, "shelf");
 
@@ -644,7 +659,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return image;
       }
 
-      const id = deps.addItem(image);
+      const id = deps.addItem(image, caption);
 
       if (id === null) {
         deps.dropPicture(image.file);
@@ -666,7 +681,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    * moved on: the screenshot then gets a place when it has none, and keeps
    * the one it has, which the user hears.
    */
-  const dropOf = (now: Held): ShotDrop => {
+  const dropOf = (now: Held, caption: ShotCaption): ShotDrop => {
     const dropped = (): Held | null => {
       if (!isCard(now) && shown(now) !== null) {
         deps.notify(SHOT_ON_SHELF, "failed");
@@ -679,7 +694,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
     return {
       onItem: async (id, png) => await toItem(dropped(), id, true, png),
-      onShelf: async (png) => await toShelf(dropped(), png),
+      onShelf: async (png) => await toShelf(dropped(), png, caption),
       placed: () => {
         const on = shown(now);
 
@@ -689,11 +704,14 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   return {
-    /** Add to Shelf: the screenshot as a new item, or Retry for the row it already is. Null for an older card's press: its screenshot is gone. */
-    addToShelf: async (seq: number): Promise<ItemId | null> => {
+    /** Add to Shelf: the screenshot as a new item with the composer's caption, or Retry for the row it already is. Null for an older card's press: its screenshot is gone. */
+    addToShelf: async (
+      seq: number,
+      caption: ShotCaption = {}
+    ): Promise<ItemId | null> => {
       const on = current(seq);
 
-      return on === null ? null : await toShelf(on.now, on.shot.png);
+      return on === null ? null : await toShelf(on.now, on.shot.png, caption);
     },
 
     /** The card's only Retry adding to “…”: only while the shelf shows the screenshot on `id`. */
@@ -706,18 +724,20 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** The card's screenshot, while it is the newest. */
     current: (seq: number): S | null => current(seq)?.shot ?? null,
 
-    /** A drag of the card's screenshot, while it is the newest; null for an older card's. */
-    drag: (seq: number): ShotDrag<S> | null => {
+    /** A drag of the card's screenshot, while it is the newest, with the caption the composer held as it started; null for an older card's. */
+    drag: (seq: number, caption: ShotCaption = {}): ShotDrag<S> | null => {
       const on = current(seq);
 
-      return on === null ? null : { drop: dropOf(on.now), shot: on.shot };
+      return on === null
+        ? null
+        : { drop: dropOf(on.now, caption), shot: on.shot };
     },
 
-    /** The card is done with its screenshot (copied, saved elsewhere, dismissed): it goes. */
-    done: (shot: S): void => {
+    /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
+    done: (shot: S, options?: { readonly returnFocus?: boolean }): void => {
       if (held?.shot === shot) {
         held = null;
-        card.hide();
+        card.hide(options);
       }
     },
 
