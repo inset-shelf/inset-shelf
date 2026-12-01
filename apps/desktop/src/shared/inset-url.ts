@@ -5,6 +5,7 @@ export const APP_ORIGIN = "inset://app";
 
 export type PageName =
   | "shelf"
+  | "archive"
   | "toast"
   | "drawing"
   | "settings"

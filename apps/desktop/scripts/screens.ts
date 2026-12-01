@@ -388,6 +388,43 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
   status: STATUS,
 });
 
+/** The sample shelf with three of its items archived, for the Archive window. */
+const ARCHIVED_DOC = {
+  ...DOC,
+  items: DOC.items.map((entry, index) =>
+    index < 3 ? { ...entry, archivedAt: ago(5 + index) } : entry
+  ),
+};
+
+/** A tall screenshot, archived, with pins near its edges: the pins must land on the image, not beside it. */
+const TALL_ARCHIVED_DOC = {
+  activeSectionId: INBOX,
+  schemaVersion: 3,
+  sections: [{ id: INBOX, name: "Inbox" }],
+  items: [
+    {
+      ...IMAGE,
+      archivedAt: ago(5),
+      image: { ...LOGIN, heightPx: 1920, widthPx: 1200 },
+      pins: [
+        { x: 1100, y: 300 },
+        { x: 100, y: 1800 },
+      ],
+      sectionId: INBOX,
+    },
+  ],
+};
+
+const archiveView = (
+  doc:
+    | typeof ARCHIVED_DOC
+    | typeof EMPTY_DOC
+    | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
+) => ({
+  doc,
+  initialQuery: null,
+});
+
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
@@ -928,7 +965,13 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
 
 // Scenes
 
-type PageName = "shelf" | "picker" | "drawing" | "onboarding" | "settings";
+type PageName =
+  | "shelf"
+  | "archive"
+  | "picker"
+  | "drawing"
+  | "onboarding"
+  | "settings";
 
 interface Scene {
   readonly name: string;
@@ -6341,9 +6384,158 @@ const SCENES: readonly Scene[] = [
     name: "drawing-lock-lifts-mid-stroke",
     page: "drawing",
   },
+  {
+    // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Book the movers for Monday"),
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Search archive" })
+            .isVisible())
+            ? null
+            : "no search field “Search archive”",
+      ]),
+    data: { view: archiveView() },
+    name: "archive",
+    page: "archive",
+  },
+  {
+    check: async (page) => await showsText(page, "No archived notes"),
+    data: { view: archiveView(EMPTY_DOC) },
+    name: "archive-empty",
+    page: "archive",
+  },
+  {
+    // Two notes picked, then a search that shows one: Delete on it must not reach the hidden one.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page
+        .getByRole("button", { name: "Book the movers for Monday" })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Login screen: three things to fix before release",
+        })
+        .click({ modifiers: [mod] });
+      await page
+        .getByRole("textbox", { name: "Search archive" })
+        .fill("movers");
+      await page
+        .getByRole("button", { name: "Book the movers for Monday" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const removed = sent
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      return isDeepStrictEqual(removed, [
+        JSON.stringify({ id: uuid(12), type: "remove" }),
+      ])
+        ? null
+        : `Delete must remove only the note the search shows, sent ${removed.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-filtered-delete",
+    page: "archive",
+  },
+  {
+    check: async (page) => {
+      const off = await page.evaluate(() => {
+        const image = document.querySelector("main img");
+
+        const pins = [
+          ...document.querySelectorAll("main span[style*='--pin-x']"),
+        ];
+
+        if (!(image instanceof HTMLImageElement) || pins.length === 0) {
+          return ["no image with pins in the details"];
+        }
+
+        // Where the picture shows inside the element: object-contain can leave bands beside it.
+        const element = image.getBoundingClientRect();
+        const width = Math.min(element.width, (element.height * 1200) / 1920);
+        const height = (width * 1920) / 1200;
+
+        const box = {
+          height,
+          left: element.left + (element.width - width) / 2,
+          top: element.top + (element.height - height) / 2,
+          width,
+        };
+
+        return pins.flatMap((pin, index) => {
+          if (!(pin instanceof HTMLElement) || pin.offsetParent === null) {
+            return [`pin ${index + 1} is not placed`];
+          }
+
+          const parent = pin.offsetParent.getBoundingClientRect();
+          const x = parent.left + pin.offsetLeft;
+          const y = parent.top + pin.offsetTop;
+
+          const wantX =
+            box.left + (index === 0 ? 1100 / 1200 : 100 / 1200) * box.width;
+
+          const wantY =
+            box.top + (index === 0 ? 300 / 1920 : 1800 / 1920) * box.height;
+
+          return Math.abs(x - wantX) > 1 || Math.abs(y - wantY) > 1
+            ? [`pin ${index + 1} is ${Math.round(x - wantX)}px off its point`]
+            : [];
+        });
+      });
+
+      return off.length === 0 ? null : off.join("; ");
+    },
+    data: { view: archiveView(TALL_ARCHIVED_DOC) },
+    name: "archive-tall-image-pins",
+    page: "archive",
+  },
+  {
+    // Copy with Details and Copy with Link are for one note: with two picked they copy nothing, not a list.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page
+        .getByRole("button", { name: "Book the movers for Monday" })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Login screen: three things to fix before release",
+        })
+        .click({ modifiers: [mod] });
+
+      for (const kind of ["copyDetails", "copyWithLink", "copyList"]) {
+        // oxlint-disable-next-line no-await-in-loop -- each menu command in turn.
+        await page.evaluate(
+          `globalThis.__emit("command", ${JSON.stringify({ kind })})`
+        );
+      }
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const copies = sent
+        .filter((each) => each.call.startsWith("copy"))
+        .map((each) => each.call);
+
+      return isDeepStrictEqual(copies, ["copyList"])
+        ? null
+        : `with two picked only Copy as List may copy, sent ${copies.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-copy-variants-picked",
+    page: "archive",
+  },
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
+  archive: { height: 540, width: 780 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },

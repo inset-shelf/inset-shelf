@@ -32,6 +32,7 @@ describe(trayMenu, () => {
   it("lists the app's actions, the version and its update, then About and Quit", () => {
     expect(names(trayMenu(base))).toStrictEqual([
       "Show Inset Shelf",
+      "Archive",
       "---",
       "Settings…",
       "Keyboard Shortcuts",

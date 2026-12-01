@@ -221,6 +221,7 @@ if (page === "shelf") {
     newWindowLink: "Shift+CommandOrControl+L",
     nextSection: "Alt+CommandOrControl+Down",
     open: "CommandOrControl+O",
+    openArchive: "Shift+CommandOrControl+A",
     previousSection: "Alt+CommandOrControl+Up",
     settings: "CommandOrControl+,",
     shortcuts: "CommandOrControl+/",
@@ -302,6 +303,7 @@ if (page === "shelf") {
         globalThis.__menuOpen.push(open);
       },
       newWindowLink: logged("newWindowLink", nothing),
+      openArchive: logged("openArchive", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {
@@ -327,6 +329,25 @@ if (page === "shelf") {
     nothing
   );
   globalThis.insetFiles = { add: () => Promise.resolve(null) };
+}
+
+if (page === "archive") {
+  globalThis.insetArchive = withFallback(
+    {
+      apply: logged("apply", nothing),
+      close: logged("close", nothing),
+      copy: copied,
+      copyDetails: logged("copyDetails", copied),
+      copyList: logged("copyList", copied),
+      copyWithLink: logged("copyWithLink", copied),
+      getView: resolved(data.view),
+      menuOpen: (open) => {
+        globalThis.__menuOpen.push(open);
+      },
+      on,
+    },
+    nothing
+  );
 }
 
 if (page === "picker") {

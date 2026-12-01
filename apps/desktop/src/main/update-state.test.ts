@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   channelCanChange,
+  checkStarts,
   INITIAL_UPDATE_STATE,
   promptStillOffers,
   restartChoice,
@@ -26,6 +27,36 @@ const run = (
 
   return state;
 };
+
+describe("dismissing an update", () => {
+  it("sleeps a found update, so the next check starts and looks again", () => {
+    const asleep = updateTransition(
+      { kind: "available", version: "0.1.901" },
+      { type: "dismiss" }
+    );
+
+    expect(asleep).toStrictEqual(INITIAL_UPDATE_STATE);
+    expect(checkStarts(asleep)).toBeTruthy();
+  });
+
+  it("leaves a download or a ready installer alone", () => {
+    const downloading: UpdateState = {
+      kind: "downloading",
+      percent: 10,
+      version: "0.1.901",
+    };
+
+    expect(updateTransition(downloading, { type: "dismiss" })).toBe(
+      downloading
+    );
+    expect(
+      updateTransition(
+        { kind: "ready", version: "0.1.901" },
+        { type: "dismiss" }
+      )
+    ).toStrictEqual({ kind: "ready", version: "0.1.901" });
+  });
+});
 
 const checking: UpdateState = { kind: "checking" };
 const available: UpdateState = { kind: "available", version: "0.1.901" };
@@ -127,6 +158,15 @@ describe(updateTransition, () => {
     expect(run([{ type: "check" }], downloaded)).toBe(downloaded);
   });
 
+  it("replaces a found update when a refresh finds a newer release", () => {
+    expect(
+      updateTransition(
+        { kind: "available", version: "0.1.901" },
+        { type: "found", version: "0.1.902" }
+      )
+    ).toStrictEqual({ kind: "available", version: "0.1.902" });
+  });
+
   it("only downloads an update that a check found", () => {
     expect(run([{ type: "download" }])).toStrictEqual({ kind: "idle" });
     expect(run([{ type: "download" }], downloaded)).toBe(downloaded);
@@ -180,21 +220,22 @@ describe(channelCanChange, () => {
     { kind: "error", message: "offline" },
   ];
 
-  it("lets the channel change only while no check, download or quit is under way", () => {
+  it("lets the channel change only while no check, refresh, download or quit is under way", () => {
     expect(
       states.map((state) => [
         state.kind,
-        channelCanChange(state, false),
-        channelCanChange(state, true),
+        channelCanChange(state, { quitting: false, refreshing: false }),
+        channelCanChange(state, { quitting: true, refreshing: false }),
+        channelCanChange(state, { quitting: false, refreshing: true }),
       ])
     ).toStrictEqual([
-      ["idle", true, false],
-      ["checking", false, false],
-      ["available", true, false],
-      ["downloading", false, false],
-      ["ready", true, false],
-      ["upToDate", true, false],
-      ["error", true, false],
+      ["idle", true, false, false],
+      ["checking", false, false, false],
+      ["available", true, false, false],
+      ["downloading", false, false, false],
+      ["ready", true, false, false],
+      ["upToDate", true, false, false],
+      ["error", true, false, false],
     ]);
   });
 });
@@ -219,8 +260,17 @@ describe(promptStillOffers, () => {
 });
 
 describe(restartChoice, () => {
-  it("keeps the choice while the chosen version downloads", () => {
-    expect(restartChoice("0.1.901", downloading("0.1.901"))).toBe("0.1.901");
+  it("keeps the choice while the chosen version waits for a refresh, then downloads", () => {
+    expect([
+      restartChoice("0.1.901", { kind: "available", version: "0.1.901" }),
+      restartChoice("0.1.901", downloading("0.1.901")),
+    ]).toStrictEqual(["0.1.901", "0.1.901"]);
+  });
+
+  it("drops the choice when a refresh finds a newer release", () => {
+    expect(
+      restartChoice("0.1.901", { kind: "available", version: "0.1.902" })
+    ).toBeNull();
   });
 
   it("drops the choice once the download ends, fails or the channel resets", () => {
@@ -240,6 +290,25 @@ describe(restartChoice, () => {
       restartChoice("0.1.901", downloading("0.1.902")),
       restartChoice(null, downloading("0.1.901")),
     ]).toStrictEqual([null, null, null]);
+  });
+});
+
+describe(checkStarts, () => {
+  it.each([
+    { kind: "idle" } as const,
+    { kind: "upToDate" } as const,
+    { kind: "error", message: "offline" } as const,
+  ])("starts from $kind", (state) => {
+    expect(checkStarts(state)).toBeTruthy();
+  });
+
+  it.each([
+    { kind: "checking" } as const,
+    { kind: "available", version: "0.3.0" } as const,
+    { kind: "downloading", percent: 5, version: "0.3.0" } as const,
+    { kind: "ready", version: "0.3.0" } as const,
+  ])("doesn't start while $kind", (state) => {
+    expect(checkStarts(state)).toBeFalsy();
   });
 });
 

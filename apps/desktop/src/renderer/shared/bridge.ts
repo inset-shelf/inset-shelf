@@ -1,4 +1,5 @@
 import type {
+  ArchiveContract,
   DrawingContract,
   OnboardingContract,
   PickerContract,
@@ -15,6 +16,7 @@ type ShelfClient = Omit<Client<ShelfContract>, "addFiles">;
 declare global {
   // Each window's preload exposes exactly one of these (see src/preload/expose.ts).
   interface Window {
+    readonly insetArchive?: Client<ArchiveContract>;
     readonly insetShelf?: ShelfClient;
     readonly insetToast?: Client<ToastContract>;
     readonly insetScreenshot?: Client<ScreenshotContract>;
@@ -41,6 +43,9 @@ const require = <T>(api: T | undefined, where: string): T => {
 
 export const shelfBridge = (): ShelfClient =>
   require(window.insetShelf, "shelf window");
+
+export const archiveBridge = (): Client<ArchiveContract> =>
+  require(window.insetArchive, "archive window");
 
 export const screenshotBridge = (): Client<ScreenshotContract> =>
   require(window.insetScreenshot, "screenshot card");
