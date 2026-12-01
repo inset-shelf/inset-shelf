@@ -4129,13 +4129,32 @@ const editedInPlace = async (
 };
 
 const SCREENSHOT_VIEW = {
+  activeSectionId: INBOX,
   heightPx: LOGIN.heightPx,
   imageUrl: `/.fixtures/${LOGIN.file}`,
   save: { state: "idle" },
+  sections: [{ id: INBOX, name: "Inbox" }],
   seq: 1,
+  // The composer's + menu: its entries' keys, as main sends them.
+  shortcuts: {
+    attachFiles: "Shift+CommandOrControl+U",
+    description: "CommandOrControl+D",
+    due: "Shift+CommandOrControl+D",
+    newDrawing: "Alt+CommandOrControl+N",
+    newWindowLink: "Shift+CommandOrControl+L",
+    steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
+    toggleShelf: "Control+Alt+S",
+  },
   target: null,
   widthPx: LOGIN.widthPx,
 };
+
+/** A card's save as the page sends it: the screenshot's number, with the composer's words. */
+const ShotSaveSchema = z.object({
+  note: z.string().optional(),
+  seq: z.number(),
+});
 
 /** What the card must keep in view of a long reason: the words that say what went wrong. */
 const CARD_REASON = "Datenträger voll";
@@ -5937,7 +5956,11 @@ const STRESS_SCENES: readonly Scene[] = (
 
         const sent = await calls(page);
 
-        return sent.some((each) => each.call === "addToShelf" && each.arg === 1)
+        return sent.some(
+          (each) =>
+            each.call === "addToShelf" &&
+            ShotSaveSchema.safeParse(each.arg).data?.seq === 1
+        )
           ? null
           : `Retry sent ${JSON.stringify(sent)}`;
       },
@@ -7726,6 +7749,43 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       },
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-details-paste",
+    },
+    {
+      // Words typed in the composer go with Add to Shelf as its caption; Add to “…” hides meanwhile, as an attachment carries no words.
+      act: async (page) => {
+        await page
+          .getByRole("textbox", { name: "Caption for screenshot" })
+          .click();
+        await page.keyboard.type("Login error");
+        await page.waitForTimeout(100);
+      },
+      check: async (page) => {
+        if (
+          (await page.getByRole("button", { name: /^Add to “/u }).count()) > 0
+        ) {
+          return "Add to “…” still shows while the composer holds words";
+        }
+
+        await page
+          .getByRole("button", { exact: true, name: "Add to Shelf" })
+          .click();
+
+        const sent = await calls(page);
+        const added = sent.find((each) => each.call === "addToShelf");
+
+        return ShotSaveSchema.safeParse(added?.arg).data?.seq === 1 &&
+          ShotSaveSchema.safeParse(added?.arg).data?.note === "Login error"
+          ? null
+          : `Add to Shelf sent ${JSON.stringify(added ?? null)}, not the caption`;
+      },
+      data: {
+        view: {
+          ...SCREENSHOT_VIEW,
+          target: { id: uuid(12), label: "Quote from the movers" },
+        },
+      },
+      name: "screenshot-caption-hides-add-to",
+      page: "screenshot",
     },
     {
       check: async (page) => {
@@ -9857,6 +9917,39 @@ const SCENES: readonly Scene[] = [
       view: shelfView(),
     },
     name: "shelf-shortcuts-changed",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // With other capture keys, the sheet's say-why row names them pressed again.
+    act: async (page) => {
+      await openShortcuts(page);
+    },
+    check: async (page) => {
+      const capture = await shortcutButton(
+        page,
+        "captureSelection"
+      ).textContent();
+
+      const again = await page
+        .locator("div", {
+          has: page.locator("dt", {
+            hasText: "Say why, while its notice shows",
+          }),
+        })
+        .locator("kbd")
+        .last()
+        .textContent();
+
+      return capture !== null && again === `${capture} again`
+        ? null
+        : `the say-why row shows “${String(again)}”, not “${String(capture)} again”`;
+    },
+    data: {
+      shortcuts: { keys: { captureSelection: "Control+Alt+C" } },
+      view: shelfView(),
+    },
+    name: "shelf-shortcuts-capture-again",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
