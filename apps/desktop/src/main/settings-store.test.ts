@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { DEFAULT_SETTINGS } from "@shared/settings";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -43,5 +45,32 @@ describe(openSettingsStore, () => {
       ...DEFAULT_SETTINGS,
       markDoneOnCopy: true,
     });
+  });
+
+  it("keeps the last change when an earlier write finishes late", async () => {
+    const fs = memoryFs({});
+    let calls = 0;
+
+    const slow = {
+      ...fs,
+      writeAtomic: async (file: string, data: string | Uint8Array) => {
+        calls += 1;
+
+        // The first write is slow: without a queue it would land last.
+        await sleep(calls === 1 ? 30 : 0);
+        await fs.writeAtomic(file, data);
+      },
+    };
+
+    const store = await openSettingsStore("/data", slow);
+
+    await Promise.all([
+      store.update({ markDoneOnCopy: true }),
+      store.update({ markDoneOnCopy: false }),
+    ]);
+
+    const reopened = await openSettingsStore("/data", fs);
+
+    expect(reopened.current().markDoneOnCopy).toBeFalsy();
   });
 });

@@ -13,7 +13,13 @@ The folder can hold two kinds of recovery copy beside `shelf.json`:
 - `shelf.json.prev` is the shelf as it was before the last save. If `shelf.json` is missing at launch, the app tries this copy. The app keeps the images and files listed by the recovery copy when it tidies attachments at launch.
 - `shelf.unreadable-<date>.json` is a damaged shelf the app set aside at launch. The app moves it aside under that name, starts a new shelf, and keeps the images and files the old one names.
 
-If the app can't open the shelf file at all, or can't move a damaged one aside, it leaves the file where it is, makes no dated copy, and doesn't save changes to the shelf for that session. Files you drop and images you paste can still be copied into `attachments`, but the shelf won't list them after a restart. The shelf shows a notice that says why.
+Sometimes the app can't open the shelf file, or can't move a damaged one aside. Then it leaves the file where it is and shows a notice that says why. For the rest of that session, it doesn't save changes to the shelf. Files you drop and images you paste still go into `attachments`, but the shelf won't list them after a restart.
+
+**Settings > Privacy & Data > Show in Finder** (**Show in Explorer** on Windows) opens it.
+
+These are plain files, and any program running as you can read them. Full-disk encryption (FileVault on macOS, BitLocker on Windows) protects them when the computer is off or locked. The app doesn't encrypt them itself, because that wouldn't stop malware running as you.
+
+Text copied with Double Shift is stored as it was selected, so a password you select is stored too. Contents a password manager marks as private are skipped: the app doesn't read the clipboard then, and doesn't capture a selection copied with that mark.
 
 Quit the app and delete the folder to remove the shelf and every copy of it.
 

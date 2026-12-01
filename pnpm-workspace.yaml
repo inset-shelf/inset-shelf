@@ -13,11 +13,13 @@ allowBuilds:
   workerd: true
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
-  vite-plus: 1.6.0
+  vite-plus: 1.8.0
 overrides:
   vite@*: "catalog:"
+  cross-spawn@>=7.0.0 <7.1.0: "^7.1.0"
 peerDependencyRules:
   allowAny:
     - vite
   allowedVersions:
     vite: "*"
+savePrefix: ""
