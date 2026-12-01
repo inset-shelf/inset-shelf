@@ -13,11 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import type {
-  AttachResult,
-  ScreenshotView,
-  ShotSaveTo,
-} from "@shared/contracts";
+import type { AttachResult, ShotSaveTo } from "@shared/contracts";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -41,7 +37,7 @@ import {
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
-import type { Shot } from "./screenshot-saves";
+import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 import { createShotDrop } from "./shot-drop";
@@ -117,7 +113,7 @@ const setup = () => {
   const deleted: string[] = [];
   // The picture files the card wrote for a place it then didn't make, and took away again.
   const dropped: string[] = [];
-  let view: ScreenshotView | null = null;
+  let view: ShotView | null = null;
   // Filled by breakCardOnce(): the next change to the card's view throws it, as a window gone at quit does.
   let cardBreaks: Error | null = null;
   // The card's 12 seconds while they run: the test lets them pass by hand.
@@ -178,11 +174,13 @@ const setup = () => {
   });
 
   const saves = createShotSaves<CardShot>({
-    addItem: (image) =>
+    addItem: (image, caption) =>
       controller.apply({
         context: null,
         image,
+        note: caption.note,
         pins: [],
+        sectionId: caption.sectionId,
         source: null,
         type: "addImage",
         via: "screenshot",
@@ -414,6 +412,27 @@ describe("the screenshot card's save path", () => {
     expect(id).not.toBeNull();
     expect(card.view()).toBeNull();
     expect(card.images()).toHaveLength(1);
+  });
+
+  it("adds the screenshot with the composer's words, in the section the composer names", async () => {
+    const card = setup();
+    const inbox = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Movers", type: "addSection" });
+
+    const movers = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ id: inbox, type: "selectSection" });
+    card.saves.show(shot(1));
+
+    await card.saves.addToShelf(1, {
+      note: "  the red banner ",
+      sectionId: movers,
+    });
+
+    expect(card.images()).toMatchObject([
+      { note: "the red banner", sectionId: movers },
+    ]);
   });
 
   it("keeps the card and says why when the attachment can't be written", async () => {
@@ -1801,6 +1820,8 @@ const dropping = (
     addFiles: async (paths) => {
       await turn();
       plain.push({ call: "addFiles", paths });
+
+      return { ok: true };
     },
     added: (to, id) => {
       added.push([to, id]);
@@ -1882,7 +1903,7 @@ describe("the card's file dropped on the shelf", () => {
 
     drop.drag(1);
     await expect(drop.onItem(card.note, [OTHER_FILE])).resolves.toBe(PLAIN);
-    drop.onShelf([OTHER_FILE]);
+    await drop.onShelf([OTHER_FILE]);
     await vi.waitFor(() => {
       expect(plain).toHaveLength(2);
     });
@@ -1918,11 +1939,9 @@ describe("the card's file dropped on the shelf", () => {
       // A newer screenshot shows while the shelf hands main the drop.
       card.saves.show(shot(2));
 
-      if (to === "item") {
-        await drop.onItem(card.note, [file]);
-      } else {
-        drop.onShelf([file]);
-      }
+      await (to === "item"
+        ? drop.onItem(card.note, [file])
+        : drop.onShelf([file]));
 
       await vi.waitFor(() => {
         expect(added).toHaveLength(1);
@@ -2067,7 +2086,7 @@ describe("the card's file dropped on the shelf", () => {
 
     const { added, drop, dropped, plain } = dropping(card);
 
-    drop.onShelf([drop.drag(1)?.file ?? ""]);
+    await drop.onShelf([drop.drag(1)?.file ?? ""]);
     await vi.waitFor(() => {
       expect(added).toHaveLength(1);
     });
@@ -2133,9 +2152,10 @@ describe("the card's file dropped on the shelf", () => {
       },
     });
 
-    expect(() => {
-      drop.onShelf([OTHER_FILE]);
-    }).not.toThrow();
+    await expect(drop.onShelf([OTHER_FILE])).resolves.toStrictEqual({
+      message: unreadable.message,
+      ok: false,
+    });
     await vi.waitFor(() => {
       expect(failed).toStrictEqual([["drop", unreadable.message]]);
     });
@@ -2298,11 +2318,9 @@ describe("a drag's copy of the card's screenshot on disk", () => {
       drop.drag(2);
       drop.drag(2);
 
-      if (to === "item") {
-        await drop.onItem(card.note, [file]);
-      } else {
-        drop.onShelf([file]);
-      }
+      await (to === "item"
+        ? drop.onItem(card.note, [file])
+        : drop.onShelf([file]));
 
       await vi.waitFor(() => {
         expect(added).toHaveLength(1);
