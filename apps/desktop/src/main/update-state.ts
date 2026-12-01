@@ -91,6 +91,10 @@ export const updateTransition = (
   }
 };
 
+/** True when a check can start now: the updater is not already checking, downloading or holding an update. */
+export const checkStarts = (state: UpdateState): boolean =>
+  updateTransition(state, { type: "check" }) !== state;
+
 export const updateMenuItem = (state: UpdateState): UpdateMenuItem => {
   switch (state.kind) {
     case "checking": {

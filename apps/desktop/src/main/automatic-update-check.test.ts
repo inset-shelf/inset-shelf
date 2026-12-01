@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  createAutomaticUpdateCheck,
+  createHeldUpdateOffer,
+  updatePromptText,
+} from "./automatic-update-check";
+
+describe(createAutomaticUpdateCheck, () => {
+  it.each(["now", "whenShelfOpens"] as const)(
+    "offers the version an automatic check found, once, %s",
+    (timing) => {
+      const check = createAutomaticUpdateCheck();
+
+      check.begin(timing);
+      expect(check.active()).toBeTruthy();
+      expect(check.observe({ kind: "checking" })).toBeNull();
+      expect(
+        check.observe({ kind: "available", version: "0.3.0" })
+      ).toStrictEqual({ timing, version: "0.3.0" });
+      expect(check.active()).toBeFalsy();
+      expect(check.observe({ kind: "available", version: "0.3.0" })).toBeNull();
+    }
+  );
+
+  it.each([
+    { kind: "upToDate" } as const,
+    { kind: "error", message: "offline" } as const,
+  ])("stays silent when the check ends in $kind", (state) => {
+    const check = createAutomaticUpdateCheck();
+
+    check.begin("whenShelfOpens");
+    expect(check.observe(state)).toBeNull();
+    expect(check.active()).toBeFalsy();
+  });
+
+  it("ignores checks the user started", () => {
+    const check = createAutomaticUpdateCheck();
+
+    expect(check.observe({ kind: "available", version: "0.3.0" })).toBeNull();
+  });
+});
+
+describe(createHeldUpdateOffer, () => {
+  it("has nothing to offer until a version is held", () => {
+    const offer = createHeldUpdateOffer();
+
+    expect(offer.take({ kind: "available", version: "0.3.0" })).toBeNull();
+  });
+
+  it("offers a held version once", () => {
+    const offer = createHeldUpdateOffer();
+
+    offer.hold("0.3.0");
+    expect(offer.take({ kind: "available", version: "0.3.0" })).toBe("0.3.0");
+    expect(offer.take({ kind: "available", version: "0.3.0" })).toBeNull();
+  });
+
+  it.each([
+    { kind: "downloading", percent: 10, version: "0.3.0" } as const,
+    { kind: "ready", version: "0.3.0" } as const,
+    { kind: "error", message: "offline" } as const,
+    { kind: "available", version: "0.4.0" } as const,
+  ])("drops a held version once the update is $kind", (state) => {
+    const offer = createHeldUpdateOffer();
+
+    offer.hold("0.3.0");
+    expect(offer.take(state)).toBeNull();
+    expect(offer.take({ kind: "available", version: "0.3.0" })).toBeNull();
+  });
+});
+
+describe(updatePromptText, () => {
+  it("names both versions and both choices", () => {
+    const text = updatePromptText("0.2.0", "0.3.0");
+
+    expect(text.message).toContain("0.3.0");
+    expect(text.detail).toContain("0.2.0");
+    expect(text.buttons).toStrictEqual([
+      "Update",
+      "Continue with Current Version",
+    ]);
+  });
+});

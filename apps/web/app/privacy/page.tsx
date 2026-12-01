@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="25 November 2026">
+  <LegalPage title="Privacy" updated="1 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
@@ -145,11 +145,12 @@ const Privacy = () => (
     </p>
     <ul>
       <li>
-        <strong>Updates.</strong> When the app starts and when you check for
-        updates: the app asks <a href={RELEASES_URL}>GitHub Releases</a> for the
-        latest release and downloads a newer build from there only when you
-        choose to. GitHub sees the request, including your IP address. A copy
-        run from a portable zip doesn’t check.
+        <strong>Updates.</strong> When the app starts, every hour while it runs,
+        and when you check for updates: the app asks{" "}
+        <a href={RELEASES_URL}>GitHub Releases</a> for the latest release and
+        downloads a newer build from there only when you choose to. GitHub sees
+        the request, including your IP address. A copy run from a portable zip
+        doesn’t check.
       </li>
       <li>
         <strong>Links you open.</strong> Opening an item’s page or a link in a

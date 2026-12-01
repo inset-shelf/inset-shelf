@@ -3,6 +3,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  checkStarts,
   INITIAL_UPDATE_STATE,
   settleRequest,
   updateMenuItem,
@@ -131,6 +132,25 @@ describe(updateTransition, () => {
 
   it("ignores a finished download it never asked for", () => {
     expect(run([{ type: "downloaded" }])).toStrictEqual({ kind: "idle" });
+  });
+});
+
+describe(checkStarts, () => {
+  it.each([
+    { kind: "idle" } as const,
+    { kind: "upToDate" } as const,
+    { kind: "error", message: "offline" } as const,
+  ])("starts from $kind", (state) => {
+    expect(checkStarts(state)).toBeTruthy();
+  });
+
+  it.each([
+    { kind: "checking" } as const,
+    { kind: "available", version: "0.3.0" } as const,
+    { kind: "downloading", percent: 5, version: "0.3.0" } as const,
+    { kind: "ready", version: "0.3.0" } as const,
+  ])("doesn't start while $kind", (state) => {
+    expect(checkStarts(state)).toBeFalsy();
   });
 });
 
