@@ -7,7 +7,7 @@
 //   <published tags> | node apps/desktop/scripts/release/cli.ts notes stable|nightly --version <x> [--since <tag>] [--rev <rev>]
 //
 // <published tags> are the published releases' tags, one per line, as
-// `gh release list --exclude-drafts --json tagName --jq '.[].tagName'` prints them.
+// `gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName'` prints them.
 // Only these count: a tag whose release is still packaging, or failed to, reached no user.
 
 import { execFileSync } from "node:child_process";

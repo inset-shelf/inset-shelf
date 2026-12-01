@@ -90,7 +90,7 @@ Every day at 02:17 UTC the workflow builds `main` when the app changed since the
 
 ### Release notes
 
-Each release's page is its changelog. A stable release starts with its What's new entry. Every release then lists the features, fixes and dependency updates since the previous published release, linked to their pull requests. Only commits that touch the app count, as listed in `APP_PATHS` in `apps/desktop/scripts/release/cli.ts`; the same list decides whether a nightly builds. The notes read the squash-merge titles on `main`, so a pull request's title must be a Conventional Commit (`feat(shelf): …`, `fix: …`). To preview stable notes, run `gh release list --exclude-drafts --json tagName --jq '.[].tagName' | node apps/desktop/scripts/release/cli.ts notes stable --version 0.3.1 --rev v0.3.1` from the root.
+Each release's page is its changelog. A stable release starts with its What's new entry. Every release then lists the features, fixes and dependency updates since the previous published release, linked to their pull requests. Only commits that touch the app count, as listed in `APP_PATHS` in `apps/desktop/scripts/release/cli.ts`; the same list decides whether a nightly builds. The notes read the squash-merge titles on `main`, so a pull request's title must be a Conventional Commit (`feat(shelf): …`, `fix: …`). To preview stable notes, run `gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' | node apps/desktop/scripts/release/cli.ts notes stable --version 0.3.1 --rev v0.3.1` from the root.
 
 The workflow's comments explain the update feeds, the Latest promotion and the checks that keep an old nightly from publishing.
 
