@@ -1,6 +1,7 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import type { SettingsView } from "@shared/settings";
+import { effectiveUpdateChannel } from "@shared/settings";
+import type { PrivacyPane, SettingsView } from "@shared/settings";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
@@ -21,6 +22,10 @@ import { WindowHeader, WindowTitle } from "@/shared/window-header";
 
 const api = settingsBridge();
 
+/** The range the fitHeight message accepts (see the settings contract). */
+const MIN_REPORTED_HEIGHT = 120;
+const MAX_REPORTED_HEIGHT = 4000;
+
 const load = async (): Promise<SettingsView> => await api.getView();
 
 const subscribe = (listener: (view: SettingsView | null) => void) =>
@@ -34,6 +39,11 @@ const ICON_LABELS = {
 
 const isIconPlace = (value: string): value is keyof typeof ICON_LABELS =>
   Object.hasOwn(ICON_LABELS, value);
+
+const CHANNEL_LABELS = { nightly: "Nightly", stable: "Stable" } as const;
+
+const isUpdateChannel = (value: string): value is keyof typeof CHANNEL_LABELS =>
+  Object.hasOwn(CHANNEL_LABELS, value);
 
 /** A settings row, padded like an item on the shelf: the label on the left, its control on the right, an optional note below. */
 const Row = ({
@@ -75,23 +85,109 @@ const Group = ({
   </section>
 );
 
+/** A row with a button on the right: what it opens, and a status beside the button where there is one. */
+const ActionRow = ({
+  action,
+  label,
+  note,
+  onAction,
+  status,
+}: {
+  readonly label: string;
+  readonly action: string;
+  readonly onAction: () => void;
+  readonly note?: string;
+  readonly status?: string;
+}) => (
+  <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="text-sm font-medium">{label}</p>
+      {note === undefined ? null : (
+        <p className="text-muted-foreground text-xs leading-snug">{note}</p>
+      )}
+    </div>
+    <div className="flex shrink-0 items-center gap-3">
+      {status === undefined ? null : (
+        <span className="text-muted-foreground text-xs">{status}</span>
+      )}
+      <Button onClick={onAction} size="sm" variant="outline">
+        {action}
+      </Button>
+    </div>
+  </div>
+);
+
+const PERMISSIONS: readonly {
+  readonly pane: PrivacyPane;
+  readonly label: string;
+  readonly note: string;
+}[] = [
+  {
+    label: "Accessibility",
+    note: "Double Shift and page addresses.",
+    pane: "accessibility",
+  },
+  {
+    label: "Screen Recording",
+    note: "Window titles and links.",
+    pane: "screen",
+  },
+  {
+    label: "Automation",
+    note: "Page addresses from browsers.",
+    pane: "automation",
+  },
+  {
+    label: "Desktop & Documents",
+    note: "Screenshot cards in those folders.",
+    pane: "files",
+  },
+];
+
+/** Only Accessibility and Screen Recording can be read without macOS asking the user. */
+const permissionStatus = (
+  view: SettingsView,
+  pane: PrivacyPane
+): string | undefined => {
+  if (pane !== "accessibility" && pane !== "screen") {
+    return undefined;
+  }
+
+  return view.permissions[pane] ? "Allowed" : "Not allowed";
+};
+
+const SHOW_FOLDER = isMac ? "Show in Finder" : "Show in Explorer";
+
 const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const loginId = useId();
   const iconId = useId();
   const copyId = useId();
   const shotId = useId();
   const tipsId = useId();
+  const chatId = useId();
+  const channelId = useId();
   const recallId = useId();
   const { settings } = view;
-  const page = useRef<HTMLElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
 
-  // The window takes the page's height, so it has no empty space below the last group.
+  // The window takes the page's natural height, so it has no empty space below the last
+  // group. The main process limits it to the screen; the groups then scroll under the header.
   useEffect(() => {
-    const element = page.current;
+    const element = content.current;
 
     const observer = new ResizeObserver(() => {
       if (element !== null) {
-        api.fitHeight(Math.ceil(element.getBoundingClientRect().height));
+        const natural =
+          (header.current?.getBoundingClientRect().height ?? 0) +
+          element.getBoundingClientRect().height;
+
+        api.fitHeight(
+          Math.min(
+            MAX_REPORTED_HEIGHT,
+            Math.max(MIN_REPORTED_HEIGHT, Math.ceil(natural))
+          )
+        );
       }
     });
 
@@ -107,147 +203,210 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   return (
     <main
       className={cn(
-        "text-foreground flex flex-col",
+        "text-foreground flex h-screen flex-col",
         // On macOS the window's translucent material shows through, as in the shelf.
         !isMac && "bg-background"
       )}
-      ref={page}
     >
       {/* macOS and Windows draw no title bar: the header names and moves the window, as in the drawing window. */}
       {isMac || isWindows ? (
-        <WindowHeader>
-          <WindowTitle>Settings</WindowTitle>
-        </WindowHeader>
+        <div className="shrink-0" ref={header}>
+          <WindowHeader>
+            <WindowTitle>Settings</WindowTitle>
+          </WindowHeader>
+        </div>
       ) : (
         <h1 className="sr-only">Settings</h1>
       )}
-      <div className="flex flex-col gap-3 p-3">
-        <Group title="General">
-          <Row label="Open at Login" labelFor={loginId}>
-            <Switch
-              checked={view.openAtLogin}
-              id={loginId}
-              onCheckedChange={(checked) => {
-                api.setOpenAtLogin(checked);
-              }}
-            />
-          </Row>
-          {/* Elsewhere the notification-area icon is the app's only icon, so there is no choice. */}
-          {isMac ? (
-            <Row
-              label="Show app icon in"
-              labelFor={iconId}
-              note={
-                settings.iconIn === "menuBar"
-                  ? "Without a Dock icon, the app has no menu bar of its own; use the menu-bar icon instead."
-                  : undefined
-              }
-            >
-              <Select
-                onValueChange={(value) => {
-                  if (isIconPlace(value)) {
-                    api.update({ iconIn: value });
-                  }
-                }}
-                value={settings.iconIn}
-              >
-                <SelectTrigger id={iconId} size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="dockAndMenuBar">
-                    {ICON_LABELS.dockAndMenuBar}
-                  </SelectItem>
-                  <SelectItem value="dock">{ICON_LABELS.dock}</SelectItem>
-                  <SelectItem value="menuBar">{ICON_LABELS.menuBar}</SelectItem>
-                </SelectContent>
-              </Select>
-            </Row>
-          ) : null}
-        </Group>
-        {/* Screenshots are watched on macOS and Windows. */}
-        {isMac || isWindows ? (
-          <Group title="Screenshots">
-            <Row
-              label="Show new screenshots"
-              labelFor={shotId}
-              note="A card beside the shelf lets you add, copy, annotate or drag each new screenshot."
-            >
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col gap-3 p-3" ref={content}>
+          <Group title="General">
+            <Row label="Open at Login" labelFor={loginId}>
               <Switch
-                checked={settings.screenshotCards}
-                id={shotId}
+                checked={view.openAtLogin}
+                id={loginId}
                 onCheckedChange={(checked) => {
-                  api.update({ screenshotCards: checked });
+                  api.setOpenAtLogin(checked);
+                }}
+              />
+            </Row>
+            {/* Elsewhere the notification-area icon is the app's only icon, so there is no choice. */}
+            {isMac ? (
+              <Row
+                label="Show app icon in"
+                labelFor={iconId}
+                note={
+                  settings.iconIn === "menuBar"
+                    ? "Use the menu-bar icon for the app menu."
+                    : undefined
+                }
+              >
+                <Select
+                  onValueChange={(value) => {
+                    if (isIconPlace(value)) {
+                      api.update({ iconIn: value });
+                    }
+                  }}
+                  value={settings.iconIn}
+                >
+                  <SelectTrigger id={iconId} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="dockAndMenuBar">
+                      {ICON_LABELS.dockAndMenuBar}
+                    </SelectItem>
+                    <SelectItem value="dock">{ICON_LABELS.dock}</SelectItem>
+                    <SelectItem value="menuBar">
+                      {ICON_LABELS.menuBar}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </Row>
+            ) : null}
+            <Row label="Mark as done when copied" labelFor={copyId}>
+              <Switch
+                checked={settings.markDoneOnCopy}
+                id={copyId}
+                onCheckedChange={(checked) => {
+                  api.update({ markDoneOnCopy: checked });
                 }}
               />
             </Row>
           </Group>
-        ) : null}
-        <Group title="Recall">
-          <Row
-            label="Show items from the window in front"
-            labelFor={recallId}
-            note={`A small pill when you return to a window, page or repo that open items came from.${isMac ? " Needs Screen Recording or Accessibility." : ""}`}
-          >
-            <Switch
-              checked={settings.recall}
-              id={recallId}
-              onCheckedChange={(checked) => {
-                api.update({ recall: checked });
+          <Group title="Capture">
+            {/* Screenshots are watched on macOS and Windows. */}
+            {isMac || isWindows ? (
+              <Row label="Show new screenshots" labelFor={shotId}>
+                <Switch
+                  checked={settings.screenshotCards}
+                  id={shotId}
+                  onCheckedChange={(checked) => {
+                    api.update({ screenshotCards: checked });
+                  }}
+                />
+              </Row>
+            ) : null}
+            <Row
+              label="Look up chat titles and links"
+              labelFor={chatId}
+              note="From ChatGPT desktop and T3 Code on this computer."
+            >
+              <Switch
+                checked={settings.chatLookups}
+                id={chatId}
+                onCheckedChange={(checked) => {
+                  api.update({ chatLookups: checked });
+                }}
+              />
+            </Row>
+          </Group>
+          <Group title="Recall">
+            <Row
+              label="Show items from the window in front"
+              labelFor={recallId}
+              note={`A small pill when you return to a window, page or repo that open items came from.${isMac ? " Needs Screen Recording or Accessibility." : ""}`}
+            >
+              <Switch
+                checked={settings.recall}
+                id={recallId}
+                onCheckedChange={(checked) => {
+                  api.update({ recall: checked });
+                }}
+              />
+            </Row>
+          </Group>
+          {isMac ? (
+            <Group title="Permissions">
+              {PERMISSIONS.map(({ label, note, pane }) => (
+                <ActionRow
+                  action="Open"
+                  key={pane}
+                  label={label}
+                  note={note}
+                  onAction={() => {
+                    api.openPane(pane);
+                  }}
+                  status={permissionStatus(view, pane)}
+                />
+              ))}
+            </Group>
+          ) : null}
+          <Group title="Privacy & Data">
+            <ActionRow
+              action={SHOW_FOLDER}
+              label="Data folder"
+              onAction={() => {
+                api.showDataFolder();
               }}
             />
-          </Row>
-        </Group>
-        <Group title="Copying">
-          <Row
-            label="Mark as done when copied"
-            labelFor={copyId}
-            note="Copying an item checks it off, so using it and clearing it is one step."
-          >
-            <Switch
-              checked={settings.markDoneOnCopy}
-              id={copyId}
-              onCheckedChange={(checked) => {
-                api.update({ markDoneOnCopy: checked });
+            <ActionRow
+              action="Open"
+              label="Privacy Policy"
+              onAction={() => {
+                api.openPrivacyPolicy();
               }}
             />
-          </Row>
-        </Group>
-        <Group title="Tips">
-          <Row
-            label="Show tips"
-            labelFor={tipsId}
-            note="A short tip beside a control the first time you meet it."
-          >
-            <Switch
-              checked={view.tips}
-              id={tipsId}
-              onCheckedChange={(checked) => {
-                api.setTips(checked);
-              }}
-            />
-          </Row>
-          <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
-            <p className="text-muted-foreground text-xs leading-snug">
-              Getting started and every tip start over.
-            </p>
-            <Button
-              onClick={() => {
+          </Group>
+          <Group title="Tips">
+            <Row label="Show tips" labelFor={tipsId}>
+              <Switch
+                checked={view.tips}
+                id={tipsId}
+                onCheckedChange={(checked) => {
+                  api.setTips(checked);
+                }}
+              />
+            </Row>
+            <ActionRow
+              action="Reset"
+              label="Reset Tutorial"
+              note="Getting started and every tip, from the start."
+              onAction={() => {
                 api.resetTutorial();
               }}
-              size="sm"
-              variant="outline"
+            />
+          </Group>
+          <Group title="Updates">
+            <Row
+              label="Update channel"
+              labelFor={channelId}
+              note={
+                view.channelCanChange
+                  ? "New features first; may have bugs."
+                  : "Available after the current update."
+              }
             >
-              Reset Tutorial
-            </Button>
-          </div>
-        </Group>
-        {/* macOS has the app menu's About panel; elsewhere it is here. */}
-        {isMac ? null : (
-          <p className="text-muted-foreground px-1 text-xs">
-            Inset Shelf {view.version}
-          </p>
-        )}
+              <Select
+                disabled={!view.channelCanChange}
+                onValueChange={(value) => {
+                  if (isUpdateChannel(value)) {
+                    api.update({ updateChannel: value });
+                  }
+                }}
+                value={effectiveUpdateChannel(settings, view.version)}
+              >
+                <SelectTrigger id={channelId} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="stable">
+                    {CHANNEL_LABELS.stable}
+                  </SelectItem>
+                  <SelectItem value="nightly">
+                    {CHANNEL_LABELS.nightly}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Row>
+          </Group>
+          {/* macOS has the app menu's About panel; elsewhere it is here. */}
+          {isMac ? null : (
+            <p className="text-muted-foreground px-1 text-xs">
+              Inset Shelf {view.version}
+            </p>
+          )}
+        </div>
       </div>
     </main>
   );

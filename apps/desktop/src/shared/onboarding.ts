@@ -1,8 +1,7 @@
 /**
  * The permission onboarding's shared types: part of the portable kit with
  * src/main/permissions/ and src/renderer/onboarding/. It imports nothing
- * from the rest of the app, so the kit can be copied to another Inset app
- * as these three places.
+ * from the rest of the app.
  */
 import { z } from "zod";
 
