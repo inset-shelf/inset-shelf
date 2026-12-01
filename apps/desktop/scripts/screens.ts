@@ -461,9 +461,28 @@ const TALL_ARCHIVED_DOC = {
   ],
 };
 
+/** The archive with a file whose title and name run past an open card's Restore and ⋯. */
+const LONG_FILE_ARCHIVED_DOC = {
+  ...ARCHIVED_DOC,
+  items: ARCHIVED_DOC.items.map((entry) =>
+    entry.id === uuid(13) && entry.kind === "file"
+      ? {
+          ...entry,
+          file: {
+            bytes: 2_480_000,
+            name: "building-inspection-report-unit-307-september-2026.pdf",
+            stored: `${uuid(500)}.pdf`,
+          },
+          title: "Building inspection report for unit 307, September 2026",
+        }
+      : entry
+  ),
+};
+
 const archiveView = (
   doc:
     | typeof ARCHIVED_DOC
+    | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
     | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
 ) => ({
@@ -7391,6 +7410,45 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // An open file card keeps its title and file name clear of Restore and ⋯, which stay over its corner.
+    act: async (page) => {
+      await openArchiveCard(page, 13);
+    },
+    check: async (page) => {
+      const covered = await page.evaluate(`(() => {
+        const card = document.querySelector('[data-archive-item="${uuid(13)}"]');
+        const bar = card.querySelector("[data-archive-more]").parentElement.getBoundingClientRect();
+        const words = document.createTreeWalker(card.querySelector("[data-archive-open]"), NodeFilter.SHOW_TEXT);
+        const hits = [];
+
+        while (words.nextNode()) {
+          const box = words.currentNode.parentElement.getBoundingClientRect();
+          const range = document.createRange();
+
+          range.selectNodeContents(words.currentNode);
+
+          for (const line of range.getClientRects()) {
+            // A truncated name shows only what fits in its own box.
+            const right = Math.min(line.right, box.right);
+
+            if (right > bar.left && line.left < bar.right && line.bottom > bar.top && line.top < bar.bottom) {
+              hits.push(words.currentNode.textContent);
+            }
+          }
+        }
+
+        return hits.join(" | ");
+      })()`);
+
+      return covered === ""
+        ? null
+        : `Restore and ⋯ cover the open file card's words: ${String(covered)}`;
+    },
+    data: { view: archiveView(LONG_FILE_ARCHIVED_DOC) },
+    name: "archive-open-file-long-title",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await page
         .getByRole("button", {
@@ -7618,9 +7676,21 @@ const SCENES: readonly Scene[] = [
         .filter((each) => each.call === "apply")
         .map((each) => JSON.stringify(each.arg));
 
-      return sent.length === 0
+      if (sent.length > 0) {
+        return `Return as a dismissed menu fades should not choose from it, sent ${sent.join(", ")}`;
+      }
+
+      // That Return opened the menu again, over the one still fading: it takes the keyboard, and Down moves within it.
+      await page.keyboard.press("ArrowDown");
+
+      const onItem =
+        (await page.evaluate(
+          `document.activeElement?.getAttribute("role") === "menuitem"`
+        )) === true;
+
+      return onItem && (await page.getByRole("menu").isVisible())
         ? null
-        : `Return as a dismissed menu fades should not choose from it, sent ${sent.join(", ")}`;
+        : "a menu reopened as it fades should take the keyboard, so Down moves to its first item";
     },
     data: { view: archiveView() },
     name: "archive-menu-fade",

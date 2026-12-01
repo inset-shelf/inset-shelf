@@ -116,6 +116,11 @@ const Toggle = ({
   );
 };
 
+/** Room at the top right of an open card's first words, which wrap around Restore and ⋯ over its corner. */
+const ActionsRoom = () => (
+  <span aria-hidden="true" className="float-right h-6 w-14" />
+);
+
 const TextBody = ({
   item,
   onOpenLink,
@@ -127,8 +132,7 @@ const TextBody = ({
 }) =>
   open ? (
     <>
-      {/* The words wrap around Restore and ⋯, which stay over an open card's corner. */}
-      <span aria-hidden="true" className="float-right h-6 w-14" />
+      <ActionsRoom />
       <Markdown
         className="text-sm leading-snug break-words"
         interactive
@@ -217,10 +221,17 @@ const FileBody = ({
   <span className="flex min-w-0 flex-col gap-2 text-sm leading-snug break-words">
     {item.title === null ? null : (
       <span className={cn("font-medium", !open && "line-clamp-2")}>
+        {open ? <ActionsRoom /> : null}
         {item.title}
       </span>
     )}
-    <span className="flex min-w-0 items-center gap-2">
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-2",
+        // Without a title the name is the first line, and stops short of Restore and ⋯.
+        open && item.title === null && "pr-14"
+      )}
+    >
       <HugeiconsIcon
         className="text-muted-foreground shrink-0"
         icon={File01Icon}

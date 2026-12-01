@@ -169,78 +169,99 @@ const ItemMenu = ({
   readonly onRestore: (id: ItemId) => void;
   readonly onCopy: (id: ItemId) => void;
   readonly onDelete: (id: ItemId) => void;
-}) => (
-  <DropdownMenu
-    modal={false}
-    onOpenChange={(open) => {
-      if (!open) {
-        // The keyboard is back on the card before main lets its shortcuts through again, unless Restore or Delete… has moved it on.
-        const at = document.activeElement;
+}) => {
+  const content = useRef<HTMLDivElement>(null);
+  const shown = menu?.open === true;
+  const id = menu?.id;
 
-        if (
-          menu !== null &&
-          (at === document.body || at?.closest("[role=menu]") !== null)
-        ) {
-          moreOf(menu.id)?.focus({ preventScroll: true });
-        }
+  // Opened again while it still fades out, the menu stays mounted, so Radix never moves the keyboard into it.
+  useEffect(() => {
+    const element = content.current;
 
-        onClose();
-      }
-    }}
-    open={menu?.open === true}
-  >
-    <DropdownMenuTrigger asChild>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none fixed top-(--y) left-(--x) size-0"
-        style={{ "--x": `${menu?.x ?? 0}px`, "--y": `${menu?.y ?? 0}px` }}
-      />
-    </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align={menu?.align ?? "start"}
-      // Fading out, it takes no click or key.
-      inert={menu?.open !== true}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
+    if (
+      shown &&
+      id !== undefined &&
+      element !== null &&
+      !element.contains(document.activeElement)
+    ) {
+      element.focus({ preventScroll: true });
+    }
+  }, [shown, id]);
 
-        // A click outside it may have left the keyboard nowhere.
-        if (menu !== null && document.activeElement === document.body) {
-          moreOf(menu.id)?.focus({ preventScroll: true });
+  return (
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) {
+          // The keyboard is back on the card before main lets its shortcuts through again, unless Restore or Delete… has moved it on.
+          const at = document.activeElement;
+
+          if (
+            menu !== null &&
+            (at === document.body || at?.closest("[role=menu]") !== null)
+          ) {
+            moreOf(menu.id)?.focus({ preventScroll: true });
+          }
+
+          onClose();
         }
       }}
+      open={shown}
     >
-      {menu === null ? null : (
-        <>
-          <DropdownMenuItem
-            onSelect={() => {
-              onRestore(menu.id);
-            }}
-          >
-            Restore
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              onCopy(menu.id);
-            }}
-            shortcut="CommandOrControl+C"
-          >
-            Copy
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              onDelete(menu.id);
-            }}
-            shortcut="Backspace"
-            variant="destructive"
-          >
-            Delete…
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+      <DropdownMenuTrigger asChild>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none fixed top-(--y) left-(--x) size-0"
+          style={{ "--x": `${menu?.x ?? 0}px`, "--y": `${menu?.y ?? 0}px` }}
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align={menu?.align ?? "start"}
+        ref={content}
+        // Fading out, it takes no click or key.
+        inert={!shown}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+
+          // A click outside it may have left the keyboard nowhere.
+          if (menu !== null && document.activeElement === document.body) {
+            moreOf(menu.id)?.focus({ preventScroll: true });
+          }
+        }}
+      >
+        {menu === null ? null : (
+          <>
+            <DropdownMenuItem
+              onSelect={() => {
+                onRestore(menu.id);
+              }}
+            >
+              Restore
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                onCopy(menu.id);
+              }}
+              shortcut="CommandOrControl+C"
+            >
+              Copy
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                onDelete(menu.id);
+              }}
+              shortcut="Backspace"
+              variant="destructive"
+            >
+              Delete…
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 const SearchField = ({
   inputRef,
