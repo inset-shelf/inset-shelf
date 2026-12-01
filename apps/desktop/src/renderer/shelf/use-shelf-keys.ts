@@ -36,7 +36,7 @@ const isPrintable = (event: KeyboardEvent): boolean =>
   (!event.altKey || event.getModifierState("AltGraph"));
 
 /**
- * A button, checkbox or link inside a row: a step's checkbox, a window to
+ * A button, checkbox, link or disclosure inside a row: a step's checkbox, a window to
  * reopen, Details, ⋯. Return and Space press it, as anywhere else, and ⌫
  * never deletes the item from it. Only the buttons that stand for the row
  * itself (data-row-keys) keep Return to edit, Space to check off and ⌫ to
@@ -45,7 +45,7 @@ const isPrintable = (event: KeyboardEvent): boolean =>
 const isInlineControl = (target: EventTarget | null): boolean => {
   const control =
     target instanceof Element
-      ? target.closest<HTMLElement>("button, a, [role=checkbox], [role=button]")
+      ? target.closest<HTMLElement>("button, a, summary, [role=checkbox], [role=button]")
       : null;
 
   return control !== null && control.dataset.rowKeys === undefined;
