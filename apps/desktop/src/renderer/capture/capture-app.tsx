@@ -531,7 +531,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         placeholder={
           selectionVisible
             ? "Add a note or press ↩ to save…"
-            : "Jot down a thought, or # Section…"
+            : "Jot down a thought, or #section…"
         }
         sections={view.sections}
         shortcuts={view.shortcuts}

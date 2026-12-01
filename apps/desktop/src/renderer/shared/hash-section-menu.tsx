@@ -1,0 +1,280 @@
+import { PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { cn } from "@inset/ui/lib/utils";
+import type { SectionSummary } from "@shared/contracts";
+import type { SectionId } from "@shared/shelf";
+import { keyText } from "@shared/shortcut";
+import { useState } from "react";
+import type { KeyboardEvent } from "react";
+
+import { PopoverContent } from "@/components/ui/popover";
+import { isMac } from "@/shared/platform";
+
+import {
+  findHashMention,
+  hashSuggestions,
+  stripHashMention,
+} from "./hash-mention";
+import type { HashSuggestions } from "./hash-mention";
+import { moveHighlight } from "./section-filter";
+
+const scrollOptionIntoView = (element: HTMLElement | null): void => {
+  element?.scrollIntoView({ block: "nearest" });
+};
+
+const targetElement = (target: EventTarget | null): Element | null => {
+  if (target instanceof Element) {
+    return target;
+  }
+
+  return target instanceof Node ? target.parentElement : null;
+};
+
+/** Popover section list shown while typing `#section` in Quick Capture, matching `SectionPicker`. */
+export const HashSectionPopoverContent = ({
+  activeSectionId,
+  highlight,
+  onDismiss,
+  onHighlight,
+  onPick,
+  suggestions,
+}: {
+  readonly activeSectionId: SectionId;
+  readonly highlight: number;
+  readonly onDismiss: () => void;
+  readonly onHighlight: (index: number) => void;
+  readonly onPick: (index: number) => void;
+  readonly suggestions: HashSuggestions | null;
+}) => (
+  <PopoverContent
+    align="start"
+    className="w-60 gap-1.5 p-1.5"
+    onCloseAutoFocus={(event) => {
+      event.preventDefault();
+    }}
+    onFocusOutside={(event) => {
+      event.preventDefault();
+    }}
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+    }}
+    onPointerDownOutside={(event) => {
+      const element = targetElement(event.target);
+
+      if (
+        element !== null &&
+        element.closest("[data-slot='input-group'], .ProseMirror") !== null
+      ) {
+        event.preventDefault();
+      } else {
+        onDismiss();
+      }
+    }}
+    side="bottom"
+  >
+    {suggestions === null ? null : (
+      <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">
+        <legend className="sr-only">Section suggestions</legend>
+        {suggestions.rows.map(({ index, section }, position) => (
+          <button
+            aria-current={position === highlight ? "true" : undefined}
+            className={cn(
+              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+              position === highlight && "bg-accent text-accent-foreground"
+            )}
+            key={section.id}
+            onClick={() => {
+              onPick(position);
+            }}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onMouseMove={() => {
+              onHighlight(position);
+            }}
+            ref={position === highlight ? scrollOptionIntoView : undefined}
+            tabIndex={-1}
+            type="button"
+          >
+            <span className="flex size-4 shrink-0 items-center justify-center">
+              {section.id === activeSectionId ? (
+                <HugeiconsIcon icon={Tick02Icon} />
+              ) : null}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{section.name}</span>
+            {index < 9 ? (
+              <span className="text-muted-foreground text-xs">
+                {keyText(`CommandOrControl+${index + 1}`, isMac)}
+              </span>
+            ) : null}
+          </button>
+        ))}
+        {suggestions.create ? (
+          <button
+            aria-current={
+              highlight === suggestions.rows.length ? "true" : undefined
+            }
+            className={cn(
+              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+              highlight === suggestions.rows.length &&
+                "bg-accent text-accent-foreground"
+            )}
+            onClick={() => {
+              onPick(suggestions.rows.length);
+            }}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onMouseMove={() => {
+              onHighlight(suggestions.rows.length);
+            }}
+            ref={
+              highlight === suggestions.rows.length
+                ? scrollOptionIntoView
+                : undefined
+            }
+            tabIndex={-1}
+            type="button"
+          >
+            <span className="flex size-4 shrink-0 items-center justify-center">
+              <HugeiconsIcon icon={PlusSignIcon} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              Create section ‘{suggestions.mention.query.trim()}’
+            </span>
+          </button>
+        ) : null}
+      </fieldset>
+    )}
+  </PopoverContent>
+);
+
+const isAcceptKey = (event: KeyboardEvent<HTMLDivElement>): boolean =>
+  (event.key === "Enter" || event.key === "Tab") &&
+  !event.shiftKey &&
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.altKey;
+
+/** Manages inline `#` section autocomplete state, keyboard handling, and picking. */
+export const useHashAutocomplete = ({
+  enabled,
+  onCreateSection,
+  onPicked,
+  onSelectSection,
+  onTextChange,
+  sections,
+  text,
+}: {
+  readonly enabled: boolean;
+  readonly text: string;
+  readonly sections: readonly SectionSummary[];
+  readonly onSelectSection: (id: SectionId) => void;
+  readonly onCreateSection?: (name: string) => void;
+  readonly onTextChange: (next: string) => void;
+  readonly onPicked: () => void;
+}) => {
+  const [highlight, setHighlight] = useState(0);
+  const [dismissedStart, setDismissedStart] = useState<number | null>(null);
+
+  const raw = enabled
+    ? hashSuggestions(text, sections, onCreateSection !== undefined)
+    : null;
+
+  const suggestions =
+    raw !== null && raw.mention.start !== dismissedStart ? raw : null;
+
+  const count =
+    suggestions === null
+      ? 0
+      : suggestions.rows.length + (suggestions.create ? 1 : 0);
+
+  const currentHighlight = Math.min(highlight, Math.max(count - 1, 0));
+
+  const dismiss = (): void => {
+    if (suggestions !== null) {
+      setDismissedStart(suggestions.mention.start);
+    }
+  };
+
+  const pick = (index: number): void => {
+    if (suggestions === null) {
+      return;
+    }
+
+    const row = suggestions.rows[index];
+
+    if (row !== undefined) {
+      onSelectSection(row.section.id);
+    } else if (suggestions.create && index === suggestions.rows.length) {
+      onCreateSection?.(suggestions.mention.query.trim());
+    } else {
+      return;
+    }
+
+    setHighlight(0);
+    setDismissedStart(null);
+    onTextChange(stripHashMention(text, suggestions.mention));
+    onPicked();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (suggestions === null || event.nativeEvent.isComposing) {
+      return false;
+    }
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      setHighlight(
+        moveHighlight(
+          currentHighlight,
+          event.key === "ArrowDown" ? 1 : -1,
+          count
+        )
+      );
+
+      return true;
+    }
+
+    if (isAcceptKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      pick(currentHighlight);
+
+      return true;
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+
+      return true;
+    }
+
+    return false;
+  };
+
+  const onTextEdited = (next: string): void => {
+    setHighlight(0);
+
+    if (
+      dismissedStart !== null &&
+      findHashMention(next)?.start !== dismissedStart
+    ) {
+      setDismissedStart(null);
+    }
+  };
+
+  return {
+    handleDismiss: dismiss,
+    handleHighlight: setHighlight,
+    handleKeyDown,
+    handlePick: pick,
+    highlight: currentHighlight,
+    onTextEdited,
+    open: suggestions !== null,
+    suggestions,
+  };
+};

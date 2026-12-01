@@ -33,6 +33,7 @@ import {
   InputGroupButton,
 } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
+import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -43,6 +44,10 @@ import { MarkdownField } from "@/shelf/markdown-field";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
 
+import {
+  HashSectionPopoverContent,
+  useHashAutocomplete,
+} from "./hash-section-menu";
 import { resolveSubmit } from "./resolve-submit";
 import { SectionPicker } from "./section-picker";
 
@@ -61,7 +66,7 @@ export interface QuickCaptureComposerProps {
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
   readonly allowSectionCommand?: boolean;
-  /** Whether a typed `#Section` alone switches the section; the picker and its keys do not depend on it. */
+  /** Whether a typed `# Name` or bare `#Section` switches sections; trailing `#Section` tags and the `#` menu follow `allowSectionCommand`. */
   readonly typedSectionCommand?: boolean;
   readonly submitting?: boolean;
   readonly addActions: AddActions;
@@ -199,29 +204,6 @@ const SectionCommandChip = ({
   </span>
 );
 
-const SectionTagChip = ({ name }: { readonly name: string }) => (
-  <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-5 max-w-56 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium">
-    <span className="shrink-0">→</span>
-    <span className="truncate">{name}</span>
-  </span>
-);
-
-const InlineChip = ({
-  existing,
-  sectionName,
-  tagName,
-}: {
-  readonly existing: boolean;
-  readonly sectionName: string | null;
-  readonly tagName: string | null;
-}) => {
-  if (sectionName !== null) {
-    return <SectionCommandChip existing={existing} name={sectionName} />;
-  }
-
-  return tagName === null ? null : <SectionTagChip name={tagName} />;
-};
-
 const commandHeld = (event: KeyboardEvent<HTMLDivElement>): boolean => {
   if (
     event.repeat ||
@@ -248,23 +230,50 @@ const defaultHint = (withSections: boolean): string =>
     ? `↩ Save · ⇧↩ New line · ${keyText("CommandOrControl+S", isMac)} Section`
     : "↩ Save · ⇧↩ New line";
 
+const commandSectionName = (
+  isTagSwitch: boolean,
+  tagName: string | null,
+  entry: ReturnType<typeof parseComposer> | null
+): string | null => {
+  if (isTagSwitch) {
+    return tagName;
+  }
+
+  return entry?.kind === "section" ? entry.name : null;
+};
+
 /** The "# Name" command or trailing #tag the text currently holds, if sections are enabled. */
 const inspectText = (
   text: string,
   sections: readonly SectionSummary[],
-  enabled: boolean
+  allowTag: boolean,
+  allowCommand: boolean,
+  canSubmitEmpty: boolean
 ) => {
-  const entry = enabled ? parseComposer(text) : null;
-  const sectionName = entry?.kind === "section" ? entry.name : null;
+  const entry = allowCommand ? parseComposer(text) : null;
+  const tag = allowTag ? sectionTag(text, sections) : null;
+
+  const isTagSwitch =
+    allowCommand && !canSubmitEmpty && tag !== null && tag.text === "";
+
+  const sectionName = commandSectionName(isTagSwitch, tag?.name ?? null, entry);
+  const submitSections = allowTag ? sections : [];
+
+  const submittable =
+    isTagSwitch ||
+    ((canSubmitEmpty || text.trim() !== "") &&
+      resolveSubmit(text, submitSections, canSubmitEmpty) !== null);
 
   return {
     existingSection:
-      sectionName !== null &&
-      sections.some(
-        (section) => section.name.toLowerCase() === sectionName.toLowerCase()
-      ),
+      isTagSwitch ||
+      (sectionName !== null &&
+        sections.some(
+          (section) => section.name.toLowerCase() === sectionName.toLowerCase()
+        )),
     sectionName,
-    tag: enabled ? sectionTag(text, sections) : null,
+    submitSections,
+    submittable,
   };
 };
 
@@ -330,37 +339,61 @@ export const QuickCaptureComposer = ({
     []
   );
 
-  const notifyMenuState = (nextSection: boolean, nextAdd: boolean): void => {
-    const nextOpen = nextSection || nextAdd;
-
-    if (nextOpen !== menuOpenRef.current) {
-      menuOpenRef.current = nextOpen;
-      onMenuOpenChange?.(nextOpen);
-    }
-  };
-
   const activeSection =
     sections.find((section) => section.id === activeSectionId) ?? sections[0];
 
   const activeSectionName = activeSection?.name ?? DEFAULT_SECTION_NAME;
 
-  const { existingSection, sectionName, tag } = inspectText(
-    text,
+  const { existingSection, sectionName, submitSections, submittable } =
+    inspectText(
+      text,
+      sections,
+      allowSectionCommand,
+      typedSectionCommand,
+      canSubmitEmpty
+    );
+
+  const focusField = (): void => {
+    requestAnimationFrame(() => {
+      field.current?.focus();
+    });
+  };
+
+  const hash = useHashAutocomplete({
+    enabled: allowSectionCommand && !sectionMenuOpen && !addMenuOpen,
+    onCreateSection,
+    onPicked: focusField,
+    onSelectSection,
+    onTextChange,
     sections,
-    typedSectionCommand
-  );
+    text,
+  });
+
+  const anyMenuOpen = sectionMenuOpen || addMenuOpen || hash.open;
+
+  useEffect(() => {
+    if (anyMenuOpen !== menuOpenRef.current) {
+      menuOpenRef.current = anyMenuOpen;
+      latestMenuCallback.current?.(anyMenuOpen);
+    }
+  }, [anyMenuOpen]);
 
   const isSectionCommand = sectionName !== null;
-
-  const submitSections = typedSectionCommand ? sections : [];
-
-  // A #tag alone has nothing to save: Save stays off, as Return does nothing.
-  const canSubmit =
-    !submitting &&
-    (canSubmitEmpty || text.trim() !== "") &&
-    resolveSubmit(text, submitSections, canSubmitEmpty) !== null;
+  const canSubmit = !submitting && submittable;
 
   const submit = (markdown: string): void => {
+    if (typedSectionCommand && !canSubmitEmpty) {
+      const bareTag = sectionTag(markdown, submitSections);
+
+      if (bareTag !== null && bareTag.text === "") {
+        onSelectSection(bareTag.sectionId);
+        onTextChange("");
+        focusField();
+
+        return;
+      }
+    }
+
     const resolved = resolveSubmit(markdown, submitSections, canSubmitEmpty);
 
     if (resolved !== null) {
@@ -369,11 +402,14 @@ export const QuickCaptureComposer = ({
   };
 
   const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (hash.handleKeyDown(event)) {
+      return;
+    }
+
     if (allowSectionCommand && isPickerKey(event)) {
       event.preventDefault();
       event.stopPropagation();
       setSectionMenuOpen(true);
-      notifyMenuState(true, addMenuOpen);
 
       return;
     }
@@ -397,7 +433,6 @@ export const QuickCaptureComposer = ({
     // The picker shows the old section: a pick by number closes it.
     if (sectionMenuOpen) {
       setSectionMenuOpen(false);
-      notifyMenuState(false, addMenuOpen);
     }
   };
 
@@ -422,10 +457,7 @@ export const QuickCaptureComposer = ({
           activeSectionName={activeSectionName}
           field={field}
           onCreateSection={onCreateSection}
-          onOpenChange={(open) => {
-            setSectionMenuOpen(open);
-            notifyMenuState(open, addMenuOpen);
-          }}
+          onOpenChange={setSectionMenuOpen}
           onSelectSection={onSelectSection}
           open={sectionMenuOpen}
           sections={sections}
@@ -455,70 +487,83 @@ export const QuickCaptureComposer = ({
         </div>
       </div>
 
-      <InputGroup
-        className="h-auto min-h-0 flex-1 items-start"
-        onClick={(event) => {
-          if (
-            !(
-              event.target instanceof HTMLElement &&
-              event.target.closest(
-                "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
-              ) !== null
-            )
-          ) {
-            field.current?.focus();
-          }
-        }}
-      >
-        <InputGroupAddon align="inline-start-top">
-          <ComposerAddMenu
-            actions={addActions}
-            field={field}
-            onOpenChange={(open) => {
-              setAddMenuOpen(open);
-              notifyMenuState(sectionMenuOpen, open);
+      <Popover modal={false} open={hash.open}>
+        <PopoverAnchor asChild>
+          <InputGroup
+            className="h-auto min-h-0 flex-1 items-start"
+            onClick={(event) => {
+              if (
+                !(
+                  event.target instanceof HTMLElement &&
+                  event.target.closest(
+                    "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+                  ) !== null
+                )
+              ) {
+                field.current?.focus();
+              }
             }}
-            open={addMenuOpen}
-            shortcuts={shortcuts}
-          />
-        </InputGroupAddon>
+          >
+            <InputGroupAddon align="inline-start-top">
+              <ComposerAddMenu
+                actions={addActions}
+                field={field}
+                onOpenChange={setAddMenuOpen}
+                open={addMenuOpen}
+                shortcuts={shortcuts}
+              />
+            </InputGroupAddon>
 
-        <MarkdownField
-          ariaLabel={ariaLabel}
-          autoFocus={autoFocus}
-          className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
-          controlSlot
-          headingRules={false}
-          keys={{
-            onEscape: (markdown) => {
-              if (markdown.trim() === "") {
-                onEscape();
-              } else {
-                onTextChange("");
-              }
-            },
-            onSubmit: (markdown) => {
-              if (canSubmit && (canSubmitEmpty || markdown.trim() !== "")) {
-                submit(markdown);
-              }
-            },
-          }}
-          onChange={onTextChange}
-          placeholder={placeholder}
-          ref={field}
-          value={text}
-        />
-
-        {allowSectionCommand ? (
-          <InputGroupAddon align="inline-end" aria-live="polite">
-            <InlineChip
-              existing={existingSection}
-              sectionName={sectionName}
-              tagName={tag?.name ?? null}
+            <MarkdownField
+              ariaLabel={ariaLabel}
+              autoFocus={autoFocus}
+              className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
+              controlSlot
+              headingRules={false}
+              keys={{
+                onEscape: (markdown) => {
+                  if (markdown.trim() === "") {
+                    onEscape();
+                  } else {
+                    onTextChange("");
+                  }
+                },
+                onSubmit: (markdown) => {
+                  if (canSubmit && (canSubmitEmpty || markdown.trim() !== "")) {
+                    submit(markdown);
+                  }
+                },
+              }}
+              onChange={(next) => {
+                hash.onTextEdited(next);
+                onTextChange(next);
+              }}
+              placeholder={placeholder}
+              ref={field}
+              value={text}
             />
-          </InputGroupAddon>
-        ) : null}
-      </InputGroup>
+
+            {allowSectionCommand ? (
+              <InputGroupAddon align="inline-end" aria-live="polite">
+                {sectionName === null ? null : (
+                  <SectionCommandChip
+                    existing={existingSection}
+                    name={sectionName}
+                  />
+                )}
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+        </PopoverAnchor>
+        <HashSectionPopoverContent
+          activeSectionId={activeSectionId}
+          highlight={hash.highlight}
+          onDismiss={hash.handleDismiss}
+          onHighlight={hash.handleHighlight}
+          onPick={hash.handlePick}
+          suggestions={hash.suggestions}
+        />
+      </Popover>
 
       <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="text-muted-foreground truncate text-xs">

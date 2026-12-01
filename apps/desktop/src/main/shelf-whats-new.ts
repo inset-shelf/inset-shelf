@@ -1,14 +1,14 @@
 import type { ReleaseNotes } from "@shared/tutorial";
 
 /**
- * Inset Shelf's What's new: one entry for every release, newest first. The
- * card on the shelf lists the changes once after an update, and its Show Me
- * spotlights the new controls (anchors marked with `data-coach`, on the
- * shelf). shelf-whats-new.test.ts fails while package.json's version has no
- * entry, so a release can't ship without one.
+ * Inset Shelf's What's new: one entry for every version, newest first. This
+ * list feeds both the in-app card and the public changelog, and its Show Me
+ * spotlights new controls (anchors marked with `data-coach`, on the shelf).
+ * shelf-whats-new.test.ts fails while package.json's version has no entry.
  *
- * Write for the person using the app: what they can do now, and where. Leave
- * out fixes they would never notice.
+ * Write briefly in plain, everyday language for non-technical users. Include
+ * everything that changed, summarizing technical, security, and dependency
+ * updates in simple terms.
  */
 
 export const WHATS_NEW_TITLE = "What’s new";
@@ -18,25 +18,43 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
     changes: [
       {
         text: mac
-          ? "Double Shift with nothing selected, or with text selected, opens a floating Quick Capture window. Type a note, add a Description, Next Steps or Due date, then press Return to save it to the shelf."
-          : "Double Shift with nothing selected, or with text selected, opens a floating Quick Capture window. Type a note, add a Description, Next Steps or Due date, then press Enter to save it to the shelf.",
+          ? "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Return to save."
+          : "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Enter to save.",
         title: "Quick Capture window",
       },
       {
         text: mac
-          ? "Writing a new note, end it with #Section to file it there. With selected text in Quick Capture, use ⌘S (or ⌘1–9 for the first nine) to pick a section, or create one, instead. A #tag there stays in the note."
-          : "Writing a new note, end it with #Section to file it there. With selected text in Quick Capture, use Ctrl+S (or Ctrl+1–9 for the first nine) to pick a section, or create one, instead. A #tag there stays in the note.",
-        title: "File straight into a section",
-      },
-      {
-        text: "Attach files or take a screenshot from Quick Capture. A screenshot saves with your note and details as its caption. If you cancel it or it fails, Quick Capture reopens with your draft. The screenshot preview card takes a caption and a section too.",
-        title: "Screenshots and files, with a caption",
+          ? "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press ⌘S (or ⌘1–9) to switch sections."
+          : "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press Ctrl+S (or Ctrl+1–9) to switch sections.",
+        title: "Save straight to a section",
       },
       {
         text: mac
-          ? "Archive keeps notes you are done with out of the shelf but searchable. Open it from the shelf header, the app menu, or ⇧⌘A, then restore, copy or delete what is there."
-          : "Archive keeps notes you are done with out of the shelf but searchable. Open it from the shelf header, the notification area icon’s menu, or Shift+Ctrl+A, then restore, copy or delete what is there.",
-        title: "Archive window",
+          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview."
+          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview.",
+        title: "Screenshots and files",
+      },
+      {
+        text: mac
+          ? "Screenshots now check for Screen Recording permission first and explain if something goes wrong. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten."
+          : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",
+        title: "Safer and more reliable",
+      },
+    ],
+    spotlight: [],
+    version: "0.5.0",
+  },
+  {
+    changes: [
+      {
+        text: mac
+          ? "Move finished notes out of your shelf into a searchable Archive. Open it from the shelf header, the app menu, or ⇧⌘A to restore, copy, or delete old notes."
+          : "Move finished notes out of your shelf into a searchable Archive. Open it from the shelf header, the tray menu, or Shift+Ctrl+A to restore, copy, or delete old notes.",
+        title: "Archive",
+      },
+      {
+        text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
+        title: "Under-the-hood updates",
       },
     ],
     spotlight: [
