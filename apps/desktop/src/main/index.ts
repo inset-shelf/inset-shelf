@@ -122,7 +122,7 @@ import { frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
-import { createLoginItem } from "./login-item";
+import { createLoginItem, repairLoginItemOnce } from "./login-item";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -3047,6 +3047,15 @@ const start = async (): Promise<void> => {
   placeIcon(settings.current().iconIn);
 
   const loginItem = createLoginItem(app, process.platform);
+  const loginRepairMark = path.join(dataDir, "login-item-repaired");
+
+  // A failed check or write leaves Open at Login as it was; the app still starts.
+  await repairLoginItemOnce(app, process.platform, {
+    done: async () => await exists(loginRepairMark),
+    markDone: async () => {
+      await writeFile(loginRepairMark, "");
+    },
+  }).catch(ignore);
 
   const settingsView = (): SettingsView => ({
     channelCanChange: channelCanChange(updater.state(), {
