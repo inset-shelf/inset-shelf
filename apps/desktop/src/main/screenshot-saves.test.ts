@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { setImmediate } from "node:timers/promises";
 
-import type { ScreenshotView } from "@shared/contracts";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -24,7 +23,7 @@ import {
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
-import type { Shot } from "./screenshot-saves";
+import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 
@@ -93,7 +92,7 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   const deleted: string[] = [];
   // The picture files the card wrote for a place it then didn't make, and took away again.
   const dropped: string[] = [];
-  let view: ScreenshotView | null = null;
+  let view: ShotView | null = null;
   // The card's 12 seconds while they run: the test lets them pass by hand.
   let time: (() => void) | null = null;
 

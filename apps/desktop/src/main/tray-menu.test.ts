@@ -6,7 +6,11 @@ import type { TrayItem, TrayModel } from "./tray-menu";
 const base: TrayModel = {
   setUpPermissions: false,
   shelfVisible: false,
-  shortcutsRegistered: true,
+  keys: {
+    settings: "CommandOrControl+,",
+    shortcuts: "CommandOrControl+/",
+    toggleShelf: "Control+Alt+S",
+  },
   update: { kind: "idle" },
   version: "0.1.900",
 };
@@ -28,11 +32,14 @@ describe(trayMenu, () => {
   it("lists the app's actions, the version and its update, then About and Quit", () => {
     expect(names(trayMenu(base))).toStrictEqual([
       "Show Inset Shelf",
+      "Archive",
       "---",
       "Settings…",
       "Keyboard Shortcuts",
       "Getting Started",
       "Show Me Around",
+      "What’s New",
+      "Changelog",
       "---",
       "(Version 0.1.900)",
       "Check for Updates…",
@@ -49,6 +56,16 @@ describe(trayMenu, () => {
       action: "restartToUpdate",
       kind: "item",
       label: "Restart to Update to v0.1.901",
+    });
+  });
+
+  it("offers the download once a check found an update", () => {
+    expect(
+      trayMenu({ ...base, update: { kind: "available", version: "0.1.901" } })
+    ).toContainEqual({
+      action: "downloadUpdate",
+      kind: "item",
+      label: "Download Update to v0.1.901…",
     });
   });
 
@@ -78,16 +95,30 @@ describe(trayMenu, () => {
     });
   });
 
-  it("shows accelerators only when they were registered", () => {
+  it("shows the user's keys, and none where there are none or they are a double tap", () => {
     expect(trayMenu(base)[0]).toMatchObject({ accelerator: "Control+Alt+S" });
     expect(
-      trayMenu({ ...base, shortcutsRegistered: false })[0]
+      trayMenu({
+        ...base,
+        keys: { ...base.keys, toggleShelf: "Alt+Shift+K" },
+      })[0]
+    ).toMatchObject({ accelerator: "Alt+Shift+K" });
+    expect(
+      trayMenu({ ...base, keys: { ...base.keys, toggleShelf: null } })[0]
+    ).not.toHaveProperty("accelerator");
+    expect(
+      trayMenu({
+        ...base,
+        keys: { ...base.keys, toggleShelf: "DoubleControl" },
+      })[0]
     ).not.toHaveProperty("accelerator");
   });
 });
 
 describe(trayTooltip, () => {
   it("names the app and its shortcut", () => {
-    expect(trayTooltip(true)).toBe("Inset Shelf (⌃⌥S)");
+    expect(trayTooltip(true, "Control+Alt+S")).toBe("Inset Shelf (⌃⌥S)");
+    expect(trayTooltip(false, "DoubleAlt")).toBe("Inset Shelf (Alt Alt)");
+    expect(trayTooltip(true, null)).toBe("Inset Shelf");
   });
 });
