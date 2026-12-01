@@ -4777,6 +4777,19 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // Out of focus, the field keeps a visible edge on the material, light and dark.
+    act: async (page) => {
+      const field = page.getByRole("textbox", { name: "Search the shelf" });
+
+      await field.fill("quote");
+      await field.blur();
+    },
+    check: boundaryCheck({ "search field": "[data-slot=input-group]" }),
+    data: { view: shelfView() },
+    name: "shelf-search-contrast",
+    page: "shelf",
+  },
+  {
     act: async (page) => {
       await page.getByRole("button", { name: "Filter by Due" }).click();
       await page.getByRole("menuitem", { name: /^Overdue/u }).waitFor();
