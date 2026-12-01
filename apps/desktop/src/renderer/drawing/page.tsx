@@ -47,7 +47,7 @@ import {
 } from "./sketch";
 import type {
   Bounds,
-  Color,
+  Ink,
   Mark,
   PageView,
   Point,
@@ -70,7 +70,7 @@ export interface PageProps {
   readonly selection: Selection;
   readonly tool: Tool;
   /** The ink and stroke the next mark gets. */
-  readonly color: Color;
+  readonly color: Ink;
   readonly stroke: Stroke;
   readonly dark: boolean;
   readonly image: PageImage | null;
@@ -201,7 +201,7 @@ const useFontsLoaded = (): number => {
 const startDrag = (
   tool: Exclude<Tool, "select" | "text" | "pin">,
   at: Point,
-  color: Color,
+  color: Ink,
   width: number
 ): DragMark =>
   tool === "pen"

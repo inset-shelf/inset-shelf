@@ -1,5 +1,5 @@
 import type { NotSavedItem, ShelfStatus, ShelfView } from "@shared/contracts";
-import { applyOp, storedFilesOf, UNDO_MAX } from "@shared/shelf";
+import { applyOp, isArchived, storedFilesOf, UNDO_MAX } from "@shared/shelf";
 import type {
   Attachment,
   ItemId,
@@ -546,16 +546,27 @@ export const createShelfController = (
 
       const result = applyOp(doc, op, deps.env, pending);
 
-      if (result.doc === doc) {
+      const pendingArchived =
+        op.type === "emptyArchive"
+          ? pending.filter((removed) => isArchived(removed.item))
+          : [];
+
+      if (result.doc === doc && pendingArchived.length === 0) {
         return null;
       }
 
       ({ doc } = result);
 
       version += 1;
-      toDelete = [...toDelete, ...result.discarded];
+      toDelete = [
+        ...toDelete,
+        ...result.discarded,
+        ...pendingArchived.map((removed) => removed.item),
+      ];
 
-      if (op.type === "undoRemove") {
+      if (op.type === "emptyArchive") {
+        pending = pending.filter((removed) => !isArchived(removed.item));
+      } else if (op.type === "undoRemove") {
         const restored = op.id ?? pending.at(-1)?.item.id;
 
         pending = pending.filter((removed) => removed.item.id !== restored);
@@ -563,7 +574,7 @@ export const createShelfController = (
         pending = [...pending, result.removed].slice(-UNDO_MAX);
       }
 
-      if (settleIfClean()) {
+      if (toDelete.length === 0 && settleIfClean()) {
         // Nothing left to write.
       } else if (isEdit(op)) {
         saveSoon();

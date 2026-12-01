@@ -16,6 +16,38 @@ const NOT_PUT_BACK: SelectionResult = {
 
 const PUT_BACK: SelectionResult = { ...NOT_PUT_BACK, restored: true };
 
+describe(selectionProblem, () => {
+  it.each([
+    [
+      { kind: "concealed", which: "selection" },
+      "That selection is marked private, such as a password, so it wasn’t captured.",
+    ],
+    [
+      { kind: "unverified", which: "original" },
+      "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.",
+    ],
+    [
+      { kind: "moved" },
+      "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.",
+    ],
+  ] as const)("says why a capture copied nothing for %o", (kind, said) => {
+    expect(
+      selectionProblem({ ...kind, restored: true, unchecked: false })
+    ).toBe(said);
+  });
+
+  it("says a private selection may still be on a clipboard that couldn't be put back", () => {
+    expect(
+      selectionProblem({
+        kind: "concealed",
+        restored: false,
+        unchecked: false,
+        which: "selection",
+      })
+    ).toMatch(/may still hold the private selection\.$/u);
+  });
+});
+
 describe("the clipboard warning of a capture", () => {
   it("goes to the user as a notice when the shelf is hidden, since its banner is out of sight", () => {
     expect(warningToUser(NOT_PUT_BACK, false)).toStrictEqual({

@@ -4,7 +4,9 @@ Select text in any app and tap Shift twice. Inset Shelf saves it beside the wind
 
 **[Download for macOS or Windows 11](https://github.com/levinbaenninger/inset-shelf/releases/latest)** · [Installation and permissions](https://inset-shelf.levexis.workers.dev/docs/install) · [User guide](https://inset-shelf.levexis.workers.dev/docs)
 
-The Mac app and Windows installer update automatically. Your items and attachments stay on your computer.
+The Mac app and Windows installer check for an update when they start, and ask before installing one. **Check for Updates…** checks again any time. Your items and attachments stay on your computer.
+
+The [privacy page](https://inset-shelf.levexis.workers.dev/privacy) lists what the app can access and why. To check a download, see [Check a download](https://inset-shelf.levexis.workers.dev/docs/install#check-a-download).
 
 ## Development
 

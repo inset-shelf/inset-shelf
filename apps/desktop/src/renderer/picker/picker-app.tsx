@@ -170,7 +170,10 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
           ? `Link Windows to ${view.target.label}`
           : undefined
       }
-      className="bg-background flex h-svh flex-col overflow-hidden"
+      className={cn(
+        "flex h-svh flex-col overflow-hidden",
+        !isMac && "bg-background"
+      )}
     >
       <WindowHeader>
         <WindowTitle>
