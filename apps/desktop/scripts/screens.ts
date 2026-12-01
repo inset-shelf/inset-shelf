@@ -528,6 +528,14 @@ const openArchiveCard = async (page: Page, n: number): Promise<void> => {
   );
 };
 
+/** ↓ in the Archive, and waits for the keyboard to reach that card a frame later. The page's fixed clock runs a frame as a timer, so the next key would come before it. */
+const archiveDownTo = async (page: Page, n: number): Promise<void> => {
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(
+    `document.querySelector('[data-archive-item="${uuid(n)}"]')?.contains(document.activeElement) === true`
+  );
+};
+
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
@@ -12447,7 +12455,7 @@ const SCENES: readonly Scene[] = [
   {
     // ↓ from nowhere reaches the first card, ↓ again the next; Return opens it; Restore shows on the focused card.
     act: async (page) => {
-      await page.keyboard.press("ArrowDown");
+      await archiveDownTo(page, 10);
       await page.keyboard.press("ArrowDown");
     },
     check: async (page) => {
@@ -12699,7 +12707,7 @@ const SCENES: readonly Scene[] = [
   {
     // ⌫ on the focused card asks too.
     act: async (page) => {
-      await page.keyboard.press("ArrowDown");
+      await archiveDownTo(page, 10);
       await page.keyboard.press("Backspace");
     },
     check: async (page) =>
