@@ -1,4 +1,5 @@
 import {
+  ArchiveArrowUpIcon,
   File01Icon,
   MoreHorizontalIcon,
   Tick02Icon,
@@ -6,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { tagHex } from "@shared/colors";
 import { itemText } from "@shared/shelf";
 import type {
   FileItem,
@@ -17,6 +19,12 @@ import type {
 import type { MouseEvent, ReactNode } from "react";
 
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  BadgeLine,
   CARD,
   Expansion,
   KIND_LABEL,
@@ -119,6 +127,8 @@ const TextBody = ({
 }) =>
   open ? (
     <>
+      {/* The words wrap around Restore and ⋯, which stay over an open card's corner. */}
+      <span aria-hidden="true" className="float-right h-6 w-14" />
       <Markdown
         className="text-sm leading-snug break-words"
         interactive
@@ -241,17 +251,13 @@ const metaLine = (item: ShelfItem, sectionName: string): string => {
     : `From ${sectionName} · ${ARCHIVE_TIME.format(date)}`;
 };
 
-/** Shown on hover and focus, as the shelf shows its ⋯; always while the card is open. */
-const onReveal = (open: boolean): string =>
-  open
-    ? "opacity-100"
-    : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100";
-
 /**
  * An archived item as the shelf shows it, to read and restore: its colour
  * stripe, its words or picture, where it came from and its badges. A click
  * opens it whole; nothing on it can be edited or checked off, so a done item
- * says so with a badge instead of the shelf's checkbox.
+ * says so with a badge instead of the shelf's checkbox. Restore and ⋯ float
+ * over its top corner on hover and focus, as the shelf shows its ⋯, and stay
+ * while it is open.
  */
 export const ArchiveCard = ({
   copied,
@@ -280,6 +286,9 @@ export const ArchiveCard = ({
   <li
     className={cn(
       CARD,
+      // The stripe sits inside the left edge, so the words keep the same 12 px from it as from the other edges.
+      "block p-3",
+      tagHex(item) !== null && "pl-3.75",
       open
         ? "border-primary"
         : "border-foreground/10 hover:border-foreground/20 focus-within:border-foreground/20"
@@ -292,7 +301,7 @@ export const ArchiveCard = ({
     }}
   >
     <TagStripe item={item} />
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <Toggle
         className={cn(item.done && "text-muted-foreground line-through")}
         onToggle={onToggle}
@@ -312,6 +321,13 @@ export const ArchiveCard = ({
         />
       ) : null}
       <SourceRow
+        badges={[]}
+        context={item.context}
+        onOpenLink={() => {
+          onOpenLink();
+        }}
+      />
+      <BadgeLine
         badges={
           item.done
             ? [
@@ -322,41 +338,55 @@ export const ArchiveCard = ({
               ]
             : metaBadges(item, now, open)
         }
-        context={item.context}
-        onOpenLink={() => {
-          onOpenLink();
-        }}
-      />
-      {/* Reaches under the ⋯ column, as the shelf's meta line does. */}
-      <div className="-mr-9 flex min-h-6 items-center gap-2">
+        reach={false}
+      >
         <p
           className="text-muted-foreground min-w-0 flex-1 truncate text-xs"
           data-archive-meta
         >
           {metaLine(item, sectionName)}
         </p>
-        <span className={cn("shrink-0", onReveal(open))}>
-          <Button onClick={onRestore} size="xs" variant="outline">
-            Restore
-          </Button>
-        </span>
-      </div>
+      </BadgeLine>
     </div>
-    <span className={cn("-my-0.5 shrink-0", onReveal(open || copied))}>
-      <Button
-        aria-label={copied ? "Copied" : "More"}
-        data-archive-more
-        onClick={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
+    <div
+      className={cn(
+        "bg-background ring-foreground/10 absolute top-2 right-2 flex gap-0.5 rounded-md p-0.5 shadow-xs ring-1",
+        open || copied
+          ? "opacity-100"
+          : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            aria-label="Restore"
+            onClick={onRestore}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <HugeiconsIcon icon={ArchiveArrowUpIcon} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Restore</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            aria-label={copied ? "Copied" : "More"}
+            data-archive-more
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
 
-          onMenu({ align: "end", x: box.right, y: box.bottom });
-        }}
-        size="icon-xs"
-        title={copied ? "Copied" : "More"}
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
-      </Button>
-    </span>
+              onMenu({ align: "end", x: box.right, y: box.bottom });
+            }}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{copied ? "Copied" : "More"}</TooltipContent>
+      </Tooltip>
+    </div>
   </li>
 );

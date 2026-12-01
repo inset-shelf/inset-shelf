@@ -1025,14 +1025,19 @@ const ContrastSchema = z.array(
 /**
  * The WCAG contrast of the first element each selector finds, its text over
  * the backgrounds behind it, down to the page's (the material's stand-in on
- * macOS). Colours go through a canvas, which turns oklch and alpha into sRGB.
+ * macOS). For a `border`, its edge over its own fill against what lies
+ * outside it. Colours go through a canvas, which turns oklch and alpha into
+ * sRGB.
  */
 const contrasts = async (
   page: Page,
-  selectors: Readonly<Record<string, string>>
-) =>
-  ContrastSchema.parse(
-    await page.evaluate((wanted) => {
+  selectors: Readonly<Record<string, string>>,
+  part: "text" | "border" = "text"
+) => {
+  const input = [selectors, part] as const;
+
+  return ContrastSchema.parse(
+    await page.evaluate(([wanted, measure]) => {
       const canvas = document.createElement("canvas");
       canvas.width = 1;
       canvas.height = 1;
@@ -1099,16 +1104,26 @@ const contrasts = async (
 
         let background: readonly number[] = [255, 255, 255];
 
-        for (const each of chain) {
+        for (const each of chain.slice(0, -1)) {
           background = over(
             rgba(getComputedStyle(each).backgroundColor),
             background
           );
         }
 
+        const style = getComputedStyle(element);
+        const fill = over(rgba(style.backgroundColor), background);
+
+        // A border paints over the element's own fill; text over the fill too.
         const text = luminance(
-          over(rgba(getComputedStyle(element).color), background)
+          measure === "border"
+            ? over(rgba(style.borderTopColor), fill)
+            : over(rgba(style.color), fill)
         );
+
+        if (measure === "text") {
+          background = fill;
+        }
 
         const behind = luminance(background);
         const light = Math.max(text, behind);
@@ -1122,8 +1137,9 @@ const contrasts = async (
             100,
         };
       });
-    }, selectors)
+    }, input)
   );
+};
 
 /** Text below WCAG AA (4.5:1), or a selector that found nothing. */
 const contrastCheck =
@@ -1136,6 +1152,19 @@ const contrastCheck =
     return low.length === 0
       ? null
       : `below WCAG AA: ${low.map((each) => (each.found ? `${each.name} ${each.ratio}:1` : `${each.name} not found`)).join(", ")}`;
+  };
+
+/** A field's edge below WCAG 1.4.11's 3:1 against what is around it, or a selector that found nothing. */
+const boundaryCheck =
+  (selectors: Readonly<Record<string, string>>) =>
+  async (page: Page): Promise<string | null> => {
+    const measured = await contrasts(page, selectors, "border");
+
+    const low = measured.filter((each) => !each.found || each.ratio < 3);
+
+    return low.length === 0
+      ? null
+      : `edge below 3:1: ${low.map((each) => (each.found ? `${each.name} ${each.ratio}:1` : `${each.name} not found`)).join(", ")}`;
   };
 
 // Scenes
@@ -7275,6 +7304,22 @@ const SCENES: readonly Scene[] = [
             ? null
             : "a card should say which section it came from";
         },
+        async (on) => {
+          const badges = await archiveCard(on, 11)
+            .locator("[data-badges]")
+            .boundingBox();
+
+          const meta = await archiveCard(on, 11)
+            .locator("[data-archive-meta]")
+            .boundingBox();
+
+          return badges !== null &&
+            meta !== null &&
+            badges.y < meta.y + meta.height &&
+            meta.y < badges.y + badges.height
+            ? null
+            : "a card's badges should share the line with where it came from";
+        },
         async (on) =>
           (await on.getByRole("checkbox").count()) === 0
             ? null
@@ -7421,7 +7466,7 @@ const SCENES: readonly Scene[] = [
             ? null
             : "a card the pointer is not on keeps Restore out of sight",
         contrastCheck({
-          Restore: `[data-archive-item="${uuid(12)}"] button[data-slot=button]`,
+          Restore: `[data-archive-item="${uuid(12)}"] button[aria-label=Restore]`,
         }),
       ]),
     data: { view: archiveView() },
@@ -7730,14 +7775,18 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // Cards on the material: the shelf's own contrast, light and dark.
-    check: contrastCheck({
-      "card words": `[data-archive-item="${uuid(12)}"] [data-archive-toggle]`,
-      "day heading": "main section > h2",
-      "done words": `[data-archive-item="${uuid(15)}"] [data-archive-toggle]`,
-      "meta line": "[data-archive-meta]",
-      source: `[data-archive-item="${uuid(10)}"] [data-coach=item-source]`,
-    }),
+    // Cards and the search field on the material: the shelf's own contrast, light and dark.
+    check: async (page) =>
+      await firstProblem(page, [
+        contrastCheck({
+          "card words": `[data-archive-item="${uuid(12)}"] [data-archive-toggle]`,
+          "day heading": "main section > h2",
+          "done words": `[data-archive-item="${uuid(15)}"] [data-archive-toggle]`,
+          "meta line": "[data-archive-meta]",
+          source: `[data-archive-item="${uuid(10)}"] [data-coach=item-source]`,
+        }),
+        boundaryCheck({ "search field": "[data-slot=input-group]" }),
+      ]),
     data: { view: archiveView() },
     name: "archive-contrast",
     page: "archive",
