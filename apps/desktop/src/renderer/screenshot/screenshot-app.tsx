@@ -500,7 +500,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       >
         <div className="relative min-h-0 flex-1">
           {/*
-          First in the page, so Tab lands on Add to Shelf first, then Copy, then Add to “…”; drawn above the picture and its dimming.
+          First in the card, so Tab from the composer lands on Add to Shelf first, then Copy, then Add to “…”; drawn above the picture and its dimming.
           Add to Shelf is in the card's middle, and Copy shows beside it without taking room in the row, so it never moves; Add to “…” is a line under it, between the corner buttons.
         */}
           <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">

@@ -529,6 +529,14 @@ const openArchiveCard = async (page: Page, n: number): Promise<void> => {
   );
 };
 
+/** ↓ in the Archive, and waits for the keyboard to reach that card a frame later. The page's fixed clock runs a frame as a timer, so the next key would come before it. */
+const archiveDownTo = async (page: Page, n: number): Promise<void> => {
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(
+    `document.querySelector('[data-archive-item="${uuid(n)}"]')?.contains(document.activeElement) === true`
+  );
+};
+
 const EMPTY_DOC = {
   activeSectionId: INBOX,
   items: [],
@@ -4539,19 +4547,32 @@ const cardButtonUsable = async (
   return state.covered ? `something covers “${name}”` : null;
 };
 
-/** The failed card: its message in two lines at most under the picture, every action in view without hover. */
-/** Add to Shelf sits in the middle of the 280-wide card, whatever shows beside it. */
-const cardMiddle = (add: {
-  readonly left: number;
-  readonly right: number;
-}): string | null => {
-  const at = (add.left + add.right) / 2;
+/** The picture card, right of the composer in the screenshot window. */
+const shotCard = (page: Page): Locator =>
+  page.locator("[data-coach=screenshot-card]");
 
-  return Math.abs(at - 140) > 0.5
-    ? `Add to Shelf sits off the card's middle (${at} ≠ 140)`
+/** Puts the pointer on the card, `x` and `y` from its top left corner. */
+const pointAtCard = async (page: Page, x: number, y: number): Promise<void> => {
+  const card = await boxOf(shotCard(page));
+
+  await page.mouse.move(card.left + x, card.top + y);
+};
+
+/** Add to Shelf sits in the card's middle, whatever shows beside it. */
+const cardMiddle = async (
+  page: Page,
+  add: { readonly left: number; readonly right: number }
+): Promise<string | null> => {
+  const card = await boxOf(shotCard(page));
+  const at = (add.left + add.right) / 2;
+  const centre = (card.left + card.right) / 2;
+
+  return Math.abs(at - centre) > 0.5
+    ? `Add to Shelf sits off the card's middle (${at} ≠ ${centre})`
     : null;
 };
 
+/** The failed card: its message in two lines at most under the picture, every action in view without hover. */
 const failedCardCheck = (names: readonly string[]) =>
   async function check(page: Page): Promise<string | null> {
     const lines = z.object({ height: z.number(), line: z.number() }).parse(
@@ -4639,7 +4660,6 @@ const restingLinesShow = async (
 const reasonInView = async (page: Page): Promise<string | null> =>
   await restingLinesShow(page, CARD_REASON);
 
-/** Tabs until the keyboard is on the failure message, or says it never got there. */
 /** Tabs from the composer into the card: true once the keyboard is on one of the card's controls. */
 const tabIntoCard = async (page: Page): Promise<boolean> => {
   for (let key = 0; key < 20; key += 1) {
@@ -4659,6 +4679,7 @@ const tabIntoCard = async (page: Page): Promise<boolean> => {
   return false;
 };
 
+/** Tabs until the keyboard is on the failure message, or says it never got there. */
 const tabToFailure = async (page: Page): Promise<boolean> => {
   // The composer's controls come first, then the card's.
   for (let key = 0; key < 24; key += 1) {
@@ -4894,6 +4915,9 @@ const reachedDetails = (n: number) =>
     return await openRowCheck(n, false)(page);
   };
 
+/** A linked window's button in a row, by what reopening it does (item-meta.tsx reopenLabel). */
+const REOPENS = /^(?:Open|Bring|Show in)/u;
+
 /**
  * Item 711 with 30 labelled pins, 20 steps and 10 windows, open: three pin
  * labels, five steps, a line of windows, each list with its own more line,
@@ -4916,7 +4940,7 @@ const openCrowdedCheck = async (page: Page): Promise<string | null> => {
     steps: await row.locator("[data-step-id]").count(),
     windows: await row
       .getByRole("list", { name: "Linked windows" })
-      .getByRole("button", { name: /^(?:Open|Bring)/u })
+      .getByRole("button", { name: REOPENS })
       .count(),
   };
 
@@ -5148,7 +5172,7 @@ const STRESS_SCENES: readonly Scene[] = (
         });
 
         const shown = await strip
-          .getByRole("button", { name: /^(?:Open|Bring)/u })
+          .getByRole("button", { name: REOPENS })
           .count();
 
         const more = await strip
@@ -6160,7 +6184,8 @@ const STRESS_SCENES: readonly Scene[] = (
     {
       // At rest, with no item to name: Add to Shelf alone, in the card's middle.
       check: async (page) =>
-        cardMiddle(
+        await cardMiddle(
+          page,
           await boxOf(
             page.getByRole("button", { exact: true, name: "Add to Shelf" })
           )
@@ -6180,7 +6205,7 @@ const STRESS_SCENES: readonly Scene[] = (
             __atRest: add?.getBoundingClientRect().left ?? -1,
           });
         });
-        await page.mouse.move(140, 90);
+        await pointAtCard(page, 140, 90);
         await page.waitForTimeout(300);
       },
       check: async (page) => {
@@ -6221,7 +6246,7 @@ const STRESS_SCENES: readonly Scene[] = (
           return `Copy reaches the corner button (${copy.right} against ${corner.left})`;
         }
 
-        return cardMiddle(add);
+        return await cardMiddle(page, add);
       },
       data: { view: SCREENSHOT_VIEW },
       keepPointer: true,
@@ -6486,7 +6511,12 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
 /** The why field's window: 320 wide. */
 const WHY_WIDTH = 320;
 
-const pillNotice = (title: string) => ({
+/** A capture notice that offers Why; `captureKeys` is the capture shortcut as main sends it, null when the user removed it. */
+const pillNotice = (
+  title: string,
+  captureKeys: string | null = "DoubleShift"
+) => ({
+  captureKeys,
   corner: "bottom-right",
   kind: "notice",
   offer: "why",
@@ -6494,6 +6524,41 @@ const pillNotice = (title: string) => ({
   title,
   tone: "done",
 });
+
+/** The Why offer says `keys` after its word and in its tooltip; with null it names no key at all. */
+const whyOfferKeys = async (
+  page: Page,
+  keys: string | null
+): Promise<string | null> => {
+  const why = page.getByRole("button", { name: /^Why/u });
+
+  const shown = {
+    keys: await why.locator("span[aria-hidden]").allTextContents(),
+    title: await why.getAttribute("title"),
+    words: await why.textContent(),
+  };
+
+  const wanted =
+    keys === null
+      ? { keys: [], title: "Say why this matters", words: "Why" }
+      : {
+          keys: [keys],
+          title: `Say why this matters (${keys} again)`,
+          words: `Why${keys}`,
+        };
+
+  if (!isDeepStrictEqual(shown, wanted)) {
+    return `the Why offer must name ${keys ?? "no keys"}: ${JSON.stringify(shown)}`;
+  }
+
+  const fits = await why.evaluate(
+    (button) =>
+      button.getBoundingClientRect().right <=
+      (button.parentElement?.getBoundingClientRect().right ?? 0) + 0.5
+  );
+
+  return fits ? null : "the Why offer runs out of the pill";
+};
 
 /** The calls named so, with what each was sent. */
 const callsTo = async (page: Page, names: readonly string[]) => {
@@ -6589,8 +6654,11 @@ const fieldAtWidth = async (page: Page) =>
         const words = input.value === "" ? input.placeholder : input.value;
         const needs = pen?.measureText(words).width ?? Infinity;
 
+        // From the field's box: Chromium no longer counts an input's padding in its clientWidth.
         const room =
-          input.clientWidth -
+          input.getBoundingClientRect().width -
+          Number(style.borderLeftWidth.replace("px", "")) -
+          Number(style.borderRightWidth.replace("px", "")) -
           Number(style.paddingLeft.replace("px", "")) -
           Number(style.paddingRight.replace("px", ""));
 
@@ -6660,6 +6728,24 @@ const PILL_SCENES: readonly Scene[] = (
       },
       data: { view: pillNotice("Saved to Inbox") },
       name: "pill-why-offer",
+    },
+    {
+      // The capture shortcut changed to a key combination: Why names those keys, as Keyboard Shortcuts writes them.
+      check: async (page) =>
+        await whyOfferKeys(
+          page,
+          (await page.evaluate("navigator.userAgent.includes('Mac')")) === true
+            ? "⌥⌘S"
+            : "Ctrl+Alt+S"
+        ),
+      data: { view: pillNotice("Saved to Inbox", "Alt+CommandOrControl+S") },
+      name: "pill-why-keys-changed",
+    },
+    {
+      // No capture shortcut, or another app holds it: Why is a click only, and names no key.
+      check: async (page) => await whyOfferKeys(page, null),
+      data: { view: pillNotice("Saved to Inbox", null) },
+      name: "pill-why-keys-none",
     },
     {
       data: { view: pillNotice(`Saved to ${SECTION_PHRASE}`) },
@@ -6781,6 +6867,7 @@ const PILL_SCENES: readonly Scene[] = (
       },
       data: {
         view: {
+          captureKeys: "DoubleShift",
           corner: "top-left",
           kind: "notice",
           offer: "again",
@@ -7635,7 +7722,7 @@ const retryOnly = (
       return "Retry adding to “…” must be the card's only add";
     }
 
-    const off = cardMiddle(await boxOf(pill));
+    const off = await cardMiddle(page, await boxOf(pill));
 
     if (off !== null) {
       return off;
@@ -7643,8 +7730,9 @@ const retryOnly = (
 
     // The name under it shows whole or cut, inside the card.
     const closing = await boxOf(page.getByText("”", { exact: true }));
+    const card = await boxOf(shotCard(page));
 
-    if (closing.right > 280 - 48 || closing.left < 48) {
+    if (closing.right > card.right - 48 || closing.left < card.left + 48) {
       return "the item's name under Retry reaches a corner button";
     }
 
@@ -8598,7 +8686,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       // On hover Copy shows in its kept slot; Add to Shelf and Add to “…” stay where they were.
       act: async (page) => {
-        await page.mouse.move(140, 60);
+        await pointAtCard(page, 140, 60);
         await page.waitForTimeout(300);
       },
       data: {
@@ -8733,8 +8821,9 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       false
     ),
     {
+      // The composer has the keyboard first. In the card, Tab stops at Add to Shelf, Copy beside it, then Add to “…”.
       act: async (page) => {
-        await page.keyboard.press("Tab");
+        await tabIntoCard(page);
         await page.keyboard.press("Tab");
         await page.keyboard.press("Tab");
       },
@@ -8743,10 +8832,9 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
           "document.activeElement?.textContent ?? ''"
         );
 
-        // Add to Shelf, Copy beside it, then Add to “…”.
         return String(on).startsWith("Add to “")
           ? null
-          : `the third Tab stop is “${String(on)}”, not Add to “…”`;
+          : `the card's third Tab stop is “${String(on)}”, not Add to “…”`;
       },
       data: {
         view: {
@@ -8761,7 +8849,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       // The keyboard is on the only Retry when the user takes the screenshot off its item and both adds come back: the picture shows it on Retry adding to “…”, now the line.
       act: async (page) => {
-        await page.keyboard.press("Tab");
+        await tabIntoCard(page);
         await pushCard(page, CARD_BOTH);
       },
       check: async (page) => {
@@ -10963,7 +11051,11 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos"],
   },
   {
+    // The row is scrolled to the list's middle first: where it sits by itself depends on how tall the rows above it are.
     act: async (page) => {
+      await item(page, 12).evaluate((row) => {
+        row.scrollIntoView({ block: "center" });
+      });
       await openCustomColor(page, 12);
     },
     check: async (page) => {
@@ -11669,14 +11761,11 @@ const SCENES: readonly Scene[] = [
         "captureSelection"
       ).textContent();
 
+      // The row itself: every box around the sheet holds this label too.
       const again = await page
-        .locator("div", {
-          has: page.locator("dt", {
-            hasText: "Say why, while its notice shows",
-          }),
-        })
+        .locator("dt", { hasText: "Say why, while its notice shows" })
+        .locator("xpath=..")
         .locator("kbd")
-        .last()
         .textContent();
 
       return capture !== null && again === `${capture} again`
@@ -14105,7 +14194,7 @@ const SCENES: readonly Scene[] = [
   {
     // ↓ from nowhere reaches the first card, ↓ again the next; Return opens it; Restore shows on the focused card.
     act: async (page) => {
-      await page.keyboard.press("ArrowDown");
+      await archiveDownTo(page, 10);
       await page.keyboard.press("ArrowDown");
     },
     check: async (page) => {
@@ -14357,7 +14446,7 @@ const SCENES: readonly Scene[] = [
   {
     // ⌫ on the focused card asks too.
     act: async (page) => {
-      await page.keyboard.press("ArrowDown");
+      await archiveDownTo(page, 10);
       await page.keyboard.press("Backspace");
     },
     check: async (page) =>
