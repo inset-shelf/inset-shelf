@@ -4561,6 +4561,9 @@ const reachedDetails = (n: number) =>
     return await openRowCheck(n, false)(page);
   };
 
+/** A linked window's button in a row, by what reopening it does (item-meta.tsx reopenLabel). */
+const REOPENS = /^(?:Open|Bring|Show in)/u;
+
 /**
  * Item 711 with 30 labelled pins, 20 steps and 10 windows, open: three pin
  * labels, five steps, a line of windows, each list with its own more line,
@@ -4583,7 +4586,7 @@ const openCrowdedCheck = async (page: Page): Promise<string | null> => {
     steps: await row.locator("[data-step-id]").count(),
     windows: await row
       .getByRole("list", { name: "Linked windows" })
-      .getByRole("button", { name: /^(?:Open|Bring)/u })
+      .getByRole("button", { name: REOPENS })
       .count(),
   };
 
@@ -4815,7 +4818,7 @@ const STRESS_SCENES: readonly Scene[] = (
         });
 
         const shown = await strip
-          .getByRole("button", { name: /^(?:Open|Bring)/u })
+          .getByRole("button", { name: REOPENS })
           .count();
 
         const more = await strip
