@@ -240,7 +240,13 @@ describe(chatGptTitleToFind, () => {
 
   it("leaves an item with its own link, a Mac's item and another app's to openingApp", () => {
     expect(
-      chatGptTitleToFind({ ...chat, appLink: "codex://threads/7" }, false)
+      chatGptTitleToFind(
+        {
+          ...chat,
+          appLink: "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07",
+        },
+        false
+      )
     ).toBeNull();
     expect(chatGptTitleToFind(chat, true)).toBeNull();
     expect(chatGptTitleToFind({ ...chat, app: "Notepad" }, false)).toBeNull();
