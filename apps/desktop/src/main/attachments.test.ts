@@ -381,6 +381,18 @@ describe(createAttachments, () => {
     });
   });
 
+  it("refuses a file on a network share dropped on the shelf as a new item, without reading it", async () => {
+    const { attachments, touched } = setup(0);
+
+    expect({
+      op: await attachments.prepareItem("//server/share/Plan.png"),
+      touched,
+    }).toStrictEqual({
+      op: { problem: "Plan.png isn’t a file on this computer." },
+      touched: [],
+    });
+  });
+
   it("deletes what was stored for an item deleted while it was read", async () => {
     const { attachments, controller, deleted, id, stored } = setup(0);
     const outcome = attachments.attachFilesTo(id, ["/a/Late.pdf"]);
