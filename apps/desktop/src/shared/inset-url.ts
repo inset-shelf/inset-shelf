@@ -5,11 +5,14 @@ export const APP_ORIGIN = "inset://app";
 
 export type PageName =
   | "shelf"
+  | "archive"
+  | "changelog"
   | "toast"
   | "drawing"
   | "settings"
   | "picker"
   | "screenshot"
+  | "capture"
   | "onboarding";
 
 export type InsetRequest =

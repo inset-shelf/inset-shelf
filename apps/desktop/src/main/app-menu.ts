@@ -1,21 +1,31 @@
 import type { DetailField, ItemAction } from "@shared/contracts";
+import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
+import { isArchived } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
 import type { MenuItemConstructorOptions } from "electron";
 
 import { updateMenuItem } from "./update-state";
 import type { UpdateState } from "./update-state";
 
-export const HELP_URL = "https://inset-shelf.levexis.workers.dev/docs";
+const SITE_URL = "https://inset-shelf.levexis.workers.dev";
+
+export const HELP_URL = `${SITE_URL}/docs`;
+
+export const PRIVACY_URL = `${SITE_URL}/privacy`;
 
 /** Sections past the ninth have no shortcut. */
 const NUMBERED_SECTIONS = 9;
 
 export interface AppMenuState {
   readonly doc: ShelfDoc;
+  /** The Archive copies one card at a time: Copy with Details, Copy with Link and Copy as List are off there. */
+  readonly archiveFocused: boolean;
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
   readonly floatOnTop: boolean;
   readonly update: UpdateState;
+  /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
+  readonly keys: ShortcutMap;
 }
 
 export interface AppMenuActions {
@@ -23,6 +33,8 @@ export interface AppMenuActions {
   readonly newSection: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  readonly attachFiles: () => void;
+  readonly takeScreenshot: () => void;
   /** ⌘D, ⌘⇧D, ⌘⇧S: details with that field. */
   readonly field: (field: DetailField) => void;
   readonly showShortcuts: () => void;
@@ -43,13 +55,29 @@ export interface AppMenuActions {
   readonly gettingStarted: () => void;
   /** Help › Show Me Around: the spotlight walkthrough of the shelf. */
   readonly showMeAround: () => void;
+  /** Help › What's New: the latest release's changes come back on the shelf. */
+  readonly whatsNew: () => void;
+  /** Help › Changelog: every release's changes, in their own window. */
+  readonly changelog: () => void;
+  readonly openArchive: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
   readonly checkForUpdates: () => void;
+  readonly downloadUpdate: () => void;
   readonly restartToUpdate: () => void;
 }
 
 const SEPARATOR: MenuItemConstructorOptions = { type: "separator" };
+
+/** A shortcut's keys for a menu entry; a removed shortcut leaves the entry without any. */
+const keyOf = (
+  state: AppMenuState,
+  id: ShortcutId
+): { accelerator?: string } => {
+  const keys = state.keys[id];
+
+  return keys === null ? {} : { accelerator: keys };
+};
 
 const updateItem = (
   update: UpdateState,
@@ -70,7 +98,7 @@ const appSubmenu = (
   updateItem(state.update, actions),
   SEPARATOR,
   {
-    accelerator: "CommandOrControl+,",
+    ...keyOf(state, "settings"),
     click: actions.openSettings,
     label: "Settings…",
   },
@@ -107,15 +135,24 @@ const sectionItems = (
  * Return, Space and Backspace are shown but left to the page, where they
  * also type into fields.
  */
-const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
+const itemSubmenu = (
+  state: AppMenuState,
+  actions: AppMenuActions
+): MenuItemConstructorOptions[] => {
   const entry = (
     action: ItemAction,
     label: string,
-    accelerator: string,
+    keys: { accelerator?: string },
     registerAccelerator = true
   ): MenuItemConstructorOptions => ({
-    accelerator,
-    click: () => {
+    ...keys,
+    click: (_item, _window, event) => {
+      // macOS still runs a key it is told not to register, when a text field lets it through:
+      // Space in a caption would check the item off. The page answers these keys itself.
+      if (!registerAccelerator && event.triggeredByAccelerator === true) {
+        return;
+      }
+
       actions.item(action);
     },
     label,
@@ -124,10 +161,9 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
 
   const field = (
     which: DetailField,
-    label: string,
-    accelerator: string
+    label: string
   ): MenuItemConstructorOptions => ({
-    accelerator,
+    ...keyOf(state, which),
     click: () => {
       actions.field(which);
     },
@@ -135,14 +171,14 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
   });
 
   return [
-    entry("open", "Open", "CommandOrControl+O"),
-    entry("edit", "Edit", "Enter", false),
-    entry("details", "Show Details", "Right", false),
-    entry("toggleDone", "Check Off", "Space", false),
+    entry("open", "Open", keyOf(state, "open")),
+    entry("edit", "Edit", { accelerator: "Enter" }, false),
+    entry("details", "Show Details", { accelerator: "Right" }, false),
+    entry("toggleDone", "Check Off", { accelerator: "Space" }, false),
     SEPARATOR,
-    field("description", "Add Description", "CommandOrControl+D"),
-    field("steps", "Add Next Steps", "Shift+CommandOrControl+S"),
-    field("due", "Set Due…", "Shift+CommandOrControl+D"),
+    field("description", "Add Description"),
+    field("steps", "Add Next Steps"),
+    field("due", "Set Due…"),
     {
       click: () => {
         actions.item("linkWindow");
@@ -153,37 +189,49 @@ const itemSubmenu = (actions: AppMenuActions): MenuItemConstructorOptions[] => {
     entry(
       "previousSection",
       "Move to Previous Section",
-      "Alt+CommandOrControl+Up"
+      keyOf(state, "previousSection")
     ),
-    entry("nextSection", "Move to Next Section", "Alt+CommandOrControl+Down"),
+    entry("nextSection", "Move to Next Section", keyOf(state, "nextSection")),
     SEPARATOR,
-    entry("remove", "Delete", "Backspace", false),
+    entry("archive", "Archive", { accelerator: "A" }, false),
+    entry("remove", "Delete", { accelerator: "Backspace" }, false),
   ];
 };
 
 const fileSubmenu = (
+  state: AppMenuState,
   actions: AppMenuActions,
   mac: boolean
 ): MenuItemConstructorOptions[] => [
   {
-    accelerator: "CommandOrControl+N",
+    ...keyOf(state, "newNote"),
     click: actions.newNote,
     label: "New Note",
   },
   {
-    accelerator: "Shift+CommandOrControl+N",
+    ...keyOf(state, "newSection"),
     click: actions.newSection,
     label: "New Section…",
   },
   {
-    accelerator: "Alt+CommandOrControl+N",
+    ...keyOf(state, "newDrawing"),
     click: actions.newDrawing,
     label: "New Drawing…",
   },
   {
-    accelerator: "Shift+CommandOrControl+L",
+    ...keyOf(state, "newWindowLink"),
     click: actions.newWindowLink,
     label: "New Window Link…",
+  },
+  {
+    ...keyOf(state, "attachFiles"),
+    click: actions.attachFiles,
+    label: "Attach Files…",
+  },
+  {
+    ...keyOf(state, "takeScreenshot"),
+    click: actions.takeScreenshot,
+    label: "Take Screenshot…",
   },
   SEPARATOR,
   // Without an app menu, Settings and Exit live here.
@@ -191,7 +239,7 @@ const fileSubmenu = (
     ? []
     : [
         {
-          accelerator: "CommandOrControl+,",
+          ...keyOf(state, "settings"),
           click: actions.openSettings,
           label: "Settings…",
         },
@@ -219,7 +267,7 @@ export const appMenuTemplate = (
   ...(mac
     ? [{ label: "Inset Shelf", submenu: appSubmenu(state, actions) }]
     : []),
-  { label: "File", submenu: fileSubmenu(actions, mac) },
+  { label: "File", submenu: fileSubmenu(state, actions, mac) },
   {
     label: "Edit",
     submenu: [
@@ -233,21 +281,24 @@ export const appMenuTemplate = (
       { role: "cut" },
       { accelerator: "CommandOrControl+C", click: actions.copy, label: "Copy" },
       {
-        accelerator: "Alt+CommandOrControl+C",
+        ...keyOf(state, "copyDetails"),
         click: () => {
           actions.item("copyDetails");
         },
+        enabled: !state.archiveFocused,
         label: "Copy with Details",
       },
       {
         click: () => {
           actions.item("copyWithLink");
         },
+        enabled: !state.archiveFocused,
         label: "Copy with Link",
       },
       {
-        accelerator: "Shift+CommandOrControl+C",
+        ...keyOf(state, "copyAsList"),
         click: actions.copyAsList,
+        enabled: !state.archiveFocused,
         label: "Copy as List",
       },
       { role: "paste" },
@@ -257,19 +308,33 @@ export const appMenuTemplate = (
         label: "Select All",
       },
       SEPARATOR,
-      { accelerator: "CommandOrControl+F", click: actions.find, label: "Find" },
+      { ...keyOf(state, "find"), click: actions.find, label: "Find" },
       SEPARATOR,
       {
         click: actions.clearDone,
         enabled: state.doc.items.some(
-          (item) => item.sectionId === state.doc.activeSectionId && item.done
+          (item) =>
+            !isArchived(item) &&
+            item.sectionId === state.doc.activeSectionId &&
+            item.done
         ),
-        label: "Clear Checked Items",
+        label: "Archive Checked Items",
       },
     ],
   },
-  { label: "Item", submenu: itemSubmenu(actions) },
-  { label: "View", submenu: sectionItems(state, actions) },
+  { label: "Item", submenu: itemSubmenu(state, actions) },
+  {
+    label: "View",
+    submenu: [
+      ...sectionItems(state, actions),
+      SEPARATOR,
+      {
+        ...keyOf(state, "openArchive"),
+        click: actions.openArchive,
+        label: "Archive",
+      },
+    ],
+  },
   {
     label: "Window",
     submenu: [
@@ -288,12 +353,14 @@ export const appMenuTemplate = (
     role: "help",
     submenu: [
       {
-        accelerator: "CommandOrControl+/",
+        ...keyOf(state, "shortcuts"),
         click: actions.showShortcuts,
         label: "Keyboard Shortcuts",
       },
       { click: actions.gettingStarted, label: "Getting Started" },
       { click: actions.showMeAround, label: "Show Me Around" },
+      { click: actions.whatsNew, label: "What’s New" },
+      { click: actions.changelog, label: "Changelog" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },
       // Elsewhere About is part of Settings instead of a system message box.
