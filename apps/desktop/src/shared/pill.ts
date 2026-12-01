@@ -727,7 +727,7 @@ const HANDLERS: Handlers = {
 
   notified: (state, event) =>
     arrived(state, {
-      item: null,
+      item: event.item ?? null,
       offer: null,
       title: event.title,
       tone: event.tone,
