@@ -1,6 +1,7 @@
 import type { ReleaseNotes } from "@shared/tutorial";
 
 import { WHATS_NEW_TITLE } from "../../src/main/shelf-whats-new.ts";
+import { compareVersions } from "../../src/main/tutorial/versions.ts";
 
 /** A commit that touched the app, as `git log` gives it. */
 export interface Commit {
@@ -117,24 +118,34 @@ const changes = ({ commits, repoUrl, since, version }: Common): string => {
   ].join("\n\n");
 };
 
-/** The version's What's new, with the Windows text wherever it differs. */
+/**
+ * What's new since the previous stable, with the Windows text wherever it differs. Every entry after
+ * `since` counts, as on the app's card: a version tagged but never published reached no one.
+ */
 const whatsNew = (
   version: string,
+  since: string | undefined,
   notes: (mac: boolean) => readonly ReleaseNotes[]
 ): string => {
-  const find = (mac: boolean): ReleaseNotes => {
-    const found = notes(mac).find((each) => each.version === version);
+  const included = (each: ReleaseNotes): boolean =>
+    compareVersions(each.version, version) <= 0 &&
+    (since === undefined
+      ? each.version === version
+      : compareVersions(each.version, since.replace(/^v/u, "")) > 0);
 
-    if (found === undefined) {
+  const newChanges = (mac: boolean) => {
+    const entries = notes(mac);
+
+    if (!entries.some((each) => each.version === version)) {
       throw new Error(`shelf-whats-new.ts has no entry for ${version}`);
     }
 
-    return found;
+    return entries.filter(included).flatMap((each) => each.changes);
   };
 
-  const windows = find(false).changes;
+  const windows = newChanges(false);
 
-  const items = find(true).changes.map((change, at) => {
+  const items = newChanges(true).map((change, at) => {
     const other = windows[at]?.text ?? change.text;
 
     return other === change.text
@@ -149,7 +160,7 @@ const whatsNew = (
 export const releaseNotes = (input: NotesInput): string => {
   if (input.channel === "stable") {
     return `${[
-      whatsNew(input.version, input.whatsNew),
+      whatsNew(input.version, input.since, input.whatsNew),
       changes(input),
       `## Download\n\n${input.downloads.trim()}`,
     ].join("\n\n")}\n`;

@@ -160,6 +160,23 @@ describe(releaseNotes, () => {
     expect(notes).toMatch(/## Download\n\n\| Platform \| File \|\n$/u);
   });
 
+  it("collects every What's new entry since the previous stable, so a version never published isn't lost", () => {
+    const notes = releaseNotes({
+      channel: "stable",
+      commits,
+      downloads: "| Platform | File |\n",
+      repoUrl,
+      since: "v0.2.0",
+      version: "0.3.1",
+      whatsNew,
+    });
+
+    expect(notes).toContain(
+      "- **Faster note capture.** Opens with the note field ready."
+    );
+    expect(notes).toContain("- **Older.** An older change.");
+  });
+
   it("refuses a stable release without a What's new entry", () => {
     expect(() => stable("0.3.2")).toThrow("no entry for 0.3.2");
   });

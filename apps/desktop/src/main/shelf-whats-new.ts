@@ -17,20 +17,18 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
-        text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
-        title: "Hourly update checks",
-      },
-    ],
-    spotlight: [],
-    version: "0.4.1",
-  },
-  {
-    changes: [
-      {
         text: mac
           ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
           : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
         title: "Archive",
+      },
+      {
+        text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
+        title: "Hourly update checks",
+      },
+      {
+        text: "Want new features first? Choose Nightly under Updates in Settings to get a new build each day the app changed. Stable stays the default.",
+        title: "Nightly builds",
       },
       {
         text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
