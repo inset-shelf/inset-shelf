@@ -1049,6 +1049,11 @@ const start = async (): Promise<void> => {
   });
 
   const toast = createToastWindow({
+    captureKeys: () =>
+      // oxlint-disable-next-line no-use-before-define -- the global keys are made further down, before any pill shows.
+      globalKeyState.unavailable().includes("captureSelection")
+        ? null
+        : currentShortcuts().captureSelection,
     openShelf: (item, field) => {
       void (async () => {
         await showShelf();
@@ -1155,6 +1160,19 @@ const start = async (): Promise<void> => {
     return (
       doc.sections.find((section) => section.id === target)?.name ?? "the shelf"
     );
+  };
+
+  /** Says where something was saved while the shelf is hidden. A click on it opens the shelf at that item. */
+  const noticeSaved = (
+    sectionId: SectionId | undefined,
+    item: ItemId | null
+  ): void => {
+    toast.send({
+      item,
+      title: `Saved to ${sectionNameFor(sectionId)}`,
+      tone: "done",
+      type: "notified",
+    });
   };
 
   let screenshotContents: WebContents | null = null;
@@ -1336,8 +1354,10 @@ const start = async (): Promise<void> => {
 
   const shotSaves = createShotSaves<CardShot>({
     addItem: addShotItem,
+    apply: (op) => {
+      controller.apply(op);
+    },
     attach: attachShotTo,
-
     card: {
       hide: screenshotCard.hide,
       holdForSave: screenshotCard.holdForSave,
@@ -1351,6 +1371,7 @@ const start = async (): Promise<void> => {
       update: screenshotCard.update,
       view: screenshotCard.view,
     },
+    doc: () => controller.snapshot().doc,
     dropPicture: (file) => {
       void store.deleteAttachment(file);
     },
@@ -1761,11 +1782,7 @@ const start = async (): Promise<void> => {
             await showShelf();
             controller.focus(saved);
           } else {
-            toast.send({
-              title: `Saved to ${sectionNameFor(sectionId)}`,
-              tone: "done",
-              type: "notified",
-            });
+            noticeSaved(sectionId, saved);
           }
         } catch (error) {
           // The picture is saved; only showing it failed.
@@ -3643,7 +3660,7 @@ const start = async (): Promise<void> => {
       toast.send(
         controller.item(id)?.description === ""
           ? { item: id, text, title, type: "captured" }
-          : { title, tone: "done", type: "notified" }
+          : { item: id, title, tone: "done", type: "notified" }
       );
     })();
   };
@@ -3752,7 +3769,7 @@ const start = async (): Promise<void> => {
         controller.focus(id);
       }
     } else {
-      notify(`Saved to ${sectionNameFor(sectionId)}`);
+      noticeSaved(sectionId, id);
     }
 
     return { ok: true };
@@ -3889,7 +3906,7 @@ const start = async (): Promise<void> => {
             controller.focus(id);
           }
         } else {
-          notify(`Saved to ${sectionNameFor(sectionId)}`);
+          noticeSaved(sectionId, id);
         }
 
         return { ok: true };

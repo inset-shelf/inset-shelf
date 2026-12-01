@@ -6,14 +6,21 @@ import type {
   ShotPlaced,
   ShotSaveTo,
 } from "@shared/contracts";
-import { ATTACHMENTS_MAX, PICTURE_KIND } from "@shared/shelf";
+import {
+  ATTACHMENTS_MAX,
+  PICTURE_KIND,
+  resolveSectionId,
+  TEXT_MAX,
+} from "@shared/shelf";
 import type {
   Attachment,
   AttachmentId,
   ItemId,
   SectionId,
+  ShelfDoc,
   ShelfImage,
   ShelfItem,
+  ShelfOp,
 } from "@shared/shelf";
 
 import { withinWait } from "./quit-hold";
@@ -94,6 +101,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly card: ShotCard;
   readonly item: (id: ItemId) => ShelfItem | undefined;
   readonly items: () => readonly ShelfItem[];
+  readonly doc: () => ShelfDoc;
+  readonly apply: (op: ShelfOp) => void;
   /** The item selected or open in details in the shelf, or null. */
   readonly selection: () => ItemId | null;
   readonly shelfVisible: () => boolean;
@@ -133,7 +142,12 @@ export interface ShotSavesDeps<S extends Shot> {
  * is still there, and saved, the card reads from the shelf each time.
  */
 type Placement =
-  | { readonly to: "shelf"; readonly item: ItemId }
+  | {
+      readonly to: "shelf";
+      readonly item: ItemId;
+      /** The row as the card made it or last captioned it: the shelf never changes one in place, so a row that is not this one was changed there. */
+      readonly as: ShelfItem;
+    }
   | {
       readonly to: "item";
       readonly item: ItemId;
@@ -468,6 +482,42 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     }
   };
 
+  /**
+   * Retry for the screenshot's own row gives it the caption the card holds
+   * at the press: the words and the section the user changed in the card
+   * since. Only a row still as the card made it: one changed on the shelf
+   * keeps what the user did there.
+   */
+  const recaption = (
+    now: Held<S>,
+    at: Placement,
+    caption: ShotCaption
+  ): void => {
+    if (at.to !== "shelf" || deps.item(at.item) !== at.as) {
+      return;
+    }
+
+    const note = (caption.note ?? "").trim().slice(0, TEXT_MAX);
+
+    if (at.as.kind !== "text" && at.as.note !== note) {
+      deps.apply({ id: at.item, note, type: "editNote" });
+    }
+
+    deps.apply({
+      id: at.item,
+      sectionId: resolveSectionId(deps.doc(), caption.sectionId),
+      type: "moveItem",
+    });
+
+    const row = deps.item(at.item);
+
+    if (row !== undefined && row !== at.as) {
+      now.places = now.places.map((each) =>
+        each === at ? { ...at, as: row } : each
+      );
+    }
+  };
+
   // Whichever write lands the screenshot, the card goes at once.
   deps.onWrite(retarget);
 
@@ -620,7 +670,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   return {
-    /** Add to Shelf: the screenshot as a new item with the composer's caption, or Retry for the row it already is. */
+    /** Add to Shelf: the screenshot as a new item with the composer's caption, or Retry for the row it already is, with the caption held then. */
     addToShelf: async (
       seq: number,
       caption: ShotCaption = {}
@@ -636,6 +686,8 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       return await save(now, "shelf", async () => {
         // Its row is on the shelf: Retry saves that row, and never makes a second.
         if (at !== null) {
+          recaption(now, at, caption);
+
           return { ok: true };
         }
 
@@ -646,8 +698,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         }
 
         const id = deps.addItem(image, caption);
+        const row = id === null ? undefined : deps.item(id);
 
-        if (id === null) {
+        if (row === undefined) {
           deps.dropPicture(image.file);
 
           return {
@@ -656,7 +709,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
           };
         }
 
-        now.places = [{ item: id, to: "shelf" }, ...now.places];
+        now.places = [{ as: row, item: row.id, to: "shelf" }, ...now.places];
 
         return { ok: true };
       });
