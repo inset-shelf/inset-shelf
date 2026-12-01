@@ -164,6 +164,9 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
         type: "addImage",
         via: "screenshot",
       }),
+    apply: (op) => {
+      controller.apply(op);
+    },
     attach: (image, id) => {
       // A full item takes nothing, as attachResult in attachments.ts says it.
       if ((controller.item(id)?.attachments.length ?? 0) >= ATTACHMENTS_MAX) {
@@ -203,6 +206,7 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
       },
       view: () => view,
     },
+    doc: () => controller.snapshot().doc,
     imageUrl: (each) => `inset://shot/${each.seq}`,
     item: controller.item,
     items: () => controller.snapshot().doc.items,
@@ -1005,6 +1009,50 @@ describe("a screenshot the user or a later write touched in its place", () => {
 
     await expect(card.saves.addToShelf(1)).resolves.toBe(row);
     expect(card.disk().at(-1)).toStrictEqual({ attached: 0, items: 1 });
+    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+  });
+
+  it("saves the caption the card holds at Retry, in the section it names then, while its row is as the card made it", async () => {
+    const card = setup();
+    const first = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Later", type: "addSection" });
+    card.saves.show(shot(1));
+    card.failWrites({ message: "The disk is full.", ok: false });
+    await card.saves.addToShelf(1, { note: "the old banner" });
+    card.failWrites({ ok: true });
+
+    const row = rowOf(card);
+
+    await expect(
+      card.saves.addToShelf(1, { note: " the red banner ", sectionId: first })
+    ).resolves.toBe(row);
+
+    const saved = { id: row, note: "the red banner", sectionId: first };
+
+    expect(card.images()).toMatchObject([saved]);
+    expect(card.controller.stored(row)).toMatchObject(saved);
+    expect(card.view()).toBeNull();
+  });
+
+  it("still offers Retry for its row when a Retry with a new caption is refused too", async () => {
+    const card = await refused("shelf");
+
+    await card.saves.addToShelf(1, { note: "the red banner" });
+
+    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+    expect(card.view()).toMatchObject(retryOnly(card, "shelf"));
+  });
+
+  it("keeps the words written on its row on the shelf when Retry comes with another caption", async () => {
+    const card = await refused("shelf");
+    const row = await writeOnRow(card);
+
+    card.failWrites({ ok: true });
+
+    await expect(
+      card.saves.addToShelf(1, { note: "from the card" })
+    ).resolves.toBe(row);
     expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
   });
 
