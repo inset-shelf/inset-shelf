@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { setImmediate } from "node:timers/promises";
 
-import type { ScreenshotView } from "@shared/contracts";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -24,7 +23,7 @@ import {
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
-import type { Shot } from "./screenshot-saves";
+import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 
@@ -93,7 +92,7 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   const deleted: string[] = [];
   // The picture files the card wrote for a place it then didn't make, and took away again.
   const dropped: string[] = [];
-  let view: ScreenshotView | null = null;
+  let view: ShotView | null = null;
   // The card's 12 seconds while they run: the test lets them pass by hand.
   let time: (() => void) | null = null;
 
@@ -154,11 +153,13 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   clock = NOW;
 
   const saves = createShotSaves<Shot>({
-    addItem: (image) =>
+    addItem: (image, caption) =>
       controller.apply({
         context: null,
         image,
+        note: caption.note,
         pins: [],
+        sectionId: caption.sectionId,
         source: null,
         type: "addImage",
         via: "screenshot",
@@ -380,6 +381,27 @@ describe("the screenshot card's save path", () => {
     expect(id).not.toBeNull();
     expect(card.view()).toBeNull();
     expect(card.images()).toHaveLength(1);
+  });
+
+  it("adds the screenshot with the composer's words, in the section the composer names", async () => {
+    const card = setup();
+    const inbox = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Movers", type: "addSection" });
+
+    const movers = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ id: inbox, type: "selectSection" });
+    card.saves.show(shot(1));
+
+    await card.saves.addToShelf(1, {
+      note: "  the red banner ",
+      sectionId: movers,
+    });
+
+    expect(card.images()).toMatchObject([
+      { note: "the red banner", sectionId: movers },
+    ]);
   });
 
   it("keeps the card and says why when the attachment can't be written", async () => {

@@ -11,6 +11,7 @@ import type {
   Attachment,
   AttachmentId,
   ItemId,
+  SectionId,
   ShelfImage,
   ShelfItem,
 } from "@shared/shelf";
@@ -63,14 +64,27 @@ export interface Shot {
   readonly heightPx: number;
 }
 
+/** What the card shows of its screenshot and its save; the composer beside it adds the sections and keys. */
+export type ShotView = Omit<
+  ScreenshotView,
+  "activeSectionId" | "sections" | "shortcuts"
+>;
+
+/** The composer's words and section, which go with the screenshot when it becomes an item of its own. */
+export interface ShotCaption {
+  readonly note?: string;
+  readonly sectionId?: SectionId;
+}
+
 /** The card window, as the save path drives it. */
 export interface ShotCard {
-  readonly show: (view: ScreenshotView) => void;
-  readonly hide: () => void;
+  readonly show: (view: ShotView) => void;
+  /** `returnFocus` false when the user goes on in another window. */
+  readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   /** Stops its time while it shows a save, running or failed with its Retry (`on`), and gives it its time again once it shows none. */
   readonly holdForSave: (on: boolean) => void;
   readonly isVisible: () => boolean;
-  readonly view: () => ScreenshotView | null;
+  readonly view: () => ShotView | null;
   readonly update: (
     change: Partial<Pick<ScreenshotView, "target" | "save">>
   ) => void;
@@ -90,8 +104,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly dropPicture: (file: string) => void;
   /** The scale of the display the pointer is on now. A picture keeps the one read when its add was pressed, before its file is written. */
   readonly scale: () => number;
-  /** Makes the screenshot, with its picture file written, an item in the section new items go to; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
-  readonly addItem: (image: ShelfImage) => ItemId | null;
+  /** Makes the screenshot, with its picture file written, an item with the caption's words, in its section or the one new items go to; null when the shelf refuses it. Awaits nothing, so what the card read of the shelf just before still holds. */
+  readonly addItem: (image: ShelfImage, caption: ShotCaption) => ItemId | null;
   /** Attaches the screenshot, with its picture file written, to an item, and deletes the file when the item doesn't take it. Awaits nothing, as `addItem`. */
   readonly attach: (image: ShelfImage, id: ItemId) => AttachResult;
   /** The write of every change so far, however long the disk takes: how it ended. The card's wait for it has a limit, the write has none. */
@@ -606,8 +620,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   return {
-    /** Add to Shelf: the screenshot as a new item, or Retry for the row it already is. */
-    addToShelf: async (seq: number): Promise<ItemId | null> => {
+    /** Add to Shelf: the screenshot as a new item with the composer's caption, or Retry for the row it already is. */
+    addToShelf: async (
+      seq: number,
+      caption: ShotCaption = {}
+    ): Promise<ItemId | null> => {
       const start = ready(seq, "shelf");
 
       if (start === null) {
@@ -628,7 +645,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
           return image;
         }
 
-        const id = deps.addItem(image);
+        const id = deps.addItem(image, caption);
 
         if (id === null) {
           deps.dropPicture(image.file);
@@ -710,11 +727,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** The card's screenshot, while it is the newest. */
     current: (seq: number): S | null => current(seq)?.shot ?? null,
 
-    /** The card is done with its screenshot (copied, saved elsewhere, dismissed): it goes. */
-    done: (shot: S): void => {
+    /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
+    done: (shot: S, options?: { readonly returnFocus?: boolean }): void => {
       if (held?.shot === shot) {
         held = null;
-        card.hide();
+        card.hide(options);
       }
     },
 

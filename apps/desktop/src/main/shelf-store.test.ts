@@ -856,6 +856,77 @@ describe("attachments on an item (format 4)", () => {
     });
   });
 
+  it("keeps an archived item's picture, its marks, its file and its linked windows' pictures through the tidy-up", async () => {
+    const store = await openShelfStore(dir, options);
+    const write = async () => await store.writeAttachment(new Uint8Array([1]));
+    const picture = await write();
+    const base = await write();
+    const thumb = await write();
+    const marks = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e01.json";
+    const report = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e02.pdf";
+
+    // Named by no shelf file.
+    await write();
+    await writeFile(path.join(dir, "attachments", marks), "{}");
+    await writeFile(path.join(dir, "attachments", report), "pdf");
+
+    const archived = {
+      ...NO_META,
+      archivedAt: "2026-11-20T16:05:00.000Z",
+      archivedFrom: "Inbox",
+      color: null,
+      context: null,
+      createdAt: "2026-10-22T10:00:00.000Z",
+      done: false,
+      sectionId: SECTION,
+    };
+
+    const image = { heightPx: 720, pixelsPerDip: 1, widthPx: 1152 };
+
+    await store.save({
+      ...store.initial,
+      items: [
+        {
+          ...archived,
+          id: ItemIdSchema.parse("3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91"),
+          image: { ...image, file: picture },
+          kind: "image",
+          note: "",
+          pins: [],
+          scene: { base: { ...image, file: base }, file: marks },
+          source: null,
+          title: null,
+          via: "screenshot",
+          windows: [
+            {
+              ...windowRef(captured, WINDOW_ID, options.now()),
+              thumb: { ...image, file: thumb },
+            },
+          ],
+        },
+        {
+          ...archived,
+          archivedSectionGone: true,
+          file: { bytes: 3, name: "Report.pdf", stored: report },
+          id: ItemIdSchema.parse("3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b92"),
+          kind: "file",
+          note: "",
+          title: null,
+        },
+      ],
+    });
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      archived: reopened.initial.items.map((item) => item.archivedAt),
+      kept: await attachmentsIn(dir),
+    }).toStrictEqual({
+      archived: ["2026-11-20T16:05:00.000Z", "2026-11-20T16:05:00.000Z"],
+      kept: [picture, base, thumb, marks, report].toSorted(),
+    });
+  });
+
   it("keeps attached files the shelf, its previous version or a set-aside file names through the tidy-up, and deletes one nothing names", async () => {
     const store = await openShelfStore(dir, options);
     const write = async () => await store.writeAttachment(new Uint8Array([1]));
