@@ -46,6 +46,19 @@ describe(showFile, () => {
     expect(asked.asked).toStrictEqual([`reveal ${origin}`]);
   });
 
+  it("asks nothing of the system for a file on a network share", async () => {
+    const share = "\\\\server\\share\\Specs\\a.pdf";
+
+    const asked = system({
+      [share]: "gone",
+      "\\\\server\\share\\Specs": "folder",
+    });
+
+    await showFile(share, asked);
+
+    expect(asked.asked).toStrictEqual([]);
+  });
+
   it("shows the file when the disk won't say whether it is there", async () => {
     const asked = system({ [MAC]: "unsure" });
 

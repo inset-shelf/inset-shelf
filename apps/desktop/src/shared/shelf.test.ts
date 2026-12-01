@@ -2133,6 +2133,36 @@ describe("a file entry's origin", () => {
       found("users"),
     ]).toStrictEqual([1, 1, 0, 0]);
   });
+
+  it("is found in the Archive by the folder it came from, never by the home folder's own parts", () => {
+    const shelf = added("/Users/someone/Projects/Office move/a.pdf");
+    const [file] = shelf.items;
+
+    const doc =
+      file === undefined
+        ? shelf
+        : apply(shelf, [{ ids: [file.id], type: "archive" }]).doc;
+
+    const home = "/Users/someone";
+    const now = new Date();
+
+    const found = (query: string) => [
+      filterArchivedItems(doc, query, now, home).length,
+      countArchivedMatches(doc, query, now, home),
+    ];
+
+    expect([
+      found("office move"),
+      found("~/projects"),
+      found("someone"),
+      found("users"),
+    ]).toStrictEqual([
+      [1, 1],
+      [1, 1],
+      [0, 0],
+      [0, 0],
+    ]);
+  });
 });
 
 describe(itemSourceText, () => {
