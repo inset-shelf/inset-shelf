@@ -6283,8 +6283,11 @@ const fieldAtWidth = async (page: Page) =>
         const words = input.value === "" ? input.placeholder : input.value;
         const needs = pen?.measureText(words).width ?? Infinity;
 
+        // From the field's box: Chromium no longer counts an input's padding in its clientWidth.
         const room =
-          input.clientWidth -
+          input.getBoundingClientRect().width -
+          Number(style.borderLeftWidth.replace("px", "")) -
+          Number(style.borderRightWidth.replace("px", "")) -
           Number(style.paddingLeft.replace("px", "")) -
           Number(style.paddingRight.replace("px", ""));
 
