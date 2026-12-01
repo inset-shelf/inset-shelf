@@ -11,7 +11,7 @@ export type Found = "file" | "folder" | "gone" | "unsure";
 /** What showing a file entry's file asks of the system; main passes Electron's. */
 export interface ShowSystem {
   readonly foundAt: (at: string) => Promise<Found>;
-  /** Shows the file selected in its folder: never opens or runs it. */
+  /** Shows a file or folder selected in the folder that holds it: never opens or runs it. */
   readonly reveal: (file: string) => void;
   /** Opens a folder; resolves to why it couldn't, or "" when it did. */
   readonly openFolder: (folder: string) => Promise<string>;
@@ -48,11 +48,19 @@ export const foundAt = async (
 };
 
 /**
+ * A folder that is a Mac app, or sits inside one, on either system's
+ * separators: opening it would launch the app, so it is only ever shown.
+ */
+const inAppBundle = (folder: string): boolean =>
+  folder.split(/[\\/]/u).some((part) => /\.app$/iu.test(part));
+
+/**
  * Shows a file entry's file in Finder or File Explorer, at the path it was
  * added from. Where the disk won't say, the file is shown all the same. A
- * file that has moved opens its folder, and the shelf says why. With the
- * folder gone too, nothing opens and the shelf says so. A network path
- * shows nothing: the system would reach the share to show it.
+ * file that has moved opens its folder, and the shelf says why; a folder that
+ * is an app, or is inside one, is shown instead. With the folder gone too,
+ * nothing opens and the shelf says so. A network path shows nothing: the
+ * system would reach the share to show it.
  */
 export const showFile = async (
   origin: string,
@@ -76,6 +84,15 @@ export const showFile = async (
 
   if (holder !== "folder" && holder !== "unsure") {
     system.notify(`${name} and its folder are no longer at this path`);
+
+    return;
+  }
+
+  if (inAppBundle(folder)) {
+    system.notify(
+      `${name} is no longer at this path, so Inset shows its folder`
+    );
+    system.reveal(folder);
 
     return;
   }
