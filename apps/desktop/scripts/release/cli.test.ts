@@ -109,7 +109,7 @@ describe("release cli", () => {
       atTag: piped(PUBLISHED, "last-stable", "v0.3.1"),
       later: piped(PUBLISHED, "last-stable"),
       none: cli("last-stable"),
-    }).toEqual({ atTag: "v0.3.1", later: "v0.3.1", none: "" });
+    }).toStrictEqual({ atTag: "v0.3.1", later: "v0.3.1", none: "" });
   });
 
   it("skips a tag whose release never published, and the feed's tag, as a release's base", () => {
