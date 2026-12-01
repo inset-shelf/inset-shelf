@@ -309,7 +309,8 @@ export const Expansion = ({
   onToggleStep,
 }: {
   readonly item: ShelfItem;
-  readonly onToggleStep: (step: Step) => void;
+  /** Ticks a step; null shows the steps without letting them be ticked. */
+  readonly onToggleStep: ((step: Step) => void) | null;
   readonly onReopenWindow: (window: WindowRef) => void;
 }) => {
   const description = item.description.trim();

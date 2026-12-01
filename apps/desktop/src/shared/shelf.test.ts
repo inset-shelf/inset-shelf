@@ -6,7 +6,6 @@ import {
   applyOp,
   archivedItems,
   archivedSectionName,
-  archivedSectionNames,
   archivedStates,
   attachmentsOf,
   countArchivedMatches,
@@ -1638,23 +1637,20 @@ describe("archive", () => {
       ],
     };
 
-    expect(archivedSectionNames(doc)).toStrictEqual(["Inbox", "Work"]);
     expect([
       countArchivedMatches(doc, "note", now),
       countArchivedMatches(doc, "", now),
     ]).toStrictEqual([4, 0]);
 
-    const workOnly = filterArchivedItems(doc, "", "Work", now);
+    // The section an item came from is searched as part of it.
+    const fromWork = filterArchivedItems(doc, "work", now);
 
-    expect(workOnly.map((item) => item.id)).toStrictEqual([
+    expect(fromWork.map((item) => item.id)).toStrictEqual([
       ItemIdSchema.parse(uuid(12)),
       ItemIdSchema.parse(uuid(13)),
     ]);
 
-    const grouped = groupArchivedByDate(
-      filterArchivedItems(doc, "", null, now),
-      now
-    );
+    const grouped = groupArchivedByDate(filterArchivedItems(doc, "", now), now);
 
     expect(grouped.map((group) => group.day)).toStrictEqual([
       "2026-10-25",

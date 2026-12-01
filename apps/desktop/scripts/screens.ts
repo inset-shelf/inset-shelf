@@ -402,12 +402,40 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
   status: STATUS,
 });
 
-/** The sample shelf with three of its items archived, for the Archive window. */
+/** A local time `days` from today, for archive dates that land on a known day. */
+const dayAt = (days: number, hour: number): string =>
+  new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + days,
+    hour
+  ).toISOString();
+
+/** When each sample item went to the archive: today, yesterday and last week; the upload test stays on the shelf. */
+const ARCHIVED_AT = new Map([
+  [uuid(10), ago(5)],
+  [uuid(11), ago(9)],
+  [uuid(12), ago(14)],
+  [uuid(13), dayAt(-1, 16)],
+  [uuid(15), dayAt(-1, 11)],
+  [uuid(16), dayAt(-6, 9)],
+]);
+
+/** The sample shelf, mostly archived, in several sections and colours, for the Archive window. */
 const ARCHIVED_DOC = {
   ...DOC,
-  items: DOC.items.map((entry, index) =>
-    index < 3 ? { ...entry, archivedAt: ago(5 + index) } : entry
-  ),
+  items: DOC.items.map((entry) => {
+    const archivedAt = ARCHIVED_AT.get(entry.id);
+    const color = entry.id === uuid(12) ? "blue" : entry.color;
+
+    return archivedAt === undefined
+      ? entry
+      : {
+          ...entry,
+          archivedAt,
+          color: entry.id === uuid(16) ? "green" : color,
+        };
+  }),
 };
 
 /** A tall screenshot, archived, with pins near its edges: the pins must land on the image, not beside it. */
@@ -438,6 +466,10 @@ const archiveView = (
   doc,
   initialQuery: null,
 });
+
+/** An archived sample item's card, by the number in its id. */
+const archiveCard = (page: Page, n: number) =>
+  page.locator(`[data-archive-item="${uuid(n)}"]`);
 
 const EMPTY_DOC = {
   activeSectionId: INBOX,
@@ -7215,169 +7247,120 @@ const SCENES: readonly Scene[] = [
     page: "changelog",
   },
   {
-    // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
+    // The archive page shares the shelf's card parts: a module that needs the shelf's own bridge left this window blank.
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "Book the movers for Monday"),
+        async (on) =>
+          (await on.getByRole("heading", { name: "Today" }).isVisible()) &&
+          (await on.getByRole("heading", { name: "Yesterday" }).isVisible())
+            ? null
+            : "the cards should be grouped under Today and Yesterday",
         async (on) =>
           (await on
             .getByRole("textbox", { name: "Search archive" })
             .isVisible())
             ? null
             : "no search field “Search archive”",
+        async (on) => {
+          const meta = await archiveCard(on, 16)
+            .locator("[data-archive-meta]")
+            .textContent();
+
+          return meta.startsWith("From Inbox")
+            ? null
+            : "a card should say which section it came from";
+        },
+        async (on) =>
+          (await on.getByRole("checkbox").count()) === 0
+            ? null
+            : "an archived card has no checkbox to tick",
+        async (on) =>
+          (await on.getByRole("button", { name: "Upload test" }).count()) === 0
+            ? null
+            : "an item still on the shelf shows in the Archive",
       ]),
     data: { view: archiveView() },
     name: "archive",
     page: "archive",
+    platforms: ["macos", "windows"],
   },
   {
     act: async (page) => {
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("ArrowDown");
+      await page.getByRole("button", { name: /^Rieder’s quote/u }).click();
     },
-    check: async (page) => {
-      const row = page.getByRole("button", {
-        name: "Login screen: three things to fix before release",
-      });
-
-      if (
-        !(await row.evaluate((element) => element === document.activeElement))
-      ) {
-        return "ArrowDown should move keyboard focus to the open item";
-      }
-
-      if (
-        (await page
-          .locator("[data-archive-item] > button[aria-expanded=true]")
-          .count()) !== 1
-      ) {
-        return "Opening another item should close the previous item";
-      }
-
-      return (await row.getAttribute("aria-expanded")) === "true"
-        ? null
-        : "ArrowDown should open the focused item";
-    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "Tell Marco the cap needs CHF 260 more"),
+        async (on) =>
+          (await archiveCard(on, 10).getByRole("checkbox").count()) === 0
+            ? null
+            : "an open archived card's steps can't be ticked",
+        async (on) =>
+          (await archiveCard(on, 10)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "1"
+            ? null
+            : "the open card shows Restore",
+        contrastCheck({
+          description: "[data-archive-item] [data-archive-open] ~ div p",
+          "meta line": "[data-archive-item] [data-archive-meta]",
+          "step text":
+            "[data-archive-item] ul[aria-label='Next steps'] li > span:last-child",
+          words: "[data-archive-item] [data-archive-open]",
+        }),
+      ]),
     data: { view: archiveView() },
-    name: "archive-keyboard-expand",
+    name: "archive-open-text",
     page: "archive",
     platforms: ["macos", "windows"],
   },
   {
     act: async (page) => {
       await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click();
-    },
-    check: contrastCheck({
-      "archive time": "[data-archive-item] time",
-      "date heading": "main > div > section > h2",
-      "expanded note": "[id^=archive-detail-] > :first-child",
-      "row section": "[data-archive-section]",
-      "row title": "[data-archive-title]",
-    }),
-    data: { view: archiveView() },
-    name: "archive-contrast",
-    page: "archive",
-    platforms: ["macos", "windows"],
-  },
-  {
-    act: async (page) => {
-      await page.getByRole("button", { name: "Rieder’s quote" }).click();
-    },
-    check: contrastCheck({
-      "Description label": "main section[aria-label=Description] h3",
-      "Next steps label": "main section[aria-label='Next steps'] h3",
-    }),
-    data: { view: archiveView() },
-    name: "archive-contrast-details",
-    page: "archive",
-  },
-  {
-    check: contrastCheck({
-      "empty archive note": "p.max-w-72",
-    }),
-    data: { view: archiveView(EMPTY_DOC) },
-    name: "archive-contrast-empty",
-    page: "archive",
-  },
-  {
-    check: async (page) => await showsText(page, "No archived notes"),
-    data: { view: archiveView(EMPTY_DOC) },
-    name: "archive-empty",
-    page: "archive",
-  },
-  {
-    // Two notes picked, then a search that shows one: Delete on it must not reach the hidden one.
-    act: async (page) => {
-      const mod = await commandKey(page);
-
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click();
-      await page
         .getByRole("button", {
-          name: "Login screen: three things to fix before release",
-        })
-        .click({ modifiers: [mod] });
-      await page
-        .getByRole("textbox", { name: "Search archive" })
-        .fill("movers");
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Delete" }).click();
-    },
-    check: async (page) => {
-      const sent = await calls(page);
-
-      const removed = sent
-        .filter((each) => each.call === "apply")
-        .map((each) => JSON.stringify(each.arg));
-
-      return isDeepStrictEqual(removed, [
-        JSON.stringify({ id: uuid(12), type: "remove" }),
-      ])
-        ? null
-        : `Delete must remove only the note the search shows, sent ${removed.join(", ")}`;
-    },
-    data: { view: archiveView() },
-    name: "archive-filtered-delete",
-    page: "archive",
-  },
-  {
-    act: async (page) => {
-      await page
-        .getByRole("button", {
-          name: "Login screen: three things to fix before release",
+          name: /Login screen: three things to fix before release/u,
         })
         .click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Title too close to the field"),
+        async (on) =>
+          (await archiveCard(on, 11)
+            .locator("[data-archive-open] span[style*='--pin-x']")
+            .count()) === 3
+            ? null
+            : "the open picture shows its three pins",
+      ]),
+    data: { view: archiveView() },
+    name: "archive-open-image",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: /Login screen/u }).click();
     },
     check: async (page) => {
       const off = await page.evaluate(() => {
-        const image = document.querySelector("[id^=archive-detail-] img");
+        const image = document.querySelector("[data-archive-open] img");
 
         const pins = [
           ...document.querySelectorAll(
-            "[id^=archive-detail-] span[style*='--pin-x']"
+            "[data-archive-open] span[style*='--pin-x']"
           ),
         ];
 
         if (!(image instanceof HTMLImageElement) || pins.length === 0) {
-          return ["no image with pins in the details"];
+          return ["no open picture with pins"];
         }
 
-        // Where the picture shows inside the element: object-contain can leave bands beside it.
-        const element = image.getBoundingClientRect();
-        const width = Math.min(element.width, (element.height * 1200) / 1920);
-        const height = (width * 1920) / 1200;
-
-        const box = {
-          height,
-          left: element.left + (element.width - width) / 2,
-          top: element.top + (element.height - height) / 2,
-          width,
-        };
+        const box = image.getBoundingClientRect();
 
         return pins.flatMap((pin, index) => {
           if (!(pin instanceof HTMLElement) || pin.offsetParent === null) {
@@ -7407,54 +7390,271 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
-    // Copy with Details and Copy with Link are for one note: with two picked they copy nothing, not a list.
+    // The pointer stays on the card, so its Restore and ⋯ show as they do under it.
     act: async (page) => {
-      const mod = await commandKey(page);
-
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click();
-      await page
-        .getByRole("button", {
-          name: "Login screen: three things to fix before release",
-        })
-        .click({ modifiers: [mod] });
-
-      for (const kind of ["copyDetails", "copyWithLink", "copyList"]) {
-        // oxlint-disable-next-line no-await-in-loop -- each menu command in turn.
-        await page.evaluate(
-          `globalThis.__emit("command", ${JSON.stringify({ kind })})`
-        );
-      }
+      await archiveCard(page, 12).hover();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await archiveCard(on, 12)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "1"
+            ? null
+            : "hovering a card shows its Restore",
+        async (on) =>
+          (await archiveCard(on, 13)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "0"
+            ? null
+            : "a card the pointer is not on keeps Restore out of sight",
+        contrastCheck({
+          Restore: `[data-archive-item="${uuid(12)}"] button[data-slot=button]`,
+        }),
+      ]),
+    data: { view: archiveView() },
+    keepPointer: true,
+    name: "archive-hover-restore",
+    page: "archive",
+  },
+  {
+    // ↓ from nowhere reaches the first card, ↓ again the next; Return opens it; Restore shows on the focused card.
+    act: async (page) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
     },
     check: async (page) => {
-      const sent = await calls(page);
+      const second = archiveCard(page, 11);
 
-      const copies = sent
-        .filter((each) => each.call.startsWith("copy"))
-        .map((each) => each.call);
+      const onSecond = await second.evaluate((card) =>
+        card.contains(document.activeElement)
+      );
 
-      if (
-        !(await page
-          .getByRole("status")
-          .filter({ hasText: "2 selected" })
-          .isVisible())
-      ) {
-        return "two selected notes should have bulk actions";
+      if (!onSecond) {
+        return "↓↓ should put the keyboard on the second card";
       }
 
-      return isDeepStrictEqual(copies, ["copyList"])
+      if (
+        (await second.getByRole("button", { name: "Restore" }).evaluate(
+          // Its wrapper fades it in on hover and focus.
+          (button) => getComputedStyle(button.parentElement ?? button).opacity
+        )) !== "1"
+      ) {
+        return "the focused card shows its Restore";
+      }
+
+      await page.keyboard.press("Enter");
+
+      if (!(await page.getByText("Title too close to the field").isVisible())) {
+        return "Return should open the focused card";
+      }
+
+      await page.keyboard.press("ArrowUp");
+
+      return (await archiveCard(page, 10)
+        .getByText("Tell Marco the cap needs CHF 260 more")
+        .isVisible()) &&
+        (await page.locator("[data-archive-open]").count()) === 1
         ? null
-        : `with two picked only Copy as List may copy, sent ${copies.join(", ")}`;
+        : "↑ with a card open should open the card above instead";
     },
     data: { view: archiveView() },
-    name: "archive-copy-variants-picked",
+    name: "archive-focus-restore",
     page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await archiveCard(page, 12).hover();
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).click();
+    },
+    check: async (page) => {
+      const items = await page.getByRole("menuitem").allInnerTexts();
+      const names = items.map((text) => text.split("\n")[0]?.trim());
+
+      if (!isDeepStrictEqual(names, ["Restore", "Copy", "Delete…"])) {
+        return `the card's menu should be Restore, Copy, Delete…, not ${names.join(", ")}`;
+      }
+
+      return (await page.locator("[role=menuitem] svg").count()) === 0
+        ? null
+        : "menus have no icons";
+    },
+    data: { view: archiveView() },
+    keepPointer: true,
+    name: "archive-item-menu",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Delete asks first; only Delete in the dialog removes the item, and Undo is offered.
+    act: async (page) => {
+      await archiveCard(page, 12).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Delete…" }).click();
+    },
+    check: async (page) => {
+      const dialog = page.getByRole("alertdialog");
+
+      if (!(await dialog.getByText("Delete this item?").isVisible())) {
+        return "Delete should ask first";
+      }
+
+      const asked = await calls(page);
+
+      if (asked.some((each) => each.call === "apply")) {
+        return "nothing is deleted before the answer";
+      }
+
+      await dialog.getByRole("button", { name: "Delete" }).click();
+
+      const answered = await calls(page);
+
+      const removed = answered
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      return isDeepStrictEqual(removed, [
+        JSON.stringify({ id: uuid(12), type: "remove" }),
+      ])
+        ? null
+        : `Delete should remove the one card, sent ${removed.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-delete-confirm",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // ⌫ on the focused card asks too.
+    act: async (page) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Backspace");
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("alertdialog")
+        .getByText(/^“Rieder’s quote/u)
+        .isVisible())
+        ? null
+        : "⌫ should ask to delete the focused card",
+    data: { view: archiveView() },
+    name: "archive-delete-key",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await archiveCard(page, 12).hover();
+      await archiveCard(page, 12)
+        .getByRole("button", { name: "Restore" })
+        .click();
+    },
+    check: async (page) => {
+      const restored = await calls(page);
+
+      const sent = restored
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      if (
+        !isDeepStrictEqual(sent, [
+          JSON.stringify({ ids: [uuid(12)], type: "unarchive" }),
+        ])
+      ) {
+        return `Restore should restore the one card, sent ${sent.join(", ")}`;
+      }
+
+      return await showsText(page, "Restored to shelf");
+    },
+    data: { view: archiveView() },
+    name: "archive-restore",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Archive options" }).click();
+      await page.getByRole("menuitem", { name: "Empty Archive…" }).click();
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("alertdialog")
+        .getByText("Empty Archive?")
+        .isVisible())
+        ? null
+        : "Empty Archive should ask first",
+    data: { view: archiveView() },
+    name: "archive-empty-confirm",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Typing on the list goes to the search field; the section a card came from is searched too.
+    act: async (page) => {
+      await page.keyboard.type("inbox");
+    },
+    check: async (page) => {
+      const value = await page
+        .getByRole("textbox", { name: "Search archive" })
+        .inputValue();
+
+      if (value !== "inbox") {
+        return `typing on the list should search, the field holds “${value}”`;
+      }
+
+      return (await page.locator("[data-archive-item]").count()) === 1
+        ? null
+        : "searching “inbox” should leave the one card from Inbox";
+    },
+    data: { view: archiveView() },
+    name: "archive-search",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Search archive" }).fill("zebra");
+    },
+    check: async (page) => await showsText(page, "No matches for “zebra”"),
+    data: { view: archiveView() },
+    name: "archive-no-results",
+    page: "archive",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Nothing archived"),
+        contrastCheck({ note: "[data-slot=empty-description]" }),
+      ]),
+    data: { view: archiveView(EMPTY_DOC) },
+    name: "archive-empty",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Cards on the material: the shelf's own contrast, light and dark.
+    check: contrastCheck({
+      "card words": `[data-archive-item="${uuid(12)}"] [data-archive-toggle]`,
+      "day heading": "main section > h2",
+      "done words": `[data-archive-item="${uuid(15)}"] [data-archive-toggle]`,
+      "meta line": "[data-archive-meta]",
+      source: `[data-archive-item="${uuid(10)}"] [data-coach=item-source]`,
+    }),
+    data: { view: archiveView() },
+    name: "archive-contrast",
+    page: "archive",
+    platforms: ["macos", "windows"],
   },
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
-  archive: { height: 640, width: 596 },
+  archive: { height: 620, width: 420 },
   changelog: { height: 600, width: 520 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },

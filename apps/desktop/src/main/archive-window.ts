@@ -7,9 +7,10 @@ import { keepOnTop } from "./keep-on-top";
 import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
-const WIDTH = 596;
-const HEIGHT = 640;
-const MIN_WIDTH = 440;
+/** About the shelf's proportions, a little wider: the Archive shows the same cards. */
+const WIDTH = 420;
+const HEIGHT = 620;
+const MIN_WIDTH = 340;
 const MIN_HEIGHT = 380;
 
 const isMac = process.platform === "darwin";
@@ -26,7 +27,8 @@ export interface ArchiveWindow {
 
 /**
  * The Archive window: resizable, floating one level above the shelf so it is
- * never covered by it, showing archived notes in a searchable log.
+ * never covered by it, showing archived items as the shelf's cards on the
+ * shelf's material, to read and restore.
  */
 export const createArchiveWindow = (options: {
   readonly preload: string;

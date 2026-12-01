@@ -214,6 +214,14 @@ body:has(.shelf-panel),
   }
 }
 
+/*
+ * The Archive's cards sit on the macOS material, a shade darker than a page,
+ * so its quiet text is a little darker in light mode to keep WCAG AA there.
+ */
+html[data-platform="mac"]:not(.dark) .archive-window {
+  --muted-foreground: oklch(0.5 0 0);
+}
+
 /* The list keeps room for its scrollbar, so nothing shifts when a long section opens. */
 @layer components {
   .shelf-list {

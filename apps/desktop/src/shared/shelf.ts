@@ -1859,11 +1859,10 @@ export interface ArchiveDateGroup {
   readonly items: readonly ShelfItem[];
 }
 
-/** Archived items matching a query and optional section name, newest archived first. */
+/** Archived items matching a query, newest archived first; the section an item came from counts as its words. */
 export const filterArchivedItems = (
   doc: ShelfDoc,
   query: string,
-  sectionFilter: string | null = null,
   now: Date = new Date()
 ): readonly ShelfItem[] => {
   const { due, terms } = parseSearch(query);
@@ -1871,12 +1870,6 @@ export const filterArchivedItems = (
   return doc.items
     .filter((item) => {
       if (!isArchived(item)) {
-        return false;
-      }
-
-      const sectionName = archivedSectionName(item, doc.sections);
-
-      if (sectionFilter !== null && sectionName !== sectionFilter) {
         return false;
       }
 
@@ -1888,7 +1881,8 @@ export const filterArchivedItems = (
         return true;
       }
 
-      const text = `${searchableText(item)} ${sectionName}`.toLocaleLowerCase();
+      const text =
+        `${searchableText(item)} ${archivedSectionName(item, doc.sections)}`.toLocaleLowerCase();
 
       return terms.every((term) => text.includes(term));
     })
@@ -1909,16 +1903,8 @@ export const countArchivedMatches = (
     return 0;
   }
 
-  return filterArchivedItems(doc, query, null, now).length;
+  return filterArchivedItems(doc, query, now).length;
 };
-
-/** Unique section names across all archived items, sorted alphabetically. */
-export const archivedSectionNames = (doc: ShelfDoc): readonly string[] =>
-  [
-    ...new Set(
-      archivedItems(doc).map((item) => archivedSectionName(item, doc.sections))
-    ),
-  ].toSorted((left, right) => left.localeCompare(right));
 
 /** Groups newest-first archive results by their local calendar day. */
 export const groupArchivedByDate = (
