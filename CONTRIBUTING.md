@@ -73,10 +73,9 @@ Only a maintainer can release. `.github/workflows/release.yml` publishes two cha
 
 ### Stable
 
-1. In a pull request, set `version` in `apps/desktop/package.json`.
-2. In the same pull request, add an entry for that version to `apps/desktop/src/main/changelog.ts`. Say what changed, give each change its kind (`feature`, `improvement`, `fix` or `security`), and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
-3. Merge the pull request to `main`.
-4. Tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
+1. Every pull request users would notice keeps `version` in `apps/desktop/package.json` at the next unreleased version and adds its line to that version's entry in `apps/desktop/src/main/changelog.ts`: the first one after a release bumps the version, later ones add to the same entry. Give each change its kind (`feature`, `improvement`, `fix` or `security`), and add spotlight steps for any new control on the shelf. See [Changelog and version](AGENTS.md#changelog-and-version-in-every-pull-request). The tests fail until the entry exists.
+2. When the batch on `main` is worth a release, check the entry reads well as a whole and the version matches its biggest change.
+3. Tag the latest commit on `main` and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
 
 The pushed `vX.Y.Z` tag starts the workflow. It builds, signs and publishes the release, marks the newest version as **Latest**, and offers it to nightly installs too. Pushes to `main` and pull requests only build and test, without secrets.
 

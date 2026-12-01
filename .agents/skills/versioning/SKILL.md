@@ -39,6 +39,8 @@ The test for MINOR: **would you lead the release notes or the What's new entry w
 
 Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
 
+The bump happens as the changes merge, not when the release is made: `version` always holds the next unreleased version. The first pull request users would notice after a release bumps it (a patch by default) and starts its changelog entry; later ones add their line to that entry, and a headline change raises a pending patch to the next minor. [AGENTS.md](../../../AGENTS.md#changelog-and-version-in-every-pull-request) has the steps.
+
 Find what changed since the last release:
 
 ```sh
@@ -68,7 +70,7 @@ Don't tag a stable release for each merged PR. Every merge that changes the app 
 
 Before proposing a tag, check that:
 
-1. `version` in `apps/desktop/package.json` is bumped as above, in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
+1. `version` in `apps/desktop/package.json` is the bump the batch calls for, as above, made in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
 2. `apps/desktop/src/main/changelog.ts` has an entry for that version, newest first, written for the person using the app, each change marked as a `feature`, `improvement`, `fix` or `security` change, with spotlight steps for any new control on the shelf. `changelog.test.ts` fails without it.
 3. CI passed for that commit on `main`, including the macOS and Windows packages.
 4. No tag for that version exists yet, on GitHub or locally: `git ls-remote --tags origin "v$VERSION"` and `git tag -l "v$VERSION"` both print nothing.
