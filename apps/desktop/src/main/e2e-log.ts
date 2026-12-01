@@ -9,6 +9,8 @@ export type E2eEvent =
   | "shelfShown"
   | "shelfHidden"
   | "doubleTap"
+  /** Quick Capture opened, on a selection or empty. */
+  | "captureShown"
   | "selection"
   | "itemAdded"
   | "drawingShown"

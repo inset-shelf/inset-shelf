@@ -4,7 +4,14 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+  detailOps,
+  hasDetails,
+  mergeDescription,
+} from "@shared/capture-details";
+import type { CaptureDetails } from "@shared/capture-details";
+import {
   archiveContract,
+  captureContract,
   changelogContract,
   drawingContract,
   onboardingContract,
@@ -16,11 +23,17 @@ import {
 } from "@shared/contracts";
 import type {
   ActionResult,
+  AddMenuShortcuts,
+  CaptureCommand,
+  CaptureDraft,
+  CaptureSubmitResult,
+  CaptureView,
   ArchiveView,
   ChangelogView,
   NoticeTone,
   Permission,
   PickerView,
+  SectionSummary,
   ShelfCommand,
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
@@ -37,6 +50,7 @@ import {
 } from "@shared/keybindings";
 import type {
   ShortcutChange,
+  ShortcutId,
   ShortcutMap,
   ShortcutsView,
 } from "@shared/keybindings";
@@ -48,13 +62,18 @@ import {
   archivedItems,
   isArchived,
   ItemIdSchema,
+  parseComposer,
+  resolveSectionId,
   SectionIdSchema,
+  sectionTag,
+  TEXT_MAX,
   itemText,
 } from "@shared/shelf";
 import type {
   ItemContext,
   ItemId,
   MainOp,
+  SectionId,
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
@@ -85,6 +104,7 @@ import {
 import type {
   MenuItemConstructorOptions,
   NativeImage,
+  OpenDialogOptions,
   WebContents,
 } from "electron";
 
@@ -97,6 +117,9 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updatePromptText,
 } from "./automatic-update-check";
+import { nextStash, stashedDraft } from "./capture-stash";
+import type { CaptureStash, PageDraft } from "./capture-stash";
+import { createCaptureWindow } from "./capture-window";
 import { createChangelogWindow } from "./changelog-window";
 import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
@@ -177,6 +200,8 @@ import {
 import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { t3ThreadTitle } from "./t3-threads";
+import { screenshotTaker } from "./take-screenshot";
+import type { ScreenshotResult } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -541,6 +566,41 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
+/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
+const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+  const picture = nativeImage.createFromBuffer(Buffer.from(png));
+
+  if (picture.isEmpty()) {
+    return false;
+  }
+
+  const { width } = picture.getSize();
+
+  const { response } = await dialog.showMessageBox({
+    buttons: ["Save", "Discard"],
+    cancelId: 1,
+    defaultId: 0,
+    detail:
+      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+    message: "Save this screenshot?",
+    noLink: true,
+    type: "question",
+  });
+
+  return response === 0;
+};
+
+/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
+const keepConfirmed = async (
+  taken: ScreenshotResult
+): Promise<ScreenshotResult> =>
+  taken.png !== null &&
+  process.platform === "win32" &&
+  !(await confirmSnip(taken.png))
+    ? { png: null, problem: "" }
+    : taken;
+
 const start = async (): Promise<void> => {
   await app.whenReady();
 
@@ -878,6 +938,63 @@ const start = async (): Promise<void> => {
     url: pageUrl("settings"),
   });
 
+  const hasOtherVisibleWindow = (except?: WebContents): boolean =>
+    BrowserWindow.getAllWindows().some(
+      (window) =>
+        !window.isDestroyed() &&
+        window.isVisible() &&
+        window.webContents !== except &&
+        window.webContents !== toast.webContents
+    );
+
+  const captureSections = () => {
+    const { doc } = controller.view();
+
+    const sections: readonly SectionSummary[] = doc.sections.map(
+      ({ id, name }) => ({ id, name })
+    );
+
+    return {
+      activeSectionId: doc.activeSectionId,
+      sections,
+    };
+  };
+
+  // The global keys are made further down; this reads their state once they are.
+  const globalKeyState = {
+    unavailable: (): readonly ShortcutId[] => [],
+  };
+
+  // Raw accelerators: the menus format them, and match them against a key pressed while open.
+  const addMenuShortcuts = (): AddMenuShortcuts => {
+    const keys = currentShortcuts();
+
+    return {
+      attachFiles: keys.attachFiles,
+      description: keys.description,
+      due: keys.due,
+      newDrawing: keys.newDrawing,
+      newWindowLink: keys.newWindowLink,
+      steps: keys.steps,
+      takeScreenshot: keys.takeScreenshot,
+      // Unavailable when another app holds the global key: nothing to show.
+      toggleShelf: globalKeyState.unavailable().includes("toggleShelf")
+        ? null
+        : keys.toggleShelf,
+    };
+  };
+
+  const sectionNameFor = (sectionId?: SectionId): string => {
+    const { doc } = controller.view();
+    const target = resolveSectionId(doc, sectionId);
+
+    return (
+      doc.sections.find((section) => section.id === target)?.name ?? "the shelf"
+    );
+  };
+
+  let screenshotContents: WebContents | null = null;
+
   const archiveWindow = createArchiveWindow({
     handOff: focusShelf,
     preload: preloadPath("archive"),
@@ -925,9 +1042,26 @@ const start = async (): Promise<void> => {
   });
 
   const screenshotCard = createScreenshotWindow({
+    hasOtherVisibleWindow: () =>
+      hasOtherVisibleWindow(screenshotContents ?? undefined),
     preload: preloadPath("screenshot"),
     url: pageUrl("screenshot"),
   });
+
+  screenshotContents = screenshotCard.webContents;
+  menus.watch(screenshotCard.webContents, screenshotCard.dialogParent);
+
+  let captureContents: WebContents | null = null;
+
+  const captureWindow = createCaptureWindow({
+    hasOtherVisibleWindow: () =>
+      hasOtherVisibleWindow(captureContents ?? undefined),
+    preload: preloadPath("capture"),
+    url: pageUrl("capture"),
+  });
+
+  captureContents = captureWindow.webContents;
+  menus.watch(captureWindow.webContents, captureWindow.dialogParent);
 
   // The newest screenshot, held in memory for its card: the file may be moved or deleted meanwhile.
   let shot: {
@@ -940,8 +1074,15 @@ const start = async (): Promise<void> => {
 
   let shotSeq = 0;
 
+  // Until when a screenshot taken from Quick Capture is still being saved: its file, on Windows, is no card.
+  let cardsHeldUntil = 0;
+
   const screenshots = createScreenshotWatcher((image, file) => {
-    if (!settings.current().screenshotCards) {
+    if (
+      !settings.current().screenshotCards ||
+      Date.now() < cardsHeldUntil ||
+      screenshotCard.isCaptioned()
+    ) {
       return;
     }
 
@@ -958,9 +1099,11 @@ const start = async (): Promise<void> => {
 
     screenshotCard.show(
       {
+        ...captureSections(),
         heightPx: height,
         imageUrl: insetUrl.shot(shot.token),
         seq: shotSeq,
+        shortcuts: addMenuShortcuts(),
         widthPx: width,
       },
       shelf.bounds()
@@ -1004,16 +1147,357 @@ const start = async (): Promise<void> => {
   // Set once the shelf's IPC server exists; menus built before then only reach it later.
   let sendCommand: ((command: ShelfCommand) => void) | null = null;
 
-  /** Double Shift with nothing to capture: the shelf opens ready for a note, or hides. */
-  const toggleShelfForNote = async (): Promise<void> => {
-    if (shelf.isFocused()) {
-      shelf.hide();
+  // Likewise for the capture page's server.
+  let sendCaptureCommand: ((command: CaptureCommand) => void) | null = null;
+
+  interface CapturedSelection {
+    readonly context: ItemContext | null;
+    readonly html: string | null;
+    readonly text: string;
+  }
+
+  let pendingCapture: {
+    readonly seq: number;
+    readonly selection: CapturedSelection | null;
+    /** Opened from the stash: its Save or Dismiss ends the stash, and its next action replaces it. */
+    readonly fromStash: boolean;
+    readonly draft: CaptureDraft | undefined;
+    readonly error: string | undefined;
+  } | null = null;
+
+  let captureSeq = 0;
+
+  // The draft an attach, drawing, link or screenshot hid; the next open with no new selection brings it back.
+  let captureStash: CaptureStash<CapturedSelection> | null = null;
+
+  const captureViewFor = (
+    state: NonNullable<typeof pendingCapture>
+  ): CaptureView => ({
+    ...captureSections(),
+    draft: state.draft,
+    error: state.error,
+    selection:
+      state.selection === null
+        ? null
+        : { context: state.selection.context, text: state.selection.text },
+    seq: state.seq,
+    shortcuts: addMenuShortcuts(),
+  });
+
+  /** A new selection opens on its own; with none, the stashed draft comes back (and its section with it). */
+  const openCapture = (
+    selection: CapturedSelection | null,
+    error?: string
+  ): void => {
+    // Nothing new to show: the open capture, with whatever it holds, comes forward instead of an empty one.
+    if (
+      selection === null &&
+      error === undefined &&
+      captureWindow.isVisible()
+    ) {
+      captureWindow.focus();
 
       return;
     }
 
-    await showShelf();
-    sendCommand?.({ kind: "newNote" });
+    captureSeq += 1;
+
+    const stash = selection === null ? captureStash : null;
+    const sectionId = stash?.sectionId;
+
+    if (
+      sectionId !== undefined &&
+      controller.view().doc.sections.some((section) => section.id === sectionId)
+    ) {
+      controller.apply({ id: sectionId, type: "selectSection" });
+    }
+
+    pendingCapture = {
+      draft: stash === null ? undefined : stashedDraft(stash),
+      error,
+      fromStash: stash !== null,
+      selection: stash?.selection ?? selection,
+      seq: captureSeq,
+    };
+
+    captureWindow.show(captureViewFor(pendingCapture));
+    e2eLog("captureShown");
+  };
+
+  /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
+  const stashDraft = (draft: PageDraft, sectionId?: SectionId): boolean => {
+    if (pendingCapture === null) {
+      return false;
+    }
+
+    const before = captureStash;
+
+    captureStash = nextStash(captureStash, {
+      draft,
+      fromStash: pendingCapture.fromStash,
+      sectionId,
+      selection: pendingCapture.selection,
+    });
+
+    return captureStash !== null && captureStash !== before;
+  };
+
+  // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
+  // The ask now waiting, numbered: an answer to an earlier one that came late must not release it.
+  let draftRequest = 0;
+
+  let draftReply:
+    | ((reply: {
+        readonly draft: PageDraft;
+        readonly sectionId: SectionId | undefined;
+      }) => void)
+    | null = null;
+
+  /**
+   * A new selection is about to replace an open capture that holds a draft: the page hands the draft over and
+   * it waits in the stash, behind the selection, for the next empty open. False when the page didn't answer in
+   * time: the open capture, with its draft, stays as it is and the selection does not replace it.
+   */
+  const stashOpenDraft = async (): Promise<boolean> => {
+    if (
+      pendingCapture === null ||
+      !captureWindow.isVisible() ||
+      !captureWindow.hasDraft()
+    ) {
+      return true;
+    }
+
+    const { seq } = pendingCapture;
+
+    // oxlint-disable-next-line promise/avoid-new -- the answer comes by an IPC event, not a promise.
+    const reply = await new Promise<{
+      readonly draft: PageDraft;
+      readonly sectionId: SectionId | undefined;
+    } | null>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(null);
+      }, 500);
+
+      draftRequest += 1;
+      draftReply = (answer) => {
+        clearTimeout(timer);
+        resolve(answer);
+      };
+
+      sendCaptureCommand?.({ kind: "stashDraft", request: draftRequest });
+    });
+
+    draftReply = null;
+
+    if (reply === null || pendingCapture?.seq !== seq) {
+      return false;
+    }
+
+    stashDraft(reply.draft, reply.sectionId);
+
+    return true;
+  };
+
+  /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
+  const endCapture = (): void => {
+    if (pendingCapture?.fromStash === true) {
+      captureStash = null;
+    }
+
+    pendingCapture = null;
+  };
+
+  /** Saves a picture as an image item: pasted into Quick Capture, or taken from it. */
+  const saveImageItem = async ({
+    image,
+    note,
+    sectionId,
+    via,
+  }: {
+    readonly image: NativeImage;
+    readonly note: string | undefined;
+    readonly sectionId: SectionId | undefined;
+    readonly via: "paste" | "screenshot";
+  }): Promise<ItemId | null> => {
+    const { height, width } = image.getSize();
+    const file = await store.writeAttachment(image.toPNG());
+
+    const id = controller.apply({
+      context: null,
+      image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
+      note,
+      pins: [],
+      sectionId,
+      source: null,
+      type: "addImage",
+      via,
+    });
+
+    if (id !== null) {
+      e2eLog("itemAdded", { itemId: id, kind: "image", via });
+    }
+
+    return id;
+  };
+
+  const takeScreenshots = screenshotTaker(clipboardSequence.read);
+  let screenshotInFlight = false;
+
+  /** The details go on the saved picture; the stashed draft, now saved, needs no keeping unless a newer one took its place. */
+  const keepShotDraft = (
+    saved: ItemId,
+    {
+      details,
+      stash,
+    }: {
+      readonly details: CaptureDetails | null;
+      readonly stash: typeof captureStash;
+    }
+  ): void => {
+    for (const op of detailOps(saved, details ?? {}, randomUUID)) {
+      controller.apply(op);
+    }
+
+    if (stash !== null && captureStash === stash) {
+      // The note and details went on the picture; a selection kept in the draft is not on it, so it stays.
+      captureStash =
+        stash.selection === null ? null : { ...stash, details: null, text: "" };
+    }
+  };
+
+  /** The draft is never lost: it waits in the stash, and comes back now unless a capture is already open. */
+  const reopenAfterShot = (
+    stash: typeof captureStash,
+    message: string
+  ): void => {
+    if ((stash !== null || message !== "") && !captureWindow.isVisible()) {
+      openCapture(null, message === "" ? undefined : message);
+    }
+  };
+
+  /**
+   * Without Screen Recording, macOS's selection tool exits at once and nothing would show why: ask for it first.
+   * The notice is a toast, which outlives the capture panel when System Settings takes the focus.
+   */
+  const refuseWithoutScreenAccess = (): ActionResult | null => {
+    if (permissions.granted("screen")) {
+      return null;
+    }
+
+    permissions.prompt("screen");
+    permissions.openPane("screen");
+
+    const message =
+      "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
+
+    toast.show(message, "failed");
+
+    return { message, ok: false };
+  };
+
+  /**
+   * Hides Quick Capture and the shelf for the selection, then saves the picture with the note and details.
+   * On a cancel or failure the shelf comes back if it was open, and Quick Capture reopens from the stash
+   * when it was the one asking (and nobody opened it meanwhile).
+   */
+  const takeScreenshot = async (
+    from: {
+      readonly note: string;
+      readonly sectionId: SectionId | undefined;
+      readonly details: CaptureDetails | null;
+      /** The stash holding the page's draft, null when it had nothing to keep. */
+      readonly stash: typeof captureStash;
+    } | null
+  ): Promise<ActionResult> => {
+    if (screenshotInFlight) {
+      return { message: "", ok: false };
+    }
+
+    const refused = refuseWithoutScreenAccess();
+
+    if (refused !== null) {
+      return refused;
+    }
+
+    screenshotInFlight = true;
+    cardsHeldUntil = Number.POSITIVE_INFINITY;
+
+    const shelfWasVisible = shelf.isVisible();
+    const note = from?.note ?? "";
+    const sectionId = from?.sectionId;
+
+    try {
+      // Hidden here, not left to the blur rule, so the two never race.
+      pendingCapture = null;
+      captureWindow.hide({ returnFocus: false });
+      shelf.hide();
+
+      const { png, problem } = await keepConfirmed(
+        await takeScreenshots.take()
+      );
+
+      const image =
+        png === null ? null : nativeImage.createFromBuffer(Buffer.from(png));
+
+      let saved: ItemId | null = null;
+
+      try {
+        saved =
+          image === null || image.isEmpty()
+            ? null
+            : await saveImageItem({
+                image,
+                note,
+                sectionId,
+                via: "screenshot",
+              });
+      } catch (error) {
+        logRejected("takeScreenshot", String(error));
+      }
+
+      if (saved !== null) {
+        if (from !== null) {
+          keepShotDraft(saved, from);
+        }
+
+        try {
+          if (shelfWasVisible) {
+            await showShelf();
+            controller.focus(saved);
+          } else {
+            toast.show(`Saved to ${sectionNameFor(sectionId)}`, "done", saved);
+          }
+        } catch (error) {
+          // The picture is saved; only showing it failed.
+          logRejected("takeScreenshot", String(error));
+        }
+
+        return { ok: true };
+      }
+
+      if (shelfWasVisible) {
+        try {
+          await showShelf();
+        } catch (error) {
+          logRejected("takeScreenshot", String(error));
+        }
+      }
+
+      const message =
+        png === null ? problem : "That screenshot could not be saved.";
+
+      if (from !== null) {
+        reopenAfterShot(from.stash, message);
+      } else if (message !== "") {
+        // Nothing on screen to carry it: the shortcut alone started this.
+        toast.show(message, "failed");
+      }
+
+      return { message, ok: false };
+    } finally {
+      screenshotInFlight = false;
+      cardsHeldUntil = Date.now() + 3000;
+    }
   };
 
   const onDoubleTap = async (): Promise<void> => {
@@ -1023,9 +1507,26 @@ const start = async (): Promise<void> => {
       return;
     }
 
+    if (captureWindow.isFocused()) {
+      pendingCapture = null;
+      captureWindow.hide({ returnFocus: true });
+
+      return;
+    }
+
+    if (screenshotCard.isFocused()) {
+      return;
+    }
+
     // Inside the shelf, double Shift only hides it: copying would capture Inset's own text.
-    if (!selectionCapture || shelf.isFocused()) {
-      void toggleShelfForNote();
+    if (shelf.isFocused()) {
+      shelf.hide();
+
+      return;
+    }
+
+    if (!selectionCapture) {
+      openCapture(null);
 
       return;
     }
@@ -1103,40 +1604,25 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
-        void toggleShelfForNote();
+        openCapture(null);
 
         return;
       }
 
       const { context } = await front;
 
-      const id = controller.apply({
-        context,
-        html: result.html,
-        text: result.text,
-        type: "addText",
-        via: "selection",
-      });
+      if (!(await stashOpenDraft())) {
+        // The open capture keeps its draft; it comes forward instead of being replaced.
+        captureWindow.focus();
 
-      if (id === null) {
         return;
       }
 
-      e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
-      tutorial.complete(SHELF_TASK_IDS.doubleShift);
-
-      if (shelf.isVisible()) {
-        controller.focus(id);
-      } else {
-        const section = controller
-          .view()
-          .doc.sections.find(
-            (candidate) =>
-              candidate.id === controller.view().doc.activeSectionId
-          );
-
-        toast.show(`Saved to ${section?.name ?? "the shelf"}`, "done", id);
-      }
+      openCapture({
+        context,
+        html: result.html,
+        text: result.text,
+      });
     } finally {
       capturingSelection = false;
     }
@@ -1171,10 +1657,20 @@ const start = async (): Promise<void> => {
       },
       toggleShelf: () => {
         e2eLog("toggleKeys");
+
+        // Over Quick Capture the key opens the shelf with the draft, which only the page has.
+        if (captureWindow.isFocused()) {
+          sendCaptureCommand?.({ kind: "openShelf" });
+
+          return;
+        }
+
         void toggleShelf();
       },
     }
   );
+
+  globalKeyState.unavailable = globalKeys.unavailable;
 
   globalKeys.apply(currentShortcuts());
 
@@ -1310,8 +1806,13 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Adds files in the order given; the last one added is shown. */
-  const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
+  /** Adds files in the order given and reports the last added item alongside the result. */
+  const addFilePaths = async (
+    paths: readonly string[]
+  ): Promise<{
+    readonly lastId: ItemId | null;
+    readonly result: ActionResult;
+  }> => {
     // A file dragged out of the shelf and dropped back in is already there.
     const outside = paths.filter(
       (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
@@ -1328,16 +1829,30 @@ const start = async (): Promise<void> => {
 
     if (lastId !== null) {
       e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
-      controller.focus(lastId);
     }
 
     const problems = prepared.flatMap((op) =>
       "problem" in op ? [op.problem] : []
     );
 
-    return problems.length === 0
-      ? { ok: true }
-      : { message: problems.join(" "), ok: false };
+    return {
+      lastId,
+      result:
+        problems.length === 0
+          ? { ok: true }
+          : { message: problems.join(" "), ok: false },
+    };
+  };
+
+  /** Adds files in the order given; the last one added is shown. */
+  const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
+    const { lastId, result } = await addFilePaths(paths);
+
+    if (lastId !== null) {
+      controller.focus(lastId);
+    }
+
+    return result;
   };
 
   /** Drags an image (with its pin drawn in) or a file out of a window as a named file. */
@@ -1377,23 +1892,43 @@ const start = async (): Promise<void> => {
     }
   };
 
-  const pickFiles = async (): Promise<void> => {
-    const picked = await dialog.showOpenDialog(shelf.dialogParent, {
+  /** True when files were chosen, false on a cancel. */
+  const pickFiles = async (): Promise<boolean> => {
+    const openOptions: OpenDialogOptions = {
       properties: ["openFile", "multiSelections"],
       title: "Attach Files",
-    });
+    };
 
-    if (!picked.canceled && picked.filePaths.length > 0) {
-      const result = await addFiles(picked.filePaths);
+    const picked = await (shelf.isVisible()
+      ? dialog.showOpenDialog(shelf.dialogParent, openOptions)
+      : dialog.showOpenDialog(openOptions));
 
-      if (result.ok) {
-        const count = picked.filePaths.length;
-
-        notify(count === 1 ? "Added 1 file" : `Added ${count} files`);
-      } else {
-        controller.setStatus({ problem: result.message });
-      }
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return false;
     }
+
+    const { lastId, result } = await addFilePaths(picked.filePaths);
+
+    if (lastId !== null && shelf.isVisible()) {
+      controller.focus(lastId);
+    }
+
+    if (result.ok) {
+      const count = picked.filePaths.length;
+      const message = count === 1 ? "Added 1 file" : `Added ${count} files`;
+
+      if (shelf.isVisible()) {
+        notify(message);
+      } else {
+        toast.show(message, "done", lastId ?? undefined);
+      }
+    } else if (shelf.isVisible()) {
+      controller.setStatus({ problem: result.message });
+    } else {
+      toast.show(result.message, "failed");
+    }
+
+    return true;
   };
 
   const copies = createCopyCommands({
@@ -2314,16 +2849,21 @@ const start = async (): Promise<void> => {
   const currentShot = (seq: number) =>
     shot !== null && shot.seq === seq ? shot : null;
 
-  /** Saves the card's screenshot to the shelf, in the section new items go to, and puts the card away. */
-  const addShot = async (seq: number): Promise<ItemId | null> => {
-    const current = currentShot(seq);
+  /** Saves the card's screenshot to the shelf, in the requested or active section, and puts the card away. */
+  const addShot = async (options: {
+    readonly note?: string;
+    readonly returnFocus: boolean;
+    readonly sectionId?: SectionId;
+    readonly seq: number;
+  }): Promise<ItemId | null> => {
+    const current = currentShot(options.seq);
 
     if (current === null) {
       return null;
     }
 
     shot = null;
-    screenshotCard.hide();
+    screenshotCard.hide({ returnFocus: options.returnFocus });
 
     const { height, width } = current.image.getSize();
 
@@ -2339,7 +2879,9 @@ const start = async (): Promise<void> => {
         pixelsPerDip: scaleFactor,
         widthPx: width,
       },
+      note: options.note,
       pins: [],
+      sectionId: options.sectionId,
       source: null,
       type: "addImage",
       via: "screenshot",
@@ -2353,42 +2895,45 @@ const start = async (): Promise<void> => {
     return id;
   };
 
-  const activeSectionName = (): string => {
-    const { doc } = controller.view();
-
-    return (
-      doc.sections.find((section) => section.id === doc.activeSectionId)
-        ?.name ?? "the shelf"
-    );
-  };
-
   const screenshotServer = serveContract(
     screenshotContract,
     {
-      addToShelf: (seq) => {
+      addToShelf: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await addShot(seq);
+          const id = await addShot({
+            note,
+            returnFocus: !shelf.isVisible(),
+            sectionId,
+            seq,
+          });
 
           if (id === null) {
             return;
           }
 
-          // The card never takes the keyboard: the shelf does, so the note under the picture can be typed at once.
           if (shelf.isVisible()) {
             controller.focus(id);
-            shelf.focus();
           }
 
-          notify(`Added to ${activeSectionName()}`);
+          notify(`Saved to ${sectionNameFor(sectionId)}`);
         })();
       },
-      annotate: (seq) => {
+      annotate: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await addShot(seq);
+          const id = await addShot({
+            note,
+            returnFocus: false,
+            sectionId,
+            seq,
+          });
+
+          if (id === null) {
+            return;
+          }
 
           // An open drawing keeps its marks; the screenshot is only saved then.
-          if (id === null || drawing.isVisible()) {
-            notify(`Added to ${activeSectionName()}`);
+          if (drawing.isVisible()) {
+            notify(`Saved to ${sectionNameFor(sectionId)}`);
 
             return;
           }
@@ -2396,6 +2941,13 @@ const start = async (): Promise<void> => {
           controller.focus(id);
           await openImage(id);
         })();
+      },
+      attachFiles: (seq) => {
+        if (currentShot(seq) !== null) {
+          shot = null;
+          screenshotCard.hide({ returnFocus: false });
+          void pickFiles();
+        }
       },
       copy: (seq) => {
         const current = currentShot(seq);
@@ -2416,7 +2968,7 @@ const start = async (): Promise<void> => {
 
           if (shot === current) {
             shot = null;
-            screenshotCard.hide();
+            screenshotCard.hide({ returnFocus: true });
           }
 
           notify("Copied screenshot");
@@ -2425,7 +2977,7 @@ const start = async (): Promise<void> => {
       dismiss: (seq) => {
         if (currentShot(seq) !== null) {
           shot = null;
-          screenshotCard.hide();
+          screenshotCard.hide({ returnFocus: true });
         }
       },
       getTutorial: () => tutorial.view("screenshot"),
@@ -2436,6 +2988,30 @@ const start = async (): Promise<void> => {
         }
       },
       hover: screenshotCard.hover,
+      menuOpen: (open) => {
+        menus.set(screenshotCard.webContents, open);
+      },
+      newDrawing: (seq) => {
+        if (currentShot(seq) !== null) {
+          shot = null;
+          screenshotCard.hide({ returnFocus: false });
+          newDrawing();
+        }
+      },
+      newWindowLink: (seq) => {
+        if (currentShot(seq) !== null) {
+          shot = null;
+          screenshotCard.hide({ returnFocus: false });
+          openPicker(null);
+        }
+      },
+      openShelf: (seq) => {
+        if (currentShot(seq) !== null) {
+          shot = null;
+          screenshotCard.hide({ returnFocus: false });
+          void showShelf();
+        }
+      },
       tutorial: (action) => {
         tutorial.act("screenshot", action);
       },
@@ -2447,7 +3023,7 @@ const start = async (): Promise<void> => {
         }
 
         shot = null;
-        screenshotCard.hide();
+        screenshotCard.hide({ returnFocus: true });
         void (async () => {
           try {
             await writeFile(
@@ -2465,6 +3041,9 @@ const start = async (): Promise<void> => {
           }
         })();
       },
+      selectSection: (id) => {
+        controller.apply({ id, type: "selectSection" });
+      },
       startDrag: (seq) => {
         const current = currentShot(seq);
 
@@ -2481,6 +3060,12 @@ const start = async (): Promise<void> => {
           icon: current.image.resize({ width: 128 }),
         });
       },
+      captioned: (on) => {
+        screenshotCard.captioned(on);
+      },
+      typing: (active) => {
+        screenshotCard.typing(active);
+      },
     },
     {
       appOrigin: appOrigin(),
@@ -2492,6 +3077,345 @@ const start = async (): Promise<void> => {
 
   screenshotCard.onView((view) => {
     screenshotServer.emit("view", view);
+
+    if (view === null) {
+      shot = null;
+    }
+  });
+
+  const submitCapture = ({
+    description,
+    due,
+    keepSelection,
+    sectionId,
+    seq,
+    steps,
+    text,
+  }: CaptureDetails & {
+    readonly keepSelection: boolean;
+    readonly sectionId: SectionId;
+    readonly seq: number;
+    readonly text: string;
+  }): CaptureSubmitResult => {
+    // Apply what the Description, Next Steps and Due fields hold to the item just added.
+    const applyDetails = (
+      id: ItemId | null,
+      explicit: string | undefined
+    ): void => {
+      if (id !== null) {
+        for (const op of detailOps(
+          id,
+          { description: explicit, due, steps },
+          randomUUID
+        )) {
+          controller.apply(op);
+        }
+      }
+    };
+
+    if (pendingCapture?.seq !== seq) {
+      return { message: "This capture is no longer active.", ok: false };
+    }
+
+    if (pendingCapture.selection !== null && keepSelection) {
+      const id = controller.apply({
+        context: pendingCapture.selection.context,
+        description: mergeDescription(text, description ?? ""),
+        html: pendingCapture.selection.html,
+        sectionId,
+        text: pendingCapture.selection.text,
+        type: "addText",
+        via: "selection",
+      });
+
+      // The explicit Description already went into the merged one.
+      applyDetails(id, undefined);
+
+      endCapture();
+      captureWindow.hide({ returnFocus: true });
+      tutorial.complete(SHELF_TASK_IDS.doubleShift);
+
+      if (id !== null) {
+        e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
+      }
+
+      if (shelf.isVisible()) {
+        if (id !== null) {
+          controller.focus(id);
+        }
+      } else {
+        toast.show(
+          `Saved to ${sectionNameFor(sectionId)}`,
+          "done",
+          id ?? undefined
+        );
+      }
+
+      return { ok: true };
+    }
+
+    const entry = parseComposer(text);
+
+    if (entry.kind === "empty") {
+      return { message: "", ok: false };
+    }
+
+    if (entry.kind === "section") {
+      controller.apply({ name: entry.name, type: "addSection" });
+
+      return { keepOpen: true, ok: true };
+    }
+
+    const id = controller.apply({
+      context: null,
+      html: null,
+      sectionId,
+      text: entry.text.slice(0, TEXT_MAX),
+      type: "addText",
+      via: "typed",
+    });
+
+    applyDetails(id, description);
+
+    endCapture();
+    captureWindow.hide({ returnFocus: true });
+
+    if (id !== null) {
+      e2eLog("itemAdded", { itemId: id, kind: "text", via: "typed" });
+    }
+
+    if (shelf.isVisible()) {
+      if (id !== null) {
+        controller.focus(id);
+      }
+    } else {
+      toast.show(
+        `Saved to ${sectionNameFor(sectionId)}`,
+        "done",
+        id ?? undefined
+      );
+    }
+
+    return { ok: true };
+  };
+
+  /** Sends a menu choice to the shelf, showing it first, since it acts on the shelf's own state. */
+  const commandShelf = async (command: ShelfCommand): Promise<void> => {
+    if (!shelf.isFocused()) {
+      await showShelf();
+    }
+
+    sendCommand?.(command);
+  };
+
+  const captureServer = serveContract(
+    captureContract,
+    {
+      addFiles: async (paths) => {
+        const { lastId, result } = await addFilePaths(paths);
+
+        if (result.ok) {
+          // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file.
+          if (shelf.isVisible()) {
+            if (lastId !== null) {
+              controller.focus(lastId);
+            }
+          } else {
+            const count = paths.length;
+
+            toast.show(
+              count === 1 ? "Added 1 file" : `Added ${count} files`,
+              "done",
+              lastId ?? undefined
+            );
+          }
+        }
+
+        return result;
+      },
+      attachFiles: ({ draft, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return;
+        }
+
+        const stashed = stashDraft(draft);
+
+        pendingCapture = null;
+        captureWindow.hide({ returnFocus: false });
+        void (async () => {
+          // A cancel goes straight back to the draft; added files leave it for the next open.
+          if (!(await pickFiles()) && stashed && !captureWindow.isVisible()) {
+            openCapture(null);
+          }
+        })();
+      },
+      dismiss: (seq) => {
+        if (pendingCapture?.seq === seq) {
+          endCapture();
+          captureWindow.hide({ returnFocus: true });
+        }
+      },
+      fitHeight: captureWindow.fitHeight,
+      getView: () => captureWindow.view(),
+      menuOpen: (open) => {
+        menus.set(captureWindow.webContents, open);
+      },
+      newDrawing: ({ draft, seq }) => {
+        if (pendingCapture?.seq === seq) {
+          stashDraft(draft);
+          pendingCapture = null;
+          captureWindow.hide({ returnFocus: false });
+          newDrawing();
+        }
+      },
+      newWindowLink: ({ draft, seq }) => {
+        if (pendingCapture?.seq === seq) {
+          stashDraft(draft);
+          pendingCapture = null;
+          captureWindow.hide({ returnFocus: false });
+          openPicker(null);
+        }
+      },
+      openShelf: ({ draft, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return;
+        }
+
+        // The shelf's composer takes plain text only: with details or a kept selection, Capture stays up beside it.
+        if (
+          (draft.details !== null && hasDetails(draft.details)) ||
+          (draft.keepSelection && pendingCapture.selection !== null)
+        ) {
+          void showShelf();
+
+          return;
+        }
+
+        // A trailing #tag picks the section the note goes to, as a save would.
+        const found = sectionTag(draft.text, captureSections().sections);
+        const text = found?.text ?? draft.text;
+        const hasDraft = text.trim() !== "";
+
+        // The walkthrough swallows shelf commands: capture stays, keeping the draft.
+        if (hasDraft && tutorial.walking()) {
+          return;
+        }
+
+        if (found !== null) {
+          controller.apply({ id: found.sectionId, type: "selectSection" });
+        }
+
+        // Capture hides only once the shelf has the draft; a failure leaves it open with the draft.
+        void (async () => {
+          try {
+            await commandShelf(
+              hasDraft ? { kind: "newNote", text } : { kind: "newNote" }
+            );
+          } catch (error) {
+            logRejected("openShelf", String(error));
+
+            return;
+          }
+
+          if (pendingCapture?.seq === seq) {
+            endCapture();
+            captureWindow.hide({ returnFocus: false });
+          }
+        })();
+      },
+      pasteImage: async ({ bytes, note, sectionId, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return { message: "This capture is no longer active.", ok: false };
+        }
+
+        const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+
+        if (image.isEmpty()) {
+          return {
+            message: "The pasted data is not an image Inset can read.",
+            ok: false,
+          };
+        }
+
+        const id = await saveImageItem({
+          image,
+          note,
+          sectionId,
+          via: "paste",
+        });
+
+        // The note went on the picture; the page clears it and keeps the details and the selection.
+        if (shelf.isVisible()) {
+          if (id !== null) {
+            controller.focus(id);
+          }
+        } else {
+          toast.show(
+            `Saved to ${sectionNameFor(sectionId)}`,
+            "done",
+            id ?? undefined
+          );
+        }
+
+        return { ok: true };
+      },
+      createSection: ({ name }) => {
+        controller.apply({ name, type: "addSection" });
+      },
+      selectSection: (id) => {
+        controller.apply({ id, type: "selectSection" });
+      },
+      setHasDraft: captureWindow.setHasDraft,
+      stashDraft: ({ draft, request, sectionId, seq }) => {
+        // Only the answer to the ask now waiting counts.
+        if (pendingCapture?.seq === seq && request === draftRequest) {
+          draftReply?.({ draft, sectionId });
+        }
+      },
+      // `draft` is the raw text (its #tag too) and details, kept aside; `note` and `sectionId` are what is saved.
+      takeScreenshot: async ({ draft, note, sectionId, seq }) => {
+        if (pendingCapture?.seq !== seq) {
+          return { message: "This capture is no longer active.", ok: false };
+        }
+
+        if (screenshotInFlight) {
+          return { message: "", ok: false };
+        }
+
+        // Before the draft is put aside: a refusal leaves nothing stashed behind.
+        const refused = refuseWithoutScreenAccess();
+
+        if (refused !== null) {
+          return refused;
+        }
+
+        return await takeScreenshot({
+          details: draft.details,
+          note: note ?? "",
+          sectionId,
+          stash: stashDraft(draft, sectionId) ? captureStash : null,
+        });
+      },
+      submit: submitCapture,
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => captureWindow.webContents,
+    }
+  );
+
+  sendCaptureCommand = (command) => {
+    captureServer.emit("command", command);
+  };
+
+  captureWindow.onView((view) => {
+    captureServer.emit("view", view);
+
+    if (view === null) {
+      pendingCapture = null;
+    }
   });
 
   const toastServer = serveContract(
@@ -2610,15 +3534,6 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Sends a menu choice to the shelf, showing it first, since it acts on the shelf's own state. */
-  const commandShelf = async (command: ShelfCommand): Promise<void> => {
-    if (!shelf.isFocused()) {
-      await showShelf();
-    }
-
-    sendCommand(command);
-  };
-
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
       quitHold.request(() => {
@@ -2685,7 +3600,13 @@ const start = async (): Promise<void> => {
               }
             },
             closeWindow: () => {
-              if (drawing.isFocused()) {
+              if (captureWindow.isFocused()) {
+                endCapture();
+                captureWindow.hide({ returnFocus: true });
+              } else if (screenshotCard.isFocused()) {
+                shot = null;
+                screenshotCard.hide({ returnFocus: true });
+              } else if (drawing.isFocused()) {
                 drawing.requestClose();
               } else if (onboardingWindow.isFocused()) {
                 onboarding.close();
@@ -2705,6 +3626,10 @@ const start = async (): Promise<void> => {
               // Try it: the ⌘C that Double Shift sends copies the onboarding's sample text.
               if (onboardingWindow.isFocused()) {
                 onboardingWindow.webContents.copy();
+              } else if (captureWindow.isFocused()) {
+                captureWindow.webContents.copy();
+              } else if (screenshotCard.isFocused()) {
+                screenshotCard.webContents.copy();
               } else if (archiveWindow.isFocused()) {
                 archiveServer.emit("command", { kind: "copy" });
               } else {
@@ -2736,9 +3661,18 @@ const start = async (): Promise<void> => {
                 BrowserWindow.getFocusedWindow()?.webContents.selectAll();
               }
             },
-            newDrawing,
+            newDrawing: () => {
+              if (captureWindow.isFocused()) {
+                sendCaptureCommand?.({ kind: "newDrawing" });
+              } else {
+                newDrawing();
+              }
+            },
             newNote: () => {
-              void commandShelf({ kind: "newNote" });
+              // Quick Capture already is a new note.
+              if (!captureWindow.isFocused()) {
+                void commandShelf({ kind: "newNote" });
+              }
             },
             field: (field) => {
               // The drawing window has no fields: its ⌘D duplicates the selection, as in Excalidraw.
@@ -2751,12 +3685,43 @@ const start = async (): Promise<void> => {
                 ) {
                   drawingServer.emit("edit", "duplicate");
                 }
+              } else if (captureWindow.isFocused()) {
+                // Quick Capture holds the note: its page adds the field, instead of the shelf popping over it.
+                sendCaptureCommand?.({ kind: field });
               } else {
                 void commandShelf({ field, kind: "field" });
               }
             },
             newWindowLink: () => {
-              openPicker(null);
+              if (captureWindow.isFocused()) {
+                sendCaptureCommand?.({ kind: "newWindowLink" });
+              } else {
+                openPicker(null);
+              }
+            },
+            takeScreenshot: () => {
+              // A visible capture, focused or not, holds a note: its page supplies it.
+              if (captureWindow.isVisible()) {
+                // The page answers with its own takeScreenshot, carrying the note.
+                sendCaptureCommand?.({ kind: "takeScreenshot" });
+              } else {
+                void takeScreenshot(null);
+              }
+            },
+            attachFiles: () => {
+              if (captureWindow.isFocused()) {
+                // The page answers with its own attachFiles(seq), which hides it.
+                sendCaptureCommand?.({ kind: "attachFiles" });
+
+                return;
+              }
+
+              if (screenshotCard.isFocused()) {
+                shot = null;
+                screenshotCard.hide({ returnFocus: false });
+              }
+
+              void pickFiles();
             },
             showShortcuts: () => {
               void commandShelf({ kind: "shortcuts" });
@@ -2806,6 +3771,10 @@ const start = async (): Promise<void> => {
             undo: () => {
               if (drawing.isFocused()) {
                 drawingServer.emit("edit", "undo");
+              } else if (captureWindow.isFocused()) {
+                captureWindow.webContents.undo();
+              } else if (screenshotCard.isFocused()) {
+                screenshotCard.webContents.undo();
               } else if (archiveWindow.isFocused()) {
                 archiveServer.emit("command", { kind: "undo" });
               } else {
@@ -2826,11 +3795,34 @@ const start = async (): Promise<void> => {
     }
   };
 
+  const refreshFloatingViews = (): void => {
+    const captureView = captureWindow.view();
+
+    if (captureView !== null) {
+      captureWindow.update({
+        ...captureView,
+        ...captureSections(),
+        shortcuts: addMenuShortcuts(),
+      });
+    }
+
+    const screenshotView = screenshotCard.view();
+
+    if (screenshotView !== null) {
+      screenshotCard.update({
+        ...screenshotView,
+        ...captureSections(),
+        shortcuts: addMenuShortcuts(),
+      });
+    }
+  };
+
   refreshAppMenu();
   shortcutsChanged = () => {
     emitTutorial();
     refreshAppMenu();
     refreshTray();
+    refreshFloatingViews();
     shelfServer.emit("shortcuts", shortcutsView());
   };
 
@@ -2897,6 +3889,7 @@ const start = async (): Promise<void> => {
   });
   controller.subscribe(() => {
     shelfServer.emit("view", controller.view());
+    refreshFloatingViews();
     archiveServer.emit("view", archiveView());
     refreshTray();
     refreshAppMenu();
@@ -3154,6 +4147,7 @@ const start = async (): Promise<void> => {
     archiveWindow.load(),
     changelogWindow.load(),
     toast.load(),
+    captureWindow.load(),
     screenshotCard.load(),
     drawing.load(),
     settingsWindow.load(),

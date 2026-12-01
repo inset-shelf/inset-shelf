@@ -209,6 +209,7 @@ if (page === "shelf") {
 
   /** Keyboard Shortcuts' keys, as main keeps them: `shortcuts` in a scene's data changes some. */
   const DEFAULT_KEYS = {
+    attachFiles: "Shift+CommandOrControl+U",
     captureSelection: "DoubleShift",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
@@ -226,6 +227,7 @@ if (page === "shelf") {
     settings: "CommandOrControl+,",
     shortcuts: "CommandOrControl+/",
     steps: "Shift+CommandOrControl+S",
+    takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
   };
 
@@ -452,6 +454,41 @@ if (page === "drawing") {
       setDirty: (dirty) => {
         globalThis.__dirty.push(dirty);
       },
+    },
+    nothing
+  );
+}
+
+if (page === "capture") {
+  globalThis.insetCapture = withFallback(
+    {
+      createSection: logged("createSection", nothing),
+      dismiss: logged("dismiss", nothing),
+      fitHeight: nothing,
+      getView: resolved(data.view),
+      menuOpen: nothing,
+      on,
+      selectSection: logged("selectSection", nothing),
+      setHasDraft: nothing,
+      submit: logged("submit", ok),
+    },
+    nothing
+  );
+  globalThis.insetFiles = { add: () => Promise.resolve(null) };
+}
+
+if (page === "screenshot") {
+  globalThis.insetScreenshot = withFallback(
+    {
+      addToShelf: logged("addToShelf", nothing),
+      annotate: logged("annotate", nothing),
+      copy: logged("copy", nothing),
+      dismiss: logged("dismiss", nothing),
+      getTutorial: resolved(data.tutorial),
+      getView: resolved(data.view),
+      on,
+      selectSection: logged("selectSection", nothing),
+      tutorial: logged("tutorial", nothing),
     },
     nothing
   );

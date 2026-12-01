@@ -27,6 +27,7 @@ import {
   listHtmlWithImage,
   NO_META,
   parseComposer,
+  sectionTag,
   parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
@@ -109,6 +110,72 @@ describe(parseComposer, () => {
       text: "# Title\nbody",
     });
     expect(parseComposer("  \n ")).toStrictEqual({ kind: "empty" });
+  });
+});
+
+const tagId = (n: number) =>
+  SectionIdSchema.parse(
+    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+  );
+
+describe(sectionTag, () => {
+  const sections = [
+    { id: tagId(1), name: "Work" },
+    { id: tagId(2), name: "Work Stuff" },
+    { id: tagId(3), name: "Ideas" },
+  ];
+
+  it("matches a trailing #Section and strips it", () => {
+    expect(sectionTag("buy milk #Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "buy milk",
+    });
+  });
+
+  it("matches case-insensitively and returns the real name", () => {
+    expect(sectionTag("x #iDeAs", sections)?.name).toBe("Ideas");
+  });
+
+  it("picks the longest matching name", () => {
+    expect(sectionTag("x #Work Stuff", sections)).toStrictEqual({
+      name: "Work Stuff",
+      sectionId: tagId(2),
+      text: "x",
+    });
+    expect(sectionTag("x #Work", sections)?.sectionId).toBe(tagId(1));
+  });
+
+  it("needs whitespace or the start before the #", () => {
+    expect(sectionTag("C#Ideas", sections)).toBeNull();
+    expect(sectionTag("issue#Work", sections)).toBeNull();
+  });
+
+  it("leaves the whole-text # Name command alone", () => {
+    expect(sectionTag("# Ideas", sections)).toBeNull();
+    expect(sectionTag("x # Ideas", sections)).toBeNull();
+  });
+
+  it("ignores unknown names", () => {
+    expect(sectionTag("x #Nope", sections)).toBeNull();
+    expect(sectionTag("x #Ideas more", sections)).toBeNull();
+  });
+
+  it("only looks at the end of the last line", () => {
+    expect(sectionTag("a\nb #Ideas", sections)?.text).toBe("a\nb");
+    expect(sectionTag("a #Ideas\nb", sections)).toBeNull();
+  });
+
+  it("ignores trailing whitespace", () => {
+    expect(sectionTag("x #Ideas  \n ", sections)?.text).toBe("x");
+  });
+
+  it("accepts tag-only text with an empty body", () => {
+    expect(sectionTag("#Ideas", sections)).toStrictEqual({
+      name: "Ideas",
+      sectionId: tagId(3),
+      text: "",
+    });
   });
 });
 
@@ -279,6 +346,126 @@ describe(applyOp, () => {
       ]).doc.items[0]
     ).toMatchObject({
       note: "Total ignores the discount",
+    });
+  });
+
+  it("adds text with a description and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          description: "  Check pricing tier  ",
+          html: null,
+          sectionId: INBOX,
+          text: "Selected quote",
+          type: "addText",
+          via: "selection",
+        },
+        {
+          context: null,
+          description: "  Ignored unknown section  ",
+          html: null,
+          sectionId: unknownId,
+          text: "Falls back to active",
+          type: "addText",
+          via: "selection",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      description: "Check pricing tier",
+      kind: "text",
+      sectionId: INBOX,
+      text: "Selected quote",
+      via: "selection",
+    });
+    expect(doc.items[1]).toMatchObject({
+      description: "Ignored unknown section",
+      kind: "text",
+      sectionId: laterId,
+      text: "Falls back to active",
+    });
+  });
+
+  it("adds images with a note and target section, falling back to activeSectionId for unknown sections", () => {
+    const e = env();
+
+    const withLater = apply(
+      start,
+      [{ name: "Later", type: "addSection" }],
+      e
+    ).doc;
+
+    const laterId = withLater.sections[1]?.id;
+    const unknownId = SectionIdSchema.parse(uuid(99));
+
+    if (laterId === undefined) {
+      throw new Error("missing Later section");
+    }
+
+    const image = {
+      file: `${uuid(51)}.png`,
+      heightPx: 400,
+      pixelsPerDip: 1,
+      widthPx: 600,
+    };
+
+    const { doc } = apply(
+      withLater,
+      [
+        {
+          context: null,
+          image,
+          note: "  Layout spacing bug  ",
+          pins: [],
+          sectionId: INBOX,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+        {
+          context: null,
+          image,
+          note: "  Fallback section  ",
+          pins: [],
+          sectionId: unknownId,
+          source: null,
+          type: "addImage",
+          via: "screenshot",
+        },
+      ],
+      e
+    );
+
+    expect(doc.items[0]).toMatchObject({
+      kind: "image",
+      note: "Layout spacing bug",
+      sectionId: INBOX,
+      via: "screenshot",
+    });
+    expect(doc.items[1]).toMatchObject({
+      kind: "image",
+      note: "Fallback section",
+      sectionId: laterId,
+      via: "screenshot",
     });
   });
 

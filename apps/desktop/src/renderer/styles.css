@@ -167,12 +167,12 @@ body:has(.shelf-panel),
 /*
  * The shelf on Windows: the window is transparent and the page draws the
  * panel, rounded so its corners run parallel to the fields 8 px inside it.
- * Outside any layer, so it wins over the panel's macOS rounding. The
- * screenshot card's window is transparent too, around its rounded card,
- * and stays so between cards.
+ * Outside any layer, so it wins over the panel's macOS rounding. Floating
+ * capture and screenshot cards have transparent windows on every platform.
  */
 [data-platform="windows"] body:has(.shelf-panel),
-[data-platform="windows"] body.screenshot-page {
+body.capture-page,
+body.screenshot-page {
   background: transparent;
 }
 
