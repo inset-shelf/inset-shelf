@@ -10041,14 +10041,11 @@ const SCENES: readonly Scene[] = [
         "captureSelection"
       ).textContent();
 
+      // The row itself: every box around the sheet holds this label too.
       const again = await page
-        .locator("div", {
-          has: page.locator("dt", {
-            hasText: "Say why, while its notice shows",
-          }),
-        })
+        .locator("dt", { hasText: "Say why, while its notice shows" })
+        .locator("xpath=..")
         .locator("kbd")
-        .last()
         .textContent();
 
       return capture !== null && again === `${capture} again`
