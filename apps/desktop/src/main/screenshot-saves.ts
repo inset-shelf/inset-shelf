@@ -423,13 +423,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    * holds, a write on its way holds or the user changed; `free` turned those
    * presses away in this same turn.
    */
-  const toRow = (at: Standing): ItemId | null =>
+  const toRow = (at: Standing, caption: ShotCaption): ItemId | null =>
     at.state === "placed" && at.placed.to === "item"
-      ? deps.attachmentToRow(
-          at.placed.item,
-          at.placed.attachment,
-          held?.caption ?? {}
-        )
+      ? deps.attachmentToRow(at.placed.item, at.placed.attachment, caption)
       : null;
 
   /** The same move the other way: the screenshot's own row becomes an attachment of `id`. */
@@ -566,7 +562,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
         // Nowhere yet, its picture is written and it is added; on an item, it moves from there.
         const id =
-          at === null ? await deps.addItem(now.shot, now.caption) : toRow(at);
+          at === null
+            ? await deps.addItem(now.shot, now.caption)
+            : toRow(at, now.caption);
 
         const row = id === null ? undefined : deps.item(id);
 
