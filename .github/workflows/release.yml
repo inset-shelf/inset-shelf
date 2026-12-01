@@ -32,16 +32,14 @@ on:
         type: boolean
         default: false
 
-# Nightlies wait for each other. Each pushed stable tag, and each stable version
-# started by hand from a branch, gets a group of its own, so a nightly never
-# holds up a stable release: a group keeps one pending run, and the next queued
-# nightly would cancel a waiting one. A tag push and a run started by hand for
-# the same version don't need to wait for each other, because only one of them
-# can create the tag (see the claim job). Dry runs wait only for dry runs of the
-# same branch, so one never replaces a release waiting to start. A running
-# release is never cancelled.
+# Nightlies wait for each other. Every stable run of one version, pushed tag or
+# started by hand from any branch, waits for the others, so two never upload to
+# the same release at once, and a nightly never holds up a stable release: a
+# group keeps one pending run, so the next queued nightly would cancel a waiting
+# one. Dry runs wait only for dry runs of the same branch, so one never replaces
+# a release waiting to start. A running release is never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && github.ref || inputs.channel == 'stable' && format('stable-{0}-v{1}', github.ref, inputs.version) || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && format('stable-{0}', github.ref_name) || inputs.channel == 'stable' && format('stable-v{0}', inputs.version) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -241,6 +239,7 @@ jobs:
     # The claim job is skipped unless a stable release started by hand needs it.
     if: |
       !cancelled()
+      && needs.resolve.result == 'success'
       && needs.resolve.outputs.build == 'true'
       && (needs.claim.result == 'success' || needs.claim.result == 'skipped')
     strategy:
