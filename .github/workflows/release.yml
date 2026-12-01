@@ -2,7 +2,7 @@ name: Release
 
 # Two channels publish here. A stable release starts from a pushed vX.Y.Z tag,
 # or from running this workflow on main with channel stable and the version
-# typed to confirm it; publishing that release creates the tag. A nightly builds
+# typed to confirm it; that run tags main before it builds. A nightly builds
 # main once a day when the app changed since the last release, or when someone
 # runs this workflow and main has a commit no release has. A dry run builds any
 # branch and publishes nothing. Pushes to main and pull requests are built and
@@ -32,16 +32,16 @@ on:
         type: boolean
         default: false
 
-# Nightlies wait for each other, and each stable version gets a group of its
-# own, so a nightly never holds up a stable release. A stable run started by
-# hand on main joins the group its tag push would have, never nightly: a group
-# keeps one pending run, so the next queued nightly would cancel a waiting stable
-# release. One started on another branch, which Resolve refuses, gets a group of
-# its own, so it can't replace a release waiting to start. Dry runs wait only
-# for dry runs of the same branch, for the same reason. A running release is
-# never cancelled.
+# Nightlies wait for each other. Each pushed stable tag, and each stable version
+# started by hand from a branch, gets a group of its own, so a nightly never
+# holds up a stable release: a group keeps one pending run, and the next queued
+# nightly would cancel a waiting one. A tag push and a run started by hand for
+# the same version don't need to wait for each other, because only one of them
+# can create the tag (see the claim job). Dry runs wait only for dry runs of the
+# same branch, so one never replaces a release waiting to start. A running
+# release is never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || inputs.channel == 'stable' && github.ref == 'refs/heads/main' && format('refs/tags/v{0}', inputs.version) || inputs.channel == 'stable' && format('stable-{0}-v{1}', github.ref, inputs.version) || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && github.ref || inputs.channel == 'stable' && format('stable-{0}-v{1}', github.ref, inputs.version) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -58,6 +58,7 @@ jobs:
     outputs:
       build: ${{ steps.resolve.outputs.build }}
       channel: ${{ steps.resolve.outputs.channel }}
+      claim: ${{ steps.resolve.outputs.claim }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
       version: ${{ steps.resolve.outputs.version }}
     steps:
@@ -105,25 +106,27 @@ jobs:
               echo "::error::Stable releases build main. Start a dry run to try another branch."
               exit 1
             fi
-            # Publish claims the tag, so a published release or a tag on another
-            # commit means this version is out already, or someone pushed its tag by
-            # hand. A tag on this commit with no published release is this commit's
-            # own claim from a run that failed after it, so the release goes on. A
-            # dry run publishes nothing, so it only warns, as it skips the nightly's
-            # check.
+            # A published release, or the tag on another commit, means this version
+            # is out already or someone pushed its tag by hand. The tag on this
+            # commit with no published release is this commit's own, from a run that
+            # failed after tagging, so the release goes on. The claim job checks
+            # again when it tags; this only stops before the build. A dry run
+            # publishes nothing, so it only warns, as it skips the nightly's check.
             already=""
             if grep -qx "v$version" "$published"; then
-              already="A published release already has v$version."
+              already="A published release already has v$version. Bump the version in a pull request to release again."
             elif [ -n "$(git ls-remote origin "refs/tags/v$version")" ]; then
-              # The commit API peels an annotated tag to its commit.
-              tagged="$(gh api "repos/$GH_REPO/commits/v$version" --jq .sha)"
-              [ "$tagged" = "$GITHUB_SHA" ] || already="The tag v$version already exists, on $tagged."
+              # refs/tags/ names the tag, not a branch of the same name; the commits
+              # API peels an annotated tag to its commit.
+              tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$version" --jq .sha)"
+              [ "$tagged" = "$GITHUB_SHA" ] \
+                || already="The tag v$version is on $tagged. If a run of that commit failed, use Re-run failed jobs on it."
             fi
             if [ -n "$already" ]; then
               if [ "$DRY_RUN" = true ]; then
                 echo "::warning::$already A real run would stop here."
               else
-                echo "::error::$already Bump the version in a pull request to release again."
+                echo "::error::$already"
                 exit 1
               fi
             fi
@@ -158,10 +161,17 @@ jobs:
             fi
           fi
 
-          echo "$channel $version, build: $build, dry run: $DRY_RUN"
+          # A stable release started by hand has no tag yet: the claim job makes it.
+          claim=false
+          if [ "$channel" = stable ] && [ "$GITHUB_EVENT_NAME" != push ] && [ "$DRY_RUN" != true ]; then
+            claim=true
+          fi
+
+          echo "$channel $version, build: $build, dry run: $DRY_RUN, tag first: $claim"
           {
             echo "build=$build"
             echo "channel=$channel"
+            echo "claim=$claim"
             echo "dry_run=$DRY_RUN"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
@@ -184,10 +194,55 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # A stable release started by hand tags the commit it builds before anything is
+  # built or uploaded, so from then on it is released exactly like a pushed tag.
+  # Creating a ref fails when it exists, so of two runs, or a run and a pushed
+  # tag, only one gets the version, and the other stops here with nothing
+  # uploaded. A run that fails later leaves the tag on its commit: Re-run failed
+  # jobs finishes it. A tag GITHUB_TOKEN creates starts no workflow, so the
+  # release never runs twice. The job writes to the repository and runs no
+  # action, so no third-party code ever holds a token that can write.
+  claim:
+    name: Tag the release
+    needs: resolve
+    if: needs.resolve.outputs.claim == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.resolve.outputs.version }}
+    steps:
+      - name: Tag ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # A tag that exists already is fine only on this commit: a re-run of this
+          # release. Whatever the API answered, the tag itself decides.
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
+            > /dev/null 2> "$RUNNER_TEMP/claim.err" || true
+          # refs/tags/ names the tag, not a branch of the same name; the commits API
+          # peels an annotated tag to its commit.
+          tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2> /dev/null || true)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            cat "$RUNNER_TEMP/claim.err" >&2
+            if [ -n "$tagged" ]; then
+              echo "::error::$TAG is on $tagged, so this run of $GITHUB_SHA can't release it."
+            else
+              echo "::error::Couldn't create $TAG on $GITHUB_SHA."
+            fi
+            exit 1
+          fi
+          echo "$TAG is on $GITHUB_SHA."
+
   package:
     name: Package (${{ matrix.name }})
-    needs: resolve
-    if: needs.resolve.outputs.build == 'true'
+    needs: [resolve, claim]
+    # The claim job is skipped unless a stable release started by hand needs it.
+    if: |
+      !cancelled()
+      && needs.resolve.outputs.build == 'true'
+      && (needs.claim.result == 'success' || needs.claim.result == 'skipped')
     strategy:
       fail-fast: true
       matrix:
@@ -272,7 +327,11 @@ jobs:
   publish:
     name: Publish
     needs: [resolve, package]
-    if: needs.resolve.outputs.dry_run != 'true'
+    # A skipped claim job would skip this job too, so it checks package itself.
+    if: |
+      !cancelled()
+      && needs.package.result == 'success'
+      && needs.resolve.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     # Writes to the repository. It never sees the signing key and runs no setup action.
     permissions:
@@ -337,30 +396,19 @@ jobs:
               exit 0
               ;;
           esac
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if [ "$draft" = missing ]; then
-              gh release create "$TAG" --verify-tag --draft --latest=false \
-                --title "Inset Shelf $TAG" --notes-file notes/notes.md
-            fi
-          else
-            # A run that fails before publishing leaves no tag. A tag GITHUB_TOKEN
-            # creates starts no workflow, so a stable release started by hand never
-            # runs a second time.
-            case "$draft" in
-              missing)
-                gh release create "$TAG" --target "$GITHUB_SHA" --draft \
-                  --prerelease="$([ "$CHANNEL" = nightly ] && echo true || echo false)" --latest=false \
+          case "$draft" in
+            missing)
+              # Every stable release has its tag by now: pushed, or made by the claim job.
+              if [ "$CHANNEL" = stable ]; then
+                gh release create "$TAG" --verify-tag --draft --latest=false \
                   --title "Inset Shelf $TAG" --notes-file notes/notes.md
-                ;;
-              true)
-                # A draft an earlier failed run left for another commit would put this
-                # build's files on that commit's tag. A re-run keeps its commit.
-                target="$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)"
-                [ "$target" = "$GITHUB_SHA" ] \
-                  || { echo "::error::The draft $TAG targets $target, not $GITHUB_SHA. Delete the draft to release this commit."; exit 1; }
-                ;;
-            esac
-          fi
+              else
+                # Publishing the draft creates the tag on the commit this run built.
+                gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
+              fi
+              ;;
+          esac
           gh release upload "$TAG" dist/* --clobber
           # Resolve refused this commit when a release already had it, but a stable
           # release can publish while a nightly packages or uploads, and a re-run keeps
@@ -389,21 +437,6 @@ jobs:
                   exit 1
                   ;;
               esac
-            fi
-          fi
-          # A stable release started by hand claims its tag on the commit it built
-          # before it goes public. Publishing a draft on a tag that already exists
-          # ignores the draft's target, so a tag someone pushed meanwhile would
-          # otherwise carry this build's files. Creating a ref fails when it exists,
-          # so of two runs only one claims it, and a re-run finds its own claim.
-          if [ "$CHANNEL" = stable ] && [ "$GITHUB_EVENT_NAME" != push ]; then
-            if ! gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
-              > /dev/null 2> "$RUNNER_TEMP/claim.err"; then
-              grep -q 'HTTP 422' "$RUNNER_TEMP/claim.err" || { cat "$RUNNER_TEMP/claim.err" >&2; exit 1; }
-              # The commit API peels an annotated tag to its commit.
-              tagged="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
-              [ "$tagged" = "$GITHUB_SHA" ] \
-                || { echo "::error::$TAG already exists on $tagged, so this build of $GITHUB_SHA can't publish under it."; exit 1; }
             fi
           fi
           # Sets the pre-release flag again, so a reused draft can't change the channel.
@@ -491,7 +524,11 @@ jobs:
   promote:
     name: Promote Latest
     needs: [resolve, publish]
-    if: needs.resolve.outputs.channel == 'stable'
+    # A skipped claim job would skip this job too, so it checks publish itself.
+    if: |
+      !cancelled()
+      && needs.publish.result == 'success'
+      && needs.resolve.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     concurrency:
       group: release-promote-latest
