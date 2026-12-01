@@ -402,6 +402,35 @@ describe(followSnips, () => {
     await expect(again).resolves.toBe("snip");
   });
 
+  it("takes the snip at its second change under no owner, once the clipboard moved past its first before the read", async () => {
+    const clipboard = slowClipboard();
+    const take = followSnips(clipboard.read, atOnce);
+
+    const first = take(line(SNIPPING_TOOL, 412));
+    const unowned = take(line(null, 413));
+
+    clipboard.finish("snip", 413);
+
+    await expect(first).resolves.toBeNull();
+    await expect(unowned).resolves.toBe("snip");
+  });
+
+  it("reads no change under no owner before any snip, or after another program's change that followed the snip", async () => {
+    const read: number[] = [];
+
+    const take = followSnips(async (seq) => {
+      read.push(seq);
+
+      return await Promise.resolve("copied image");
+    }, atOnce);
+
+    await take(line(null, 410));
+    await take(line(SNIPPING_TOOL, 412));
+    await take(line(BROWSER, 414));
+    await expect(take(line(null, 415))).resolves.toBeNull();
+    expect(read).toStrictEqual([412]);
+  });
+
   it("takes a snip made after another program's change, as a copy from Inset Shelf is", async () => {
     const take = followSnips(async () => await Promise.resolve("snip"), atOnce);
 
