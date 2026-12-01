@@ -7472,6 +7472,46 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // With one card open, Escape on another card's menu hands the keyboard back to that card: ⌘C copies it, not the open one.
+    act: async (page) => {
+      await archiveCard(page, 10).locator("[data-archive-toggle]").click();
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await page.waitForTimeout(100);
+    },
+    check: async (page) => {
+      await page.evaluate(`globalThis.__emit("command", { kind: "copy" })`);
+
+      const sent = await calls(page);
+
+      const copied = sent
+        .filter((each) => each.call === "copy")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(copied, [uuid(12)])) {
+        return `⌘C after Escape on a card's menu should copy that card, copied ${JSON.stringify(copied)}`;
+      }
+
+      // Restore from the menu still hands the keyboard to the card after it.
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Restore" }).click();
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await page.waitForTimeout(100);
+
+      return (await archiveCard(page, 13).evaluate((card) =>
+        card.contains(document.activeElement)
+      ))
+        ? null
+        : "Restore from a card's menu should put the keyboard on the next card";
+    },
+    data: { view: archiveView() },
+    name: "archive-menu-escape",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12).getByRole("button", { name: "More" }).click();

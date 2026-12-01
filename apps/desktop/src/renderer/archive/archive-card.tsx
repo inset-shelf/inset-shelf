@@ -345,6 +345,7 @@ export const ArchiveCard = ({
     <span className={cn("-my-0.5 shrink-0", onReveal(open || copied))}>
       <Button
         aria-label={copied ? "Copied" : "More"}
+        data-archive-more
         onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
 

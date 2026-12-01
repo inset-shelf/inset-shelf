@@ -148,7 +148,14 @@ const undoEntry = (entry: UndoEntry): void => {
 
 interface OpenMenu extends MenuPoint {
   readonly id: ItemId;
+  /** False while it fades out: it still knows its card, to hand the keyboard back. */
+  readonly open: boolean;
 }
+
+const moreOf = (id: ItemId): HTMLElement | null =>
+  document.querySelector<HTMLElement>(
+    `[data-archive-item="${id}"] [data-archive-more]`
+  );
 
 const ItemMenu = ({
   menu,
@@ -170,7 +177,7 @@ const ItemMenu = ({
         onClose();
       }
     }}
-    open={menu !== null}
+    open={menu?.open === true}
   >
     <DropdownMenuTrigger asChild>
       <span
@@ -179,7 +186,17 @@ const ItemMenu = ({
         style={{ "--x": `${menu?.x ?? 0}px`, "--y": `${menu?.y ?? 0}px` }}
       />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align={menu?.align ?? "start"}>
+    <DropdownMenuContent
+      align={menu?.align ?? "start"}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+
+        // Escape leaves the keyboard nowhere; Restore or Delete… has already moved it on.
+        if (menu !== null && document.activeElement === document.body) {
+          moreOf(menu.id)?.focus();
+        }
+      }}
+    >
       {menu === null ? null : (
         <>
           <DropdownMenuItem
@@ -657,7 +674,7 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
                       key={item.id}
                       now={now}
                       onMenu={(point) => {
-                        setMenu({ ...point, id: item.id });
+                        setMenu({ ...point, id: item.id, open: true });
                       }}
                       onOpenLink={(url) => {
                         api.openLink({ id: item.id, url });
@@ -685,7 +702,9 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
       <ItemMenu
         menu={menu}
         onClose={() => {
-          setMenu(null);
+          setMenu((current) =>
+            current === null ? null : { ...current, open: false }
+          );
         }}
         onCopy={copy}
         onDelete={askToDelete}
