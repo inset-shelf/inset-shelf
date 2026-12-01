@@ -12,6 +12,7 @@ import type { Picture } from "@shared/shelf";
 import { nativeImage } from "electron";
 import type { NativeImage } from "electron";
 
+import { containedPath } from "./contained-path";
 import { onDisk } from "./on-disk";
 import { drawPinMarks } from "./pin-mark";
 import { FsErrorSchema } from "./save-error";
@@ -76,6 +77,18 @@ export const createDragStaging = (tempDir: string) => {
   // The same folder as the disk names it: macOS hands the app /var, a link to /private/var, and a drop can name either.
   const roots = [root, path.join(realpathSync.native(tempDir), "Inset Shelf")];
 
+  /** The folder for an item and the file in it; both must stay inside the staging folder. */
+  const target = (id: string, name: string) => {
+    const folder = containedPath(root, id);
+    const file = folder === null ? null : containedPath(folder, name);
+
+    if (folder === null || file === null) {
+      throw new Error("A dragged file's name leaves the staging folder.");
+    }
+
+    return { file, folder };
+  };
+
   return {
     /** True for a file this staging wrote, however the drop spells its path, through any link, so a drag back onto the shelf is not added twice. */
     contains: (file: string): boolean => {
@@ -84,14 +97,14 @@ export const createDragStaging = (tempDir: string) => {
       return roots.some((each) => where.startsWith(`${each}${path.sep}`));
     },
     clear: (id?: string): void => {
-      rmSync(id === undefined ? root : path.join(root, id), {
-        force: true,
-        recursive: true,
-      });
+      const folder = id === undefined ? root : containedPath(root, id);
+
+      if (folder !== null) {
+        rmSync(folder, { force: true, recursive: true });
+      }
     },
     copy: (id: string, name: string, from: string): string => {
-      const folder = path.join(root, id);
-      const file = path.join(folder, name);
+      const { file, folder } = target(id, name);
 
       mkdirSync(folder, { recursive: true });
       copyFileSync(from, file);
@@ -99,8 +112,7 @@ export const createDragStaging = (tempDir: string) => {
       return file;
     },
     write: (id: string, name: string, png: Uint8Array): string => {
-      const folder = path.join(root, id);
-      const file = path.join(folder, name);
+      const { file, folder } = target(id, name);
 
       mkdirSync(folder, { recursive: true });
       writeFileSync(file, png);
@@ -119,11 +131,16 @@ export const createShotStaging = (tempDir: string) => {
   const root = path.join(tempDir, "Inset Shelf Screenshots");
 
   return {
-    /** Writes `png` as `name` into the drag's own folder, and returns the file. */
+    /** Writes `png` as `name` into the drag's own folder, and returns the file; both must stay inside the staging folder. */
     write: (folder: string, name: string, png: Uint8Array): string => {
-      const file = path.join(root, folder, name);
+      const into = containedPath(root, folder);
+      const file = into === null ? null : containedPath(into, name);
 
-      mkdirSync(path.dirname(file), { recursive: true });
+      if (into === null || file === null) {
+        throw new Error("A dragged file's name leaves the staging folder.");
+      }
+
+      mkdirSync(into, { recursive: true });
       writeFileSync(file, png);
 
       return file;
