@@ -59,15 +59,14 @@ const ignore = (): void => undefined;
 const toRect = (bounds: Rectangle): Rect<"screen"> =>
   rect(bounds.x, bounds.y, bounds.width, bounds.height);
 
-const placement = (
-  view: ScreenshotView,
-  shelf: Rectangle | null
-): Rectangle =>
+const placement = (view: ScreenshotView, shelf: Rectangle | null): Rectangle =>
   placeShotCard(
     screenshotCardHeight(view.widthPx, view.heightPx),
     shelf === null ? null : toRect(shelf),
     screen.getAllDisplays().map(({ workArea }) => toRect(workArea)),
-    toRect(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea)
+    toRect(
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    )
   );
 
 /**

@@ -525,6 +525,7 @@ export const createScreenshotWatcher = ({
     async (seq) => await readClipboardImage(seq, sequence, true),
     settleSnip
   );
+
   // Files reach `sight` in the order they were noticed, though one decodes late. The clipboard's changes do without: each is read long before the next snip.
   const fileInTurn = inTurn();
 
