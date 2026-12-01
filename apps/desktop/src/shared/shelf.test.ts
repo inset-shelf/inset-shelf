@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { z } from "zod";
 
 import { tagHex, tagOf } from "./colors";
+import v3Archived from "./fixtures/shelf-v3-archived.json";
 import v3 from "./fixtures/shelf-v3.json";
 import {
   activeItems,
@@ -1366,6 +1367,30 @@ describe("attachments on an item (format 4)", () => {
       [`${uuid8(506)}.png`, `${uuid8(507)}.json`],
       [`${uuid8(508)}.pdf`],
       [],
+    ]);
+  });
+
+  it("reads a version 3 shelf with archived items as the current version, each still archived with its date, its section name and its colour", () => {
+    const doc = parseShelfDocument(`${JSON.stringify(v3Archived, null, 2)}\n`);
+
+    expect(doc).toStrictEqual({
+      ...v3Archived,
+      items: v3Archived.items.map((item) => ({ ...item, attachments: [] })),
+      schemaVersion: 4,
+    });
+    expect(
+      doc === null
+        ? []
+        : archivedItems(doc).map((item) => [
+            item.archivedAt,
+            item.archivedFrom,
+            item.archivedSectionGone ?? false,
+            item.customColor ?? null,
+          ])
+    ).toStrictEqual([
+      ["2026-11-20T16:05:00.000Z", "Work", false, "#e53e3e"],
+      ["2026-11-21T09:00:00.000Z", "Inbox", false, null],
+      ["2026-11-19T17:45:00.000Z", "Old project", true, null],
     ]);
   });
 
