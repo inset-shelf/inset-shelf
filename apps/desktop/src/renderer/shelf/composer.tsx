@@ -19,6 +19,12 @@ import { MarkdownField } from "./markdown-field";
 import type { MarkdownFieldHandle } from "./markdown-field";
 import { AddMenu } from "./menus";
 import type { AddActions } from "./menus";
+import { mergeDraft } from "./merge-draft";
+
+/** The note field, and a draft handed over to go after what it holds (Quick Capture's Open Shelf). */
+export interface ComposerHandle extends MarkdownFieldHandle {
+  readonly addDraft: (text: string) => void;
+}
 
 export interface ComposerProps {
   readonly sectionName: string;
@@ -28,7 +34,7 @@ export interface ComposerProps {
   readonly onLeaveUp: () => void;
   /** Escape in an empty composer hides the shelf. */
   readonly onEscape: () => void;
-  readonly ref?: Ref<MarkdownFieldHandle>;
+  readonly ref?: Ref<ComposerHandle>;
   /** The other ways to add, behind the "+": files, a drawing, a window link. */
   readonly addActions: AddActions;
   /** Kept mounted while details show, so a half-typed note survives. */
@@ -70,10 +76,15 @@ export const Composer = ({
 
   const from = noteHere(here, filtering, dismissed);
 
-  useImperativeHandle<MarkdownFieldHandle | null, MarkdownFieldHandle | null>(
-    ref,
-    () => field.current
-  );
+  useImperativeHandle(ref, (): ComposerHandle => ({
+    addDraft: (incoming) => {
+      setText((current) => mergeDraft(current, incoming));
+    },
+    element: () => field.current?.element() ?? null,
+    focus: () => {
+      field.current?.focus();
+    },
+  }));
 
   // "# Name" makes a section on Return; the chip says so before it happens.
   const entry = parseComposer(text);

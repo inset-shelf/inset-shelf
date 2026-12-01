@@ -72,6 +72,7 @@ const NAMED_KEYS = new Map([
   ["escape", "esc"],
   ["backspace", "backspace"],
   ["delete", "delete"],
+  ["+", "plus"],
 ]);
 
 const keyName = (key: string): string => {
@@ -95,7 +96,8 @@ export const matchesAccelerator = (
   const key = keyName(input.key);
 
   const punctuation =
-    !isLetterOrDigit(accelerator.key) && accelerator.key.length === 1;
+    (!isLetterOrDigit(accelerator.key) && accelerator.key.length === 1) ||
+    accelerator.key === "plus";
 
   return (
     key === accelerator.key &&

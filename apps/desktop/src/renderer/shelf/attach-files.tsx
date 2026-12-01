@@ -4,7 +4,7 @@ import type { AttachmentId, ItemId, ShelfItem } from "@shared/shelf";
 import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 
-import { filePath, shelfBridge } from "@/shared/bridge";
+import { addFiles, addFilesTo, shelfBridge } from "@/shared/bridge";
 
 import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS } from "./toast-parts";
 import type { AttachTarget, RowDropLook } from "./use-attach-drop";
@@ -16,15 +16,7 @@ const api = shelfBridge();
 
 /** Files dropped or pasted in: by path when they have one, else as image bytes (an image copied from a page). Main's notice says how it went once they are on disk. */
 const addDataFiles = async (files: readonly File[]): Promise<void> => {
-  const paths = files.flatMap((file) => {
-    const found = filePath(file);
-
-    return found === "" ? [] : [found];
-  });
-
-  if (paths.length > 0) {
-    api.addFiles(paths);
-
+  if ((await addFiles(files)) !== null) {
     return;
   }
 
@@ -42,14 +34,10 @@ const attachDataFiles = async (
   id: ItemId,
   files: readonly File[]
 ): Promise<AttachResult | null> => {
-  const paths = files.flatMap((file) => {
-    const found = filePath(file);
+  const added = await addFilesTo(id, files);
 
-    return found === "" ? [] : [found];
-  });
-
-  if (paths.length > 0) {
-    return await api.addFilesTo({ id, paths });
+  if (added !== null) {
+    return added;
   }
 
   const images = await Promise.all(
