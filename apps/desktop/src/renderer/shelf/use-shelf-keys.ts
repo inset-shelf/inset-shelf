@@ -45,7 +45,9 @@ const isPrintable = (event: KeyboardEvent): boolean =>
 const isInlineControl = (target: EventTarget | null): boolean => {
   const control =
     target instanceof Element
-      ? target.closest<HTMLElement>("button, a, summary, [role=checkbox], [role=button]")
+      ? target.closest<HTMLElement>(
+          "button, a, summary, [role=checkbox], [role=button]"
+        )
       : null;
 
   return control !== null && control.dataset.rowKeys === undefined;
