@@ -881,12 +881,7 @@ const checkCodePlace = async (): Promise<void> => {
 
   const capture = async (text: string, document?: string) => {
     if (await showSource(text, "all", { document, title: "a.ts — proj" })) {
-      const mark = events().length;
-
-      guardedKeys(() => {
-        input("double-shift");
-      });
-      await waitFor("itemAdded", mark);
+      await captureSelected(events().length);
     } else {
       record("source app in front for the code place", false, frontmost());
     }
