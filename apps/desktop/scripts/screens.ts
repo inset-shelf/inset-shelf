@@ -6118,7 +6118,12 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
 /** The why field's window: 320 wide. */
 const WHY_WIDTH = 320;
 
-const pillNotice = (title: string) => ({
+/** A capture notice that offers Why; `captureKeys` is the capture shortcut as main sends it, null when the user removed it. */
+const pillNotice = (
+  title: string,
+  captureKeys: string | null = "DoubleShift"
+) => ({
+  captureKeys,
   corner: "bottom-right",
   kind: "notice",
   offer: "why",
@@ -6126,6 +6131,41 @@ const pillNotice = (title: string) => ({
   title,
   tone: "done",
 });
+
+/** The Why offer says `keys` after its word and in its tooltip; with null it names no key at all. */
+const whyOfferKeys = async (
+  page: Page,
+  keys: string | null
+): Promise<string | null> => {
+  const why = page.getByRole("button", { name: /^Why/u });
+
+  const shown = {
+    keys: await why.locator("span[aria-hidden]").allTextContents(),
+    title: await why.getAttribute("title"),
+    words: await why.textContent(),
+  };
+
+  const wanted =
+    keys === null
+      ? { keys: [], title: "Say why this matters", words: "Why" }
+      : {
+          keys: [keys],
+          title: `Say why this matters (${keys} again)`,
+          words: `Why${keys}`,
+        };
+
+  if (!isDeepStrictEqual(shown, wanted)) {
+    return `the Why offer must name ${keys ?? "no keys"}: ${JSON.stringify(shown)}`;
+  }
+
+  const fits = await why.evaluate(
+    (button) =>
+      button.getBoundingClientRect().right <=
+      (button.parentElement?.getBoundingClientRect().right ?? 0) + 0.5
+  );
+
+  return fits ? null : "the Why offer runs out of the pill";
+};
 
 /** The calls named so, with what each was sent. */
 const callsTo = async (page: Page, names: readonly string[]) => {
@@ -6294,6 +6334,24 @@ const PILL_SCENES: readonly Scene[] = (
       name: "pill-why-offer",
     },
     {
+      // The capture shortcut changed to a key combination: Why names those keys, as Keyboard Shortcuts writes them.
+      check: async (page) =>
+        await whyOfferKeys(
+          page,
+          (await page.evaluate("navigator.userAgent.includes('Mac')")) === true
+            ? "⌥⌘S"
+            : "Ctrl+Alt+S"
+        ),
+      data: { view: pillNotice("Saved to Inbox", "Alt+CommandOrControl+S") },
+      name: "pill-why-keys-changed",
+    },
+    {
+      // No capture shortcut, or another app holds it: Why is a click only, and names no key.
+      check: async (page) => await whyOfferKeys(page, null),
+      data: { view: pillNotice("Saved to Inbox", null) },
+      name: "pill-why-keys-none",
+    },
+    {
       data: { view: pillNotice(`Saved to ${SECTION_PHRASE}`) },
       name: "pill-why-offer-long-section",
     },
@@ -6413,6 +6471,7 @@ const PILL_SCENES: readonly Scene[] = (
       },
       data: {
         view: {
+          captureKeys: "DoubleShift",
           corner: "top-left",
           kind: "notice",
           offer: "again",
