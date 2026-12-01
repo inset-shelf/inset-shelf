@@ -181,20 +181,27 @@ jobs:
             # The merge commit's subject, which nobody can edit after the merge, unlike
             # the pull request's title. A squash merge writes "<title> (#<number>)".
             subject="$(git log -1 --format=%s "$GITHUB_SHA")"
-            # Its own lines, so set -e stops the run when a lookup fails. Both the title and
-            # the subject must name the release, so neither a rename after the merge nor
-            # an edited subject turns another pull request into one.
+            # Its own lines, so set -e stops the run when a lookup fails. The pull
+            # request's events, oldest first, one "<event><tab><old title of a rename>" a line.
+            events="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
+              --jq '.[] | [.event, .rename.from // ""] | @tsv')"
             title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
             merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
+            # The title at the merge: the first rename after the merge started from it.
+            # A rename after the merge then neither makes another pull request a release
+            # nor stops a re-run of a real one.
+            renamed="$(awk -F '\t' '$1 == "merged" { merged = 1; next } merged && $1 == "renamed" { print $2; exit }' <<< "$events")"
+            title="${renamed:-$title}"
+            # Both the title at the merge and the subject must name the release, so an
+            # edited subject doesn't turn another pull request into one.
             [ "$title" = "chore(release): prepare v$version" ] && [ "$subject" = "$title (#$pr)" ] \
               || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version', squash-merged under that title, releases. Nothing was tagged or built."; exit 1; }
             [ "${merger%% *}" = User ] \
               || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
             # Auto-merge counts as merged by the person who turned it on, but it merges
             # whatever the head is once checks pass, so a release is merged by hand.
-            auto="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
-              --jq '.[] | .event | select(test("^auto_(merge|squash|rebase)_(enabled|disabled)$"))')"
-            case "$(tail -n 1 <<< "$auto")" in
+            auto="$(awk -F '\t' '$1 ~ /^auto_(merge|squash|rebase)_(enabled|disabled)$/ { last = $1 } END { print last }' <<< "$events")"
+            case "$auto" in
               *_enabled)
                 echo "::error::#$pr was merged by auto-merge. Merge a release pull request by hand. Nothing was tagged or built."
                 exit 1
