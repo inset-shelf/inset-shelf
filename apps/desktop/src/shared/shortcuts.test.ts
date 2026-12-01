@@ -49,6 +49,7 @@ describe(shortcutSheet, () => {
       "New line",
       "Choose a section",
       "Choose a section by number",
+      "Tag a section: # and its name",
       "Attach files",
       "Take a screenshot",
       "Add a description",

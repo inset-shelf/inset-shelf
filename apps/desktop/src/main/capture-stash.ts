@@ -1,6 +1,6 @@
 import { hasDetails } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
-import type { CaptureDraft } from "@shared/contracts";
+import type { CaptureDraft, ComposerAttachment } from "@shared/contracts";
 import type { SectionId } from "@shared/shelf";
 
 /**
@@ -12,13 +12,16 @@ export interface CaptureStash<Selection> {
   readonly details: CaptureDetails | null;
   readonly selection: Selection | null;
   readonly sectionId?: SectionId;
+  /** Pictures waiting beside the note; main holds them by id. */
+  readonly attachments?: readonly ComposerAttachment[];
 }
 
-/** What the page held when the action hid it. */
+/** What the page held when the action hid it, its pictures named by id. */
 export interface PageDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
   readonly keepSelection: boolean;
+  readonly attachments?: readonly string[];
 }
 
 /**
@@ -28,11 +31,14 @@ export interface PageDraft {
 export const nextStash = <Selection>(
   current: CaptureStash<Selection> | null,
   {
+    attachments = [],
     draft,
     fromStash,
     sectionId,
     selection,
   }: {
+    /** The pictures `draft` names, as main holds them. */
+    readonly attachments?: readonly ComposerAttachment[];
     readonly draft: PageDraft;
     readonly fromStash: boolean;
     readonly sectionId?: SectionId | undefined;
@@ -44,17 +50,33 @@ export const nextStash = <Selection>(
 
   const kept = draft.keepSelection ? selection : null;
 
-  if (draft.text.trim() === "" && details === null && kept === null) {
+  if (
+    draft.text.trim() === "" &&
+    details === null &&
+    kept === null &&
+    attachments.length === 0
+  ) {
     return fromStash ? null : current;
   }
 
-  const stash = { details, selection: kept, text: draft.text };
+  let stash: CaptureStash<Selection> = {
+    details,
+    selection: kept,
+    text: draft.text,
+  };
+
+  if (attachments.length > 0) {
+    stash = { ...stash, attachments };
+  }
 
   return sectionId === undefined ? stash : { ...stash, sectionId };
 };
 
 /** The draft a capture opened from `stash` shows. */
-export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => ({
-  details: stash.details,
-  text: stash.text,
-});
+export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => {
+  const draft: CaptureDraft = { details: stash.details, text: stash.text };
+
+  return stash.attachments === undefined || stash.attachments.length === 0
+    ? draft
+    : { ...draft, attachments: stash.attachments };
+};

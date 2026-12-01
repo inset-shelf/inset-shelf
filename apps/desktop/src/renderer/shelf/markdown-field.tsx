@@ -65,14 +65,20 @@ const isInside = (editor: Editor, node: string): boolean =>
 const fieldAttributes = (
   ariaLabel: string,
   className: string | undefined,
-  controlSlot: boolean
+  controlSlot: boolean,
+  ariaDescribedBy: string | undefined
 ) => {
-  const attributes = {
+  const base = {
     "aria-label": ariaLabel,
     "aria-multiline": "true",
     class: cn("shelf-editor outline-none", className),
     role: "textbox",
   };
+
+  const attributes =
+    ariaDescribedBy === undefined
+      ? base
+      : { ...base, "aria-describedby": ariaDescribedBy };
 
   return controlSlot
     ? { ...attributes, "data-slot": "input-group-control" }
@@ -110,6 +116,7 @@ const revealField = (field: HTMLElement): boolean => {
  * kept. It still reads and writes Markdown, so notes are stored as before.
  */
 export const MarkdownField = ({
+  ariaDescribedBy,
   ariaLabel,
   autoFocus = false,
   className,
@@ -128,6 +135,8 @@ export const MarkdownField = ({
   readonly onChange: (markdown: string) => void;
   readonly keys: MarkdownFieldKeys;
   readonly ariaLabel: string;
+  /** The id of what describes the field, such as the keys it answers. */
+  readonly ariaDescribedBy?: string;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
   readonly className?: string;
@@ -156,7 +165,12 @@ export const MarkdownField = ({
     contentType: "markdown",
     enableInputRules: headingRules ? true : RULES_WITHOUT_HEADINGS,
     editorProps: {
-      attributes: fieldAttributes(ariaLabel, className, controlSlot),
+      attributes: fieldAttributes(
+        ariaLabel,
+        className,
+        controlSlot,
+        ariaDescribedBy
+      ),
       handleKeyDown: (_view, event) => {
         const { current } = editorRef;
 

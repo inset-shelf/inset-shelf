@@ -1,12 +1,11 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import { hasDetails } from "@shared/capture-details";
 import type {
   CaptureCommand,
   CaptureSubmitResult,
   CaptureView,
-  DetailField,
+  ComposerAttachment,
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
 import { sectionTag, TEXT_MAX } from "@shared/shelf";
@@ -21,13 +20,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { addFiles, captureBridge } from "@/shared/bridge";
+import { ComposerDetails } from "@/shared/composer-details";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
+import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
-
-import { CaptureDetails } from "./capture-details";
-import type { CaptureDue, CaptureStep, FocusRequest } from "./capture-details";
 
 const api = captureBridge();
 
@@ -47,25 +45,11 @@ const subscribe = (listener: (view: CaptureView | null) => void) =>
 const hasFiles = (event: DragEvent): boolean =>
   event.dataTransfer?.types.includes("Files") === true;
 
-/** The fields a put-aside draft comes back with; null for each it did not hold. */
-interface SeededDetails {
-  readonly description: string | null;
-  readonly steps: readonly CaptureStep[] | null;
-  readonly due: CaptureDue | null;
-}
-
-const seedDetails = (view: CaptureView): SeededDetails => {
-  const { description, due, steps } = view.draft?.details ?? {};
-
-  return {
-    description: description ?? null,
-    due: due === undefined || due === null ? null : { value: due },
-    steps:
-      steps === undefined || steps.length === 0
-        ? null
-        : steps.map((text) => ({ id: crypto.randomUUID(), text })),
-  };
-};
+/** Where the captured selection came from, as a line under it. */
+const selectionSource = (view: CaptureView): string =>
+  view.selection === null || view.selection.context === null
+    ? ""
+    : sourceLabel(view.selection.context).label;
 
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
@@ -78,20 +62,15 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
-  // Counts the user's own edits, so a save that finishes later can tell the note was left alone.
-  const edits = useRef(0);
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
-  const [dueMenuOpen, setDueMenuOpen] = useState(false);
-  const [calendarOpen, setCalendarOpen] = useState(false);
 
-  const [description, setDescription] = useState(
-    () => seedDetails(view).description
+  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
+    view.draft?.attachments ?? []
   );
 
-  const [steps, setSteps] = useState(() => seedDetails(view).steps);
-  const [due, setDue] = useState(() => seedDetails(view).due);
-  const [request, setRequest] = useState<FocusRequest | null>(null);
+  const fields = useComposerDetails(view.draft?.details);
+  const { addField, calendarOpen, details, dueMenuOpen } = fields;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(view.error ?? null);
   const panelRef = useRef<HTMLDialogElement>(null);
@@ -99,41 +78,18 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
   const menuOpen = composerMenuOpen || dueMenuOpen || calendarOpen;
 
-  const details = {
-    description: description ?? undefined,
-    due: due?.value,
-    steps: steps?.map((step) => step.text),
-  };
+  const detailsFilled = fields.filled;
 
-  const detailsFilled = hasDetails(details);
-  const hasDraft = text.trim() !== "" || detailsFilled;
+  const hasDraft =
+    text.trim() !== "" || detailsFilled || attachments.length > 0;
 
   // What main keeps aside when an action hides the window, to put back on its next open.
   const draft = () => ({
+    attachments: attachments.map((attachment) => attachment.id),
     details: detailsFilled ? details : null,
     keepSelection,
     text: text.slice(0, TEXT_MAX),
   });
-
-  const clearDetails = (): void => {
-    setDescription(null);
-    setSteps(null);
-    setDue(null);
-  };
-
-  // Adds the field, or goes to it when it is there; the details act on the request once rendered.
-  const addField = (field: DetailField): void => {
-    if (field === "description") {
-      setDescription((current) => current ?? "");
-    } else if (field === "steps") {
-      setSteps((current) => current ?? [{ id: crypto.randomUUID(), text: "" }]);
-    } else {
-      setDue((current) => current ?? { value: null });
-      setDueMenuOpen(true);
-    }
-
-    setRequest((current) => ({ field, n: (current?.n ?? 0) + 1 }));
-  };
 
   useEffect(() => {
     api.setHasDraft(hasDraft);
@@ -153,7 +109,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
         const result = await api.takeScreenshot({
           draft: draft(),
-          note: (found?.text ?? text.trim()).slice(0, TEXT_MAX),
           sectionId: found?.sectionId ?? view.activeSectionId,
           seq: view.seq,
         });
@@ -274,22 +229,25 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       return;
     }
 
+    // Pictures wait beside the note, as a screenshot does, and are saved with it.
     const images = files.filter((file) => file.type.startsWith("image/"));
-    const sentNote = text.trim();
-    const editsAtSend = edits.current;
 
     const results = await Promise.all(
       images.map(async (file) => {
         const bytes = new Uint8Array(await file.arrayBuffer());
 
-        return await api.pasteImage({
-          bytes,
-          note: sentNote,
-          sectionId: view.activeSectionId,
-          seq: view.seq,
-        });
+        return await api.pasteImage({ bytes, seq: view.seq });
       })
     );
+
+    const pictures = results.flatMap((result) =>
+      result.ok ? [result.attachment] : []
+    );
+
+    if (pictures.length > 0) {
+      setAttachments((current) => [...current, ...pictures]);
+      fieldRef.current?.focus();
+    }
 
     const failed = results.find(
       (result) => !result.ok && result.message !== ""
@@ -297,9 +255,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     if (failed !== undefined && !failed.ok) {
       setError(failed.message);
-    } else if (results.length > 0 && edits.current === editsAtSend) {
-      // The note is now the picture's caption; words typed while it saved stay.
-      setText("");
     }
   };
 
@@ -352,13 +307,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     try {
       result = await api.submit({
-        // Only a save carries the details: a screenshot or the shelf takes the note alone.
-        description: description ?? undefined,
-        due: due?.value,
+        ...details,
+        attachments: attachments.map((attachment) => attachment.id),
         keepSelection,
         sectionId: sectionId ?? view.activeSectionId,
         seq: view.seq,
-        steps: steps?.map((step) => step.text),
         text: markdown,
       });
     } catch {
@@ -384,10 +337,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
   const selectionVisible = view.selection !== null && keepSelection;
 
-  const source =
-    view.selection === null || view.selection.context === null
-      ? ""
-      : sourceLabel(view.selection.context).label;
+  const source = selectionSource(view);
 
   return (
     <dialog
@@ -502,13 +452,22 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onCreateSection={(name) => {
           api.createSection({ name });
         }}
-        // The note is empty here: the details clear next, and only then does Esc close.
+        // The note is empty here: the details clear next, and only then does Esc close. With pictures
+        // waiting it puts the draft aside instead, for the next open: a stray Esc can't lose a screenshot.
         onEscape={() => {
           if (detailsFilled) {
-            clearDetails();
-          } else {
+            fields.clear();
+          } else if (attachments.length === 0) {
             api.dismiss(view.seq);
+          } else {
+            api.putAside({ draft: draft(), seq: view.seq });
           }
+        }}
+        attachments={attachments}
+        onRemoveAttachment={(id) => {
+          setAttachments((current) =>
+            current.filter((attachment) => attachment.id !== id)
+          );
         }}
         onMenuOpenChange={setComposerMenuOpen}
         onOpenShelf={() => {
@@ -521,7 +480,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           void handleSubmit(markdown, sectionId);
         }}
         onTextChange={(next) => {
-          edits.current += 1;
           setText(next);
 
           if (error !== null) {
@@ -529,7 +487,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           }
         }}
         placeholder={
-          selectionVisible
+          selectionVisible || attachments.length > 0
             ? "Add a note or press ↩ to save…"
             : "Jot down a thought, or #section…"
         }
@@ -539,21 +497,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         text={text}
       />
 
-      <CaptureDetails
-        description={description}
-        due={due}
+      <ComposerDetails
+        {...fields.fieldProps}
         dueKeys={dueKeys}
-        onDescriptionChange={setDescription}
-        onDueChange={setDue}
         onFocusNote={() => {
           fieldRef.current?.focus();
         }}
-        dueMenuOpen={dueMenuOpen}
-        onCalendarOpenChange={setCalendarOpen}
-        onDueMenuOpenChange={setDueMenuOpen}
-        onStepsChange={setSteps}
-        request={request}
-        steps={steps}
       />
 
       {error === null ? null : (

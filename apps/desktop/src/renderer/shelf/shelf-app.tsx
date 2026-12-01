@@ -60,6 +60,7 @@ import { WhatsNew } from "@/tutorial/whats-new";
 
 import { Banners, NotSavedBanner } from "./banners";
 import { Composer } from "./composer";
+import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
@@ -68,7 +69,6 @@ import { EmptyShelf } from "./empty-shelf";
 import { focusRow, ItemRow } from "./item-row";
 import { Markdown } from "./markdown";
 import { editorWithFocus } from "./markdown-field";
-import type { MarkdownFieldHandle } from "./markdown-field";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { mergeDraft } from "./merge-draft";
@@ -799,7 +799,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [renamingId, setRenamingId] = useState<SectionId | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [namingSection, setNamingSection] = useState(false);
-  const composerRef = useRef<MarkdownFieldHandle>(null);
+  const composerRef = useRef<ComposerHandle>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Level 2: the item whose details are pushed over the list.
   const details = useDetails({ apply, doc, listRef });
@@ -1794,7 +1794,23 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "field": {
-        detailsFor(command.field);
+        // In the note field, the field joins the note being written; elsewhere it opens on the item.
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.addField(command.field);
+        } else {
+          detailsFor(command.field);
+        }
+
+        break;
+      }
+
+      case "takeScreenshot": {
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.takeScreenshot();
+        } else {
+          api.saveScreenshot();
+        }
+
         break;
       }
 
@@ -2295,6 +2311,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />
       <Composer
+        activeSectionId={doc.activeSectionId}
         addActions={{
           attachFiles: () => {
             api.attachFiles();
@@ -2307,7 +2324,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           },
         }}
         hidden={inDetails}
-        sectionNames={doc.sections.map((section) => section.name)}
+        onCreateSection={(name) => {
+          apply({ name, type: "addSection" });
+        }}
         onEscape={() => {
           api.hide();
         }}
@@ -2319,14 +2338,28 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             selectItem(last);
           }
         }}
-        onSubmit={(text) => {
-          // A note lands in the section new items go to, which opens to show it.
-          setOpen(doc.activeSectionId, true);
-          apply({ text, type: "compose" });
+        onProblem={(message) => {
+          toast.error(message);
+        }}
+        onSaved={(sectionId) => {
+          setOpen(sectionId ?? doc.activeSectionId, true);
+        }}
+        onSelectSection={(id) => {
+          apply({ id, type: "selectSection" });
+        }}
+        onSubmit={(text, sectionId) => {
+          // A note lands in the section new items go to, or the one its #tag named, which opens to show it.
+          setOpen(sectionId ?? doc.activeSectionId, true);
+          apply(
+            sectionId === undefined
+              ? { text, type: "compose" }
+              : { sectionId, text, type: "compose" }
+          );
         }}
         onTextChange={setDraft}
         ref={composerRef}
         sectionName={sectionName}
+        sections={doc.sections}
         text={draft}
       />
     </div>

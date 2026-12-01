@@ -245,6 +245,8 @@ if (page === "shelf") {
 
   globalThis.insetShelf = withFallback(
     {
+      // Take Screenshot in the note field's "+": the picture the scene gives, else a cancel.
+      takeScreenshot: resolved(data.screenshot ?? { message: "", ok: false }),
       getShortcuts: () => Promise.resolve(shortcuts),
       recordingShortcut: logged("recordingShortcut", nothing),
       // Keys another shortcut has are refused, as main refuses them.

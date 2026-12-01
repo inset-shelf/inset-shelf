@@ -1,6 +1,6 @@
 /**
- * Screenshots the shelf, the window-link picker, the drawing window and the
- * first-run onboarding of the
+ * Screenshots the shelf, Quick Capture, the window-link picker, the drawing
+ * window and the first-run onboarding of the
  * built renderer in their main states, light and dark, without Electron. Each
  * page runs in Playwright's Chromium with a fake preload bridge
  * (scripts/fixtures/screens-bridge.js) that answers from the sample data
@@ -977,7 +977,8 @@ type PageName =
   | "picker"
   | "drawing"
   | "onboarding"
-  | "settings";
+  | "settings"
+  | "capture";
 
 interface Scene {
   readonly name: string;
@@ -3229,6 +3230,75 @@ const channelShown = async (page: Page, channel: string) => {
     : `the update channel shows “${shown ?? ""}”, not “${channel}”`;
 };
 
+// Quick Capture and the shelf's note field: pictures waiting beside a note, and the fields saved with it
+
+/** A screenshot's thumbnail, drawn inline: a window with a title bar and two lines. */
+const SHOT_THUMB = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="224" height="140"><rect width="224" height="140" fill="#f4f6fb"/><rect width="224" height="22" fill="#2f7d4f"/><rect x="16" y="40" width="150" height="10" rx="3" fill="#1d1d1f"/><rect x="16" y="62" width="190" height="8" rx="3" fill="#c9ccd6"/><rect x="16" y="80" width="170" height="8" rx="3" fill="#c9ccd6"/></svg>'
+)}`;
+
+const WAITING_SHOT = {
+  heightPx: 900,
+  id: "shot-1",
+  thumbUrl: SHOT_THUMB,
+  widthPx: 1440,
+};
+
+const CAPTURE_KEYS = {
+  attachFiles: "Shift+CommandOrControl+U",
+  description: "CommandOrControl+D",
+  due: "Shift+CommandOrControl+D",
+  newDrawing: "Alt+CommandOrControl+N",
+  newWindowLink: "Shift+CommandOrControl+L",
+  steps: "Shift+CommandOrControl+S",
+  takeScreenshot: "Shift+CommandOrControl+P",
+  toggleShelf: "DoubleShift",
+};
+
+/** A draft Quick Capture comes back with, as main sends it. */
+interface CaptureDraftFixture {
+  readonly attachments: readonly (typeof WAITING_SHOT)[];
+  readonly details: { readonly description: string } | null;
+  readonly text: string;
+}
+
+const captureView = (draft?: CaptureDraftFixture): object => {
+  const view = {
+    activeSectionId: OFFICE,
+    sections: DOC.sections,
+    selection: null,
+    seq: 1,
+    shortcuts: CAPTURE_KEYS,
+  };
+
+  return draft === undefined ? view : { ...view, draft };
+};
+
+/** "+ > Next Steps" in a note field: the step takes focus once the menu has closed, and keeps it. */
+const typeFirstStep = async (
+  page: Page,
+  note: string | RegExp
+): Promise<void> => {
+  await page.getByRole("button", { exact: true, name: "Add" }).click();
+  await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Step 1"
+  );
+  await page.keyboard.type("Send to Anna");
+  await page.getByRole("textbox", { name: note }).click();
+  await page.keyboard.type("Login bug #In");
+};
+
+const firstStepCheck = async (page: Page): Promise<string | null> => {
+  const value = await page
+    .getByRole("textbox", { name: "Step 1" })
+    .inputValue();
+
+  return value === "Send to Anna"
+    ? null
+    : `the first step holds “${value}”: typing must stay in the step once it has focus`;
+};
+
 const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
@@ -4133,6 +4203,55 @@ const SCENES: readonly Scene[] = [
     data: { view: shelfView() },
     name: "shelf-add-menu",
     page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name: /^Take Screenshot/u }).click();
+      await page.getByRole("img", { name: /^Picture 1/u }).waitFor();
+      await page.getByRole("button", { exact: true, name: "Add" }).waitFor();
+      await page.waitForTimeout(300);
+      await typeFirstStep(page, /^New note/u);
+    },
+    check: firstStepCheck,
+    // Take Screenshot answers with the picture, which waits beside the note.
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-composer-picture-steps",
+    page: "shelf",
+  },
+  {
+    data: { view: captureView() },
+    name: "capture-empty",
+    page: "capture",
+  },
+  {
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT, { ...WAITING_SHOT, id: "shot-2" }],
+        details: { description: "Spacing between the fields is off" },
+        text: "Login screen",
+      }),
+    },
+    name: "capture-pictures",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await typeFirstStep(page, "Quick capture note");
+    },
+    check: firstStepCheck,
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT],
+        details: null,
+        text: "",
+      }),
+    },
+    name: "capture-picture-steps",
+    page: "capture",
   },
   {
     act: async (page) => {
@@ -6582,6 +6701,7 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   picker: { height: 520, width: 600 },
   settings: { height: 1000, width: 420 },
   shelf: { height: 620, width: 360 },
+  capture: { height: 460, width: 444 },
 };
 
 /** The macOS sidebar material, which Chrome cannot draw, as a flat stand-in. */

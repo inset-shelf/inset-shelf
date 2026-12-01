@@ -687,7 +687,12 @@ export type ArchiveWindowOp = z.output<typeof ArchiveWindowOpSchema>;
 
 /** Operations the shelf window may request. Images are only added by the main process. */
 export const ShelfOpSchema = z.discriminatedUnion("type", [
-  z.object({ text: z.string().max(TEXT_MAX), type: z.literal("compose") }),
+  z.object({
+    /** A trailing "#Section" named it; otherwise the active section. */
+    sectionId: SectionIdSchema.optional(),
+    text: z.string().max(TEXT_MAX),
+    type: z.literal("compose"),
+  }),
   z.object({
     id: ItemIdSchema,
     text: z.string().min(1).max(TEXT_MAX),
@@ -1025,7 +1030,12 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
   };
 };
 
-const compose = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
+const compose = (
+  doc: ShelfDoc,
+  raw: string,
+  env: OpEnv,
+  sectionId?: SectionId
+): OpResult => {
   const entry = parseComposer(raw);
 
   if (entry.kind === "empty") {
@@ -1043,7 +1053,7 @@ const compose = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
       id: env.newItemId(),
       kind: "text",
       links: [],
-      sectionId: doc.activeSectionId,
+      sectionId: resolveSectionId(doc, sectionId),
       text: entry.text,
       via: "typed",
     });
@@ -1691,7 +1701,7 @@ export const applyOp = (
 
   switch (op.type) {
     case "compose": {
-      return compose(doc, op.text, env);
+      return compose(doc, op.text, env, op.sectionId);
     }
 
     case "addText": {

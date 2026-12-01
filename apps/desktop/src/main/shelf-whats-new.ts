@@ -34,10 +34,15 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Save straight to a section",
       },
       {
+        kind: "improvement",
+        text: "The note field at the foot of the shelf now works like Quick Capture: its + takes a screenshot and adds a description, next steps or a due date, and # files a note in a section.",
+        title: "One note field everywhere",
+      },
+      {
         kind: "feature",
         text: mac
-          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview."
-          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview.",
+          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures before one Save; the first picture takes the note as its caption. You can also add a caption and section on the screenshot preview."
+          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures before one Save; the first picture takes the note as its caption. You can also add a caption and section on the screenshot preview.",
         title: "Screenshots and files",
       },
       {

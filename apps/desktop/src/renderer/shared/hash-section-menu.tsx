@@ -37,9 +37,12 @@ export const HashSectionPopoverContent = ({
   onDismiss,
   onHighlight,
   onPick,
+  side = "bottom",
   suggestions,
 }: {
   readonly activeSectionId: SectionId;
+  /** Below the field in Quick Capture, above it at the foot of the shelf. */
+  readonly side?: "top" | "bottom";
   readonly highlight: number;
   readonly onDismiss: () => void;
   readonly onHighlight: (index: number) => void;
@@ -70,7 +73,7 @@ export const HashSectionPopoverContent = ({
         onDismiss();
       }
     }}
-    side="bottom"
+    side={side}
   >
     {suggestions === null ? null : (
       <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">

@@ -95,3 +95,28 @@ describe(stashedDraft, () => {
     });
   });
 });
+
+describe("a stash with pictures", () => {
+  const shot = { heightPx: 2, id: "shot", thumbUrl: "data:", widthPx: 3 };
+
+  it("keeps a draft that holds only a screenshot", () => {
+    const stash = nextStash(null, {
+      attachments: [shot],
+      draft: page({ attachments: ["shot"], keepSelection: false }),
+      fromStash: false,
+      selection: SELECTION,
+    });
+
+    expect(stash).toStrictEqual({
+      attachments: [shot],
+      details: null,
+      selection: null,
+      text: "",
+    });
+    expect(stash === null ? null : stashedDraft(stash)).toStrictEqual({
+      attachments: [shot],
+      details: null,
+      text: "",
+    });
+  });
+});

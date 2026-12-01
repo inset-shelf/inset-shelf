@@ -18,6 +18,10 @@ export interface ShortcutGroup {
   readonly rows: readonly ShortcutRow[];
 }
 
+/** Typed in a note field, "#" and a section's name files the note there. */
+const TAG_KEY = "#";
+const TAG_LABEL = "Tag a section: # and its name";
+
 /** Excalidraw's letters; P stays the Pin tool, so the pen takes X, Excalidraw's other pen key. */
 export const DRAWING_TOOL_KEYS = {
   arrow: "A",
@@ -81,6 +85,7 @@ export const shortcutSheet = (
           keys: [`${k("CommandOrControl+1")}–9`],
           label: "Choose where new items go",
         },
+        { keys: [TAG_KEY], label: TAG_LABEL },
       ],
       title: "Capture",
     },
@@ -93,6 +98,7 @@ export const shortcutSheet = (
           keys: [`${k("CommandOrControl+1")}–9`],
           label: "Choose a section by number",
         },
+        { keys: [TAG_KEY], label: TAG_LABEL },
         own("attachFiles"),
         own("takeScreenshot"),
         fixed("description", "Add a description"),
