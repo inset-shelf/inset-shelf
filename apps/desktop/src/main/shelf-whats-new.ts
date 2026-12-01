@@ -22,7 +22,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
     ],
     spotlight: [],
-    version: "0.3.2",
+    version: "0.4.1",
   },
   {
     changes: [
