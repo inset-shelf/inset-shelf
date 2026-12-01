@@ -428,6 +428,23 @@ describe(createAttachments, () => {
     });
   });
 
+  it("names a long file on a network share in short, with its extension, when it refuses it", async () => {
+    const { attachments, touched } = setup(0);
+
+    const op = await attachments.prepareItem(
+      `//server/share/huge ${"q".repeat(220)}.pdf`
+    );
+
+    const reason = "problem" in op ? op.problem : "";
+    const name = reason.replace(" isn’t a file on this computer.", "");
+
+    expect({
+      cut: name.length <= 60 && name.endsWith("….pdf"),
+      reason: reason.endsWith(".pdf isn’t a file on this computer."),
+      touched,
+    }).toStrictEqual({ cut: true, reason: true, touched: [] });
+  });
+
   it("deletes what was stored for an item deleted while it was read", async () => {
     const { attachments, controller, deleted, id, stored } = setup(0);
     const outcome = attachments.attachFilesTo(id, ["/a/Late.pdf"]);
