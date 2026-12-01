@@ -17,6 +17,7 @@ export type UpdateEvent =
   | { readonly type: "found"; readonly version: string }
   | { readonly type: "notFound" }
   | { readonly type: "download" }
+  | { readonly type: "dismiss" }
   | { readonly type: "progress"; readonly percent: number }
   | { readonly type: "downloaded" }
   | { readonly type: "failed"; readonly message: string };
@@ -48,7 +49,8 @@ export const updateTransition = (
     }
 
     case "found": {
-      return state.kind === "checking"
+      // From "available": a quiet refresh found the latest release, which may be a newer one.
+      return state.kind === "checking" || state.kind === "available"
         ? { kind: "available", version: event.version }
         : state;
     }
@@ -61,6 +63,12 @@ export const updateTransition = (
       return state.kind === "available"
         ? { kind: "downloading", percent: 0, version: state.version }
         : state;
+    }
+
+    case "dismiss": {
+      // "Continue with Current Version" puts the found update to sleep: the next check looks again,
+      // so a newer release is what the next offer names.
+      return state.kind === "available" ? INITIAL_UPDATE_STATE : state;
     }
 
     case "progress": {
@@ -90,6 +98,10 @@ export const updateTransition = (
     }
   }
 };
+
+/** True when a check can start now: the updater is not already checking, downloading or holding an update. */
+export const checkStarts = (state: UpdateState): boolean =>
+  updateTransition(state, { type: "check" }) !== state;
 
 export const updateMenuItem = (state: UpdateState): UpdateMenuItem => {
   switch (state.kind) {

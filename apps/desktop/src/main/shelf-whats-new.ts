@@ -21,6 +21,60 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        kind: "feature",
+        text: mac
+          ? "Every release’s changes in one window, newest first and sorted by kind. Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu."
+          : "Every release’s changes in one window, newest first and sorted by kind. Choose All Releases on this card, or Changelog in the ⋯ menu or the notification area icon’s menu.",
+        title: "Changelog",
+      },
+      {
+        kind: "improvement",
+        text: "New features and improvements come first on this card; fixes and security changes sit below them, under a single line you can open.",
+        title: "Changes sorted by kind",
+      },
+    ],
+    spotlight: [],
+    version: "0.4.2",
+  },
+  {
+    changes: [
+      {
+        kind: "improvement",
+        text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
+        title: "Hourly update checks",
+      },
+    ],
+    spotlight: [],
+    version: "0.4.1",
+  },
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: mac
+          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
+          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
+        title: "Archive",
+      },
+      {
+        kind: "improvement",
+        text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
+        title: "Under-the-hood updates",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "open-archive",
+        id: "open-archive",
+        text: "Open the Archive from here to search, restore, copy or delete the notes you archived.",
+        title: "Archive",
+      },
+    ],
+    version: "0.4.0",
+  },
+  {
+    changes: [
+      {
         kind: "improvement",
         text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
         title: "Faster note capture",

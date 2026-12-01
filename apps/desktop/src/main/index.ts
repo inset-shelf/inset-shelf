@@ -90,6 +90,12 @@ import type {
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
+import {
+  createAutomaticUpdateCheck,
+  createHeldUpdateOffer,
+  UPDATE_CHECK_INTERVAL_MS,
+  updatePromptText,
+} from "./automatic-update-check";
 import { createChangelogWindow } from "./changelog-window";
 import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
@@ -115,10 +121,6 @@ import { frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
-import {
-  createLaunchUpdateCheck,
-  updatePromptText,
-} from "./launch-update-check";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -181,7 +183,7 @@ import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
 import { releasesBetween } from "./tutorial/versions";
-import { updateNotice } from "./update-state";
+import { checkStarts, updateNotice } from "./update-state";
 import { createUpdater } from "./updater";
 import { createWindowLinker } from "./window-links";
 import {
@@ -720,6 +722,59 @@ const start = async (): Promise<void> => {
 
   menus.watch(shelf.webContents, shelf.dialogParent);
 
+  const updater = createUpdater();
+  const automaticCheck = createAutomaticUpdateCheck();
+  // An update the hourly check found waits here for the shelf to open.
+  const heldOffer = createHeldUpdateOffer();
+
+  let installAfterDownload = false;
+
+  const offerUpdate = async (version: string): Promise<void> => {
+    const text = updatePromptText(app.getVersion(), version);
+
+    if (isMac) {
+      app.focus({ steal: true });
+    }
+
+    const { response } = await dialog.showMessageBox({
+      buttons: [...text.buttons],
+      cancelId: 1,
+      defaultId: 0,
+      detail: text.detail,
+      message: text.message,
+      noLink: true,
+      type: "info",
+    });
+
+    if (response === 0) {
+      installAfterDownload = true;
+      updater.download();
+    } else {
+      // Asleep until the next hourly check, which offers the latest version at the next opening.
+      updater.dismiss();
+    }
+  };
+
+  // The shelf opened while a refresh was looking: its offer is made once the refresh is done.
+  let openedDuringRefresh = false;
+
+  const offerHeldUpdate = (): void => {
+    // A refresh may name a newer release: the offer stays held until it has finished.
+    if (updater.refreshing()) {
+      openedDuringRefresh = true;
+
+      return;
+    }
+
+    openedDuringRefresh = false;
+
+    const version = heldOffer.take(updater.state());
+
+    if (version !== null) {
+      void offerUpdate(version);
+    }
+  };
+
   // The window the shelf last docked to, kept for when Inset itself is in front.
   let lastTarget: Rect<"screen"> | null = null;
 
@@ -729,11 +784,17 @@ const start = async (): Promise<void> => {
    * goes back beside the window it was docked to.
    */
   const showShelf = async (
-    options: { readonly dock?: boolean } = {}
+    options: { readonly dock?: boolean; readonly offerUpdate?: boolean } = {}
   ): Promise<void> => {
+    const offersUpdate = options.offerUpdate ?? true;
+
     // From the notification area, the window in front is a part of the taskbar.
     if (options.dock === false) {
       shelf.show(null);
+
+      if (offersUpdate) {
+        offerHeldUpdate();
+      }
 
       return;
     }
@@ -745,6 +806,10 @@ const start = async (): Promise<void> => {
     }
 
     shelf.show(front.own ? lastTarget : front.bounds);
+
+    if (offersUpdate) {
+      offerHeldUpdate();
+    }
   };
 
   const toggleShelf = async (): Promise<void> => {
@@ -1653,7 +1718,8 @@ const start = async (): Promise<void> => {
       if (shelf.isVisible()) {
         shelf.focus();
       } else {
-        void showShelf({ dock: isMac });
+        // The held update waits for a normal opening, not the quit prompt.
+        void showShelf({ dock: isMac, offerUpdate: false });
       }
     },
     quitting: (busy) => {
@@ -2533,9 +2599,6 @@ const start = async (): Promise<void> => {
     sendCommand(command);
   };
 
-  const updater = createUpdater();
-  const launchCheck = createLaunchUpdateCheck();
-
   const restartToUpdate = (): void => {
     if (updater.state().kind === "ready") {
       quitHold.request(() => {
@@ -2543,31 +2606,6 @@ const start = async (): Promise<void> => {
         // and the next Restart or quit runs the save checks again.
         updater.restart(quitHold.resume);
       });
-    }
-  };
-
-  let installAfterDownload = false;
-
-  const offerUpdate = async (version: string): Promise<void> => {
-    const text = updatePromptText(app.getVersion(), version);
-
-    if (isMac) {
-      app.focus({ steal: true });
-    }
-
-    const { response } = await dialog.showMessageBox({
-      buttons: [...text.buttons],
-      cancelId: 1,
-      defaultId: 0,
-      detail: text.detail,
-      message: text.message,
-      noLink: true,
-      type: "info",
-    });
-
-    if (response === 0) {
-      installAfterDownload = true;
-      updater.download();
     }
   };
 
@@ -2780,16 +2818,28 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshAppMenu();
 
-    const quiet = launchCheck.active();
-    const offered = launchCheck.observe(next);
+    const quiet = automaticCheck.active();
+    const offered = automaticCheck.observe(next);
     const notice = quiet ? null : updateNotice(previous, next);
 
     if (notice !== null) {
       notify(notice);
     }
 
-    if (offered !== null) {
-      void offerUpdate(offered);
+    // A refresh found the latest release while the shelf stayed closed.
+    if (previous.kind === "available" && next.kind === "available") {
+      heldOffer.hold(next.version);
+
+      // A newer release is a new choice, whatever was chosen for the one before.
+      if (next.version !== previous.version) {
+        installAfterDownload = false;
+      }
+    }
+
+    if (offered?.timing === "now") {
+      void offerUpdate(offered.version);
+    } else if (offered !== null) {
+      heldOffer.hold(offered.version);
     }
 
     // The user chose to update: once the download is ready, restart into it.
@@ -2829,6 +2879,8 @@ const start = async (): Promise<void> => {
     refreshTray();
   });
   shelf.onHidden(() => {
+    // An opening that closed before a refresh finished no longer counts: the offer waits for the next.
+    openedDuringRefresh = false;
     e2eLog("shelfHidden");
     refreshTray();
   });
@@ -3066,8 +3118,25 @@ const start = async (): Promise<void> => {
 
   // The packaged end-to-end build has no business reaching GitHub.
   if (e2eEnv("INSET_USER_DATA_DIR") === undefined) {
-    launchCheck.begin();
+    automaticCheck.begin("now");
     updater.check();
+
+    // Then every hour, quietly: an update it finds is offered the next time the shelf opens.
+    // A check the updater is busy with skips the hour. An update still waiting for the shelf is
+    // looked at again, so the next opening offers the latest release.
+    setInterval(() => {
+      if (checkStarts(updater.state())) {
+        automaticCheck.begin("whenShelfOpens");
+        updater.check();
+      } else if (heldOffer.holds()) {
+        updater.refresh(() => {
+          if (openedDuringRefresh && shelf.isVisible()) {
+            openedDuringRefresh = false;
+            offerHeldUpdate();
+          }
+        });
+      }
+    }, UPDATE_CHECK_INTERVAL_MS);
   }
 
   e2eLog("launch");

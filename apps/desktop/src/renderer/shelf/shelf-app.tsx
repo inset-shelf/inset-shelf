@@ -2004,6 +2004,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             onClick={() => {
               api.openArchive(undefined);
             }}
+            {...coach("open-archive")}
           />
           <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
             <HeaderButton

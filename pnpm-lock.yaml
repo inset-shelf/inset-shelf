@@ -173,7 +173,7 @@ catalogs:
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
 
 importers:
 
