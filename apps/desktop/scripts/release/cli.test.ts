@@ -104,6 +104,14 @@ describe("release cli", () => {
     expect(piped(PUBLISHED, "previous-tag", "stable")).toBe("v0.3.1");
   });
 
+  it("finds the last published stable at a commit, its own tag included", () => {
+    expect({
+      atTag: piped(PUBLISHED, "last-stable", "v0.3.1"),
+      later: piped(PUBLISHED, "last-stable"),
+      none: cli("last-stable"),
+    }).toStrictEqual({ atTag: "v0.3.1", later: "v0.3.1", none: "" });
+  });
+
   it("skips a tag whose release never published, and the feed's tag, as a release's base", () => {
     // v0.3.2's packaging failed, so no user has it; the feed's release is not a release.
     git(["tag", "v0.3.2", "HEAD~2"]);
@@ -168,6 +176,18 @@ describe("release cli", () => {
     } finally {
       git(["tag", "--delete", "v0.3.2"]);
     }
+  });
+
+  it("releases a stable version only when the push bumped it above the published ones", () => {
+    expect({
+      bumped: piped(PUBLISHED, "stable-skip", "0.3.2", "0.3.1"),
+      dryRun: piped(PUBLISHED, "stable-skip", "0.3.1"),
+      unchanged: piped(PUBLISHED, "stable-skip", "0.3.2", "0.3.2"),
+    }).toStrictEqual({
+      bumped: "",
+      dryRun: "v0.3.1 is already published.",
+      unchanged: "The version stayed 0.3.2.",
+    });
   });
 
   it("lists only commits that touched the app", () => {
