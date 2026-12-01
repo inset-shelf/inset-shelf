@@ -10293,6 +10293,44 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     name: "shelf-keeps-place-delete-twice",
     page: "shelf",
   },
+  {
+    // ↓ to a row and A twice, with main's view arriving late as over IPC: each A archives a row, and no "a" lands in the search or the note field.
+    act: async (page) => {
+      await select(page, 10);
+      await page.keyboard.press("ArrowDown");
+      // ↓ hands the keyboard to the row a frame on.
+      await page.waitForFunction(
+        "document.activeElement?.closest('[data-row-keys]') !== null"
+      );
+      await page.keyboard.press("a");
+      await page.waitForTimeout(400);
+    },
+    check: async (page) => {
+      const after = await keyboardPlace(page);
+
+      await page.keyboard.press("a");
+      await page.waitForTimeout(400);
+
+      const ops = await applied(page);
+      const archived = ops.filter((op) => op.type === "archive").length;
+
+      // The search, the note field and any other field that took a typed "a".
+      const typed = String(
+        await page.evaluate(
+          "JSON.stringify([...document.querySelectorAll('input, textarea, [contenteditable]')].flatMap((field) => { const text = ('value' in field ? field.value : field.textContent ?? '').trim(); return text === 'a' || text === 'aa' ? [text] : []; }))"
+        )
+      );
+
+      return archived === 2 &&
+        typed === "[]" &&
+        after.label !== "Search the shelf"
+        ? null
+        : `after the first A focus was on ${placeText(after)}; two As archived ${archived} rows and typed ${typed}`;
+    },
+    data: { echo: "later", view: shelfView() },
+    name: "shelf-keeps-place-archive-twice",
+    page: "shelf",
+  },
 ];
 
 /** The settings window's view: nothing changed, on a build of `version`. */
@@ -10335,7 +10373,7 @@ const SETTINGS_SCENES: readonly Scene[] = [
   {
     // Esc closes Settings, as its × does; an open menu in it closes first.
     act: async (page) => {
-      await page.getByRole("combobox").click();
+      await page.getByRole("combobox", { name: "Show app icon in" }).click();
       await page.getByRole("listbox").waitFor();
       await page.keyboard.press("Escape");
       await page.getByRole("listbox").waitFor({ state: "hidden" });
