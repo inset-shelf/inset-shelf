@@ -34,12 +34,14 @@ on:
 
 # Nightlies wait for each other, and each stable version gets a group of its
 # own, so a nightly never holds up a stable release. A stable run started by
-# hand joins the group its tag push would have, never nightly: a group keeps one
-# pending run, so the next queued nightly would cancel a waiting stable release.
-# Dry runs wait only for dry runs of the same branch, so one never replaces a
-# release waiting to start. A running release is never cancelled.
+# hand on main joins the group its tag push would have, never nightly: a group
+# keeps one pending run, so the next queued nightly would cancel a waiting stable
+# release. One started on another branch, which Resolve refuses, gets a group of
+# its own, so it can't replace a release waiting to start. Dry runs wait only
+# for dry runs of the same branch, for the same reason. A running release is
+# never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || inputs.channel == 'stable' && format('refs/tags/v{0}', inputs.version) || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || inputs.channel == 'stable' && github.ref == 'refs/heads/main' && format('refs/tags/v{0}', inputs.version) || inputs.channel == 'stable' && format('stable-{0}-v{1}', github.ref, inputs.version) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -103,15 +105,19 @@ jobs:
               echo "::error::Stable releases build main. Start a dry run to try another branch."
               exit 1
             fi
-            # Publishing creates the tag, so an existing tag or release means this
-            # version is out already, or someone pushed its tag by hand. A dry run
-            # publishes nothing, so it only warns, as it skips the nightly's check.
+            # Publish claims the tag, so a published release or a tag on another
+            # commit means this version is out already, or someone pushed its tag by
+            # hand. A tag on this commit with no published release is this commit's
+            # own claim from a run that failed after it, so the release goes on. A
+            # dry run publishes nothing, so it only warns, as it skips the nightly's
+            # check.
             already=""
-            tag_ref="$(git ls-remote origin "refs/tags/v$version")"
-            if [ -n "$tag_ref" ]; then
-              already="The tag v$version already exists."
-            elif grep -qx "v$version" "$published"; then
+            if grep -qx "v$version" "$published"; then
               already="A published release already has v$version."
+            elif [ -n "$(git ls-remote origin "refs/tags/v$version")" ]; then
+              # The commit API peels an annotated tag to its commit.
+              tagged="$(gh api "repos/$GH_REPO/commits/v$version" --jq .sha)"
+              [ "$tagged" = "$GITHUB_SHA" ] || already="The tag v$version already exists, on $tagged."
             fi
             if [ -n "$already" ]; then
               if [ "$DRY_RUN" = true ]; then
@@ -337,9 +343,9 @@ jobs:
                 --title "Inset Shelf $TAG" --notes-file notes/notes.md
             fi
           else
-            # Publishing the draft creates the tag on the commit this run built, so a
-            # failed run leaves no tag. A tag GITHUB_TOKEN creates starts no workflow,
-            # so a stable release started by hand never runs a second time.
+            # A run that fails before publishing leaves no tag. A tag GITHUB_TOKEN
+            # creates starts no workflow, so a stable release started by hand never
+            # runs a second time.
             case "$draft" in
               missing)
                 gh release create "$TAG" --target "$GITHUB_SHA" --draft \
@@ -385,7 +391,24 @@ jobs:
               esac
             fi
           fi
-          gh release edit "$TAG" --draft=false --latest=false
+          # A stable release started by hand claims its tag on the commit it built
+          # before it goes public. Publishing a draft on a tag that already exists
+          # ignores the draft's target, so a tag someone pushed meanwhile would
+          # otherwise carry this build's files. Creating a ref fails when it exists,
+          # so of two runs only one claims it, and a re-run finds its own claim.
+          if [ "$CHANNEL" = stable ] && [ "$GITHUB_EVENT_NAME" != push ]; then
+            if ! gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
+              > /dev/null 2> "$RUNNER_TEMP/claim.err"; then
+              grep -q 'HTTP 422' "$RUNNER_TEMP/claim.err" || { cat "$RUNNER_TEMP/claim.err" >&2; exit 1; }
+              # The commit API peels an annotated tag to its commit.
+              tagged="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
+              [ "$tagged" = "$GITHUB_SHA" ] \
+                || { echo "::error::$TAG already exists on $tagged, so this build of $GITHUB_SHA can't publish under it."; exit 1; }
+            fi
+          fi
+          # Sets the pre-release flag again, so a reused draft can't change the channel.
+          gh release edit "$TAG" --draft=false --latest=false \
+            --prerelease="$([ "$CHANNEL" = nightly ] && echo true || echo false)"
 
   # Nightly installs read nightly-mac.yml and nightly.yml from the fixed `nightly`
   # release. Each run points them at the highest published release of either
