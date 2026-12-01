@@ -46,6 +46,7 @@ const setup = (
   let next = 10;
   const stored: string[] = [];
   const deleted: string[] = [];
+  const touched: string[] = [];
 
   const controller = createShelfController({
     deleteAttachment: async () => {
@@ -98,7 +99,11 @@ const setup = (
       controller.apply(op);
     },
     clipboard: overrides.clipboard ?? (async () => await Promise.resolve(null)),
-    copyAttachment: async (_from, extension) => await storeAs(extension),
+    copyAttachment: async (from, extension) => {
+      touched.push(from);
+
+      return await storeAs(extension);
+    },
     decodeImage: (bytes) => (bytes[0] === 137 ? PICTURE : null),
     deleteAttachment: async (file) => {
       deleted.push(file);
@@ -108,12 +113,19 @@ const setup = (
     item: controller.item,
     newAttachmentId: () => AttachmentIdSchema.parse(uuid((next += 1))),
     now: () => new Date("2026-11-21T09:00:00.000Z"),
-    readImage: (file) => (/\.(?:png|jpg)$/iu.test(file) ? PICTURE : null),
-    stat: async (file) =>
-      await Promise.resolve({
+    readImage: (file) => {
+      touched.push(file);
+
+      return /\.(?:png|jpg)$/iu.test(file) ? PICTURE : null;
+    },
+    stat: async (file) => {
+      touched.push(file);
+
+      return await Promise.resolve({
         isFile: !file.endsWith("/"),
         size: file.includes("huge") ? 300 * 1024 * 1024 : 2048,
-      }),
+      });
+    },
     writeAttachment: async () => await storeAs("png"),
   });
 
@@ -124,7 +136,7 @@ const setup = (
         attachment.kind === "file" ? attachment.file.name : attachment.name
       ) ?? [];
 
-  return { attachments, controller, deleted, id, names, stored };
+  return { attachments, controller, deleted, id, names, stored, touched };
 };
 
 describe(createAttachments, () => {
@@ -389,6 +401,68 @@ describe(createAttachments, () => {
         "The clipboard holds no image.",
       ],
     });
+  });
+
+  it("refuses a file on a network share, dropped or copied to the clipboard, without reading it", async () => {
+    const dropped = setup(0);
+
+    const copied = setup(0, {
+      clipboard: async () =>
+        await Promise.resolve({
+          kind: "file" as const,
+          path: "//server/share/Plan.png",
+        }),
+    });
+
+    const results = [
+      await dropped.attachments.attachFilesTo(dropped.id, [
+        "//server/share/Quote.pdf",
+        "/a/Notes.txt",
+      ]),
+      await copied.attachments.pasteImageTo(copied.id, null),
+    ].map((outcome) => attachResult(outcome).message);
+
+    expect({
+      names: [dropped.names(), copied.names()],
+      results,
+      touched: [dropped.touched, copied.touched],
+    }).toStrictEqual({
+      names: [["Notes.txt"], []],
+      results: [
+        "Attached 1 of 2. Quote.pdf isn’t a file on this computer.",
+        "Plan.png isn’t a file on this computer.",
+      ],
+      touched: [["/a/Notes.txt", "/a/Notes.txt"], []],
+    });
+  });
+
+  it("refuses a file on a network share dropped on the shelf as a new item, without reading it", async () => {
+    const { attachments, touched } = setup(0);
+
+    expect({
+      op: await attachments.prepareItem("//server/share/Plan.png"),
+      touched,
+    }).toStrictEqual({
+      op: { problem: "Plan.png isn’t a file on this computer." },
+      touched: [],
+    });
+  });
+
+  it("names a long file on a network share in short, with its extension, when it refuses it", async () => {
+    const { attachments, touched } = setup(0);
+
+    const op = await attachments.prepareItem(
+      `//server/share/huge ${"q".repeat(220)}.pdf`
+    );
+
+    const reason = "problem" in op ? op.problem : "";
+    const name = reason.replace(" isn’t a file on this computer.", "");
+
+    expect({
+      cut: name.length <= 60 && name.endsWith("….pdf"),
+      reason: reason.endsWith(".pdf isn’t a file on this computer."),
+      touched,
+    }).toStrictEqual({ cut: true, reason: true, touched: [] });
   });
 
   it("deletes what was stored for an item deleted while it was read", async () => {

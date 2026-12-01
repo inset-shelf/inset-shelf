@@ -9,8 +9,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { NoticeCorner, ToastView } from "@shared/contracts";
+import { bindingText, tapOf } from "@shared/keybindings";
 import { WHY_MAX } from "@shared/pill";
-import { shortcutLabels } from "@shared/shortcut";
 import { useEffect, useRef } from "react";
 
 import { NOTICE_CLASS, NOTICE_ICON_CLASS } from "@/components/ui/notice";
@@ -103,7 +103,18 @@ const OFFER_ACTION =
   "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex shrink-0 cursor-default items-center gap-1.5 self-stretch rounded-full py-1.5 pr-3 pl-2.5 whitespace-nowrap outline-none focus-visible:ring-2";
 
 /**
- * A notice with an offer at its end, which ⇧⇧ again takes too. After a
+ * The capture keys as the offer shows them: a double tap in its glyphs on
+ * every system, so the pill reads alike on macOS and Windows, and a key
+ * combination the system's way.
+ */
+const shownKeys = (binding: string): string =>
+  tapOf(binding) === null
+    ? bindingText(binding, isMac)
+    : bindingText(binding, true).replaceAll(" ", "");
+
+/**
+ * A notice with an offer at its end, which the capture keys pressed again
+ * take too; the offer names them, and no key when there are none. After a
  * capture its words open the shelf and Why opens the why field. When the why
  * couldn't be written it says so with the words, and Try again writes them
  * again without taking the keyboard.
@@ -117,7 +128,11 @@ const OfferNotice = ({
 }) => {
   const again = offer === "again";
   const label = again ? "Try again" : "Why";
-  const keys = `${shortcutLabels(isMac).doubleShift} again`;
+
+  const keys =
+    view.captureKeys === null ? null : bindingText(view.captureKeys, isMac);
+
+  const hint = keys === null ? "" : ` (${keys} again)`;
 
   return (
     <div
@@ -145,25 +160,27 @@ const OfferNotice = ({
       </button>
       {OFFER_RULE}
       <button
-        aria-label={`${label} (${keys})`}
+        aria-label={`${label}${hint}`}
         className={OFFER_ACTION}
         onClick={() => {
           api.why(view.seq);
         }}
         title={
           again
-            ? `Save these words again (${keys})`
-            : `Say why this matters (${keys})`
+            ? `Save these words again${hint}`
+            : `Say why this matters${hint}`
         }
         type="button"
       >
         {label}
-        <kbd
-          aria-hidden="true"
-          className="text-muted-foreground font-sans text-xs tracking-tight"
-        >
-          ⇧⇧
-        </kbd>
+        {view.captureKeys === null ? null : (
+          <kbd
+            aria-hidden="true"
+            className="text-muted-foreground font-sans text-xs tracking-tight"
+          >
+            {shownKeys(view.captureKeys)}
+          </kbd>
+        )}
       </button>
     </div>
   );
