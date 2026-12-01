@@ -1,15 +1,14 @@
 // The release workflow's git side. Run from anywhere in the repository:
 //
-//   node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
-//   node apps/desktop/scripts/release/cli.ts previous-tag stable [rev]
-//   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag nightly [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts nightly-version <run number> <package version>
+//   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag stable|nightly [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts released-in [rev]
-//   node apps/desktop/scripts/release/cli.ts notes stable --version <x> [--since <tag>] [--rev <rev>]
-//   <published tags> | node apps/desktop/scripts/release/cli.ts notes nightly --version <x> [--since <tag>] [--rev <rev>]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts notes stable|nightly --version <x> [--since <tag>] [--rev <rev>]
 //
 // <published tags> are the published releases' tags, one per line, as
 // `gh release list --exclude-drafts --json tagName --jq '.[].tagName'` prints them.
+// Only these count: a tag whose release is still packaging, or failed to, reached no user.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -33,6 +32,7 @@ const APP_PATHS = [
   "pnpm-lock.yaml",
   "package.json",
   "pnpm-workspace.yaml",
+  ":(exclude,glob)**/*.md",
   ":(exclude,glob)**/*.test.ts",
   ":(exclude,glob)**/*.test.tsx",
   ":(exclude)apps/desktop/scripts/e2e",
@@ -54,20 +54,19 @@ const publishedTags = (): string[] =>
   readFileSync(0, "utf-8").split("\n").filter(isReleaseTag);
 
 /**
- * The tag the release's changes start after: the nearest stable `vX.Y.Z`
- * before a stable release, or for a nightly the nearest published release of
- * either channel, so a tag whose release never published, which no user has,
- * is skipped. Undefined when there is none.
+ * The tag the release's changes start after: the nearest published stable
+ * `vX.Y.Z` before a stable release, or for a nightly the nearest published
+ * release of either channel. A tag whose release never published, which no
+ * user has, is skipped. Undefined when there is none.
  */
 const previousTag = (
   channel: "stable" | "nightly",
   rev: string
 ): string | undefined => {
   // Without a --match, describe would take any tag.
-  const matches =
-    channel === "stable"
-      ? ["--match=v[0-9]*", "--exclude=*-*"]
-      : publishedTags().map((tag) => `--match=${tag}`);
+  const matches = publishedTags()
+    .filter((tag) => channel === "nightly" || !tag.includes("-"))
+    .map((tag) => `--match=${tag}`);
 
   if (matches.length === 0) {
     return undefined;
@@ -149,7 +148,7 @@ switch (command) {
         date: new Date(),
         packageVersion: second ?? "",
         run,
-        tags: git("tag", "--list").split("\n"),
+        tags: publishedTags(),
       })
     );
     break;

@@ -61,6 +61,7 @@ describe("release cli", () => {
     change("apps/desktop/src/shelf.ts", "feat(shelf): first release (#1)");
     git(["tag", "v0.3.1"]);
     change("apps/web/app/page.tsx", "feat(web): a new page (#2)");
+    change("apps/desktop/AGENTS.md", "docs(desktop): a contributor note (#5)");
     outsideOnly = change(
       "apps/desktop/src/shelf.test.ts",
       "fix(shelf): a test only (#3)"
@@ -83,7 +84,7 @@ describe("release cli", () => {
     rmSync(repo, { force: true, recursive: true });
   });
 
-  it("sees no app change when only the website and tests changed", () => {
+  it("sees no app change when only the website, contributor docs and tests changed", () => {
     expect(cli("app-changed", "v0.3.1", outsideOnly)).toBe("false");
   });
 
@@ -100,10 +101,10 @@ describe("release cli", () => {
     expect(piped(PUBLISHED, "previous-tag", "nightly")).toBe(
       "v0.3.2-nightly.20261129.5"
     );
-    expect(cli("previous-tag", "stable")).toBe("v0.3.1");
+    expect(piped(PUBLISHED, "previous-tag", "stable")).toBe("v0.3.1");
   });
 
-  it("skips a tag whose release never published, and the feed's tag, as a nightly's base", () => {
+  it("skips a tag whose release never published, and the feed's tag, as a release's base", () => {
     // v0.3.2's packaging failed, so no user has it; the feed's release is not a release.
     git(["tag", "v0.3.2", "HEAD~2"]);
     git(["tag", "nightly", "HEAD"]);
@@ -112,6 +113,7 @@ describe("release cli", () => {
       expect({
         base: piped(PUBLISHED, "previous-tag", "nightly"),
         none: cli("previous-tag", "nightly"),
+        stable: piped(PUBLISHED, "previous-tag", "stable"),
         notes: piped(
           PUBLISHED,
           "notes",
@@ -125,6 +127,7 @@ describe("release cli", () => {
         base: "v0.3.2-nightly.20261129.5",
         none: "",
         notes: "## Changes since v0.3.2-nightly.20261129.5",
+        stable: "v0.3.1",
       });
     } finally {
       git(["tag", "--delete", "v0.3.2", "nightly"]);
@@ -149,10 +152,22 @@ describe("release cli", () => {
     expect(() => releasedIn("HEAD", ["v9.9.9"])).toThrow(/v9\.9\.9/u);
   });
 
-  it("numbers a nightly after the highest stable tag", () => {
-    expect(cli("nightly-version", "9", "0.3.1")).toMatch(
+  it("numbers a nightly after the highest published stable", () => {
+    expect(piped(PUBLISHED, "nightly-version", "9", "0.3.1")).toMatch(
       /^0\.3\.2-nightly\.\d{8}\.9$/u
     );
+  });
+
+  it("numbers a nightly below a stable tag still packaging", () => {
+    git(["tag", "v0.3.2", "HEAD"]);
+
+    try {
+      expect(piped(PUBLISHED, "nightly-version", "9", "0.3.1")).toMatch(
+        /^0\.3\.2-nightly\.\d{8}\.9$/u
+      );
+    } finally {
+      git(["tag", "--delete", "v0.3.2"]);
+    }
   });
 
   it("lists only commits that touched the app", () => {

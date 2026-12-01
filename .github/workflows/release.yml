@@ -89,7 +89,9 @@ jobs:
               echo "::error::Nightlies build main. Start a dry run to try another branch."
               exit 1
             fi
-            version="$(node "$release" nightly-version "$GITHUB_RUN_NUMBER" "$package_version")"
+            # Numbered after the highest published stable: a stable tag still packaging could
+            # otherwise number this build above itself.
+            version="$(node "$release" nightly-version "$GITHUB_RUN_NUMBER" "$package_version" < "$published")"
             # A re-run keeps its commit but takes today's version, so a commit the
             # newest published release of either channel already has would go out
             # as newer than it. Nothing is built then.
