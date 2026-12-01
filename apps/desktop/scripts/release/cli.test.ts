@@ -170,6 +170,18 @@ describe("release cli", () => {
     }
   });
 
+  it("releases a stable version only when the push bumped it above the published ones", () => {
+    expect({
+      bumped: piped(PUBLISHED, "stable-skip", "0.3.2", "0.3.1"),
+      dryRun: piped(PUBLISHED, "stable-skip", "0.3.1"),
+      unchanged: piped(PUBLISHED, "stable-skip", "0.3.2", "0.3.2"),
+    }).toStrictEqual({
+      bumped: "",
+      dryRun: "v0.3.1 is already published.",
+      unchanged: "The version stayed 0.3.2.",
+    });
+  });
+
   it("lists only commits that touched the app", () => {
     const notes = cli(
       "notes",

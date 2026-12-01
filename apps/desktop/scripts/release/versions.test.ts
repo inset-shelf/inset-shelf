@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { newestRelease, nightlyVersion } from "./versions.ts";
+import { newestRelease, nightlyVersion, stableSkipReason } from "./versions.ts";
 
 /** The SemVer compare electron-updater uses to decide what is an update. */
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: semver exports compare(a, b) as -1, 0 or 1.
@@ -143,5 +143,46 @@ describe(newestRelease, () => {
     expect(newestRelease(["nightly", "preview", "v0.1.22"])).toBe("v0.1.22");
     expect(newestRelease(["nightly", "0.9.0"])).toBeUndefined();
     expect(newestRelease([])).toBeUndefined();
+  });
+});
+
+describe(stableSkipReason, () => {
+  const tags = ["nightly", "v0.3.1", "v0.4.0-nightly.20261201.25", "v0.4.0"];
+
+  it("releases a bumped version above every published stable", () => {
+    expect(
+      stableSkipReason({ before: "0.4.0", tags, version: "0.4.1" })
+    ).toBeUndefined();
+    expect(stableSkipReason({ tags: [], version: "0.1.0" })).toBeUndefined();
+  });
+
+  it("skips a push that changed package.json but not the version", () => {
+    expect(stableSkipReason({ before: "0.4.1", tags, version: "0.4.1" })).toBe(
+      "The version stayed 0.4.1."
+    );
+  });
+
+  it("skips a version that is already published", () => {
+    expect(stableSkipReason({ before: "0.3.9", tags, version: "0.4.0" })).toBe(
+      "v0.4.0 is already published."
+    );
+  });
+
+  it("skips a version at or below the newest stable, whatever the nightlies", () => {
+    expect(stableSkipReason({ before: "0.4.0", tags, version: "0.3.5" })).toBe(
+      "0.3.5 isn't above the newest stable release, v0.4.0."
+    );
+    expect(
+      stableSkipReason({
+        tags: ["v0.4.0", "v0.5.0-nightly.20261201.3"],
+        version: "0.4.1",
+      })
+    ).toBeUndefined();
+  });
+
+  it("rejects a version that is not X.Y.Z", () => {
+    expect(() => stableSkipReason({ tags, version: "v0.4.1" })).toThrow(
+      "not X.Y.Z"
+    );
   });
 });

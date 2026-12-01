@@ -4,6 +4,7 @@
 //   <published tags> | node apps/desktop/scripts/release/cli.ts previous-tag stable|nightly [rev]
 //   node apps/desktop/scripts/release/cli.ts app-changed <since tag> [rev]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts released-in [rev]
+//   <published tags> | node apps/desktop/scripts/release/cli.ts stable-skip <version> [version before the push]
 //   <published tags> | node apps/desktop/scripts/release/cli.ts notes stable|nightly --version <x> [--since <tag>] [--rev <rev>]
 //
 // <published tags> are the published releases' tags, one per line, as
@@ -18,7 +19,12 @@ import { parseArgs } from "node:util";
 import { shelfReleaseNotes } from "../../src/main/shelf-whats-new.ts";
 import { releaseNotes } from "./notes.ts";
 import type { Commit } from "./notes.ts";
-import { isReleaseTag, newestRelease, nightlyVersion } from "./versions.ts";
+import {
+  isReleaseTag,
+  newestRelease,
+  nightlyVersion,
+  stableSkipReason,
+} from "./versions.ts";
 
 const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
 
@@ -183,6 +189,19 @@ switch (command) {
     const rev = first ?? "HEAD";
 
     console.log(newest !== undefined && isAncestor(rev, newest) ? newest : "");
+    break;
+  }
+
+  // Why a stable release of this version would publish nothing new. Prints
+  // that reason, or nothing when the version should be released.
+  case "stable-skip": {
+    console.log(
+      stableSkipReason({
+        before: second,
+        tags: publishedTags(),
+        version: first ?? "",
+      }) ?? ""
+    );
     break;
   }
 
