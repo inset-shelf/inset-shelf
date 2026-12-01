@@ -1364,6 +1364,9 @@ const start = async (): Promise<void> => {
 
   const shotSaves = createShotSaves<CardShot>({
     addItem: addShotItem,
+    apply: (op) => {
+      controller.apply(op);
+    },
     attach: attachShotTo,
     attachmentToRow: (id, attachmentId, caption) =>
       shotItemAdded(
@@ -1389,6 +1392,7 @@ const start = async (): Promise<void> => {
       update: screenshotCard.update,
       view: screenshotCard.view,
     },
+    doc: () => controller.snapshot().doc,
     imageUrl: (current) => insetUrl.shot(current.token),
     item: controller.item,
     // Add to “…” never names an archived item.

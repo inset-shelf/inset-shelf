@@ -3,13 +3,20 @@ import type {
   ScreenshotView,
   ShotSaveTo,
 } from "@shared/contracts";
-import { ATTACHMENTS_MAX, PICTURE_KIND } from "@shared/shelf";
+import {
+  ATTACHMENTS_MAX,
+  PICTURE_KIND,
+  resolveSectionId,
+  TEXT_MAX,
+} from "@shared/shelf";
 import type {
   Attachment,
   AttachmentId,
   ItemId,
   SectionId,
+  ShelfDoc,
   ShelfItem,
+  ShelfOp,
 } from "@shared/shelf";
 
 import { withinWait } from "./quit-hold";
@@ -95,6 +102,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly card: ShotCard;
   readonly item: (id: ItemId) => ShelfItem | undefined;
   readonly items: () => readonly ShelfItem[];
+  readonly doc: () => ShelfDoc;
+  readonly apply: (op: ShelfOp) => void;
   /** The item selected or open in details in the shelf, or null. */
   readonly selection: () => ItemId | null;
   readonly shelfVisible: () => boolean;
@@ -434,6 +443,39 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       ? deps.rowToAttachment(at.placed.item, id)
       : NOT_ATTACHED;
 
+  /**
+   * The screenshot's own row says the caption the card holds now: a Retry
+   * after the user changed the words or the section in the card saves those.
+   * Only a row still as the card made it: one changed on the shelf keeps
+   * what the user did there.
+   */
+  const recaption = (now: Held<S>, at: Standing): void => {
+    const { placed } = at;
+
+    if (placed.to !== "shelf" || deps.item(placed.item) !== placed.as) {
+      return;
+    }
+
+    const note = (now.caption.note ?? "").trim().slice(0, TEXT_MAX);
+
+    if (placed.as.kind !== "text" && placed.as.note !== note) {
+      deps.apply({ id: placed.item, note, type: "editNote" });
+    }
+
+    deps.apply({
+      id: placed.item,
+      sectionId: resolveSectionId(deps.doc(), now.caption.sectionId),
+      type: "moveItem",
+    });
+
+    const row = deps.item(placed.item);
+
+    if (row !== undefined && row !== placed.as) {
+      now.placed = { ...placed, as: row };
+      retarget();
+    }
+  };
+
   // Whichever write lands the screenshot or starts to hold it, the card says so at once.
   deps.onWrite(retarget);
 
@@ -540,7 +582,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   return {
-    /** Add to Shelf: the screenshot as a new item with the composer's caption; Retry makes it again if its row was deleted meanwhile. */
+    /** Add to Shelf: the screenshot as a new item with the composer's caption; Retry gives its row the caption held then, and makes it again if its row was deleted meanwhile. */
     addToShelf: async (
       seq: number,
       caption: ShotCaption = {}
@@ -557,6 +599,8 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         const at = placement(now);
 
         if (at?.placed.to === "shelf") {
+          recaption(now, at);
+
           return { id: at.placed.item, ok: true };
         }
 

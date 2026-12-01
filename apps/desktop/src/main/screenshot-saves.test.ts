@@ -132,6 +132,9 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   clock = NOW;
 
   const saves = createShotSaves<Shot>({
+    apply: (op) => {
+      controller.apply(op);
+    },
     addItem: async (each, caption) => {
       await turn();
 
@@ -206,6 +209,7 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
       },
       view: () => view,
     },
+    doc: () => controller.snapshot().doc,
     imageUrl: (each) => `inset://shot/${each.seq}`,
     item: controller.item,
     items: () => controller.snapshot().doc.items,
