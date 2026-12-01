@@ -100,6 +100,18 @@ describe("the capture notice", () => {
     ).toStrictEqual([{ field: null, item: ITEM, type: "openShelf" }]);
   });
 
+  it("opens the shelf at the item a plain notice says was saved, and offers no why for it", () => {
+    const { effects, state } = run([
+      { item: ITEM, title: "Saved to Inbox", tone: "done", type: "notified" },
+    ]);
+
+    expect(effects[1]).toMatchObject({ view: { offer: null } });
+    expect(offerOf(state)).toBeNull();
+    expect(
+      run([{ seq: 1, type: "opened" }], state).effects.at(-1)
+    ).toStrictEqual({ field: null, item: ITEM, type: "openShelf" });
+  });
+
   it("opens the shelf at nothing from a plain notice", () => {
     const { effects } = run([
       { title: "Copied", tone: "done", type: "notified" },
