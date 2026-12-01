@@ -365,16 +365,15 @@ const Editor = ({
     const area = areaRef.current;
 
     const letGo = (): void => {
-      setSelection(NOTHING);
+      if (!pickingColor.current) {
+        setSelection(NOTHING);
+      }
     };
 
     const onFocusOut = (event: FocusEvent): void => {
       const to = event.relatedTarget;
 
-      if (
-        !pickingColor.current &&
-        !(to instanceof Node && area?.contains(to) === true)
-      ) {
+      if (!(to instanceof Node && area?.contains(to) === true)) {
         letGo();
       }
     };

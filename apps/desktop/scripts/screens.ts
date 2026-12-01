@@ -6990,6 +6990,28 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await pickInkForBox(page);
+      // Switching to another app to copy a hex value, then back.
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("blur"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 190, 210);
+
+      return near(edge.color, "#7c3aed")
+        ? null
+        : `leaving the window while the picker is open must keep the box it colours, it drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-blur",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
       await hexField(page).fill("#7c3aed");
       await page.keyboard.press("Enter");
       await page.getByRole("button", { exact: true, name: "Red" }).click();
