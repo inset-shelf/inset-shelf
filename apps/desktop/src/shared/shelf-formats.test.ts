@@ -3,6 +3,7 @@ import type { z } from "zod";
 
 import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import v3 from "./fixtures/shelf-v3.json";
+import v4Archived from "./fixtures/shelf-v4-archived.json";
 import v4 from "./fixtures/shelf-v4.json";
 import {
   AttachmentIdSchema,
@@ -732,6 +733,25 @@ describe("migration to version 5: every entry is words plus attachments", () => 
         null,
       ],
     });
+  });
+
+  it("keeps an archived image, file and note archived through the move to version 5, with the date, the section name and the custom colour", () => {
+    const doc = parseShelfDocument(JSON.stringify(v4Archived));
+
+    expect(
+      doc?.items.map((item) => [
+        item.via,
+        item.archivedAt ?? null,
+        item.archivedFrom ?? null,
+        item.archivedSectionGone ?? false,
+        item.customColor ?? null,
+      ])
+    ).toStrictEqual([
+      ["typed", null, null, false, null],
+      ["typed", "2026-11-26T16:05:00.000Z", "Work", false, "#e53e3e"],
+      ["screenshot", "2026-11-27T09:00:00.000Z", "Inbox", false, "#3182ce"],
+      ["file", "2026-11-25T17:45:00.000Z", "Old project", true, null],
+    ]);
   });
 
   it("reads the same file the same way every time, as a shelf this build saves and reads back as it was", () => {

@@ -855,6 +855,21 @@ describe("attachments on an item (format 4)", () => {
     expect(parseShelfDocument(v3Text)).toStrictEqual(JSON.parse(golden));
   });
 
+  it.each([
+    ["shelf-v4-archived.json", "shelf-v5-from-v4-archived.json"],
+    ["shelf-v3-archived.json", "shelf-v5-from-v3-archived.json"],
+  ])("reads fixtures/%s as fixtures/%s holds it", async (from, to) => {
+    const fixture = async (name: string) =>
+      await readFile(
+        path.join(import.meta.dirname, "../shared/fixtures", name),
+        "utf-8"
+      );
+
+    expect(parseShelfDocument(await fixture(from))).toStrictEqual(
+      JSON.parse(await fixture(to))
+    );
+  });
+
   it("keeps where a note's attached file was on disk, through a save and a reopen", async () => {
     const origin = "/Users/someone/Quotes/File 1.pdf";
 
