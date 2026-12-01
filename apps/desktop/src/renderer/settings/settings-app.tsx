@@ -358,8 +358,8 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               labelFor={channelId}
               note={
                 view.channelCanChange
-                  ? "Nightly gets new features first and may have bugs. It updates daily when something changed."
-                  : "You can change this when the current update check or download finishes."
+                  ? "Nightly gets new features first, and may have bugs."
+                  : "Available once the current update finishes."
               }
             >
               <Select

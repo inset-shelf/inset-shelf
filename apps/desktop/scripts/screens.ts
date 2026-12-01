@@ -3241,7 +3241,7 @@ const SCENES: readonly Scene[] = [
         async (on) =>
           await showsText(
             on,
-            "Nightly gets new features first and may have bugs. It updates daily when something changed."
+            "Nightly gets new features first, and may have bugs."
           ),
       ]),
     data: { view: settingsView("0.3.1") },
@@ -3283,10 +3283,7 @@ const SCENES: readonly Scene[] = [
             ? null
             : "the update channel must wait while an update check or download runs",
         async (on) =>
-          await showsText(
-            on,
-            "You can change this when the current update check or download finishes."
-          ),
+          await showsText(on, "Available once the current update finishes."),
       ]),
     data: { view: settingsView("0.3.1", false) },
     name: "settings-channel-busy",
