@@ -6,6 +6,7 @@ import {
   itemMenu,
   menuChoiceForKey,
   pickedMenu,
+  pressesAccelerator,
   sectionMenu,
   shelfMenu,
   shelfMenuKeys,
@@ -580,6 +581,34 @@ describe(menuChoiceForKey, () => {
 });
 
 describe("the keys the shelf's menu answers unseen", () => {
+  it("answers the user's own keys for both, and neither once they removed it", () => {
+    const keys = shelfMenuKeys({
+      ...resolveShortcuts({}, true),
+      newWindowLink: "Alt+CommandOrControl+L",
+      shortcuts: null,
+    });
+
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { altKey: true, metaKey: true }),
+        true,
+        keys
+      )
+    ).toStrictEqual({ kind: "newWindowLink" });
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { metaKey: true, shiftKey: true }),
+        true,
+        keys
+      )
+    ).toBeNull();
+    expect(
+      menuChoiceForKey(shelfMenu(), press("/", { metaKey: true }), true, keys)
+    ).toBeNull();
+  });
+
   it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
@@ -618,6 +647,33 @@ describe("the keys the shelf's menu answers unseen", () => {
         )
       ).toStrictEqual({ kind: "shortcuts" });
     }
+  });
+});
+
+describe(pressesAccelerator, () => {
+  it("takes punctuation typed with Shift for its key without Shift, and still needs Shift where the key shows it", () => {
+    const german = {
+      ...press("/", { metaKey: true, shiftKey: true }),
+      code: "Digit7",
+    };
+
+    const question = {
+      ...press("?", { metaKey: true, shiftKey: true }),
+      code: "Slash",
+    };
+
+    const slash = { ...press("/", { metaKey: true }), code: "Slash" };
+
+    expect(pressesAccelerator(german, "CommandOrControl+/", true)).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "Shift+CommandOrControl+/", true)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "CommandOrControl+/", true)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
+    ).toBeFalsy();
   });
 });
 
