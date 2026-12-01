@@ -302,8 +302,9 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             </AccessRow>
             <AccessRow title="Network">
               Inset Shelf contacts the network only to look for updates, when it
-              starts, when you check and when you change the update channel:
-              GitHub Releases. No telemetry, analytics or crash reports.
+              starts, every hour while it runs, when you check and when you
+              change the update channel: GitHub Releases. No telemetry,
+              analytics or crash reports.
             </AccessRow>
             <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
               <p className="text-muted-foreground text-xs leading-snug">
