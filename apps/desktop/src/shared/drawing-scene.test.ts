@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { openedMarks, parseSceneFile, sceneFileText } from "./drawing-scene";
 import type { StrokeMark } from "./drawing-scene";
+import { HexColorSchema } from "./shelf";
 
 const MARKS: readonly StrokeMark[] = [
   {
@@ -29,11 +30,30 @@ const MARKS: readonly StrokeMark[] = [
   },
 ];
 
+const VIOLET = HexColorSchema.parse("#7c3aed");
+
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe(parseSceneFile, () => {
   it("reads back the marks it wrote", () => {
     expect(parseSceneFile(bytes(sceneFileText(MARKS)))).toStrictEqual(MARKS);
+  });
+
+  it("reads back a custom colour beside its preset", () => {
+    const custom = MARKS.map((mark) => ({ ...mark, customColor: VIOLET }));
+
+    expect(parseSceneFile(bytes(sceneFileText(custom)))).toStrictEqual(custom);
+  });
+
+  it("opens a scene whose custom colours were left out as its presets", () => {
+    const text = sceneFileText(
+      MARKS.map((mark) => ({ ...mark, customColor: VIOLET }))
+    );
+
+    const stripped = text.replaceAll(',"customColor":"#7c3aed"', "");
+
+    expect(stripped).not.toContain("customColor");
+    expect(parseSceneFile(bytes(stripped))).toStrictEqual(MARKS);
   });
 
   it("reads nothing from a file that isn't a scene of this version", () => {

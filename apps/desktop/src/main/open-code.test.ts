@@ -202,6 +202,31 @@ describe(openCode, () => {
     }
   );
 
+  it("does nothing for a file on a network share: it does not look for it, open it or show it", async () => {
+    const mac = system(true, ["vscode"]);
+
+    await openCode(
+      "Code",
+      {
+        ...PLACE,
+        file: "//fileserver/share/proj/a.ts",
+        root: "//fileserver/share/proj",
+      },
+      CAPTURED,
+      CODE_EDITORS,
+      {
+        ...mac,
+        fileIsThere: async (file) => {
+          mac.asked.push(`look ${file}`);
+
+          return await Promise.resolve(true);
+        },
+      }
+    );
+
+    expect(mac.asked).toStrictEqual([]);
+  });
+
   it("says a file that is gone is gone, and brings its editor forward", async () => {
     const mac = system(false, ["vscode"]);
 

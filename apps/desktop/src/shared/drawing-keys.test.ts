@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveShortcuts } from "./keybindings";
 import { DRAWING_TOOL_KEYS, shortcutSheet } from "./shortcuts";
 
 const toolKeys = Object.values(DRAWING_TOOL_KEYS);
@@ -14,7 +15,7 @@ describe("drawing tool keys", () => {
 
   it("lists every tool's letter on the Keyboard Shortcuts sheet", () => {
     const listed = new Set(
-      shortcutSheet(true)
+      shortcutSheet(true, resolveShortcuts({}, true))
         .flatMap((group) => group.rows)
         .flatMap((row) => row.keys)
     );
