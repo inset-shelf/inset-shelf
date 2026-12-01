@@ -2,6 +2,7 @@ import { codeEditor, openAddress } from "@shared/code-editors";
 import type { CodeEditor } from "@shared/code-editors";
 import { fellBackMessage, goneMessage } from "@shared/code-place";
 import type { CodePlace } from "@shared/code-place";
+import { isLocalAbsolutePath } from "@shared/local-path";
 
 import type { QuietDisk } from "./quiet-disk";
 
@@ -22,8 +23,9 @@ export interface CodeSystem {
 
 /**
  * Opens a code item's file in its editor, at its line when one is given.
- * Only an item whose app has a row among `editors` starts anything: for any
- * other app nothing is looked at, opened or shown. Only an address the row
+ * Only an item whose app has a row among `editors`, and whose file is on this
+ * computer, starts anything: for any other nothing is looked at, opened or
+ * shown. Only an address the row
  * builds opens, and only when its scheme is registered here. A file no
  * address opens as itself is shown in its folder, as its tooltip says. When
  * the editor was to open it and can't, the file is shown in its folder and
@@ -38,7 +40,11 @@ export const openCode = async (
 ): Promise<void> => {
   const editor = codeEditor(app, editors);
 
-  if (app === null || editor === undefined) {
+  if (
+    app === null ||
+    editor === undefined ||
+    !isLocalAbsolutePath(place.file)
+  ) {
     return;
   }
 
