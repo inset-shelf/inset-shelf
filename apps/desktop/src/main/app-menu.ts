@@ -7,7 +7,11 @@ import type { MenuItemConstructorOptions } from "electron";
 import { updateMenuItem } from "./update-state";
 import type { UpdateState } from "./update-state";
 
-export const HELP_URL = "https://inset-shelf.levexis.workers.dev/docs";
+const SITE_URL = "https://inset-shelf.levexis.workers.dev";
+
+export const HELP_URL = `${SITE_URL}/docs`;
+
+export const PRIVACY_URL = `${SITE_URL}/privacy`;
 
 /** Sections past the ninth have no shortcut. */
 const NUMBERED_SECTIONS = 9;

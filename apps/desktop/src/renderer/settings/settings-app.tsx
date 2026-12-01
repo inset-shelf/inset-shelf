@@ -84,36 +84,78 @@ const Group = ({
   </section>
 );
 
-/** A line of the privacy section: what the app is allowed to reach, why, and where to change it. */
-const AccessRow = ({
-  children,
-  pane,
-  title,
+/** A row with a button on the right: what it opens, and a status beside the button where there is one. */
+const ActionRow = ({
+  action,
+  label,
+  note,
+  onAction,
+  status,
 }: {
-  readonly title: string;
-  readonly children: ReactNode;
-  /** The System Settings pane to open (macOS only). */
-  readonly pane?: PrivacyPane;
+  readonly label: string;
+  readonly action: string;
+  readonly onAction: () => void;
+  readonly note?: string;
+  readonly status?: string;
 }) => (
   <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
-    <div className="flex flex-col gap-0.5">
-      <p className="text-sm font-medium">{title}</p>
-      <p className="text-muted-foreground text-xs leading-snug">{children}</p>
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="text-sm font-medium">{label}</p>
+      {note === undefined ? null : (
+        <p className="text-muted-foreground text-xs leading-snug">{note}</p>
+      )}
     </div>
-    {isMac && pane !== undefined ? (
-      <Button
-        className="shrink-0"
-        onClick={() => {
-          api.openPane(pane);
-        }}
-        size="sm"
-        variant="outline"
-      >
-        Open
+    <div className="flex shrink-0 items-center gap-3">
+      {status === undefined ? null : (
+        <span className="text-muted-foreground text-xs">{status}</span>
+      )}
+      <Button onClick={onAction} size="sm" variant="outline">
+        {action}
       </Button>
-    ) : null}
+    </div>
   </div>
 );
+
+const PERMISSIONS: readonly {
+  readonly pane: PrivacyPane;
+  readonly label: string;
+  readonly note: string;
+}[] = [
+  {
+    label: "Accessibility",
+    note: "Double Shift and page addresses.",
+    pane: "accessibility",
+  },
+  {
+    label: "Screen Recording",
+    note: "Window titles and links.",
+    pane: "screen",
+  },
+  {
+    label: "Automation",
+    note: "Page addresses from browsers.",
+    pane: "automation",
+  },
+  {
+    label: "Desktop & Documents",
+    note: "Screenshot cards in those folders.",
+    pane: "files",
+  },
+];
+
+/** Only Accessibility and Screen Recording can be read without macOS asking the user. */
+const permissionStatus = (
+  view: SettingsView,
+  pane: PrivacyPane
+): string | undefined => {
+  if (pane !== "accessibility" && pane !== "screen") {
+    return undefined;
+  }
+
+  return view.permissions[pane] ? "Allowed" : "Not allowed";
+};
+
+const SHOW_FOLDER = isMac ? "Show in Finder" : "Show in Explorer";
 
 const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const loginId = useId();
@@ -220,26 +262,6 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 </Select>
               </Row>
             ) : null}
-          </Group>
-          {/* Screenshots are watched on macOS and Windows. */}
-          {isMac || isWindows ? (
-            <Group title="Screenshots">
-              <Row
-                label="Show new screenshots"
-                labelFor={shotId}
-                note="A card beside the shelf for each new screenshot."
-              >
-                <Switch
-                  checked={settings.screenshotCards}
-                  id={shotId}
-                  onCheckedChange={(checked) => {
-                    api.update({ screenshotCards: checked });
-                  }}
-                />
-              </Row>
-            </Group>
-          ) : null}
-          <Group title="Copying">
             <Row label="Mark as done when copied" labelFor={copyId}>
               <Switch
                 checked={settings.markDoneOnCopy}
@@ -250,32 +272,23 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               />
             </Row>
           </Group>
-          <Group title="Privacy & permissions">
-            {isMac ? (
-              <>
-                <AccessRow pane="accessibility" title="Accessibility">
-                  Double Shift, copying your selection and page addresses.
-                </AccessRow>
-                <AccessRow pane="screen" title="Screen Recording">
-                  Window titles, window links and the window picker.
-                </AccessRow>
-                <AccessRow pane="automation" title="Automation (Apple Events)">
-                  Page addresses from Safari, Chrome and other browsers.
-                </AccessRow>
-                <AccessRow pane="files" title="Desktop and Documents folders">
-                  Screenshot cards, when your screenshot folder is there.
-                </AccessRow>
-              </>
+          <Group title="Capture">
+            {/* Screenshots are watched on macOS and Windows. */}
+            {isMac || isWindows ? (
+              <Row label="Show new screenshots" labelFor={shotId}>
+                <Switch
+                  checked={settings.screenshotCards}
+                  id={shotId}
+                  onCheckedChange={(checked) => {
+                    api.update({ screenshotCards: checked });
+                  }}
+                />
+              </Row>
             ) : null}
-            <AccessRow title="Clipboard">
-              Double Shift copies your selection, then puts your clipboard back.
-              Items a password manager marks private are skipped.
-              {isMac ? " Screenshot cards watch it too." : ""}
-            </AccessRow>
             <Row
               label="Look up chat titles and links"
               labelFor={chatId}
-              note="Reads chat titles from ChatGPT desktop and T3 Code on this computer. Nothing is sent."
+              note="From ChatGPT desktop and T3 Code on this computer."
             >
               <Switch
                 checked={settings.chatLookups}
@@ -285,25 +298,38 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 }}
               />
             </Row>
-            <AccessRow title="Network">
-              Only to check GitHub Releases for updates. No telemetry, analytics
-              or crash reports.
-            </AccessRow>
-            <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
-              <p className="text-muted-foreground text-xs leading-snug">
-                Stored as plain files on this computer.
-              </p>
-              <Button
-                className="shrink-0"
-                onClick={() => {
-                  api.showDataFolder();
-                }}
-                size="sm"
-                variant="outline"
-              >
-                Show Data Folder
-              </Button>
-            </div>
+          </Group>
+          {isMac ? (
+            <Group title="Permissions">
+              {PERMISSIONS.map(({ label, note, pane }) => (
+                <ActionRow
+                  action="Open"
+                  key={pane}
+                  label={label}
+                  note={note}
+                  onAction={() => {
+                    api.openPane(pane);
+                  }}
+                  status={permissionStatus(view, pane)}
+                />
+              ))}
+            </Group>
+          ) : null}
+          <Group title="Privacy & Data">
+            <ActionRow
+              action={SHOW_FOLDER}
+              label="Data folder"
+              onAction={() => {
+                api.showDataFolder();
+              }}
+            />
+            <ActionRow
+              action="Open"
+              label="Privacy Policy"
+              onAction={() => {
+                api.openPrivacyPolicy();
+              }}
+            />
           </Group>
           <Group title="Tips">
             <Row label="Show tips" labelFor={tipsId}>
@@ -315,20 +341,14 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 }}
               />
             </Row>
-            <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
-              <p className="text-muted-foreground text-xs leading-snug">
-                Replay getting started and all tips.
-              </p>
-              <Button
-                onClick={() => {
-                  api.resetTutorial();
-                }}
-                size="sm"
-                variant="outline"
-              >
-                Reset Tutorial
-              </Button>
-            </div>
+            <ActionRow
+              action="Reset"
+              label="Reset Tutorial"
+              note="Getting started and every tip, from the start."
+              onAction={() => {
+                api.resetTutorial();
+              }}
+            />
           </Group>
           <Group title="Updates">
             <Row

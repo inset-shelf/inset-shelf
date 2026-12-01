@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ShortcutOverridesSchema } from "./keybindings";
+import type { PermissionId } from "./onboarding";
 
 export const ICON_PLACES = ["dockAndMenuBar", "dock", "menuBar"] as const;
 
@@ -82,7 +83,7 @@ export const PRIVACY_PANES = [
 
 export type PrivacyPane = (typeof PRIVACY_PANES)[number];
 
-/** What the settings window shows: the stored settings, the system's login item and the app's version. */
+/** What the settings window shows: the stored settings, the system's login item and permissions, and the app's version. */
 export interface SettingsView {
   readonly settings: Settings;
   /** False while an update check, download or restart is under way: the channel waits for it. */
@@ -91,4 +92,6 @@ export interface SettingsView {
   /** The tutorial's one-time hints show (kept with the tutorial, in tutorial.json). */
   readonly tips: boolean;
   readonly version: string;
+  /** Whether macOS allows Accessibility and Screen Recording; Screen Recording as it was at launch. Both true elsewhere. */
+  readonly permissions: Readonly<Record<PermissionId, boolean>>;
 }

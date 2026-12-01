@@ -398,6 +398,9 @@ if (page === "settings") {
     {
       getView: () => Promise.resolve(view),
       on,
+      openPane: logged("openPane", nothing),
+      openPrivacyPolicy: logged("openPrivacyPolicy", nothing),
+      showDataFolder: logged("showDataFolder", nothing),
       update: (change) => {
         globalThis.__calls.push({ arg: change, call: "update" });
         view = { ...view, settings: { ...view.settings, ...change } };

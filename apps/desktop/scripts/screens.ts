@@ -3296,6 +3296,7 @@ const clickElsewhereCheck = async (page: Page): Promise<string | null> => {
 const settingsView = (version: string, channelCanChange = true) => ({
   channelCanChange,
   openAtLogin: false,
+  permissions: { accessibility: true, screen: false },
   settings: {
     chatLookups: false,
     iconIn: "dockAndMenuBar",
@@ -3320,6 +3321,82 @@ const channelShown = async (page: Page, channel: string) => {
 };
 
 const SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Show in Finder" })
+        .click();
+      await page
+        .locator("div", { hasText: /^Privacy Policy$/u })
+        .locator("..")
+        .getByRole("button", { name: "Open" })
+        .click();
+      await page
+        .locator("div", { hasText: /^Accessibility/u })
+        .locator("..")
+        .getByRole("button", { name: "Open" })
+        .first()
+        .click();
+    },
+    check: async (page) => {
+      const rowText = async (label: string) => {
+        const text = await page
+          .getByText(label, { exact: true })
+          .locator("xpath=../..")
+          .textContent();
+
+        return text?.replaceAll(/\s+/gu, " ") ?? "";
+      };
+
+      const accessibility = await rowText("Accessibility");
+      const screen = await rowText("Screen Recording");
+      const automation = await rowText("Automation");
+      const notes = await page.getByText(/^(?:Clipboard|Network)$/u).count();
+      const sent = await calls(page);
+
+      return (
+        [
+          accessibility.includes("Allowed")
+            ? null
+            : `Accessibility must read Allowed, it reads “${accessibility}”`,
+          screen.includes("Not allowed")
+            ? null
+            : `Screen Recording must read Not allowed, it reads “${screen}”`,
+          automation.includes("Allowed")
+            ? "Automation can't be read without macOS asking, so it must show no status"
+            : null,
+          notes === 0
+            ? null
+            : "Settings must hold settings, not the Clipboard and Network notes",
+          isDeepStrictEqual(sent, [
+            { arg: null, call: "showDataFolder" },
+            { arg: null, call: "openPrivacyPolicy" },
+            { arg: "accessibility", call: "openPane" },
+          ])
+            ? null
+            : `the data folder, privacy policy and Accessibility buttons sent ${JSON.stringify(sent)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: settingsView("0.3.1") },
+    name: "settings-permissions",
+    page: "settings",
+  },
+  {
+    check: async (page) =>
+      (await page.getByText("Permissions", { exact: true }).count()) === 0 &&
+      (await page
+        .getByRole("button", { exact: true, name: "Show in Explorer" })
+        .isVisible())
+        ? null
+        : "Windows must show no macOS permissions and name Explorer for the data folder",
+    data: { view: settingsView("0.3.1") },
+    name: "settings-windows",
+    page: "settings",
+    platforms: ["windows"],
+  },
   {
     act: async (page) => {
       await page.getByRole("combobox", { name: "Update channel" }).click();

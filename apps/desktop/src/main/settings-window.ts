@@ -35,6 +35,8 @@ export const createSettingsWindow = (options: {
   readonly url: string;
   /** Gives the keyboard back to the shelf when it is open; true when it did. */
   readonly handOff: () => boolean;
+  /** The window came forward, maybe from System Settings with a permission changed. */
+  readonly onFocus: () => void;
 }): SettingsWindow => {
   let height = FIRST_HEIGHT;
   let wanted = FIRST_HEIGHT;
@@ -65,6 +67,8 @@ export const createSettingsWindow = (options: {
 
   raise();
   keepOnTop(window, { raise, wanted: () => true });
+
+  window.on("focus", options.onFocus);
 
   window.on("close", (event) => {
     event.preventDefault();

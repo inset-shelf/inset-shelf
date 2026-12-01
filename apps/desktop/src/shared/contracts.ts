@@ -448,6 +448,8 @@ export const settingsContract = defineContract({
     resetTutorial: send(z.void()),
     /** Shows the folder holding the shelf, its attachments and the settings. */
     showDataFolder: send(z.void()),
+    /** The website's privacy page, in the browser. */
+    openPrivacyPolicy: send(z.void()),
     setOpenAtLogin: send(z.boolean()),
     /** Show tips: the tutorial's one-time hints. */
     setTips: send(z.boolean()),

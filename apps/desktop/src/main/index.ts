@@ -87,7 +87,7 @@ import type {
 } from "electron";
 
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
-import { appMenuTemplate, HELP_URL } from "./app-menu";
+import { appMenuTemplate, HELP_URL, PRIVACY_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
 import {
   createAutomaticUpdateCheck,
@@ -868,8 +868,14 @@ const start = async (): Promise<void> => {
     url: pageUrl("toast"),
   });
 
+  // Bound once the settings server exists.
+  let settingsFocused: () => void = ignore;
+
   const settingsWindow = createSettingsWindow({
     handOff: focusShelf,
+    onFocus: () => {
+      settingsFocused();
+    },
     preload: preloadPath("settings"),
     url: pageUrl("settings"),
   });
@@ -3002,6 +3008,10 @@ const start = async (): Promise<void> => {
       refreshing: updater.refreshing(),
     }),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
+    permissions: {
+      accessibility: permissions.granted("accessibility"),
+      screen: permissions.granted("screen"),
+    },
     settings: settings.current(),
     tips: tutorial.tips(),
     version: app.getVersion(),
@@ -3022,6 +3032,9 @@ const start = async (): Promise<void> => {
         tutorial.reset();
         settingsServer.emit("view", settingsView());
         notify("Tutorial reset");
+      },
+      openPrivacyPolicy: () => {
+        void shell.openExternal(PRIVACY_URL);
       },
       showDataFolder: () => {
         // The folder itself, never a file in it: opening a file would hand it to another app.
@@ -3097,6 +3110,10 @@ const start = async (): Promise<void> => {
 
   // The update channel's select turns off and on with the updater and the quit guard.
   updateRestChanged = () => {
+    settingsServer.emit("view", settingsView());
+  };
+
+  settingsFocused = () => {
     settingsServer.emit("view", settingsView());
   };
 
