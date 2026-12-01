@@ -50,11 +50,48 @@ export interface SpotlightStep {
   readonly text: string;
 }
 
+/**
+ * What kind of change it is, so the important ones stand out: something new
+ * to try, something that works better, or a fix or security change most
+ * people won't notice.
+ */
+export type ReleaseChangeKind = "feature" | "improvement" | "fix" | "security";
+
 /** One change a release brings, as the What's new card lists it. */
 export interface ReleaseChange {
+  readonly kind: ReleaseChangeKind;
   readonly title: string;
   readonly text: string;
 }
+
+/** The kinds in the order they are shown, with their heading; `minor` ones are shown quieter. */
+export const RELEASE_CHANGE_KINDS: readonly {
+  readonly kind: ReleaseChangeKind;
+  readonly label: string;
+  readonly minor: boolean;
+}[] = [
+  { kind: "feature", label: "New", minor: false },
+  { kind: "improvement", label: "Improved", minor: false },
+  { kind: "fix", label: "Fixed", minor: true },
+  { kind: "security", label: "Security & privacy", minor: true },
+];
+
+export interface ReleaseChangeGroup {
+  readonly kind: ReleaseChangeKind;
+  readonly label: string;
+  readonly minor: boolean;
+  readonly changes: readonly ReleaseChange[];
+}
+
+/** A release's changes by kind, in RELEASE_CHANGE_KINDS order, each in the order written; kinds without a change are left out. */
+export const groupReleaseChanges = (
+  changes: readonly ReleaseChange[]
+): readonly ReleaseChangeGroup[] =>
+  RELEASE_CHANGE_KINDS.flatMap((each) => {
+    const of = changes.filter((change) => change.kind === each.kind);
+
+    return of.length === 0 ? [] : [{ ...each, changes: of }];
+  });
 
 /**
  * One release's What's new: what changed, and a short spotlight walk of the
@@ -67,6 +104,28 @@ export interface ReleaseNotes {
   /** The new controls, on the home page; empty when the release has none to point at. */
   readonly spotlight: readonly SpotlightStep[];
 }
+
+const COUNTED: Record<ReleaseChangeKind, readonly [string, string]> = {
+  feature: ["new feature", "new features"],
+  fix: ["fix", "fixes"],
+  improvement: ["improvement", "improvements"],
+  security: ["security change", "security changes"],
+};
+
+/** What groups of changes hold, in words: "2 fixes and 1 security change". */
+export const countReleaseChanges = (
+  groups: readonly ReleaseChangeGroup[]
+): string => {
+  const parts = groups.map((group) => {
+    const [one, many] = COUNTED[group.kind];
+
+    return `${group.changes.length} ${group.changes.length === 1 ? one : many}`;
+  });
+
+  return parts.length <= 1
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+};
 
 /** The What's new card: every release since the one last seen, newest first. */
 export interface WhatsNewView {

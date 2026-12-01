@@ -339,6 +339,17 @@ if (page === "shelf") {
   globalThis.insetFiles = { add: () => Promise.resolve(null) };
 }
 
+if (page === "changelog") {
+  globalThis.insetChangelog = withFallback(
+    {
+      close: logged("close", nothing),
+      getView: resolved(data.view),
+      on,
+    },
+    nothing
+  );
+}
+
 if (page === "archive") {
   globalThis.insetArchive = withFallback(
     {

@@ -39,10 +39,12 @@ const whatsNew = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        kind: "improvement",
         text: "Opens with the note field ready.",
         title: "Faster note capture",
       },
       {
+        kind: "feature",
         text: mac
           ? "Press ⌘/ to change a shortcut."
           : "Press Ctrl+/ to change a shortcut.",
@@ -53,7 +55,7 @@ const whatsNew = (mac: boolean): readonly ReleaseNotes[] => [
     version: "0.3.1",
   },
   {
-    changes: [{ text: "An older change.", title: "Older" }],
+    changes: [{ kind: "fix", text: "An older change.", title: "Older" }],
     spotlight: [],
     version: "0.3.0",
   },
