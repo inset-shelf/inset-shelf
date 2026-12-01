@@ -1,10 +1,12 @@
 name: Release
 
-# Two channels publish here. A pushed vX.Y.Z tag releases a stable version. A
-# nightly builds main once a day when the app changed since the last release,
-# or when someone runs this workflow and main has a commit no release has. A
-# dry run builds any branch and publishes nothing. Pushes to main and pull
-# requests are built and tested by ci.yml, which never sees the signing key.
+# Two channels publish here. A stable release starts from a pushed vX.Y.Z tag,
+# or from running this workflow on main with channel stable and the version
+# typed to confirm it; publishing that release creates the tag. A nightly builds
+# main once a day when the app changed since the last release, or when someone
+# runs this workflow and main has a commit no release has. A dry run builds any
+# branch and publishes nothing. Pushes to main and pull requests are built and
+# tested by ci.yml, which never sees the signing key.
 on:
   push:
     tags:
@@ -17,21 +19,27 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: Channel to release. Stable releases come only from a pushed vX.Y.Z tag.
+        description: Channel to release. Stable releases main as it is now, at the version in package.json.
         type: choice
-        options: [nightly]
+        options: [nightly, stable]
         default: nightly
+      version:
+        description: "Stable only: type the version from package.json to confirm, e.g. 0.4.1"
+        type: string
+        default: ""
       dry_run:
         description: Dry run. Build without the signing key and publish nothing. Works from any branch.
         type: boolean
         default: false
 
-# Nightlies wait for each other, and each stable tag gets a group of its own, so
-# a nightly never holds up a stable release. Dry runs wait only for dry runs of
-# the same branch, so one never replaces a nightly waiting to start. A running
-# release is never cancelled.
+# Nightlies wait for each other, and each stable version gets a group of its
+# own, so a nightly never holds up a stable release. A stable run started by
+# hand joins the group its tag push would have, never nightly: a group keeps one
+# pending run, so the next queued nightly would cancel a waiting stable release.
+# Dry runs wait only for dry runs of the same branch, so one never replaces a
+# release waiting to start. A running release is never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || inputs.channel == 'stable' && format('refs/tags/v{0}', inputs.version) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -67,6 +75,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == true }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           release=apps/desktop/scripts/release/cli.ts
@@ -82,6 +92,35 @@ jobs:
               || { echo "::error::A stable tag is vX.Y.Z, not $GITHUB_REF_NAME."; exit 1; }
             [ "$version" = "$package_version" ] \
               || { echo "::error::$GITHUB_REF_NAME doesn't match package.json's $package_version."; exit 1; }
+            build=true
+          elif [ "$INPUT_CHANNEL" = stable ]; then
+            # The version is typed so nobody releases by picking the wrong channel.
+            channel=stable
+            version="$INPUT_VERSION"
+            [ "$version" = "$package_version" ] \
+              || { echo "::error::The typed version '$version' doesn't match package.json's $package_version."; exit 1; }
+            if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Stable releases build main. Start a dry run to try another branch."
+              exit 1
+            fi
+            # Publishing creates the tag, so an existing tag or release means this
+            # version is out already, or someone pushed its tag by hand. A dry run
+            # publishes nothing, so it only warns, as it skips the nightly's check.
+            already=""
+            tag_ref="$(git ls-remote origin "refs/tags/v$version")"
+            if [ -n "$tag_ref" ]; then
+              already="The tag v$version already exists."
+            elif grep -qx "v$version" "$published"; then
+              already="A published release already has v$version."
+            fi
+            if [ -n "$already" ]; then
+              if [ "$DRY_RUN" = true ]; then
+                echo "::warning::$already A real run would stop here."
+              else
+                echo "::error::$already Bump the version in a pull request to release again."
+                exit 1
+              fi
+            fi
             build=true
           else
             channel=nightly
@@ -292,18 +331,30 @@ jobs:
               exit 0
               ;;
           esac
-          case "$draft" in
-            missing)
-              if [ "$CHANNEL" = stable ]; then
-                gh release create "$TAG" --verify-tag --draft --latest=false \
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$draft" = missing ]; then
+              gh release create "$TAG" --verify-tag --draft --latest=false \
+                --title "Inset Shelf $TAG" --notes-file notes/notes.md
+            fi
+          else
+            # Publishing the draft creates the tag on the commit this run built, so a
+            # failed run leaves no tag. A tag GITHUB_TOKEN creates starts no workflow,
+            # so a stable release started by hand never runs a second time.
+            case "$draft" in
+              missing)
+                gh release create "$TAG" --target "$GITHUB_SHA" --draft \
+                  --prerelease="$([ "$CHANNEL" = nightly ] && echo true || echo false)" --latest=false \
                   --title "Inset Shelf $TAG" --notes-file notes/notes.md
-              else
-                # Publishing the draft creates the tag on the commit this run built.
-                gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
-                  --title "Inset Shelf $TAG" --notes-file notes/notes.md
-              fi
-              ;;
-          esac
+                ;;
+              true)
+                # A draft an earlier failed run left for another commit would put this
+                # build's files on that commit's tag. A re-run keeps its commit.
+                target="$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)"
+                [ "$target" = "$GITHUB_SHA" ] \
+                  || { echo "::error::The draft $TAG targets $target, not $GITHUB_SHA. Delete the draft to release this commit."; exit 1; }
+                ;;
+            esac
+          fi
           gh release upload "$TAG" dist/* --clobber
           # Resolve refused this commit when a release already had it, but a stable
           # release can publish while a nightly packages or uploads, and a re-run keeps

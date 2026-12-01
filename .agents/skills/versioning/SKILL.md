@@ -10,13 +10,15 @@ Inset Shelf uses `MAJOR.MINOR.PATCH` version numbers in the style of [Semantic V
 ## Two channels
 
 - **Nightly.** Every day the release workflow builds `main` when the app changed since the last release, and publishes it as a pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. People who switch to the nightly channel in Settings get it as an update. Nobody tags a nightly: the workflow makes its tag (`vX.Y.Z-nightly.YYYYMMDD.N`) when it publishes. A manual run of the **Release** workflow builds one whenever `main` has a commit no release has yet.
-- **Stable.** A pushed `vX.Y.Z` tag publishes a stable release, which every installed app is offered, nightly ones included. Stable releases are deliberate and less frequent than merges.
+- **Stable.** A stable release is offered to every installed app, nightly ones included. It starts from a pushed `vX.Y.Z` tag, or from a person running the **Release** workflow on `main` with the channel `stable` and the version typed to confirm it. That run creates the tag when it publishes. Stable releases are deliberate and less frequent than merges.
 
 `package.json` always holds a plain `X.Y.Z`. The nightly suffix exists only inside the workflow's build, which never commits it. While `package.json`'s version is already tagged, nightlies count up to the next patch (`0.3.1` tagged gives `0.3.2-nightly.…`), so the next stable release always sorts above them.
 
 ## The one hard rule
 
 **Never create or push a stable `vX.Y.Z` tag without the user's explicit agreement in the current conversation.** A pushed `vX.Y.Z` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
+
+**Never run the Release workflow with the channel `stable`**, not even with the user's agreement. A dry run is fine. That run builds whatever `main` is when it starts, so it can't hold the SHA the user approved. Use the tag script below, or tell the user to press the button themselves.
 
 - Propose the tag, the exact commit (its full SHA) and the version, then wait for a clear "yes". The agreement is for that SHA only. Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
 - Tag only the **latest commit of `origin/main`**, after `git fetch origin main`. Never tag a feature branch, an older commit or a commit that isn't pushed.
@@ -43,7 +45,7 @@ Find what changed since the last release:
 
 ```sh
 git fetch origin main --tags
-# --tags: the release tags are lightweight. Stop if there is none, rather than log all of history.
+# --tags: tags the workflow makes are lightweight. Stop if there is none, rather than log all of history.
 # --exclude: skip the nightly tags, so this finds the last stable release.
 LAST="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' origin/main)" || { echo "No release tag found"; exit 1; }
 git log --oneline "$LAST..origin/main"
@@ -93,6 +95,6 @@ git push origin "refs/tags/v$VERSION" || { echo "Push refused"; exit 1; }
 test "$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" = "$APPROVED" || { echo "v$VERSION on GitHub doesn't point at $APPROVED"; exit 1; }
 ```
 
-The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest, and offers it to nightly installs too. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
+The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. A release started from the workflow's button gets a lightweight tag instead, because GitHub creates it when the release publishes. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest, and offers it to nightly installs too. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
 
 If pushing a tag is blocked in this environment (cloud sessions may only push their working branch), don't look for another way. Give the user the commands above to run themselves.

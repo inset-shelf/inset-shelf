@@ -76,9 +76,11 @@ Only a maintainer can release. `.github/workflows/release.yml` publishes two cha
 1. In a pull request, set `version` in `apps/desktop/package.json`.
 2. In the same pull request, add an entry for that version to `apps/desktop/src/main/shelf-whats-new.ts`. Say what changed, and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
 3. Merge the pull request to `main`.
-4. Tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed).
+4. Open **Actions › Release › Run workflow** on `main`. Pick the channel **stable**, type the version from `package.json`, and run it.
 
-The pushed `vX.Y.Z` tag starts the workflow. It builds, signs and publishes the release, marks the newest version as **Latest**, and offers it to nightly installs too. Pushes to `main` and pull requests only build and test, without secrets.
+The run builds `main` as it is when the run starts, so start it before anything else merges. It stops when the typed version doesn't match `package.json`, or when that version already has a tag or a release. It builds, signs and publishes the release, and publishing creates the `vX.Y.Z` tag on the commit it built. A failed run leaves no tag, so you can run it again. It then marks the newest version as **Latest** and offers it to nightly installs too. A **Dry run** of the stable channel builds any branch, checks the same things and publishes nothing.
+
+Instead of the button, you can tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed). The pushed tag starts the same workflow. Pushes to `main` and pull requests only build and test, without secrets.
 
 ### Nightly
 

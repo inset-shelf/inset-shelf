@@ -31,3 +31,5 @@ Before you bump a version, write a What's new entry, or prepare a release or tag
 There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: don't tag one per merged pull request, tag one when a batch is worth it.
 
 Create or push a stable `vX.Y.Z` tag only after the user explicitly agrees to that tag and commit in the current conversation: a pushed tag signs and publishes an update to every installed app, and it can't be taken back. Only the release workflow creates nightly tags.
+
+Never run the Release workflow with the channel `stable`. That run builds whatever `main` is when it starts, so it can't hold the commit the user approved. To release stable, use the tag script in the versioning skill after the user agrees, or tell the user to press the button themselves.
