@@ -765,12 +765,17 @@ const start = async (): Promise<void> => {
    * goes back beside the window it was docked to.
    */
   const showShelf = async (
-    options: { readonly dock?: boolean } = {}
+    options: { readonly dock?: boolean; readonly offerUpdate?: boolean } = {}
   ): Promise<void> => {
+    const offersUpdate = options.offerUpdate ?? true;
+
     // From the notification area, the window in front is a part of the taskbar.
     if (options.dock === false) {
       shelf.show(null);
-      offerHeldUpdate();
+
+      if (offersUpdate) {
+        offerHeldUpdate();
+      }
 
       return;
     }
@@ -782,7 +787,10 @@ const start = async (): Promise<void> => {
     }
 
     shelf.show(front.own ? lastTarget : front.bounds);
-    offerHeldUpdate();
+
+    if (offersUpdate) {
+      offerHeldUpdate();
+    }
   };
 
   const toggleShelf = async (): Promise<void> => {
@@ -1659,7 +1667,8 @@ const start = async (): Promise<void> => {
       if (shelf.isVisible()) {
         shelf.focus();
       } else {
-        void showShelf({ dock: isMac });
+        // The held update waits for a normal opening, not the quit prompt.
+        void showShelf({ dock: isMac, offerUpdate: false });
       }
     },
     quitting: (busy) => {
@@ -2812,7 +2821,8 @@ const start = async (): Promise<void> => {
         if (shelf.isVisible()) {
           shelf.hide();
         } else {
-          void showShelf({ dock: isMac });
+          // The held update waits for a normal opening, not the quit prompt.
+          void showShelf({ dock: isMac, offerUpdate: false });
         }
 
         break;
@@ -2825,7 +2835,8 @@ const start = async (): Promise<void> => {
 
       case "gettingStarted": {
         tutorial.showChecklist();
-        void showShelf({ dock: isMac });
+        // The held update waits for a normal opening, not the quit prompt.
+        void showShelf({ dock: isMac, offerUpdate: false });
         break;
       }
 
@@ -2840,7 +2851,8 @@ const start = async (): Promise<void> => {
 
       case "whatsNew": {
         tutorial.showWhatsNew();
-        void showShelf({ dock: isMac });
+        // The held update waits for a normal opening, not the quit prompt.
+        void showShelf({ dock: isMac, offerUpdate: false });
         break;
       }
 
