@@ -1024,7 +1024,6 @@ export type MainOp =
       readonly attachmentId: AttachmentId;
       readonly image: ShelfImage;
       readonly scene?: DrawingScene;
-
     };
 
 export interface OpEnv {
@@ -1328,7 +1327,6 @@ const replaceImage = (
     discarded: [{ ...item, windows: [] }],
   };
 };
-
 
 /** A selection or other text from main; blank text adds nothing. */
 const addText = (
@@ -2069,6 +2067,7 @@ const applyArchiveOp = (doc: ShelfDoc, op: ArchiveOp, env: OpEnv): OpResult => {
     }
   }
 };
+
 /**
  * Applies one operation. `pending` holds the deleted items that can still be
  * put back, oldest first; a delete past UNDO_MAX discards the oldest for good.
@@ -2098,6 +2097,7 @@ export const applyOp = (
   if (isArchiveOp(op)) {
     return applyArchiveOp(doc, op, env);
   }
+
   switch (op.type) {
     case "compose": {
       return compose(doc, op.text, env);

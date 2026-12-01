@@ -1291,7 +1291,6 @@ const start = async (): Promise<void> => {
     return id;
   };
 
-
   /** The screenshot attached to an item, named as the system names a screenshot. */
   const attachShotTo = (image: ShelfImage, id: ItemId) =>
     attachResult(
