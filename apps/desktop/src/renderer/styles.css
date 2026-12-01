@@ -339,10 +339,12 @@ body:has(.shelf-panel),
   }
 }
 
-/* react-colorful (components/ui/color-picker.tsx) adds its own styles unlayered; these, unlayered and more specific, size it to the popover. */
+/* react-colorful (components/ui/color-picker.tsx) adds its own styles unlayered; these, unlayered and more specific, size it to the popover. Where height is short, the saturation area gives way first. */
 [data-slot="color-picker"] .react-colorful {
   width: 100%;
-  height: 10rem;
+  height: auto;
+  min-height: 5rem;
+  flex: 0 1 10rem;
   gap: 0.625rem;
 }
 
@@ -352,6 +354,7 @@ body:has(.shelf-panel),
 }
 
 [data-slot="color-picker"] .react-colorful__hue {
+  flex-shrink: 0;
   height: 0.75rem;
   border-radius: 9999px;
 }

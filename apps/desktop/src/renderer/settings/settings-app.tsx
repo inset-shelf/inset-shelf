@@ -269,7 +269,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
             ) : null}
             <AccessRow title="Clipboard">
               Double Shift copies your selection, then puts your clipboard back.
-              Password-manager items are never read.
+              Items a password manager marks private are skipped.
               {isMac ? " Screenshot cards watch it too." : ""}
             </AccessRow>
             <Row

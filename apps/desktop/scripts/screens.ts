@@ -994,6 +994,7 @@ interface Scene {
   readonly platforms?: readonly Platform[];
   /** The window's width, where it differs from the page's usual size: the shelf's narrowest is 300. */
   readonly width?: number;
+  readonly height?: number;
   /** Fails the scene when anything in the list or details overflows or wraps badly. */
   readonly layoutCheck?: boolean;
   readonly act?: (page: Page) => Promise<void>;
@@ -1020,6 +1021,35 @@ const applied = async (page: Page) =>
 const item = (page: Page, n: number) =>
   page.locator(`[data-item-id="${uuid(n)}"]`);
 
+const colorPicker = (page: Page) =>
+  page.getByRole("dialog", { name: "Custom Colour" });
+
+/** A click on the shelf below the colour picker, which closes it as any click away does. */
+const clickAwayFromPicker = async (page: Page): Promise<void> => {
+  const size = page.viewportSize() ?? SIZES.shelf;
+
+  await page.mouse.click(size.width / 2, size.height - 30);
+};
+
+const appliedOps = async (page: Page) => {
+  const sent = await calls(page);
+
+  return sent.filter((each) => each.call === "apply");
+};
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const within = (box: Rect, outer: Rect): boolean =>
+  box.x >= outer.x - 0.5 &&
+  box.y >= outer.y - 0.5 &&
+  box.x + box.width <= outer.x + outer.width + 0.5 &&
+  box.y + box.height <= outer.y + outer.height + 0.5;
+
 const openItemMenu = async (page: Page, n: number): Promise<void> => {
   await item(page, n)
     .locator("button:not([role=checkbox])")
@@ -1028,9 +1058,9 @@ const openItemMenu = async (page: Page, n: number): Promise<void> => {
   await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
 };
 
-/** Opens the first item's colour picker from its menu, and waits past the menu's fade, which hands focus back. */
-const openCustomColor = async (page: Page): Promise<void> => {
-  await openItemMenu(page, 10);
+/** Opens an item's colour picker from its menu, the first's by default, and waits past the menu's fade, which hands focus back. */
+const openCustomColor = async (page: Page, n = 10): Promise<void> => {
+  await openItemMenu(page, n);
   await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
   await page.getByRole("dialog", { name: "Custom Colour" }).waitFor();
   await page.waitForTimeout(400);
@@ -4074,7 +4104,7 @@ const SCENES: readonly Scene[] = [
     act: async (page) => {
       await openCustomColor(page);
       await page.getByRole("textbox", { name: "Hex colour" }).fill("#14B8A6");
-      await page.mouse.click(180, 1180 / 2);
+      await clickAwayFromPicker(page);
     },
     check: async (page) => {
       const sent = await calls(page);
@@ -4096,6 +4126,138 @@ const SCENES: readonly Scene[] = [
     name: "shelf-custom-color-typed",
     page: "shelf",
     platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await clickAwayFromPicker(page);
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `a colour picker on an untagged item, closed untouched, must leave it untagged: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-untouched",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      const invalid = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .getAttribute("aria-invalid");
+
+      return open && invalid === "true" && ops.length === 0
+        ? null
+        : `Return on hex text that isn't a colour must keep the picker open and choose nothing: open ${open}, aria-invalid ${invalid}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-return",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await clickAwayFromPicker(page);
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `clicking away from hex text that isn't a colour must close the picker and keep the item's colour, not the last one shown: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-away",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `Escape must close the picker unchanged while the hex text isn't a colour: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-escape",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+    },
+    check: async (page) => {
+      const size = page.viewportSize() ?? SIZES.shelf;
+      const popover = await colorPicker(page).boundingBox();
+      const row = await item(page, 12).boundingBox();
+
+      const parts = {
+        "hex field": await page
+          .getByRole("textbox", { name: "Hex colour" })
+          .boundingBox(),
+        "hue strip": await page.locator(".react-colorful__hue").boundingBox(),
+        "saturation area": await page
+          .locator(".react-colorful__saturation")
+          .boundingBox(),
+      };
+
+      if (popover === null || row === null) {
+        return "the colour picker and its item must show";
+      }
+
+      const rowMiddle = row.y + row.height / 2;
+
+      if (rowMiddle < size.height / 3 || rowMiddle > (size.height * 2) / 3) {
+        return `the item must sit mid-list for this scene to test anything, its middle is at ${rowMiddle} of ${size.height}`;
+      }
+
+      const window = { height: size.height, width: size.width, x: 0, y: 0 };
+
+      const cut = Object.entries(parts).flatMap(([name, box]) =>
+        box !== null &&
+        box.height >= 8 &&
+        within(box, popover) &&
+        within(box, window)
+          ? []
+          : [name]
+      );
+
+      return cut.length === 0
+        ? null
+        : `on a small shelf the colour picker must show its ${cut.join(", ")} whole, popover ${JSON.stringify(popover)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    height: 360,
+    name: "shelf-custom-color-small",
+    page: "shelf",
+    width: 340,
   },
   {
     act: openAThenMenuOnB,
@@ -6837,7 +6999,7 @@ const shoot = async (
   theme: Theme
 ): Promise<string> => {
   const size = {
-    ...SIZES[scene.page],
+    height: scene.height ?? SIZES[scene.page].height,
     width: scene.width ?? SIZES[scene.page].width,
   };
 

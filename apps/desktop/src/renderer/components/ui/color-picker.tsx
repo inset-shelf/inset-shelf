@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 
 const HEX = /^#?[\da-f]{6}$/iu;
 
-/** A saturation square and hue strip, with the colour as a hex field below. `onChange` gets lowercase `#rrggbb`. */
+/** A saturation square and hue strip, with the colour as a hex field below. `onChange` gets lowercase `#rrggbb`, or null while the field holds something that isn't a colour. */
 function ColorPicker({
   className,
   onChange,
@@ -16,14 +16,14 @@ function ColorPicker({
   ...props
 }: Omit<React.ComponentProps<"div">, "onChange"> & {
   value: string;
-  onChange: (hex: string) => void;
+  onChange: (hex: string | null) => void;
 }) {
   const [text, setText] = React.useState(value);
 
   return (
     <div
       data-slot="color-picker"
-      className={cn("flex flex-col gap-2.5", className)}
+      className={cn("flex min-h-0 flex-col gap-2.5", className)}
       {...props}
     >
       <HexColorPicker
@@ -33,7 +33,7 @@ function ColorPicker({
           onChange(hex);
         }}
       />
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <span
           aria-hidden="true"
           className="ring-foreground/10 size-8 shrink-0 rounded-md bg-(--color) ring-1 ring-inset"
@@ -48,10 +48,9 @@ function ColorPicker({
             const next = event.target.value.trim();
 
             setText(next);
-
-            if (HEX.test(next)) {
-              onChange(`#${next.replace("#", "").toLowerCase()}`);
-            }
+            onChange(
+              HEX.test(next) ? `#${next.replace("#", "").toLowerCase()}` : null
+            );
           }}
           spellCheck={false}
           value={text}

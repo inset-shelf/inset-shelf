@@ -1,14 +1,9 @@
 import { COLOR_HEX, tagHex } from "@shared/colors";
 import { HexColorSchema } from "@shared/shelf";
 import type { HexColor, ItemId, ShelfDoc, ShelfOp } from "@shared/shelf";
-import { useRef, useState } from "react";
 
-import { ColorPicker } from "@/components/ui/color-picker";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "@/components/ui/popover";
+import { PopoverAnchor } from "@/components/ui/popover";
+import { ColorPopover } from "@/shared/color-popover";
 
 import type { MenuAnchor } from "./menus";
 
@@ -44,7 +39,7 @@ export const colorPickFor = (
   };
 };
 
-/** The one operation a pick ends in; none when it was cancelled or kept the item's colour. */
+/** The one operation a pick ends in; none when no colour was chosen or it is the item's own. */
 export const colorPicked = (
   doc: ShelfDoc,
   pick: ColorPick,
@@ -58,33 +53,29 @@ export const colorPicked = (
 };
 
 interface PickerProps {
-  /** The colour chosen, or null when the pick was cancelled; called once. */
+  /** The colour chosen, or null when the pick was cancelled or left untouched; called once. */
   readonly onClose: (pick: ColorPick, color: HexColor | null) => void;
   /** The popover has left the page. */
   readonly onClosed: () => void;
 }
 
-const Picker = ({
+/** Any colour for an item, beside it. */
+export const CustomColorPopover = ({
   onClose,
   onClosed,
   pick,
-}: PickerProps & { readonly pick: ColorPick }) => {
-  const [draft, setDraft] = useState(pick.initial);
-  const closed = useRef(false);
-
-  const close = (color: HexColor | null): void => {
-    if (!closed.current) {
-      closed.current = true;
-      onClose(pick, color);
-    }
-  };
-
-  return (
-    <Popover
-      onOpenChange={(open) => {
-        if (!open) {
-          close(draft);
-        }
+}: PickerProps & { readonly pick: ColorPick | null }) =>
+  pick === null ? null : (
+    <ColorPopover
+      align={pick.anchor.align}
+      initial={pick.initial}
+      key={pick.id}
+      onClose={(color) => {
+        onClose(pick, color);
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        onClosed();
       }}
       open
     >
@@ -100,50 +91,5 @@ const Picker = ({
           }}
         />
       </PopoverAnchor>
-      <PopoverContent
-        align={pick.anchor.align}
-        aria-label="Custom Colour"
-        className="w-60"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          onClosed();
-        }}
-        onEscapeKeyDown={(event) => {
-          event.preventDefault();
-          close(null);
-        }}
-        // The shelf's own keys (archive, remove, check off) must not reach the item behind it.
-        onKeyDown={(event) => {
-          event.stopPropagation();
-
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            close(draft);
-          }
-        }}
-      >
-        <ColorPicker
-          onChange={(hex) => {
-            const parsed = HexColorSchema.safeParse(hex);
-
-            if (parsed.success) {
-              setDraft(parsed.data);
-            }
-          }}
-          value={draft}
-        />
-      </PopoverContent>
-    </Popover>
+    </ColorPopover>
   );
-};
-
-/**
- * Any colour for an item, beside it. Dragging only previews; the colour is
- * chosen once, by Return or by closing the popover, and Escape keeps the
- * item's colour as it was.
- */
-export const CustomColorPopover = ({
-  pick,
-  ...props
-}: PickerProps & { readonly pick: ColorPick | null }) =>
-  pick === null ? null : <Picker key={pick.id} pick={pick} {...props} />;
