@@ -745,6 +745,9 @@ const start = async (): Promise<void> => {
     if (response === 0) {
       installAfterDownload = true;
       updater.download();
+    } else {
+      // Asleep until the next hourly check, which offers the latest version at the next opening.
+      updater.dismiss();
     }
   };
 
