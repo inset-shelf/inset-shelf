@@ -556,6 +556,27 @@ describe(hereWith, () => {
     });
   });
 
+  it("an archived item from the window in front counts for nothing, a note typed under the chip and then archived too", () => {
+    const doc = shelf();
+    const open = opening(doc);
+
+    const after = typed(
+      doc,
+      { here: 4, text: "Ask about the flaky test", type: "compose" },
+      open
+    );
+
+    const id = after.item?.id;
+
+    const archived =
+      id === undefined
+        ? after.doc
+        : applyOp(after.doc, { ids: [id], type: "archive" }, env(70), []).doc;
+
+    expect(id).toBeDefined();
+    expect(hereWith(open, archived)).toStrictEqual(open.here);
+  });
+
   it("is the opening as it was while nothing new came from the window", () => {
     const doc = shelf();
 
