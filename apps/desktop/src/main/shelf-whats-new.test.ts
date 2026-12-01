@@ -62,6 +62,22 @@ describe(shelfReleaseNotes, () => {
     }
   });
 
+  it("says what kind each change is, and names each once per release", () => {
+    for (const mac of [true, false]) {
+      for (const each of shelfReleaseNotes(mac)) {
+        const titles = each.changes.map((change) => change.title);
+
+        expect(new Set(titles).size).toBe(titles.length);
+
+        for (const change of each.changes) {
+          expect(["feature", "improvement", "fix", "security"]).toContain(
+            change.kind
+          );
+        }
+      }
+    }
+  });
+
   it("spotlights only controls the shelf marks", () => {
     const anchors = shelfAnchors();
 

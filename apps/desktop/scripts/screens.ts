@@ -754,18 +754,22 @@ const WHATS_NEW_RELEASES = [
   {
     changes: [
       {
+        kind: "feature",
         text: "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back.",
         title: "What’s new, after every update",
       },
       {
+        kind: "feature",
         text: "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.",
         title: "Updates when you choose",
       },
       {
+        kind: "security",
         text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
         title: "Privacy & permissions in Settings",
       },
       {
+        kind: "security",
         text: "Double Shift skips text a password manager marks as private, and never leaves your clipboard changed.",
         title: "Safer Double Shift",
       },
@@ -775,6 +779,7 @@ const WHATS_NEW_RELEASES = [
   {
     changes: [
       {
+        kind: "improvement",
         text: "Notices show as small pills at the pointer. Click one to open the shelf.",
         title: "Smaller notices",
       },
@@ -965,7 +970,13 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
 
 // Scenes
 
-type PageName = "shelf" | "archive" | "picker" | "drawing" | "onboarding";
+type PageName =
+  | "shelf"
+  | "archive"
+  | "changelog"
+  | "picker"
+  | "drawing"
+  | "onboarding";
 
 interface Scene {
   readonly name: string;
@@ -4673,6 +4684,13 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "What’s new"),
         async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Show Me"),
+        async (on) => await showsText(on, "All Releases"),
+        // Fixes and security changes fold away under what's new.
+        async (on) => await showsText(on, "Also 2 security changes"),
+        async (on) =>
+          (await on.getByText("Safer Double Shift").isVisible())
+            ? "folded security changes must stay hidden until opened"
+            : null,
         async (on) =>
           (await on.getByText("Getting started").count()) === 0
             ? null
@@ -6283,6 +6301,36 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Every release, newest first: what's new and improved lead, fixes and security under them.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Version 0.2.0"),
+        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "Installed"),
+        async (on) => await showsText(on, "Safer Double Shift"),
+        async (on) => {
+          const kinds = await on
+            .locator("[aria-label='Version 0.2.0'] [data-change-kind]")
+            .evaluateAll((all) => all.map((each) => each.dataset.changeKind));
+
+          return kinds.join(",") === "feature,security"
+            ? null
+            : `the changes must lead with features (${kinds.join(",")})`;
+        },
+      ]),
+    data: {
+      view: { current: "0.2.0", releases: WHATS_NEW_RELEASES },
+    },
+    name: "changelog",
+    page: "changelog",
+  },
+  {
+    check: async (page) => await showsText(page, "No release notes yet."),
+    data: { view: { current: "0.2.0", releases: [] } },
+    name: "changelog-empty",
+    page: "changelog",
+  },
+  {
     // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
     check: async (page) =>
       await firstProblem(page, [
@@ -6434,6 +6482,7 @@ const SCENES: readonly Scene[] = [
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   archive: { height: 540, width: 780 },
+  changelog: { height: 600, width: 520 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },

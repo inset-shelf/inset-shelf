@@ -125,6 +125,7 @@ const actions: AppMenuActions = {
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
   whatsNew: vi.fn<() => void>(),
+  changelog: vi.fn<() => void>(),
   undo: vi.fn<() => void>(),
 };
 

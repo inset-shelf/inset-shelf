@@ -146,7 +146,15 @@ const ShelfChecklist = ({
   }
 
   if (view.whatsNew !== null) {
-    return <WhatsNew act={actTutorial} view={view.whatsNew} />;
+    return (
+      <WhatsNew
+        act={actTutorial}
+        onAllReleases={() => {
+          api.openChangelog();
+        }}
+        view={view.whatsNew}
+      />
+    );
   }
 
   return view.checklist === null ? null : (
@@ -172,11 +180,13 @@ type MainChoice = Extract<
       | "openHelp"
       | "gettingStarted"
       | "showMeAround"
-      | "whatsNew";
+      | "whatsNew"
+      | "changelog";
   }
 >;
 
 const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
+  "changelog",
   "gettingStarted",
   "openHelp",
   "openSettings",
@@ -217,6 +227,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "whatsNew": {
       api.whatsNew();
+      break;
+    }
+
+    case "changelog": {
+      api.openChangelog();
       break;
     }
 

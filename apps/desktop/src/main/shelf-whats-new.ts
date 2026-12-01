@@ -7,8 +7,12 @@ import type { ReleaseNotes } from "@shared/tutorial";
  * shelf). shelf-whats-new.test.ts fails while package.json's version has no
  * entry, so a release can't ship without one.
  *
- * Write for the person using the app: what they can do now, and where. Leave
- * out fixes they would never notice.
+ * Write for the person using the app: what they can do now, and where. Give
+ * each change its kind: a `feature` (something new to try), an `improvement`
+ * (something that works better), a `fix`, or a `security` change. Features and
+ * improvements lead; fixes and security changes are listed quieter, under
+ * them. Leave out fixes they would never notice. The Changelog window lists
+ * every release this way.
  */
 
 export const WHATS_NEW_TITLE = "What’s new";
@@ -17,18 +21,22 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        kind: "improvement",
         text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
         title: "Faster note capture",
       },
       {
+        kind: "improvement",
         text: "A grab strip above the header gives you more room to move the shelf window.",
         title: "Easier to drag",
       },
       {
+        kind: "feature",
         text: "Copy Source in an item’s menu copies its full window title, app, and address. Hover an item’s source line — or open Details — to see them in full.",
         title: "Full source & Copy Source",
       },
       {
+        kind: "fix",
         text: mac
           ? "Typing Space, Return, or Backspace in a caption no longer triggers item actions, and opening a long note for editing keeps your scroll position."
           : "Opening a long note for editing now keeps your scroll position instead of jumping to the end.",
@@ -54,6 +62,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        kind: "feature",
         text: mac
           ? "Open Keyboard Shortcuts (⌘/, Help › Keyboard Shortcuts, or the ⋯ menu), click any boxed key and press the new one — or double-tap ⇧, ⌃, ⌥ or ⌘ for global shortcuts. Press ⌫ to remove a shortcut, or Reset to restore defaults."
           : "Open Keyboard Shortcuts (Ctrl+/, or in the ⋯ menu), click any boxed key and press the new one — or double-tap Shift, Ctrl or Alt for global shortcuts. Press Backspace to remove a shortcut, or Reset to restore defaults.",
@@ -75,22 +84,26 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        kind: "feature",
         text: mac
           ? "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
           : "After each update, this card lists what changed. What’s New in the ⋯ menu, or the notification area icon’s menu, brings it back.",
         title: "What’s new, after every update",
       },
       {
+        kind: "feature",
         text: mac
           ? "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu checks any time."
           : "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the notification area icon’s menu checks any time.",
         title: "Updates, your choice",
       },
       {
+        kind: "security",
         text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
         title: "Privacy & permissions in Settings",
       },
       {
+        kind: "security",
         text: "Double Shift skips text a password manager marks as private, and never leaves your clipboard changed.",
         title: "Safer Double Shift",
       },

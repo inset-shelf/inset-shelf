@@ -39,6 +39,8 @@ export type MenuChoice =
   | { readonly kind: "showMeAround" }
   /** What's new comes back (Windows, where there is no Help menu). */
   | { readonly kind: "whatsNew" }
+  /** Every release's changes, in the Changelog window (Windows, where there is no Help menu). */
+  | { readonly kind: "changelog" }
   | { readonly kind: "copy"; readonly id: ItemId }
   | { readonly kind: "copyWithLink"; readonly id: ItemId }
   /** The window title, app and address an item came from, whole, as text. */
@@ -83,6 +85,7 @@ export type MenuIcon =
   | "checklist"
   | "tour"
   | "whatsNew"
+  | "changelog"
   | "copy"
   | "link"
   | "open"
@@ -224,6 +227,13 @@ export const shelfMenu = (
           icon: "whatsNew",
           kind: "choice",
           label: "What’s New",
+        } as const,
+        {
+          choice: { kind: "changelog" },
+          enabled: true,
+          icon: "changelog",
+          kind: "choice",
+          label: "Changelog",
         } as const,
         {
           choice: { kind: "openHelp" },

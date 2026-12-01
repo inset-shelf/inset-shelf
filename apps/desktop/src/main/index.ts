@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   archiveContract,
+  changelogContract,
   drawingContract,
   onboardingContract,
   pickerContract,
@@ -16,6 +17,7 @@ import {
 import type {
   ActionResult,
   ArchiveView,
+  ChangelogView,
   NoticeTone,
   Permission,
   PickerView,
@@ -88,6 +90,7 @@ import type {
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
 import { appMenuTemplate, HELP_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
+import { createChangelogWindow } from "./changelog-window";
 import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
 import {
@@ -177,6 +180,7 @@ import type { ShelfTray } from "./tray";
 import type { TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
+import { releasesBetween } from "./tutorial/versions";
 import { updateNotice } from "./update-state";
 import { createUpdater } from "./updater";
 import { createWindowLinker } from "./window-links";
@@ -795,6 +799,38 @@ const start = async (): Promise<void> => {
     preload: preloadPath("archive"),
     url: pageUrl("archive"),
   });
+
+  const changelogWindow = createChangelogWindow({
+    handOff: focusShelf,
+    preload: preloadPath("changelog"),
+    url: pageUrl("changelog"),
+  });
+
+  // Every release up to the installed one: notes written ahead of a release stay out until it ships.
+  const changelogView = (): ChangelogView => ({
+    current: app.getVersion(),
+    releases: releasesBetween(
+      shelfReleaseNotes(isMac),
+      "0.0.0",
+      app.getVersion()
+    ).map(({ changes, version }) => ({ changes, version })),
+  });
+
+  serveContract(
+    changelogContract,
+    {
+      close: () => {
+        changelogWindow.close();
+      },
+      getView: changelogView,
+    },
+    {
+      appOrigin: appOrigin(),
+      ipc: ipcMain,
+      onRejected: logRejected,
+      target: () => changelogWindow.webContents,
+    }
+  );
 
   let archiveQuerySeq = 0;
   let archiveQuery: ArchiveView["initialQuery"] = null;
@@ -2159,6 +2195,9 @@ const start = async (): Promise<void> => {
       whatsNew: () => {
         tutorial.showWhatsNew();
       },
+      openChangelog: () => {
+        changelogWindow.open();
+      },
       startDrag: (id) => {
         void dragOut(id, shelf.webContents);
       },
@@ -2596,6 +2635,8 @@ const start = async (): Promise<void> => {
                 picker.close();
               } else if (archiveWindow.isFocused()) {
                 archiveWindow.close();
+              } else if (changelogWindow.isFocused()) {
+                changelogWindow.close();
               } else if (settingsWindow.isFocused()) {
                 settingsWindow.close();
               } else {
@@ -2700,6 +2741,9 @@ const start = async (): Promise<void> => {
             whatsNew: () => {
               tutorial.showWhatsNew();
               void showShelf();
+            },
+            changelog: () => {
+              changelogWindow.open();
             },
             undo: () => {
               if (drawing.isFocused()) {
@@ -2825,6 +2869,11 @@ const start = async (): Promise<void> => {
       case "whatsNew": {
         tutorial.showWhatsNew();
         void showShelf({ dock: isMac });
+        break;
+      }
+
+      case "changelog": {
+        changelogWindow.open();
         break;
       }
 
@@ -2976,6 +3025,7 @@ const start = async (): Promise<void> => {
   await Promise.all([
     shelf.load(),
     archiveWindow.load(),
+    changelogWindow.load(),
     toast.load(),
     screenshotCard.load(),
     drawing.load(),
