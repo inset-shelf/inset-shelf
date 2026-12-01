@@ -126,7 +126,7 @@ export const nodeStoreFs: StoreFs = {
   writeTemp,
 };
 
-/** Fails the `nth` document write from now, once; set by INSET_FAIL_NEXT_WRITE (1 when set without a number) for the desktop test. */
+/** Fails the `nth` document write from now, once; armed by INSET_FAIL_NEXT_WRITE, which holds `nth` (e2eEnv: dev and package:e2e builds only). */
 export const failNextWrite = (fs: StoreFs, nth = 1): StoreFs => {
   let left = nth;
 

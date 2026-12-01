@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveShortcuts } from "./keybindings";
 import {
   isAppChord,
   itemMenu,
   menuChoiceForKey,
   pickedMenu,
+  pressesAccelerator,
   sectionMenu,
-  SHELF_MENU_KEYS,
   shelfMenu,
+  shelfMenuKeys,
 } from "./menus";
 import type { MenuEntry, MenuKeyPress } from "./menus";
 import {
@@ -75,9 +77,11 @@ const image: ImageItem = {
 };
 
 describe(shelfMenu, () => {
-  it("starts a section, opens Settings and Help, without listing the sections", () => {
+  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "New Section",
+      "---",
+      "Archive",
       "---",
       "Settings",
       "Help",
@@ -90,14 +94,18 @@ describe(shelfMenu, () => {
     expect(labels(entries)).toStrictEqual([
       "New Section",
       "---",
+      "Archive",
+      "---",
       "Float on Top",
       "---",
       "Settings",
       "Getting Started",
       "Show Me Around",
+      "What’s New",
+      "Changelog",
       "Help",
     ]);
-    expect(entries[2]).toMatchObject({
+    expect(entries[4]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
@@ -117,11 +125,11 @@ describe(sectionMenu, () => {
     throw new Error("missing fixture");
   }
 
-  it("offers new items here, renaming, clearing and deleting", () => {
+  it("offers new items here, renaming, archiving checked and deleting", () => {
     expect(labels(sectionMenu(later, doc))).toStrictEqual([
       "Add Items Here",
       "Rename",
-      "Clear Checked",
+      "Archive Checked",
       "---",
       "Delete Section",
     ]);
@@ -137,14 +145,14 @@ describe(sectionMenu, () => {
     });
   });
 
-  it("clears only a section with checked items", () => {
-    const clear = (section: typeof inbox) =>
+  it("archives checked items only in a section that has active checked items", () => {
+    const archiveChecked = (section: typeof inbox) =>
       sectionMenu(section, doc).find(
-        (entry) => entry.kind === "choice" && entry.label.startsWith("Clear")
+        (entry) => entry.kind === "choice" && entry.label === "Archive Checked"
       );
 
-    expect(clear(inbox)).toMatchObject({ enabled: true });
-    expect(clear(later)).toMatchObject({ enabled: false });
+    expect(archiveChecked(inbox)).toMatchObject({ enabled: true });
+    expect(archiveChecked(later)).toMatchObject({ enabled: false });
   });
 
   it("keeps the last section", () => {
@@ -172,6 +180,7 @@ describe(itemMenu, () => {
       "---",
       "Colour",
       "---",
+      "Archive",
       "Delete",
     ]);
     expect(itemMenu(item, doc)[5]).toMatchObject({
@@ -198,6 +207,26 @@ describe(itemMenu, () => {
       kind: "colors",
       label: "Colour",
     });
+  });
+
+  it("offers Copy Source only for an item that knows where it came from", () => {
+    const sourced: ImageItem = {
+      ...image,
+      context: {
+        app: "IntelliJ IDEA",
+        appLink: null,
+        code: null,
+        title: "PaymentReconciliationService.java – backend",
+        url: null,
+      },
+    };
+
+    expect(labels(itemMenu(sourced, doc)).slice(0, 3)).toStrictEqual([
+      "Copy",
+      "Copy Source",
+      "---",
+    ]);
+    expect(labels(itemMenu(image, doc))).not.toContain("Copy Source");
   });
 
   it("offers Details on the row, not in the details the item is open in", () => {
@@ -409,6 +438,7 @@ describe(pickedMenu, () => {
       "Check Off All",
       "Move to",
       "---",
+      "Archive 2 Items",
       "Delete 2 Items",
     ]);
     expect(entries[0]).toMatchObject({
@@ -551,6 +581,34 @@ describe(menuChoiceForKey, () => {
 });
 
 describe("the keys the shelf's menu answers unseen", () => {
+  it("answers the user's own keys for both, and neither once they removed it", () => {
+    const keys = shelfMenuKeys({
+      ...resolveShortcuts({}, true),
+      newWindowLink: "Alt+CommandOrControl+L",
+      shortcuts: null,
+    });
+
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { altKey: true, metaKey: true }),
+        true,
+        keys
+      )
+    ).toStrictEqual({ kind: "newWindowLink" });
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { metaKey: true, shiftKey: true }),
+        true,
+        keys
+      )
+    ).toBeNull();
+    expect(
+      menuChoiceForKey(shelfMenu(), press("/", { metaKey: true }), true, keys)
+    ).toBeNull();
+  });
+
   it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
@@ -561,11 +619,16 @@ describe("the keys the shelf's menu answers unseen", () => {
           entries,
           press("l", { ...modifier, shiftKey: true }),
           mac,
-          SHELF_MENU_KEYS
+          shelfMenuKeys(resolveShortcuts({}, mac))
         )
       ).toStrictEqual({ kind: "newWindowLink" });
       expect(
-        menuChoiceForKey(entries, press("/", modifier), mac, SHELF_MENU_KEYS)
+        menuChoiceForKey(
+          entries,
+          press("/", modifier),
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
       ).toStrictEqual({ kind: "shortcuts" });
     }
   });
@@ -580,10 +643,37 @@ describe("the keys the shelf's menu answers unseen", () => {
           entries,
           { ...press("/", { ...modifier, shiftKey: true }), code: "Digit7" },
           mac,
-          SHELF_MENU_KEYS
+          shelfMenuKeys(resolveShortcuts({}, mac))
         )
       ).toStrictEqual({ kind: "shortcuts" });
     }
+  });
+});
+
+describe(pressesAccelerator, () => {
+  it("takes punctuation typed with Shift for its key without Shift, and still needs Shift where the key shows it", () => {
+    const german = {
+      ...press("/", { metaKey: true, shiftKey: true }),
+      code: "Digit7",
+    };
+
+    const question = {
+      ...press("?", { metaKey: true, shiftKey: true }),
+      code: "Slash",
+    };
+
+    const slash = { ...press("/", { metaKey: true }), code: "Slash" };
+
+    expect(pressesAccelerator(german, "CommandOrControl+/", true)).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "Shift+CommandOrControl+/", true)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "CommandOrControl+/", true)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
+    ).toBeFalsy();
   });
 });
 

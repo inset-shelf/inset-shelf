@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { codeEditor, titleParts } from "./code-editors";
 import type { ShelfHere } from "./contracts";
-import { parseComposer } from "./shelf";
+import { activeItems, parseComposer } from "./shelf";
 import type {
   ItemContext,
   ItemGroup,
@@ -187,13 +187,13 @@ const fromHere = (item: ShelfItem, front: PlaceSource): boolean =>
   (item.context !== null && samePlace(item.context, front) !== null) ||
   item.windows.some((window) => samePlace(window, front) !== null);
 
-/** The open items from the front window, in shelf order. Done items and attachments, which hold no source, add nothing. */
+/** The open items from the front window, in shelf order. Done and archived items, and attachments, which hold no source, add nothing. */
 export const itemsFrom = (
   doc: ShelfDoc,
   front: PlaceSource
 ): readonly ItemId[] =>
   doc.sections.flatMap((section) =>
-    doc.items
+    activeItems(doc)
       .filter(
         (item) =>
           item.sectionId === section.id && !item.done && fromHere(item, front)
@@ -266,10 +266,10 @@ const madeHere = (item: ShelfItem, opening: Opening): boolean =>
   item.context.title === opening.context.title &&
   item.context.url === opening.context.url;
 
-/** The shelf's here for this opening: its items, and each note typed under the chip since, checked ones too, and each open item from the window since. */
+/** The shelf's here for this opening: its items, and each note typed under the chip since and still on the shelf, checked ones too, and each open item from the window since. */
 export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
   const kept = new Set(opening.here.ids);
-  const typed = doc.items.filter((item) => madeHere(item, opening));
+  const typed = activeItems(doc).filter((item) => madeHere(item, opening));
 
   const since = [
     ...new Set([
@@ -285,7 +285,7 @@ export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
 
 /** Some open item has a source to match, so the front window is worth reading at all. An empty shelf costs nothing. */
 export const hasPlaces = (doc: ShelfDoc): boolean =>
-  doc.items.some(
+  activeItems(doc).some(
     (item) => !item.done && (item.context !== null || item.windows.length > 0)
   );
 
@@ -296,7 +296,7 @@ export const hasPlaces = (doc: ShelfDoc): boolean =>
  */
 export const holdsPagesFrom = (doc: ShelfDoc, app: string | null): boolean =>
   app !== null &&
-  doc.items.some(
+  activeItems(doc).some(
     (item) =>
       !item.done &&
       ((item.context?.app === app &&
