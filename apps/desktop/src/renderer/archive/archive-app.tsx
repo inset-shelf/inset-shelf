@@ -193,7 +193,7 @@ const ItemMenu = ({
 
         // Escape leaves the keyboard nowhere; Restore or Delete… has already moved it on.
         if (menu !== null && document.activeElement === document.body) {
-          moreOf(menu.id)?.focus();
+          moreOf(menu.id)?.focus({ preventScroll: true });
         }
       }}
     >
