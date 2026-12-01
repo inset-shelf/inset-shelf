@@ -180,7 +180,7 @@ export const VIEWER_MARGIN = { bottom: 76, side: 24, top: 24 } as const;
 export const WINDOW_HEADER_DIP = 48;
 
 /** The smallest drawing window, which still fits the toolbar. */
-export const VIEWER_MIN = { height: 360, width: 600 } as const;
+export const VIEWER_MIN = { height: 360, width: 680 } as const;
 
 /** Where an image sits on the drawing page: centred, as large as fits, never above its own size. */
 export const viewerImageRect = (

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { COLOR_HEX, isHexColor, toHsl } from "./colors";
+import { COLOR_HEX, isHexColor, nearestHue } from "./colors";
 import { isValidDay, matchesDue, parseSearch } from "./due";
 import { safeFileName } from "./local-path";
 import {
@@ -255,29 +255,13 @@ export const HexColorSchema = z
 export type HexColor = z.output<typeof HexColorSchema>;
 
 /** The preset shown for a custom colour where only presets are known: grey for one with little colour in it, else the nearest hue. */
-export const nearestPreset = (hex: HexColor): ItemColor => {
-  const { h, l, s } = toHsl(hex);
-
-  if (s < 0.15 || l < 0.1 || l > 0.95) {
-    return "gray";
-  }
-
-  const away = (color: ItemColor): number => {
-    const apart = Math.abs(toHsl(COLOR_HEX[color]).h - h);
-
-    return Math.min(apart, 360 - apart);
-  };
-
-  let nearest: ItemColor = "red";
-
-  for (const color of COLORS) {
-    if (color !== "gray" && away(color) < away(nearest)) {
-      nearest = color;
-    }
-  }
-
-  return nearest;
-};
+export const nearestPreset = (hex: HexColor): ItemColor =>
+  nearestHue(
+    hex,
+    COLORS.filter((color) => color !== "gray"),
+    (color) => COLOR_HEX[color],
+    "gray"
+  );
 
 const ItemBase = {
   ...ItemBaseV1,

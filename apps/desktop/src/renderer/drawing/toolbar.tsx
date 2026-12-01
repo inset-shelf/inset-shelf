@@ -15,19 +15,26 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { cn } from "@inset/ui/lib/utils";
+import { isHexColor } from "@shared/colors";
+import { HexColorSchema } from "@shared/shelf";
+import type { HexColor } from "@shared/shelf";
+import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
+import { PopoverTrigger } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { ANY_COLOR, ColorPopover } from "@/shared/color-popover";
 import { coach } from "@/tutorial/anchors";
 
 import { inkColor } from "./render";
 import { COLORS, TOOLS } from "./sketch";
-import type { Color, Stroke, Tool } from "./sketch";
+import type { Color, Ink, Stroke, Tool } from "./sketch";
 import { REDO_KEYS, SAVE_KEYS, TOOL_KEYS, UNDO_KEYS } from "./use-drawing-keys";
 
 const TOOL_LABEL: Readonly<Record<Tool, string>> = {
@@ -63,7 +70,7 @@ const COLOR_LABEL: Readonly<Record<Color, string>> = {
 export interface ToolbarProps {
   readonly tool: Tool;
   /** The ink and stroke shown: the selection's, or the next mark's; null when the selection mixes them. */
-  readonly color: Color | null;
+  readonly color: Ink | null;
   readonly stroke: Stroke | null;
   readonly dark: boolean;
   readonly canUndo: boolean;
@@ -74,7 +81,11 @@ export interface ToolbarProps {
   /** Its save or a quit is under way: nothing can change the marks (Round 8). */
   readonly locked: boolean;
   readonly onTool: (tool: Tool) => void;
-  readonly onColor: (color: Color) => void;
+  readonly onColor: (color: Ink) => void;
+  /** The custom colour picker opens; it reports what it chose through `onColor`. */
+  readonly onPickColor: () => void;
+  /** The custom colour picker has closed, whether or not it chose a colour. */
+  readonly onPickedColor: () => void;
   readonly onStroke: (stroke: Stroke) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -108,6 +119,69 @@ const keepFocus = (event: MouseEvent): void => {
   event.preventDefault();
 };
 
+const SWATCH =
+  "ring-offset-background group-aria-pressed/button:ring-foreground/40 size-4 rounded-full group-aria-pressed/button:ring-2 group-aria-pressed/button:ring-offset-1";
+
+/** The last swatch: any colour, from a picker above it. It shows the colour when the ink is one. */
+const CustomInk = ({
+  color,
+  dark,
+  locked,
+  onColor,
+  onPickColor,
+  onPickedColor,
+}: Pick<
+  ToolbarProps,
+  "color" | "dark" | "locked" | "onColor" | "onPickColor" | "onPickedColor"
+>) => {
+  const [open, setOpen] = useState(false);
+
+  const custom: HexColor | null =
+    color !== null && isHexColor(color) ? color : null;
+
+  return (
+    <ColorPopover
+      initial={HexColorSchema.parse(inkColor(color ?? "ink", dark))}
+      modal
+      onClose={(chosen) => {
+        setOpen(false);
+        onPickedColor();
+
+        if (chosen !== null) {
+          onColor(chosen);
+        }
+      }}
+      onOpen={() => {
+        onPickColor();
+        setOpen(true);
+      }}
+      open={open}
+      side="top"
+    >
+      <Tip label="Custom Colour">
+        <PopoverTrigger asChild>
+          <Button
+            aria-label="Custom Colour"
+            aria-pressed={custom !== null}
+            disabled={locked}
+            onMouseDown={keepFocus}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <span
+              className={cn(
+                SWATCH,
+                custom === null ? "bg-(image:--swatch)" : "bg-(--swatch)"
+              )}
+              style={{ "--swatch": custom ?? ANY_COLOR }}
+            />
+          </Button>
+        </PopoverTrigger>
+      </Tip>
+    </ColorPopover>
+  );
+};
+
 /** The floating pill under the page: tools, inks, stroke, history, and saving to the shelf. */
 export const Toolbar = ({
   canClear,
@@ -120,6 +194,8 @@ export const Toolbar = ({
   onClear,
   onColor,
   onCopyAndSave,
+  onPickColor,
+  onPickedColor,
   onRedo,
   onSave,
   onStroke,
@@ -165,12 +241,20 @@ export const Toolbar = ({
           variant="ghost"
         >
           <span
-            className="ring-offset-background group-aria-pressed/button:ring-foreground/40 size-4 rounded-full bg-(--swatch) group-aria-pressed/button:ring-2 group-aria-pressed/button:ring-offset-1"
+            className={cn(SWATCH, "bg-(--swatch)")}
             style={{ "--swatch": inkColor(each, dark) }}
           />
         </Button>
       </Tip>
     ))}
+    <CustomInk
+      color={color}
+      dark={dark}
+      locked={locked}
+      onColor={onColor}
+      onPickColor={onPickColor}
+      onPickedColor={onPickedColor}
+    />
     <Tip label="Thick stroke">
       <Button
         aria-label="Thick stroke"

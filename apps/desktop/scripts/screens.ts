@@ -1380,6 +1380,42 @@ const KEPT = [
 
 const WidthsSchema = z.object({ plain: z.number(), sketch: z.number() });
 
+/** Whether any pixel on the canvas is this colour. */
+const canvasHas = async (page: Page, hex: string): Promise<boolean> =>
+  (await page.evaluate(`(() => {
+    const canvas = document.querySelector("canvas");
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const want = [1, 3, 5].map((at) => Number.parseInt(${JSON.stringify(hex)}.slice(at, at + 2), 16));
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] > 200 && want.every((value, channel) => Math.abs(data[index + channel] - value) <= 6)) {
+        return true;
+      }
+    }
+    return false;
+  })()`)) === true;
+
+/** A box drawn and left selected, then the toolbar's colour picker opened on it. */
+const pickInkForBox = async (page: Page): Promise<void> => {
+  await keepSavedMarks(page);
+  await page.keyboard.press("r");
+  await dragCanvas(page, [200, 200], [440, 340]);
+  await page
+    .getByRole("button", { exact: true, name: "Custom Colour" })
+    .click();
+  await colorPicker(page).waitFor();
+};
+
+const hexField = (page: Page) =>
+  page.getByRole("textbox", { name: "Hex colour" });
+
+/** The box's top edge, its ink, and whether it is the colour it was drawn in. */
+const boxInk = async (page: Page) => {
+  const edge = await inkDown(page, 320, 190, 210);
+  const ink = (await isDark(page)) ? "#f5f5f5" : "#171717";
+
+  return { drawnInk: near(edge.color, ink), edge };
+};
+
 /** Words on the page, typed with Text, closed with Return. */
 const typeText = async (
   page: Page,
@@ -6650,6 +6686,225 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-restyle",
+    page: "drawing",
+  },
+  {
+    check: async (page) => {
+      const toolbar = await page.getByRole("toolbar").boundingBox();
+      const width = page.viewportSize()?.width ?? 0;
+
+      return toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8
+        ? null
+        : `the toolbar must fit the smallest drawing window, it spans ${JSON.stringify(toolbar)} in ${width}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-narrowest",
+    page: "drawing",
+    width: 680,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowUp");
+    },
+    check: async (page) => {
+      const swatch = await page
+        .locator("[aria-label='Custom Colour'][aria-haspopup]")
+        .boundingBox();
+
+      const popover = await colorPicker(page).boundingBox();
+      const { drawnInk, edge } = await boxInk(page);
+
+      const handles = await page.locator("[data-handle]").count();
+
+      return (
+        [
+          popover !== null &&
+          swatch !== null &&
+          popover.y + popover.height <= swatch.y
+            ? null
+            : `the colour picker must open above its swatch, at ${JSON.stringify(popover)}`,
+          drawnInk
+            ? null
+            : `moving in the picker must not restyle the box before it is chosen, drew ${JSON.stringify(edge)}`,
+          handles > 0
+            ? null
+            : "the box must stay selected while the picker is open",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#7C3AED");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const open = await colorPicker(page).isVisible();
+      const edge = await inkDown(page, 320, 190, 210);
+
+      const pressed = await attributes(
+        page,
+        "[aria-pressed=true]",
+        "aria-label"
+      );
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const { marks } = await takeKept(page);
+
+      return (
+        [
+          open ? "Return must close the colour picker" : null,
+          near(edge.color, "#7c3aed")
+            ? null
+            : `Return must restyle the selected box in the colour, it drew ${JSON.stringify(edge)}`,
+          isDeepStrictEqual(pressed, ["Select", "Custom Colour"])
+            ? null
+            : `the toolbar must press Custom Colour, it pressed ${JSON.stringify(pressed)}`,
+          z
+            .tuple([
+              z.object({
+                color: z.literal("blue"),
+                customColor: z.literal("#7c3aed"),
+              }),
+            ])
+            .safeParse(marks).success
+            ? null
+            : `Save must keep the colour beside its nearest preset, kept ${JSON.stringify(marks)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-return",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { exact: true, name: "Red" }).click();
+    },
+    check: async (page) => {
+      const red = (await isDark(page)) ? "#f87171" : "#dc2626";
+      const edge = await inkDown(page, 320, 190, 210);
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const { marks } = await takeKept(page);
+
+      return near(edge.color, red) &&
+        z
+          .tuple([
+            z.strictObject({ ...KeptBoxSchema.shape, color: z.literal("red") }),
+          ])
+          .safeParse(marks).success
+        ? null
+        : `a preset after a custom colour must restyle the box and drop the custom colour, drew ${JSON.stringify(edge)}, kept ${JSON.stringify(marks)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-then-preset",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const open = await colorPicker(page).isVisible();
+      const { drawnInk, edge } = await boxInk(page);
+
+      return !open && drawnInk
+        ? null
+        : `Escape must close the picker and leave the box as it was: open ${open}, drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-escape",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await hexField(page).fill("#7c3");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const openAfterReturn = await colorPicker(page).isVisible();
+
+      await page.mouse.click(40, 40);
+      await page.waitForTimeout(300);
+
+      const open = await colorPicker(page).isVisible();
+      const { drawnInk, edge } = await boxInk(page);
+
+      return openAfterReturn && !open && drawnInk
+        ? null
+        : `hex text that isn't a colour must keep the picker open on Return and choose nothing when clicked away: open after Return ${openAfterReturn}, open after the click ${open}, drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-invalid",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 300);
+      await page.keyboard.type("Fix this");
+      await page
+        .getByRole("button", { exact: true, name: "Custom Colour" })
+        .click();
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const field = await page
+        .getByRole("textbox", { exact: true, name: "Text" })
+        .count();
+
+      return field === 0 && (await canvasHas(page, "#7c3aed"))
+        ? null
+        : `a colour picked while typing must keep the words and draw them in it: text field still open ${field > 0}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-text",
+    page: "drawing",
+  },
+  {
+    check: async (page) =>
+      (await canvasHas(page, "#7c3aed"))
+        ? null
+        : "a kept box in a custom colour must open in that colour, not its preset",
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "blue",
+            customColor: "#7c3aed",
+            from: { x: 100, y: 100 },
+            kind: "rect",
+            to: { x: 400, y: 260 },
+            width: 3,
+          },
+        ],
+      },
+    },
+    name: "drawing-custom-color-reopen",
     page: "drawing",
   },
   {

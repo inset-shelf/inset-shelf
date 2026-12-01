@@ -59,6 +59,7 @@ import {
   DropdownMenuSwatchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ANY_COLOR } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
 
 import { useShortcuts } from "./use-shortcuts";
@@ -95,14 +96,6 @@ const EntryIcon = ({ icon }: { readonly icon?: MenuIcon }) =>
   icon === undefined ? null : <HugeiconsIcon icon={ICONS[icon]} />;
 
 const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
-
-/** The swatch that picks any colour: every preset hue around a circle. */
-const RAINBOW = `conic-gradient(${[
-  ...COLORS.filter((color) => color !== "gray"),
-  "red" as const,
-]
-  .map((color) => COLOR_HEX[color])
-  .join(", ")})`;
 
 /** The colours as one row of swatches, without a heading; the item's own is ringed. The last picks any colour, and shows the item's when it has one. */
 const ColorRow = ({
@@ -165,7 +158,7 @@ const ColorRow = ({
                 ? "bg-(image:--swatch)"
                 : cn("bg-(--swatch)", RING)
             )}
-            style={{ "--swatch": custom ?? RAINBOW }}
+            style={{ "--swatch": custom ?? ANY_COLOR }}
           />
         </DropdownMenuSwatchItem>
       </div>

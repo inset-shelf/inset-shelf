@@ -1,10 +1,19 @@
-import { HexColorSchema } from "@shared/shelf";
+import { COLOR_HEX } from "@shared/colors";
+import { COLORS, HexColorSchema } from "@shared/shelf";
 import type { HexColor } from "@shared/shelf";
 import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
 
 import { ColorPicker } from "@/components/ui/color-picker";
 import { Popover, PopoverContent } from "@/components/ui/popover";
+
+/** The swatch that opens the picker: every preset hue around a circle. */
+export const ANY_COLOR = `conic-gradient(${[
+  ...COLORS.filter((color) => color !== "gray"),
+  "red" as const,
+]
+  .map((color) => COLOR_HEX[color])
+  .join(", ")})`;
 
 /** What the picker holds: nothing chosen yet, a colour, or hex text that isn't one. */
 type Draft =
@@ -21,6 +30,8 @@ interface ColorPopoverProps extends Pick<
   ComponentProps<typeof PopoverContent>,
   "align" | "side" | "onCloseAutoFocus"
 > {
+  /** Clicks away only close it, and reach nothing behind it. */
+  readonly modal?: boolean;
   readonly open: boolean;
   /** Where it starts; only a colour the user moves to is ever chosen. */
   readonly initial: HexColor;
@@ -39,6 +50,7 @@ interface ColorPopoverProps extends Pick<
 export const ColorPopover = ({
   children,
   initial,
+  modal = false,
   onClose,
   onOpen,
   open,
@@ -57,6 +69,7 @@ export const ColorPopover = ({
 
   return (
     <Popover
+      modal={modal}
       onOpenChange={(next) => {
         if (next) {
           reported.current = false;
