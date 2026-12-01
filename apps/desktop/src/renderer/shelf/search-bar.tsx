@@ -17,7 +17,6 @@ import {
   parseSearch,
 } from "@shared/due";
 import type { DueFilter } from "@shared/due";
-import { keyText } from "@shared/shortcut";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -41,7 +40,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isMac } from "@/shared/platform";
 
 import {
   FromHereChip,
@@ -49,6 +47,7 @@ import {
   withFromHere,
   withoutFromHere,
 } from "./from-here";
+import { keysText, useShortcuts } from "./use-shortcuts";
 
 const DUE_WORD = /(?:^|\s)due:\S*/gu;
 
@@ -266,10 +265,16 @@ export const SearchBar = ({
   // Beside the from-here chip in a narrower field, the placeholder is one word, never cut.
   const wide = useRoomy(field);
   const { due, here: fromHere } = parseSearch(query);
+  const find = keysText(useShortcuts().find);
 
   return (
     // A container, so the chip and Clear Search follow the field's width (from-here.tsx).
-    <InputGroup brand className="@container/search" ref={field}>
+    // On the light material the field's usual hairline vanishes, so it gets a page-white fill and an edge at 3:1, as in the Archive.
+    <InputGroup
+      brand
+      className="bg-background border-foreground/50 dark:border-foreground/35 @container/search"
+      ref={field}
+    >
       <InputGroupAddon>
         <HugeiconsIcon icon={Search01Icon} />
       </InputGroupAddon>
@@ -315,7 +320,7 @@ export const SearchBar = ({
         }}
         placeholder={chip && !wide ? "Search" : "Search or due:today"}
         ref={inputRef}
-        title={`Search (${keyText("CommandOrControl+F", isMac)})`}
+        title={find === null ? "Search" : `Search (${find})`}
         type="text"
         value={query}
       />

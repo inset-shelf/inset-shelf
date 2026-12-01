@@ -2,12 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { AttachResult, ShotSaveTo } from "@shared/contracts";
+import type { ActionResult, AttachResult, ShotSaveTo } from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
 
 import { onDisk } from "./on-disk";
 import { errorMessage } from "./save-error";
-import type { Shot, ShotDrag, ShotDrop } from "./screenshot-saves";
+import type { Shot, ShotCaption, ShotDrag, ShotDrop } from "./screenshot-saves";
 
 /** A screenshot on the card, with the name the system saved it under, or Screenshot.png. */
 type NamedShot = Shot & { readonly name: string };
@@ -16,7 +16,7 @@ export interface ShotDropDeps<S extends NamedShot> {
   /** The card's save path (screenshot-saves.ts). */
   readonly saves: {
     /** A drag of the card's screenshot, while it is the newest; null for an older one. */
-    readonly drag: (seq: number) => ShotDrag<S> | null;
+    readonly drag: (seq: number, caption: ShotCaption) => ShotDrag<S> | null;
   };
   /** The card's screenshot is on the shelf, saved: the shelf shows it, and a notice says where. */
   readonly added: (to: ShotSaveTo, id: ItemId) => void;
@@ -25,8 +25,8 @@ export interface ShotDropDeps<S extends NamedShot> {
     id: ItemId,
     paths: readonly string[]
   ) => Promise<AttachResult>;
-  /** Files from outside dropped on the shelf, as new items. */
-  readonly addFiles: (paths: readonly string[]) => Promise<void>;
+  /** Files from outside dropped on the shelf, as new items: how it went. */
+  readonly addFiles: (paths: readonly string[]) => Promise<ActionResult>;
   /** A drag's file came back to the shelf: it went the card's way. */
   readonly dropped: (to: ShotSaveTo) => void;
   /** The card's picture couldn't be staged, so no drag starts: the user hears why. */
@@ -171,8 +171,11 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
 
   return {
     /** The card's drag for screenshot `seq`: the file it hands out, and the screenshot; null once it is not the newest, or when its file can't be written. */
-    drag: (seq: number): { readonly file: string; readonly shot: S } | null => {
-      const drag = deps.saves.drag(seq);
+    drag: (
+      seq: number,
+      caption: ShotCaption = {}
+    ): { readonly file: string; readonly shot: S } | null => {
+      const drag = deps.saves.drag(seq, caption);
 
       if (drag === null) {
         return null;
@@ -212,7 +215,7 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
     },
 
     /** Files dropped on the shelf off any item: each drag's file through its screenshot's Add to Shelf, the rest as new items. */
-    onShelf: (paths: readonly string[]): void => {
+    onShelf: async (paths: readonly string[]): Promise<ActionResult> => {
       const { cards, plain } = sort(paths);
 
       for (const claimed of cards) {
@@ -223,10 +226,19 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
         );
       }
 
-      if (cards.length === 0 || plain.length > 0) {
-        settle(async () => {
-          await deps.addFiles(plain);
-        });
+      if (cards.length > 0 && plain.length === 0) {
+        return { ok: true };
+      }
+
+      // Whatever throws on the way is said once, and never escapes main's handler.
+      try {
+        return await deps.addFiles(plain);
+      } catch (error) {
+        const why = errorMessage(error);
+
+        deps.dropFailed(why);
+
+        return { message: why, ok: false };
       }
     },
 

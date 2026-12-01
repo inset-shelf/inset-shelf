@@ -50,6 +50,10 @@ describe(parseInsetUrl, () => {
       kind: "app",
       path: "shelf.html",
     });
+    expect(parseInsetUrl(insetUrl.page("capture"))).toStrictEqual({
+      kind: "app",
+      path: "capture.html",
+    });
   });
 });
 

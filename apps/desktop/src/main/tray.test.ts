@@ -67,10 +67,14 @@ const windowsTray = () => {
     click: ignore,
     iconPath: () => "tray.png",
     model: () => ({
+      keys: {
+        settings: "CommandOrControl+,",
+        shortcuts: "CommandOrControl+/",
+        toggleShelf: "Control+Alt+S",
+      },
       mac: false,
       setUpPermissions: false,
       shelfVisible: false,
-      shortcutsRegistered: true,
       update: { kind: "idle" },
       version: "0.1.900",
     }),
