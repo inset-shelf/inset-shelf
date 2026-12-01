@@ -90,7 +90,7 @@ Before anyone marks it ready, check that CI passed on the pull request, includin
 
 A person reviews the release PR, marks it ready and merges it. An agent does either only under the rule above. The merge's push to `main` starts the **Release** workflow, which:
 
-1. checks that the push changed the version, that the version has no published release and is above the newest stable, and that its tag isn't on another commit. Otherwise it releases nothing and says why in a notice. It then checks that the commit is the merge of a pull request titled `chore(release): prepare vX.Y.Z` that a person merged by hand, not a bot and not auto-merge: a version bump in any other pull request, a revert that lowers the version, a bot's merge or auto-merge fails the run before anything is tagged;
+1. checks that the push changed the version, that the version has no published release and is above the newest stable, and that its tag isn't on another commit. Otherwise it releases nothing and says why in a notice. It then checks that the commit is the squash merge, under its own title, of a pull request titled `chore(release): prepare vX.Y.Z` that a person merged by hand, not a bot and not auto-merge: a version bump in any other pull request, a revert that lowers the version, a bot's merge or auto-merge fails the run before anything is tagged;
 2. tags the merged commit `vX.Y.Z` through the GitHub API, so of two commits with the same version only one gets it;
 3. builds and signs both platforms, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest and offers it to nightly installs too.
 

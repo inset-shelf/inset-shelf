@@ -180,6 +180,12 @@ describe(stableSkipReason, () => {
     ).toBeUndefined();
   });
 
+  it("skips a version below the one before the push, even when that one never published", () => {
+    expect(stableSkipReason({ before: "0.5.0", tags, version: "0.4.1" })).toBe(
+      "0.4.1 is below 0.5.0, the version before this push."
+    );
+  });
+
   it("rejects a version that is not X.Y.Z", () => {
     expect(() => stableSkipReason({ tags, version: "v0.4.1" })).toThrow(
       "not X.Y.Z"

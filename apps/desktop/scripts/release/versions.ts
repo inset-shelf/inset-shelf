@@ -71,6 +71,14 @@ export const stableSkipReason = ({
     return `${version} isn't above the newest stable release, v${highest.join(".")}.`;
   }
 
+  // A failed release leaves its version on main unpublished, so a lower one could
+  // still pass the check above.
+  const previous = before === undefined ? undefined : parseStable(before);
+
+  if (previous !== undefined && compareStable(own, previous) < 0) {
+    return `${version} is below ${before}, the version before this push.`;
+  }
+
   return undefined;
 };
 
