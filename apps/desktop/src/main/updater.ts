@@ -31,6 +31,8 @@ export interface Updater {
    * release. Silent: a newer release replaces the found one; anything else leaves it as it is.
    */
   readonly refresh: () => void;
+  /** True while a refresh is looking: an offer waits for it, and a download starts after it. */
+  readonly refreshing: () => boolean;
   /** Downloads the update a check found, once the user chooses to. */
   readonly download: () => void;
   /** Puts a found update the user declined to sleep: the next check looks for the latest again. */
@@ -126,6 +128,26 @@ export const createUpdater = (): Updater => {
   };
 
   let refreshing = false;
+  let downloadAfterRefresh = false;
+
+  const download = (): void => {
+    // A refresh may be about to name a newer release: the download waits for it.
+    if (refreshing) {
+      downloadAfterRefresh = true;
+
+      return;
+    }
+
+    const before = state;
+
+    dispatch({ type: "download" });
+
+    if (state === before) {
+      return;
+    }
+
+    void settleRequest(async () => await autoUpdater.downloadUpdate());
+  };
 
   const refresh = (): void => {
     if (state.kind !== "available" || refreshing || blocked !== null) {
@@ -136,19 +158,12 @@ export const createUpdater = (): Updater => {
     void (async () => {
       await settleRequest(async () => await autoUpdater.checkForUpdates());
       refreshing = false;
+
+      if (downloadAfterRefresh) {
+        downloadAfterRefresh = false;
+        download();
+      }
     })();
-  };
-
-  const download = (): void => {
-    const before = state;
-
-    dispatch({ type: "download" });
-
-    if (state === before) {
-      return;
-    }
-
-    void settleRequest(async () => await autoUpdater.downloadUpdate());
   };
 
   const start = (): void => {
@@ -210,6 +225,7 @@ export const createUpdater = (): Updater => {
     },
     download,
     refresh,
+    refreshing: () => refreshing,
     restart: (failed) => {
       if (state.kind !== "ready" || installing) {
         return;

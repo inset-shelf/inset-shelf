@@ -752,6 +752,11 @@ const start = async (): Promise<void> => {
   };
 
   const offerHeldUpdate = (): void => {
+    // A refresh may name a newer release: the offer stays held until it has finished.
+    if (updater.refreshing()) {
+      return;
+    }
+
     const version = heldOffer.take(updater.state());
 
     if (version !== null) {
