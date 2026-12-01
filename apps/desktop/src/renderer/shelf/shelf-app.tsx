@@ -2324,9 +2324,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           },
         }}
         hidden={inDetails}
-        onCreateSection={(name) => {
-          apply({ name, type: "addSection" });
-        }}
         onEscape={() => {
           api.hide();
         }}
@@ -2341,20 +2338,31 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         onProblem={(message) => {
           toast.error(message);
         }}
-        onSaved={(sectionId) => {
-          setOpen(sectionId ?? doc.activeSectionId, true);
+        onSaved={({ itemId, revealed, sectionId, sectionName: savedIn }) => {
+          if (revealed) {
+            setOpen(sectionId, true);
+
+            return;
+          }
+
+          // Filed in another section: the shelf stays where it is, and the notice offers the way there.
+          toast(`Saved to ${savedIn}`, {
+            action: {
+              label: "Show",
+              onClick: () => {
+                setOpen(sectionId, true);
+                requestAnimationFrame(() => {
+                  selectItem(itemId);
+                });
+              },
+            },
+            duration: 4000,
+          });
         }}
-        onSelectSection={(id) => {
-          apply({ id, type: "selectSection" });
-        }}
-        onSubmit={(text, sectionId) => {
-          // A note lands in the section new items go to, or the one its #tag named, which opens to show it.
-          setOpen(sectionId ?? doc.activeSectionId, true);
-          apply(
-            sectionId === undefined
-              ? { text, type: "compose" }
-              : { sectionId, text, type: "compose" }
-          );
+        onSubmit={(text) => {
+          // A note lands in the section new items go to, which opens to show it.
+          setOpen(doc.activeSectionId, true);
+          apply({ text, type: "compose" });
         }}
         onTextChange={setDraft}
         ref={composerRef}

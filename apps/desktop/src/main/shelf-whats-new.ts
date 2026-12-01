@@ -28,14 +28,19 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
       {
         kind: "feature",
-        text: mac
-          ? "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press ⌘S (or ⌘1–9) to switch sections."
-          : "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press Ctrl+S (or Ctrl+1–9) to switch sections.",
+        text: "Type # in any note field to pick or create the section for that note, or click the section button in Quick Capture. The pick is for this note only, and a # you don’t pick stays in your text.",
         title: "Save straight to a section",
       },
       {
         kind: "improvement",
-        text: "The note field at the foot of the shelf now works like Quick Capture: its + takes a screenshot and adds a description, next steps or a due date, and # files a note in a section.",
+        text: mac
+          ? "Fewer keys to remember: ⌘1–9 and the “# Name” command no longer switch sections. Click a section’s dot to choose where new items go, or type # to file one note elsewhere."
+          : "Fewer keys to remember: Ctrl+1–9 and the “# Name” command no longer switch sections. Click a section’s dot to choose where new items go, or type # to file one note elsewhere.",
+        title: "Simpler sections",
+      },
+      {
+        kind: "improvement",
+        text: "The note field at the foot of the shelf now works like Quick Capture: its + takes a screenshot and adds a description, next steps or a due date, and # picks the section for that note.",
         title: "One note field everywhere",
       },
       {

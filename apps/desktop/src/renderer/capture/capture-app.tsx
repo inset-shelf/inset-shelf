@@ -6,10 +6,10 @@ import type {
   CaptureSubmitResult,
   CaptureView,
   ComposerAttachment,
+  NoteSection,
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
-import { sectionTag, TEXT_MAX } from "@shared/shelf";
-import type { SectionId } from "@shared/shelf";
+import { TEXT_MAX } from "@shared/shelf";
 import { sourceLabel } from "@shared/web-source";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -45,6 +45,12 @@ const subscribe = (listener: (view: CaptureView | null) => void) =>
 const hasFiles = (event: DragEvent): boolean =>
   event.dataTransfer?.types.includes("Files") === true;
 
+/** With a selection or pictures, Save works with no words; otherwise the field invites a note. */
+const placeholderFor = (selectionVisible: boolean, pictures: number): string =>
+  selectionVisible || pictures > 0
+    ? "Add a note or press ↩ to save…"
+    : "Jot down a thought, or #section…";
+
 /** Where the captured selection came from, as a line under it. */
 const selectionSource = (view: CaptureView): string =>
   view.selection === null || view.selection.context === null
@@ -64,6 +70,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+
+  // The section this note goes to, picked with "#" or the section button; null for the default.
+  const [noteSection, setNoteSection] = useState<NoteSection | null>(
+    view.draft?.section ?? null
+  );
 
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
     view.draft?.attachments ?? []
@@ -88,6 +99,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     attachments: attachments.map((attachment) => attachment.id),
     details: detailsFilled ? details : null,
     keepSelection,
+    section: noteSection,
     text: text.slice(0, TEXT_MAX),
   });
 
@@ -104,12 +116,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const takeScreenshot = (): void => {
     void (async () => {
       try {
-        // A trailing #tag names the section, as it does on submit.
-        const found = sectionTag(text.trim(), view.sections);
-
         const result = await api.takeScreenshot({
           draft: draft(),
-          sectionId: found?.sectionId ?? view.activeSectionId,
           seq: view.seq,
         });
 
@@ -129,7 +137,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       api.stashDraft({
         draft: draft(),
         request: command.request,
-        sectionId: view.activeSectionId,
         seq: view.seq,
       });
 
@@ -292,10 +299,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     };
   }, []);
 
-  const handleSubmit = async (
-    markdown: string,
-    sectionId?: SectionId
-  ): Promise<void> => {
+  const handleSubmit = async (markdown: string): Promise<void> => {
     if (submitting) {
       return;
     }
@@ -310,7 +314,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         ...details,
         attachments: attachments.map((attachment) => attachment.id),
         keepSelection,
-        sectionId: sectionId ?? view.activeSectionId,
+        section: noteSection,
         seq: view.seq,
         text: markdown,
       });
@@ -322,12 +326,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     setSubmitting(false);
 
-    if (result.ok) {
-      if (result.keepOpen === true) {
-        setText("");
-        fieldRef.current?.focus();
-      }
-    } else if (result.message !== "") {
+    if (!result.ok && result.message !== "") {
       setError(result.message);
     }
   };
@@ -397,7 +396,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       ) : null}
 
       <QuickCaptureComposer
-        activeSectionId={view.activeSectionId}
+        defaultSectionId={view.activeSectionId}
         addActions={{
           attachFiles: () => {
             api.attachFiles({ draft: draft(), seq: view.seq });
@@ -421,8 +420,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           },
           takeScreenshot,
         }}
-        allowSectionCommand
-        typedSectionCommand={!selectionVisible}
         ariaLabel="Quick capture note"
         autoFocus
         canSubmitEmpty={selectionVisible}
@@ -449,9 +446,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             </TooltipContent>
           </Tooltip>
         }
-        onCreateSection={(name) => {
-          api.createSection({ name });
-        }}
         // The note is empty here: the details clear next, and only then does Esc close. With pictures
         // waiting it puts the draft aside instead, for the next open: a stray Esc can't lose a screenshot.
         onEscape={() => {
@@ -473,11 +467,10 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
         }}
-        onSelectSection={(id) => {
-          api.selectSection(id);
-        }}
-        onSubmit={(markdown, sectionId) => {
-          void handleSubmit(markdown, sectionId);
+        noteSection={noteSection}
+        onNoteSectionChange={setNoteSection}
+        onSubmit={(markdown) => {
+          void handleSubmit(markdown);
         }}
         onTextChange={(next) => {
           setText(next);
@@ -486,11 +479,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             setError(null);
           }
         }}
-        placeholder={
-          selectionVisible || attachments.length > 0
-            ? "Add a note or press ↩ to save…"
-            : "Jot down a thought, or #section…"
-        }
+        placeholder={placeholderFor(selectionVisible, attachments.length)}
         sections={view.sections}
         shortcuts={view.shortcuts}
         submitting={submitting}

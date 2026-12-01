@@ -11,7 +11,6 @@ import {
   itemDetailsText,
   itemsAsList,
   itemTextWithLink,
-  parseComposer,
   parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
@@ -624,18 +623,5 @@ describe("copying", () => {
     expect(itemDetailsText(item)).toBe(
       "Chairs are over budget\nhttps://example.com/quote\n\nWindows:\n- Window 36\n  the total row\nFrom: Chrome · Quote"
     );
-  });
-});
-
-describe("the # section composer", () => {
-  it("reads the escaped heading the composer now writes as a section", () => {
-    expect(parseComposer("\\# Prompts")).toStrictEqual({
-      kind: "section",
-      name: "Prompts",
-    });
-    expect(parseComposer("# Prompts")).toStrictEqual({
-      kind: "section",
-      name: "Prompts",
-    });
   });
 });

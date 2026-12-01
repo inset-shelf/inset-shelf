@@ -1,14 +1,15 @@
 import { cn } from "@inset/ui/lib/utils";
 import type {
-  ActionResult,
   AddMenuShortcuts,
   AttachResult,
   ComposerAttachment,
   DetailField,
+  NoteResult,
+  NoteSection,
   SectionSummary,
 } from "@shared/contracts";
 import { ATTACHMENTS_MAX } from "@shared/contracts";
-import type { SectionId } from "@shared/shelf";
+import type { ItemId, SectionId } from "@shared/shelf";
 import { useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 
@@ -33,9 +34,25 @@ const shootIntoField = async (): Promise<AttachResult> => {
   }
 };
 
+/** The name of the section a note goes to, for the field's label. */
+const noteSectionLabel = (
+  sections: readonly SectionSummary[],
+  section: NoteSection | null,
+  defaultName: string
+): string => {
+  if (section === null) {
+    return defaultName;
+  }
+
+  return "newSection" in section
+    ? section.newSection
+    : (sections.find((one) => one.id === section.sectionId)?.name ??
+        defaultName);
+};
+
 const saveNote = async (
   note: Parameters<typeof api.submitNote>[0]
-): Promise<ActionResult> => {
+): Promise<NoteResult> => {
   try {
     return await api.submitNote(note);
   } catch {
@@ -60,12 +77,18 @@ export interface ComposerProps {
   /** Held by the shelf as Markdown, so it can clear the field once a note is added. */
   readonly text: string;
   readonly onTextChange: (text: string) => void;
-  /** A note with words alone; `sectionId` is set when a trailing #tag named a section. */
-  readonly onSubmit: (text: string, sectionId?: SectionId) => void;
-  /** A note saved with details or pictures: the shelf opens the section it went to. */
-  readonly onSaved: (sectionId?: SectionId) => void;
-  readonly onSelectSection: (id: SectionId) => void;
-  readonly onCreateSection: (name: string) => void;
+  /** A note with words alone, for the section new items go to. */
+  readonly onSubmit: (text: string) => void;
+  /**
+   * A note saved by main, with details, pictures or its own section. `revealed`: the shelf shows it;
+   * otherwise it went to another section and the shelf stays where it is.
+   */
+  readonly onSaved: (saved: {
+    readonly itemId: ItemId;
+    readonly sectionId: SectionId;
+    readonly sectionName: string;
+    readonly revealed: boolean;
+  }) => void;
   /** ↑ in an empty composer moves into the list. */
   readonly onLeaveUp: () => void;
   /** Escape in an empty composer hides the shelf. */
@@ -84,8 +107,8 @@ export interface ComposerProps {
 
 /**
  * The note field at the foot of the shelf: the same composer as Quick
- * Capture, inline. Return adds the note, ⇧↩ adds a line, "# Name" switches
- * to (or makes) a section and a "#" opens the sections to file the note in.
+ * Capture, inline. Return adds the note, ⇧↩ adds a line, and "#" picks the
+ * section this note goes to, shown as a chip at the start of the field.
  * The "+" attaches files, takes a screenshot that waits beside the note, and
  * adds a Description, Next Steps or a Due date to save with it.
  */
@@ -93,12 +116,10 @@ export const Composer = ({
   activeSectionId,
   addActions,
   hidden = false,
-  onCreateSection,
   onEscape,
   onLeaveUp,
   onProblem,
   onSaved,
-  onSelectSection,
   onSubmit,
   onTextChange,
   ref,
@@ -117,6 +138,8 @@ export const Composer = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [shooting, setShooting] = useState(false);
+  // The section picked with "#" for this note only; null for where new items go.
+  const [noteSection, setNoteSection] = useState<NoteSection | null>(null);
 
   const focusField = (): void => {
     requestAnimationFrame(() => {
@@ -169,16 +192,20 @@ export const Composer = ({
     onTextChange("");
     fields.clear();
     setAttachments([]);
+    setNoteSection(null);
   };
 
-  const submit = (markdown: string, sectionId?: SectionId): void => {
-    // Words alone go the quick way, as ever; details or pictures need main to save them together.
-    if (!fields.filled && attachments.length === 0) {
-      onSubmit(markdown, sectionId);
+  const submit = (markdown: string): void => {
+    // Words alone go the quick way, as ever; details, pictures or a section of its own need main.
+    if (!fields.filled && attachments.length === 0 && noteSection === null) {
+      onSubmit(markdown);
       onTextChange("");
 
       return;
     }
+
+    // Into the section new items go to, the shelf shows the note; elsewhere it stays put.
+    const reveal = noteSection === null;
 
     if (submitting) {
       return;
@@ -189,7 +216,8 @@ export const Composer = ({
       const result = await saveNote({
         ...fields.details,
         attachments: attachments.map((attachment) => attachment.id),
-        sectionId,
+        reveal,
+        section: noteSection,
         text: markdown,
       });
 
@@ -197,7 +225,12 @@ export const Composer = ({
 
       if (result.ok) {
         clear();
-        onSaved(sectionId);
+        onSaved({
+          itemId: result.itemId,
+          revealed: reveal,
+          sectionId: result.sectionId,
+          sectionName: result.sectionName,
+        });
       } else if (result.message !== "") {
         onProblem(result.message);
       }
@@ -227,7 +260,6 @@ export const Composer = ({
       {...coach("composer")}
     >
       <QuickCaptureComposer
-        activeSectionId={activeSectionId}
         addActions={{
           ...addActions,
           details: {
@@ -244,12 +276,14 @@ export const Composer = ({
           takeScreenshot,
         }}
         addButtonProps={coach("add-button")}
-        ariaLabel={`New note in ${sectionName}`}
+        ariaLabel={`New note in ${noteSectionLabel(sections, noteSection, sectionName)}`}
         attachments={attachments}
         editorClassName="max-h-32 overflow-y-auto"
         fieldRef={field}
+        defaultSectionId={activeSectionId}
         layout="inline"
-        onCreateSection={onCreateSection}
+        noteSection={noteSection}
+        onNoteSectionChange={setNoteSection}
         // The note is empty here: details clear first, then Esc hides the shelf. Pictures stay: the
         // field keeps them while the shelf is hidden, so a stray Esc can't lose a screenshot.
         onEscape={() => {
@@ -266,7 +300,6 @@ export const Composer = ({
             current.filter((attachment) => attachment.id !== id)
           );
         }}
-        onSelectSection={onSelectSection}
         onSubmit={submit}
         onTextChange={onTextChange}
         placeholder={

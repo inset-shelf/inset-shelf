@@ -464,13 +464,11 @@ if (page === "drawing") {
 if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
-      createSection: logged("createSection", nothing),
       dismiss: logged("dismiss", nothing),
       fitHeight: nothing,
       getView: resolved(data.view),
       menuOpen: nothing,
       on,
-      selectSection: logged("selectSection", nothing),
       setHasDraft: nothing,
       submit: logged("submit", ok),
     },
@@ -489,7 +487,6 @@ if (page === "screenshot") {
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
       on,
-      selectSection: logged("selectSection", nothing),
       tutorial: logged("tutorial", nothing),
     },
     nothing

@@ -21,22 +21,22 @@ const waiting: CaptureStash<typeof SELECTION> = {
 };
 
 describe(nextStash, () => {
-  it("keeps the raw text, its #tag too, the details and the kept selection", () => {
+  it("keeps the raw text, the details, the kept selection and the note's section", () => {
     expect(
       nextStash(null, {
         draft: page({
           details: { due: "2026-12-01", steps: ["Buy"] },
-          text: "Milk #Groceries",
+          section: { sectionId: SECTION },
+          text: "Milk #2",
         }),
         fromStash: false,
-        sectionId: SECTION,
         selection: SELECTION,
       })
     ).toStrictEqual({
       details: { due: "2026-12-01", steps: ["Buy"] },
-      sectionId: SECTION,
+      section: { sectionId: SECTION },
       selection: SELECTION,
-      text: "Milk #Groceries",
+      text: "Milk #2",
     });
   });
 
@@ -88,9 +88,12 @@ describe(nextStash, () => {
 });
 
 describe(stashedDraft, () => {
-  it("gives the page the text and details to put back", () => {
-    expect(stashedDraft({ ...waiting, sectionId: SECTION })).toStrictEqual({
+  it("gives the page the text, details and section to put back", () => {
+    expect(
+      stashedDraft({ ...waiting, section: { newSection: "Office move" } })
+    ).toStrictEqual({
       details: { description: "Older" },
+      section: { newSection: "Office move" },
       text: "Older note",
     });
   });

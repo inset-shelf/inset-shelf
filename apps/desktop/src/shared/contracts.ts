@@ -181,6 +181,29 @@ const AttachmentIds = z
   .max(ATTACHMENTS_MAX)
   .readonly();
 
+/**
+ * The section one note goes to, picked with "#" or the section button: one there is, or one to
+ * make when the note is saved. Null, where it is allowed, is the section new items go to.
+ */
+const NoteSectionSchema = z.union([
+  z.object({ sectionId: SectionIdSchema }),
+  z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+]);
+
+export type NoteSection =
+  | { readonly sectionId: SectionId }
+  | { readonly newSection: string };
+
+/** A note saved from a note field: where it went, so the shelf can offer to show it. */
+export type NoteResult =
+  | {
+      readonly ok: true;
+      readonly itemId: ItemId;
+      readonly sectionId: SectionId;
+      readonly sectionName: string;
+    }
+  | { readonly ok: false; readonly message: string };
+
 export const shelfContract = defineContract({
   events: {
     command: event<ShelfCommand>(),
@@ -318,15 +341,19 @@ export const shelfContract = defineContract({
     saveScreenshot: send(z.void()),
     /** Pictures removed from the note field before it was saved. */
     discardAttachments: send(AttachmentIds),
-    /** A note from the field at the foot of the shelf that carries details or pictures; a plain note goes by `compose`. */
+    /**
+     * A note from the field at the foot of the shelf that carries details, pictures or its own
+     * section; a plain note goes by `compose`. `reveal`: the shelf shows it, else the page says where it went.
+     */
     submitNote: invoke(
       z.object({
         ...CaptureDetailsFields,
         attachments: AttachmentIds,
-        sectionId: SectionIdSchema.optional(),
+        reveal: z.boolean(),
+        section: NoteSectionSchema.nullable(),
         text: z.string().max(TEXT_MAX),
       }),
-      out<ActionResult>()
+      out<NoteResult>()
     ),
     startDrag: send(ItemIdSchema),
   },
@@ -394,6 +421,8 @@ export interface CaptureDraft {
   readonly details: CaptureDetails | null;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
+  /** The section picked for this note; none for the section new items go to. */
+  readonly section?: NoteSection | null;
 }
 
 /** What the floating Quick Capture window shows. */
@@ -410,7 +439,7 @@ export interface CaptureView {
 }
 
 export type CaptureSubmitResult =
-  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
 /** A new screenshot on its card beside the shelf. */
@@ -429,7 +458,8 @@ const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
   note: z.string().max(TEXT_MAX).optional(),
-  sectionId: SectionIdSchema.optional(),
+  /** The section picked for this screenshot; none for where new items go. */
+  section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
 });
 
@@ -449,6 +479,7 @@ const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
 });
 
@@ -492,10 +523,6 @@ export const captureContract = defineContract({
     /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
     addFiles: invoke(LocalPathsInput, out<ActionResult>()),
     attachFiles: send(CaptureActionInput),
-    /** Creates the section (or picks it if it exists) and makes it active. */
-    createSection: send(
-      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
-    ),
     dismiss: send(Seq),
     /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
     putAside: send(CaptureActionInput),
@@ -516,33 +543,23 @@ export const captureContract = defineContract({
       }),
       out<AttachResult>()
     ),
-    selectSection: send(SectionIdSchema),
     setHasDraft: send(z.boolean()),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
     stashDraft: send(
       z.object({
         draft: CaptureDraftInput,
         request: z.number().int(),
-        sectionId: SectionIdSchema.optional(),
         seq: Seq,
       })
     ),
     /** Hides the window for the selection; Quick Capture comes back with the draft, and the screenshot beside it when one was taken. */
-    takeScreenshot: invoke(
-      z.object({
-        draft: CaptureDraftInput,
-        note: z.string().max(TEXT_MAX).optional(),
-        sectionId: SectionIdSchema.optional(),
-        seq: Seq,
-      }),
-      out<ActionResult>()
-    ),
+    takeScreenshot: invoke(CaptureActionInput, out<ActionResult>()),
     submit: invoke(
       z.object({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
-        sectionId: SectionIdSchema,
+        section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
       }),
@@ -589,7 +606,6 @@ export const screenshotContract = defineContract({
     openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    selectSection: send(SectionIdSchema),
     /** Drags the screenshot out as a file. */
     startDrag: send(Seq),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */

@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import type { ScreenshotView } from "@shared/contracts";
+import type { NoteSection, ScreenshotView } from "@shared/contracts";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useRef, useState } from "react";
 
@@ -82,6 +82,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { seq } = view;
   const [held, setHeld] = useState(false);
   const [text, setText] = useState("");
+  // The section this screenshot goes to, picked with "#" or the section button; null for the default.
+  const [noteSection, setNoteSection] = useState<NoteSection | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
@@ -127,7 +129,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         className="bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg"
       >
         <QuickCaptureComposer
-          activeSectionId={view.activeSectionId}
+          defaultSectionId={view.activeSectionId}
           addActions={{
             attachFiles: () => {
               api.attachFiles(seq);
@@ -139,7 +141,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               api.newWindowLink(seq);
             },
           }}
-          allowSectionCommand={false}
           ariaLabel="Caption for screenshot"
           autoFocus
           canSubmitEmpty
@@ -157,13 +158,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           onOpenShelf={() => {
             api.openShelf(seq);
           }}
-          onSelectSection={(id) => {
-            api.selectSection(id);
-          }}
+          noteSection={noteSection}
+          onNoteSectionChange={setNoteSection}
           onSubmit={(markdown) => {
             api.addToShelf({
               note: markdown.trim(),
-              sectionId: view.activeSectionId,
+              section: noteSection,
               seq,
             });
           }}
@@ -214,7 +214,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               onClick={() => {
                 api.addToShelf({
                   note: text.trim(),
-                  sectionId: view.activeSectionId,
+                  section: noteSection,
                   seq,
                 });
               }}
@@ -250,7 +250,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             onClick={() => {
               api.annotate({
                 note: text.trim(),
-                sectionId: view.activeSectionId,
+                section: noteSection,
                 seq,
               });
             }}

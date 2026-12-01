@@ -26,8 +26,6 @@ import {
   itemTextWithLink,
   listHtmlWithImage,
   NO_META,
-  parseComposer,
-  sectionTag,
   parseShelfDocument,
   SectionIdSchema,
   ShelfDocSchema,
@@ -95,90 +93,6 @@ const apply = (
   return { discarded, doc: current, pending };
 };
 
-describe(parseComposer, () => {
-  it("reads a single # line as a section and anything else as a note", () => {
-    expect(parseComposer("# Prompts ")).toStrictEqual({
-      kind: "section",
-      name: "Prompts",
-    });
-    expect(parseComposer("#hashtag")).toStrictEqual({
-      kind: "note",
-      text: "#hashtag",
-    });
-    expect(parseComposer("# Title\nbody")).toStrictEqual({
-      kind: "note",
-      text: "# Title\nbody",
-    });
-    expect(parseComposer("  \n ")).toStrictEqual({ kind: "empty" });
-  });
-});
-
-const tagId = (n: number) =>
-  SectionIdSchema.parse(
-    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
-  );
-
-describe(sectionTag, () => {
-  const sections = [
-    { id: tagId(1), name: "Work" },
-    { id: tagId(2), name: "Work Stuff" },
-    { id: tagId(3), name: "Ideas" },
-  ];
-
-  it("matches a trailing #Section and strips it", () => {
-    expect(sectionTag("buy milk #Ideas", sections)).toStrictEqual({
-      name: "Ideas",
-      sectionId: tagId(3),
-      text: "buy milk",
-    });
-  });
-
-  it("matches case-insensitively and returns the real name", () => {
-    expect(sectionTag("x #iDeAs", sections)?.name).toBe("Ideas");
-  });
-
-  it("picks the longest matching name", () => {
-    expect(sectionTag("x #Work Stuff", sections)).toStrictEqual({
-      name: "Work Stuff",
-      sectionId: tagId(2),
-      text: "x",
-    });
-    expect(sectionTag("x #Work", sections)?.sectionId).toBe(tagId(1));
-  });
-
-  it("needs whitespace or the start before the #", () => {
-    expect(sectionTag("C#Ideas", sections)).toBeNull();
-    expect(sectionTag("issue#Work", sections)).toBeNull();
-  });
-
-  it("leaves the whole-text # Name command alone", () => {
-    expect(sectionTag("# Ideas", sections)).toBeNull();
-    expect(sectionTag("x # Ideas", sections)).toBeNull();
-  });
-
-  it("ignores unknown names", () => {
-    expect(sectionTag("x #Nope", sections)).toBeNull();
-    expect(sectionTag("x #Ideas more", sections)).toBeNull();
-  });
-
-  it("only looks at the end of the last line", () => {
-    expect(sectionTag("a\nb #Ideas", sections)?.text).toBe("a\nb");
-    expect(sectionTag("a #Ideas\nb", sections)).toBeNull();
-  });
-
-  it("ignores trailing whitespace", () => {
-    expect(sectionTag("x #Ideas  \n ", sections)?.text).toBe("x");
-  });
-
-  it("accepts tag-only text with an empty body", () => {
-    expect(sectionTag("#Ideas", sections)).toStrictEqual({
-      name: "Ideas",
-      sectionId: tagId(3),
-      text: "",
-    });
-  });
-});
-
 describe(applyOp, () => {
   const start = emptyShelf(INBOX);
 
@@ -201,9 +115,9 @@ describe(applyOp, () => {
 
   it("makes a section active, reusing one with the same name", () => {
     const { doc } = apply(start, [
-      { text: "# Prompts", type: "compose" },
+      { name: "Prompts", type: "addSection" },
       { text: "Summarise this thread", type: "compose" },
-      { text: "# inbox", type: "compose" },
+      { name: "inbox", type: "addSection" },
     ]);
 
     expect(doc.sections.map((section) => section.name)).toStrictEqual([
@@ -277,7 +191,7 @@ describe(applyOp, () => {
       start,
       [
         { text: "a", type: "compose" },
-        { text: "# Later", type: "compose" },
+        { name: "Later", type: "addSection" },
         { text: "b", type: "compose" },
       ],
       e
@@ -624,10 +538,10 @@ describe(groupItems, () => {
     emptyShelf(INBOX),
     [
       { text: "Total ignores the discount", type: "compose" },
-      { text: "# Later", type: "compose" },
+      { name: "Later", type: "addSection" },
       { text: "Check the plan picker copy", type: "compose" },
-      { text: "# Empty", type: "compose" },
-      { text: "# Inbox", type: "compose" },
+      { name: "Empty", type: "addSection" },
+      { name: "Inbox", type: "addSection" },
     ],
     e
   ).doc;
@@ -864,7 +778,7 @@ describe("moveItem", () => {
       emptyShelf(INBOX),
       [
         { text: "first", type: "compose" },
-        { text: "# Later", type: "compose" },
+        { name: "Later", type: "addSection" },
         { text: "second", type: "compose" },
       ],
       e
@@ -1306,7 +1220,7 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Work", type: "compose" },
+        { name: "Work", type: "addSection" },
         { text: "Archived work item", type: "compose" },
       ],
       e
@@ -1342,7 +1256,7 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Work", type: "compose" },
+        { name: "Work", type: "addSection" },
         { text: "Active work item", type: "compose" },
         { text: "Archived work item", type: "compose" },
       ],
@@ -1407,8 +1321,8 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Later", type: "compose" },
-        { text: "# Work", type: "compose" },
+        { name: "Later", type: "addSection" },
+        { name: "Work", type: "addSection" },
         { text: "Archived work item", type: "compose" },
       ],
       e
@@ -1465,8 +1379,8 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Later", type: "compose" },
-        { text: "# Work", type: "compose" },
+        { name: "Later", type: "addSection" },
+        { name: "Work", type: "addSection" },
         { text: "Work note", type: "compose" },
       ],
       e
@@ -1505,7 +1419,7 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Work", type: "compose" },
+        { name: "Work", type: "addSection" },
         { text: "Old note", type: "compose" },
       ],
       e
@@ -1555,7 +1469,7 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Temp", type: "compose" },
+        { name: "Temp", type: "addSection" },
         { text: "Orphan", type: "compose" },
       ],
       e
@@ -1612,7 +1526,7 @@ describe("archive", () => {
     const filled = apply(
       emptyShelf(INBOX),
       [
-        { text: "# Temp", type: "compose" },
+        { name: "Temp", type: "addSection" },
         { text: "Survivor", type: "compose" },
       ],
       e
@@ -1788,5 +1702,37 @@ describe("archive", () => {
       "week",
       "earlier",
     ]);
+  });
+});
+
+describe("the note field", () => {
+  const start = emptyShelf(INBOX);
+
+  it("adds what is typed as a note, a leading # included", () => {
+    const { doc } = apply(start, [
+      { text: "# Prompts ", type: "compose" },
+      { text: "#hashtag", type: "compose" },
+      { text: "  \n ", type: "compose" },
+    ]);
+
+    expect(doc.sections.map((section) => section.name)).toStrictEqual([
+      "Inbox",
+    ]);
+    expect(
+      doc.items.map((item) => (item.kind === "text" ? item.text : null))
+    ).toStrictEqual(["# Prompts", "#hashtag"]);
+  });
+
+  it("makes a section for one note without moving where new items go", () => {
+    const { doc } = apply(start, [
+      { name: "Office move", select: false, type: "addSection" },
+      { name: "office MOVE", select: false, type: "addSection" },
+    ]);
+
+    expect(doc.sections.map((section) => section.name)).toStrictEqual([
+      "Inbox",
+      "Office move",
+    ]);
+    expect(doc.activeSectionId).toBe(INBOX);
   });
 });

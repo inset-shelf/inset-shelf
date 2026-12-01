@@ -27,6 +27,8 @@ import type {
   AddMenuShortcuts,
   AttachResult,
   ComposerAttachment,
+  NoteResult,
+  NoteSection,
   CaptureCommand,
   CaptureDraft,
   CaptureSubmitResult,
@@ -65,10 +67,9 @@ import {
   archivedItems,
   isArchived,
   ItemIdSchema,
-  parseComposer,
   resolveSectionId,
   SectionIdSchema,
-  sectionTag,
+  sectionNamed,
   TEXT_MAX,
   itemText,
 } from "@shared/shelf";
@@ -1249,15 +1250,6 @@ const start = async (): Promise<void> => {
     captureSeq += 1;
 
     const stash = selection === null ? captureStash : null;
-    const sectionId = stash?.sectionId;
-
-    if (
-      sectionId !== undefined &&
-      controller.view().doc.sections.some((section) => section.id === sectionId)
-    ) {
-      controller.apply({ id: sectionId, type: "selectSection" });
-    }
-
     pendingCapture = {
       draft: stash === null ? undefined : stashedDraft(stash),
       error,
@@ -1271,7 +1263,7 @@ const start = async (): Promise<void> => {
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
-  const stashDraft = (draft: PageDraft, sectionId?: SectionId): boolean => {
+  const stashDraft = (draft: PageDraft): boolean => {
     if (pendingCapture === null) {
       return false;
     }
@@ -1282,7 +1274,6 @@ const start = async (): Promise<void> => {
       attachments: captureAttachments(draft.attachments),
       draft,
       fromStash: pendingCapture.fromStash,
-      sectionId,
       selection: pendingCapture.selection,
     });
 
@@ -1293,12 +1284,8 @@ const start = async (): Promise<void> => {
   // The ask now waiting, numbered: an answer to an earlier one that came late must not release it.
   let draftRequest = 0;
 
-  let draftReply:
-    | ((reply: {
-        readonly draft: PageDraft;
-        readonly sectionId: SectionId | undefined;
-      }) => void)
-    | null = null;
+  let draftReply: ((reply: { readonly draft: PageDraft }) => void) | null =
+    null;
 
   /**
    * A new selection is about to replace an open capture that holds a draft: the page hands the draft over and
@@ -1317,22 +1304,21 @@ const start = async (): Promise<void> => {
     const { seq } = pendingCapture;
 
     // oxlint-disable-next-line promise/avoid-new -- the answer comes by an IPC event, not a promise.
-    const reply = await new Promise<{
-      readonly draft: PageDraft;
-      readonly sectionId: SectionId | undefined;
-    } | null>((resolve) => {
-      const timer = setTimeout(() => {
-        resolve(null);
-      }, 500);
+    const reply = await new Promise<{ readonly draft: PageDraft } | null>(
+      (resolve) => {
+        const timer = setTimeout(() => {
+          resolve(null);
+        }, 500);
 
-      draftRequest += 1;
-      draftReply = (answer) => {
-        clearTimeout(timer);
-        resolve(answer);
-      };
+        draftRequest += 1;
+        draftReply = (answer) => {
+          clearTimeout(timer);
+          resolve(answer);
+        };
 
-      sendCaptureCommand?.({ kind: "stashDraft", request: draftRequest });
-    });
+        sendCaptureCommand?.({ kind: "stashDraft", request: draftRequest });
+      }
+    );
 
     draftReply = null;
 
@@ -1340,7 +1326,7 @@ const start = async (): Promise<void> => {
       return false;
     }
 
-    stashDraft(reply.draft, reply.sectionId);
+    stashDraft(reply.draft);
 
     return true;
   };
@@ -1535,10 +1521,7 @@ const start = async (): Promise<void> => {
    * Capture comes back with it and the picture beside the note, so the user can add words, details or more
    * pictures before one Save. A cancel or failure brings the draft back alone.
    */
-  const shootIntoCapture = async (
-    draft: PageDraft,
-    sectionId: SectionId | undefined
-  ): Promise<ActionResult> => {
+  const shootIntoCapture = async (draft: PageDraft): Promise<ActionResult> => {
     const asking = pendingCapture;
 
     if (asking === null) {
@@ -1554,7 +1537,7 @@ const start = async (): Promise<void> => {
       };
     }
 
-    const stash = stashDraft(draft, sectionId) ? captureStash : null;
+    const stash = stashDraft(draft) ? captureStash : null;
     const { image, problem } = await shootPicture();
 
     if (image === null) {
@@ -1571,7 +1554,6 @@ const start = async (): Promise<void> => {
       attachments: [...waiting, taken.attachment],
       draft,
       fromStash: asking.fromStash,
-      sectionId,
       selection: asking.selection,
     });
 
@@ -1606,6 +1588,34 @@ const start = async (): Promise<void> => {
     shelfShots.add(taken);
 
     return { attachment: taken.attachment, ok: true };
+  };
+
+  /**
+   * Where a note goes: the section picked for it, made now if it was a new name, else the section
+   * new items go to. A new section leaves that default as it was: the pick was for this note only.
+   */
+  const noteSectionId = (
+    section: NoteSection | null | undefined
+  ): SectionId => {
+    const { doc } = controller.view();
+
+    if (section === null || section === undefined) {
+      return doc.activeSectionId;
+    }
+
+    if ("sectionId" in section) {
+      return resolveSectionId(doc, section.sectionId);
+    }
+
+    controller.apply({
+      name: section.newSection,
+      select: false,
+      type: "addSection",
+    });
+
+    const after = controller.view().doc;
+
+    return sectionNamed(after, section.newSection)?.id ?? after.activeSectionId;
   };
 
   /**
@@ -2966,25 +2976,19 @@ const start = async (): Promise<void> => {
         attachments,
         description,
         due,
-        sectionId,
+        reveal,
+        section,
         steps,
         text,
-      }) => {
-        const entry = parseComposer(text);
+      }): Promise<NoteResult> => {
         const shots = shelfShots.take(attachments);
-
-        if (entry.kind === "section") {
-          // Not reached from the field, which sends "# Name" by `compose`; kept whole all the same.
-          controller.apply({ name: entry.name, type: "addSection" });
-        }
-
-        const target = resolveSectionId(controller.view().doc, sectionId);
+        const sectionId = noteSectionId(section);
 
         const id = await saveComposed({
           details: { description, due, steps },
-          sectionId: target,
+          sectionId,
           shots,
-          text: entry.kind === "note" ? entry.text : "",
+          text,
           via: "typed",
         });
 
@@ -2992,9 +2996,17 @@ const start = async (): Promise<void> => {
           return { message: "Nothing to add.", ok: false };
         }
 
-        controller.focus(id);
+        // Elsewhere, the shelf stays where it is and its notice offers to show the note.
+        if (reveal) {
+          controller.focus(id);
+        }
 
-        return { ok: true };
+        return {
+          itemId: id,
+          ok: true,
+          sectionId,
+          sectionName: sectionNameFor(sectionId),
+        };
       },
       pasteImage: async (bytes) => {
         const image = nativeImage.createFromBuffer(Buffer.from(bytes));
@@ -3114,8 +3126,10 @@ const start = async (): Promise<void> => {
   const screenshotServer = serveContract(
     screenshotContract,
     {
-      addToShelf: ({ note, sectionId, seq }) => {
+      addToShelf: ({ note, section, seq }) => {
         void (async () => {
+          const sectionId = noteSectionId(section);
+
           const id = await addShot({
             note,
             returnFocus: !shelf.isVisible(),
@@ -3134,8 +3148,10 @@ const start = async (): Promise<void> => {
           notify(`Saved to ${sectionNameFor(sectionId)}`);
         })();
       },
-      annotate: ({ note, sectionId, seq }) => {
+      annotate: ({ note, section, seq }) => {
         void (async () => {
+          const sectionId = noteSectionId(section);
+
           const id = await addShot({
             note,
             returnFocus: false,
@@ -3257,9 +3273,6 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      selectSection: (id) => {
-        controller.apply({ id, type: "selectSection" });
-      },
       startDrag: (seq) => {
         const current = currentShot(seq);
 
@@ -3319,14 +3332,14 @@ const start = async (): Promise<void> => {
     description,
     due,
     keepSelection,
-    sectionId,
+    section,
     seq,
     steps,
     text,
   }: CaptureDetails & {
     readonly attachments?: readonly string[];
     readonly keepSelection: boolean;
-    readonly sectionId: SectionId;
+    readonly section: NoteSection | null;
     readonly seq: number;
     readonly text: string;
   }): Promise<CaptureSubmitResult> => {
@@ -3336,6 +3349,7 @@ const start = async (): Promise<void> => {
 
     if (pendingCapture.selection !== null && keepSelection) {
       const { selection } = pendingCapture;
+      const sectionId = noteSectionId(section);
 
       const id = controller.apply({
         context: selection.context,
@@ -3378,32 +3392,29 @@ const start = async (): Promise<void> => {
       return { ok: true };
     }
 
-    const entry = parseComposer(text);
+    // Words are saved as typed: "# Name" is a note like any other.
+    const note = text.trim();
 
-    if (entry.kind === "empty" && attachments.length === 0) {
+    if (note === "" && attachments.length === 0) {
       return { message: "", ok: false };
-    }
-
-    if (entry.kind === "section") {
-      controller.apply({ name: entry.name, type: "addSection" });
-
-      return { keepOpen: true, ok: true };
     }
 
     const shots = captureShots.take(attachments);
 
-    if (entry.kind === "empty" && shots.length === 0) {
+    if (note === "" && shots.length === 0) {
       return { message: "Those pictures are no longer here.", ok: false };
     }
 
     endCapture();
     captureWindow.hide({ returnFocus: true });
 
+    const sectionId = noteSectionId(section);
+
     const id = await saveComposed({
       details: { description, due, steps },
       sectionId,
       shots,
-      text: entry.kind === "note" ? entry.text : "",
+      text: note,
       via: "typed",
     });
 
@@ -3470,7 +3481,7 @@ const start = async (): Promise<void> => {
       },
       putAside: ({ draft, seq }) => {
         if (pendingCapture?.seq === seq) {
-          stashDraft(draft, captureSections().activeSectionId);
+          stashDraft(draft);
           pendingCapture = null;
           captureWindow.hide({ returnFocus: true });
         }
@@ -3501,10 +3512,11 @@ const start = async (): Promise<void> => {
           return;
         }
 
-        // The shelf takes the words alone: with details, pictures or a kept selection, Capture stays up beside it.
+        // The shelf takes the words alone: with details, pictures, a section or a kept selection, Capture stays up beside it.
         if (
           (draft.details !== null && hasDetails(draft.details)) ||
           (draft.attachments ?? []).length > 0 ||
+          (draft.section ?? null) !== null ||
           (draft.keepSelection && pendingCapture.selection !== null)
         ) {
           void showShelf();
@@ -3512,18 +3524,12 @@ const start = async (): Promise<void> => {
           return;
         }
 
-        // A trailing #tag picks the section the note goes to, as a save would.
-        const found = sectionTag(draft.text, captureSections().sections);
-        const text = found?.text ?? draft.text;
+        const { text } = draft;
         const hasDraft = text.trim() !== "";
 
         // The walkthrough swallows shelf commands: capture stays, keeping the draft.
         if (hasDraft && tutorial.walking()) {
           return;
-        }
-
-        if (found !== null) {
-          controller.apply({ id: found.sectionId, type: "selectSection" });
         }
 
         // Capture hides only once the shelf has the draft; a failure leaves it open with the draft.
@@ -3565,21 +3571,15 @@ const start = async (): Promise<void> => {
 
         return { attachment: pasted.attachment, ok: true };
       },
-      createSection: ({ name }) => {
-        controller.apply({ name, type: "addSection" });
-      },
-      selectSection: (id) => {
-        controller.apply({ id, type: "selectSection" });
-      },
       setHasDraft: captureWindow.setHasDraft,
-      stashDraft: ({ draft, request, sectionId, seq }) => {
+      stashDraft: ({ draft, request, seq }) => {
         // Only the answer to the ask now waiting counts.
         if (pendingCapture?.seq === seq && request === draftRequest) {
-          draftReply?.({ draft, sectionId });
+          draftReply?.({ draft });
         }
       },
       // `draft` is kept aside while the selection tool runs, and comes back with the picture beside it.
-      takeScreenshot: async ({ draft, sectionId, seq }) => {
+      takeScreenshot: async ({ draft, seq }) => {
         if (pendingCapture?.seq !== seq) {
           return { message: "This capture is no longer active.", ok: false };
         }
@@ -3595,7 +3595,7 @@ const start = async (): Promise<void> => {
           return refused;
         }
 
-        return await shootIntoCapture(draft, sectionId);
+        return await shootIntoCapture(draft);
       },
       submit: submitCapture,
     },

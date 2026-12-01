@@ -1,7 +1,10 @@
 import { hasDetails } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
-import type { CaptureDraft, ComposerAttachment } from "@shared/contracts";
-import type { SectionId } from "@shared/shelf";
+import type {
+  CaptureDraft,
+  ComposerAttachment,
+  NoteSection,
+} from "@shared/contracts";
 
 /**
  * A Quick Capture draft put aside when an action (attach, drawing, link, screenshot) hid the window. It
@@ -11,7 +14,8 @@ export interface CaptureStash<Selection> {
   readonly text: string;
   readonly details: CaptureDetails | null;
   readonly selection: Selection | null;
-  readonly sectionId?: SectionId;
+  /** The section picked for this note, which comes back with it. */
+  readonly section?: NoteSection;
   /** Pictures waiting beside the note; main holds them by id. */
   readonly attachments?: readonly ComposerAttachment[];
 }
@@ -22,6 +26,7 @@ export interface PageDraft {
   readonly details: CaptureDetails | null;
   readonly keepSelection: boolean;
   readonly attachments?: readonly string[];
+  readonly section?: NoteSection | null | undefined;
 }
 
 /**
@@ -34,14 +39,12 @@ export const nextStash = <Selection>(
     attachments = [],
     draft,
     fromStash,
-    sectionId,
     selection,
   }: {
     /** The pictures `draft` names, as main holds them. */
     readonly attachments?: readonly ComposerAttachment[];
     readonly draft: PageDraft;
     readonly fromStash: boolean;
-    readonly sectionId?: SectionId | undefined;
     readonly selection: Selection | null;
   }
 ): CaptureStash<Selection> | null => {
@@ -69,14 +72,20 @@ export const nextStash = <Selection>(
     stash = { ...stash, attachments };
   }
 
-  return sectionId === undefined ? stash : { ...stash, sectionId };
+  const section = draft.section ?? null;
+
+  return section === null ? stash : { ...stash, section };
 };
 
 /** The draft a capture opened from `stash` shows. */
 export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => {
-  const draft: CaptureDraft = { details: stash.details, text: stash.text };
+  let draft: CaptureDraft = { details: stash.details, text: stash.text };
 
-  return stash.attachments === undefined || stash.attachments.length === 0
+  if (stash.attachments !== undefined && stash.attachments.length > 0) {
+    draft = { ...draft, attachments: stash.attachments };
+  }
+
+  return stash.section === undefined
     ? draft
-    : { ...draft, attachments: stash.attachments };
+    : { ...draft, section: stash.section };
 };

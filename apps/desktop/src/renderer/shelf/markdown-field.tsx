@@ -34,6 +34,8 @@ export interface MarkdownFieldKeys {
   readonly onEscape: (markdown: string) => void;
   /** ↑ in an empty field. */
   readonly onLeaveUp?: () => void;
+  /** Backspace with the caret at the very start: what sits before the field (a section chip) goes. */
+  readonly onBackspaceAtStart?: (() => void) | undefined;
 }
 
 export interface MarkdownFieldHandle {
@@ -60,6 +62,31 @@ const RULES_WITHOUT_HEADINGS = [
 
 const isInside = (editor: Editor, node: string): boolean =>
   editor.isActive(node);
+
+/** Backspace at the start of the note, with nothing selected, hands over to `act`; true when it did. */
+const backspaceAtStart = (
+  editor: Editor,
+  event: KeyboardEvent,
+  act: (() => void) | undefined
+): boolean => {
+  const { selection } = editor.state;
+
+  if (
+    act === undefined ||
+    event.key !== "Backspace" ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    !selection.empty ||
+    selection.from > 1
+  ) {
+    return false;
+  }
+
+  act();
+
+  return true;
+};
 
 /** The editable element's attributes: a multi-line text box, and in an input group its control. */
 const fieldAttributes = (
@@ -222,7 +249,7 @@ export const MarkdownField = ({
           return true;
         }
 
-        return false;
+        return backspaceAtStart(current, event, handlers.onBackspaceAtStart);
       },
     },
     extensions: [

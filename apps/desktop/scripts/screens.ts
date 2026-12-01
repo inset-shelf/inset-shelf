@@ -3274,6 +3274,18 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+const SubmitSchema = z.object({ section: z.unknown(), text: z.string() });
+
+/** The first note Quick Capture handed to main to save, or null before one. */
+const submitted = async (
+  page: Page
+): Promise<z.infer<typeof SubmitSchema> | null> => {
+  const sent = await calls(page);
+  const first = sent.find((one) => one.call === "submit");
+
+  return first === undefined ? null : SubmitSchema.parse(first.arg);
+};
+
 /** "+ > Next Steps" in a note field: the step takes focus once the menu has closed, and keeps it. */
 const typeFirstStep = async (
   page: Page,
@@ -4252,6 +4264,102 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-picture-steps",
     page: "capture",
+  },
+  {
+    act: async (page) => {
+      // "#" then a few letters: ↩ picks the section for this note, and the next ↩ saves.
+      await page.keyboard.type("Call Rieder #Lat");
+      await page.getByRole("button", { name: /^Later/u }).waitFor();
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Later" })
+        .waitFor();
+    },
+    check: async (page) => {
+      const text = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      await page.keyboard.press("Enter");
+
+      const sent = await submitted(page);
+
+      return text.trim() === "Call Rieder" &&
+        isDeepStrictEqual(sent?.section, { sectionId: LATER })
+        ? null
+        : `the # pick must leave “Call Rieder” and save it to Later only (${text}, ${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-section",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // A "#" that matches no section closes at the space and stays in the words.
+      await page.keyboard.type("#123 fails on Safari");
+
+      const listOpen = await page
+        .getByRole("button", { name: /^Create section/u })
+        .isVisible();
+
+      await page.keyboard.press("Enter");
+
+      const arg = await submitted(page);
+
+      return !listOpen &&
+        arg?.section === null &&
+        arg.text.includes("#123 fails on Safari")
+        ? null
+        : `“#123 fails on Safari” must save as typed to the default section (${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-literal",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      await page.getByRole("textbox", { name: "Quick capture note" }).focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
+
+      const label = await page.evaluate(() =>
+        document.activeElement?.getAttribute("aria-label")
+      );
+
+      return label?.startsWith("Section for this note") === true
+        ? null
+        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+    },
+    data: { view: captureView() },
+    name: "capture-tab-order",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: /^New note/u }).click();
+      await page.keyboard.type("Boxes for the archive #Lat");
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: /^Remove section Later/u })
+        .waitFor();
+    },
+    check: async (page) => {
+      // Backspace at the very start of the note takes the chip off again.
+      const chip = page.getByRole("button", { name: /^Remove section Later/u });
+
+      await page.keyboard.press("Control+Home");
+      // The editor takes the caret's move on the next selection change, as it does for a person.
+      await page.waitForTimeout(100);
+      await page.keyboard.press("Backspace");
+
+      return (await chip.count()) === 0
+        ? null
+        : "Backspace at the start of the note must take the section chip off";
+    },
+    data: { view: shelfView() },
+    name: "shelf-composer-hash-chip",
+    page: "shelf",
   },
   {
     act: async (page) => {
