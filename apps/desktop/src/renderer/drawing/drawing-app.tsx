@@ -1,3 +1,4 @@
+import { cn } from "@inset/ui/lib/utils";
 import type {
   DrawingImage,
   DrawingOnShelf,
@@ -757,7 +758,12 @@ const Editor = ({
   const selectedPin = pinIndexOf(marks, onlySelected(selection));
 
   return (
-    <main className="bg-background flex h-svh flex-col overflow-hidden select-none">
+    <main
+      className={cn(
+        "flex h-svh flex-col overflow-hidden select-none",
+        !isMac && "bg-background"
+      )}
+    >
       {/* A problem saving takes the title's place; saving itself is in the toolbar. */}
       <WindowHeader>
         {problem === null ? (
@@ -771,7 +777,7 @@ const Editor = ({
           </p>
         )}
       </WindowHeader>
-      <div className="relative min-h-0 flex-1" ref={areaRef}>
+      <div className="bg-background relative min-h-0 flex-1" ref={areaRef}>
         <section
           aria-label="Pins"
           className="absolute inset-0 outline-none"

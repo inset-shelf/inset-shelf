@@ -1104,7 +1104,12 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       : filtered.filter((item) => contextMenu.ids.includes(item.id));
 
   return (
-    <div className="bg-background text-foreground flex h-svh flex-col">
+    <div
+      className={cn(
+        "text-foreground flex h-svh flex-col",
+        !isMac && "bg-background"
+      )}
+    >
       <WindowHeader>
         <WindowTitle>
           Archive
