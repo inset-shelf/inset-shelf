@@ -1048,6 +1048,11 @@ const start = async (): Promise<void> => {
   });
 
   const toast = createToastWindow({
+    captureKeys: () =>
+      // oxlint-disable-next-line no-use-before-define -- the global keys are made further down, before any pill shows.
+      globalKeyState.unavailable().includes("captureSelection")
+        ? null
+        : currentShortcuts().captureSelection,
     openShelf: (item, field) => {
       void (async () => {
         await showShelf();

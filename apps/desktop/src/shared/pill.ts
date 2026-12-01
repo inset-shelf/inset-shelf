@@ -82,7 +82,7 @@ export type PillBody =
       readonly seq: number;
       readonly title: string;
       readonly tone: NoticeTone;
-      /** What its end offers, as ⇧⇧ again does: the why field after a capture, or writing again the words that couldn't be written. */
+      /** What its end offers, as the capture keys pressed again do: the why field after a capture, or writing again the words that couldn't be written. */
       readonly offer: "why" | "again" | null;
     }
   | {
@@ -110,6 +110,12 @@ export type PillBody =
 export type PillView = PillBody & {
   /** The window's corner nearest the pointer, where the pill is drawn. */
   readonly corner: NoticeCorner;
+  /**
+   * The capture shortcut, raw (a double tap or an accelerator) and formatted
+   * where shown: pressed again it takes a notice's offer. Null when the user
+   * removed it or another app holds it, and the offer is a click only.
+   */
+  readonly captureKeys: string | null;
 };
 
 /** What a notice offers a second Double Shift, or a click on its end. */
