@@ -2830,6 +2830,8 @@ const start = async (): Promise<void> => {
     refreshTray();
   });
   shelf.onHidden(() => {
+    // An opening that closed before a refresh finished no longer counts: the offer waits for the next.
+    openedDuringRefresh = false;
     e2eLog("shelfHidden");
     refreshTray();
   });
