@@ -2,13 +2,12 @@ import { once } from "node:events";
 
 import type { DrawingOpened, DrawingView } from "@shared/contracts";
 import { rect, size, VIEWER_MIN, viewerWindowSize } from "@shared/geometry";
-import { app, BrowserWindow, screen } from "electron";
+import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import type { WebContents } from "electron";
 
 import { followThemeInCaption, headerChrome } from "./caption-buttons";
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
-import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
 const WIDTH = 760;
@@ -81,7 +80,7 @@ export const createDrawingWindow = (options: {
   let onCloseRequest: () => void = ignore;
 
   const window = new BrowserWindow({
-    ...windowMaterial(),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
     fullscreenable: false,
     height: HEIGHT,
     minHeight: VIEWER_MIN.height,

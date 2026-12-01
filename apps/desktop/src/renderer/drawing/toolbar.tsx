@@ -130,7 +130,7 @@ export const Toolbar = ({
 }: ToolbarProps) => (
   <div
     aria-label="Drawing tools"
-    className="bg-background flex items-center gap-0.5 rounded-xl border p-1 shadow-sm"
+    className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150"
     role="toolbar"
   >
     {TOOLS.map((each) => (
