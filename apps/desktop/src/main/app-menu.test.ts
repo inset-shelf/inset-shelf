@@ -60,6 +60,7 @@ const actions: AppMenuActions = {
 };
 
 const state: AppMenuState = {
+  archiveFocused: false,
   doc,
   floatOnTop: true,
   keys: resolveShortcuts({}, true),
@@ -88,6 +89,16 @@ const clearItem = (current: ShelfDoc) =>
   submenu(appMenuTemplate({ ...state, doc: current }, actions), "Edit").find(
     (item) => item.label === "Archive Checked Items"
   );
+
+/** Whether Copy with Details, Copy with Link and Copy as List are on. */
+const copyVariants = (archiveFocused: boolean) =>
+  submenu(appMenuTemplate({ ...state, archiveFocused }, actions), "Edit")
+    .filter((item) =>
+      ["Copy with Details", "Copy with Link", "Copy as List"].includes(
+        item.label ?? ""
+      )
+    )
+    .map((item) => item.enabled ?? true);
 
 describe(appMenuTemplate, () => {
   it("has the menus of a regular Mac app", () => {
@@ -210,6 +221,11 @@ describe(appMenuTemplate, () => {
         ],
       })
     ).toMatchObject({ enabled: true });
+  });
+
+  it("turns off the shelf's copy variants while the Archive has the keyboard", () => {
+    expect(copyVariants(false)).toStrictEqual([true, true, true]);
+    expect(copyVariants(true)).toStrictEqual([false, false, false]);
   });
 
   it("puts Attach Files in File with its keys", () => {

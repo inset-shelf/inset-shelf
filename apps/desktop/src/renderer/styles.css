@@ -214,6 +214,14 @@ body.screenshot-page {
   }
 }
 
+/*
+ * The Archive's cards sit on the macOS material, a shade darker than a page,
+ * so its quiet text is a little darker in light mode to keep WCAG AA there.
+ */
+html[data-platform="mac"]:not(.dark) .archive-window {
+  --muted-foreground: oklch(0.5 0 0);
+}
+
 /* The list keeps room for its scrollbar, so nothing shifts when a long section opens. */
 @layer components {
   .shelf-list {
@@ -337,4 +345,29 @@ body.screenshot-page {
     box-shadow: 1px 1px 0
       color-mix(in oklab, var(--foreground) 10%, transparent);
   }
+}
+
+/* react-colorful (components/ui/color-picker.tsx) adds its own styles unlayered; these, unlayered and more specific, size it to the popover. Where height is short, the saturation area gives way first. */
+[data-slot="color-picker"] .react-colorful {
+  width: 100%;
+  height: auto;
+  min-height: 5rem;
+  flex: 0 1 10rem;
+  gap: 0.625rem;
+}
+
+[data-slot="color-picker"] .react-colorful__saturation {
+  border-bottom: 0;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+[data-slot="color-picker"] .react-colorful__hue {
+  flex-shrink: 0;
+  height: 0.75rem;
+  border-radius: 9999px;
+}
+
+[data-slot="color-picker"] .react-colorful__pointer {
+  width: 1rem;
+  height: 1rem;
 }

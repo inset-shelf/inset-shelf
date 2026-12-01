@@ -650,6 +650,8 @@ export const settingsContract = defineContract({
     resetTutorial: send(z.void()),
     /** Shows the folder holding the shelf, its attachments and the settings. */
     showDataFolder: send(z.void()),
+    /** The website's privacy page, in the browser. */
+    openPrivacyPolicy: send(z.void()),
     setOpenAtLogin: send(z.boolean()),
     /** Show tips: the tutorial's one-time hints. */
     setTips: send(z.boolean()),
@@ -750,14 +752,10 @@ export interface ArchiveView {
 
 export type ArchiveCommand =
   | { readonly kind: "copy" }
-  | { readonly kind: "copyDetails" }
-  | { readonly kind: "copyWithLink" }
-  | { readonly kind: "copyList" }
   | { readonly kind: "find" }
-  | { readonly kind: "selectAll" }
   | { readonly kind: "undo" };
 
-/** The Archive window: searchable, read-only history of archived items. */
+/** The Archive window: archived items to read, restore or delete. */
 export const archiveContract = defineContract({
   events: {
     command: event<ArchiveCommand>(),
@@ -768,23 +766,15 @@ export const archiveContract = defineContract({
     apply: send(ArchiveWindowOpSchema),
     close: send(z.void()),
     copy: invoke(ItemIdSchema, out<ActionResult>()),
-    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
-    copyList: invoke(
-      z.array(ItemIdSchema).min(1).max(1000),
-      out<ActionResult>()
-    ),
-    copySource: invoke(ItemIdSchema, out<ActionResult>()),
-    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
     getView: invoke(z.void(), out<ArchiveView>()),
     menuOpen: send(z.boolean()),
-    nativeEdit: send(z.enum(["copy", "undo", "selectAll"])),
+    nativeEdit: send(z.enum(["copy", "undo"])),
     openLink: send(
       z.object({ id: ItemIdSchema, url: z.string().max(2000).optional() })
     ),
     reopenWindow: send(
       z.object({ id: ItemIdSchema, windowId: WindowIdSchema.optional() })
     ),
-    startDrag: send(ItemIdSchema),
   },
   name: "archive",
 });

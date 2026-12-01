@@ -162,7 +162,7 @@ describe(viewerWindowSize, () => {
   it("stays between the smallest window and 90% of the work area", () => {
     expect(viewerWindowSize(size(100, 50), work)).toStrictEqual({
       height: 360,
-      width: 600,
+      width: 680,
     });
     expect(viewerWindowSize(size(4000, 3000), work)).toStrictEqual({
       height: 929,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { isValidDay, matchesDue, parseSearch } from "./due";
+import { COLOR_HEX, isHexColor, nearestHue } from "./colors";
+import { dateText, isoDay, isValidDay, matchesDue, parseSearch } from "./due";
 import { safeFileName } from "./local-path";
 import {
   isAppLink,
@@ -244,9 +245,29 @@ export const ColorSchema = z.enum(COLORS);
 
 export type ItemColor = z.output<typeof ColorSchema>;
 
+/** A colour picked freely, kept as lowercase `#rrggbb`. */
+export const HexColorSchema = z
+  .string()
+  .regex(/^#[\da-f]{6}$/iu)
+  .transform((hex) => hex.toLowerCase())
+  .brand<"HexColor">();
+
+export type HexColor = z.output<typeof HexColorSchema>;
+
+/** The preset shown for a custom colour where only presets are known: grey for one with little colour in it, else the nearest hue. */
+export const nearestPreset = (hex: HexColor): ItemColor =>
+  nearestHue(
+    hex,
+    COLORS.filter((color) => color !== "gray"),
+    (color) => COLOR_HEX[color],
+    "gray"
+  );
+
 const ItemBase = {
   ...ItemBaseV1,
   color: ColorSchema.nullable(),
+  /** Set with `color` as its nearest preset, which builds without custom colours keep and show. */
+  customColor: HexColorSchema.optional(),
   context: ContextSchema.nullable(),
 };
 
@@ -720,7 +741,7 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     type: z.literal("moveItem"),
   }),
   z.object({
-    color: ColorSchema.nullable(),
+    color: z.union([ColorSchema, HexColorSchema]).nullable(),
     id: ItemIdSchema,
     type: z.literal("setColor"),
   }),
@@ -886,6 +907,17 @@ const mapItem = (
     item.id === id ? (update(item) ?? item) : item
   ),
 });
+
+const withColor = (
+  item: ShelfItem,
+  color: ItemColor | HexColor | null
+): ShelfItem => {
+  const { customColor: _replaced, ...rest } = item;
+
+  return color !== null && isHexColor(color)
+    ? { ...rest, color: nearestPreset(color), customColor: color }
+    : { ...rest, color };
+};
 
 const addItem = (doc: ShelfDoc, item: ShelfItem): OpResult => ({
   addedId: item.id,
@@ -1774,9 +1806,7 @@ export const applyOp = (
     }
 
     case "setColor": {
-      return changed(
-        mapItem(doc, op.id, (item) => ({ ...item, color: op.color }))
-      );
+      return changed(mapItem(doc, op.id, (item) => withColor(item, op.color)));
     }
 
     case "moveItem": {
@@ -1879,65 +1909,16 @@ export const groupItems = (
   });
 };
 
-export type ArchiveDateBucket = "today" | "yesterday" | "week" | "earlier";
-
-export const ARCHIVE_BUCKET_ORDER: readonly ArchiveDateBucket[] = [
-  "today",
-  "yesterday",
-  "week",
-  "earlier",
-];
-
-export const ARCHIVE_BUCKET_LABELS: Readonly<
-  Record<ArchiveDateBucket, string>
-> = {
-  earlier: "Earlier",
-  today: "Today",
-  week: "This week",
-  yesterday: "Yesterday",
-};
-
 export interface ArchiveDateGroup {
-  readonly bucket: ArchiveDateBucket;
+  readonly day: string | null;
   readonly label: string;
   readonly items: readonly ShelfItem[];
 }
 
-const MS_PER_DAY = 86_400_000;
-
-/** Local calendar-day distance from an archived timestamp to `now`. */
-export const archiveDateBucket = (
-  archivedAt: string,
-  now: Date = new Date()
-): ArchiveDateBucket => {
-  const date = new Date(archivedAt);
-
-  if (Number.isNaN(date.getTime())) {
-    return "earlier";
-  }
-
-  const days = Math.round(
-    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
-      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
-      MS_PER_DAY
-  );
-
-  if (days <= 0) {
-    return "today";
-  }
-
-  if (days === 1) {
-    return "yesterday";
-  }
-
-  return days < 7 ? "week" : "earlier";
-};
-
-/** Archived items matching a query and optional section name, newest archived first. */
+/** Archived items matching a query, newest archived first; the section an item came from counts as its words. */
 export const filterArchivedItems = (
   doc: ShelfDoc,
   query: string,
-  sectionFilter: string | null = null,
   now: Date = new Date()
 ): readonly ShelfItem[] => {
   const { due, terms } = parseSearch(query);
@@ -1945,12 +1926,6 @@ export const filterArchivedItems = (
   return doc.items
     .filter((item) => {
       if (!isArchived(item)) {
-        return false;
-      }
-
-      const sectionName = archivedSectionName(item, doc.sections);
-
-      if (sectionFilter !== null && sectionName !== sectionFilter) {
         return false;
       }
 
@@ -1962,7 +1937,8 @@ export const filterArchivedItems = (
         return true;
       }
 
-      const text = `${searchableText(item)} ${sectionName}`.toLocaleLowerCase();
+      const text =
+        `${searchableText(item)} ${archivedSectionName(item, doc.sections)}`.toLocaleLowerCase();
 
       return terms.every((term) => text.includes(term));
     })
@@ -1983,42 +1959,48 @@ export const countArchivedMatches = (
     return 0;
   }
 
-  return filterArchivedItems(doc, query, null, now).length;
+  return filterArchivedItems(doc, query, now).length;
 };
 
-/** Unique section names across all archived items, sorted alphabetically. */
-export const archivedSectionNames = (doc: ShelfDoc): readonly string[] =>
-  [
-    ...new Set(
-      archivedItems(doc).map((item) => archivedSectionName(item, doc.sections))
-    ),
-  ].toSorted((left, right) => left.localeCompare(right));
-
-/** Groups archived items (already sorted newest-first) into date buckets, omitting empty buckets. */
+/** Groups newest-first archive results by their local calendar day. */
 export const groupArchivedByDate = (
   items: readonly ShelfItem[],
   now: Date = new Date()
 ): readonly ArchiveDateGroup[] => {
-  const byBucket = new Map<ArchiveDateBucket, ShelfItem[]>();
+  const today = isoDay(now);
+
+  const yesterday = isoDay(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  );
+
+  const groups = new Map<
+    string | null,
+    { day: string | null; label: string; items: ShelfItem[] }
+  >();
 
   for (const item of items) {
-    const bucket = archiveDateBucket(item.archivedAt ?? "", now);
-    const list = byBucket.get(bucket);
+    const date = new Date(item.archivedAt ?? "");
+    const day = Number.isNaN(date.getTime()) ? null : isoDay(date);
+    const group = groups.get(day);
 
-    if (list === undefined) {
-      byBucket.set(bucket, [item]);
+    if (group === undefined) {
+      let label = "Unknown date";
+
+      if (day === today) {
+        label = "Today";
+      } else if (day === yesterday) {
+        label = "Yesterday";
+      } else if (day !== null) {
+        label = dateText(date, now, { weekday: true });
+      }
+
+      groups.set(day, { day, items: [item], label });
     } else {
-      list.push(item);
+      group.items.push(item);
     }
   }
 
-  return ARCHIVE_BUCKET_ORDER.flatMap((bucket) => {
-    const grouped = byBucket.get(bucket);
-
-    return grouped === undefined || grouped.length === 0
-      ? []
-      : [{ bucket, items: grouped, label: ARCHIVE_BUCKET_LABELS[bucket] }];
-  });
+  return [...groups.values()];
 };
 
 /** The words an item stands for when it is copied as text. */

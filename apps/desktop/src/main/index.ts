@@ -109,7 +109,7 @@ import type {
 } from "electron";
 
 import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
-import { appMenuTemplate, HELP_URL } from "./app-menu";
+import { appMenuTemplate, HELP_URL, PRIVACY_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
 import {
   createAutomaticUpdateCheck,
@@ -932,8 +932,14 @@ const start = async (): Promise<void> => {
     url: pageUrl("toast"),
   });
 
+  // Bound once the settings server exists.
+  let settingsFocused: () => void = ignore;
+
   const settingsWindow = createSettingsWindow({
     handOff: focusShelf,
+    onFocus: () => {
+      settingsFocused();
+    },
     preload: preloadPath("settings"),
     url: pageUrl("settings"),
   });
@@ -2653,10 +2659,6 @@ const start = async (): Promise<void> => {
         archiveWindow.close();
       },
       copy: copies.copy,
-      copyDetails: copies.copyDetails,
-      copyList: copies.copyList,
-      copySource: copies.copySource,
-      copyWithLink: copies.copyWithLink,
       getView: archiveView,
       menuOpen: (open) => {
         menus.set(archiveWindow.webContents, open);
@@ -2666,9 +2668,6 @@ const start = async (): Promise<void> => {
       },
       openLink: openItemLink,
       reopenWindow: reopenItemWindows,
-      startDrag: (id) => {
-        void dragOut(id, archiveWindow.webContents);
-      },
     },
     {
       appOrigin: appOrigin(),
@@ -3562,6 +3561,7 @@ const start = async (): Promise<void> => {
       status.floatOnTop,
       updater.state(),
       currentShortcuts(),
+      archiveWindow.isFocused(),
     ]);
 
     if (shown === builtMenu) {
@@ -3574,6 +3574,7 @@ const start = async (): Promise<void> => {
       Menu.buildFromTemplate(
         heldMenuTemplate(
           {
+            archiveFocused: archiveWindow.isFocused(),
             doc,
             floatOnTop: status.floatOnTop,
             keys: currentShortcuts(),
@@ -3587,15 +3588,14 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "clearDone" });
             },
             item: (action) => {
-              // The Archive copies its own selection; the shelf would show itself and copy something else.
-              if (
+              // The Archive has no copy variants; the shelf would show itself and copy something else.
+              const archiveCopy =
                 archiveWindow.isFocused() &&
                 (action === "copyDetails" ||
                   action === "copyWithLink" ||
-                  action === "copyList")
-              ) {
-                archiveServer.emit("command", { kind: action });
-              } else {
+                  action === "copyList");
+
+              if (!archiveCopy) {
                 void commandShelf({ action, kind: "item" });
               }
             },
@@ -3636,11 +3636,9 @@ const start = async (): Promise<void> => {
                 sendCommand?.({ kind: "copy" });
               }
             },
-            // The shelf knows what is picked: the picked items, else the section's open ones.
+            // The shelf knows what is picked: the picked items, else the section's open ones. The Archive copies no lists.
             copyAsList: () => {
-              if (archiveWindow.isFocused()) {
-                archiveServer.emit("command", { kind: "copyList" });
-              } else {
+              if (!archiveWindow.isFocused()) {
                 void commandShelf({ action: "copyList", kind: "item" });
               }
             },
@@ -3654,10 +3652,8 @@ const start = async (): Promise<void> => {
             selectAll: () => {
               if (shelf.isFocused()) {
                 sendCommand?.({ kind: "selectAll" });
-              } else if (archiveWindow.isFocused()) {
-                archiveServer.emit("command", { kind: "selectAll" });
               } else {
-                // Settings and the drawing's text field keep their own Select All.
+                // Settings, the Archive and the drawing's text field keep their own Select All.
                 BrowserWindow.getFocusedWindow()?.webContents.selectAll();
               }
             },
@@ -3818,6 +3814,9 @@ const start = async (): Promise<void> => {
   };
 
   refreshAppMenu();
+  // The menu follows the focused window: the Archive turns off the copies it can't make.
+  app.on("browser-window-focus", refreshAppMenu);
+  app.on("browser-window-blur", refreshAppMenu);
   shortcutsChanged = () => {
     emitTutorial();
     refreshAppMenu();
@@ -4044,6 +4043,10 @@ const start = async (): Promise<void> => {
       refreshing: updater.refreshing(),
     }),
     openAtLogin: app.getLoginItemSettings().openAtLogin,
+    permissions: {
+      accessibility: permissions.granted("accessibility"),
+      screen: permissions.granted("screen"),
+    },
     settings: settings.current(),
     tips: tutorial.tips(),
     version: app.getVersion(),
@@ -4064,6 +4067,9 @@ const start = async (): Promise<void> => {
         tutorial.reset();
         settingsServer.emit("view", settingsView());
         notify("Tutorial reset");
+      },
+      openPrivacyPolicy: () => {
+        void shell.openExternal(PRIVACY_URL);
       },
       showDataFolder: () => {
         // The folder itself, never a file in it: opening a file would hand it to another app.
@@ -4139,6 +4145,10 @@ const start = async (): Promise<void> => {
 
   // The update channel's select turns off and on with the updater and the quit guard.
   updateRestChanged = () => {
+    settingsServer.emit("view", settingsView());
+  };
+
+  settingsFocused = () => {
     settingsServer.emit("view", settingsView());
   };
 

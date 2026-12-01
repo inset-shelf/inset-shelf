@@ -1,16 +1,14 @@
 ---
 title: Settings
-description: Open at Login, where the icon shows, copying, tips and the update channel.
+description: Open at Login, where the icon shows, capture, permissions, your data folder, tips and the update channel.
 ---
 
 **Settings…** (`⌘,`, or **⋯** at the top of the shelf) holds:
 
-- **Open at Login**.
-- Where the app's icon shows: the Dock, the menu bar or both (macOS only).
-- Whether items are marked as done when they are copied.
-- Whether screenshot cards appear. They are off for new installs. When they are on, the app watches the clipboard and your screenshot folder.
-- **Privacy & permissions**. It lists what the app can reach and why, with a button to each permission's pane in System Settings, and has **Show Data Folder**.
-- **Look up chat titles and links**, under **Privacy & permissions**. It is off by default. When it is on, the app reads `~/.codex/session_index.jsonl`, which is the ChatGPT desktop app's thread list, and T3 Code's database under `~/.t3/userdata`. It uses them only to name a chat and reopen it from an item, and sends nothing anywhere.
+- **General**: **Open at Login**, where the app's icon shows (the Dock, the menu bar or both, macOS only), and whether items are marked as done when they are copied.
+- **Capture**: whether screenshot cards appear, and **Look up chat titles and links**. Screenshot cards are off for new installs. When they are on, the app watches the clipboard and your screenshot folder. Chat lookups are off by default. When they are on, the app reads `~/.codex/session_index.jsonl`, which is the ChatGPT desktop app's thread list, and T3 Code's database under `~/.t3/userdata`. It uses them only to name a chat and reopen it from an item, and sends nothing anywhere.
+- **Permissions** (macOS only): Accessibility, Screen Recording, Automation, and Desktop & Documents, each with **Open** for its pane in System Settings. Accessibility and Screen Recording show whether they are allowed. Screen Recording shows what macOS reported when the app started, so after you allow it, reopen the app.
+- **Privacy & Data**: **Show in Finder** (**Show in Explorer** on Windows) opens the folder that holds your shelf, and **Privacy Policy** opens the [privacy page](/privacy), which says what the app reads, keeps and sends.
 - **Tips**: turn the one-time tips off, or **Reset Tutorial** to start the checklist and tips over.
 - **Updates**: the update channel, Stable or Nightly. See [Updates and versions](/docs/updates#stable-and-nightly).
 
