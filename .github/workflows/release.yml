@@ -529,14 +529,19 @@ jobs:
   # is per commit). Each marks the highest published vX.Y.Z as Latest, whichever
   # run published, so releases finishing out of order, a re-run of an old one, or a
   # promotion GitHub skips as superseded never leave Latest on an older version.
+  # Like the nightly feed, it also runs when there was nothing to build, so a full
+  # re-run of a release that published but stopped before this job finishes it.
   promote:
     name: Promote Latest
     needs: [resolve, publish]
     # A skipped claim job would skip this job too, so it checks publish itself.
     if: |
       !cancelled()
-      && needs.publish.result == 'success'
+      && needs.resolve.result == 'success'
       && needs.resolve.outputs.channel == 'stable'
+      && needs.resolve.outputs.dry_run != 'true'
+      && (needs.publish.result == 'success'
+        || (needs.publish.result == 'skipped' && needs.resolve.outputs.build != 'true'))
     runs-on: ubuntu-latest
     concurrency:
       group: release-promote-latest
