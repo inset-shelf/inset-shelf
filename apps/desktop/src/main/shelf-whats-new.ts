@@ -17,6 +17,16 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
+        text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
+        title: "Hourly update checks",
+      },
+    ],
+    spotlight: [],
+    version: "0.3.2",
+  },
+  {
+    changes: [
+      {
         text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
         title: "Faster note capture",
       },
