@@ -122,6 +122,7 @@ import { frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
+import { createLoginItem } from "./login-item";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -3045,12 +3046,14 @@ const start = async (): Promise<void> => {
 
   placeIcon(settings.current().iconIn);
 
+  const loginItem = createLoginItem(app, process.platform);
+
   const settingsView = (): SettingsView => ({
     channelCanChange: channelCanChange(updater.state(), {
       quitting: quitHold.pending() || quitHold.exiting(),
       refreshing: updater.refreshing(),
     }),
-    openAtLogin: app.getLoginItemSettings().openAtLogin,
+    openAtLogin: loginItem.opensAtLogin(),
     settings: settings.current(),
     tips: tutorial.tips(),
     version: app.getVersion(),
@@ -3077,7 +3080,7 @@ const start = async (): Promise<void> => {
         shell.openPath(dataDir).catch(ignore);
       },
       setOpenAtLogin: (on) => {
-        app.setLoginItemSettings({ openAtLogin: on });
+        loginItem.setOpensAtLogin(on);
         settingsServer.emit("view", settingsView());
       },
       setTips: (on) => {
