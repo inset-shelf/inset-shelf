@@ -37,7 +37,7 @@ export interface ShelfWindow {
   readonly onHidden: (listener: () => void) => void;
   /** The shelf lost the keyboard, to another window or by hiding. */
   readonly onBlur: (listener: () => void) => void;
-  /** Gives the shelf the keyboard, when another Inset window closes over it. */
+  /** Gives the shelf the keyboard: when another Inset window closes over it, or a screenshot is added to it. */
   readonly focus: () => void;
   /** The window a file dialog belongs to, so it opens above the shelf. */
   readonly dialogParent: BrowserWindow;
@@ -149,6 +149,11 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     hide,
     dialogParent: window,
     focus: () => {
+      // From another app's window in front, macOS brings Inset forward first.
+      if (isMac) {
+        app.focus({ steal: true });
+      }
+
       window.focus();
     },
     bounds: () => (window.isVisible() ? window.getBounds() : null),

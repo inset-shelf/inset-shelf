@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 
 import { originFolder, originName } from "@shared/file-origin";
+import { isLocalAbsolutePath } from "@shared/local-path";
 
 import { FsErrorSchema } from "./save-error";
 
@@ -50,12 +51,17 @@ export const foundAt = async (
  * Shows a file entry's file in Finder or File Explorer, at the path it was
  * added from. Where the disk won't say, the file is shown all the same. A
  * file that has moved opens its folder, and the shelf says why. With the
- * folder gone too, nothing opens and the shelf says so.
+ * folder gone too, nothing opens and the shelf says so. A network path
+ * shows nothing: the system would reach the share to show it.
  */
 export const showFile = async (
   origin: string,
   system: ShowSystem
 ): Promise<void> => {
+  if (!isLocalAbsolutePath(origin)) {
+    return;
+  }
+
   const name = originName(origin);
   const file = await system.foundAt(origin);
 
