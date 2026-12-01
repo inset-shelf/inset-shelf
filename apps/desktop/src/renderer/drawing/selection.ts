@@ -15,7 +15,7 @@ import {
 } from "./sketch";
 import type {
   Bounds,
-  Color,
+  Ink,
   Mark,
   MeasureText,
   PenMark,
@@ -459,7 +459,7 @@ export const duplicateMarks = (
 
 /** What restyling sets: an ink, a stroke, or both. */
 export interface Style {
-  readonly color?: Color;
+  readonly color?: Ink;
   readonly stroke?: Stroke;
 }
 
@@ -540,7 +540,7 @@ const strokeOf = (
 export const sharedStyle = (
   marks: readonly Mark[],
   scale: number
-): { readonly color: Color | null; readonly stroke: Stroke | null } | null => {
+): { readonly color: Ink | null; readonly stroke: Stroke | null } | null => {
   const styled = marks.filter((mark) => mark.kind !== "pin");
   const [first] = styled;
 
@@ -573,7 +573,7 @@ export interface TextDraft {
   readonly index: number | null;
   readonly at: Point;
   readonly value: string;
-  readonly color: Color;
+  readonly color: Ink;
   readonly size: number;
 }
 
@@ -598,8 +598,8 @@ export const shownStyle = (
   selection: Selection,
   text: TextDraft | null,
   scale: number,
-  next: { readonly color: Color; readonly stroke: Stroke }
-): { readonly color: Color | null; readonly stroke: Stroke | null } => {
+  next: { readonly color: Ink; readonly stroke: Stroke }
+): { readonly color: Ink | null; readonly stroke: Stroke | null } => {
   const styled =
     text === null
       ? marks.filter((_, index) => selection.has(index))

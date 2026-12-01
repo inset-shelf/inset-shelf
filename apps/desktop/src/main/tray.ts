@@ -61,6 +61,12 @@ export const createTray = (options: TrayOptions): ShelfTray => {
   };
 
   const refresh = (): void => {
+    tray.setToolTip(
+      trayTooltip(
+        process.platform === "darwin",
+        options.model().keys.toggleShelf
+      )
+    );
     tray.setContextMenu(
       Menu.buildFromTemplate(
         trayMenu(options.model()).map((item) => toMenuItem(item, options.run))
@@ -68,7 +74,6 @@ export const createTray = (options: TrayOptions): ShelfTray => {
     );
   };
 
-  tray.setToolTip(trayTooltip(process.platform === "darwin"));
   refresh();
   nativeTheme.on("updated", updateIcon);
 

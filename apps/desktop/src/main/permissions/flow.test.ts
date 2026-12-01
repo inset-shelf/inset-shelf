@@ -20,8 +20,8 @@ import { createOnboardingStore } from "./store";
 
 const SHELF: FlowConfig = { permissions: ["accessibility", "screen"] };
 
-/** inset-pin: Screen Recording only. */
-const PIN: FlowConfig = { permissions: ["screen"] };
+/** An app that asks for Screen Recording only. */
+const SCREEN_ONLY: FlowConfig = { permissions: ["screen"] };
 
 const grantedOnly =
   (...ids: PermissionId[]) =>
@@ -62,7 +62,7 @@ const memory = (initial?: string) => {
 describe(flowSteps, () => {
   it("is Welcome, Allow access and Done, with one page for every permission", () => {
     expect(flowSteps(SHELF)).toStrictEqual([WELCOME, ACCESS, DONE]);
-    expect(flowSteps(PIN)).toStrictEqual([WELCOME, ACCESS, DONE]);
+    expect(flowSteps(SCREEN_ONLY)).toStrictEqual([WELCOME, ACCESS, DONE]);
     expect(flowSteps({ permissions: [] })).toStrictEqual([WELCOME, DONE]);
   });
 });

@@ -3,7 +3,7 @@ title: Install
 description: Download a build, get past the first-launch warning and grant the permissions.
 ---
 
-Install once, then the app [updates itself](/docs/updates). The builds are not signed with a developer certificate, so each system warns once, at the first install.
+Install once, then [update when you choose to](/docs/updates). The builds are not signed with a developer certificate, so each system warns once, at the first install.
 
 ## macOS
 
@@ -26,6 +26,15 @@ The first time it opens, a small setup window asks for two permissions. **Not no
 
 If **Inset Shelf** isn't in the list, drag the **Inset Shelf** tile from the setup window into it. **Set Up Permissions…** in the **Inset Shelf** menu opens the window again.
 
+Each permission is also listed under **Settings > Permissions**, with a short line on what it is for and a button to its pane in System Settings. The **Desktop** and **Documents** folder prompt appears only if you turn on screenshot cards.
+
+Two features stay off until you turn them on in [Settings](/docs/settings):
+
+- **Screenshot cards**. Earlier versions turned them on by default, and an update keeps that choice. To turn them off, use **Show new screenshots** under **Settings > Screenshots**.
+- **Look up chat titles and links**. It reads the thread lists of the ChatGPT desktop app and T3 Code to name a chat and reopen it. With it off, the app reads nothing from other apps' folders.
+
+Double Shift skips a clipboard that a password manager marked as private.
+
 The first time an item is saved from Safari, Chrome, Edge, Brave, Arc or another Chromium browser, macOS also asks for **Automation**, once per browser, so the app can read the page's address.
 
 ## Windows
@@ -36,4 +45,19 @@ The first time an item is saved from Safari, Chrome, Edge, Brave, Arc or another
 
 ### Portable zips
 
-To run the app without installing it, download `inset-shelf-<version>-win-x64.zip`, or `-win-arm64.zip` on an Arm device, from [the releases](https://github.com/levinbaenninger/inset-shelf/releases/latest). A zip copy doesn't update itself. To update one, download the new zip.
+To run the app without installing it, download `inset-shelf-<version>-win-x64.zip`, or `-win-arm64.zip` on an Arm device, from [the releases](https://github.com/levinbaenninger/inset-shelf/releases/latest). A zip copy can't update from the menu. To update one, download the new zip.
+
+## Check a download
+
+Every release has a `SHA256SUMS.txt` with the SHA-256 of each of its files. Releases are built and published only by GitHub Actions, from a version tag.
+
+Put `SHA256SUMS.txt` in the folder with your download, then run this there:
+
+```sh
+shasum -a 256 -c --ignore-missing SHA256SUMS.txt   # macOS
+sha256sum -c --ignore-missing SHA256SUMS.txt       # Linux
+```
+
+On Windows, run `Get-FileHash <file> -Algorithm SHA256` and compare the result with the file's line in `SHA256SUMS.txt`.
+
+The macOS builds use a self-signed certificate and are not notarized. The Windows builds are not signed. If your organization requires a trusted signature, distribute the app through your own device management, or build it from source.

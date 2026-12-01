@@ -1,20 +1,59 @@
 ---
 title: Updates and versions
-description: The app updates itself from GitHub releases.
+description: The app checks for an update when it starts and every hour after. You choose whether to download and install it.
 ---
 
 Every build of Inset Shelf is a versioned release on [GitHub](https://github.com/levinbaenninger/inset-shelf/releases), such as `v0.1.15`. The newest one is marked **Latest**, and the download links on this site always fetch it.
 
 ## How the app updates
 
-The app checks the latest release when it starts and every four hours, and downloads a newer build in the background. When the download is ready, it says so once, and the menu bar icon's menu and the **Inset Shelf** menu offer **Restart to Update to v…**. If you don't restart, the update installs when you quit.
+The app asks GitHub for the latest release when it starts, every hour while it runs, and whenever you choose **Check for Updates…**. Nothing is downloaded or installed until you choose to.
 
-The menu bar icon's menu always shows the running version and **Check for Updates…**.
+When the app finds a newer version at launch, a dialog offers **Update** or **Continue with Current Version**. When the hourly check finds one, the same dialog waits until you next open the shelf, so it never interrupts your work in another app. **Update** downloads the new version, asks about unsaved work, and restarts the app to install it.
+
+If you continue, the dialog sleeps: the next hourly check looks for the latest release again and asks once more the next time you open the shelf. You can also update from the menu bar icon's menu or the **Inset Shelf** menu:
+
+1. **Check for Updates…** asks GitHub for the latest release and tells you whether there is a newer one.
+2. **Download Update to v…** appears when there is. Nothing is downloaded until you choose it.
+3. **Restart to Update to v…** appears once the download is done. The update installs only when you choose it; quitting the app does not install it.
+
+The menu bar icon's menu always shows the running version.
+
+## Stable and Nightly
+
+Inset Shelf has two update channels. Choose one under **Updates** in Settings.
+
+- **Stable** gets the tested releases. Most people should stay here.
+- **Nightly** gets a new build each day something in the app changed, so new features arrive first and may have bugs. Nightly builds are the releases marked **Pre-release** on GitHub. You also get every stable release.
+
+Changing the channel checks for that channel's newest version right away. Going back from Nightly to Stable offers the latest stable version, which can be older than your nightly. You can't change the channel while a check or download is running.
+
+Each release page on GitHub lists what changed since the previous release.
+
+## What's new
+
+After an update, the shelf shows a **What's new** card above your items the first time you open it. It lists what changed since the version you had, and **Show Me** points out each new control. Once you close it, it stays closed until the next update.
+
+The card leads with what's **New** and **Improved**. Fixes and security changes are folded into one line under them; click it to see them.
+
+To see it again, choose **What's New** in one of these menus:
+
+- **Help** on macOS.
+- The shelf's **⋯** menu on Windows.
+- The menu of the menu bar icon or the notification area icon.
+
+A new install skips it: **Getting started** covers everything there. With **Show tips** off in Settings, the card doesn't open by itself, but the menus still bring it up.
+
+## Changelog
+
+The **Changelog** window lists the versions whose notes ship with the app, up to the one you have, newest first, with all their changes. Older versions are on [GitHub releases](https://github.com/levinbaenninger/inset-shelf/releases). Open it with **All Releases** on the What's new card, or choose **Changelog** in the same menus as **What's New**.
 
 ## On macOS
 
-Every build is signed with the same certificate, so an update keeps your permissions. A build that shows version 0.1.0 can't accept an update: install the current build by hand once, as in [Install](/docs/install), and grant the permissions again. After that it updates itself.
+Every build is signed with the same certificate, so an update keeps your permissions. A build that shows version 0.1.0 can't accept an update: install the current build by hand once, as in [Install](/docs/install), and grant the permissions again. After that it can update from the menu.
 
 ## On Windows
 
-Only the installer (`.exe`) updates itself. The portable zip copies can't; to update one, download the new zip.
+Only the installer (`.exe`) can update from the menu. The portable zip copies can't; to update one, download the new zip.
+
+The Windows build isn't signed yet. Until it is, the only integrity check on an update is the SHA-512 in GitHub's release feed. To check a download by hand, see [Check a download](/docs/install#check-a-download).

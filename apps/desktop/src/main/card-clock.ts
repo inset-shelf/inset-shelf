@@ -1,12 +1,17 @@
-/** Without the pointer or the keyboard on it, the screenshot card goes after this long. */
+/** Without the pointer, the keyboard or a caption on it, the screenshot card goes after this long. */
 export const CARD_VISIBLE_MS = 12_000;
 
 const ignore = (): void => undefined;
 
+/** What can pause the card's time: the pointer on it, its window focused, typing in its composer, or a caption written there. */
+type Pause = "hover" | "focus" | "typing" | "caption";
+
 /**
  * When the screenshot card goes by itself: its time runs while it shows and
- * nothing holds it. The pointer or the keyboard on it (`hover`) pauses it;
- * `hold` (Keep on Screen, or a save under way) stops it until the card hides.
+ * nothing holds it. The pointer or the keyboard on it (`hover`, `focus`),
+ * typing in its composer (`typing`) or a caption written there (`captioned`)
+ * pause it; `hold` (Keep on Screen, or a save under way) stops it until the
+ * card hides.
  */
 export const createCardClock = (options: {
   readonly setTimer: (run: () => void, ms: number) => () => void;
@@ -14,8 +19,8 @@ export const createCardClock = (options: {
   readonly expire: () => void;
 }) => {
   let showing = false;
-  let hovered = false;
   let held = false;
+  const paused = new Set<Pause>();
   let cancel = ignore;
 
   const stop = (): void => {
@@ -26,8 +31,8 @@ export const createCardClock = (options: {
   const hidden = (): void => {
     stop();
     showing = false;
-    hovered = false;
     held = false;
+    paused.clear();
   };
 
   const run = (): void => {
@@ -38,13 +43,29 @@ export const createCardClock = (options: {
     }, CARD_VISIBLE_MS);
   };
 
+  const pause = (reason: Pause, on: boolean): void => {
+    if (on) {
+      paused.add(reason);
+    } else {
+      paused.delete(reason);
+    }
+
+    if (paused.size > 0) {
+      stop();
+    } else if (showing && !held) {
+      run();
+    }
+  };
+
   return {
-    /** The card shows a new screenshot: a fresh time, nothing held. */
+    /** The card shows a new screenshot: a fresh time and an empty composer, nothing held. */
     shown: (): void => {
       showing = true;
       held = false;
+      paused.delete("typing");
+      paused.delete("caption");
 
-      if (hovered) {
+      if (paused.size > 0) {
         stop();
       } else {
         run();
@@ -53,13 +74,16 @@ export const createCardClock = (options: {
     /** The card went: nothing on it any more. */
     hidden,
     hover: (on: boolean): void => {
-      hovered = on;
-
-      if (hovered) {
-        stop();
-      } else if (showing && !held) {
-        run();
-      }
+      pause("hover", on);
+    },
+    focus: (on: boolean): void => {
+      pause("focus", on);
+    },
+    typing: (on: boolean): void => {
+      pause("typing", on);
+    },
+    captioned: (on: boolean): void => {
+      pause("caption", on);
     },
     hold: (): void => {
       held = true;
