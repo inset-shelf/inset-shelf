@@ -2,8 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { CodePlaceSchema, isCapturedText } from "./code-place";
-import { addAttached, pictureAttachment, textEntry } from "./fixtures/entries";
 import { tagHex, tagOf } from "./colors";
+import { addAttached, pictureAttachment, textEntry } from "./fixtures/entries";
 import v3Archived from "./fixtures/shelf-v3-archived.json";
 import v3 from "./fixtures/shelf-v3.json";
 import v4 from "./fixtures/shelf-v4.json";
@@ -491,6 +491,64 @@ describe(applyOp, () => {
       sectionId: laterId,
       text: "Fallback section",
       via: "screenshot",
+    });
+  });
+
+  it("adds a screenshot Quick Capture took as one entry with its note as words, in the section asked for, naming its picture", () => {
+    const e = env();
+    const withLater = apply(start, [{ name: "Later", type: "addSection" }], e);
+    const later = withLater.doc.activeSectionId;
+
+    const inInbox = apply(
+      withLater.doc,
+      [{ id: INBOX, type: "selectSection" }],
+      e
+    ).doc;
+
+    const picture = pictureAttachment({ id: uuid(53) });
+
+    const { doc } = apply(
+      inInbox,
+      [
+        {
+          attachments: [picture],
+          context: null,
+          sectionId: later,
+          text: "  The red banner overlaps the field  ",
+          type: "addAttached",
+          via: "screenshot",
+        },
+      ],
+      e
+    );
+
+    const [entry] = doc.items;
+
+    expect({
+      active: doc.activeSectionId,
+      count: doc.items.length,
+      entry: {
+        attachments: entry?.attachments,
+        captured: entry?.captured,
+        sectionId: entry?.sectionId,
+        text: entry?.text,
+        via: entry?.via,
+      },
+      names:
+        entry === undefined
+          ? false
+          : storedFilesOf(entry).includes(picture.image.file),
+    }).toStrictEqual({
+      active: INBOX,
+      count: 1,
+      entry: {
+        attachments: [picture],
+        captured: null,
+        sectionId: later,
+        text: "The red banner overlaps the field",
+        via: "screenshot",
+      },
+      names: true,
     });
   });
 

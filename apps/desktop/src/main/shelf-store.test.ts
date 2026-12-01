@@ -905,7 +905,7 @@ describe("attachments on an item (format 4)", () => {
     });
   });
 
-  it("keeps an archived item's picture, its marks, its file and its linked windows' pictures through the tidy-up", async () => {
+  it("keeps an archived entry's two attachments, its picture's marks, another entry's file and its linked windows' pictures through the tidy-up", async () => {
     const store = await openShelfStore(dir, options);
     const write = async () => await store.writeAttachment(new Uint8Array([1]));
     const picture = await write();
@@ -913,11 +913,13 @@ describe("attachments on an item (format 4)", () => {
     const thumb = await write();
     const marks = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e01.json";
     const report = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e02.pdf";
+    const notes = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e03.txt";
 
     // Named by no shelf file.
     await write();
     await writeFile(path.join(dir, "attachments", marks), "{}");
     await writeFile(path.join(dir, "attachments", report), "pdf");
+    await writeFile(path.join(dir, "attachments", notes), "txt");
 
     const archived = {
       archivedAt: "2026-11-20T16:05:00.000Z",
@@ -943,6 +945,12 @@ describe("attachments on an item (format 4)", () => {
               name: "Screenshot",
               pins: [],
               scene: { base: { ...image, file: base }, file: marks },
+            },
+            {
+              addedAt: archived.createdAt,
+              file: { bytes: 3, name: "Notes.txt", stored: notes },
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b93",
+              kind: "file",
             },
           ],
           id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91",
@@ -978,7 +986,7 @@ describe("attachments on an item (format 4)", () => {
       kept: await attachmentsIn(dir),
     }).toStrictEqual({
       archived: ["2026-11-20T16:05:00.000Z", "2026-11-20T16:05:00.000Z"],
-      kept: [picture, base, thumb, marks, report].toSorted(),
+      kept: [picture, base, thumb, marks, report, notes].toSorted(),
     });
   });
 
