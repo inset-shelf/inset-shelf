@@ -28,8 +28,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
     changes: [
       {
         text: mac
-          ? "Move finished notes out of your shelf into a searchable Archive. Open it from the shelf header, the app menu, or ⇧⌘A to restore, copy, or delete old notes."
-          : "Move finished notes out of your shelf into a searchable Archive. Open it from the shelf header, the tray menu, or Shift+Ctrl+A to restore, copy, or delete old notes.",
+          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
+          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
         title: "Archive",
       },
       {
