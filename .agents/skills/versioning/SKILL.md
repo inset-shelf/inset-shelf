@@ -1,6 +1,6 @@
 ---
 name: versioning
-description: How Inset Shelf picks its next version number (major, minor or patch), how its stable and nightly channels differ, when a change is worth a stable release, and how a release tag is made. Use when bumping `version` in apps/desktop/package.json, writing a What's new entry, preparing or discussing a release, or when anyone mentions a tag, a release, a nightly or a version number.
+description: How Inset Shelf picks its next version number (major, minor or patch), how its stable and nightly channels differ, when a change is worth a stable release, and how a stable release is prepared and published by merging a version bump. Use when bumping `version` in apps/desktop/package.json, writing a What's new entry, preparing or discussing a release, or when anyone mentions a tag, a release, a nightly or a version number.
 ---
 
 # Versioning and releases
@@ -10,20 +10,20 @@ Inset Shelf uses `MAJOR.MINOR.PATCH` version numbers in the style of [Semantic V
 ## Two channels
 
 - **Nightly.** Every day the release workflow builds `main` when the app changed since the last release, and publishes it as a pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. People who switch to the nightly channel in Settings get it as an update. Nobody tags a nightly: the workflow makes its tag (`vX.Y.Z-nightly.YYYYMMDD.N`) when it publishes. A manual run of the **Release** workflow builds one whenever `main` has a commit no release has yet.
-- **Stable.** A stable release is offered to every installed app, nightly ones included. It starts from a pushed `vX.Y.Z` tag, or from a person running the **Release** workflow on `main` with the channel `stable` and the version typed to confirm it. That run tags the commit it builds before it starts building. Stable releases are deliberate and less frequent than merges.
+- **Stable.** A stable release is offered to every installed app, nightly ones included. **Merging a pull request that bumps `version` in `apps/desktop/package.json` releases that exact commit**: the push to `main` starts the **Release** workflow, which tags the commit `vX.Y.Z`, builds, signs and publishes it. That pull request is a release PR, prepared as below. Stable releases are deliberate and less frequent than merges.
 
 `package.json` always holds a plain `X.Y.Z`. The nightly suffix exists only inside the workflow's build, which never commits it. While `package.json`'s version is already tagged, nightlies count up to the next patch (`0.3.1` tagged gives `0.3.2-nightly.…`), so the next stable release always sorts above them.
 
-## The one hard rule
+## The hard rules
 
-**Never create or push a stable `vX.Y.Z` tag without the user's explicit agreement in the current conversation.** A pushed `vX.Y.Z` tag signs the app, publishes a GitHub Release and, once promoted to Latest, is offered to every installed app as an update. It can't be taken back from users who already downloaded it.
+A merged version bump signs the app, publishes a GitHub Release and, once promoted to Latest, offers it to every installed app as an update. It can't be taken back from users who already downloaded it.
 
-**Never run the Release workflow with the channel `stable`**, not even with the user's agreement. A dry run is fine. That run builds whatever `main` is when it starts, so it can't hold the SHA the user approved. Use the tag script below, or tell the user to press the button themselves.
-
-- Propose the tag, the exact commit (its full SHA) and the version, then wait for a clear "yes". The agreement is for that SHA only. Agreement for one tag doesn't cover another tag, a later commit, or a later conversation.
-- Tag only the **latest commit of `origin/main`**, after `git fetch origin main`. Never tag a feature branch, an older commit or a commit that isn't pushed.
-- Never move, delete or re-push an existing tag. If a release is broken, fix it on `main` and release the next patch version.
-- Never create, push, move or delete a nightly tag (`v*-nightly.*`) or the `nightly` release by hand. Only the release workflow makes them, and installed nightly apps read their updates from the `nightly` release.
+- **A version bump appears only in a release PR**, never in another pull request and never in a commit pushed straight to `main`.
+- **An agent merges a pull request that changes the desktop `version`, or marks it ready for review, only after the user explicitly agrees to that pull request and its head SHA in the current conversation.** The agreement covers that SHA only. A new push to the pull request needs a new agreement.
+- **Pullfrog and any other unattended agent never mark a release PR ready and never merge one.** They open it as a draft and stop.
+- **Nobody creates, pushes, moves or deletes a release tag by hand**, stable (`vX.Y.Z`) or nightly (`v*-nightly.*`), nor the `nightly` release. Only the release workflow makes them, and installed nightly apps read their updates from the `nightly` release. A pushed tag starts nothing.
+- Never run the **Release** workflow with the channel `stable` unless it is a dry run. The workflow refuses any other stable run.
+- Once a version is tagged, it belongs to that commit. If its release is broken, fix it on `main` and release the next patch in a new release PR.
 
 ## Which number to bump
 
@@ -39,7 +39,7 @@ The test for MINOR: **would you lead the release notes or the What's new entry w
 | Nothing users notice: docs, CI, tests and the website, which never reach the app, and refactors or build changes, which reach nightly users but call for no stable release on their own | `docs:`, `ci:`, `test:`, `chore:`, `refactor:`, `style:`, `build:` | no stable release |
 | The first public release, and later only a redesign or a change that forces users to migrate |  | **MAJOR** |
 
-Take the highest row any commit since the last tag reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
+Take the highest row any commit since the last stable release reaches, bump that number once, and reset the numbers to its right to zero (`0.2.3` → `0.3.0`, `1.4.2` → `2.0.0`). Don't bump once per commit.
 
 Find what changed since the last release:
 
@@ -62,39 +62,38 @@ The first public release is `1.0.0`. Moving there is the user's decision, made w
 
 ## When to release
 
-Don't tag a stable release for each merged PR. Every merge that changes the app reaches nightly users the next day on its own. Tag a stable release when a batch is worth it for everyone.
+Don't release for each merged PR. Every merge that changes the app reaches nightly users the next day on its own. Release stable when a batch is worth it for everyone.
 
 - **Release soon:** a security fix, a crash or data-loss fix, or a broken update path. Make it a patch release on its own, without waiting for features.
 - **Release when ready:** one or more finished and tested features, or a useful batch of small ones, or a useful batch of fixes, ideally after nightly users have run them for a few days.
 - **Don't release:** only docs, CI, tests, the website or refactors changed. The website deploys on its own. Docs, CI, tests and the website build no nightly either, but a refactor or build change that touches the app does, and its notes say "Internal changes only".
 
-Before proposing a tag, check that:
+## Prepare a release PR
 
-1. `version` in `apps/desktop/package.json` is bumped as above, in a PR merged to `main`. The bump goes in the PR, never in a commit pushed straight to `main`.
-2. `apps/desktop/src/main/shelf-whats-new.ts` has an entry for that version, newest first, written for the person using the app, with spotlight steps for any new control on the shelf. `shelf-whats-new.test.ts` fails without it.
-3. CI passed for that commit on `main`, including the macOS and Windows packages.
-4. No tag for that version exists yet, on GitHub or locally: `git ls-remote --tags origin "v$VERSION"` and `git tag -l "v$VERSION"` both print nothing.
+A maintainer starts **Actions › Prepare release**, which has Pullfrog follow these steps, or an agent follows them when the user asks for a release PR. A person can follow them by hand too.
 
-## Making the release (only after the user agreed)
+1. Find the last published stable release and the commits since it, with the command in [Which number to bump](#which-number-to-bump). Read each pull request the commits name. If none changed anything users notice (the "no stable release" row), open no pull request and say so.
+2. If an open pull request titled `chore(release): prepare v…` exists, open no new one and link it.
+3. Pick the bump with the table above, unless the maintainer gave a version. A given version must still be above the last stable `X.Y.Z`; if it isn't, stop and say so.
+4. Set `version` in `apps/desktop/package.json` to the new `X.Y.Z`. Change nothing else in that file, and no other package's version.
+5. Add the What's new entry for that version at the top of `shelfReleaseNotes` in `apps/desktop/src/main/shelf-whats-new.ts`, in the shape the entries below it have. Write for the person using the app: what they can do now and where, with Mac and Windows wording where the shortcuts or menus differ, and leave out what they would never notice. Lead with what the maintainer's notes asked for. Add spotlight steps for any new control on the shelf, anchored to a `data-coach` anchor the shelf marks.
+6. Run `vp test src/main/shelf-whats-new` in `apps/desktop`, then `vp check` from the root, and fix what they report.
+7. Commit on a branch named `release/vX.Y.Z` with the message `chore(release): prepare vX.Y.Z`, push it, and open a **draft** pull request against `main` with that title. Its body lists the pull requests the release includes, each linked, and explains why the bump is MAJOR, MINOR or PATCH by the table's row. Then stop.
 
-Every step stops the release when it fails, so nothing is pushed unless the tag was just made on the approved commit:
+Before anyone marks it ready, check that CI passed on the pull request, including the macOS and Windows packages, and that no tag for that version exists: `git ls-remote --tags origin "v$VERSION"` prints nothing.
 
-```sh
-APPROVED=<the full SHA the user agreed to>
-git fetch origin main --tags || { echo "Fetch failed: origin/main may be stale"; exit 1; }
-# main moved since the agreement: stop and ask again for the new commit.
-test "$(git rev-parse origin/main)" = "$APPROVED" || { echo "origin/main is no longer $APPROVED"; exit 1; }
-VERSION="$(git show "$APPROVED:apps/desktop/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')" || { echo "No version at $APPROVED"; exit 1; }
-# A tag of that name already here (local or fetched) means this version was tagged before: stop.
-git tag -a "v$VERSION" "$APPROVED" -m "Inset Shelf v$VERSION" || { echo "Couldn't create v$VERSION at $APPROVED"; exit 1; }
-test "$(git rev-parse "v$VERSION^{commit}")" = "$APPROVED" || { echo "v$VERSION doesn't point at $APPROVED"; exit 1; }
-test -z "$(git ls-remote --tags origin "refs/tags/v$VERSION")" || { echo "v$VERSION already exists on GitHub"; exit 1; }
-# Without --force, Git refuses to replace a tag someone else pushed meanwhile.
-git push origin "refs/tags/v$VERSION" || { echo "Push refused"; exit 1; }
-# ^{} peels the annotated tag to its commit.
-test "$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" = "$APPROVED" || { echo "v$VERSION on GitHub doesn't point at $APPROVED"; exit 1; }
-```
+## Publishing the release
 
-The tag goes on the approved SHA, never on whatever `origin/main` is when the command runs: two commits with the same version both pass the release workflow's tag check, so only this check keeps code nobody approved out of the update feed. Use annotated tags (`-a`): they record who tagged and when, which Git recommends for releases. A release started from the workflow's button gets a lightweight tag instead, which the workflow creates on the commit it builds before it starts building. The tag name is `v` plus the exact version; the release workflow fails when they differ. The workflow then builds, signs, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest, and offers it to nightly installs too. Tell the user to watch the **Release** workflow run, and report its result rather than assuming it passed.
+A person reviews the release PR, marks it ready and merges it. An agent does either only under the rule above. The merge's push to `main` starts the **Release** workflow, which:
 
-If pushing a tag is blocked in this environment (cloud sessions may only push their working branch), don't look for another way. Give the user the commands above to run themselves.
+1. checks that the push changed the version, that the version has no published release and is above the newest stable, and that its tag isn't on another commit. Otherwise it releases nothing and says why in a notice;
+2. tags the merged commit `vX.Y.Z` through the GitHub API, so of two commits with the same version only one gets it;
+3. builds and signs both platforms, publishes the release with its changelog, marks the highest `vX.Y.Z` as Latest and offers it to nightly installs too.
+
+Tell the user to watch that **Release** run, and report its result rather than assuming it passed.
+
+**If a step fails**, use **Re-run failed jobs** on that run. A re-run builds the same commit, even after `main` moved, and keeps the tag it made. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. Never start a new release of the same version another way, and never move its tag; if the commit itself needs a fix, release the next patch.
+
+A **dry run** of the stable channel rehearses a release from any branch: **Actions › Release › Run workflow**, channel `stable`, the version from `package.json`, and **Dry run** checked. It builds without the signing key and publishes nothing, and it only warns where a release would skip.
+
+The release can't be dry-run from a push to `main`, and the tagging step never runs in a dry run.

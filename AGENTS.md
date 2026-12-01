@@ -28,8 +28,8 @@ Commit messages follow Conventional Commits, with a scope where one fits (`feat(
 
 Before you bump a version, write a What's new entry, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
 
-There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: don't tag one per merged pull request, tag one when a batch is worth it.
+There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: merging a pull request that bumps `apps/desktop/package.json`'s `version` releases that commit to every installed app, and it can't be taken back. Prepare one when a batch is worth it, not per merged pull request.
 
-Create or push a stable `vX.Y.Z` tag only after the user explicitly agrees to that tag and commit in the current conversation: a pushed tag signs and publishes an update to every installed app, and it can't be taken back. Only the release workflow creates nightly tags.
-
-Never run the Release workflow with the channel `stable`. That run builds whatever `main` is when it starts, so it can't hold the commit the user approved. To release stable, use the tag script in the versioning skill after the user agrees, or tell the user to press the button themselves.
+- A version bump appears only in a release PR (`chore(release): prepare vX.Y.Z`), opened as a draft.
+- Merge a pull request that changes the desktop `version`, or mark it ready, only after the user explicitly agrees to that pull request and its head SHA in the current conversation. Pullfrog and other unattended agents never do either.
+- Never create, push, move or delete a release tag, and never run the Release workflow with the channel `stable` except as a dry run. The workflow makes every tag.

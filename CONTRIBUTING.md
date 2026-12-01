@@ -73,14 +73,21 @@ Only a maintainer can release. `.github/workflows/release.yml` publishes two cha
 
 ### Stable
 
-1. In a pull request, set `version` in `apps/desktop/package.json`.
-2. In the same pull request, add an entry for that version to `apps/desktop/src/main/shelf-whats-new.ts`. Say what changed, and add spotlight steps for any new control on the shelf. The tests fail until the entry exists.
-3. Merge the pull request to `main`.
-4. Open **Actions › Release › Run workflow** on `main`. Pick the channel **stable**, type the version from `package.json`, and run it.
+Merging a pull request that bumps `version` in `apps/desktop/package.json` releases that commit. Only a release PR bumps it.
 
-The run builds `main` as it is when the run starts, so start it before anything else merges. It stops when the typed version doesn't match `package.json`, or when that version already has a published release or its tag is on another commit. It first creates the `vX.Y.Z` tag on the commit it builds, then builds, signs and publishes the release, marks the newest version as **Latest** and offers it to nightly installs too. If a step fails after the tag exists, use **Re-run failed jobs** on that run: a re-run builds the same commit, even after `main` moved. That works for **Promote Latest** and **Update the nightly feed** at any time. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. A run that stopped before tagging, for example on a mistyped version, can simply be started again. Once the tag exists, the version belongs to that commit: if the build needs a code fix, release it as the next patch version. A **Dry run** of the stable channel builds any branch and publishes nothing. It checks the typed version too, but only warns when the version is already released.
+1. Open **Actions › Prepare release › Run workflow**. Leave the version blank to let the agent pick it, or type one, and add notes on what to lead with or leave out. Pullfrog's agent opens a draft pull request titled `chore(release): prepare vX.Y.Z` with the version bump, the What's new entry in `apps/desktop/src/main/shelf-whats-new.ts`, and a body that lists the included pull requests and explains the bump. It uses the credentials and model set in the Pullfrog console; the run's **model** field overrides the model once. When nothing users notice changed, it opens nothing and says why. You can also write the pull request by hand, following [Prepare a release PR](.agents/skills/versioning/SKILL.md#prepare-a-release-pr).
+2. Review the pull request: the version, the What's new wording and any spotlight steps. Wait for CI, including the macOS and Windows packages, then mark it ready and merge it.
+3. The merge's push to `main` starts the **Release** workflow. It tags the merged commit `vX.Y.Z`, then builds, signs and publishes the release, marks the newest version as **Latest** and offers it to nightly installs too.
 
-Instead of the button, you can tag the merged commit and push the tag, as in [Making the release](.agents/skills/versioning/SKILL.md#making-the-release-only-after-the-user-agreed). The pushed tag starts the same workflow. Pushes to `main` and pull requests only build and test, without secrets.
+A push that changes `package.json` without a new version, such as a dependency update, starts the workflow too, and it releases nothing. So does a version that already has a published release, isn't above the newest stable, or whose tag is on another commit; the run's notice says which.
+
+Keep Pullfrog's auto-merge setting off in its console. Pullfrog never merges a release PR or marks it ready, and its auto-merge would merge a ready pull request it approves.
+
+**Recovery.** If a step fails after the tag exists, use **Re-run failed jobs** on that run. A re-run builds the same commit, even after `main` moved. That works for **Promote Latest** and **Update the nightly feed** at any time. Publish needs the built files, which are kept for three days: if Publish failed and they are gone, use **Re-run all jobs** instead. Once the tag exists, the version belongs to that commit: if the build needs a code fix, release it as the next patch in a new release PR. Never push, move or delete a release tag; a pushed tag starts nothing.
+
+**Rehearsal.** Open **Actions › Release › Run workflow** on any branch, pick the channel **stable**, type the version from `package.json` and check **Dry run**. It builds without the signing key and publishes nothing, and it only warns where a release would skip. A stable run without **Dry run** stops in Resolve. Neither the push to `main` nor the tagging can be rehearsed.
+
+Pull requests are built and tested by `ci.yml`, without secrets.
 
 ### Nightly
 
