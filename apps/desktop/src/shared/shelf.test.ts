@@ -4,7 +4,6 @@ import { tagHex, tagOf } from "./colors";
 import {
   activeItems,
   applyOp,
-  archiveDateBucket,
   archivedItems,
   archivedSectionName,
   archivedSectionNames,
@@ -1558,24 +1557,7 @@ describe("archive", () => {
     expect(archivedItems(emptied.doc)).toHaveLength(0);
   });
 
-  it("classifies archived timestamps into date buckets", () => {
-    const now = new Date(2026, 9, 25, 14, 0, 0);
-
-    expect(
-      archiveDateBucket(new Date(2026, 9, 25, 8, 0, 0).toISOString(), now)
-    ).toBe("today");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 24, 23, 0, 0).toISOString(), now)
-    ).toBe("yesterday");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 22, 10, 0, 0).toISOString(), now)
-    ).toBe("week");
-    expect(
-      archiveDateBucket(new Date(2026, 9, 10, 10, 0, 0).toISOString(), now)
-    ).toBe("earlier");
-  });
-
-  it("filters, counts, and groups archived items by date bucket and section", () => {
+  it("filters, counts, and groups archived items by calendar day and section", () => {
     const now = new Date(2026, 9, 25, 14, 0, 0);
 
     const makeItem = (
@@ -1634,6 +1616,20 @@ describe("archive", () => {
           new Date(2026, 9, 22, 12, 0, 0).toISOString(),
           "Inbox"
         ),
+        makeItem(
+          15,
+          "Another yesterday note",
+          INBOX,
+          new Date(2026, 9, 24, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
+        makeItem(
+          16,
+          "Another date earlier this week",
+          INBOX,
+          new Date(2026, 9, 23, 8, 0, 0).toISOString(),
+          "Inbox"
+        ),
       ],
       schemaVersion: 3,
       sections: [
@@ -1643,8 +1639,10 @@ describe("archive", () => {
     };
 
     expect(archivedSectionNames(doc)).toStrictEqual(["Inbox", "Work"]);
-    expect(countArchivedMatches(doc, "note", now)).toBe(3);
-    expect(countArchivedMatches(doc, "", now)).toBe(0);
+    expect([
+      countArchivedMatches(doc, "note", now),
+      countArchivedMatches(doc, "", now),
+    ]).toStrictEqual([4, 0]);
 
     const workOnly = filterArchivedItems(doc, "", "Work", now);
 
@@ -1658,11 +1656,23 @@ describe("archive", () => {
       now
     );
 
-    expect(grouped.map((g) => g.bucket)).toStrictEqual([
-      "today",
-      "yesterday",
-      "week",
-      "earlier",
+    expect(grouped.map((group) => group.day)).toStrictEqual([
+      "2026-10-25",
+      "2026-10-24",
+      "2026-10-23",
+      "2026-10-22",
+      "2026-10-10",
+    ]);
+    expect(
+      grouped
+        .slice(0, 2)
+        .map((group) => [group.label, group.items.map((item) => item.id)])
+    ).toStrictEqual([
+      ["Today", [ItemIdSchema.parse(uuid(11))]],
+      [
+        "Yesterday",
+        [ItemIdSchema.parse(uuid(12)), ItemIdSchema.parse(uuid(15))],
+      ],
     ]);
   });
 });

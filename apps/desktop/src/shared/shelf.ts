@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { COLOR_HEX, isHexColor, nearestHue } from "./colors";
-import { isValidDay, matchesDue, parseSearch } from "./due";
+import { dateText, isoDay, isValidDay, matchesDue, parseSearch } from "./due";
 import { safeFileName } from "./local-path";
 import {
   isAppLink,
@@ -1853,59 +1853,11 @@ export const groupItems = (
   });
 };
 
-export type ArchiveDateBucket = "today" | "yesterday" | "week" | "earlier";
-
-export const ARCHIVE_BUCKET_ORDER: readonly ArchiveDateBucket[] = [
-  "today",
-  "yesterday",
-  "week",
-  "earlier",
-];
-
-export const ARCHIVE_BUCKET_LABELS: Readonly<
-  Record<ArchiveDateBucket, string>
-> = {
-  earlier: "Earlier",
-  today: "Today",
-  week: "This week",
-  yesterday: "Yesterday",
-};
-
 export interface ArchiveDateGroup {
-  readonly bucket: ArchiveDateBucket;
+  readonly day: string | null;
   readonly label: string;
   readonly items: readonly ShelfItem[];
 }
-
-const MS_PER_DAY = 86_400_000;
-
-/** Local calendar-day distance from an archived timestamp to `now`. */
-export const archiveDateBucket = (
-  archivedAt: string,
-  now: Date = new Date()
-): ArchiveDateBucket => {
-  const date = new Date(archivedAt);
-
-  if (Number.isNaN(date.getTime())) {
-    return "earlier";
-  }
-
-  const days = Math.round(
-    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
-      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
-      MS_PER_DAY
-  );
-
-  if (days <= 0) {
-    return "today";
-  }
-
-  if (days === 1) {
-    return "yesterday";
-  }
-
-  return days < 7 ? "week" : "earlier";
-};
 
 /** Archived items matching a query and optional section name, newest archived first. */
 export const filterArchivedItems = (
@@ -1968,31 +1920,45 @@ export const archivedSectionNames = (doc: ShelfDoc): readonly string[] =>
     ),
   ].toSorted((left, right) => left.localeCompare(right));
 
-/** Groups archived items (already sorted newest-first) into date buckets, omitting empty buckets. */
+/** Groups newest-first archive results by their local calendar day. */
 export const groupArchivedByDate = (
   items: readonly ShelfItem[],
   now: Date = new Date()
 ): readonly ArchiveDateGroup[] => {
-  const byBucket = new Map<ArchiveDateBucket, ShelfItem[]>();
+  const today = isoDay(now);
+
+  const yesterday = isoDay(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  );
+
+  const groups = new Map<
+    string | null,
+    { day: string | null; label: string; items: ShelfItem[] }
+  >();
 
   for (const item of items) {
-    const bucket = archiveDateBucket(item.archivedAt ?? "", now);
-    const list = byBucket.get(bucket);
+    const date = new Date(item.archivedAt ?? "");
+    const day = Number.isNaN(date.getTime()) ? null : isoDay(date);
+    const group = groups.get(day);
 
-    if (list === undefined) {
-      byBucket.set(bucket, [item]);
+    if (group === undefined) {
+      let label = "Unknown date";
+
+      if (day === today) {
+        label = "Today";
+      } else if (day === yesterday) {
+        label = "Yesterday";
+      } else if (day !== null) {
+        label = dateText(date, now, { weekday: true });
+      }
+
+      groups.set(day, { day, items: [item], label });
     } else {
-      list.push(item);
+      group.items.push(item);
     }
   }
 
-  return ARCHIVE_BUCKET_ORDER.flatMap((bucket) => {
-    const grouped = byBucket.get(bucket);
-
-    return grouped === undefined || grouped.length === 0
-      ? []
-      : [{ bucket, items: grouped, label: ARCHIVE_BUCKET_LABELS[bucket] }];
-  });
+  return [...groups.values()];
 };
 
 /** The words an item stands for when it is copied as text. */

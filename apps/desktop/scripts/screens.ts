@@ -7189,22 +7189,49 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+    },
+    check: async (page) => {
+      const row = page.getByRole("button", {
+        name: "Login screen: three things to fix before release",
+      });
+
+      if (
+        !(await row.evaluate((element) => element === document.activeElement))
+      ) {
+        return "ArrowDown should move keyboard focus to the open item";
+      }
+
+      if (
+        (await page
+          .locator("[data-archive-item] > button[aria-expanded=true]")
+          .count()) !== 1
+      ) {
+        return "Opening another item should close the previous item";
+      }
+
+      return (await row.getAttribute("aria-expanded")) === "true"
+        ? null
+        : "ArrowDown should open the focused item";
+    },
+    data: { view: archiveView() },
+    name: "archive-keyboard-expand",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
       await page
         .getByRole("button", { name: "Book the movers for Monday" })
         .click();
     },
     check: contrastCheck({
-      "date heading": "section[aria-label] > h2",
-      "detail meta": "main p",
-      "row meta":
-        "[data-archive-item] button:not([aria-current]) > div > span:nth-child(2)",
-      "row title":
-        "[data-archive-item] button:not([aria-current]) > div > span",
-      "selected row meta":
-        "[data-archive-item] button[aria-current] > div > span:nth-child(2)",
-      "selected row title":
-        "[data-archive-item] button[aria-current] > div > span",
-      "window title count": "header h1 span",
+      "archive time": "[data-archive-item] time",
+      "date heading": "main > div > section > h2",
+      "expanded note": "[id^=archive-detail-] > :first-child",
+      "row section": "[data-archive-section]",
+      "row title": "[data-archive-title]",
     }),
     data: { view: archiveView() },
     name: "archive-contrast",
@@ -7276,12 +7303,21 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
+    act: async (page) => {
+      await page
+        .getByRole("button", {
+          name: "Login screen: three things to fix before release",
+        })
+        .click();
+    },
     check: async (page) => {
       const off = await page.evaluate(() => {
-        const image = document.querySelector("main img");
+        const image = document.querySelector("[id^=archive-detail-] img");
 
         const pins = [
-          ...document.querySelectorAll("main span[style*='--pin-x']"),
+          ...document.querySelectorAll(
+            "[id^=archive-detail-] span[style*='--pin-x']"
+          ),
         ];
 
         if (!(image instanceof HTMLImageElement) || pins.length === 0) {
@@ -7355,6 +7391,15 @@ const SCENES: readonly Scene[] = [
         .filter((each) => each.call.startsWith("copy"))
         .map((each) => each.call);
 
+      if (
+        !(await page
+          .getByRole("status")
+          .filter({ hasText: "2 selected" })
+          .isVisible())
+      ) {
+        return "two selected notes should have bulk actions";
+      }
+
       return isDeepStrictEqual(copies, ["copyList"])
         ? null
         : `with two picked only Copy as List may copy, sent ${copies.join(", ")}`;
@@ -7366,7 +7411,7 @@ const SCENES: readonly Scene[] = [
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
-  archive: { height: 540, width: 780 },
+  archive: { height: 640, width: 596 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },

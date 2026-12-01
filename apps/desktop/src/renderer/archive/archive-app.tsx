@@ -1,7 +1,9 @@
 import {
   ArchiveIcon,
+  ArrowDown01Icon,
   Cancel01Icon,
   File01Icon,
+  MoreHorizontalIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -30,11 +32,10 @@ import type {
   ArchivedState,
   ArchiveWindowOp,
   ItemId,
-  Section,
   ShelfItem,
 } from "@shared/shelf";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { MouseEvent, RefObject } from "react";
+import type { MouseEvent, ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 
 import {
@@ -67,7 +68,6 @@ import { usePushedView } from "@/shared/use-pushed-view";
 import { WindowHeader, WindowTitle } from "@/shared/window-header";
 import { ConfirmDialog } from "@/shelf/confirm-dialog";
 import type { ConfirmRequest } from "@/shelf/confirm-dialog";
-import { whenText } from "@/shelf/format";
 import { DueSuggestions, NoMatches, withDueFilter } from "@/shelf/search-bar";
 import {
   rangePick,
@@ -99,6 +99,12 @@ const COPIED_MS = 1400;
 const NOTICE_MS = 1800;
 const UNDO_VISIBLE_MS = 6000;
 const ALL_SECTIONS = "__all__";
+const COLUMN = "mx-auto w-full max-w-[36rem] px-6 sm:px-8";
+
+const ARCHIVE_TIME = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 let archiveUndoCounter = 0;
 
@@ -120,11 +126,17 @@ const apply = (op: ArchiveWindowOp): void => {
 const itemCount = (count: number): string =>
   count === 1 ? "1 item" : `${count} items`;
 
-const revealItem = (id: ItemId): void => {
+const revealItem = (id: ItemId, focus = false): void => {
   requestAnimationFrame(() => {
-    document
-      .querySelector(`[data-archive-item="${id}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    const button = document.querySelector<HTMLButtonElement>(
+      `[data-archive-item="${id}"] > button`
+    );
+
+    if (focus) {
+      button?.focus({ preventScroll: true });
+    }
+
+    button?.scrollIntoView({ block: "nearest" });
   });
 };
 
@@ -187,18 +199,12 @@ interface ContextMenuState {
   readonly ids: readonly ItemId[];
 }
 
-const RowThumbnail = ({
-  item,
-  label,
-}: {
-  readonly item: ShelfItem;
-  readonly label: string;
-}) => {
+const RowThumbnail = ({ item }: { readonly item: ShelfItem }) => {
   if (item.kind === "image") {
     return (
       <img
-        alt={label}
-        className="bg-muted mt-0.5 size-9 shrink-0 rounded object-cover"
+        alt=""
+        className="bg-muted h-10 w-14 shrink-0 rounded-md object-cover"
         draggable={false}
         src={insetUrl.attachment(item.image.file)}
       />
@@ -207,7 +213,7 @@ const RowThumbnail = ({
 
   if (item.kind === "file") {
     return (
-      <span className="bg-muted text-muted-foreground mt-0.5 flex size-9 shrink-0 items-center justify-center rounded">
+      <span className="bg-muted text-foreground/65 flex size-9 shrink-0 items-center justify-center rounded-md">
         <HugeiconsIcon icon={File01Icon} size={16} />
       </span>
     );
@@ -217,34 +223,49 @@ const RowThumbnail = ({
 };
 
 const ArchiveRow = ({
+  detail,
   item,
   onContextMenu,
   onPick,
   onSelect,
   picked,
   sectionName,
-  selected,
 }: {
+  readonly detail: ReactNode;
   readonly item: ShelfItem;
-  /** Null when every row would show the same one. */
-  readonly sectionName: string | null;
-  readonly selected: boolean;
+  readonly sectionName: string;
   readonly picked: boolean;
   readonly onSelect: () => void;
   readonly onPick: (mode: "toggle" | "range") => void;
   readonly onContextMenu: (event: MouseEvent) => void;
 }) => {
   const label = archiveExcerpt(item);
+  const expanded = detail !== null;
+  const date = new Date(item.archivedAt ?? "");
+  const time = Number.isNaN(date.getTime()) ? null : ARCHIVE_TIME.format(date);
 
   return (
-    <li data-archive-item={item.id}>
+    <li
+      className={cn(
+        "relative rounded-lg border border-transparent",
+        expanded &&
+          "bg-muted/65 border-border grid grid-cols-[minmax(0,1fr)_auto]",
+        picked &&
+          !expanded &&
+          "bg-primary/10 border-primary/25 dark:bg-primary/20"
+      )}
+      data-archive-item={item.id}
+    >
       <button
-        aria-current={selected ? "true" : undefined}
+        aria-controls={expanded ? `archive-detail-${item.id}` : undefined}
+        aria-expanded={expanded}
+        aria-label={item.done ? `${label} (checked)` : label}
+        aria-pressed={picked || undefined}
         className={cn(
-          "focus-visible:ring-ring/50 relative flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2",
-          selected || picked
-            ? "bg-primary/20 dark:bg-primary/35"
-            : "hover:bg-foreground/[0.05]"
+          "group focus-visible:ring-ring/60 relative flex w-full items-center gap-3 rounded-lg px-4 text-left outline-none select-none focus-visible:ring-2",
+          expanded
+            ? "col-start-1 row-start-1 h-11"
+            : "hover:bg-foreground/[0.045] py-2.5"
         )}
         onClick={(event) => {
           const toggle = isMac ? event.metaKey : event.ctrlKey;
@@ -263,33 +284,48 @@ const ArchiveRow = ({
         }}
         type="button"
       >
-        {/* A column for the colour, kept when there is none, so every row's words line up. */}
-        <span className="mt-1.5 flex size-2 shrink-0">
-          <TagDot className="size-2" item={item} />
-        </span>
-        <RowThumbnail item={item} label={label} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <TagDot className="absolute top-3.5 left-0 h-4 w-0.5" item={item} />
+        {expanded ? null : <RowThumbnail item={item} />}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {expanded ? null : (
+            <span
+              className={cn(
+                "line-clamp-2 text-sm leading-snug font-medium break-words",
+                item.done && "text-foreground/70 line-through"
+              )}
+              data-archive-title
+            >
+              {label}
+            </span>
+          )}
           <span
-            className={cn(
-              "line-clamp-2 text-sm leading-snug break-words",
-              item.done && "text-foreground/65 line-through"
-            )}
+            className="text-foreground/65 truncate text-xs"
+            data-archive-section
           >
-            {label}
-            {item.done ? <span className="sr-only"> (checked)</span> : null}
+            {sectionName}
           </span>
-          <span className="text-foreground/65 flex items-center gap-1.5 text-xs">
-            {sectionName === null ? null : (
-              <span className="min-w-0 truncate">{sectionName}</span>
-            )}
-            {item.archivedAt === undefined ? null : (
-              <span className="ml-auto shrink-0 tabular-nums">
-                {whenText(item.archivedAt)}
-              </span>
-            )}
-          </span>
-        </div>
+        </span>
+        {time === null ? null : (
+          <time
+            className="text-foreground/65 shrink-0 text-xs tabular-nums"
+            dateTime={item.archivedAt}
+          >
+            {time}
+          </time>
+        )}
+        <HugeiconsIcon
+          aria-hidden="true"
+          className={cn(
+            "text-foreground/55 shrink-0",
+            expanded
+              ? "rotate-180"
+              : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+          )}
+          icon={ArrowDown01Icon}
+          size={14}
+        />
       </button>
+      {detail}
     </li>
   );
 };
@@ -311,7 +347,7 @@ const ArchiveSearchHeader = ({
   readonly onSectionChange: (section: string | null) => void;
   readonly onClearSection: () => void;
 }) => (
-  <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+  <div className={cn(COLUMN, "flex items-center gap-2 pt-3 pb-3")}>
     <div className="min-w-0 flex-1">
       <InputGroup brand>
         <InputGroupAddon>
@@ -334,7 +370,7 @@ const ArchiveSearchHeader = ({
               }
             }
           }}
-          placeholder="Search archive or due:today"
+          placeholder="Search Archive"
           ref={searchRef}
           type="text"
           value={query}
@@ -365,7 +401,7 @@ const ArchiveSearchHeader = ({
       >
         <SelectTrigger
           aria-label="Filter by section"
-          className="h-8 w-40 shrink-0 text-xs"
+          className="h-8 max-w-[40%] shrink-0 text-xs"
         >
           <SelectValue placeholder="All sections" />
         </SelectTrigger>
@@ -382,176 +418,48 @@ const ArchiveSearchHeader = ({
   </div>
 );
 
-const ArchiveListPane = ({
+const ArchiveLog = ({
   activeSectionFilter,
-  effectiveSelectedId,
-  filtering,
   groups,
-  onClearFilters,
-  onContextMenu,
-  onPick,
-  onQueryChange,
-  onSelect,
-  picked,
+  onClear,
+  onDueChoose,
   query,
-  sections,
-  showSection,
+  renderRow,
 }: {
-  readonly query: string;
-  /** The archive holds more than one section, and no filter picks one. */
-  readonly showSection: boolean;
   readonly activeSectionFilter: string | null;
-  readonly filtering: boolean;
   readonly groups: readonly ArchiveDateGroup[];
-  readonly sections: readonly Section[];
-  readonly effectiveSelectedId: ItemId | null;
-  readonly picked: readonly ItemId[];
-  readonly onQueryChange: (next: string) => void;
-  readonly onClearFilters: () => void;
-  readonly onSelect: (id: ItemId) => void;
-  readonly onPick: (id: ItemId, mode: "toggle" | "range") => void;
-  readonly onContextMenu: (item: ShelfItem, event: MouseEvent) => void;
+  readonly onClear: () => void;
+  readonly onDueChoose: (filter: Parameters<typeof withDueFilter>[1]) => void;
+  readonly query: string;
+  readonly renderRow: (item: ShelfItem) => ReactNode;
 }) => {
-  const showNoMatches =
-    groups.length === 0 && parseSearch(query).pendingDue === null && filtering;
+  const hasFilter = query.trim() !== "" || activeSectionFilter !== null;
+
+  const noResults =
+    groups.length === 0 && parseSearch(query).pendingDue === null && hasFilter;
 
   return (
-    <div className="shelf-list flex w-72 shrink-0 flex-col overflow-y-auto border-r px-2 py-2 sm:w-80">
-      <DueSuggestions
-        onChoose={(filter) => {
-          onQueryChange(withDueFilter(query, filter));
-        }}
-        query={query}
-      />
-      {showNoMatches ? (
-        <NoMatches
-          onClear={onClearFilters}
-          query={query.trim() === "" ? (activeSectionFilter ?? "") : query}
-        />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {groups.map((group) => (
-            <section aria-label={group.label} key={group.bucket}>
-              <h2 className="text-foreground/65 px-2 pb-1 text-xs font-medium">
-                {group.label}
-              </h2>
-              <ul className="flex flex-col gap-0.5">
-                {group.items.map((item) => (
-                  <ArchiveRow
-                    item={item}
-                    key={item.id}
-                    onContextMenu={(event) => {
-                      onContextMenu(item, event);
-                    }}
-                    onPick={(mode) => {
-                      onPick(item.id, mode);
-                    }}
-                    onSelect={() => {
-                      onSelect(item.id);
-                    }}
-                    picked={picked.includes(item.id)}
-                    sectionName={
-                      showSection ? archivedSectionName(item, sections) : null
-                    }
-                    selected={effectiveSelectedId === item.id}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-const ArchiveInspectorPane = ({
-  copiedId,
-  now,
-  onCopy,
-  onCopyDetails,
-  onCopyList,
-  onCopySource,
-  onCopyWithLink,
-  onDelete,
-  onRestore,
-  pickedItems,
-  sections,
-  selected,
-}: {
-  readonly pickedItems: readonly ShelfItem[];
-  readonly selected: ShelfItem | undefined;
-  readonly sections: readonly Section[];
-  readonly copiedId: ItemId | null;
-  readonly now: Date;
-  readonly onCopy: (id: ItemId) => void;
-  readonly onCopyDetails: (id: ItemId) => void;
-  readonly onCopyWithLink: (id: ItemId) => void;
-  readonly onCopySource: (id: ItemId) => void;
-  readonly onCopyList: (items: readonly ShelfItem[]) => void;
-  readonly onRestore: (ids: readonly ItemId[]) => void;
-  readonly onDelete: (ids: readonly ItemId[]) => void;
-}) => {
-  if (pickedItems.length > 1) {
-    return (
-      <ArchiveMultiSelect
-        count={pickedItems.length}
-        onCopyList={() => {
-          onCopyList(pickedItems);
-        }}
-        onDelete={() => {
-          onDelete(pickedItems.map((item) => item.id));
-        }}
-        onRestore={() => {
-          onRestore(pickedItems.map((item) => item.id));
-        }}
-      />
-    );
-  }
-
-  if (selected === undefined) {
-    return (
-      <div className="text-muted-foreground flex flex-1 items-center justify-center p-6 text-xs">
-        Select an archived item to inspect it
+    <main className="min-h-0 flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto">
+      <div className={cn(COLUMN, "flex flex-col gap-5 pt-5 pb-8")}>
+        <DueSuggestions onChoose={onDueChoose} query={query} />
+        {noResults ? (
+          <NoMatches
+            onClear={onClear}
+            query={query.trim() === "" ? (activeSectionFilter ?? "") : query}
+          />
+        ) : null}
+        {groups.map((group) => (
+          <section aria-label={group.label} key={group.day ?? "unknown"}>
+            <h2 className="text-foreground/70 border-b pb-2 pl-4 text-xs font-semibold">
+              {group.label}
+            </h2>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {group.items.map(renderRow)}
+            </ul>
+          </section>
+        ))}
       </div>
-    );
-  }
-
-  return (
-    <ArchiveDetail
-      copied={copiedId === selected.id}
-      item={selected}
-      key={selected.id}
-      now={now}
-      onCopy={() => {
-        onCopy(selected.id);
-      }}
-      onCopyDetails={() => {
-        onCopyDetails(selected.id);
-      }}
-      onCopySource={() => {
-        onCopySource(selected.id);
-      }}
-      onCopyWithLink={() => {
-        onCopyWithLink(selected.id);
-      }}
-      onDelete={() => {
-        onDelete([selected.id]);
-      }}
-      onDragOut={() => {
-        api.startDrag(selected.id);
-      }}
-      onOpenLink={(url) => {
-        api.openLink({ id: selected.id, url });
-      }}
-      onReopenWindow={(window) => {
-        api.reopenWindow({ id: selected.id, windowId: window.id });
-      }}
-      onRestore={() => {
-        onRestore([selected.id]);
-      }}
-      sectionName={archivedSectionName(selected, sections)}
-    />
+    </main>
   );
 };
 
@@ -640,18 +548,16 @@ const handleArchiveKeyDown = (
 };
 
 const EmptyArchiveState = () => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
-    <HugeiconsIcon
-      className="text-muted-foreground/60"
-      icon={ArchiveIcon}
-      size={28}
-    />
-    <p className="text-sm font-medium">No archived notes</p>
-    <p className="text-foreground/65 max-w-72 text-xs leading-relaxed">
-      Press <kbd className="font-sans font-medium">A</kbd> on any note on the
-      shelf, or archive checked items from a section menu to keep them here.
+  <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-8 text-center">
+    <span className="bg-muted text-foreground/65 flex size-12 items-center justify-center rounded-xl">
+      <HugeiconsIcon aria-hidden="true" icon={ArchiveIcon} size={23} />
+    </span>
+    <h2 className="text-base font-semibold">No archived notes</h2>
+    <p className="text-foreground/65 max-w-72 text-sm leading-relaxed">
+      Press <kbd className="font-sans font-medium">A</kbd> on a shelf item to
+      archive it.
     </p>
-  </div>
+  </main>
 );
 
 const ArchiveContextMenu = ({
@@ -739,7 +645,12 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
   const [query, setQuery] = useState("");
   const [sectionFilter, setSectionFilter] = useState<string | null>(null);
   const [handledQuerySeq, setHandledQuerySeq] = useState(0);
-  const [selectedId, setSelectedId] = useState<ItemId | null>(null);
+
+  const [selection, setSelection] = useState<{
+    readonly id: ItemId;
+    readonly expanded: boolean;
+  } | null>(null);
+
   const [picked, setPicked] = useState<readonly ItemId[]>([]);
   const [anchorId, setAnchorId] = useState<ItemId | null>(null);
   const [copiedId, setCopiedId] = useExpiringState<ItemId>(COPIED_MS);
@@ -769,9 +680,23 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
   const ids = filtered.map((item) => item.id);
   // Only the picks the list shows: an action never reaches a note the search or section filter hides.
   const shownPicks = visiblePicks(picked, ids);
-  const effectiveSelectedId = resolveSelectedId(shownPicks, selectedId, ids);
-  const selected = filtered.find((item) => item.id === effectiveSelectedId);
-  const pickedItems = filtered.filter((item) => picked.includes(item.id));
+
+  const effectiveSelectedId = resolveSelectedId(
+    shownPicks,
+    selection?.id ?? null,
+    ids
+  );
+
+  const targetId =
+    shownPicks.length === 0 ? selection?.id : effectiveSelectedId;
+
+  const selected = filtered.find((item) => item.id === targetId);
+  const pickedItems = filtered.filter((item) => shownPicks.includes(item.id));
+
+  const expanded =
+    shownPicks.length === 1 || selection?.expanded === true
+      ? selected
+      : undefined;
 
   const copyItem = (id: ItemId): void => {
     void runCopy(
@@ -807,15 +732,25 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
     );
   };
 
+  const selectAfterRemoval = (list: readonly ItemId[]): void => {
+    const next = selectionAfterRemoval(ids, list);
+
+    setPicked([]);
+    setSelection(next === null ? null : { expanded: true, id: next });
+    setAnchorId(next);
+
+    if (next !== null) {
+      revealItem(next, true);
+    }
+  };
+
   const restoreItems = (list: readonly ItemId[]): void => {
     if (list.length === 0) {
       return;
     }
 
     const states = archivedStates(doc, list);
-
-    setPicked([]);
-    setSelectedId(selectionAfterRemoval(ids, list));
+    selectAfterRemoval(list);
 
     for (const batch of idBatches(list)) {
       apply({ ids: batch, type: "unarchive" });
@@ -857,8 +792,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
     }
 
     const run = (): void => {
-      setPicked([]);
-      setSelectedId(selectionAfterRemoval(ids, list));
+      selectAfterRemoval(list);
 
       for (const id of list) {
         apply({ id, type: "remove" });
@@ -938,7 +872,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       description: `All ${itemCount(allArchived.length)} in the archive and their files will be permanently deleted. This can’t be undone.`,
       run: () => {
         setPicked([]);
-        setSelectedId(null);
+        setSelection(null);
         setUndoStack([]);
         apply({ type: "emptyArchive" });
         toast.success("Archive emptied", { duration: NOTICE_MS });
@@ -970,7 +904,7 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
     if (mode === "range") {
       setPicked(rangePick(ids, anchorId ?? effectiveSelectedId, id));
     } else {
-      setPicked(togglePick(ids, picked, effectiveSelectedId, id));
+      setPicked(togglePick(ids, shownPicks, selected?.id ?? null, id));
       setAnchorId(id);
     }
   };
@@ -1068,12 +1002,16 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       restoreItems,
       step: (offset) => {
         setPicked([]);
-        const next = stepSelection(ids, effectiveSelectedId, offset);
+
+        const next =
+          expanded === undefined && effectiveSelectedId !== null
+            ? effectiveSelectedId
+            : stepSelection(ids, effectiveSelectedId, offset);
 
         if (next !== null) {
-          setSelectedId(next);
+          setSelection({ expanded: true, id: next });
           setAnchorId(next);
-          revealItem(next);
+          revealItem(next, true);
         }
       },
     });
@@ -1092,6 +1030,85 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       ? []
       : filtered.filter((item) => contextMenu.ids.includes(item.id));
 
+  const detail =
+    expanded === undefined ? null : (
+      <ArchiveDetail
+        copied={copiedId === expanded.id}
+        item={expanded}
+        now={now}
+        onCopy={() => {
+          copyItem(expanded.id);
+        }}
+        onCopyDetails={() => {
+          copyDetailsOf(expanded.id);
+        }}
+        onCopySource={() => {
+          void runCopy(
+            async () => await api.copySource(expanded.id),
+            () => {
+              setCopiedId(expanded.id);
+              toast.success("Copied source", { duration: NOTICE_MS });
+            }
+          );
+        }}
+        onCopyWithLink={() => {
+          copyWithLinkOf(expanded.id);
+        }}
+        onDelete={() => {
+          deleteItems([expanded.id]);
+        }}
+        onDragOut={() => {
+          api.startDrag(expanded.id);
+        }}
+        onOpenLink={(url) => {
+          api.openLink({ id: expanded.id, url });
+        }}
+        onReopenWindow={(window) => {
+          api.reopenWindow({ id: expanded.id, windowId: window.id });
+        }}
+        onRestore={() => {
+          restoreItems([expanded.id]);
+        }}
+      />
+    );
+
+  const renderRow = (item: ShelfItem) => (
+    <ArchiveRow
+      detail={expanded?.id === item.id ? detail : null}
+      item={item}
+      key={item.id}
+      onContextMenu={(event) => {
+        const several = shownPicks.length > 1 && shownPicks.includes(item.id);
+
+        if (!several) {
+          setPicked([]);
+          setSelection({ expanded: true, id: item.id });
+          setAnchorId(item.id);
+        }
+
+        setContextMenu({
+          ids: several ? shownPicks : [item.id],
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }}
+      onPick={(mode) => {
+        pick(item.id, mode);
+      }}
+      onSelect={() => {
+        setPicked([]);
+        setSelection({
+          expanded: expanded?.id !== item.id,
+          id: item.id,
+        });
+        setAnchorId(item.id);
+        revealItem(item.id);
+      }}
+      picked={shownPicks.includes(item.id)}
+      sectionName={archivedSectionName(item, doc.sections)}
+    />
+  );
+
   return (
     <div
       className={cn(
@@ -1100,108 +1117,83 @@ const ArchiveWorkspace = ({ view }: { readonly view: ArchiveView }) => {
       )}
     >
       <WindowHeader>
-        <WindowTitle>
-          Archive
-          {allArchived.length > 0 ? (
-            <span className="text-foreground/65 ml-1.5 font-normal tabular-nums">
-              {allArchived.length}
-            </span>
-          ) : null}
-        </WindowTitle>
+        <WindowTitle>Archive</WindowTitle>
         {allArchived.length > 0 ? (
           <div className={cn("flex items-center", isMac && "ml-auto pr-3")}>
-            <Button onClick={emptyArchive} size="xs" variant="quiet">
-              Empty Archive
-            </Button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label="Archive options"
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={emptyArchive} variant="destructive">
+                  Empty Archive
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         ) : null}
       </WindowHeader>
 
-      {allArchived.length === 0 ? (
-        <EmptyArchiveState />
-      ) : (
-        <>
-          <ArchiveSearchHeader
-            activeSectionFilter={activeSectionFilter}
-            onClearSection={() => {
-              setPicked([]);
-            }}
-            onQueryChange={setQuery}
-            onSectionChange={setSectionFilter}
-            query={query}
-            searchRef={searchRef}
-            sections={sections}
-          />
-          <div className="flex min-h-0 flex-1">
-            <ArchiveListPane
+      <div className="bg-background flex min-h-0 flex-1 flex-col">
+        {allArchived.length === 0 ? (
+          <EmptyArchiveState />
+        ) : (
+          <>
+            <div className="border-b">
+              <ArchiveSearchHeader
+                activeSectionFilter={activeSectionFilter}
+                onClearSection={() => {
+                  setPicked([]);
+                }}
+                onQueryChange={setQuery}
+                onSectionChange={setSectionFilter}
+                query={query}
+                searchRef={searchRef}
+                sections={sections}
+              />
+              {pickedItems.length > 1 ? (
+                <div className={COLUMN}>
+                  <ArchiveMultiSelect
+                    count={pickedItems.length}
+                    onCopyList={() => {
+                      copyArchiveList(pickedItems);
+                    }}
+                    onDelete={() => {
+                      deleteItems(shownPicks);
+                    }}
+                    onRestore={() => {
+                      restoreItems(shownPicks);
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <ArchiveLog
               activeSectionFilter={activeSectionFilter}
-              effectiveSelectedId={effectiveSelectedId}
-              filtering={query.trim() !== "" || activeSectionFilter !== null}
               groups={groups}
-              onClearFilters={() => {
+              onClear={() => {
                 setQuery("");
                 setSectionFilter(null);
-                searchRef.current?.focus();
-              }}
-              onContextMenu={(item, event) => {
-                const several =
-                  shownPicks.length > 1 && shownPicks.includes(item.id);
-
-                if (!several) {
-                  setPicked([]);
-                  setSelectedId(item.id);
-                  setAnchorId(item.id);
-                }
-
-                setContextMenu({
-                  ids: several ? shownPicks : [item.id],
-                  x: event.clientX,
-                  y: event.clientY,
-                });
-              }}
-              onPick={pick}
-              onQueryChange={(next) => {
-                setQuery(next);
-                searchRef.current?.focus();
-              }}
-              onSelect={(id) => {
                 setPicked([]);
-                setSelectedId(id);
-                setAnchorId(id);
+                searchRef.current?.focus();
               }}
-              picked={picked}
+              onDueChoose={(filter) => {
+                setQuery(withDueFilter(query, filter));
+                searchRef.current?.focus();
+              }}
               query={query}
-              sections={doc.sections}
-              showSection={sections.length > 1 && activeSectionFilter === null}
+              renderRow={renderRow}
             />
-            {/* The list sits on the window's material; the item reads on an opaque page, as in Mail and Notes. */}
-            <main className="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
-              <ArchiveInspectorPane
-                copiedId={copiedId}
-                now={now}
-                onCopy={copyItem}
-                onCopyDetails={copyDetailsOf}
-                onCopyList={copyArchiveList}
-                onCopySource={(id) => {
-                  void runCopy(
-                    async () => await api.copySource(id),
-                    () => {
-                      setCopiedId(id);
-                      toast.success("Copied source", { duration: NOTICE_MS });
-                    }
-                  );
-                }}
-                onCopyWithLink={copyWithLinkOf}
-                onDelete={deleteItems}
-                onRestore={restoreItems}
-                pickedItems={pickedItems}
-                sections={doc.sections}
-                selected={selected}
-              />
-            </main>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
 
       <ArchiveContextMenu
         contextMenu={contextMenu}

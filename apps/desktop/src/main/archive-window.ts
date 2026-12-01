@@ -7,9 +7,9 @@ import { keepOnTop } from "./keep-on-top";
 import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
-const WIDTH = 780;
-const HEIGHT = 540;
-const MIN_WIDTH = 520;
+const WIDTH = 596;
+const HEIGHT = 640;
+const MIN_WIDTH = 440;
 const MIN_HEIGHT = 380;
 
 const isMac = process.platform === "darwin";
@@ -26,7 +26,7 @@ export interface ArchiveWindow {
 
 /**
  * The Archive window: resizable, floating one level above the shelf so it is
- * never covered by it, showing archived notes in a searchable two-pane view.
+ * never covered by it, showing archived notes in a searchable log.
  */
 export const createArchiveWindow = (options: {
   readonly preload: string;
