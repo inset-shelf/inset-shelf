@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { setImmediate } from "node:timers/promises";
 
-import type { ScreenshotView } from "@shared/contracts";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -24,7 +23,7 @@ import {
   SHOT_CHANGED,
   SHOT_LANDING,
 } from "./screenshot-saves";
-import type { Shot } from "./screenshot-saves";
+import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 
@@ -87,7 +86,7 @@ const setup = (options: { readonly minutesAgo?: number } = {}) => {
   const events: string[] = [];
   const disk: ShelfDoc[] = [];
   const deleted: string[] = [];
-  let view: ScreenshotView | null = null;
+  let view: ShotView | null = null;
   let held = false;
 
   const controller = createShelfController({

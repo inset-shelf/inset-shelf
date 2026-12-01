@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { activeItems } from "./shelf";
 import type { ItemGroup, ItemId, ShelfDoc, ShelfItem } from "./shelf";
 import { serviceOfHost, sourceLabel } from "./web-source";
 import { withoutAppName } from "./window-title";
@@ -234,13 +235,13 @@ const fromHere = (item: ShelfItem, front: PlaceSource): boolean =>
   (item.context !== null && samePlace(item.context, front) !== null) ||
   item.windows.some((window) => samePlace(window, front) !== null);
 
-/** The open items from the front window, in shelf order. Done items and attachments, which hold no source, add nothing. */
+/** The open items from the front window, in shelf order. Done and archived items, and attachments, which hold no source, add nothing. */
 export const itemsFrom = (
   doc: ShelfDoc,
   front: PlaceSource
 ): readonly ItemId[] =>
   doc.sections.flatMap((section) =>
-    doc.items
+    activeItems(doc)
       .filter(
         (item) =>
           item.sectionId === section.id && !item.done && fromHere(item, front)
@@ -262,7 +263,7 @@ export const hereOf = (
 
 /** Some open item has a source to match, so the front window is worth reading at all. An empty shelf costs nothing. */
 export const hasPlaces = (doc: ShelfDoc): boolean =>
-  doc.items.some(
+  activeItems(doc).some(
     (item) => !item.done && (item.context !== null || item.windows.length > 0)
   );
 
@@ -273,7 +274,7 @@ export const hasPlaces = (doc: ShelfDoc): boolean =>
  */
 export const holdsPagesFrom = (doc: ShelfDoc, app: string | null): boolean =>
   app !== null &&
-  doc.items.some(
+  activeItems(doc).some(
     (item) =>
       !item.done &&
       ((item.context?.app === app &&

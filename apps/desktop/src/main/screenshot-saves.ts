@@ -8,6 +8,7 @@ import type {
   Attachment,
   AttachmentId,
   ItemId,
+  SectionId,
   ShelfItem,
 } from "@shared/shelf";
 
@@ -64,14 +65,27 @@ export interface Shot {
   readonly heightPx: number;
 }
 
+/** What the card shows of its screenshot and its save; the composer beside it adds the sections and keys. */
+export type ShotView = Omit<
+  ScreenshotView,
+  "activeSectionId" | "sections" | "shortcuts"
+>;
+
+/** The composer's words and section, which go with the screenshot when it becomes an item of its own. */
+export interface ShotCaption {
+  readonly note?: string;
+  readonly sectionId?: SectionId;
+}
+
 /** The card window, as the save path drives it. */
 export interface ShotCard {
-  readonly show: (view: ScreenshotView) => void;
-  readonly hide: () => void;
+  readonly show: (view: ShotView) => void;
+  /** `returnFocus` false when the user goes on in another window. */
+  readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   /** Stops its time until it hides. */
   readonly hold: () => void;
   readonly isVisible: () => boolean;
-  readonly view: () => ScreenshotView | null;
+  readonly view: () => ShotView | null;
   readonly update: (
     change: Partial<Pick<ScreenshotView, "target" | "save">>
   ) => void;
@@ -85,8 +99,8 @@ export interface ShotSavesDeps<S extends Shot> {
   readonly selection: () => ItemId | null;
   readonly shelfVisible: () => boolean;
   readonly now: () => number;
-  /** Makes the screenshot an item in the section new items go to; null when the shelf refuses it. Throws when its file can't be written. */
-  readonly addItem: (shot: S) => Promise<ItemId | null>;
+  /** Makes the screenshot an item with the caption's words, in its section or the one new items go to; null when the shelf refuses it. Throws when its file can't be written. */
+  readonly addItem: (shot: S, caption: ShotCaption) => Promise<ItemId | null>;
   /** Attaches the screenshot to an item. Throws when its file can't be written. */
   readonly attach: (shot: S, id: ItemId) => Promise<AttachResult>;
   /**
@@ -96,10 +110,11 @@ export interface ShotSavesDeps<S extends Shot> {
    * nothing, and leaves the row, when the item can't take it.
    */
   readonly rowToAttachment: (row: ItemId, id: ItemId) => AttachResult;
-  /** Makes the screenshot attached to `id` an item of its own, the same way; null when the shelf refuses it, and the attachment stays. */
+  /** Makes the screenshot attached to `id` an item of its own with the caption, the same way; null when the shelf refuses it, and the attachment stays. */
   readonly attachmentToRow: (
     id: ItemId,
-    attachment: AttachmentId
+    attachment: AttachmentId,
+    caption: ShotCaption
   ) => ItemId | null;
   /** The write of every change so far, however long the disk takes: how it ended. The card's wait for it has a limit, the write has none. */
   readonly persisted: () => Promise<WriteResult>;
@@ -169,6 +184,8 @@ interface Held<S extends Shot> {
   placed: Placement | null;
   /** A save is under way: a second click waits for it. */
   saving: boolean;
+  /** What Add to Shelf last sent from the composer: a Retry, or a move from an item to a row of its own, makes the item with it. */
+  caption: ShotCaption;
   /** The item Add to “…” last tried: its Retry stands only while the card still names it. */
   tried: ItemId | null;
   /** The write the newest save waits or waited for: only its refusal may still change what the card says of that save. */
@@ -406,9 +423,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    * holds, a write on its way holds or the user changed; `free` turned those
    * presses away in this same turn.
    */
-  const toRow = (at: Standing): ItemId | null =>
+  const toRow = (at: Standing, caption: ShotCaption): ItemId | null =>
     at.state === "placed" && at.placed.to === "item"
-      ? deps.attachmentToRow(at.placed.item, at.placed.attachment)
+      ? deps.attachmentToRow(at.placed.item, at.placed.attachment, caption)
       : null;
 
   /** The same move the other way: the screenshot's own row becomes an attachment of `id`. */
@@ -523,13 +540,18 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   return {
-    /** Add to Shelf: the screenshot as a new item; Retry makes it again if its row was deleted meanwhile. */
-    addToShelf: async (seq: number): Promise<ItemId | null> => {
+    /** Add to Shelf: the screenshot as a new item with the composer's caption; Retry makes it again if its row was deleted meanwhile. */
+    addToShelf: async (
+      seq: number,
+      caption: ShotCaption = {}
+    ): Promise<ItemId | null> => {
       const now = ready(seq, "shelf");
 
       if (now === null) {
         return null;
       }
+
+      now.caption = caption;
 
       return await save(now, "shelf", async () => {
         const at = placement(now);
@@ -539,7 +561,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         }
 
         // Nowhere yet, its picture is written and it is added; on an item, it moves from there.
-        const id = at === null ? await deps.addItem(now.shot) : toRow(at);
+        const id =
+          at === null
+            ? await deps.addItem(now.shot, now.caption)
+            : toRow(at, now.caption);
+
         const row = id === null ? undefined : deps.item(id);
 
         if (row === undefined) {
@@ -623,11 +649,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** The card's screenshot, while it is the newest. */
     current: (seq: number): S | null => current(seq)?.shot ?? null,
 
-    /** The card is done with its screenshot (copied, saved elsewhere, dismissed): it goes. */
-    done: (shot: S): void => {
+    /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
+    done: (shot: S, options?: { readonly returnFocus?: boolean }): void => {
       if (held?.shot === shot) {
         held = null;
-        card.hide();
+        card.hide(options);
       }
     },
 
@@ -635,7 +661,14 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
     /** A new screenshot: the card shows it, and the last one is forgotten. */
     show: (shot: S): void => {
-      held = { placed: null, saving: false, shot, tried: null, write: null };
+      held = {
+        caption: {},
+        placed: null,
+        saving: false,
+        shot,
+        tried: null,
+        write: null,
+      };
       card.show({
         heightPx: shot.heightPx,
         imageUrl: deps.imageUrl(shot),
