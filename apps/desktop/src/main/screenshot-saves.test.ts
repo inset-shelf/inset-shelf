@@ -1291,24 +1291,27 @@ describe("a save that gave up waiting while its write was still on its way", () 
         state: "failed",
       },
       saved: [],
-      stored: { note: "", sectionId: first },
+      stored: { sectionId: first, text: "" },
     });
 
     card.failWrites({ ok: true });
 
     await expect(card.saves.addToShelf(1, caption)).resolves.toBe(row);
-    expect(card.controller.stored(row)).toMatchObject(caption);
+    expect(card.controller.stored(row)).toMatchObject({
+      sectionId: caption.sectionId,
+      text: caption.note,
+    });
     expect(card.view()).toBeNull();
   });
 
-  it("goes once that write lands, though a title the user gave its row since is still on its way", async () => {
+  it("goes once that write lands, though a description the user gave its row since is still on its way", async () => {
     const { card, end } = await waitedOut("shelf");
     const endLater = card.holdWrite();
 
     card.controller.apply({
+      description: "Banner",
       id: rowOf(card),
-      title: "Banner",
-      type: "setTitle",
+      type: "setDescription",
     });
     end({ ok: true });
     await turn();
@@ -1996,12 +1999,14 @@ describe("a drop that reaches main after the composer said something newer", () 
 
     const row = rowOf(card);
 
+    const saved = { sectionId: first, text: "the red banner" };
+
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.toBe(row);
     expect({
       rows: card.images(),
       stored: card.controller.stored(row),
       view: card.view(),
-    }).toMatchObject({ rows: [newer], stored: newer, view: null });
+    }).toMatchObject({ rows: [saved], stored: saved, view: null });
   });
 
   it("makes its row with the words Add to Shelf last sent, when that press placed nothing and an older drag is dropped on the shelf", async () => {
@@ -2017,7 +2022,7 @@ describe("a drop that reaches main after the composer said something newer", () 
     card.failAttachments(null);
 
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
-    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ text: "the red banner" }]);
   });
 });
 
@@ -2174,7 +2179,7 @@ describe("what a drop off any item tells who asked, Quick Capture too", () => {
     expect(card.view()).toBeNull();
   });
 
-  it("says the screenshot wasn't added when its write is refused, and the card stays to say why", async () => {
+  it("says the screenshot wasn't added when its write is refused, with the card and the drag's copy kept", async () => {
     const card = setup();
 
     await card.controller.flush();
@@ -2188,8 +2193,14 @@ describe("what a drop off any item tells who asked, Quick Capture too", () => {
       message: SHOT_NOT_ADDED,
       ok: false,
     });
-    expect({ added, save: card.view()?.save }).toMatchObject({
+    expect({
+      added,
+      copy: existsSync(file),
+      save: card.view()?.save,
+    }).toMatchObject({
       added: [],
+      // The disk doesn't hold the screenshot: the drag's copy stays, its only one outside the card.
+      copy: true,
       save: { message: "The disk is full.", state: "failed" },
     });
   });
