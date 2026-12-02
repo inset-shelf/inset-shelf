@@ -16030,7 +16030,7 @@ const editCueRowCheck = async (page: Page): Promise<string | null> => {
 
   const fixed = await pointedLooks(page, [
     { at: row.locator("[data-coach=item-source]"), name: "its source line" },
-    { at: row.locator("span[title]").first(), name: "its first badge" },
+    { at: row.locator("[data-badges] > *").first(), name: "its first badge" },
     {
       at: item(page, 12).locator("[data-row-words]"),
       name: "a closed row's words",
@@ -16130,8 +16130,8 @@ const editCueNameCheck = async (page: Page): Promise<string | null> => {
 
   await page.keyboard.press("Escape");
   await field.waitFor({ state: "detached" });
-  await page.keyboard.press("ArrowRight");
-  await page.getByRole("button", { name: "Back to the list" }).waitFor();
+  await clickEmptySpace(page);
+  await details(page, 1102);
   await page.getByRole("heading", { name: "Details" }).focus();
 
   const detailsLooks = await pointedLooks(page, [
