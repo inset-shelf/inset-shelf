@@ -34,7 +34,7 @@ import {
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
   SCREENSHOT_PANE_GAP_DIP,
-  SHELF_MAX_HEIGHT_DIP,
+  SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
 } from "../src/shared/geometry.ts";
@@ -16257,7 +16257,8 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
       2 * SCREENSHOT_PAD_DIP,
   },
   settings: { height: 1000, width: 420 },
-  shelf: { height: SHELF_MAX_HEIGHT_DIP, width: SHELF_WIDTH_DIP },
+  // What users get by default: the width the shelf opens at, and the height it always opens at.
+  shelf: { height: SHELF_HEIGHT_DIP, width: SHELF_WIDTH_DIP },
   // src/main/toast-window.ts: a done notice's window; a failed one is 360×72.
   toast: { height: 44, width: 260 },
 };

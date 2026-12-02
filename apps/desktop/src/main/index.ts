@@ -152,6 +152,7 @@ import { lineInFile } from "./code-line";
 import { chatGptThreadLink } from "./codex-threads";
 import { contained } from "./contained";
 import { createContextRecall } from "./context-recall";
+import { COPIED_FILE_TYPES, copiedFilePaths } from "./copied-files";
 import { createCopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
 import type { ClipboardContents } from "./copy-gate";
@@ -162,7 +163,7 @@ import { createDrawingWindow } from "./drawing-window";
 import { e2eEnv, e2eLog } from "./e2e-log";
 import { attachedFileName, imageFileName } from "./export-name";
 import { createDragStaging, exportImage } from "./exports";
-import { EDITORS, frontWindow, frontWindowId } from "./front-window";
+import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
@@ -234,7 +235,8 @@ import type { ScreenshotResult } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
-import type { TrayAction } from "./tray-menu";
+import { followFocus, iconClick } from "./tray-menu";
+import type { ShelfLeft, TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
 import { releasesBetween } from "./tutorial/versions";
@@ -409,12 +411,6 @@ const decoded = (image: NativeImage): DecodedImage | null => {
   return { heightPx: height, png: image.toPNG(), widthPx: width };
 };
 
-/** How a copied file sits on the clipboard: the macOS pasteboard's file URL, or a URI list elsewhere. */
-const COPIED_FILE_TYPES = [
-  'electron application/osclipboard;format="public.file-url"',
-  "text/uri-list",
-] as const;
-
 /**
  * The picture on the clipboard as PNG, else the path of a file copied in Finder or Explorer; null for
  * neither. One read checked for the private marks: a clipboard marked private, or one that changed while
@@ -476,22 +472,23 @@ const readSelection = async (): Promise<CopiedSelection> => {
   const read = await readUnconcealed(readClipboard, clipboardSequence.read);
 
   if (read === null) {
-    return { html: "", source: "", text: "" };
+    return { files: [], html: "", source: "", text: "" };
   }
 
   const { contents } = read;
 
   const { html, text } = await clipboardContent(contents);
 
-  const source = await copySource(
-    contents.map((entry) => ({
-      getType: async (type: string) =>
-        await Promise.resolve(entry[type] ?? new Blob([])),
-      types: Object.keys(entry),
-    }))
-  ).catch(() => "");
+  const entries = contents.map((entry) => ({
+    getType: async (type: string) =>
+      await Promise.resolve(entry[type] ?? new Blob([])),
+    types: Object.keys(entry),
+  }));
 
-  return { html, source, text };
+  const source = await copySource(entries).catch(() => "");
+  const files = await copiedFilePaths(entries).catch(() => []);
+
+  return { files, html, source, text };
 };
 
 /** Opens the chat or page an item came from in its desktop app, else (macOS only) just brings the app forward. */
@@ -1622,6 +1619,84 @@ const start = async (): Promise<void> => {
     toItem: (data) => new ClipboardItem(data),
   });
 
+  /**
+   * Says how adding went, as Double Shift does: once the disk holds what was
+   * added, and naming each file that couldn't be added and why.
+   */
+  const noticeAdded = async (
+    added: number,
+    tried: number,
+    problems: readonly string[],
+    noun: "file" | "picture" = "file"
+  ): Promise<void> => {
+    if (added > 0) {
+      const written = await withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      );
+
+      if (!written.ok) {
+        notify(written.message, "failed");
+
+        return;
+      }
+    }
+
+    const { message, tone } = addedNotice(added, tried, problems, noun);
+
+    notify(message, tone);
+  };
+
+  /**
+   * Adds files in the order given; the last one added is shown, and a notice
+   * says how it went. Fails, naming each file that couldn't be added, when
+   * any couldn't. `added` counts the files the shelf took.
+   */
+  const addFiles = async (
+    paths: readonly string[]
+  ): Promise<ActionResult & { readonly added: number }> => {
+    const prepared = await attachments.prepareItems(paths);
+    let lastId: ItemId | null = null;
+    let added = 0;
+
+    for (const op of prepared) {
+      if (!("problem" in op)) {
+        const id = controller.apply(op);
+
+        if (id !== null) {
+          lastId = id;
+          added += 1;
+        }
+      }
+    }
+
+    if (lastId !== null) {
+      e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
+      controller.focus(lastId);
+    }
+
+    const problems = prepared.flatMap((op) =>
+      "problem" in op ? [op.problem] : []
+    );
+
+    if (prepared.length > 0) {
+      await noticeAdded(added, prepared.length, problems);
+    }
+
+    return problems.length === 0
+      ? { added, ok: true }
+      : { added, message: problems.join(" "), ok: false };
+  };
+
+  /** Files selected in Explorer or Finder are saved as dropping them on the shelf would. */
+  const saveSelectedFiles = async (paths: readonly string[]): Promise<void> => {
+    const { added } = await addFiles(paths);
+
+    if (added > 0) {
+      tutorial.complete(SHELF_TASK_IDS.doubleShift);
+    }
+  };
+
   const keyMonitor = createKeyMonitor();
 
   let capturingSelection = false;
@@ -2064,6 +2139,7 @@ const start = async (): Promise<void> => {
 
       e2eLog("selection", {
         busy: result.kind === "busy",
+        count: result.kind === "files" ? result.paths.length : 0,
         restored: result.restored,
         text: result.kind === "text" ? result.text : "",
         unchecked: result.unchecked,
@@ -2094,12 +2170,7 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      const move = secondTap(
-        offer,
-        result.kind === "text"
-          ? { kind: "text", text: result.text }
-          : { kind: "none" }
-      );
+      const move = secondTap(offer, result);
 
       if (move === "why" && offer !== null) {
         toast.send({ seq: offer.seq, type: "whyAsked" });
@@ -2109,6 +2180,12 @@ const start = async (): Promise<void> => {
 
       if (result.kind === "none") {
         openCapture(null);
+
+        return;
+      }
+
+      if (result.kind === "files") {
+        await saveSelectedFiles(result.paths);
 
         return;
       }
@@ -2308,78 +2385,6 @@ const start = async (): Promise<void> => {
     if (keysRunning) {
       e2eLog("keysReady");
     }
-  };
-
-  /**
-   * Says how adding went, as Double Shift does: once the disk holds what was
-   * added, and naming each file that couldn't be added and why.
-   */
-  const noticeAdded = async (
-    added: number,
-    tried: number,
-    problems: readonly string[],
-    noun: "file" | "picture" = "file"
-  ): Promise<void> => {
-    if (added > 0) {
-      const written = await withinWait(
-        controller.persisted(controller.snapshot().rev),
-        setTimer
-      );
-
-      if (!written.ok) {
-        notify(written.message, "failed");
-
-        return;
-      }
-    }
-
-    const { message, tone } = addedNotice(added, tried, problems, noun);
-
-    notify(message, tone);
-  };
-
-  /**
-   * Adds files in the order given; the last one added is shown, and a notice
-   * says how it went. Fails, naming each file that couldn't be added, when
-   * any couldn't.
-   */
-  const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter(
-      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
-    );
-
-    const prepared = await Promise.all(outside.map(attachments.prepareItem));
-    let lastId: ItemId | null = null;
-    let added = 0;
-
-    for (const op of prepared) {
-      if (!("problem" in op)) {
-        const id = controller.apply(op);
-
-        if (id !== null) {
-          lastId = id;
-          added += 1;
-        }
-      }
-    }
-
-    if (lastId !== null) {
-      e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
-      controller.focus(lastId);
-    }
-
-    const problems = prepared.flatMap((op) =>
-      "problem" in op ? [op.problem] : []
-    );
-
-    if (outside.length > 0) {
-      await noticeAdded(added, outside.length, problems);
-    }
-
-    return problems.length === 0
-      ? { ok: true }
-      : { message: problems.join(" "), ok: false };
   };
 
   /** A picture pasted or dropped in without a file (copied from a page) becomes an image item. */
@@ -4609,7 +4614,10 @@ const start = async (): Promise<void> => {
   shelf.onShown((bounds) => {
     shelfServer.emit("shown", null);
     toast.send({ type: "shelfShown" });
-    e2eLog("shelfShown", { bounds });
+    e2eLog("shelfShown", {
+      bounds,
+      workArea: screen.getDisplayMatching(bounds).workArea,
+    });
     refreshTray();
     shotSaves.retarget();
   });
@@ -4621,6 +4629,59 @@ const start = async (): Promise<void> => {
     refreshTray();
     shotSaves.retarget();
   });
+
+  // How the shelf last lost the keyboard: the click on the notification-area icon takes it before it arrives.
+  let shelfLeft: ShelfLeft | null = null;
+
+  shelf.onBlur(() => {
+    const at = performance.now();
+
+    // The shell has it until a window of the user's is seen with it: the press on the icon is the focus going to the taskbar.
+    shelfLeft = { at, toShell: true };
+    void followFocus({
+      at,
+      away: () => shelfLeft?.at === at && !shelf.isFocused(),
+      leftOther: () => {
+        shelfLeft = { at, toShell: false };
+      },
+      now: () => performance.now(),
+      probe: frontKind,
+      wait: delay,
+    });
+  });
+
+  /** A left click on the Windows icon: shows the shelf, brings it forward, or hides it when it was in front. */
+  const clickIcon = (): void => {
+    const action = iconClick({
+      focused: shelf.isFocused(),
+      left: shelfLeft,
+      now: performance.now(),
+      visible: shelf.isVisible(),
+    });
+
+    e2eLog("trayClicked", { kind: action });
+
+    switch (action) {
+      case "hide": {
+        shelf.hide();
+        break;
+      }
+
+      case "focus": {
+        shelf.focus();
+        break;
+      }
+
+      case "show": {
+        void showShelf({ dock: isMac });
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+  };
 
   const run = (action: TrayAction): void => {
     switch (action) {
@@ -4714,6 +4775,7 @@ const start = async (): Promise<void> => {
       tray = createTray({
         iconPath: trayIconPath,
         model: () => ({
+          mac: isMac,
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
           keys: {
@@ -4727,6 +4789,7 @@ const start = async (): Promise<void> => {
           update: updater.state(),
           version: app.getVersion(),
         }),
+        click: clickIcon,
         run,
       });
     } else if (!wantsTray && tray !== null) {
