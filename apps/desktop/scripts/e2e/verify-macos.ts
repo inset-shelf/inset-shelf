@@ -124,7 +124,7 @@ const input = (...args: string[]): void => {
 const captureKey = (key: "return" | "escape"): boolean => {
   const front = frontmost();
 
-  if (front !== processName) {
+  if (front !== processName && front !== "source") {
     console.log(`  skipped ${key}: ${front} is in front`);
 
     return false;
