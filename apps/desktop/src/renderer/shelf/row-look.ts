@@ -124,6 +124,28 @@ export const focusRow = (row: Element | null): boolean => {
   return focused;
 };
 
+/** The frame that gives a row the keyboard; a newer handoff takes its place. */
+let handoff = 0;
+
+/**
+ * `focusRow` on the item's row a frame on, once the selected row has drawn
+ * its own keyboard target. The row takes the keyboard only if it is still
+ * where it was, or nowhere because its row has left: a Tab or click before
+ * that frame keeps it where it went, and only the last key's row takes it.
+ */
+export const focusRowLater = (id: string): void => {
+  const from = document.activeElement;
+
+  cancelAnimationFrame(handoff);
+  handoff = requestAnimationFrame(() => {
+    const active = document.activeElement;
+
+    if (active === from || active === null || active === document.body) {
+      focusRow(document.querySelector(`[data-item-id="${id}"]`));
+    }
+  });
+};
+
 /**
  * Focus on the row, else on the search field: an edit can take away the
  * row's match, and the search is where the keyboard was before the results.
