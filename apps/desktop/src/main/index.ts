@@ -169,6 +169,7 @@ import {
   createMenuOpenTracker,
   holdMenuBarKeys,
 } from "./menu-open";
+import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
@@ -1305,6 +1306,7 @@ const start = async (): Promise<void> => {
       notify: (message) => {
         notify(message, "failed");
       },
+      onNetwork: async (file) => isMac && (await onNetworkMount(file)),
       open: async (address) => {
         await shell.openExternal(address);
       },
