@@ -1976,6 +1976,24 @@ describe("a drop that reaches main after the composer said something newer", () 
   });
 });
 
+describe("a drop on the shelf after the composer's words changed", () => {
+  it("makes its row with the words typed after its drag started", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1);
+
+    card.saves.draft(1, { note: "the red banner" });
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
+    expect({ rows: card.images(), view: card.view() }).toMatchObject({
+      rows: [{ note: "the red banner" }],
+      view: null,
+    });
+  });
+});
+
 describe("a drop on an item while the composer holds words", () => {
   it("attaches nothing, keeps the card, and says Add to Shelf keeps both", async () => {
     const card = setup();
@@ -2014,6 +2032,46 @@ describe("a drop on an item while the composer holds words", () => {
       attached: card.attachmentsOn(card.note),
       notices: card.notices,
     }).toStrictEqual({ attached: 0, notices: [SHOT_WORDS_STAY] });
+  });
+
+  it("attaches nothing when the words were typed after a blank drag started, and that drag's staged file is dropped on an item", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const { added, drop } = dropping(card);
+    const file = drop.drag(1)?.file ?? "";
+
+    card.saves.draft(1, { note: "the red banner" });
+    await drop.onItem(card.note, [file]);
+    await vi.waitFor(() => {
+      expect(card.notices).toStrictEqual([SHOT_WORDS_STAY]);
+    });
+
+    expect({
+      added,
+      attached: card.attachmentsOn(card.note),
+      save: card.view()?.save,
+    }).toStrictEqual({ added: [], attached: 0, save: { state: "idle" } });
+  });
+
+  it("attaches once the composer holds no words again, though its drag started with some", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { note: "the red banner" });
+
+    card.saves.draft(1, { note: "" });
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBe(
+      card.note
+    );
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+      view: card.view(),
+    }).toStrictEqual({ attached: 1, notices: [], view: null });
   });
 
   it("still attaches when the composer holds only blanks", async () => {
