@@ -1,3 +1,4 @@
+import { isCodeCapture } from "@shared/code-editors";
 import { entryName, hasWords } from "@shared/entry";
 import type { ShelfItem } from "@shared/shelf";
 import type { ReactNode } from "react";
@@ -14,9 +15,9 @@ export const UNDO_VISIBLE_MS = 6000;
 
 const ignoreLink = (): void => undefined;
 
-/** An entry's words for a toast, formatted as on its card, else its name as its row names it, cut to one line. */
+/** An entry's words for a toast, formatted as on its card, else its name as its row names it, cut to one line. Captured code is never read as Markdown, so it reads as typed. */
 export const Excerpt = ({ item }: { readonly item: ShelfItem }) =>
-  hasWords(item) ? (
+  hasWords(item) && !isCodeCapture(item) ? (
     <Markdown
       className="line-clamp-1 break-all"
       interactive={false}
