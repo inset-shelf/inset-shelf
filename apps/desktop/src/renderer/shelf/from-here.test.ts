@@ -74,9 +74,7 @@ const listed = (opening: Opening, doc: ShelfDoc): readonly string[] =>
   onlyItems(
     groupItems(doc, FROM_HERE),
     new Set(hereWith(opening, doc).ids)
-  ).flatMap((group) =>
-    group.items.map((item) => (item.kind === "text" ? item.text : ""))
-  );
+  ).flatMap((group) => group.items.map((item) => item.text));
 
 describe("the last item from here archived while the list shows the items from here", () => {
   it("keeps the composer's chip, so the next note goes with the window and the list shows it", () => {
