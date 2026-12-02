@@ -1308,6 +1308,72 @@ describe("a save that gave up waiting while its write was still on its way", () 
     expect(card.saved).toStrictEqual([]);
   });
 
+  it("stays, with Retry, when that write lands the first caption and the write of the Retry's caption and section is refused", async () => {
+    const { card, end } = await waitedOut("shelf");
+    const row = rowOf(card);
+    const first = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Later", type: "addSection" });
+
+    const caption = {
+      note: "the red banner",
+      sectionId: card.controller.snapshot().doc.activeSectionId,
+    };
+
+    const retrying = card.saves.addToShelf(1, caption);
+
+    // The first write lands; every write after it, the Retry's among them, is refused.
+    card.failWrites(DISK_REFUSES);
+    end({ ok: true });
+
+    await expect(retrying).resolves.toBeNull();
+    await turn();
+
+    // The disk holds the row as the first save made it: the words and the section of the Retry are in memory alone.
+    expect({
+      save: card.view()?.save,
+      saved: card.saved,
+      stored: card.controller.stored(row),
+    }).toMatchObject({
+      save: {
+        message: "The disk is full.",
+        placed: { to: "shelf" },
+        state: "failed",
+      },
+      saved: [],
+      stored: { note: "", sectionId: first },
+    });
+
+    card.failWrites({ ok: true });
+
+    await expect(card.saves.addToShelf(1, caption)).resolves.toBe(row);
+    expect(card.controller.stored(row)).toMatchObject(caption);
+    expect(card.view()).toBeNull();
+  });
+
+  it("goes once that write lands, though a title the user gave its row since is still on its way", async () => {
+    const { card, end } = await waitedOut("shelf");
+    const endLater = card.holdWrite();
+
+    card.controller.apply({
+      id: rowOf(card),
+      title: "Banner",
+      type: "setTitle",
+    });
+    end({ ok: true });
+    await turn();
+
+    expect({ saved: card.saved, view: card.view() }).toStrictEqual({
+      saved: ["shelf"],
+      view: null,
+    });
+
+    endLater({ ok: true });
+    await settled(card);
+
+    expect(card.saved).toStrictEqual(["shelf"]);
+  });
+
   it("holds the screenshot once when Add to Shelf is pressed while the shelf's own Retry is on its way", async () => {
     const card = await refused("item");
 
