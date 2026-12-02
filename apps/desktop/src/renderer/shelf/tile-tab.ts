@@ -6,7 +6,7 @@ export interface TileStops<Stop> {
   readonly withPins: readonly number[];
   /** Which tile the pin labels belong to; null when none show. */
   readonly pinned: number | null;
-  /** Move pins, then each label. */
+  /** Each pin's label in turn. */
   readonly labels: readonly Stop[];
 }
 

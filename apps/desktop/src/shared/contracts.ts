@@ -251,9 +251,10 @@ const attachmentMethods = {
   /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
   newDrawingFor: send(ItemIdSchema),
   /**
-   * Opens one of an item's pictures in the drawing window, to look at or
-   * draw on; `pinMode` with the Pin tool. `row`: the entry's own picture,
-   * opened from its row, so a save brings the row into view.
+   * Opens one of an item's attachments: a picture in the drawing window, to
+   * look at or draw on, `pinMode` with the Pin tool; a file in its app, from
+   * a named copy. `row`: the entry's own picture, opened from its row, so a
+   * save brings the row into view.
    */
   openAttachment: send(
     z.object({

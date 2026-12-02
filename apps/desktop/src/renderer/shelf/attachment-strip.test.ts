@@ -5,7 +5,7 @@ import {
   pictureEntry,
   textEntry,
 } from "@shared/fixtures/entries";
-import type { ShelfItem } from "@shared/shelf";
+import type { AttachmentId, ShelfItem } from "@shared/shelf";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
@@ -35,13 +35,17 @@ const attachedFile = (n: number) => ({
 const ignore = (): void => {};
 
 /** Details' tiles for an entry, as the page gets them. */
-const grid = (item: ShelfItem, home: string | null = null): string =>
+const grid = (
+  item: ShelfItem,
+  home: string | null = null,
+  active: AttachmentId | null = null
+): string =>
   renderToStaticMarkup(
     createElement(
       TooltipProvider,
       null,
       createElement(AttachmentGrid, {
-        active: null,
+        active,
         handlers: { dragOut: ignore, open: ignore, remove: ignore },
         home,
         item,
@@ -169,8 +173,10 @@ describe(selectedAttachment, () => {
   it("hands a picked tile that was removed over as if none was picked", () => {
     const item = twoFilesTwoPictures();
 
-    expect(selectedAttachment(item, uuid(499))?.id).toBe(idAt(item, 2));
-    expect(selectedAttachment(textEntry(), uuid(499))).toBeNull();
+    const removed = pictureAttachment({ id: uuid(499) }).id;
+
+    expect(selectedAttachment(item, removed)?.id).toBe(idAt(item, 2));
+    expect(selectedAttachment(textEntry(), removed)).toBeNull();
   });
 });
 
@@ -216,10 +222,11 @@ describe(labelledPicture, () => {
   });
 });
 
-describe(sourceFile, () => {
-  const named = (item: ShelfItem, picked: string | null) =>
-    sourceFile(item, selectedAttachment(item, picked), HOME);
+/** What Source names with this tile picked in details. */
+const named = (item: ShelfItem, picked: AttachmentId | null) =>
+  sourceFile(item, selectedAttachment(item, picked), HOME);
 
+describe(sourceFile, () => {
   it("names the selected file by its own path, from home", () => {
     const item = twoFilesTwoPictures([]);
 
@@ -270,12 +277,13 @@ describe(sourceFile, () => {
   });
 });
 
-describe("a selected tile", () => {
-  const current = (html: string) =>
-    [...html.matchAll(/<button[^>]*draggable[^>]*>/gu)].map(
-      ([tag]) => attribute(tag, "aria-current") === "true"
-    );
+/** Which of the tiles in `html` say they are the selected one. */
+const current = (html: string) =>
+  [...html.matchAll(/<button[^>]*draggable[^>]*>/gu)].map(
+    ([tag]) => attribute(tag, "aria-current") === "true"
+  );
 
+describe("a selected tile", () => {
   it("is the current one of details' tiles, a file as a picture", () => {
     const item = twoFilesTwoPictures();
 

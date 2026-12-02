@@ -77,6 +77,7 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  AttachedFile,
   AttachedImage,
   Attachment,
   AttachmentId,
@@ -3141,6 +3142,31 @@ const start = async (): Promise<void> => {
     return true;
   };
 
+  /** Opens an attached file in the app the system gives its kind, from a named copy, as a drag hands it out: the shelf's own stays as it was added. */
+  const openAttachedFile = async (
+    id: ItemId,
+    attachment: AttachedFile
+  ): Promise<void> => {
+    const { name } = attachment.file;
+
+    const failed = (): void => {
+      notify(`Couldn’t open ${name}`, "failed");
+    };
+
+    await contained(async () => {
+      const staged = stageAttachment(
+        id,
+        attachment,
+        attachedFileName(attachment)
+      );
+
+      // openPath says what went wrong in its answer, and throws nothing.
+      if (staged === null || (await shell.openPath(staged.file)) !== "") {
+        failed();
+      }
+    }, failed);
+  };
+
   // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
 
   /** What attaching did, once the disk holds what landed: a failed write is said with the rest. */
@@ -3272,6 +3298,14 @@ const start = async (): Promise<void> => {
       readonly pinMode: boolean;
       readonly row?: true | undefined;
     }): void => {
+      const attachment = attachmentIn(controller.item(id), attachmentId);
+
+      if (attachment?.kind === "file") {
+        void openAttachedFile(id, attachment);
+
+        return;
+      }
+
       void openPicture(
         row === true
           ? { attachmentId, id, kind: "attachment", row }
