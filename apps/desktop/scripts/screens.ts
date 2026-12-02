@@ -512,7 +512,8 @@ const archiveView = (
     | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
     | typeof TALL_ARCHIVED_DOC
-    | typeof CODE_ARCHIVED_DOC = ARCHIVED_DOC
+    | typeof CODE_ARCHIVED_DOC
+    | typeof SNIPPET_ARCHIVED_DOC = ARCHIVED_DOC
 ) => ({
   doc,
   initialQuery: null,
@@ -9225,6 +9226,12 @@ const snippetWindows = {
   text: CODE_SNIPPET,
 };
 
+/** The archive with the snippet captured on macOS. */
+const SNIPPET_ARCHIVED_DOC = {
+  ...DOC,
+  items: [{ ...snippetMac, archivedAt: archivedFirst }],
+};
+
 /**
  * The snippet in `where` reads as code: in a monospace face, every line's
  * indentation kept. `open`, a line too long for it wraps and nothing
@@ -15628,6 +15635,25 @@ const SCENES: readonly Scene[] = [
       ]),
     data: { view: archiveView(CODE_ARCHIVED_DOC) },
     name: "archive-code-source",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A closed archived card shows captured code as the shelf's closed row does: one block of code, every line's indentation kept.
+    check: async (page) => await snippetChecks(archiveCard(page, 760), false),
+    data: { view: archiveView(SNIPPET_ARCHIVED_DOC) },
+    name: "archive-code-closed",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Open, the card shows the code whole: a long line wraps and nothing scrolls sideways.
+    act: async (page) => {
+      await openArchiveCard(page, 760);
+    },
+    check: async (page) => await snippetChecks(archiveCard(page, 760), true),
+    data: { view: archiveView(SNIPPET_ARCHIVED_DOC) },
+    name: "archive-code-open",
     page: "archive",
     platforms: ["macos", "windows"],
   },
