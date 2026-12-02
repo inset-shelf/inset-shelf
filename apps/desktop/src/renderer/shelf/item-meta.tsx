@@ -1,9 +1,9 @@
 import {
   AppWindowIcon,
   Calendar03Icon,
-  CalendarRemove01Icon,
   CheckListIcon,
   Location01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
@@ -182,27 +182,51 @@ export const metaBadges = (
     .slice(0, 3);
 };
 
-/** Checkable next steps, inline in the open row: ticking one never leaves the list. */
+/** The ticked checkbox as a picture only, for steps that can't be ticked here. */
+const DoneMark = ({ className }: { readonly className?: string }) => (
+  <span
+    aria-hidden="true"
+    className={cn(
+      "bg-primary text-primary-foreground flex size-4 shrink-0 items-center justify-center rounded-full",
+      className
+    )}
+  >
+    <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2} />
+  </span>
+);
+
+/** Next steps, inline in the open row: ticking one never leaves the list. With `onToggle` null they only show. */
 export const StepChecklist = ({
   onToggle,
   steps,
 }: {
   readonly steps: readonly Step[];
-  readonly onToggle: (step: Step) => void;
+  readonly onToggle: ((step: Step) => void) | null;
 }) => (
   <ul aria-label="Next steps" className="flex flex-col">
     {filledSteps(steps).map((step) => (
       <li className="flex min-h-6 items-start gap-2 py-0.5" key={step.id}>
-        <Checkbox
-          aria-label={
-            step.done ? `Not done: ${step.text}` : `Done: ${step.text}`
-          }
-          checked={step.done}
-          className="mt-0.5 size-3.5"
-          onCheckedChange={() => {
-            onToggle(step);
-          }}
-        />
+        {onToggle === null ? (
+          <span className="mt-0.5 size-3.5 shrink-0">
+            {step.done ? (
+              <DoneMark className="size-3.5" />
+            ) : (
+              <span className="border-input block size-3.5 rounded-full border" />
+            )}
+            <span className="sr-only">{step.done ? "Done:" : "Not done:"}</span>
+          </span>
+        ) : (
+          <Checkbox
+            aria-label={
+              step.done ? `Not done: ${step.text}` : `Done: ${step.text}`
+            }
+            checked={step.done}
+            className="mt-0.5 size-3.5"
+            onCheckedChange={() => {
+              onToggle(step);
+            }}
+          />
+        )}
         <span
           className={cn(
             "min-w-0 text-sm leading-snug break-words",
@@ -429,7 +453,6 @@ export const DueMenu = ({
               pickDate.current = true;
             }}
           >
-            <HugeiconsIcon icon={Calendar03Icon} />
             Pick a date…
           </DropdownMenuItem>
           {due === null ? null : (
@@ -439,7 +462,6 @@ export const DueMenu = ({
               }}
               variant="destructive"
             >
-              <HugeiconsIcon icon={CalendarRemove01Icon} />
               Clear
             </DropdownMenuItem>
           )}

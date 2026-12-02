@@ -1,38 +1,23 @@
 import {
   ArrowRight01Icon,
-  ChatGptIcon,
-  ClaudeIcon,
-  FigmaIcon,
   File01Icon,
-  GithubIcon,
-  Link01Icon,
   MoreHorizontalIcon,
-  NewTwitterIcon,
-  Notion01Icon,
-  SlackIcon,
-  SourceCodeIcon,
   Tick02Icon,
-  YoutubeIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import { COLOR_HEX } from "@shared/colors";
 import type { NotSavedItem } from "@shared/contracts";
-import { insetUrl } from "@shared/inset-url";
-import { itemText, sourceLines, TEXT_MAX } from "@shared/shelf";
+import { itemText, TEXT_MAX } from "@shared/shelf";
 import type {
   FileItem,
   ImageItem,
-  ItemContext,
   ShelfItem,
   Step,
   TextItem,
   WindowRef,
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
-import { openingApp, sourceLabel } from "@shared/web-source";
-import type { Service } from "@shared/web-source";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -43,20 +28,26 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
 import { NotSavedLine } from "./banners";
 import { liveEdits } from "./drafts";
-import { whenText } from "./format";
 import {
-  filledSteps,
-  PinLegend,
-  metaBadges,
-  StepChecklist,
-  WindowStrip,
-} from "./item-meta";
+  BadgeLine,
+  CARD,
+  Expansion,
+  imageCaption,
+  KIND_LABEL,
+  LinkList,
+  metaText,
+  PICTURE_FRAME,
+  PinnedImage,
+  placedBadges,
+  SourceRow,
+  TagStripe,
+} from "./item-card";
+import { metaBadges } from "./item-meta";
 import type { LiveEdit } from "./live-edits";
 import { Markdown } from "./markdown";
 import { MarkdownField } from "./markdown-field";
@@ -92,126 +83,6 @@ const contextMenuAt =
       y: event.clientY,
     });
   };
-
-const SERVICE_ICON: Record<Service, typeof Link01Icon> = {
-  chatgpt: ChatGptIcon,
-  claude: ClaudeIcon,
-  figma: FigmaIcon,
-  github: GithubIcon,
-  linear: Link01Icon,
-  notion: Notion01Icon,
-  slack: SlackIcon,
-  t3code: SourceCodeIcon,
-  x: NewTwitterIcon,
-  youtube: YoutubeIcon,
-};
-
-/**
- * "site · page": the page's part leaves the line whole, its " · " with it,
- * when too little of it would fit to read, so no line ends on a bare "· …".
- */
-const SourceText = ({ label }: { readonly label: string }) => {
-  const at = label.indexOf(" · ");
-
-  if (at === -1) {
-    return <span className="truncate">{label}</span>;
-  }
-
-  return (
-    <span className="flex h-4 min-w-0 flex-wrap overflow-hidden">
-      <span className="truncate">{label.slice(0, at)}</span>
-      <span className="min-w-[7ch] flex-[1_1_0] truncate ps-1">
-        · {label.slice(at + 3)}
-      </span>
-    </span>
-  );
-};
-
-/**
- * Where an item came from, in one quiet line: the site and what on it for
- * pages the shelf knows, else the app and window. A page address opens in the
- * browser.
- */
-export const SourceLine = ({
-  context,
-  onOpenLink,
-}: {
-  readonly context: ItemContext;
-  readonly onOpenLink: () => void;
-}): ReactNode => {
-  const { label, service } = sourceLabel(context);
-  const icon = service === null ? Link01Icon : SERVICE_ICON[service];
-  // A desktop app it came from opens again (elsewhere than macOS, only at a link); else the page does.
-  const app = openingApp(context, isMac);
-
-  // The line is cut short to fit; a hover shows the whole title, app and address.
-  const whole = sourceLines(context).join("\n");
-
-  if (context.url === null && app === null) {
-    return label === "" ? null : (
-      <p
-        className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs"
-        title={whole}
-      >
-        {service === null ? null : (
-          <HugeiconsIcon className="shrink-0" icon={icon} size={12} />
-        )}
-        <SourceText label={label} />
-      </p>
-    );
-  }
-
-  return (
-    <button
-      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
-      {...coach("item-source")}
-      onClick={onOpenLink}
-      title={app === null ? whole : `${whole}\n\nOpen ${app}`}
-      type="button"
-    >
-      <HugeiconsIcon className="shrink-0" icon={icon} size={12} />
-      <SourceText label={label === "" ? (context.url ?? "") : label} />
-    </button>
-  );
-};
-
-const hostOf = (url: string): string =>
-  new URL(url).hostname.replace(/^www\./u, "");
-
-/** The links in a copied selection, listed while the item is open; each opens in the browser. */
-export const LinkList = ({
-  links,
-  onOpenLink,
-}: {
-  readonly links: TextItem["links"];
-  readonly onOpenLink: (url: string) => void;
-}) => (
-  <div className="flex flex-col gap-0.5">
-    {links.map((link) => (
-      <button
-        className="hover:bg-foreground/5 focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs outline-none focus-visible:ring-3"
-        key={link.url}
-        onClick={() => {
-          onOpenLink(link.url);
-        }}
-        title={link.url}
-        type="button"
-      >
-        <HugeiconsIcon
-          className="text-muted-foreground shrink-0"
-          icon={Link01Icon}
-          size={12}
-        />
-        <span className="truncate">{link.text}</span>
-        {link.text === link.url ? null : (
-          <span className="text-muted-foreground shrink-0">
-            {hostOf(link.url)}
-          </span>
-        )}
-      </button>
-    ))}
-  </div>
-);
 
 /** An attached file's name; it drags out like an image. */
 const FileName = ({
@@ -252,76 +123,6 @@ const FileName = ({
     </span>
   </button>
 );
-
-/** Badges wrapped below the line are out of sight, so screen readers skip them too. */
-const hideWrapped = (line: HTMLElement): void => {
-  const { bottom } = line.getBoundingClientRect();
-
-  for (const badge of line.children) {
-    if (badge.getBoundingClientRect().top >= bottom) {
-      badge.setAttribute("aria-hidden", "true");
-    } else {
-      badge.removeAttribute("aria-hidden");
-    }
-  }
-};
-
-/**
- * A line with its words on the left and the metadata badges right-aligned.
- * The words keep at least 14 characters; badges that don't fit wrap out of
- * sight, lowest priority first, so the line never grows. `reach` lets the
- * badges run on under the More button's column, below its button.
- */
-const BadgeLine = ({
-  badges,
-  children,
-  reach,
-}: {
-  readonly badges: readonly ReactNode[];
-  readonly children: ReactNode;
-  readonly reach: boolean;
-}) => {
-  const words = children !== null && children !== undefined;
-  const ref = useRef<HTMLDivElement>(null);
-
-  // A new observer reports once on every render, when the badges may have changed, and again on each resize.
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry?.target instanceof HTMLElement) {
-        hideWrapped(entry.target);
-      }
-    });
-
-    if (ref.current !== null) {
-      observer.observe(ref.current);
-    }
-
-    return () => {
-      observer.disconnect();
-    };
-  });
-
-  if (badges.length === 0) {
-    return words ? <div className="flex min-w-0">{children}</div> : null;
-  }
-
-  return (
-    <div className={cn("flex min-w-0 items-center gap-2", reach && "-mr-9")}>
-      {words ? <div className="flex min-w-0 flex-1">{children}</div> : null}
-      <div
-        className={cn(
-          // Never narrower than its widest badge, the Due chip: the words give way first.
-          "ml-auto flex h-5 min-w-min shrink-0 flex-wrap justify-end gap-1 overflow-hidden",
-          words ? "max-w-[calc(100%-14ch-0.5rem)]" : "max-w-full"
-        )}
-        data-badges
-        ref={ref}
-      >
-        {badges}
-      </div>
-    </div>
-  );
-};
 
 export interface RowHandlers {
   /** Opens the page an item was captured from, or a link in it. */
@@ -375,45 +176,6 @@ export interface ItemRowProps extends RowHandlers {
 /** What an item is called on its row's buttons: its words, or its title when it has one. */
 const rowName = (item: ShelfItem): string =>
   item.kind === "text" ? item.text : (item.title ?? itemText(item));
-
-const percent = (value: number, total: number): string =>
-  `${(value / total) * 100}%`;
-
-const KIND_LABEL = {
-  area: "Screen area",
-  drawing: "Drawing",
-  paste: "Pasted image",
-  pin: "Pinned spot",
-  screenshot: "Screenshot",
-} as const;
-
-const FILE_SIZE = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-  notation: "compact",
-  style: "unit",
-  unit: "byte",
-  unitDisplay: "narrow",
-});
-
-/** An image's main line: its title, else its note, else what kind of image it is. */
-const imageCaption = (item: ImageItem): string =>
-  item.title ?? (item.note === "" ? KIND_LABEL[item.via] : item.note);
-
-const metaText = (item: ShelfItem): string => {
-  const when = whenText(item.createdAt);
-
-  if (item.kind === "text") {
-    return item.via === "selection" ? `${when} · from a selection` : when;
-  }
-
-  if (item.kind === "file") {
-    return `${when} · ${FILE_SIZE.format(item.file.bytes)}`;
-  }
-
-  const where = item.source === null ? "" : ` · ${item.source}`;
-
-  return `${when} · ${KIND_LABEL[item.via]}${where}`;
-};
 
 /**
  * Edits a text item in place, with its Markdown formatted as it is typed;
@@ -606,7 +368,8 @@ const Picture = ({
   <button
     aria-label={`Select: ${imageCaption(item)}`}
     className={cn(
-      "bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing",
+      PICTURE_FRAME,
+      "focus-visible:ring-ring/50 cursor-grab outline-none focus-visible:ring-3 active:cursor-grabbing",
       compact ? "w-24" : "w-full"
     )}
     draggable
@@ -623,25 +386,7 @@ const Picture = ({
     title="Double-click to open, or drag into another app"
     type="button"
   >
-    <img
-      alt={imageCaption(item)}
-      className="block h-auto w-full"
-      draggable={false}
-      height={item.image.heightPx}
-      src={insetUrl.attachment(item.image.file)}
-      width={item.image.widthPx}
-    />
-    {item.pins.map((pin, index) => (
-      <PinMarker
-        height={compact ? 13 : 20}
-        // Pins have no identity but their place, which is their number.
-        // oxlint-disable-next-line react/no-array-index-key
-        key={index}
-        left={percent(pin.x, item.image.widthPx)}
-        number={index + 1}
-        top={percent(pin.y, item.image.heightPx)}
-      />
-    ))}
+    <PinnedImage compact={compact} item={item} />
   </button>
 );
 
@@ -907,94 +652,6 @@ const TextBody = ({
   );
 };
 
-/**
- * The line under an item: where it came from on the left, its metadata
- * badges on the right. Without a source the badges keep the line to
- * themselves, still on one line.
- */
-const SourceRow = ({
-  badges,
-  context,
-  onOpenLink,
-}: {
-  readonly badges: readonly ReactNode[];
-  readonly context: ItemContext | null;
-  readonly onOpenLink: () => void;
-}) => (
-  <BadgeLine badges={badges} reach>
-    {context === null ? null : (
-      <SourceLine context={context} onOpenLink={onOpenLink} />
-    )}
-  </BadgeLine>
-);
-
-/** What an open row shows besides its words: the description, checkable steps and the linked windows. */
-const Expansion = ({
-  item,
-  onReopenWindow,
-  onToggleStep,
-}: {
-  readonly item: ShelfItem;
-  readonly onToggleStep: (step: Step) => void;
-  readonly onReopenWindow: (window: WindowRef) => void;
-}) => {
-  const description = item.description.trim();
-  const steps = filledSteps(item.steps);
-
-  const labelled =
-    item.kind === "image" && item.pins.some((pin) => pin.label !== undefined);
-
-  if (
-    description === "" &&
-    steps.length === 0 &&
-    item.windows.length === 0 &&
-    !labelled
-  ) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-col gap-2 pt-0.5">
-      {labelled && item.kind === "image" ? (
-        <PinLegend pins={item.pins} />
-      ) : null}
-      {description === "" ? null : (
-        <p className="text-muted-foreground text-sm leading-snug break-words whitespace-pre-wrap">
-          {description}
-        </p>
-      )}
-      {steps.length === 0 ? null : (
-        <StepChecklist onToggle={onToggleStep} steps={item.steps} />
-      )}
-      {item.windows.length === 0 ? null : (
-        <WindowStrip onReopen={onReopenWindow} windows={item.windows} />
-      )}
-    </div>
-  );
-};
-
-/** A colour tag shows as a coloured bar along the card's left edge. */
-const TagStripe = ({ item }: { readonly item: ShelfItem }) =>
-  item.color === null ? null : (
-    <span
-      aria-hidden="true"
-      className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-(--tag)"
-      style={{ "--tag": COLOR_HEX[item.color] }}
-    />
-  );
-
-/** A file without a source line carries its badges on the file's own line, not on a line of their own. */
-const placedBadges = (
-  item: ShelfItem,
-  badges: readonly ReactNode[]
-): {
-  readonly fileLine: readonly ReactNode[];
-  readonly sourceLine: readonly ReactNode[];
-} =>
-  item.kind === "file" && item.context === null
-    ? { fileLine: badges, sourceLine: [] }
-    : { fileLine: [], sourceLine: badges };
-
 export const ItemRow = (props: ItemRowProps) => {
   const { copied, editing, item, selected } = props;
   const badges = placedBadges(item, metaBadges(item, props.now, selected));
@@ -1003,7 +660,7 @@ export const ItemRow = (props: ItemRowProps) => {
     <li
       aria-current={selected ? "true" : undefined}
       className={cn(
-        "group bg-background/60 relative flex items-start gap-3 rounded-lg border px-3 py-2.5",
+        CARD,
         selected || props.picked
           ? "border-primary"
           : "border-foreground/10 hover:border-foreground/20",

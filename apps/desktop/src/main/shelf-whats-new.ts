@@ -57,12 +57,6 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
           : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",
         title: "Safer and more reliable",
       },
-    ],
-    spotlight: [],
-    version: "0.5.0",
-  },
-  {
-    changes: [
       {
         kind: "feature",
         text: mac
@@ -77,7 +71,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
     ],
     spotlight: [],
-    version: "0.4.1",
+    version: "0.5.0",
   },
   {
     changes: [
@@ -89,8 +83,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, app menu, or ⇧⌘A."
-          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf header, tray menu, or Shift+Ctrl+A.",
+          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the app menu, or ⇧⌘A."
+          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the tray menu, or Shift+Ctrl+A.",
         title: "Archive",
       },
       {
@@ -106,9 +100,9 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
     ],
     spotlight: [
       {
-        anchor: "open-archive",
+        anchor: "shelf-menu",
         id: "open-archive",
-        text: "Open the Archive from here to search, restore, copy or delete the notes you archived.",
+        text: "The Archive is in this menu. Open it to search, restore, copy or delete the notes you archived.",
         title: "Archive",
       },
     ],

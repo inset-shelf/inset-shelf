@@ -1,37 +1,46 @@
 name: Release
 
-# Two channels publish here. A pushed vX.Y.Z tag releases a stable version. A
-# nightly builds main once a day when the app changed since the last release,
-# or when someone runs this workflow and main has a commit no release has. A
-# dry run builds any branch and publishes nothing. Pushes to main and pull
-# requests are built and tested by ci.yml, which never sees the signing key.
+# Two channels publish here. A stable release starts when a push to main bumps
+# `version` in apps/desktop/package.json, which only a merged release pull
+# request does: it tags that commit before it builds, then releases it. A push
+# that changes package.json without a new version, as a dependency update does,
+# releases nothing. A nightly builds main once a day when the app changed since
+# the last release, or when someone runs this workflow and main has a commit no
+# release has. A dry run of either channel builds any branch and publishes
+# nothing; a stable run started by hand is refused unless it is a dry run.
+# Pull requests are built and tested by ci.yml, which never sees the signing key.
 on:
   push:
-    tags:
-      - "v*.*.*"
-      # Nightly tags. This workflow creates them with GITHUB_TOKEN, which starts no workflow anyway.
-      - "!v*-nightly.*"
+    branches: [main]
+    paths: [apps/desktop/package.json]
   schedule:
     # Daily at 02:17 UTC. GitHub's scheduled runs are busiest at minute 0.
     - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       channel:
-        description: Channel to release. Stable releases come only from a pushed vX.Y.Z tag.
+        description: Channel to build. Stable runs only as a dry run; merging a version bump to main releases it.
         type: choice
-        options: [nightly]
+        options: [nightly, stable]
         default: nightly
+      version:
+        description: "Stable dry run only: type the version from package.json to confirm, e.g. 0.4.1"
+        type: string
+        default: ""
       dry_run:
         description: Dry run. Build without the signing key and publish nothing. Works from any branch.
         type: boolean
         default: false
 
-# Nightlies wait for each other, and each stable tag gets a group of its own, so
-# a nightly never holds up a stable release. Dry runs wait only for dry runs of
-# the same branch, so one never replaces a nightly waiting to start. A running
-# release is never cancelled.
+# Nightlies wait for each other. Each push to main waits for nothing but itself:
+# a group keeps only one pending run, and a newer push would cancel a waiting
+# release. Two commits racing for one version both run, and the claim job lets
+# only one of them tag it. A stable run started by hand without a dry run, which
+# Resolve refuses, waits apart for the same reason. Dry runs wait only for dry
+# runs of the same branch, and a nightly never holds up a stable release. A
+# running release is never cancelled.
 concurrency:
-  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.ref_type == 'tag' && github.ref || 'nightly' }}
+  group: release-${{ inputs.dry_run && format('dry-run-{0}', github.ref) || github.event_name == 'push' && format('main-{0}', github.sha) || inputs.channel == 'stable' && format('refused-{0}', github.run_id) || 'nightly' }}
   cancel-in-progress: false
 
 permissions:
@@ -48,6 +57,7 @@ jobs:
     outputs:
       build: ${{ steps.resolve.outputs.build }}
       channel: ${{ steps.resolve.outputs.channel }}
+      claim: ${{ steps.resolve.outputs.claim }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
       version: ${{ steps.resolve.outputs.version }}
     steps:
@@ -64,9 +74,14 @@ jobs:
       - id: resolve
         name: Resolve the channel and version
         env:
+          # The commit main was on before this push, to tell a version bump from
+          # another change to package.json.
+          BEFORE: ${{ github.event.before }}
           DRY_RUN: ${{ inputs.dry_run == true }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           release=apps/desktop/scripts/release/cli.ts
@@ -76,13 +91,24 @@ jobs:
           gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' > "$published"
 
           if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # The trigger lists only main, but the release must never come from another ref.
+            [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_REF" = refs/heads/main ] \
+              || { echo "::error::Only a push to main releases, not $GITHUB_REF."; exit 1; }
             channel=stable
-            version="${GITHUB_REF_NAME#v}"
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-              || { echo "::error::A stable tag is vX.Y.Z, not $GITHUB_REF_NAME."; exit 1; }
+            version="$package_version"
+            before_version="$(git show "$BEFORE:apps/desktop/package.json" \
+              | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          elif [ "$INPUT_CHANNEL" = stable ]; then
+            if [ "$DRY_RUN" != true ]; then
+              echo "::error::A stable release starts when a pull request that bumps the version merges to main. Start a stable run by hand only as a dry run."
+              exit 1
+            fi
+            # The version is typed so nobody rehearses the wrong one.
+            channel=stable
+            version="$INPUT_VERSION"
+            before_version=""
             [ "$version" = "$package_version" ] \
-              || { echo "::error::$GITHUB_REF_NAME doesn't match package.json's $package_version."; exit 1; }
-            build=true
+              || { echo "::error::The typed version '$version' doesn't match package.json's $package_version."; exit 1; }
           else
             channel=nightly
             if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -113,10 +139,90 @@ jobs:
             fi
           fi
 
-          echo "$channel $version, build: $build, dry run: $DRY_RUN"
+          if [ "$channel" = stable ]; then
+            # A version that is unchanged, published or not above the newest stable
+            # has nothing new to release.
+            skip="$(node "$release" stable-skip "$version" ${before_version:+"$before_version"} < "$published")"
+            if [ -z "$skip" ]; then
+              # Its own line, so set -e stops the run when the lookup fails.
+              tag_ref="$(git ls-remote origin "refs/tags/v$version")"
+              # The tag on this commit with no published release is this commit's own,
+              # from a run that failed after tagging, so the release goes on. The claim
+              # job checks again when it tags; this only stops before the build.
+              if [ -n "$tag_ref" ]; then
+                # refs/tags/ names the tag, not a branch of the same name; the commits
+                # API peels an annotated tag to its commit.
+                tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$version" --jq .sha)"
+                [ "$tagged" = "$GITHUB_SHA" ] \
+                  || skip="The tag v$version is on $tagged. If a run of that commit failed, use Re-run failed jobs on it."
+              fi
+            fi
+            build=true
+            if [ -n "$skip" ]; then
+              # A dry run publishes nothing, so it only warns.
+              if [ "$DRY_RUN" = true ]; then
+                echo "::warning::$skip A release would build nothing."
+              else
+                echo "::notice::Nothing to release. $skip"
+                build=false
+              fi
+            fi
+          fi
+
+          # Only a release pull request that a person merged by hand releases. A
+          # version bump slipped into another pull request, a revert that lowers the
+          # version, a merge a bot made, or auto-merge fails here, before anything is
+          # tagged or built.
+          if [ "$channel" = stable ] && [ "$build" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+              --jq "[.[] | select(.merge_commit_sha == \"$GITHUB_SHA\")][0].number // empty")"
+            [ -n "$pr" ] \
+              || { echo "::error::$GITHUB_SHA sets version $version but no merged pull request made it. Release with a release pull request."; exit 1; }
+            # The merge commit's subject, which nobody can edit after the merge, unlike
+            # the pull request's title. A squash merge writes "<title> (#<number>)".
+            subject="$(git log -1 --format=%s "$GITHUB_SHA")"
+            # Its own lines, so set -e stops the run when a lookup fails.
+            title="$(gh api "repos/$GH_REPO/pulls/$pr" --jq .title)"
+            merger="$(gh api "repos/$GH_REPO/pulls/$pr" --jq '"\(.merged_by.type) \(.merged_by.login)"')"
+            # The pull request's events, oldest first, one "<event><tab><old title of a
+            # rename>" a line. Read after the title, so they include any rename that
+            # title already shows.
+            events="$(gh api "repos/$GH_REPO/issues/$pr/events" --paginate \
+              --jq '.[] | [.event, .rename.from // ""] | @tsv')"
+            # The title at the merge: the first rename after the merge started from it.
+            # A rename after the merge then neither makes another pull request a release
+            # nor stops a re-run of a real one.
+            renamed="$(awk -F '\t' '$1 == "merged" { merged = 1; next } merged && $1 == "renamed" { print $2; exit }' <<< "$events")"
+            title="${renamed:-$title}"
+            # Both the title at the merge and the subject must name the release, so an
+            # edited subject doesn't turn another pull request into one.
+            [ "$title" = "chore(release): prepare v$version" ] && [ "$subject" = "$title (#$pr)" ] \
+              || { echo "::error::#$pr sets version $version, but only a release pull request titled 'chore(release): prepare v$version', squash-merged under that title, releases. Nothing was tagged or built."; exit 1; }
+            [ "${merger%% *}" = User ] \
+              || { echo "::error::#$pr was merged by ${merger#* }, not a person. A person merges every release pull request. Nothing was tagged or built."; exit 1; }
+            # Auto-merge counts as merged by the person who turned it on, but it merges
+            # whatever the head is once checks pass, so a release is merged by hand.
+            auto="$(awk -F '\t' '$1 ~ /^auto_(merge|squash|rebase)_(enabled|disabled)$/ { last = $1 } END { print last }' <<< "$events")"
+            case "$auto" in
+              *_enabled)
+                echo "::error::#$pr was merged by auto-merge. Merge a release pull request by hand. Nothing was tagged or built."
+                exit 1
+                ;;
+            esac
+            echo "Releasing #$pr, merged by ${merger#* }."
+          fi
+
+          # A stable release tags its commit in the claim job before it builds.
+          claim=false
+          if [ "$channel" = stable ] && [ "$build" = true ] && [ "$DRY_RUN" != true ]; then
+            claim=true
+          fi
+
+          echo "$channel $version, build: $build, dry run: $DRY_RUN, tag first: $claim"
           {
             echo "build=$build"
             echo "channel=$channel"
+            echo "claim=$claim"
             echo "dry_run=$DRY_RUN"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
@@ -139,10 +245,55 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # A stable release tags the commit it builds before anything is built or
+  # uploaded. Creating a ref fails when it exists, so of two commits that set the
+  # same version, only one gets it, and the other stops here with nothing
+  # uploaded. A run that fails later leaves the tag on its commit: Re-run failed
+  # jobs finishes it. A tag GITHUB_TOKEN creates starts no workflow, so the
+  # release never runs twice. The job writes to the repository and runs no
+  # action, so no third-party code ever holds a token that can write.
+  claim:
+    name: Tag the release
+    needs: resolve
+    if: needs.resolve.outputs.claim == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.resolve.outputs.version }}
+    steps:
+      - name: Tag ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # A tag that exists already is fine only on this commit: a re-run of this
+          # release. Whatever the API answered, the tag itself decides.
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
+            > /dev/null 2> "$RUNNER_TEMP/claim.err" || true
+          # refs/tags/ names the tag, not a branch of the same name; the commits API
+          # peels an annotated tag to its commit.
+          tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2> /dev/null || true)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            cat "$RUNNER_TEMP/claim.err" >&2
+            if [ -n "$tagged" ]; then
+              echo "::error::$TAG is on $tagged, so this run of $GITHUB_SHA can't release it."
+            else
+              echo "::error::Couldn't create $TAG on $GITHUB_SHA."
+            fi
+            exit 1
+          fi
+          echo "$TAG is on $GITHUB_SHA."
+
   package:
     name: Package (${{ matrix.name }})
-    needs: resolve
-    if: needs.resolve.outputs.build == 'true'
+    needs: [resolve, claim]
+    # The claim job is skipped for nightlies and dry runs.
+    if: |
+      !cancelled()
+      && needs.resolve.result == 'success'
+      && needs.resolve.outputs.build == 'true'
+      && (needs.claim.result == 'success' || needs.claim.result == 'skipped')
     strategy:
       fail-fast: true
       matrix:
@@ -227,7 +378,11 @@ jobs:
   publish:
     name: Publish
     needs: [resolve, package]
-    if: needs.resolve.outputs.dry_run != 'true'
+    # A skipped claim job would skip this job too, so it checks package itself.
+    if: |
+      !cancelled()
+      && needs.package.result == 'success'
+      && needs.resolve.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     # Writes to the repository. It never sees the signing key and runs no setup action.
     permissions:
@@ -294,6 +449,7 @@ jobs:
           esac
           case "$draft" in
             missing)
+              # Every stable release has its tag by now: the claim job made it.
               if [ "$CHANNEL" = stable ]; then
                 gh release create "$TAG" --verify-tag --draft --latest=false \
                   --title "Inset Shelf $TAG" --notes-file notes/notes.md
@@ -334,7 +490,9 @@ jobs:
               esac
             fi
           fi
-          gh release edit "$TAG" --draft=false --latest=false
+          # Sets the pre-release flag again, so a reused draft can't change the channel.
+          gh release edit "$TAG" --draft=false --latest=false \
+            --prerelease="$([ "$CHANNEL" = nightly ] && echo true || echo false)"
 
   # Nightly installs read nightly-mac.yml and nightly.yml from the fixed `nightly`
   # release. Each run points them at the highest published release of either
@@ -410,14 +568,23 @@ jobs:
           echo "Pointing the nightly feed at $newest."
           gh release upload nightly feed/nightly-mac.yml feed/nightly.yml --clobber
 
-  # One promotion runs at a time across all tags (the workflow's own concurrency
-  # is per tag). Each marks the highest published vX.Y.Z as Latest, whichever tag
-  # started it, so tags finishing out of order, a re-run of an old tag, or a
+  # One promotion runs at a time across all runs (the workflow's own concurrency
+  # is per commit). Each marks the highest published vX.Y.Z as Latest, whichever
+  # run published, so releases finishing out of order, a re-run of an old one, or a
   # promotion GitHub skips as superseded never leave Latest on an older version.
+  # Like the nightly feed, it also runs when there was nothing to build, so a full
+  # re-run of a release that published but stopped before this job finishes it.
   promote:
     name: Promote Latest
     needs: [resolve, publish]
-    if: needs.resolve.outputs.channel == 'stable'
+    # A skipped claim job would skip this job too, so it checks publish itself.
+    if: |
+      !cancelled()
+      && needs.resolve.result == 'success'
+      && needs.resolve.outputs.channel == 'stable'
+      && needs.resolve.outputs.dry_run != 'true'
+      && (needs.publish.result == 'success'
+        || (needs.publish.result == 'skipped' && needs.resolve.outputs.build != 'true'))
     runs-on: ubuntu-latest
     concurrency:
       group: release-promote-latest

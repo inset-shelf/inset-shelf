@@ -112,6 +112,14 @@ const applyOp = (doc, op) => {
       }));
     }
 
+    case "setColor": {
+      return updateItem(doc, op.id, ({ customColor: _replaced, ...item }) =>
+        op.color?.startsWith("#") === true
+          ? { ...item, customColor: op.color }
+          : { ...item, color: op.color }
+      );
+    }
+
     case "setDue": {
       return updateItem(doc, op.id, (item) => ({ ...item, due: op.due }));
     }
@@ -351,10 +359,7 @@ if (page === "archive") {
     {
       apply: logged("apply", nothing),
       close: logged("close", nothing),
-      copy: copied,
-      copyDetails: logged("copyDetails", copied),
-      copyList: logged("copyList", copied),
-      copyWithLink: logged("copyWithLink", copied),
+      copy: logged("copy", copied),
       getView: resolved(data.view),
       menuOpen: (open) => {
         globalThis.__menuOpen.push(open);
@@ -405,6 +410,9 @@ if (page === "settings") {
     {
       getView: () => Promise.resolve(view),
       on,
+      openPane: logged("openPane", nothing),
+      openPrivacyPolicy: logged("openPrivacyPolicy", nothing),
+      showDataFolder: logged("showDataFolder", nothing),
       update: (change) => {
         globalThis.__calls.push({ arg: change, call: "update" });
         view = { ...view, settings: { ...view.settings, ...change } };

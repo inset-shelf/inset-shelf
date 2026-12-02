@@ -181,7 +181,11 @@ export const SearchBar = ({
   const find = keysText(useShortcuts().find);
 
   return (
-    <InputGroup brand>
+    // On the light material the field's usual hairline vanishes, so it gets a page-white fill and an edge at 3:1, as in the Archive.
+    <InputGroup
+      brand
+      className="bg-background border-foreground/50 dark:border-foreground/35"
+    >
       <InputGroupAddon>
         <HugeiconsIcon icon={Search01Icon} />
       </InputGroupAddon>

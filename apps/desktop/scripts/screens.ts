@@ -23,6 +23,8 @@ import { chromium } from "playwright";
 import type { Browser, Locator, Page } from "playwright";
 import { z } from "zod";
 
+import { archivedToday } from "./archive-times.ts";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 const RENDERER = path.join(ROOT, "out", "renderer");
 
@@ -377,7 +379,21 @@ const STATUS = {
   selectionCapture: true,
 };
 
-type ShelfFixture = typeof DOC | typeof EMPTY_DOC | typeof EXAMPLE_DOC;
+/** The sample shelf with its first item in a custom colour. */
+const CUSTOM_COLOR_DOC = {
+  ...DOC,
+  items: DOC.items.map((entry) =>
+    entry.id === uuid(10)
+      ? { ...entry, color: "red", customColor: "#ec4899" }
+      : entry
+  ),
+};
+
+type ShelfFixture =
+  | typeof DOC
+  | typeof EMPTY_DOC
+  | typeof EXAMPLE_DOC
+  | typeof CUSTOM_COLOR_DOC;
 
 const shelfView = (doc: ShelfFixture = DOC) => ({
   canUndo: false,
@@ -388,12 +404,42 @@ const shelfView = (doc: ShelfFixture = DOC) => ({
   status: STATUS,
 });
 
-/** The sample shelf with three of its items archived, for the Archive window. */
+/** A local time `days` from today, for archive dates that land on a known day. */
+const dayAt = (days: number, hour: number): string =>
+  new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + days,
+    hour
+  ).toISOString();
+
+const [archivedFirst, archivedSecond, archivedThird] = archivedToday(now);
+
+/** When each sample item went to the archive: today, yesterday and last week; the upload test stays on the shelf. */
+const ARCHIVED_AT = new Map([
+  [uuid(10), archivedFirst],
+  [uuid(11), archivedSecond],
+  [uuid(12), archivedThird],
+  [uuid(13), dayAt(-1, 16)],
+  [uuid(15), dayAt(-1, 11)],
+  [uuid(16), dayAt(-6, 9)],
+]);
+
+/** The sample shelf, mostly archived, in several sections and colours, for the Archive window. */
 const ARCHIVED_DOC = {
   ...DOC,
-  items: DOC.items.map((entry, index) =>
-    index < 3 ? { ...entry, archivedAt: ago(5 + index) } : entry
-  ),
+  items: DOC.items.map((entry) => {
+    const archivedAt = ARCHIVED_AT.get(entry.id);
+    const color = entry.id === uuid(12) ? "blue" : entry.color;
+
+    return archivedAt === undefined
+      ? entry
+      : {
+          ...entry,
+          archivedAt,
+          color: entry.id === uuid(16) ? "green" : color,
+        };
+  }),
 };
 
 /** A tall screenshot, archived, with pins near its edges: the pins must land on the image, not beside it. */
@@ -404,7 +450,7 @@ const TALL_ARCHIVED_DOC = {
   items: [
     {
       ...IMAGE,
-      archivedAt: ago(5),
+      archivedAt: archivedFirst,
       image: { ...LOGIN, heightPx: 1920, widthPx: 1200 },
       pins: [
         { x: 1100, y: 300 },
@@ -415,15 +461,46 @@ const TALL_ARCHIVED_DOC = {
   ],
 };
 
+/** The archive with a file whose title and name run past an open card's Restore and ⋯. */
+const LONG_FILE_ARCHIVED_DOC = {
+  ...ARCHIVED_DOC,
+  items: ARCHIVED_DOC.items.map((entry) =>
+    entry.id === uuid(13) && entry.kind === "file"
+      ? {
+          ...entry,
+          file: {
+            bytes: 2_480_000,
+            name: "building-inspection-report-unit-307-september-2026.pdf",
+            stored: `${uuid(500)}.pdf`,
+          },
+          title: "Building inspection report for unit 307, September 2026",
+        }
+      : entry
+  ),
+};
+
 const archiveView = (
   doc:
     | typeof ARCHIVED_DOC
+    | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
     | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
 ) => ({
   doc,
   initialQuery: null,
 });
+
+/** An archived sample item's card, by the number in its id. */
+const archiveCard = (page: Page, n: number) =>
+  page.locator(`[data-archive-item="${uuid(n)}"]`);
+
+/** Opens a card with a click and waits for the keyboard to follow it there a frame later. */
+const openArchiveCard = async (page: Page, n: number): Promise<void> => {
+  await archiveCard(page, n).locator("[data-archive-toggle]").click();
+  await page.waitForFunction(
+    `document.activeElement?.matches('[data-archive-item="${uuid(n)}"] [data-archive-open]') === true`
+  );
+};
 
 const EMPTY_DOC = {
   activeSectionId: INBOX,
@@ -968,6 +1045,155 @@ const pulseRespectsMotion = async (page: Page): Promise<string | null> => {
     : `the pulse must stop with reduced motion (${moving} → ${reduced})`;
 };
 
+const ContrastSchema = z.array(
+  z.object({ found: z.boolean(), name: z.string(), ratio: z.number() })
+);
+
+/**
+ * The WCAG contrast of the first element each selector finds, its text over
+ * the backgrounds behind it, down to the page's (the material's stand-in on
+ * macOS). For a `border`, its edge over its own fill against what lies
+ * outside it. Colours go through a canvas, which turns oklch and alpha into
+ * sRGB.
+ */
+const contrasts = async (
+  page: Page,
+  selectors: Readonly<Record<string, string>>,
+  part: "text" | "border" = "text"
+) => {
+  const input = [selectors, part] as const;
+
+  return ContrastSchema.parse(
+    await page.evaluate(([wanted, measure]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      const rgba = (color: string): readonly number[] => {
+        if (context === null) {
+          return [0, 0, 0, 0];
+        }
+
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+
+        const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
+          0,
+          0,
+          1,
+          1
+        ).data;
+
+        return [r, g, b, a / 255];
+      };
+
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which sees nothing outside this function.
+      const over = (top: readonly number[], under: readonly number[]) => {
+        const alpha = top[3] ?? 0;
+
+        return [0, 1, 2].map(
+          (channel) =>
+            (top[channel] ?? 0) * alpha + (under[channel] ?? 0) * (1 - alpha)
+        );
+      };
+
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- as above.
+      const luminance = (rgb: readonly number[]) => {
+        const [r = 0, g = 0, b = 0] = rgb.map((value) => {
+          const unit = value / 255;
+
+          return unit <= 0.04045
+            ? unit / 12.92
+            : ((unit + 0.055) / 1.055) ** 2.4;
+        });
+
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+
+      return Object.entries(wanted).map(([name, selector]) => {
+        const element = document.querySelector(selector);
+
+        if (element === null) {
+          return { found: false, name, ratio: 0 };
+        }
+
+        const chain: Element[] = [];
+
+        for (
+          let at: Element | null = element;
+          at !== null;
+          at = at.parentElement
+        ) {
+          chain.unshift(at);
+        }
+
+        let background: readonly number[] = [255, 255, 255];
+
+        for (const each of chain.slice(0, -1)) {
+          background = over(
+            rgba(getComputedStyle(each).backgroundColor),
+            background
+          );
+        }
+
+        const style = getComputedStyle(element);
+        const fill = over(rgba(style.backgroundColor), background);
+
+        // A border paints over the element's own fill; text over the fill too.
+        const text = luminance(
+          measure === "border"
+            ? over(rgba(style.borderTopColor), fill)
+            : over(rgba(style.color), fill)
+        );
+
+        if (measure === "text") {
+          background = fill;
+        }
+
+        const behind = luminance(background);
+        const light = Math.max(text, behind);
+        const dark = Math.min(text, behind);
+
+        return {
+          found: true,
+          name,
+          ratio:
+            Math.round((((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)) * 100) /
+            100,
+        };
+      });
+    }, input)
+  );
+};
+
+/** Text below WCAG AA (4.5:1), or a selector that found nothing. */
+const contrastCheck =
+  (selectors: Readonly<Record<string, string>>) =>
+  async (page: Page): Promise<string | null> => {
+    const measured = await contrasts(page, selectors);
+
+    const low = measured.filter((each) => !each.found || each.ratio < 4.5);
+
+    return low.length === 0
+      ? null
+      : `below WCAG AA: ${low.map((each) => (each.found ? `${each.name} ${each.ratio}:1` : `${each.name} not found`)).join(", ")}`;
+  };
+
+/** A field's edge below WCAG 1.4.11's 3:1 against what is around it, or a selector that found nothing. */
+const boundaryCheck =
+  (selectors: Readonly<Record<string, string>>) =>
+  async (page: Page): Promise<string | null> => {
+    const measured = await contrasts(page, selectors, "border");
+
+    const low = measured.filter((each) => !each.found || each.ratio < 3);
+
+    return low.length === 0
+      ? null
+      : `edge below 3:1: ${low.map((each) => (each.found ? `${each.name} ${each.ratio}:1` : `${each.name} not found`)).join(", ")}`;
+  };
+
 // Scenes
 
 type PageName =
@@ -987,6 +1213,7 @@ interface Scene {
   readonly platforms?: readonly Platform[];
   /** The window's width, where it differs from the page's usual size: the shelf's narrowest is 300. */
   readonly width?: number;
+  readonly height?: number;
   /** Fails the scene when anything in the list or details overflows or wraps badly. */
   readonly layoutCheck?: boolean;
   readonly act?: (page: Page) => Promise<void>;
@@ -1012,6 +1239,51 @@ const applied = async (page: Page) =>
 
 const item = (page: Page, n: number) =>
   page.locator(`[data-item-id="${uuid(n)}"]`);
+
+const colorPicker = (page: Page) =>
+  page.getByRole("dialog", { name: "Custom Colour" });
+
+/** A click on the shelf below the colour picker, which closes it as any click away does. */
+const clickAwayFromPicker = async (page: Page): Promise<void> => {
+  const size = page.viewportSize() ?? SIZES.shelf;
+
+  await page.mouse.click(size.width / 2, size.height - 30);
+};
+
+const appliedOps = async (page: Page) => {
+  const sent = await calls(page);
+
+  return sent.filter((each) => each.call === "apply");
+};
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const within = (box: Rect, outer: Rect): boolean =>
+  box.x >= outer.x - 0.5 &&
+  box.y >= outer.y - 0.5 &&
+  box.x + box.width <= outer.x + outer.width + 0.5 &&
+  box.y + box.height <= outer.y + outer.height + 0.5;
+
+const openItemMenu = async (page: Page, n: number): Promise<void> => {
+  await item(page, n)
+    .locator("button:not([role=checkbox])")
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
+};
+
+/** Opens an item's colour picker from its menu, the first's by default, and waits past the menu's fade, which hands focus back. */
+const openCustomColor = async (page: Page, n = 10): Promise<void> => {
+  await openItemMenu(page, n);
+  await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+  await page.getByRole("dialog", { name: "Custom Colour" }).waitFor();
+  await page.waitForTimeout(400);
+};
 
 /** Selects an item as a click does, on its words. */
 const select = async (page: Page, n: number): Promise<void> => {
@@ -1326,6 +1598,42 @@ const KEPT = [
 ] as const;
 
 const WidthsSchema = z.object({ plain: z.number(), sketch: z.number() });
+
+/** Whether any pixel on the canvas is this colour. */
+const canvasHas = async (page: Page, hex: string): Promise<boolean> =>
+  (await page.evaluate(`(() => {
+    const canvas = document.querySelector("canvas");
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const want = [1, 3, 5].map((at) => Number.parseInt(${JSON.stringify(hex)}.slice(at, at + 2), 16));
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3] > 200 && want.every((value, channel) => Math.abs(data[index + channel] - value) <= 6)) {
+        return true;
+      }
+    }
+    return false;
+  })()`)) === true;
+
+/** A box drawn and left selected, then the toolbar's colour picker opened on it. */
+const pickInkForBox = async (page: Page): Promise<void> => {
+  await keepSavedMarks(page);
+  await page.keyboard.press("r");
+  await dragCanvas(page, [200, 200], [440, 340]);
+  await page
+    .getByRole("button", { exact: true, name: "Custom Colour" })
+    .click();
+  await colorPicker(page).waitFor();
+};
+
+const hexField = (page: Page) =>
+  page.getByRole("textbox", { name: "Hex colour" });
+
+/** The box's top edge, its ink, and whether it is the colour it was drawn in. */
+const boxInk = async (page: Page) => {
+  const edge = await inkDown(page, 320, 190, 210);
+  const ink = (await isDark(page)) ? "#f5f5f5" : "#171717";
+
+  return { drawnInk: near(edge.color, ink), edge };
+};
 
 /** Words on the page, typed with Text, closed with Return. */
 const typeText = async (
@@ -3207,6 +3515,7 @@ const clickElsewhereCheck = async (page: Page): Promise<string | null> => {
 const settingsView = (version: string, channelCanChange = true) => ({
   channelCanChange,
   openAtLogin: false,
+  permissions: { accessibility: true, screen: false },
   settings: {
     chatLookups: false,
     iconIn: "dockAndMenuBar",
@@ -3314,6 +3623,82 @@ const firstStepCheck = async (page: Page): Promise<string | null> => {
 const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Show in Finder" })
+        .click();
+      await page
+        .locator("div", { hasText: /^Privacy Policy$/u })
+        .locator("..")
+        .getByRole("button", { name: "Open" })
+        .click();
+      await page
+        .locator("div", { hasText: /^Accessibility/u })
+        .locator("..")
+        .getByRole("button", { name: "Open" })
+        .first()
+        .click();
+    },
+    check: async (page) => {
+      const rowText = async (label: string) => {
+        const text = await page
+          .getByText(label, { exact: true })
+          .locator("xpath=../..")
+          .textContent();
+
+        return text?.replaceAll(/\s+/gu, " ") ?? "";
+      };
+
+      const accessibility = await rowText("Accessibility");
+      const screen = await rowText("Screen Recording");
+      const automation = await rowText("Automation");
+      const notes = await page.getByText(/^(?:Clipboard|Network)$/u).count();
+      const sent = await calls(page);
+
+      return (
+        [
+          accessibility.includes("Allowed")
+            ? null
+            : `Accessibility must read Allowed, it reads “${accessibility}”`,
+          screen.includes("Not allowed")
+            ? null
+            : `Screen Recording must read Not allowed, it reads “${screen}”`,
+          automation.includes("Allowed")
+            ? "Automation can't be read without macOS asking, so it must show no status"
+            : null,
+          notes === 0
+            ? null
+            : "Settings must hold settings, not the Clipboard and Network notes",
+          isDeepStrictEqual(sent, [
+            { arg: null, call: "showDataFolder" },
+            { arg: null, call: "openPrivacyPolicy" },
+            { arg: "accessibility", call: "openPane" },
+          ])
+            ? null
+            : `the data folder, privacy policy and Accessibility buttons sent ${JSON.stringify(sent)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: settingsView("0.3.1") },
+    name: "settings-permissions",
+    page: "settings",
+  },
+  {
+    check: async (page) =>
+      (await page.getByText("Permissions", { exact: true }).count()) === 0 &&
+      (await page
+        .getByRole("button", { exact: true, name: "Show in Explorer" })
+        .isVisible())
+        ? null
+        : "Windows must show no macOS permissions and name Explorer for the data folder",
+    data: { view: settingsView("0.3.1") },
+    name: "settings-windows",
+    page: "settings",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
       await page.getByRole("combobox", { name: "Update channel" }).click();
       await page.getByRole("option", { name: "Nightly" }).click();
     },
@@ -3326,11 +3711,7 @@ const SCENES: readonly Scene[] = [
           ])
             ? null
             : "choosing Nightly must save it as the update channel",
-        async (on) =>
-          await showsText(
-            on,
-            "Nightly gets new features first, and may have bugs."
-          ),
+        async (on) => await showsText(on, "New features first; may have bugs."),
       ]),
     data: { view: settingsView("0.3.1") },
     name: "settings-update-channel",
@@ -3371,7 +3752,7 @@ const SCENES: readonly Scene[] = [
             ? null
             : "the update channel must wait while an update check or download runs",
         async (on) =>
-          await showsText(on, "Available once the current update finishes."),
+          await showsText(on, "Available after the current update."),
       ]),
     data: { view: settingsView("0.3.1", false) },
     name: "settings-channel-busy",
@@ -4032,6 +4413,266 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const menu = await page.getByRole("menu").boundingBox();
+
+      const custom = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .boundingBox();
+
+      return menu !== null &&
+        custom !== null &&
+        custom.x + custom.width <= menu.x + menu.width
+        ? null
+        : "the colour row's last swatch, Custom Colour…, must fit in the menu";
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-item-menu-custom-color",
+    page: "shelf",
+  },
+  {
+    act: openCustomColor,
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("dialog", { name: "Custom Colour" }).isVisible())
+            ? null
+            : "the colour picker must stay open once the menu has gone",
+        async (on) => {
+          const hex = await on
+            .getByRole("textbox", { name: "Hex colour" })
+            .inputValue();
+
+          return hex === "#ec4899"
+            ? null
+            : `the colour picker must start at the item's colour, not ${hex}`;
+        },
+        async (on) => {
+          const sent = await calls(on);
+
+          return sent.some((each) => each.call === "apply")
+            ? "opening the colour picker must not change the item"
+            : null;
+        },
+      ]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const ops = sent.filter((each) => each.call === "apply");
+
+      const color = z
+        .object({ color: z.string().regex(/^#[\da-f]{6}$/u) })
+        .safeParse(ops[0]?.arg);
+
+      return ops.length === 1 && color.success && color.data.color !== "#ec4899"
+        ? null
+        : `Return in the colour picker must send one setColor with a new lowercase hex, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-return",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const closed = !(await page
+        .getByRole("dialog", { name: "Custom Colour" })
+        .isVisible());
+
+      const onItem = await item(page, 10).evaluate((row) =>
+        row.contains(document.activeElement)
+      );
+
+      return closed && onItem && !sent.some((each) => each.call === "apply")
+        ? null
+        : `Escape must close the colour picker unchanged and give the item focus back: closed ${closed}, focus on item ${onItem}, sent ${JSON.stringify(sent)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-escape",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14B8A6");
+      await clickAwayFromPicker(page);
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const ops = sent.filter((each) => each.call === "apply");
+
+      const open = await page
+        .getByRole("dialog", { name: "Custom Colour" })
+        .isVisible();
+
+      return !open &&
+        isDeepStrictEqual(
+          ops.map((each) => each.arg),
+          [{ color: "#14b8a6", id: uuid(10), type: "setColor" }]
+        )
+        ? null
+        : `a typed hex must be kept, in lowercase, once the picker is clicked away: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-typed",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await clickAwayFromPicker(page);
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `a colour picker on an untagged item, closed untouched, must leave it untagged: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-untouched",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      const invalid = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .getAttribute("aria-invalid");
+
+      return open && invalid === "true" && ops.length === 0
+        ? null
+        : `Return on hex text that isn't a colour must keep the picker open and choose nothing: open ${open}, aria-invalid ${invalid}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-return",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await clickAwayFromPicker(page);
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `clicking away from hex text that isn't a colour must close the picker and keep the item's colour, not the last one shown: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-away",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await page.keyboard.press("ArrowRight");
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#14b8");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const ops = await appliedOps(page);
+      const open = await colorPicker(page).isVisible();
+
+      return !open && ops.length === 0
+        ? null
+        : `Escape must close the picker unchanged while the hex text isn't a colour: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-invalid-escape",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+    },
+    check: async (page) => {
+      const size = page.viewportSize() ?? SIZES.shelf;
+      const popover = await colorPicker(page).boundingBox();
+      const row = await item(page, 12).boundingBox();
+
+      const parts = {
+        "hex field": await page
+          .getByRole("textbox", { name: "Hex colour" })
+          .boundingBox(),
+        "hue strip": await page.locator(".react-colorful__hue").boundingBox(),
+        "saturation area": await page
+          .locator(".react-colorful__saturation")
+          .boundingBox(),
+      };
+
+      if (popover === null || row === null) {
+        return "the colour picker and its item must show";
+      }
+
+      const rowMiddle = row.y + row.height / 2;
+
+      if (rowMiddle < size.height / 3 || rowMiddle > (size.height * 2) / 3) {
+        return `the item must sit mid-list for this scene to test anything, its middle is at ${rowMiddle} of ${size.height}`;
+      }
+
+      const window = { height: size.height, width: size.width, x: 0, y: 0 };
+
+      const cut = Object.entries(parts).flatMap(([name, box]) =>
+        box !== null &&
+        box.height >= 8 &&
+        within(box, popover) &&
+        within(box, window)
+          ? []
+          : [name]
+      );
+
+      return cut.length === 0
+        ? null
+        : `on a small shelf the colour picker must show its ${cut.join(", ")} whole, popover ${JSON.stringify(popover)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    height: 360,
+    name: "shelf-custom-color-small",
+    page: "shelf",
+    width: 340,
+  },
+  {
     act: openAThenMenuOnB,
     check: menuOwnershipCheck,
     data: { echo: "later", view: shelfView(MENU_DOC) },
@@ -4379,6 +5020,19 @@ const SCENES: readonly Scene[] = [
     data: { view: shelfView() },
     layoutCheck: true,
     name: "shelf-search",
+    page: "shelf",
+  },
+  {
+    // Out of focus, the field keeps a visible edge on the material, light and dark.
+    act: async (page) => {
+      const field = page.getByRole("textbox", { name: "Search the shelf" });
+
+      await field.fill("quote");
+      await field.blur();
+    },
+    check: boundaryCheck({ "search field": "[data-slot=input-group]" }),
+    data: { view: shelfView() },
+    name: "shelf-search-contrast",
     page: "shelf",
   },
   {
@@ -6577,6 +7231,247 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    check: async (page) => {
+      const toolbar = await page.getByRole("toolbar").boundingBox();
+      const width = page.viewportSize()?.width ?? 0;
+
+      return toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8
+        ? null
+        : `the toolbar must fit the smallest drawing window, it spans ${JSON.stringify(toolbar)} in ${width}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-narrowest",
+    page: "drawing",
+    width: 680,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowUp");
+    },
+    check: async (page) => {
+      const swatch = await page
+        .locator("[aria-label='Custom Colour'][aria-haspopup]")
+        .boundingBox();
+
+      const popover = await colorPicker(page).boundingBox();
+      const { drawnInk, edge } = await boxInk(page);
+
+      const handles = await page.locator("[data-handle]").count();
+
+      return (
+        [
+          popover !== null &&
+          swatch !== null &&
+          popover.y + popover.height <= swatch.y
+            ? null
+            : `the colour picker must open above its swatch, at ${JSON.stringify(popover)}`,
+          drawnInk
+            ? null
+            : `moving in the picker must not restyle the box before it is chosen, drew ${JSON.stringify(edge)}`,
+          handles > 0
+            ? null
+            : "the box must stay selected while the picker is open",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#7C3AED");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const open = await colorPicker(page).isVisible();
+      const edge = await inkDown(page, 320, 190, 210);
+
+      const pressed = await attributes(
+        page,
+        "[aria-pressed=true]",
+        "aria-label"
+      );
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const { marks } = await takeKept(page);
+
+      return (
+        [
+          open ? "Return must close the colour picker" : null,
+          near(edge.color, "#7c3aed")
+            ? null
+            : `Return must restyle the selected box in the colour, it drew ${JSON.stringify(edge)}`,
+          isDeepStrictEqual(pressed, ["Select", "Custom Colour"])
+            ? null
+            : `the toolbar must press Custom Colour, it pressed ${JSON.stringify(pressed)}`,
+          z
+            .tuple([
+              z.object({
+                color: z.literal("blue"),
+                customColor: z.literal("#7c3aed"),
+              }),
+            ])
+            .safeParse(marks).success
+            ? null
+            : `Save must keep the colour beside its nearest preset, kept ${JSON.stringify(marks)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-return",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      // Switching to another app to copy a hex value, then back.
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("blur"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 190, 210);
+
+      return near(edge.color, "#7c3aed")
+        ? null
+        : `leaving the window while the picker is open must keep the box it colours, it drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-blur",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { exact: true, name: "Red" }).click();
+    },
+    check: async (page) => {
+      const red = (await isDark(page)) ? "#f87171" : "#dc2626";
+      const edge = await inkDown(page, 320, 190, 210);
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const { marks } = await takeKept(page);
+
+      return near(edge.color, red) &&
+        z
+          .tuple([
+            z.strictObject({ ...KeptBoxSchema.shape, color: z.literal("red") }),
+          ])
+          .safeParse(marks).success
+        ? null
+        : `a preset after a custom colour must restyle the box and drop the custom colour, drew ${JSON.stringify(edge)}, kept ${JSON.stringify(marks)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-then-preset",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const open = await colorPicker(page).isVisible();
+      const { drawnInk, edge } = await boxInk(page);
+
+      return !open && drawnInk
+        ? null
+        : `Escape must close the picker and leave the box as it was: open ${open}, drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-escape",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await page.keyboard.press("ArrowRight");
+      await hexField(page).fill("#7c3");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const openAfterReturn = await colorPicker(page).isVisible();
+
+      await page.mouse.click(40, 40);
+      await page.waitForTimeout(300);
+
+      const open = await colorPicker(page).isVisible();
+      const { drawnInk, edge } = await boxInk(page);
+
+      return openAfterReturn && !open && drawnInk
+        ? null
+        : `hex text that isn't a colour must keep the picker open on Return and choose nothing when clicked away: open after Return ${openAfterReturn}, open after the click ${open}, drew ${JSON.stringify(edge)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-invalid",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 300);
+      await page.keyboard.type("Fix this");
+      await page
+        .getByRole("button", { exact: true, name: "Custom Colour" })
+        .click();
+      await hexField(page).fill("#7c3aed");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const field = await page
+        .getByRole("textbox", { exact: true, name: "Text" })
+        .count();
+
+      return field === 0 && (await canvasHas(page, "#7c3aed"))
+        ? null
+        : `a colour picked while typing must keep the words and draw them in it: text field still open ${field > 0}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-custom-color-text",
+    page: "drawing",
+  },
+  {
+    check: async (page) =>
+      (await canvasHas(page, "#7c3aed"))
+        ? null
+        : "a kept box in a custom colour must open in that colour, not its preset",
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "blue",
+            customColor: "#7c3aed",
+            from: { x: 100, y: 100 },
+            kind: "rect",
+            to: { x: 400, y: 260 },
+            width: 3,
+          },
+        ],
+      },
+    },
+    name: "drawing-custom-color-reopen",
+    page: "drawing",
+  },
+  {
     // Round 13: a lock that ends a stroke still held, then lifts, leaves it ended: moving on and letting go add nothing, and one ⌘Z clears it.
     act: async (page) => {
       await page.evaluate(
@@ -6652,89 +7547,175 @@ const SCENES: readonly Scene[] = [
     page: "changelog",
   },
   {
-    // The archive page shares the shelf's rows: a module that needs the shelf's own bridge left this window blank.
+    // The archive page shares the shelf's card parts: a module that needs the shelf's own bridge left this window blank.
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "Book the movers for Monday"),
+        async (on) =>
+          (await on.getByRole("heading", { name: "Today" }).isVisible()) &&
+          (await on.getByRole("heading", { name: "Yesterday" }).isVisible())
+            ? null
+            : "the cards should be grouped under Today and Yesterday",
         async (on) =>
           (await on
             .getByRole("textbox", { name: "Search archive" })
             .isVisible())
             ? null
             : "no search field “Search archive”",
+        async (on) => {
+          const meta = await archiveCard(on, 16)
+            .locator("[data-archive-meta]")
+            .textContent();
+
+          return meta.startsWith("From Inbox")
+            ? null
+            : "a card should say which section it came from";
+        },
+        async (on) => {
+          const badges = await archiveCard(on, 11)
+            .locator("[data-badges]")
+            .boundingBox();
+
+          const meta = await archiveCard(on, 11)
+            .locator("[data-archive-meta]")
+            .boundingBox();
+
+          return badges !== null &&
+            meta !== null &&
+            badges.y < meta.y + meta.height &&
+            meta.y < badges.y + badges.height
+            ? null
+            : "a card's badges should share the line with where it came from";
+        },
+        async (on) =>
+          (await on.getByRole("checkbox").count()) === 0
+            ? null
+            : "an archived card has no checkbox to tick",
+        async (on) =>
+          (await on.getByRole("button", { name: "Upload test" }).count()) === 0
+            ? null
+            : "an item still on the shelf shows in the Archive",
       ]),
     data: { view: archiveView() },
     name: "archive",
     page: "archive",
+    platforms: ["macos", "windows"],
   },
   {
-    check: async (page) => await showsText(page, "No archived notes"),
-    data: { view: archiveView(EMPTY_DOC) },
-    name: "archive-empty",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Rieder’s quote/u }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "Tell Marco the cap needs CHF 260 more"),
+        async (on) =>
+          (await archiveCard(on, 10).getByRole("checkbox").count()) === 0
+            ? null
+            : "an open archived card's steps can't be ticked",
+        async (on) =>
+          (await archiveCard(on, 10)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "1"
+            ? null
+            : "the open card shows Restore",
+        contrastCheck({
+          description: "[data-archive-item] [data-archive-open] ~ div p",
+          "meta line": "[data-archive-item] [data-archive-meta]",
+          "step text":
+            "[data-archive-item] ul[aria-label='Next steps'] li > span:last-child",
+          words: "[data-archive-item] [data-archive-open]",
+        }),
+      ]),
+    data: { view: archiveView() },
+    name: "archive-open-text",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // An open file card keeps its title and file name clear of Restore and ⋯, which stay over its corner.
+    act: async (page) => {
+      await openArchiveCard(page, 13);
+    },
+    check: async (page) => {
+      const covered = await page.evaluate(`(() => {
+        const card = document.querySelector('[data-archive-item="${uuid(13)}"]');
+        const bar = card.querySelector("[data-archive-more]").parentElement.getBoundingClientRect();
+        const words = document.createTreeWalker(card.querySelector("[data-archive-open]"), NodeFilter.SHOW_TEXT);
+        const hits = [];
+
+        while (words.nextNode()) {
+          const box = words.currentNode.parentElement.getBoundingClientRect();
+          const range = document.createRange();
+
+          range.selectNodeContents(words.currentNode);
+
+          for (const line of range.getClientRects()) {
+            // A truncated name shows only what fits in its own box.
+            const right = Math.min(line.right, box.right);
+
+            if (right > bar.left && line.left < bar.right && line.bottom > bar.top && line.top < bar.bottom) {
+              hits.push(words.currentNode.textContent);
+            }
+          }
+        }
+
+        return hits.join(" | ");
+      })()`);
+
+      return covered === ""
+        ? null
+        : `Restore and ⋯ cover the open file card's words: ${String(covered)}`;
+    },
+    data: { view: archiveView(LONG_FILE_ARCHIVED_DOC) },
+    name: "archive-open-file-long-title",
     page: "archive",
   },
   {
-    // Two notes picked, then a search that shows one: Delete on it must not reach the hidden one.
     act: async (page) => {
-      const mod = await commandKey(page);
-
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click();
       await page
         .getByRole("button", {
-          name: "Login screen: three things to fix before release",
+          name: /Login screen: three things to fix before release/u,
         })
-        .click({ modifiers: [mod] });
-      await page
-        .getByRole("textbox", { name: "Search archive" })
-        .fill("movers");
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Delete" }).click();
+        .click();
     },
-    check: async (page) => {
-      const sent = await calls(page);
-
-      const removed = sent
-        .filter((each) => each.call === "apply")
-        .map((each) => JSON.stringify(each.arg));
-
-      return isDeepStrictEqual(removed, [
-        JSON.stringify({ id: uuid(12), type: "remove" }),
-      ])
-        ? null
-        : `Delete must remove only the note the search shows, sent ${removed.join(", ")}`;
-    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Title too close to the field"),
+        async (on) =>
+          (await archiveCard(on, 11)
+            .locator("[data-archive-open] span[style*='--pin-x']")
+            .count()) === 3
+            ? null
+            : "the open picture shows its three pins",
+      ]),
     data: { view: archiveView() },
-    name: "archive-filtered-delete",
+    name: "archive-open-image",
     page: "archive",
   },
   {
+    act: async (page) => {
+      await page.getByRole("button", { name: /Login screen/u }).click();
+    },
     check: async (page) => {
       const off = await page.evaluate(() => {
-        const image = document.querySelector("main img");
+        const image = document.querySelector("[data-archive-open] img");
 
         const pins = [
-          ...document.querySelectorAll("main span[style*='--pin-x']"),
+          ...document.querySelectorAll(
+            "[data-archive-open] span[style*='--pin-x']"
+          ),
         ];
 
         if (!(image instanceof HTMLImageElement) || pins.length === 0) {
-          return ["no image with pins in the details"];
+          return ["no open picture with pins"];
         }
 
-        // Where the picture shows inside the element: object-contain can leave bands beside it.
-        const element = image.getBoundingClientRect();
-        const width = Math.min(element.width, (element.height * 1200) / 1920);
-        const height = (width * 1920) / 1200;
-
-        const box = {
-          height,
-          left: element.left + (element.width - width) / 2,
-          top: element.top + (element.height - height) / 2,
-          width,
-        };
+        const box = image.getBoundingClientRect();
 
         return pins.flatMap((pin, index) => {
           if (!(pin instanceof HTMLElement) || pin.offsetParent === null) {
@@ -6764,45 +7745,420 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
-    // Copy with Details and Copy with Link are for one note: with two picked they copy nothing, not a list.
+    // The pointer stays on the card, so its Restore and ⋯ show as they do under it.
     act: async (page) => {
-      const mod = await commandKey(page);
-
-      await page
-        .getByRole("button", { name: "Book the movers for Monday" })
-        .click();
-      await page
-        .getByRole("button", {
-          name: "Login screen: three things to fix before release",
-        })
-        .click({ modifiers: [mod] });
-
-      for (const kind of ["copyDetails", "copyWithLink", "copyList"]) {
-        // oxlint-disable-next-line no-await-in-loop -- each menu command in turn.
-        await page.evaluate(
-          `globalThis.__emit("command", ${JSON.stringify({ kind })})`
-        );
-      }
+      await archiveCard(page, 12).hover();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await archiveCard(on, 12)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "1"
+            ? null
+            : "hovering a card shows its Restore",
+        async (on) =>
+          (await archiveCard(on, 13)
+            .getByRole("button", { name: "Restore" })
+            .evaluate(
+              // Its wrapper fades it in on hover and focus.
+              (button) =>
+                getComputedStyle(button.parentElement ?? button).opacity
+            )) === "0"
+            ? null
+            : "a card the pointer is not on keeps Restore out of sight",
+        contrastCheck({
+          Restore: `[data-archive-item="${uuid(12)}"] button[aria-label=Restore]`,
+        }),
+      ]),
+    data: { view: archiveView() },
+    keepPointer: true,
+    name: "archive-hover-restore",
+    page: "archive",
+  },
+  {
+    // ↓ from nowhere reaches the first card, ↓ again the next; Return opens it; Restore shows on the focused card.
+    act: async (page) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
     },
     check: async (page) => {
-      const sent = await calls(page);
+      const second = archiveCard(page, 11);
 
-      const copies = sent
-        .filter((each) => each.call.startsWith("copy"))
-        .map((each) => each.call);
+      const onSecond = await second.evaluate((card) =>
+        card.contains(document.activeElement)
+      );
 
-      return isDeepStrictEqual(copies, ["copyList"])
+      if (!onSecond) {
+        return "↓↓ should put the keyboard on the second card";
+      }
+
+      if (
+        (await second.getByRole("button", { name: "Restore" }).evaluate(
+          // Its wrapper fades it in on hover and focus.
+          (button) => getComputedStyle(button.parentElement ?? button).opacity
+        )) !== "1"
+      ) {
+        return "the focused card shows its Restore";
+      }
+
+      await page.keyboard.press("Enter");
+
+      if (!(await page.getByText("Title too close to the field").isVisible())) {
+        return "Return should open the focused card";
+      }
+
+      await page.keyboard.press("ArrowUp");
+
+      return (await archiveCard(page, 10)
+        .getByText("Tell Marco the cap needs CHF 260 more")
+        .isVisible()) &&
+        (await page.locator("[data-archive-open]").count()) === 1
         ? null
-        : `with two picked only Copy as List may copy, sent ${copies.join(", ")}`;
+        : "↑ with a card open should open the card above instead";
     },
     data: { view: archiveView() },
-    name: "archive-copy-variants-picked",
+    name: "archive-focus-restore",
     page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // With one card open, Escape on another card's menu hands the keyboard back to that card: ⌘C copies it, not the open one.
+    act: async (page) => {
+      await openArchiveCard(page, 10);
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await page.waitForTimeout(100);
+    },
+    check: async (page) => {
+      await page.evaluate(`globalThis.__emit("command", { kind: "copy" })`);
+
+      const sent = await calls(page);
+
+      const copied = sent
+        .filter((each) => each.call === "copy")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(copied, [uuid(12)])) {
+        return `⌘C after Escape on a card's menu should copy that card, copied ${JSON.stringify(copied)}`;
+      }
+
+      // Restore from the menu still hands the keyboard to the card after it.
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Restore" }).click();
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await page.waitForTimeout(100);
+
+      return (await archiveCard(page, 13).evaluate((card) =>
+        card.contains(document.activeElement)
+      ))
+        ? null
+        : "Restore from a card's menu should put the keyboard on the next card";
+    },
+    data: { view: archiveView() },
+    name: "archive-menu-escape",
+    page: "archive",
+  },
+  {
+    // While a dismissed menu fades out, the keys are already the card's: ⌘C the moment main lets it through copies the menu's card, and Return can't choose Restore.
+    act: async (page) => {
+      await openArchiveCard(page, 10);
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+    },
+    check: async (page) => {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction("globalThis.__menuOpen.at(-1) === false");
+      await page.evaluate(`globalThis.__emit("command", { kind: "copy" })`);
+
+      const afterEscape = await calls(page);
+
+      const copied = afterEscape
+        .filter((each) => each.call === "copy")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(copied, [uuid(12)])) {
+        return `⌘C as a dismissed menu fades should copy its card, copied ${JSON.stringify(copied)}`;
+      }
+
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+
+      const afterReturn = await calls(page);
+
+      const sent = afterReturn
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      if (sent.length > 0) {
+        return `Return as a dismissed menu fades should not choose from it, sent ${sent.join(", ")}`;
+      }
+
+      // That Return opened the menu again, over the one still fading: it takes the keyboard, and Down moves within it.
+      await page.keyboard.press("ArrowDown");
+
+      const onItem =
+        (await page.evaluate(
+          `document.activeElement?.getAttribute("role") === "menuitem"`
+        )) === true;
+
+      return onItem && (await page.getByRole("menu").isVisible())
+        ? null
+        : "a menu reopened as it fades should take the keyboard, so Down moves to its first item";
+    },
+    data: { view: archiveView() },
+    name: "archive-menu-fade",
+    page: "archive",
+  },
+  {
+    // A key typed in Search finds the card with the keyboard in one step, not one lookup per card.
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Search archive" }).click();
+      await page.evaluate(`{
+        globalThis.__lookups = 0;
+
+        for (const name of ["querySelector", "querySelectorAll"]) {
+          const original = Document.prototype[name];
+
+          Document.prototype[name] = function count(selectors) {
+            globalThis.__lookups += 1;
+
+            return original.call(this, selectors);
+          };
+        }
+      }`);
+      await page.keyboard.press("r");
+    },
+    check: async (page) => {
+      const lookups = Number(await page.evaluate("globalThis.__lookups"));
+
+      return lookups < ARCHIVED_AT.size
+        ? null
+        : `one key in Search looked up the document ${lookups} times, once per card`;
+    },
+    data: { view: archiveView() },
+    name: "archive-search-lookups",
+    page: "archive",
+  },
+  {
+    // ↓ from Search goes to the first card, whichever card was open.
+    act: async (page) => {
+      await archiveCard(page, 11).locator("[data-archive-toggle]").click();
+      await page.getByRole("textbox", { name: "Search archive" }).click();
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(100);
+    },
+    check: async (page) =>
+      (await archiveCard(page, 10).evaluate((card) =>
+        card.contains(document.activeElement)
+      ))
+        ? null
+        : "↓ from Search should put the keyboard on the first card",
+    data: { view: archiveView() },
+    name: "archive-search-down",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await archiveCard(page, 12).hover();
+      await archiveCard(page, 12).getByRole("button", { name: "More" }).click();
+    },
+    check: async (page) => {
+      const items = await page.getByRole("menuitem").allInnerTexts();
+      const names = items.map((text) => text.split("\n")[0]?.trim());
+
+      if (!isDeepStrictEqual(names, ["Restore", "Copy", "Delete…"])) {
+        return `the card's menu should be Restore, Copy, Delete…, not ${names.join(", ")}`;
+      }
+
+      return (await page.locator("[role=menuitem] svg").count()) === 0
+        ? null
+        : "menus have no icons";
+    },
+    data: { view: archiveView() },
+    keepPointer: true,
+    name: "archive-item-menu",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Delete asks first; only Delete in the dialog removes the item, and Undo is offered.
+    act: async (page) => {
+      await archiveCard(page, 12).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Delete…" }).click();
+    },
+    check: async (page) => {
+      const dialog = page.getByRole("alertdialog");
+
+      if (!(await dialog.getByText("Delete this item?").isVisible())) {
+        return "Delete should ask first";
+      }
+
+      const asked = await calls(page);
+
+      if (asked.some((each) => each.call === "apply")) {
+        return "nothing is deleted before the answer";
+      }
+
+      await dialog.getByRole("button", { name: "Delete" }).click();
+
+      const answered = await calls(page);
+
+      const removed = answered
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      return isDeepStrictEqual(removed, [
+        JSON.stringify({ id: uuid(12), type: "remove" }),
+      ])
+        ? null
+        : `Delete should remove the one card, sent ${removed.join(", ")}`;
+    },
+    data: { view: archiveView() },
+    name: "archive-delete-confirm",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // ⌫ on the focused card asks too.
+    act: async (page) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Backspace");
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("alertdialog")
+        .getByText(/^“Rieder’s quote/u)
+        .isVisible())
+        ? null
+        : "⌫ should ask to delete the focused card",
+    data: { view: archiveView() },
+    name: "archive-delete-key",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await archiveCard(page, 12).hover();
+      await archiveCard(page, 12)
+        .getByRole("button", { name: "Restore" })
+        .click();
+    },
+    check: async (page) => {
+      const restored = await calls(page);
+
+      const sent = restored
+        .filter((each) => each.call === "apply")
+        .map((each) => JSON.stringify(each.arg));
+
+      if (
+        !isDeepStrictEqual(sent, [
+          JSON.stringify({ ids: [uuid(12)], type: "unarchive" }),
+        ])
+      ) {
+        return `Restore should restore the one card, sent ${sent.join(", ")}`;
+      }
+
+      return await showsText(page, "Restored to shelf");
+    },
+    data: { view: archiveView() },
+    name: "archive-restore",
+    page: "archive",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Archive options" }).click();
+      await page.getByRole("menuitem", { name: "Empty Archive…" }).click();
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("alertdialog")
+        .getByText("Empty Archive?")
+        .isVisible())
+        ? null
+        : "Empty Archive should ask first",
+    data: { view: archiveView() },
+    name: "archive-empty-confirm",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Typing on the list goes to the search field; the section a card came from is searched too.
+    act: async (page) => {
+      await page.keyboard.type("inbox");
+    },
+    check: async (page) => {
+      const value = await page
+        .getByRole("textbox", { name: "Search archive" })
+        .inputValue();
+
+      if (value !== "inbox") {
+        return `typing on the list should search, the field holds “${value}”`;
+      }
+
+      return (await page.locator("[data-archive-item]").count()) === 1
+        ? null
+        : "searching “inbox” should leave the one card from Inbox";
+    },
+    data: { view: archiveView() },
+    name: "archive-search",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Search archive" }).fill("zebra");
+    },
+    check: async (page) => await showsText(page, "No matches for “zebra”"),
+    data: { view: archiveView() },
+    name: "archive-no-results",
+    page: "archive",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await showsText(on, "Nothing archived"),
+        contrastCheck({ note: "[data-slot=empty-description]" }),
+      ]),
+    data: { view: archiveView(EMPTY_DOC) },
+    name: "archive-empty",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Cards and the search field on the material: the shelf's own contrast, light and dark.
+    check: async (page) =>
+      await firstProblem(page, [
+        contrastCheck({
+          "card words": `[data-archive-item="${uuid(12)}"] [data-archive-toggle]`,
+          "day heading": "main section > h2",
+          "done words": `[data-archive-item="${uuid(15)}"] [data-archive-toggle]`,
+          "meta line": "[data-archive-meta]",
+          source: `[data-archive-item="${uuid(10)}"] [data-coach=item-source]`,
+        }),
+        boundaryCheck({ "search field": "[data-slot=input-group]" }),
+      ]),
+    data: { view: archiveView() },
+    name: "archive-contrast",
+    page: "archive",
+    platforms: ["macos", "windows"],
   },
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
-  archive: { height: 540, width: 780 },
+  archive: { height: 620, width: 420 },
   changelog: { height: 600, width: 520 },
   drawing: { height: 720, width: 1040 },
   onboarding: { height: 640, width: 460 },
@@ -6955,7 +8311,7 @@ const shoot = async (
   theme: Theme
 ): Promise<string> => {
   const size = {
-    ...SIZES[scene.page],
+    height: scene.height ?? SIZES[scene.page].height,
     width: scene.width ?? SIZES[scene.page].width,
   };
 

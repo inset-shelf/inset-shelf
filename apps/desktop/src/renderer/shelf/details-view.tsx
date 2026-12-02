@@ -61,6 +61,7 @@ import { PinGlyph, PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
+import { LinkList, SourceLine } from "./item-card";
 import {
   dueLabel,
   DueMenu,
@@ -69,7 +70,7 @@ import {
   windowName,
   WindowThumb,
 } from "./item-meta";
-import { LinkList, SourceLine, TextEditor } from "./item-row";
+import { TextEditor } from "./item-row";
 import { Markdown } from "./markdown";
 import type { MenuAnchor } from "./menus";
 import { keysText, useShortcuts } from "./use-shortcuts";
@@ -945,12 +946,6 @@ const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
   steps: "Next steps",
 };
 
-const FIELD_ICON: Readonly<Record<DetailField, typeof File01Icon>> = {
-  description: TextAlignLeftIcon,
-  due: Calendar03Icon,
-  steps: CheckListIcon,
-};
-
 const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
 
 /**
@@ -1006,20 +1001,15 @@ const AddMenu = ({
               }}
               shortcut={keys[field] ?? undefined}
             >
-              <HugeiconsIcon icon={FIELD_ICON[field]} />
               {FIELD_LABEL[field]}
             </DropdownMenuItem>
           ))}
           {addable.length > 0 ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onSelect={onLinkWindow}>
-            <HugeiconsIcon icon={AppWindowIcon} />
             Link Window…
           </DropdownMenuItem>
           {item.kind === "image" ? (
-            <DropdownMenuItem onSelect={onOpenPins}>
-              <HugeiconsIcon icon={Location01Icon} />
-              Add Pins…
-            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenPins}>Add Pins…</DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>

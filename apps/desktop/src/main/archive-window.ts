@@ -1,14 +1,16 @@
-import { app, BrowserWindow, nativeTheme, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import type { WebContents } from "electron";
 
 import { followThemeInCaption, headerChrome } from "./caption-buttons";
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
+import { windowMaterial } from "./window-material";
 import { harden, secureWebPreferences } from "./window-security";
 
-const WIDTH = 780;
-const HEIGHT = 540;
-const MIN_WIDTH = 520;
+/** About the shelf's proportions, a little wider: the Archive shows the same cards. */
+const WIDTH = 420;
+const HEIGHT = 620;
+const MIN_WIDTH = 340;
 const MIN_HEIGHT = 380;
 
 const isMac = process.platform === "darwin";
@@ -25,7 +27,8 @@ export interface ArchiveWindow {
 
 /**
  * The Archive window: resizable, floating one level above the shelf so it is
- * never covered by it, showing archived notes in a searchable two-pane view.
+ * never covered by it, showing archived items as the shelf's cards on the
+ * shelf's material, to read and restore.
  */
 export const createArchiveWindow = (options: {
   readonly preload: string;
@@ -36,7 +39,7 @@ export const createArchiveWindow = (options: {
   let positioned = false;
 
   const window = new BrowserWindow({
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
+    ...windowMaterial(),
     fullscreenable: false,
     height: HEIGHT,
     minHeight: MIN_HEIGHT,
