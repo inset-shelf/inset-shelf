@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { z } from "zod";
 
+import { CodePlaceSchema } from "./code-place";
 import { tagHex, tagOf } from "./colors";
 import v3Archived from "./fixtures/shelf-v3-archived.json";
 import v3 from "./fixtures/shelf-v3.json";
@@ -33,7 +34,6 @@ import {
   ATTACHMENTS_MAX,
   AttachedImageSchema,
   AttachmentSchema,
-  CodePlaceSchema,
   ContextSchema,
   parseComposer,
   sectionTag,
