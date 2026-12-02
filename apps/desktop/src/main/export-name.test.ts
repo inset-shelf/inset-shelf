@@ -197,6 +197,34 @@ describe(attachedFileName, () => {
     }
   );
 
+  it.each([
+    [
+      "among the spaces before its last word",
+      `${"a".repeat(122)}   notes`,
+      "a".repeat(122),
+    ],
+    [
+      "at the dot before an extension too long to keep",
+      `${"a".repeat(123)}.${"x".repeat(200)}`,
+      "a".repeat(123),
+    ],
+    ["inside a name with no extension", "a".repeat(200), "a".repeat(124)],
+    [
+      "to a device's name and the spaces after it",
+      `con${" ".repeat(200)}x`,
+      "_con",
+    ],
+    ["to nothing but dots", `${".".repeat(130)}${"x".repeat(200)}`, "File"],
+  ])(
+    "ends the staged copy of a file whose name is cut %s in no space or dot, which Windows saves no file under",
+    (_, file, name) => {
+      const room = nameRoomIn(WINDOWS_DRAGS, "win32");
+
+      expect(attachedFileName(attachedFile(file), room)).toBe(name);
+      expect(name).toSatisfy(isSafeFileName);
+    }
+  );
+
   it("fills the 259 characters of a staged copy's path on Windows to the last one", () => {
     const name = attachedFileName(
       picture("a".repeat(255)),

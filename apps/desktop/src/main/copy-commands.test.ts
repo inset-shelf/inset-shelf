@@ -1530,6 +1530,24 @@ describe(createCopyCommands, () => {
     });
   });
 
+  it("copies files whose names are the same once a cut leaves them ending in spaces, each under a name of its own that ends in none", async () => {
+    const shelf = await setup({ room: { bytes: 255, units: 40 } });
+    const shared = "a".repeat(38);
+
+    attach(shelf, shelf.items.text, [
+      fileNamed(72, shared),
+      fileNamed(74, `${shared}  north`),
+      fileNamed(76, `${shared}  south`),
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({ result, staged: shelf.staged }).toStrictEqual({
+      result: { ok: true },
+      staged: [shared, `${shared} 2`, `${shared} 3`],
+    });
+  });
+
   it("stages an entry's files one at a time while the app goes on, in order, and writes the clipboard only once the last is staged", async () => {
     const shelf = await setup();
 
