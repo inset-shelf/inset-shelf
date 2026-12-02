@@ -92,7 +92,7 @@ import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
-import { focusRow } from "./row-look";
+import { focusRow, focusRowLater } from "./row-look";
 import {
   DueSuggestions,
   NoMatches,
@@ -808,8 +808,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [namingSection, setNamingSection] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
-  /** The frame that gives the selected row the keyboard, after a key selects it. */
-  const rowHandoff = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
   // Level 2: the item whose details are pushed over the list.
   const details = useDetails({ apply, doc, listRef });
@@ -1146,6 +1144,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     toast.dismiss(toastId);
   };
 
+  /**
+   * Selects the next item still shown once `list` leaves. A leaving row that
+   * has the keyboard hands it to that item's row, as a row's menu does after
+   * ⌫, so Tab goes on from there and not from the top of the page.
+   */
+  const selectAfterRemoval = (list: readonly ItemId[]): void => {
+    const next = selectionAfterRemoval(ids, list);
+
+    const keyboardRow =
+      document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
+        .itemId;
+
+    setSelectedId(next);
+
+    if (next !== null && list.some((id) => id === keyboardRow)) {
+      focusRowLater(next);
+    }
+  };
+
   /** Archives one item with an Undo toast; if open in details, returns to the list. */
   const archiveItem = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
@@ -1160,7 +1177,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       closeDetails();
     }
 
-    setSelectedId(selectionAfterRemoval(ids, [id]));
+    selectAfterRemoval([id]);
     setEditingId(null);
     apply({ ids: [id], type: "archive" });
 
@@ -1198,7 +1215,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     flushEdits();
     unpick();
-    setSelectedId(selectionAfterRemoval(ids, list));
+    selectAfterRemoval(list);
     setEditingId(null);
 
     for (const batch of idBatches(list)) {
@@ -1234,7 +1251,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const remove = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
 
-    setSelectedId(selectionAfterRemoval(ids, [id]));
+    selectAfterRemoval([id]);
     setEditingId(null);
     apply({ id, type: "remove" });
 
@@ -1269,7 +1286,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     const run = (): void => {
       unpick();
       // The next item still shown takes the selection, and with it the focus a closing menu gives back.
-      setSelectedId(selectionAfterRemoval(ids, list));
+      selectAfterRemoval(list);
       setEditingId(null);
 
       for (const id of list) {
@@ -1406,15 +1423,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     unpick();
     setSelectedId(id);
     reveal(id);
-    // The open row draws its own keyboard target, so it is there a frame on; a Tab or click before then keeps the keyboard where it went, and only the last key's row takes it.
-    const from = document.activeElement;
-
-    cancelAnimationFrame(rowHandoff.current);
-    rowHandoff.current = requestAnimationFrame(() => {
-      if (document.activeElement === from) {
-        focusRow(document.querySelector(`[data-item-id="${id}"]`));
-      }
-    });
+    focusRowLater(id);
   };
 
   const onSelected = (run: (id: ItemId) => void): (() => void) | null =>
