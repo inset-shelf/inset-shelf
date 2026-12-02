@@ -7234,6 +7234,40 @@ const PILL_SCENES: readonly Scene[] = (
       page: "shelf",
     },
     {
+      // The last item from here archived with the filter still on: the list is empty, and the composer still names the window, so the next note goes with it and shows.
+      check: async (page) => {
+        const chip = await page
+          .getByRole("button", {
+            name: "Type notes without GitHub · inset/shelf #482",
+          })
+          .count();
+
+        const empty = await page
+          .getByText("No open items came from the window in front")
+          .count();
+
+        await page.getByRole("textbox", { name: /^New note in/u }).click();
+        await page.keyboard.type("Ask about the flaky test");
+        await page.keyboard.press("Enter");
+
+        const ops = await applied(page);
+        const sent = ops.filter((op) => op.type === "compose");
+
+        return chip === 1 &&
+          empty === 1 &&
+          isDeepStrictEqual(sent, [
+            { here: 1, text: "Ask about the flaky test", type: "compose" },
+          ])
+          ? null
+          : `with no item left from here and the filter on, the composer must keep the window's chip and send the note with its opening: ${JSON.stringify({ chip, empty, sent })}`;
+      },
+      data: {
+        view: { ...hereView(true), here: { ...hereView(true).here, ids: [] } },
+      },
+      name: "shelf-from-here-note-none",
+      page: "shelf",
+    },
+    {
       // A long German window name at the shelf's narrowest: cut with a tooltip that holds it, × still in view.
       check: async (page) => {
         const remove = page.getByRole("button", {
