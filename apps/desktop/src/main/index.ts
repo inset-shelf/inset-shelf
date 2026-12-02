@@ -2458,10 +2458,10 @@ const start = async (): Promise<void> => {
   /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
   const stageAttachment = (
     id: ItemId,
-    attachment: Attachment,
-    name: string
+    attachment: Attachment
   ): { readonly file: string; readonly icon: NativeImage | null } | null => {
     const folder = path.join(id, attachment.id);
+    const name = attachedFileName(attachment, staging.room(folder));
 
     if (attachment.kind === "file") {
       const stored = store.attachmentPath(attachment.file.stored);
@@ -2530,6 +2530,7 @@ const start = async (): Promise<void> => {
     },
     staging: {
       open: clipboardStaging.open,
+      room: clipboardStaging.room,
       settle: clipboardStaging.settle,
       stage: async (folder, attachment, name) => {
         if (attachment.kind === "file") {
@@ -3240,10 +3241,7 @@ const start = async (): Promise<void> => {
     let staged: ReturnType<typeof stageAttachment> = null;
 
     try {
-      staged =
-        attachment === null
-          ? null
-          : stageAttachment(id, attachment, attachedFileName(attachment));
+      staged = attachment === null ? null : stageAttachment(id, attachment);
     } catch (error) {
       console.warn("Could not stage the dragged file.", error);
     }

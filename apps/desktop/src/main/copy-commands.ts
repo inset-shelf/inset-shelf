@@ -28,7 +28,8 @@ import type {
 
 import type { ClipboardData, CopyGate, Payload } from "./copy-gate";
 import { attachedFileName } from "./export-name";
-import { cutTo, NAME_MAX_BYTES } from "./name-fit";
+import { cutTo, hasRoom, roomBeside } from "./name-fit";
+import type { NameRoom } from "./name-fit";
 
 /** The macOS pasteboard type for a file, which Electron reaches through its raw formats. */
 const MAC_FILE_URL =
@@ -64,6 +65,8 @@ export const INLINE_HTML_MAX = 20_000_000;
 export interface CopyStaging {
   /** A folder of its own for one copy's files. */
   readonly open: () => string;
+  /** What a file's name must fit in to be staged in `folder`. */
+  readonly room: (folder: string) => NameRoom;
   /**
    * A copy of an attachment under `name` in `folder`: a file as itself, a
    * picture as a PNG with its pins drawn in; null when it can't be read. The
@@ -147,29 +150,29 @@ const wordsData = (words: ReturnType<typeof copiedNote>): ClipboardData =>
 /** A name as Finder and File Explorer compare them: case and how an accent is spelled don't count. */
 const sameName = (name: string): string => name.normalize("NFC").toLowerCase();
 
-/** The longest name a folder holds, in UTF-8 bytes as macOS counts it: never fewer than the UTF-16 units Windows counts. */
 /**
  * `stem 2.ext`, or the first number after it whose name isn't taken. A stem
- * too long for the number and the extension is cut to fit them, and an
- * extension that leaves it no room is cut as part of the stem.
+ * too long for the number and the extension in `room` is cut to fit them,
+ * and an extension that leaves it no room is cut as part of the stem.
  */
 const numbered = (
   taken: ReadonlySet<string>,
+  room: NameRoom,
   stem: string,
   extension: string,
   n = 2
 ): string => {
   const end = ` ${n}${extension}`;
-  const room = NAME_MAX_BYTES - Buffer.byteLength(end);
+  const left = roomBeside(room, end);
 
-  if (room <= 0) {
-    return numbered(taken, `${stem}${extension}`, "", n);
+  if (!hasRoom(left)) {
+    return numbered(taken, room, `${stem}${extension}`, "", n);
   }
 
-  const name = `${cutTo(stem, room)}${end}`;
+  const name = `${cutTo(stem, left)}${end}`;
 
   return taken.has(sameName(name))
-    ? numbered(taken, stem, extension, n + 1)
+    ? numbered(taken, room, stem, extension, n + 1)
     : name;
 };
 
@@ -180,7 +183,8 @@ const numbered = (
  */
 const uniqueNames = <T>(
   things: readonly T[],
-  nameOf: (thing: T) => string
+  nameOf: (thing: T) => string,
+  room: NameRoom
 ): readonly (readonly [T, string])[] => {
   const taken = new Set(things.map((thing) => sameName(nameOf(thing))));
   const kept = new Set<string>();
@@ -198,8 +202,8 @@ const uniqueNames = <T>(
 
     const unique =
       dot > 0
-        ? numbered(taken, name.slice(0, dot), name.slice(dot))
-        : numbered(taken, name, "");
+        ? numbered(taken, room, name.slice(0, dot), name.slice(dot))
+        : numbered(taken, room, name, "");
 
     taken.add(sameName(unique));
 
@@ -347,7 +351,14 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     attachments: readonly Attachment[],
     folder: string
   ): Promise<Payload> => {
-    const named = uniqueNames(attachments, attachedFileName);
+    const room = deps.staging.room(folder);
+
+    const named = uniqueNames(
+      attachments,
+      (attachment) => attachedFileName(attachment, room),
+      room
+    );
+
     const urls: string[] = [];
 
     for (const [attachment, name] of named) {
