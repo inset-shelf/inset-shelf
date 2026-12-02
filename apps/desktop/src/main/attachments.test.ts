@@ -600,30 +600,38 @@ describe(createAttachments, () => {
     }).toStrictEqual({ cut: true, reason: true, touched: [] });
   });
 
-  it("keeps a file on a network share in a batch of new items, refused by name and unread, and skips only the shelf's own copies", async () => {
+  it("keeps a file on a network share in a batch of new entries, refused by name and unread, and skips only the shelf's own copies", async () => {
     const { attachments, touched } = setup(0);
 
-    const outcomes = async (paths: readonly string[]): Promise<string[]> => {
-      const prepared = await attachments.prepareItems(paths);
+    const outcome = async (paths: readonly string[]) => {
+      const { added, problems, tried } = await attachments.newEntries(paths);
 
-      return prepared.map((op) => ("problem" in op ? op.problem : op.type));
+      return { added, problems, tried };
     };
 
     expect({
-      allRefused: await outcomes([
+      allRefused: await outcome([
         "//server/share/Plan.png",
         "//server/share/Quote.pdf",
       ]),
-      mixed: await outcomes(["/a/Notes.txt", "//server/share/Plan.png"]),
-      ownCopies: await outcomes(["/tmp/Inset Shelf/1/Notes.txt"]),
+      mixed: await outcome(["/a/Notes.txt", "//server/share/Plan.png"]),
+      ownCopies: await outcome(["/tmp/Inset Shelf/1/Notes.txt"]),
       touched,
     }).toStrictEqual({
-      allRefused: [
-        "Plan.png isn’t a file on this computer.",
-        "Quote.pdf isn’t a file on this computer.",
-      ],
-      mixed: ["addFile", "Plan.png isn’t a file on this computer."],
-      ownCopies: [],
+      allRefused: {
+        added: 0,
+        problems: [
+          "Plan.png isn’t a file on this computer.",
+          "Quote.pdf isn’t a file on this computer.",
+        ],
+        tried: 2,
+      },
+      mixed: {
+        added: 1,
+        problems: ["Plan.png isn’t a file on this computer."],
+        tried: 2,
+      },
+      ownCopies: { added: 0, problems: [], tried: 0 },
       touched: ["/a/Notes.txt", "/a/Notes.txt"],
     });
   });
