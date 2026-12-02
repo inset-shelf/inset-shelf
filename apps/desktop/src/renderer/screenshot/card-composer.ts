@@ -1,4 +1,5 @@
 import type { ScreenshotView } from "@shared/contracts";
+import { TEXT_MAX } from "@shared/shelf";
 
 /** What the composer beside the card does with its words, as the card's save stands. */
 export interface CardComposer {
@@ -25,5 +26,6 @@ export const cardComposer = (
   return { keepsWords: locked && text.trim() !== "", locked };
 };
 
-/** The composer's words as the caption an add or a drag sends. The draft itself stays whole in the composer. */
-export const cardCaption = (text: string): string => text.trim();
+/** The composer's words as the caption an add or a drag sends: cut to what a caption holds, as Return cuts them, so main never turns the request away. The draft itself stays whole in the composer. */
+export const cardCaption = (text: string): string =>
+  text.trim().slice(0, TEXT_MAX);

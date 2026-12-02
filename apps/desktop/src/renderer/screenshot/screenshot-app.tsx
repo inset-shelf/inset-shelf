@@ -27,7 +27,7 @@ import { coach } from "@/tutorial/anchors";
 import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
-import { cardComposer } from "./card-composer";
+import { cardCaption, cardComposer } from "./card-composer";
 import { fitName } from "./fit-name";
 
 const api = screenshotBridge();
@@ -336,7 +336,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const addToShelf = (note: string = text): void => {
     if (!saving && !locked) {
       api.addToShelf({
-        note: note.trim(),
+        note: cardCaption(note),
         sectionId: view.activeSectionId,
         seq,
       });
@@ -473,7 +473,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({
-                note: text.trim(),
+                note: cardCaption(text),
                 sectionId: view.activeSectionId,
                 seq,
               });
@@ -529,7 +529,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               off={sole ? ANNOTATE_OFF : undefined}
               onClick={() => {
                 api.annotate({
-                  note: text.trim(),
+                  note: cardCaption(text),
                   sectionId: view.activeSectionId,
                   seq,
                 });
