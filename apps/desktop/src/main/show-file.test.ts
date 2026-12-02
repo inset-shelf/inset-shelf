@@ -14,12 +14,18 @@ const WINDOWS = "C:\\Users\\someone\\Documents\\a.pdf";
 const system = (
   found: Readonly<Record<string, Found>>,
   opened = ""
-): ShowSystem & { readonly asked: string[] } => {
+): ShowSystem & { readonly asked: string[]; readonly looked: string[] } => {
   const asked: string[] = [];
+  const looked: string[] = [];
 
   return {
     asked,
-    foundAt: async (at) => await Promise.resolve(found[at] ?? "gone"),
+    foundAt: async (at) => {
+      looked.push(at);
+
+      return await Promise.resolve(found[at] ?? "gone");
+    },
+    looked,
     notify: (message) => {
       asked.push(`say ${message}`);
     },
@@ -46,17 +52,33 @@ describe(showFile, () => {
     expect(asked.asked).toStrictEqual([`reveal ${origin}`]);
   });
 
-  it("asks nothing of the system for a file on a network share", async () => {
-    const share = "\\\\server\\share\\Specs\\a.pdf";
+  it.each([
+    ["\\\\server\\share\\Specs\\a.pdf", "\\\\server\\share\\Specs"],
+    ["//server/share/Specs/a.pdf", "//server/share/Specs"],
+  ])(
+    "says %s can't be shown, and neither looks at the disk nor opens anything for a network share",
+    async (share, folder) => {
+      const asked = system({ [folder]: "folder", [share]: "gone" });
 
-    const asked = system({
-      [share]: "gone",
-      "\\\\server\\share\\Specs": "folder",
-    });
+      await showFile(share, asked);
 
-    await showFile(share, asked);
+      expect(asked.asked).toStrictEqual([
+        "say Inset only shows files on this computer",
+      ]);
+      expect(asked.looked).toStrictEqual([]);
+    }
+  );
 
-    expect(asked.asked).toStrictEqual([]);
+  it("opens the folder of a moved file on a Mac when a backslash in the folder's name follows “.app”: that is one folder, and no app", async () => {
+    const folder = "/Users/someone/Reports.app\\2026";
+    const asked = system({ [folder]: "folder" });
+
+    await showFile(`${folder}/a.pdf`, asked);
+
+    expect(asked.asked).toStrictEqual([
+      "say a.pdf is no longer at this path, so Inset opens its folder",
+      `open ${folder}`,
+    ]);
   });
 
   it("shows the file when the disk won't say whether it is there", async () => {

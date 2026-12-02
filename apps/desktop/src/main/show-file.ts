@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 
-import { originFolder, originName } from "@shared/file-origin";
+import { originFolder, originName, pathSteps } from "@shared/file-origin";
 import { isLocalAbsolutePath } from "@shared/local-path";
 
 import { FsErrorSchema } from "./save-error";
@@ -48,25 +48,27 @@ export const foundAt = async (
 };
 
 /**
- * A folder that is a Mac app, or sits inside one, on either system's
- * separators: opening it would launch the app, so it is only ever shown.
+ * A folder that is a Mac app, or sits inside one, split as its own system
+ * splits it: opening it would launch the app, so it is only ever shown.
  */
 const inAppBundle = (folder: string): boolean =>
-  folder.split(/[\\/]/u).some((part) => /\.app$/iu.test(part));
+  pathSteps(folder).some((part) => /\.app$/iu.test(part));
 
 /**
  * Shows a file entry's file in Finder or File Explorer, at the path it was
  * added from. Where the disk won't say, the file is shown all the same. A
  * file that has moved opens its folder, and the shelf says why; a folder that
  * is an app, or is inside one, is shown instead. With the folder gone too,
- * nothing opens and the shelf says so. A network path shows nothing: the
- * system would reach the share to show it.
+ * nothing opens and the shelf says so. A network path shows nothing, and
+ * the shelf says so: the system would reach the share to show it.
  */
 export const showFile = async (
   origin: string,
   system: ShowSystem
 ): Promise<void> => {
   if (!isLocalAbsolutePath(origin)) {
+    system.notify("Inset only shows files on this computer");
+
     return;
   }
 
