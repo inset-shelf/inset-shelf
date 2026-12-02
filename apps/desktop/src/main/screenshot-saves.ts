@@ -83,7 +83,7 @@ export interface ShotDrag<S extends Shot> {
  * alive.
  */
 export interface ShotDrop {
-  /** Dropped on an item: attached to it, or Retry for its attachment there. */
+  /** Dropped on an item: attached to it, or Retry for its attachment there. Refused while the card's composer holds words. */
   readonly onItem: (id: ItemId, png: Uint8Array) => Promise<ItemId | null>;
   /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer last sent. The row it already is keeps the caption it has. */
   readonly onShelf: (png: Uint8Array) => Promise<ItemId | null>;
@@ -768,7 +768,16 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     };
 
     return {
-      onItem: async (id, png) => await toItem(dropped(), id, true, png),
+      onItem: async (id, png) => {
+        // The card would go once the attachment is saved, and its composer's words with it.
+        if (isCard(now) && (now.caption.note ?? "").trim() !== "") {
+          deps.notify(SHOT_WORDS_STAY, "failed");
+
+          return null;
+        }
+
+        return await toItem(dropped(), id, true, png);
+      },
       onShelf: async (png) => await toShelf(dropped(), png, "drop"),
       placed: () => shown(now) !== null,
     };
