@@ -176,6 +176,11 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
   tar@<8.0.0: ^8.0.5
 
+patchedDependencies:
+  '@mapbox/node-pre-gyp@2.0.3': f227aacba187a79efbf5cc0bfd490bf7cdebc2113ec56b406833c32a886f4bce
+  node-gyp@12.4.0: cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b
+  node-gyp@13.1.0: cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b
+
 importers:
 
   .:
@@ -6804,7 +6809,7 @@ snapshots:
       debug: 4.4.3(supports-color@7.2.0)
       node-abi: 4.40.0
       node-api-version: 0.2.1
-      node-gyp: 12.4.0
+      node-gyp: 12.4.0(patch_hash=cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b)
       read-binary-file-arch: 1.0.6(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
@@ -7102,7 +7107,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mapbox/node-pre-gyp@2.0.3(encoding@0.1.14)(supports-color@7.2.0)':
+  '@mapbox/node-pre-gyp@2.0.3(patch_hash=f227aacba187a79efbf5cc0bfd490bf7cdebc2113ec56b406833c32a886f4bce)(encoding@0.1.14)(supports-color@7.2.0)':
     dependencies:
       consola: 3.4.2
       detect-libc: 2.1.2
@@ -10160,9 +10165,9 @@ snapshots:
 
   get-windows@10.0.0(encoding@0.1.14)(supports-color@7.2.0):
     optionalDependencies:
-      '@mapbox/node-pre-gyp': 2.0.3(encoding@0.1.14)(supports-color@7.2.0)
+      '@mapbox/node-pre-gyp': 2.0.3(patch_hash=f227aacba187a79efbf5cc0bfd490bf7cdebc2113ec56b406833c32a886f4bce)(encoding@0.1.14)(supports-color@7.2.0)
       node-addon-api: 8.9.2
-      node-gyp: 13.1.0
+      node-gyp: 13.1.0(patch_hash=cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b)
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -11195,7 +11200,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@12.4.0:
+  node-gyp@12.4.0(patch_hash=cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -11208,7 +11213,7 @@ snapshots:
       undici: 6.29.1
       which: 6.0.1
 
-  node-gyp@13.1.0:
+  node-gyp@13.1.0(patch_hash=cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
