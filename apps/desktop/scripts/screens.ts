@@ -20844,6 +20844,25 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
+    // The Archive's Delete notice reads on one line, as the shelf's does.
+    act: async (page) => {
+      await archiveDownTo(page, 10);
+      await page.keyboard.press("Backspace");
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Deleted “Rieder’s quote", true),
+    data: { view: archiveView() },
+    name: "archive-delete-undo",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12)
