@@ -1,7 +1,8 @@
-import { ItemIdSchema } from "@shared/shelf";
+import { screenshotContract } from "@shared/contracts";
+import { ItemIdSchema, TEXT_MAX } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { cardComposer } from "./card-composer";
+import { cardCaption, cardComposer } from "./card-composer";
 
 const MESSAGE = "The disk is full.";
 
@@ -48,5 +49,26 @@ describe(cardComposer, () => {
         "a"
       ),
     ]).toStrictEqual([open, open, open, open, open]);
+  });
+});
+
+describe(cardCaption, () => {
+  it.each([TEXT_MAX, TEXT_MAX + 1])(
+    "sends a draft of %d characters as a caption a drag can start with",
+    (length) => {
+      const note = cardCaption("x".repeat(length));
+
+      expect(note).toHaveLength(TEXT_MAX);
+      expect(
+        screenshotContract.methods.startDrag.input.safeParse({ note, seq: 1 })
+          .success
+      ).toBeTruthy();
+    }
+  );
+
+  it("cuts after the blanks around the words are gone, so they take no room", () => {
+    expect(cardCaption(`  ${"x".repeat(TEXT_MAX)}  `)).toBe(
+      "x".repeat(TEXT_MAX)
+    );
   });
 });

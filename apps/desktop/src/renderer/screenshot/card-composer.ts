@@ -24,3 +24,6 @@ export const cardComposer = (
 
   return { keepsWords: locked && text.trim() !== "", locked };
 };
+
+/** The composer's words as the caption an add or a drag sends. The draft itself stays whole in the composer. */
+export const cardCaption = (text: string): string => text.trim();
