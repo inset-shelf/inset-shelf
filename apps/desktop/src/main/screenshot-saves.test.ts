@@ -1335,7 +1335,11 @@ describe("a save that gave up waiting while its write was still on its way", () 
       saved: card.saved,
       stored: card.controller.stored(row),
     }).toMatchObject({
-      save: { message: "The disk is full.", state: "failed", to: "shelf" },
+      save: {
+        message: "The disk is full.",
+        placed: { to: "shelf" },
+        state: "failed",
+      },
       saved: [],
       stored: { note: "", sectionId: first },
     });
