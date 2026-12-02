@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { itemsConcealed } from "./clipboard-privacy";
+import { itemsConcealed, rawFormat } from "./clipboard-privacy";
 import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
 
 /** A screenshot copied to the clipboard holds a PNG and nothing else; an image copied from an app brings more. */
@@ -19,12 +19,12 @@ export const isScreenshotClipboard = (types: readonly string[]): boolean =>
  * before the list and still `expected` after the PNG: the classification, the private-mark check and the
  * image are then one and the same copy. A counter that moved or can't be read drops the image.
  */
-export const readScreenshotPng = async (
+const readPng = async (
   expected: number,
   read: () => Promise<readonly MarkedItem[]>,
   sequence: ClipboardSequence,
-  /** Only a copy that holds the picture and nothing else: an image copied from an app brings more (HTML, text). */
-  pictureOnly = false
+  /** Whether a format may come with the picture; a copy with any other is dropped. */
+  allowed: (type: string) => boolean
 ): Promise<Blob | null> => {
   const at = async (): Promise<number | null> =>
     await sequence().catch(() => null);
@@ -41,12 +41,7 @@ export const readScreenshotPng = async (
 
   const item = items.find((candidate) => candidate.types.includes("image/png"));
 
-  if (
-    pictureOnly &&
-    !items.every((candidate) =>
-      candidate.types.every((type) => type === "image/png")
-    )
-  ) {
+  if (!items.every((candidate) => candidate.types.every(allowed))) {
     return null;
   }
 
@@ -58,6 +53,51 @@ export const readScreenshotPng = async (
 
   return png instanceof Blob && (await at()) === expected ? png : null;
 };
+
+const isPng = (type: string): boolean => type === "image/png";
+
+export const readScreenshotPng = async (
+  expected: number,
+  read: () => Promise<readonly MarkedItem[]>,
+  sequence: ClipboardSequence,
+  /** Only a copy that holds the picture and nothing else: an image copied from an app brings more (HTML, text). */
+  pictureOnly = false
+): Promise<Blob | null> =>
+  await readPng(expected, read, sequence, pictureOnly ? isPng : () => true);
+
+/**
+ * What Windows adds to every Snipping Tool picture: the OLE data object's
+ * own two formats, and the two marks that say whether clipboard history and
+ * the cloud clipboard may take it. Named bare and as Electron names a format
+ * it has no mime type for.
+ */
+const SNIP_EXTRAS = new Set(
+  [
+    "DataObject",
+    "Ole Private Data",
+    "CanIncludeInClipboardHistory",
+    "CanUploadToCloudClipboard",
+  ].flatMap((format) => [format.toLowerCase(), rawFormat(format).toLowerCase()])
+);
+
+/**
+ * A Snipping Tool picture on the Windows clipboard, read as
+ * `readScreenshotPng` reads a screenshot: the PNG, beside nothing but what
+ * Windows adds to every snip. The private-mark check comes first, so a snip
+ * whose history or cloud mark says no, or can't be read, is dropped. Any
+ * other format is content of another kind: an image copied from an app.
+ */
+export const readSnipPng = async (
+  expected: number,
+  read: () => Promise<readonly MarkedItem[]>,
+  sequence: ClipboardSequence
+): Promise<Blob | null> =>
+  await readPng(
+    expected,
+    read,
+    sequence,
+    (type) => isPng(type) || SNIP_EXTRAS.has(type.toLowerCase())
+  );
 
 /** One line from the Windows clipboard helper: a change of the clipboard, and the program that owned it then. */
 const ClipboardChangeSchema = z.object({

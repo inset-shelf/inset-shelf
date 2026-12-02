@@ -22,6 +22,7 @@ import {
   inTurn,
   isScreenshotClipboard,
   readScreenshotPng,
+  readSnipPng,
   sightSnip,
   snipPicture,
   snipPixels,
@@ -362,18 +363,17 @@ const loadWritten = async (
   return await loadWritten(file, attempts - 1);
 };
 
-/** The screenshot's PNG on the clipboard as an image, read while the clipboard still holds change `count`; or null. */
+/** The screenshot's PNG on the clipboard as an image, read by `readPng` while the clipboard still holds change `count`; or null. */
 const readClipboardImage = async (
   count: number,
   sequence: ClipboardSequence,
-  pictureOnly = false
+  readPng: typeof readSnipPng = readScreenshotPng
 ): Promise<NativeImage | null> => {
   try {
-    const blob = await readScreenshotPng(
+    const blob = await readPng(
       count,
       async () => await clipboard.read(),
-      sequence,
-      pictureOnly
+      sequence
     );
 
     if (blob === null) {
@@ -520,9 +520,9 @@ export const createScreenshotWatcher = ({
     }
   };
 
-  // Only a picture Snipping Tool put there alone, as Quick Capture's own snip is read.
+  // Only a picture Snipping Tool put there, beside nothing but what Windows adds to every snip.
   const takeSnip = followSnips(
-    async (seq) => await readClipboardImage(seq, sequence, true),
+    async (seq) => await readClipboardImage(seq, sequence, readSnipPng),
     settleSnip
   );
 
