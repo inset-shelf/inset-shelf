@@ -7,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { isCodeCapture } from "@shared/code-editors";
 import { tagHex } from "@shared/colors";
 import { itemText } from "@shared/shelf";
 import type {
@@ -35,7 +36,7 @@ import {
   TagStripe,
 } from "@/shelf/item-card";
 import { Badge, metaBadges } from "@/shelf/item-meta";
-import { Markdown } from "@/shelf/markdown";
+import { CODE_BLOCK, Markdown } from "@/shelf/markdown";
 
 const ARCHIVE_TIME = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
@@ -129,28 +130,42 @@ const TextBody = ({
   readonly item: TextItem;
   readonly open: boolean;
   readonly onOpenLink: (url?: string) => void;
-}) =>
-  open ? (
-    <>
-      <ActionsRoom />
+}) => {
+  const code = isCodeCapture(item);
+
+  if (!open) {
+    return (
       <Markdown
-        className="text-sm leading-snug break-words"
-        interactive
+        className="line-clamp-2 text-sm leading-snug break-words"
+        code={code}
+        interactive={false}
         onOpenLink={onOpenLink}
         text={item.text}
       />
+    );
+  }
+
+  return (
+    <>
+      <ActionsRoom />
+      {code ? (
+        <div className={cn(CODE_BLOCK, "py-1.5")}>
+          <code>{item.text}</code>
+        </div>
+      ) : (
+        <Markdown
+          className="text-sm leading-snug break-words"
+          interactive
+          onOpenLink={onOpenLink}
+          text={item.text}
+        />
+      )}
       {item.links.length > 0 ? (
         <LinkList links={item.links} onOpenLink={onOpenLink} />
       ) : null}
     </>
-  ) : (
-    <Markdown
-      className="line-clamp-2 text-sm leading-snug break-words"
-      interactive={false}
-      onOpenLink={onOpenLink}
-      text={item.text}
-    />
   );
+};
 
 /** A thumbnail beside its caption, or open, the picture at full width with its title and note. */
 const ImageBody = ({
