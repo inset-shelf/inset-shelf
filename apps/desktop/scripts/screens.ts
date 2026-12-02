@@ -168,6 +168,24 @@ const LOGIN = {
   widthPx: 1920,
 };
 
+/** A tall dark screenshot pasted from the clipboard, as a phone's or a dark window's: the darkest picture a row shows. */
+const DARK_PAGE = `
+  <style>
+    body { margin: 0; height: 100vh; padding: 28px 22px; box-sizing: border-box; font: 15px/1.4 -apple-system, system-ui, sans-serif; color: #e5e5ea; background: #111113; display: grid; align-content: start; gap: 14px; }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 0; color: #8e8e93; }
+    div { height: 46px; border-radius: 10px; background: #1c1c1f; border: 1px solid #2c2c30; }
+    b { width: 48%; height: 4px; background: #e5484d; transform: rotate(-24deg); margin-top: 30px; }
+  </style>
+  <h1>Description</h1><p>Check this before the move, and what the movers said about the lift</p>${"<div></div>".repeat(6)}<b></b>`;
+
+const DARK_PORTRAIT = {
+  file: png(202),
+  heightPx: 1688,
+  pixelsPerDip: 2,
+  widthPx: 780,
+};
+
 const renderFixtures = async (browser: Browser): Promise<void> => {
   await mkdir(FIXTURES, { recursive: true });
 
@@ -193,6 +211,15 @@ const renderFixtures = async (browser: Browser): Promise<void> => {
   await login.setContent(LOGIN_PAGE);
   await login.screenshot({ path: path.join(FIXTURES, LOGIN.file) });
   await login.close();
+
+  const dark = await browser.newPage({
+    deviceScaleFactor: 2,
+    viewport: { height: 844, width: 390 },
+  });
+
+  await dark.setContent(DARK_PAGE);
+  await dark.screenshot({ path: path.join(FIXTURES, DARK_PORTRAIT.file) });
+  await dark.close();
 
   // The onboarding's tile shows the app's icon, as main reads it from the bundle.
   await copyFile(
@@ -1285,6 +1312,10 @@ const applied = async (page: Page) =>
 
 const item = (page: Page, n: number) =>
   page.locator(`[data-item-id="${uuid(n)}"]`);
+
+/** A closed row's picture at its end. */
+const preview = (page: Page, n: number) =>
+  item(page, n).locator("[data-row-preview]");
 
 const colorPicker = (page: Page) =>
   page.getByRole("dialog", { name: "Custom Colour" });
@@ -6641,7 +6672,7 @@ const callsTo = async (page: Page, names: readonly string[]) => {
   return sent.filter((each) => names.includes(each.call));
 };
 
-const InkSchema = z.object({
+const OfferInkSchema = z.object({
   fill: z.string(),
   foreground: z.string(),
   ink: z.string(),
@@ -6651,7 +6682,7 @@ const InkSchema = z.object({
 
 /** A pill's end control's colours: its own words and fill, the pill's fill, and the theme's muted and foreground ink. */
 const inkOf = async (action: Locator) =>
-  InkSchema.parse(
+  OfferInkSchema.parse(
     await action.evaluate((element) => {
       const probe = (css: string): string => {
         const span = document.createElement("span");
@@ -7849,6 +7880,28 @@ const stripProblem = async (
     : await moreGapProblem(item(page, n).locator("[data-attachment-strip]"));
 };
 
+/** A closed row shows one picture at its end, counting the attachments it leaves for the open row, and no tiles. */
+const previewProblem = async (
+  page: Page,
+  n: number,
+  more: string
+): Promise<string | null> => {
+  const [pictures, tiles] = await Promise.all([
+    preview(page, n).count(),
+    item(page, n).locator("[data-attachment-strip]").count(),
+  ]);
+
+  if (pictures !== 1 || tiles !== 0) {
+    return `the closed row shows ${pictures} pictures at its end and ${tiles} strips of tiles, not 1 and none`;
+  }
+
+  const count = await preview(page, n).textContent();
+
+  return count?.trim() === more
+    ? null
+    : `the picture counts “${count}”, not “${more}”`;
+};
+
 /** The arguments of every call of one kind the page made, in order. */
 const sentArgs = async (page: Page, call: string) => {
   const sent = await calls(page);
@@ -8278,7 +8331,7 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
 const ATTACHMENT_SCENES: readonly Scene[] = (
   [
     {
-      check: async (page) => await stripProblem(page, 901, 3, "+9"),
+      check: async (page) => await previewProblem(page, 901, "+11"),
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-row-12-narrow",
       width: NARROWEST,
@@ -8293,7 +8346,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      check: async (page) => await stripProblem(page, 902, 3, "+9"),
+      check: async (page) => await previewProblem(page, 902, "+12"),
       data: { view: attachView([ATTACH_IMAGE]) },
       name: "attach-row-image-item-narrow",
       width: NARROWEST,
@@ -8311,13 +8364,15 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      check: async (page) => await stripProblem(page, 903, 3, "+9"),
+      check: async (page) => await previewProblem(page, 903, "+11"),
       data: { view: attachView([ATTACH_EVERYTHING]) },
       name: "attach-row-with-everything-narrow",
       width: NARROWEST,
     },
     {
       act: async (page) => {
+        // Open, the row shows its attachments as tiles.
+        await select(page, 904);
         await item(page, 904).evaluate((element) => {
           element.scrollIntoView({ block: "end" });
         });
@@ -8339,6 +8394,8 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     },
     {
       act: async (page) => {
+        // Open, the row shows its attachments as tiles.
+        await select(page, 905);
         await item(page, 905).evaluate((element) => {
           element.scrollIntoView({ block: "end" });
         });
@@ -8497,11 +8554,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     },
     {
       act: async (page) => {
-        // A click on a tile selects its row and leaves the keyboard on the tile.
-        await item(page, 906)
-          .locator("[data-attachment-strip] button")
-          .first()
-          .click();
+        // A click on the closed row's picture opens the row and leaves the keyboard in it.
+        await preview(page, 906).click();
+        await page.waitForFunction(
+          (id) =>
+            document.activeElement?.closest(`[data-item-id="${id}"]`) !== null,
+          uuid(906)
+        );
         await page.keyboard.press("Backspace");
       },
       check: async (page) => {
@@ -11744,6 +11803,1051 @@ const POLISH_SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+];
+
+// One row for every kind (release/r9/trailing): a circle, the words, a second line, and a picture filling the row's trailing end where the item has one
+
+/** Every kind of entry in one list, each on its own row; the comments name the kind. */
+const KINDS = [
+  // A typed note: "Note" on its second line.
+  {
+    ...base(1100, 60),
+    due: isoDay(1),
+    html: null,
+    kind: "text",
+    links: [],
+    text: "Book the movers for Monday",
+    via: "typed",
+  },
+  // Code, its lines kept and wrapped in monospace.
+  { ...snippetMac, ...base(1101, 55), context: snippetMac.context },
+  // A screenshot with no title or note: "Screenshot", then its display.
+  {
+    ...base(1102, 50),
+    image: LOGIN,
+    kind: "image",
+    note: "",
+    pins: [{ x: 760, y: 380 }],
+    source: "Built-in Retina Display",
+    title: null,
+    via: "screenshot",
+  },
+  // A pasted picture, tall and dark: "Pasted image".
+  {
+    ...base(1103, 45),
+    image: DARK_PORTRAIT,
+    kind: "image",
+    note: "",
+    pins: [],
+    source: null,
+    title: "asdf",
+    via: "paste",
+  },
+  // A file: its size.
+  {
+    ...base(1104, 40),
+    file: {
+      bytes: 2_480_000,
+      name: "floor-plan-level-3.pdf",
+      stored: `${uuid(1104)}.pdf`,
+    },
+    kind: "file",
+    note: "",
+    title: null,
+  },
+  // A drawing: "Drawing".
+  {
+    ...base(1105, 35),
+    image: {
+      file: png(105),
+      heightPx: 720,
+      pixelsPerDip: 1,
+      widthPx: 1152,
+    },
+    kind: "image",
+    note: "",
+    pins: [],
+    source: null,
+    title: "Reception sign sketch",
+    via: "drawing",
+  },
+  // A linked window: its app, and the window's picture.
+  {
+    ...base(1106, 30),
+    html: null,
+    kind: "text",
+    links: [],
+    text: "Office move budget",
+    via: "typed",
+    windows: [windowRef(0)],
+  },
+  // Several attachments: the first picture, and how many more.
+  {
+    ...base(1107, 25),
+    attachments: [
+      attachedFile(1110, "damage-form.pdf"),
+      attachedImage(1, "Scratch on the desk"),
+      attachedImage(2, "Chair arm"),
+    ],
+    html: null,
+    kind: "text",
+    links: [],
+    steps: [step(1100, "Send the form to Rieder")],
+    text: "Movers' damage report",
+    via: "typed",
+  },
+  // Done, with a page it came from.
+  {
+    ...base(1108, 20),
+    context: {
+      app: "Safari",
+      appLink: null,
+      title: "Key handover · Building management",
+      url: "https://example.com/keys",
+    },
+    done: true,
+    html: null,
+    kind: "text",
+    links: [],
+    text: "Ask building management for early keys",
+    via: "selection",
+  },
+];
+
+/** Tall enough for every kind's row at once, as a shelf beside a tall window. */
+const KINDS_HEIGHT = 900;
+
+const kindsView = () => ({
+  ...shelfView(),
+  doc: { ...DOC, items: KINDS },
+  home: CODE_HOME,
+});
+
+/** Each row's second line, by item: where it came from, or what it is. */
+const SECOND_LINES: ReadonlyMap<number, string> = new Map([
+  [1100, "Note"],
+  [1101, "recall.ts:147"],
+  [1102, "Built-in Retina Display"],
+  [1103, "Pasted image"],
+  [1104, "2.5 MB"],
+  [1105, "Drawing"],
+  [1106, "Numbers"],
+  [1107, "Note"],
+  [1108, "example.com"],
+]);
+
+/** The rows with a picture at their end, and the count it shows for attachments it leaves out. */
+const PREVIEWS: ReadonlyMap<number, string> = new Map([
+  [1102, ""],
+  [1103, ""],
+  [1105, ""],
+  [1106, ""],
+  [1107, "+2"],
+]);
+
+const moreOn = (page: Page, n: number) =>
+  item(page, n).getByRole("button", { exact: true, name: "More" });
+
+/** How far a row's picture sits inside the card's border: a field's inset (release/r9/spec.md). */
+const ROW_INSET = 6;
+
+/** How far ⋯'s tile and the picture's +N sit inside their corners of the picture, so each chip's corner curves evenly inside the picture's. */
+const TILE_INSET = 2;
+
+/** How far ⋯'s icon sits from the card's top and right outer edges on a row without a picture. */
+const MORE_INSET = 8;
+
+/** ⋯'s click target. */
+const MORE_TARGET = 24;
+
+/**
+ * ⋯ sits on a tile inside a picture's top-right corner, or, on a row
+ * without one, near the card's top-right corner; its target stays 24 px
+ * square. Prints where its glyph, and a picture's tile, land.
+ */
+const moreInCorner = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of SECOND_LINES.keys()) {
+    const glyph = moreOn(page, n).locator("svg");
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [card, more, icon, dots] = await Promise.all([
+      boxOf(item(page, n)),
+      boxOf(moreOn(page, n)),
+      boxOf(glyph),
+      glyph.evaluate((svg) => {
+        const ink = [...svg.children].map((each) =>
+          each.getBoundingClientRect()
+        );
+
+        return {
+          right: Math.max(...ink.map((each) => each.right)),
+          top: Math.min(...ink.map((each) => each.top)),
+        };
+      }),
+    ]);
+
+    const target = {
+      height: more.bottom - more.top,
+      width: more.right - more.left,
+    };
+
+    if (
+      Object.values(target).some((side) => Math.abs(side - MORE_TARGET) > 0.5)
+    ) {
+      problems.push(
+        `row ${n}'s ⋯ must be ${MORE_TARGET} px square to click: ${JSON.stringify(target)}`
+      );
+    }
+
+    const logged = n === 1100 || n === 1102;
+
+    if (logged) {
+      console.log(
+        `  row ${n}: ⋯'s glyph ${(icon.top - card.top).toFixed(1)} px from the card's top, ${(card.right - icon.right).toFixed(1)} px from its right; its dots ${(dots.top - card.top).toFixed(1)} and ${(card.right - dots.right).toFixed(1)}`
+      );
+    }
+
+    if (PREVIEWS.has(n)) {
+      // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+      const [picture, tile] = await Promise.all([
+        boxOf(preview(page, n)),
+        boxOf(glyph.locator("..")),
+      ]);
+
+      const corner = {
+        right: picture.right - tile.right,
+        top: tile.top - picture.top,
+      };
+
+      if (logged) {
+        console.log(
+          `  row ${n}: ⋯'s tile ${(tile.right - tile.left).toFixed(1)} × ${(tile.bottom - tile.top).toFixed(1)} px, ${corner.top.toFixed(1)} px inside the picture's top, ${corner.right.toFixed(1)} px inside its right`
+        );
+      }
+
+      if (Object.values(corner).some((gap) => Math.abs(gap - TILE_INSET) > 1)) {
+        problems.push(
+          `row ${n}'s ⋯ must sit on a tile ${TILE_INSET} px inside its picture's top-right corner: ${JSON.stringify(corner)}`
+        );
+      }
+
+      const count = PREVIEWS.get(n) ?? "";
+
+      if (count !== "") {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const badge = await boxOf(preview(page, n).getByText(count));
+
+        const low = {
+          bottom: picture.bottom - badge.bottom,
+          right: picture.right - badge.right,
+        };
+
+        if (Object.values(low).some((gap) => Math.abs(gap - TILE_INSET) > 1)) {
+          problems.push(
+            `row ${n}'s ${count} must sit ${TILE_INSET} px inside its picture's bottom-right corner: ${JSON.stringify(low)}`
+          );
+        }
+      }
+    } else {
+      const corner = {
+        right: card.right - icon.right,
+        top: icon.top - card.top,
+      };
+
+      if (Object.values(corner).some((gap) => Math.abs(gap - MORE_INSET) > 1)) {
+        problems.push(
+          `row ${n}'s ⋯ must sit ${MORE_INSET} px from the card's top and right edges: ${JSON.stringify(corner)}`
+        );
+      }
+    }
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/**
+ * Every row has a second line; the rows with a picture show it one inset
+ * inside the card's top, right and bottom, with a field's corners, the
+ * picture filling it and the words clear of it; the others show none.
+ */
+const trailingRows = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const [n, line] of SECOND_LINES) {
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const count = await preview(page, n).count();
+
+    if (count !== (PREVIEWS.has(n) ? 1 : 0)) {
+      problems.push(`row ${n} shows ${count} pictures at its end`);
+    }
+
+    const second = item(page, n).getByText(line).first();
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [words, below] = await Promise.all([
+      boxOf(item(page, n).locator("[data-row-words]")),
+      second.count(),
+    ]);
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const box = below === 0 ? null : await boxOf(second);
+
+    if (box === null || box.top < words.bottom - 1) {
+      problems.push(`row ${n} has no second line reading “${line}”`);
+    }
+  }
+
+  if (problems.length > 0) {
+    return problems.join("; ");
+  }
+
+  for (const [n, more] of PREVIEWS) {
+    const row = item(page, n);
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [card, box, picture, words] = await Promise.all([
+      boxOf(row),
+      boxOf(preview(page, n)),
+      boxOf(preview(page, n).locator("img").first()),
+      boxOf(row.locator("[data-row-words]")),
+    ]);
+
+    const edges = {
+      bottom: card.bottom - 1 - box.bottom,
+      right: card.right - 1 - box.right,
+      top: box.top - card.top - 1,
+    };
+
+    if (Object.values(edges).some((gap) => Math.abs(gap - ROW_INSET) > 1)) {
+      problems.push(
+        `row ${n}'s picture must sit ${ROW_INSET} px inside the card's top, right and bottom: ${JSON.stringify(edges)}`
+      );
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const [corner, field] = await preview(page, n).evaluate((element) => {
+      const probe = document.createElement("span");
+
+      probe.className = "rounded-md";
+      document.body.append(probe);
+
+      const radius = getComputedStyle(probe).borderTopRightRadius;
+
+      probe.remove();
+
+      return [getComputedStyle(element).borderTopRightRadius, radius];
+    });
+
+    if (corner !== field) {
+      problems.push(
+        `row ${n}'s picture must have a field's corners (${field}), not ${corner}`
+      );
+    }
+
+    if (
+      Math.abs(picture.left - box.left) > 1 ||
+      Math.abs(picture.right - box.right) > 1 ||
+      Math.abs(picture.top - box.top) > 1 ||
+      Math.abs(picture.bottom - box.bottom) > 1 ||
+      box.right - box.left < 48
+    ) {
+      problems.push(
+        `row ${n}'s picture must fill its end, at least 48 px wide: ${JSON.stringify({ box, picture })}`
+      );
+    }
+
+    if (words.right > box.left - 8) {
+      problems.push(
+        `row ${n}'s words must keep 8 px clear of its picture: ${JSON.stringify({ picture: box.left, words: words.right })}`
+      );
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const count = await preview(page, n).textContent();
+
+    if (count?.trim() !== more) {
+      problems.push(`row ${n}'s picture counts “${count}”, not “${more}”`);
+    }
+  }
+
+  return problems.length === 0 ? await moreInCorner(page) : problems.join("; ");
+};
+
+const InkSchema = z.object({
+  bare: z.array(z.number()),
+  ink: RgbaSchema,
+  probed: z.array(z.number()),
+});
+
+/**
+ * The WCAG contrast of an icon or words against the pixels painted under
+ * them, a picture included, which `legible` can't see. The page is shot
+ * with the ink in a colour no page uses, then without it: the pixels that
+ * colour changes are its strokes, whatever the ink's own colour, and the
+ * worst of what lies under them counts.
+ */
+const contrastOnPixels = async (page: Page, at: Locator): Promise<number> => {
+  const box = await boxOf(at);
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: box.right - box.left,
+    x: box.left,
+    y: box.top,
+  };
+
+  // Only the ink changes: a chip's own fill stays behind its words.
+  await at.evaluate((element) => {
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      element.dataset.ink = getComputedStyle(element).color;
+      element.style.color = "#ff00ff";
+    }
+  });
+
+  const probedShot = await page.screenshot({ clip });
+
+  await at.evaluate((element) => {
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      element.style.color = "transparent";
+    }
+  });
+
+  const bareShot = await page.screenshot({ clip });
+
+  await at.evaluate((element) => {
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      element.style.color = "";
+    }
+  });
+
+  const { bare, ink, probed } = InkSchema.parse(
+    await at.evaluate(
+      async (element, shots) => {
+        // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+        const pixelsOf = async (data: string): Promise<number[]> => {
+          const response = await fetch(`data:image/png;base64,${data}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+
+          if (context === null) {
+            throw new Error("no 2D canvas");
+          }
+
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          context.drawImage(bitmap, 0, 0);
+
+          return [
+            ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+          ].map((n) => n / 255);
+        };
+
+        const pixel = document.createElement("canvas").getContext("2d");
+
+        if (pixel === null) {
+          throw new Error("no 2D canvas");
+        }
+
+        pixel.fillStyle =
+          element instanceof HTMLElement || element instanceof SVGElement
+            ? (element.dataset.ink ?? "")
+            : "";
+        pixel.fillRect(0, 0, 1, 1);
+
+        return {
+          bare: await pixelsOf(shots.bare),
+          ink: [...pixel.getImageData(0, 0, 1, 1).data].map((n) => n / 255),
+          probed: await pixelsOf(shots.probed),
+        };
+      },
+      {
+        bare: bareShot.toString("base64"),
+        probed: probedShot.toString("base64"),
+      }
+    )
+  );
+
+  let worst = Infinity;
+
+  for (let index = 0; index < bare.length; index += 4) {
+    const under: Rgba = [
+      bare[index] ?? 0,
+      bare[index + 1] ?? 0,
+      bare[index + 2] ?? 0,
+      1,
+    ];
+
+    const stroke = [0, 1, 2].some(
+      (channel) =>
+        Math.abs((probed[index + channel] ?? 0) - (under[channel] ?? 0)) > 0.1
+    );
+
+    if (stroke) {
+      const a = luminance(mix(under, ink, ink[3] ?? 1));
+      const b = luminance(under);
+
+      worst = Math.min(
+        worst,
+        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      );
+    }
+  }
+
+  if (worst === Infinity) {
+    throw new Error("no ink to measure: the element draws nothing");
+  }
+
+  return worst;
+};
+
+/** Measures each pair on the pixels under it and prints it; what reads too faintly, or null. */
+const legibleOnPixels = async (
+  page: Page,
+  pairs: readonly ContrastPair[]
+): Promise<string | null> => {
+  const faint: string[] = [];
+
+  for (const { at, min, what } of pairs) {
+    // oxlint-disable-next-line no-await-in-loop -- one element at a time, in order.
+    const ratio = await contrastOnPixels(page, at);
+
+    console.log(
+      `  contrast ${what} (worst pixel): ${ratio.toFixed(2)} (needs ${min})`
+    );
+
+    if (ratio < min) {
+      faint.push(`${what} ${ratio.toFixed(2)}:1 < ${min}:1`);
+    }
+  }
+
+  return faint.length === 0 ? null : `too faint: ${faint.join(", ")}`;
+};
+
+/** How much the pixels around a focused picture must change for its ring to count as shown. */
+const FOCUS_RING_CONTRAST = 1.3;
+
+/** Two screenshots' pixels, each channel 0 to 1, in RGBA order. */
+const pixelsOfShots = async (
+  page: Page,
+  shots: readonly [Buffer, Buffer]
+): Promise<[number[], number[]]> =>
+  z.tuple([z.array(z.number()), z.array(z.number())]).parse(
+    await page.evaluate(
+      async (data) => {
+        // oxlint-disable-next-line consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+        const pixelsOf = async (shot: string): Promise<number[]> => {
+          const response = await fetch(`data:image/png;base64,${shot}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+
+          if (context === null) {
+            throw new Error("no 2D canvas");
+          }
+
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          context.drawImage(bitmap, 0, 0);
+
+          return [
+            ...context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+          ].map((each) => each / 255);
+        };
+
+        return await Promise.all(data.map(pixelsOf));
+      },
+      shots.map((shot) => shot.toString("base64"))
+    )
+  );
+
+/** How far a picture's pixels may drift between two shots, per channel, before something counts as painted over it. */
+const UNTINTED = 2 / 255;
+
+/**
+ * Nothing but ⋯ paints over row n's picture while ⋯ shows: with ⋯ itself
+ * hidden, the picture's pixels match those at rest, once the pointer and
+ * the keyboard have left the row.
+ */
+const pictureUntinted = async (
+  page: Page,
+  n: number
+): Promise<string | null> => {
+  const more = moreOn(page, n);
+  const box = await boxOf(preview(page, n));
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: box.right - box.left,
+    x: box.left,
+    y: box.top,
+  };
+
+  await more.evaluate((element) => {
+    if (element instanceof HTMLElement) {
+      element.style.visibility = "hidden";
+    }
+  });
+  // ⋯ hides at the end of its own transition.
+  await page.waitForTimeout(400);
+
+  const shownShot = await page.screenshot({ clip });
+
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.waitForTimeout(400);
+
+  const restShot = await page.screenshot({ clip });
+  const [shown, rest] = await pixelsOfShots(page, [shownShot, restShot]);
+
+  let drift = 0;
+
+  for (const [index, channel] of shown.entries()) {
+    drift = Math.max(drift, Math.abs(channel - (rest[index] ?? 0)));
+  }
+
+  console.log(
+    `  the picture's pixels under ⋯ and at rest differ by ${Math.round(drift * 255)}/255 at most`
+  );
+
+  return drift <= UNTINTED
+    ? null
+    : `nothing but ⋯ may paint over row ${n}'s picture while ⋯ shows: its pixels change by ${Math.round(drift * 255)}/255`;
+};
+
+/** ⋯ shows over row n's picture, inside it, reads on the pixels under it, and leaves the rest of the picture as it was. */
+const moreOverPicture = async (
+  page: Page,
+  n: number
+): Promise<string | null> => {
+  const more = moreOn(page, n);
+
+  const shown = await more.evaluate((element) => {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      if (getComputedStyle(node).opacity !== "1") {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  if (!shown) {
+    return `row ${n}'s ⋯ must show`;
+  }
+
+  const [button, picture] = await Promise.all([
+    boxOf(more),
+    boxOf(preview(page, n)),
+  ]);
+
+  if (button.left < picture.left || button.right > picture.right) {
+    return `row ${n}'s ⋯ must sit over its picture: ${JSON.stringify({ button, picture })}`;
+  }
+
+  return (
+    (await legibleOnPixels(page, [
+      {
+        at: more.locator("svg"),
+        min: MARK_CONTRAST,
+        what: "⋯ over the picture",
+      },
+    ])) ?? (await pictureUntinted(page, n))
+  );
+};
+
+/**
+ * How far the keyboard's ring around row n's picture stands out: the WCAG
+ * contrast, at its strongest, between the inset just left of the picture
+ * with the picture focused and the same pixels once it lets go.
+ */
+const pictureRingContrast = async (page: Page, n: number): Promise<number> => {
+  const picture = preview(page, n);
+  const box = await boxOf(picture);
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: ROW_INSET / 2,
+    x: box.left - ROW_INSET / 2,
+    y: box.top,
+  };
+
+  const ringShot = await page.screenshot({ clip });
+
+  await picture.evaluate((element) => {
+    if (element instanceof HTMLElement) {
+      element.blur();
+    }
+  });
+
+  const bareShot = await page.screenshot({ clip });
+
+  const [lit, bare] = await pixelsOfShots(page, [ringShot, bareShot]);
+
+  let best = 1;
+
+  for (let index = 0; index < bare.length; index += 4) {
+    const a = luminance([
+      lit[index] ?? 0,
+      lit[index + 1] ?? 0,
+      lit[index + 2] ?? 0,
+      1,
+    ]);
+
+    const b = luminance([
+      bare[index] ?? 0,
+      bare[index + 1] ?? 0,
+      bare[index + 2] ?? 0,
+      1,
+    ]);
+
+    best = Math.max(best, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+  }
+
+  return best;
+};
+
+/** The pointer rests on row n's words. */
+const hoverRow = (n: number) => async (page: Page) => {
+  await item(page, n).locator("button:not([role=checkbox])").first().hover();
+  await page.waitForTimeout(300);
+};
+
+const TRAILING_SCENES: readonly Scene[] = [
+  {
+    // A titled file names its file on its second line: a search for the name marks it there.
+    act: async (page) => {
+      await page
+        .getByRole("textbox", { name: "Search the shelf" })
+        .fill("floor-plan");
+    },
+    check: async (page) => {
+      const marked = await page.evaluate(
+        (id) =>
+          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
+            range instanceof Range &&
+            range.startContainer.parentElement?.closest(
+              `[data-item-id="${id}"]`
+            )
+              ? [range.toString()]
+              : []
+          ),
+        uuid(13)
+      );
+
+      return marked.some((each) => each.toLowerCase() === "floor-plan")
+        ? null
+        : `a search for a titled file's name marks ${JSON.stringify(marked)} on its row`;
+    },
+    data: { view: shelfView() },
+    name: "trailing-search-file-name",
+    page: "shelf",
+  },
+  {
+    check: async (page) =>
+      (await trailingRows(page)) ??
+      (await legibleOnPixels(page, [
+        {
+          at: preview(page, 1107).getByText("+2"),
+          min: WORDS_CONTRAST,
+          what: "the count on the picture",
+        },
+      ])),
+    data: { view: kindsView() },
+    layoutCheck: true,
+    name: "trailing-kinds",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: trailingRows,
+    data: { view: kindsView() },
+    layoutCheck: true,
+    name: "trailing-kinds-narrow",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    // The light screenshot: the hardest picture for ⋯ in the dark theme.
+    act: hoverRow(1102),
+    check: async (page) => await moreOverPicture(page, 1102),
+    data: { view: kindsView() },
+    keepPointer: true,
+    layoutCheck: true,
+    name: "trailing-hover-light-picture",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // The dark pasted picture: the hardest for ⋯ in the light theme.
+    act: hoverRow(1103),
+    check: async (page) => await moreOverPicture(page, 1103),
+    data: { view: kindsView() },
+    keepPointer: true,
+    layoutCheck: true,
+    name: "trailing-hover-dark-picture",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // The keyboard on a row with a picture shows its ⋯ as the pointer does.
+    act: async (page) => {
+      await item(page, 1106)
+        .locator("button:not([role=checkbox])")
+        .first()
+        .focus();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await moreOverPicture(page, 1106),
+    data: { view: kindsView() },
+    name: "trailing-focus",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  {
+    // The keyboard on a picture rings it in the inset around it, where the picture can't cover the ring.
+    act: async (page) => {
+      await preview(page, 1102).focus();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const ratio = await pictureRingContrast(page, 1102);
+
+      console.log(`  the picture's focus ring: ${ratio.toFixed(2)}:1`);
+
+      return ratio >= FOCUS_RING_CONTRAST
+        ? null
+        : `the focused picture's ring must show around it: ${ratio.toFixed(2)}:1, under ${FOCUS_RING_CONTRAST}:1`;
+    },
+    data: { view: kindsView() },
+    name: "trailing-focus-picture",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Open, the screenshot keeps its first line on top and shows its whole picture under it, in place of the one at its end.
+    act: async (page) => {
+      await select(page, 1102);
+    },
+    check: async (page) => {
+      const row = item(page, 1102);
+
+      if ((await preview(page, 1102).count()) !== 0) {
+        return "the open row must show its whole picture, not one at its end";
+      }
+
+      const [words, picture] = await Promise.all([
+        boxOf(row.locator("[data-row-words]")),
+        boxOf(row.getByRole("button", { name: /^Select: /u })),
+      ]);
+
+      return words.bottom > picture.top
+        ? `the open row's first line must stay above its picture: ${JSON.stringify({ picture, words })}`
+        : null;
+    },
+    data: { view: kindsView() },
+    layoutCheck: true,
+    name: "trailing-selected",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A double-click on a closed row's picture opens that picture large, once. Its first click opens the row and takes the picture away, so the second lands on the open row: it must neither edit a note nor open the picture twice.
+    check: async (page) => {
+      const problems: string[] = [];
+
+      const wanted: readonly (readonly [number, string, unknown])[] = [
+        [1102, "openImage", uuid(1102)],
+        [
+          1107,
+          "openAttachment",
+          { attachmentId: uuid(901), id: uuid(1107), pinMode: false },
+        ],
+      ];
+
+      for (const [n, call, arg] of wanted) {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const [before, at] = await Promise.all([
+          callCount(page),
+          boxOf(preview(page, n)),
+        ]);
+
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        await page.mouse.dblclick(
+          (at.left + at.right) / 2,
+          (at.top + at.bottom) / 2
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        await page.waitForTimeout(300);
+
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+        const [sent, editing] = await Promise.all([
+          calls(page, before),
+          item(page, n).locator('textarea, [contenteditable="true"]').count(),
+        ]);
+
+        const opened = sent.filter(
+          (each) => each.call === "openImage" || each.call === "openAttachment"
+        );
+
+        if (
+          opened.length !== 1 ||
+          opened[0]?.call !== call ||
+          JSON.stringify(opened[0]?.arg) !== JSON.stringify(arg)
+        ) {
+          problems.push(
+            `a double-click on row ${n}'s picture must open it once with ${call}: sent ${JSON.stringify(sent)}`
+          );
+        }
+
+        if (editing > 0) {
+          problems.push(`a double-click on row ${n}'s picture started an edit`);
+        }
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  {
+    // A double-click takes both clicks on one row. A click on a closed row's picture, Down to the next row, then a click the system still counts as a second: it opens no picture, and lands on the picture under it as a first click does.
+    check: async (page) => {
+      const before = await callCount(page);
+      const first = await boxOf(preview(page, 1102));
+
+      await page.mouse.click(
+        (first.left + first.right) / 2,
+        (first.top + first.bottom) / 2
+      );
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) === "true") {
+        return "Down must move the selection off row 1102 before the second click";
+      }
+
+      const again = await boxOf(preview(page, 1102));
+
+      await page.mouse.move(
+        (again.left + again.right) / 2,
+        (again.top + again.bottom) / 2
+      );
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(300);
+
+      const [sent, selected] = await Promise.all([
+        calls(page, before),
+        item(page, 1102).getAttribute("aria-current"),
+      ]);
+
+      const opened = sent.filter(
+        (each) => each.call === "openImage" || each.call === "openAttachment"
+      );
+
+      if (opened.length > 0) {
+        return `a click after the selection moved to another row must open no picture: sent ${JSON.stringify(opened)}`;
+      }
+
+      return selected === "true"
+        ? null
+        : "a click after the selection moved to another row must reach the picture under it, which opens its row";
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click-other-row",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  {
+    // A selection that moves ends the double-click even when it comes back. A click on a closed row's picture, Down then Up, then a click at the same spot the system still counts as a second: it opens no picture, on a row that is open again.
+    check: async (page) => {
+      const before = await callCount(page);
+      const at = await boxOf(preview(page, 1102));
+      const x = (at.left + at.right) / 2;
+      const y = (at.top + at.bottom) / 2;
+
+      await page.mouse.click(x, y);
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) === "true") {
+        return "Down must move the selection off row 1102 before the second click";
+      }
+
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(200);
+
+      if ((await item(page, 1102).getAttribute("aria-current")) !== "true") {
+        return "Up must bring the selection back to row 1102 before the second click";
+      }
+
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(300);
+
+      const sent = await calls(page, before);
+
+      const opened = sent.filter(
+        (each) => each.call === "openImage" || each.call === "openAttachment"
+      );
+
+      return opened.length === 0
+        ? null
+        : `a click after the selection left row 1102 and came back must open no picture: sent ${JSON.stringify(opened)}`;
+    },
+    data: { view: kindsView() },
+    name: "trailing-double-click-reselected",
+    height: KINDS_HEIGHT,
+    page: "shelf",
+  },
+  // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
+  ...(["click", "Enter"] as const).flatMap((how) =>
+    [1103, 1104].map((n): Scene => ({
+      check: async (page) => {
+        const name = item(page, n).locator("[data-row-words]");
+
+        if (how === "click") {
+          await name.click();
+        } else {
+          await name.focus();
+          await page.keyboard.press("Enter");
+        }
+
+        await page.waitForTimeout(200);
+
+        const kept = await item(page, n).evaluate(
+          (row) =>
+            row.getAttribute("aria-current") === "true" &&
+            row.contains(document.activeElement)
+        );
+
+        return kept
+          ? null
+          : `a ${how} on row ${n}'s name must open it with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
+      },
+      data: { view: kindsView() },
+      name: `trailing-open-keeps-keyboard-${how.toLowerCase()}-${n}`,
+      height: KINDS_HEIGHT,
+      page: "shelf",
+    }))
+  ),
 ];
 
 const ignore = (): void => undefined;
@@ -17363,6 +18467,7 @@ const SCENES: readonly Scene[] = [
   ...KEEPS_PLACE_SCENES,
   ...SETTINGS_SCENES,
   ...POLISH_SCENES,
+  ...TRAILING_SCENES,
   ...SPACE_SCENES,
 ];
 

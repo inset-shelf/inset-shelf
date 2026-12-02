@@ -36,6 +36,8 @@ const buttonVariants = cva(
         /** The screenshot card's second line: small white words on the picture's darkened foot, underlined under the pointer, with no pill of their own. */
         "overlay-text":
           "font-normal tracking-tight text-white/90 text-shadow-black/60 text-shadow-xs hover:text-white hover:underline hover:underline-offset-2 focus-visible:border-transparent focus-visible:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900",
+        /** No surface of its own: the chip set inside it answers the pointer, with `group-hover/button:`. A row's ⋯ on its tile over a picture. */
+        chip: "",
         /** Translucent white over a coloured surface, beside a default button: the web page's sky frames and tiles. */
         light:
           "text-foreground bg-white/80 shadow-[0_1px_2px_rgb(0_0_0/0.05)] ring-1 ring-black/8 backdrop-blur-sm hover:bg-white",

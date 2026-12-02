@@ -4,6 +4,7 @@ import type { z } from "zod";
 
 import {
   checkedSteps,
+  kindLine,
   linksOf,
   ROW_CAPS,
   rowParts,
@@ -112,23 +113,65 @@ describe(rowParts, () => {
       badges: [],
       badgesOn: "source",
       open: null,
+      preview: null,
       strip: null,
     });
   });
 
-  it("shows the first three attachments as tiles, open or closed, and counts the rest for details", () => {
+  it("shows the open row's first three attachments as tiles and counts the rest for details", () => {
     expect(
-      [attached(0), attached(2), attached(12)].flatMap((item) => [
-        rowParts(item, false).strip,
-        rowParts(item, true).strip,
-      ])
-    ).toStrictEqual([
+      [attached(0), attached(2), attached(12)].map(
+        (item) => rowParts(item, true).strip
+      )
+    ).toStrictEqual([null, { more: 0, shown: 2 }, { more: 9, shown: 3 }]);
+  });
+
+  it("closed, shows one picture at the row's end, and counts the attachments it leaves for the open row", () => {
+    const picture = {
+      addedAt: "2026-11-20T10:00:00.000Z",
+      id: uuid(450),
+      image: {
+        file: `${uuid(451)}.png`,
+        heightPx: 10,
+        pixelsPerDip: 1,
+        widthPx: 10,
+      },
+      kind: "image" as const,
+      name: "Sketch",
+      pins: [],
+    };
+
+    const files = attached(3).attachments;
+    const linked = text({ windows: [windowRef(1), windowRef(2)] });
+    const shot = image({ attachments: files });
+    const mixed = text({ attachments: [...files, picture] });
+
+    expect([
+      rowParts(image(), false).preview,
+      rowParts(shot, false).preview,
+      rowParts(mixed, false).preview,
+      rowParts(attached(2), false).preview,
+      rowParts(linked, false).preview,
+      rowParts(
+        text({
+          context: { app: "Safari", appLink: null, title: "plan", url: null },
+          windows: [windowRef(1)],
+        }),
+        false
+      ).preview,
+      rowParts(file({ windows: [windowRef(1)] }), false).preview,
+      rowParts(image(), true).preview,
+      rowParts(attached(2), false).strip,
+    ]).toStrictEqual([
+      { item: image(), kind: "picture", more: 0 },
+      { item: shot, kind: "picture", more: 3 },
+      { attachment: mixed.attachments[3], kind: "attachment", more: 3 },
+      { attachment: attached(2).attachments[0], kind: "attachment", more: 1 },
+      { kind: "window", more: 0, window: linked.windows[0] },
       null,
       null,
-      { more: 0, shown: 2 },
-      { more: 0, shown: 2 },
-      { more: 9, shown: 3 },
-      { more: 9, shown: 3 },
+      null,
+      null,
     ]);
   });
 
@@ -183,8 +226,10 @@ describe(rowParts, () => {
     expect(rowParts(labelled, true).badges).toStrictEqual([]);
   });
 
-  it("carries a file's badges on its name's line when it has no source", () => {
-    expect(rowParts(file({ due: "2026-11-01" }), false).badgesOn).toBe("file");
+  it("carries a closed row's badges on its second line, with or without a source", () => {
+    expect(rowParts(file({ due: "2026-11-01" }), false).badgesOn).toBe(
+      "source"
+    );
     expect(
       rowParts(
         file({
@@ -207,6 +252,50 @@ describe(rowParts, () => {
     );
     expect(rowParts(sourced, true).badgesOn).toBe("source");
     expect(rowParts(file({ due: "2026-11-01" }), true).badgesOn).toBe("file");
+  });
+});
+
+describe(kindLine, () => {
+  const now = new Date("2026-11-05T12:00:00.000Z");
+
+  /** The line as it shows, the parts a search marks in brackets. */
+  const shown = (item: Parameters<typeof kindLine>[0]): string =>
+    kindLine(item, now)
+      .map((part) => (part.searched ? `[${part.text}]` : part.text))
+      .join(" · ");
+
+  it("says what an item without a source is: a note, a linked window's app, a file's size, a picture's kind and display, marking only what a search looks at", () => {
+    expect([
+      shown(text()),
+      shown(text({ via: "selection" })),
+      shown(text({ windows: [windowRef(1), windowRef(2)] })),
+      shown(
+        file({
+          file: {
+            bytes: 2_480_000,
+            name: "plan.pdf",
+            stored: `${uuid(60)}.pdf`,
+          },
+        })
+      ),
+      shown(file({ title: "Floor plan" })),
+      shown(image({ source: "Built-in Display", title: "Login" })),
+      shown(image({ note: "The button", via: "drawing" })),
+      shown(image({ source: "Studio Display" })),
+    ]).toStrictEqual([
+      "Note",
+      "Selection",
+      "[Safari]",
+      "2.5 MB",
+      "[plan.pdf] · 10 bytes",
+      "Screenshot · [Built-in Display]",
+      "Drawing",
+      "[Studio Display]",
+    ]);
+  });
+
+  it("gives an untitled picture with no display the time it was added, as its first line already says its kind", () => {
+    expect(shown(image({ via: "paste" }))).not.toBe("Pasted image");
   });
 });
 
