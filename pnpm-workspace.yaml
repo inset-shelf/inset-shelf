@@ -20,6 +20,10 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.0: "^7.1.0"
   # get-windows pulls tar in through node-gyp and node-pre-gyp; 7.x has open high advisories.
   tar@<8.0.0: "^8.0.5"
+  # wrangler pulls ws in through miniflare, pinned to 8.21.0; below 8.23.0 has an open high advisory.
+  ws@>=8.0.0 <8.23.0: "^8.23.0"
+  # electron-builder pulls minimatch 9 and 10 in through @electron/universal and app-builder-lib; neither line has a patched release.
+  minimatch@>=7.0.0 <11.0.8: "^11.0.8"
 peerDependencyRules:
   allowAny:
     - vite
