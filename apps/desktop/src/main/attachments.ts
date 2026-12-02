@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { AttachResult } from "@shared/contracts";
+import { OriginSchema } from "@shared/file-origin";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import { ATTACHMENTS_MAX, fitText } from "@shared/shelf";
 import type {
@@ -289,7 +290,10 @@ export const createAttachments = (deps: AttachmentDeps) => {
     }
 
     if (upload.kind === "file") {
-      return { context: null, file: upload.file, type: "addFile" };
+      const origin = OriginSchema.safeParse(filePath);
+      const add: MainOp = { context: null, file: upload.file, type: "addFile" };
+
+      return origin.success ? { ...add, origin: origin.data } : add;
     }
 
     const add: MainOp = {

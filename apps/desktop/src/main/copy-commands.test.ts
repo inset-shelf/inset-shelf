@@ -259,6 +259,7 @@ const setup = async (
   const pngs = new Map<string, Buffer>();
 
   const commands = createCopyCommands({
+    home: "/Users/someone",
     exportImage: (picture: Picture, longSideMax?: number) => {
       exports.push(
         longSideMax === undefined

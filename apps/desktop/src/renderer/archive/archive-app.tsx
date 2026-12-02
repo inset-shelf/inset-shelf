@@ -368,7 +368,7 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
   }
 
   const total = archivedItems(doc).length;
-  const shown = filterArchivedItems(doc, query, now);
+  const shown = filterArchivedItems(doc, query, now, view.home ?? null);
   const groups = groupArchivedByDate(shown, now);
   const ids = shown.map((item) => item.id);
 

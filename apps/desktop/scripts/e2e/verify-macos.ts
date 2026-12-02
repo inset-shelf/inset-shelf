@@ -1846,14 +1846,15 @@ const inShelf = (body: string): string => {
 
 /**
  * The screenshots the shelf window shows: an image item's picture is a
- * button named "Select: Screenshot", an attached one's tile a button named
+ * button named "Select: Screenshot" closed and "Open: Screenshot" open, an
+ * attached one's tile a button named
  * as macOS names a screenshot ("Screenshot 2026-11-26 at 10.33.02 · Picture").
  * Null while there is no shelf window to read: a window that isn't there
  * never counts as one that shows none.
  */
 const shelfScreenshots = (): number | null => {
   const count = inShelf(
-    `w ? String(els.filter((e) => { try { return e.role() === "AXButton" && /^(Select: Screenshot|Screenshot \\d{4}-)/u.test(e.name() ?? ""); } catch { return false; } }).length) : ""`
+    `w ? String(els.filter((e) => { try { return e.role() === "AXButton" && /^((Select|Open): Screenshot|Screenshot \\d{4}-)/u.test(e.name() ?? ""); } catch { return false; } }).length) : ""`
   );
 
   return count === "" ? null : Number(count);

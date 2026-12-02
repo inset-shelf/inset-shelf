@@ -379,6 +379,8 @@ export const shelfContract = defineContract({
     /** Opens the Archive window, optionally pre-filtered to a search query. */
     openArchive: send(z.string().max(500).optional()),
     openSettings: send(z.void()),
+    /** Show in Finder or File Explorer in a file's details: main shows the file at the path it was added from, by the item's id alone. */
+    showFile: send(ItemIdSchema),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
     pasteImage: send(
@@ -894,6 +896,8 @@ export type OnboardingContract = typeof onboardingContract;
 
 export interface ArchiveView {
   readonly doc: ShelfDoc;
+  /** The user's home folder, so a file's folder is searched from "~"; absent where it is not known. */
+  readonly home?: string;
   /** Initial search query pushed when opening Archive from a Shelf search hint. */
   readonly initialQuery: {
     readonly query: string;

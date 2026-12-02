@@ -23,7 +23,7 @@ import type { DueBucket } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
 import type { Pin, ShelfItem, Step, WindowRef } from "@shared/shelf";
 import { windowName } from "@shared/window-title";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -212,46 +212,67 @@ export const StepChecklist = ({
 }: {
   readonly steps: readonly Step[];
   readonly onToggle: ((step: Step) => void) | null;
-}) => (
-  <ul aria-label="Next steps" className="flex flex-col">
-    {filledSteps(steps).map((step) => (
-      <li
-        className="flex min-h-6 items-start gap-2 py-0.5"
-        data-step-id={step.id}
-        key={step.id}
-      >
-        {onToggle === null ? (
-          <span className="mt-0.5 size-3.5 shrink-0">
-            {step.done ? (
-              <DoneMark className="size-3.5" />
-            ) : (
-              <span className="border-input block size-3.5 rounded-full border" />
+}) => {
+  const list = useId();
+
+  return (
+    <ul aria-label="Next steps" className="flex flex-col">
+      {filledSteps(steps).map((step) => {
+        const text = (
+          <Truncated
+            className={cn(
+              "min-w-0 text-sm leading-snug break-words",
+              step.done && "text-muted-foreground line-through"
             )}
-            <span className="sr-only">{step.done ? "Done:" : "Not done:"}</span>
-          </span>
-        ) : (
-          <Checkbox
-            aria-label={step.text}
-            checked={step.done}
-            className="mt-0.5 size-3.5"
-            onCheckedChange={() => {
-              onToggle(step);
-            }}
+            lines={2}
+            text={step.text}
           />
-        )}
-        {/* Two lines in the row; details show the whole step. */}
-        <Truncated
-          className={cn(
-            "min-w-0 text-sm leading-snug break-words",
-            step.done && "text-muted-foreground line-through"
-          )}
-          lines={2}
-          text={step.text}
-        />
-      </li>
-    ))}
-  </ul>
-);
+        );
+
+        return (
+          <li
+            className="flex min-h-6 items-start gap-2 py-0.5"
+            data-step-id={step.id}
+            key={step.id}
+          >
+            {onToggle === null ? (
+              <>
+                <span className="mt-0.5 size-3.5 shrink-0">
+                  {step.done ? (
+                    <DoneMark className="size-3.5" />
+                  ) : (
+                    <span className="border-input block size-3.5 rounded-full border" />
+                  )}
+                  <span className="sr-only">
+                    {step.done ? "Done:" : "Not done:"}
+                  </span>
+                </span>
+                {/* Two lines in the row; details show the whole step. */}
+                {text}
+              </>
+            ) : (
+              <>
+                <Checkbox
+                  aria-label={step.text}
+                  checked={step.done}
+                  className="mt-0.5 size-3.5"
+                  id={`${list}-${step.id}`}
+                  onCheckedChange={() => {
+                    onToggle(step);
+                  }}
+                />
+                {/* Two lines in the row; details show the whole step. */}
+                <label className="min-w-0" htmlFor={`${list}-${step.id}`}>
+                  {text}
+                </label>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
 /** The labelled pins under an image, as "1 · label"; unlabelled pins are left out. */
 export const PinLegend = ({

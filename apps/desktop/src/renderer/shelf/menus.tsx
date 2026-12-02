@@ -377,6 +377,7 @@ const entriesFor = (
 export const PointerMenu = ({
   doc,
   floatOnTop,
+  isOpener,
   menu,
   onChoose,
   onClose,
@@ -385,6 +386,8 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
+  readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
   readonly onClose: () => void;
   /** The menu has left the page, by Escape, a click elsewhere or a choice. */
@@ -441,6 +444,18 @@ export const PointerMenu = ({
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             onClosed();
+          }}
+          // Both the press and the focus it gives the button would close the menu.
+          onInteractOutside={(event) => {
+            const { target } = event;
+
+            if (
+              isOpener(
+                target instanceof Element ? target.closest("button") : null
+              )
+            ) {
+              event.preventDefault();
+            }
           }}
           onKey={onKey}
           // A quick right-click lets go over the menu while it slides in under the pointer; that never chooses an entry.

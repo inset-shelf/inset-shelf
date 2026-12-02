@@ -52,6 +52,8 @@ export interface CopyCommandDeps {
   /** A copy of the file under its own name, to put on the clipboard; null when it can't be read. */
   readonly stageFile: (item: FileItem) => string | null;
   readonly mac: boolean;
+  /** The user's home folder: Copy with Details writes a file's folder from it as "~". */
+  readonly home: string;
   /**
    * Items copied with Copy or Copy as List; the setting may check them off.
    * Only their ids: the copy took them as they were when it started, and
@@ -153,7 +155,7 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
 
   /** Copy with Details: plain text, and HTML for a note the shelf renders or an item with attachments, their pictures inside it. */
   const detailsData = (item: ShelfItem): Payload => {
-    const plain = text(itemDetailsText(item));
+    const plain = text(itemDetailsText(item, deps.home));
 
     if (!copiesAsShown(item) && !hasAttachments(item)) {
       return { data: { "text/plain": plain } };
@@ -169,7 +171,12 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
     return {
       data: {
         "text/html": htmlBlob(
-          itemDetailsHtml(item, own, attachedPictures([item], inline))
+          itemDetailsHtml(
+            item,
+            own,
+            attachedPictures([item], inline),
+            deps.home
+          )
         ),
         "text/plain": plain,
       },

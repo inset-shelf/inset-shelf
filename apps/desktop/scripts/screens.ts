@@ -8328,8 +8328,164 @@ const cardAddsSent = async (page: Page, from: number): Promise<string> => {
   );
 };
 
+/** What the page asked to open large since `from`: an image item's picture, or an attached one. */
+const opensSince = async (page: Page, from: number) => {
+  const sent = await calls(page, from);
+
+  return sent
+    .filter(
+      (each) => each.call === "openImage" || each.call === "openAttachment"
+    )
+    .map((each) => ({ arg: each.arg, call: each.call }));
+};
+
+/** The open row's own picture, the button that holds it whole. */
+const openRowPicture = (page: Page, n: number) =>
+  item(page, n).locator("button:has(> img)");
+
+/** The open row's attachment tiles. */
+const stripTile = (page: Page, n: number, index: number) =>
+  item(page, n).locator("[data-attachment-strip] button[draggable]").nth(index);
+
+/**
+ * Presses `target` and moves the mouse a few pixels before letting go over
+ * it, as a drag out starts: whether the press became a drag, and what it
+ * asked to open large.
+ */
+const pressAndDrag = async (page: Page, target: Locator) => {
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate((element) => {
+    element.addEventListener("dragstart", () => {
+      element.dataset.draggedOut = "";
+    });
+  });
+
+  const box = await boxOf(target);
+  const x = (box.left + box.right) / 2;
+  const y = middle(box);
+  const before = await callCount(page);
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 10, y + 5, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+
+  return {
+    dragged: (await target.getAttribute("data-dragged-out")) !== null,
+    opened: await opensSince(page, before),
+  };
+};
+
 const ATTACHMENT_SCENES: readonly Scene[] = (
   [
+    {
+      // One click on the open row's picture opens it large, as in details.
+      act: async (page) => {
+        await select(page, 902);
+      },
+      check: async (page) => {
+        const picture = openRowPicture(page, 902);
+        const label = (await picture.getAttribute("aria-label")) ?? "";
+        const title = await picture.getAttribute("title");
+
+        if (
+          !label.startsWith("Open: ") ||
+          title !== "Click to open, or drag into another app"
+        ) {
+          return `the open row's picture must say a click opens it: ${JSON.stringify({ label, title })}`;
+        }
+
+        const before = await callCount(page);
+
+        await picture.click();
+        await page.waitForTimeout(100);
+
+        const opened = await opensSince(page, before);
+
+        return isDeepStrictEqual(opened, [
+          { arg: uuid(902), call: "openImage" },
+        ])
+          ? null
+          : `one click on the open row's picture sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: attachView([ATTACH_IMAGE]) },
+      name: "open-row-picture-click",
+    },
+    {
+      // One click on an attached picture in the open row opens it large; a file's tile opens nothing.
+      act: async (page) => {
+        await select(page, 906);
+      },
+      check: async (page) => {
+        const picture = stripTile(page, 906, 0);
+        const file = stripTile(page, 906, 1);
+        const pictureTitle = (await picture.getAttribute("title")) ?? "";
+        const fileTitle = (await file.getAttribute("title")) ?? "";
+
+        if (
+          !pictureTitle.endsWith("\nClick to open, or drag into another app") ||
+          fileTitle.includes("Click")
+        ) {
+          return `only the picture's tile must say a click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
+        }
+
+        const before = await callCount(page);
+
+        await picture.click();
+        await file.click();
+        await page.waitForTimeout(100);
+
+        const opened = await opensSince(page, before);
+
+        return isDeepStrictEqual(opened, [
+          {
+            arg: { attachmentId: uuid(940), id: uuid(906), pinMode: false },
+            call: "openAttachment",
+          },
+        ])
+          ? null
+          : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: ROW_ATTACH_VIEW },
+      name: "open-row-picture-attachment-click",
+    },
+    {
+      // A press on the open row's picture that becomes a drag out opens nothing.
+      act: async (page) => {
+        await select(page, 902);
+      },
+      check: async (page) => {
+        const { dragged, opened } = await pressAndDrag(
+          page,
+          openRowPicture(page, 902)
+        );
+
+        return dragged && opened.length === 0
+          ? null
+          : `a drag from the open row's picture (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: attachView([ATTACH_IMAGE]) },
+      name: "open-row-picture-drag",
+    },
+    {
+      // A press on an attached picture in the open row that becomes a drag out opens nothing.
+      act: async (page) => {
+        await select(page, 906);
+      },
+      check: async (page) => {
+        const { dragged, opened } = await pressAndDrag(
+          page,
+          stripTile(page, 906, 0)
+        );
+
+        return dragged && opened.length === 0
+          ? null
+          : `a drag from the open row's picture tile (dragged: ${String(dragged)}) sent ${JSON.stringify(opened)}`;
+      },
+      data: { view: ROW_ATTACH_VIEW },
+      name: "open-row-picture-attachment-drag",
+    },
     {
       check: async (page) => await previewProblem(page, 901, "+11"),
       data: { view: ROW_ATTACH_VIEW },
@@ -10293,15 +10449,9 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
       await page.keyboard.press("Enter");
     },
     check: async (page) =>
-      await keepsPlace(
-        page,
-        "Return",
-        "Title",
-        "Caption, copied with the image",
-        async () => {
-          await titleBox(page).focus();
-        }
-      ),
+      await keepsPlace(page, "Return", "Title", "Description", async () => {
+        await titleBox(page).focus();
+      }),
     data: { view: shelfView() },
     name: "shelf-keeps-place-title",
     page: "shelf",
@@ -12650,7 +12800,7 @@ const TRAILING_SCENES: readonly Scene[] = [
 
       const [words, picture] = await Promise.all([
         boxOf(row.locator("[data-row-words]")),
-        boxOf(row.getByRole("button", { name: /^Select: /u })),
+        boxOf(row.getByRole("button", { name: /^Open: /u })),
       ]);
 
       return words.bottom > picture.top
@@ -13098,6 +13248,1030 @@ const SPACE_SCENES: readonly Scene[] = [
     width: WHY_WIDTH,
   },
 ];
+
+/** Long enough for a menu's fade (duration-100) to have played out, and for one that came back to have faded in. */
+const PAST_FADE = 400;
+
+/** Opens a menu from its button, then clicks that button again and waits past the fade. */
+const clickTwice =
+  (opens: (page: Page) => Promise<void>, button: (page: Page) => Locator) =>
+  async (page: Page): Promise<void> => {
+    await opens(page);
+    await button(page).click();
+    await page.getByRole("menu").waitFor();
+    await button(page).click();
+    await page.waitForTimeout(PAST_FADE);
+  };
+
+/**
+ * The owner's report: a second click on details' ⋯ played the menu's
+ * entrance again and left it open. A click on the button of an open menu
+ * closes it for good and leaves focus on the button; the next click opens it
+ * again, and Return and Escape still open and close it from the keyboard.
+ */
+const clickAgainClosesCheck = (
+  button: (page: Page) => Locator,
+  where: string
+) =>
+  async function check(page: Page): Promise<string | null> {
+    const focusedOnButton = async (): Promise<boolean> =>
+      await button(page).evaluate(
+        (element) => element === document.activeElement
+      );
+
+    if ((await page.getByRole("menu").count()) > 0) {
+      return `a second click on ${where} left its menu open`;
+    }
+
+    if (!(await focusedOnButton())) {
+      return `focus left ${where} once a click on it closed its menu`;
+    }
+
+    await button(page).click();
+    await page.waitForTimeout(PAST_FADE);
+
+    if ((await page.getByRole("menu").count()) === 0) {
+      return `a third click on ${where} didn't open its menu again`;
+    }
+
+    await page.keyboard.press("Escape");
+    await menuClosed(page);
+
+    if (!(await focusedOnButton())) {
+      return `Escape in the menu of ${where} left focus off the button`;
+    }
+
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(PAST_FADE);
+
+    if ((await page.getByRole("menu").count()) === 0) {
+      return `Return on ${where} didn't open its menu`;
+    }
+
+    await page.keyboard.press("Escape");
+    await menuClosed(page);
+
+    return null;
+  };
+
+const detailsMore = (page: Page) =>
+  page
+    .locator("[data-details-view]")
+    .getByRole("button", { exact: true, name: "More" });
+
+const addToItem = (page: Page) =>
+  page.getByRole("button", { name: "Add to item" });
+
+const MENU_TOGGLE_SCENES: readonly Scene[] = [
+  {
+    act: clickTwice(async (page) => {
+      await details(page, 10);
+    }, detailsMore),
+    check: clickAgainClosesCheck(detailsMore, "details' ⋯"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-details",
+    page: "shelf",
+  },
+  {
+    act: clickTwice(
+      async (page) => {
+        await item(page, ENTRY_A).waitFor();
+      },
+      (page) => moreOn(page, ENTRY_A)
+    ),
+    check: clickAgainClosesCheck((page) => moreOn(page, ENTRY_A), "a row's ⋯"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-row",
+    page: "shelf",
+  },
+  {
+    // A menu's own trigger, which closed on a second click already.
+    act: clickTwice(async (page) => {
+      await details(page, 10);
+    }, addToItem),
+    check: clickAgainClosesCheck(addToItem, "details' Add to item"),
+    data: { view: shelfView() },
+    name: "shelf-menu-toggle-add",
+    page: "shelf",
+  },
+];
+
+/** An image entry with a file attached, and no title or caption. */
+const UNIFORM_IMAGE = {
+  ...IMAGE,
+  ...base(920, 22),
+  attachments: [attachedFile(70, "spacing-notes.pdf")],
+  description: IMAGE.description,
+  note: "",
+  pins: [],
+  steps: [step(20, "Ask design about spacing")],
+  title: null,
+  windows: [windowRef(2)],
+};
+
+/** A text entry with the same fields as UNIFORM_IMAGE, and a picture attached. */
+const UNIFORM_TEXT = {
+  ...base(921, 21),
+  attachments: [attachedImage(71, "Sign-in screen")],
+  description: IMAGE.description,
+  html: null,
+  kind: "text",
+  links: [],
+  steps: [step(21, "Ask design about spacing")],
+  text: "Login screen: three things to fix before release",
+  via: "typed",
+  windows: [windowRef(2)],
+};
+
+/** A file entry with no title, no caption and nothing else. */
+const UNIFORM_FILE = {
+  ...base(922, 20),
+  file: {
+    bytes: 2_480_000,
+    name: "floor-plan-level-3.pdf",
+    stored: `${uuid(501)}.pdf`,
+  },
+  kind: "file",
+  note: "",
+  title: null,
+};
+
+const UNIFORM_VIEW = attachView([
+  UNIFORM_IMAGE,
+  UNIFORM_TEXT,
+  UNIFORM_FILE,
+  IMAGE,
+]);
+
+/** A pinned image entry that holds a pinned picture and a file: three tiles, two of them with pin labels. */
+const PINNED_TILES_VIEW = attachView([
+  {
+    ...IMAGE,
+    ...base(923, 23),
+    attachments: [
+      {
+        ...attachedImage(73, "Checkout"),
+        pins: [{ label: "Total is over the cap", x: 300, y: 200 }],
+      },
+      attachedFile(74, "receipt.pdf"),
+    ],
+  },
+]);
+
+/** What has the keyboard: a tile by its name without what it is, anything else by its label or its words. */
+const focusedName = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').trim()"
+    )
+  ).replace(/ · .*$/u, "");
+
+/** Presses `key` `times` times, and says what had the keyboard after each. */
+const tabStops = async (
+  page: Page,
+  key: "Shift+Tab" | "Tab",
+  times: number
+): Promise<string[]> => {
+  const stops: string[] = [];
+
+  for (let press = 0; press < times; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    await page.keyboard.press(key);
+    // oxlint-disable-next-line no-await-in-loop -- one key after another.
+    stops.push(await focusedName(page));
+  }
+
+  return stops;
+};
+
+/** Details' parts from top to bottom: the words box, each field by its name, Add to item, then the footer. */
+const detailsParts = async (page: Page): Promise<string[]> =>
+  z.array(z.string()).parse(
+    await page.locator("[data-details]").evaluate((view) =>
+      [...view.children].map((part) => {
+        if (part.matches("[data-field-place], [data-row-keys]")) {
+          return "words";
+        }
+
+        if (part.tagName === "SECTION") {
+          return part.getAttribute("aria-label") ?? "section";
+        }
+
+        return part.tagName === "BUTTON"
+          ? (part.textContent ?? "").trim()
+          : part.tagName.toLowerCase();
+      })
+    )
+  );
+
+const backToList = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { name: "Back to the list" }).click();
+  await page
+    .getByRole("button", { name: "Back to the list" })
+    .waitFor({ state: "hidden" });
+};
+
+/** The labels of the tiles in details' Attachments, in order, and whether each has a remove button. */
+const detailsTiles = async (page: Page) =>
+  z.array(z.object({ label: z.string(), removable: z.boolean() })).parse(
+    await page.locator("[data-attachment-grid] > li").evaluateAll((entries) =>
+      entries.map((entry) => ({
+        // The name, without the size after it.
+        label: (
+          entry.querySelector("[data-tile]")?.getAttribute("aria-label") ?? ""
+        ).replace(/ · .*$/u, ""),
+        removable:
+          entry.querySelector('button[aria-label^="Remove "]') !== null,
+      }))
+    )
+  );
+
+/** The Add to item menu's entries, by name; the menu closes again after. */
+const addEntries = async (page: Page): Promise<string[]> => {
+  await page.getByRole("button", { name: "Add to item" }).click();
+  await page.getByRole("menuitem", { name: /Link Window/u }).waitFor();
+
+  const names = await page
+    .getByRole("menuitem")
+    .evaluateAll((entries) =>
+      entries.map((entry) => (entry.textContent ?? "").trim())
+    );
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "hidden" });
+
+  return names;
+};
+
+const focusedLabel = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "document.activeElement?.getAttribute('aria-label') ?? ''"
+    )
+  );
+
+const DETAILS_ORDER = [
+  "words",
+  "Description",
+  "Next steps",
+  "Linked windows",
+  "Attachments",
+  "Add to item",
+  "footer",
+];
+
+/** Round 11: an image or file entry's details read as a text entry's with that picture or file attached. */
+const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
+  {
+    // The same parts in the same order for an image entry and a text entry with a picture attached; Attachments come last, above Add to item.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const image = await detailsParts(page);
+
+      await backToList(page);
+      await details(page, 921);
+
+      const text = await detailsParts(page);
+
+      await backToList(page);
+      await details(page, 922);
+
+      const file = await detailsParts(page);
+
+      const problems = [
+        ...(isDeepStrictEqual(image, DETAILS_ORDER)
+          ? []
+          : [`the image entry's details read ${JSON.stringify(image)}`]),
+        ...(isDeepStrictEqual(text, DETAILS_ORDER)
+          ? []
+          : [`the text entry's details read ${JSON.stringify(text)}`]),
+        ...(isDeepStrictEqual(file, [
+          "words",
+          "Attachments",
+          "Add to item",
+          "footer",
+        ])
+          ? []
+          : [`the file entry's details read ${JSON.stringify(file)}`]),
+      ];
+
+      return problems.length === 0
+        ? null
+        : `${problems.join("; ")}, not ${JSON.stringify(DETAILS_ORDER)}`;
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-order",
+    page: "shelf",
+  },
+  {
+    // The entry's own picture or file is the first tile, with no ×; a click on its picture opens it as the large one did.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const image = await detailsTiles(page);
+
+      if (
+        !isDeepStrictEqual(image, [
+          { label: "This entry's picture", removable: false },
+          { label: "spacing-notes.pdf", removable: true },
+        ])
+      ) {
+        problems.push(`the image entry's tiles are ${JSON.stringify(image)}`);
+      }
+
+      if (
+        (await page
+          .getByRole("button", { name: "Annotate this image" })
+          .count()) > 0
+      ) {
+        problems.push("the large picture still shows at the top");
+      }
+
+      const before = await callCount(page);
+
+      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+
+      const sent = await calls(page, before);
+      const opened = sent.filter((each) => each.call === "openImage");
+
+      if (opened.length !== 1 || opened[0]?.arg !== uuid(920)) {
+        problems.push(
+          `a click on the own tile sent ${JSON.stringify(opened)}, not openImage for the entry`
+        );
+      }
+
+      await backToList(page);
+      await details(page, 11);
+
+      const pinned = await detailsTiles(page);
+      const parts = await detailsParts(page);
+
+      if (pinned[0]?.label !== "This entry's picture, 3 pins") {
+        problems.push(
+          `the pinned picture's tile reads ${JSON.stringify(pinned)}`
+        );
+      }
+
+      if (parts.indexOf("Pins") !== parts.indexOf("Attachments") + 1) {
+        problems.push(
+          `its pin labels don't sit under the tiles: ${JSON.stringify(parts)}`
+        );
+      }
+
+      await backToList(page);
+      await details(page, 922);
+
+      const file = await detailsTiles(page);
+
+      if (
+        !isDeepStrictEqual(file, [
+          { label: "floor-plan-level-3.pdf", removable: false },
+        ])
+      ) {
+        problems.push(`the file entry's tiles are ${JSON.stringify(file)}`);
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-own-tile",
+    page: "shelf",
+  },
+  {
+    // A press on a picture's tile in details that becomes a drag out opens nothing; Return on the tile after it still opens the picture.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+      const ownDrag = await pressAndDrag(page, own);
+
+      if (!ownDrag.dragged || ownDrag.opened.length > 0) {
+        problems.push(
+          `a drag from the own picture's tile (dragged: ${String(ownDrag.dragged)}) sent ${JSON.stringify(ownDrag.opened)}`
+        );
+      }
+
+      const before = await callCount(page);
+
+      await own.press("Enter");
+      await page.waitForTimeout(100);
+
+      const byKey = await opensSince(page, before);
+
+      if (!isDeepStrictEqual(byKey, [{ arg: uuid(920), call: "openImage" }])) {
+        problems.push(
+          `Return on the own picture's tile after a drag sent ${JSON.stringify(byKey)}`
+        );
+      }
+
+      await backToList(page);
+      await details(page, 921);
+
+      const attachedDrag = await pressAndDrag(
+        page,
+        page.locator("[data-attachment-grid] [data-tile]").first()
+      );
+
+      if (!attachedDrag.dragged || attachedDrag.opened.length > 0) {
+        problems.push(
+          `a drag from an attached picture's tile (dragged: ${String(attachedDrag.dragged)}) sent ${JSON.stringify(attachedDrag.opened)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-tile-drag",
+    page: "shelf",
+  },
+  {
+    // Tab from a pinned picture's tile reaches its pin labels though other tiles follow it, then goes on to the next tile; Shift+Tab goes back through the same stops.
+    act: async (page) => {
+      await details(page, 923);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const own = page.locator("[data-attachment-grid] [data-tile]").first();
+
+      await own.focus();
+
+      const forward = await tabStops(page, "Tab", 9);
+
+      const order = [
+        "Move pins",
+        "Label for pin 1",
+        "Label for pin 2",
+        "Label for pin 3",
+        "Checkout",
+        "Remove Checkout",
+        "Move pins",
+        "Label for pin 1",
+        "receipt.pdf",
+      ];
+
+      if (!isDeepStrictEqual(forward, order)) {
+        problems.push(
+          `Tab from the own picture's tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`
+        );
+      }
+
+      const back = await tabStops(page, "Shift+Tab", 9);
+
+      const reversed = [
+        "Label for pin 1",
+        "Move pins",
+        "Remove Checkout",
+        "Checkout",
+        "Label for pin 3",
+        "Label for pin 2",
+        "Label for pin 1",
+        "Move pins",
+        "This entry's picture, 3 pins",
+      ];
+
+      if (!isDeepStrictEqual(back, reversed)) {
+        problems.push(
+          `Shift+Tab from the file's tile went back through ${JSON.stringify(back)}, not ${JSON.stringify(reversed)}`
+        );
+      }
+
+      const checkout = page
+        .locator("[data-attachment-grid] [data-tile]")
+        .nth(1);
+
+      await checkout.focus();
+
+      const attached = [
+        ...(await tabStops(page, "Tab", 2)),
+        ...(await tabStops(page, "Shift+Tab", 1)),
+      ];
+
+      if (
+        !isDeepStrictEqual(attached, [
+          "Remove Checkout",
+          "Move pins",
+          "Remove Checkout",
+        ])
+      ) {
+        problems.push(
+          `Tab twice from an attached picture's tile, then Shift+Tab, went through ${JSON.stringify(attached)}`
+        );
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: PINNED_TILES_VIEW },
+    name: "shelf-uniform-details-pin-labels-tab",
+    page: "shelf",
+  },
+  {
+    // Add to item never offers Title: an entry's words name it. Only an image or file that already has a title shows it.
+    act: async (page) => {
+      await details(page, 920);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+      const title = page.getByRole("textbox", { exact: true, name: "Title" });
+
+      for (const [n, kind] of [
+        [920, "image"],
+        [922, "file"],
+        [921, "text"],
+      ] as const) {
+        if (n !== 920) {
+          // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+          await backToList(page);
+          // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+          await details(page, n);
+        }
+
+        // oxlint-disable-next-line no-await-in-loop -- one entry after another.
+        const [offered, shown] = await Promise.all([
+          addEntries(page),
+          title.count(),
+        ]);
+
+        if (offered.includes("Title")) {
+          problems.push(`the ${kind} entry's Add to item offers Title`);
+        }
+
+        if (shown > 0) {
+          problems.push(`the ${kind} entry shows an empty Title`);
+        }
+      }
+
+      await backToList(page);
+      await details(page, 11);
+
+      if ((await title.count()) !== 1) {
+        problems.push("an image with a title must still show it");
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-no-title-to-add",
+    page: "shelf",
+  },
+  {
+    // Return in an image or file entry's details types in the words box at the top, as it does for text.
+    act: async (page) => {
+      await details(page, 920);
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const inWords = async (): Promise<boolean> =>
+        await page
+          .locator("[data-details] > *")
+          .first()
+          .evaluate(
+            (part) =>
+              part.matches("[data-field-place]") &&
+              part.contains(document.activeElement) &&
+              document.activeElement instanceof HTMLTextAreaElement
+          );
+
+      await page.waitForTimeout(100);
+
+      const image = { label: await focusedLabel(page), words: await inWords() };
+
+      await page.keyboard.press("Escape");
+      await backToList(page);
+      await details(page, 922);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(100);
+
+      const file = { label: await focusedLabel(page), words: await inWords() };
+
+      return isDeepStrictEqual(image, {
+        label: "Caption, copied with the image",
+        words: true,
+      }) &&
+        isDeepStrictEqual(file, {
+          label: "Caption, copied with the file",
+          words: true,
+        })
+        ? null
+        : `Return in details left the keyboard on ${JSON.stringify({ file, image })}, not in the words box at the top`;
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-edit-words",
+    page: "shelf",
+  },
+  {
+    // A field whose words are all deleted stays, with the keyboard in it, until details close.
+    act: async (page) => {
+      await details(page, 11);
+    },
+    check: async (page) => {
+      const problems: string[] = [];
+
+      for (const name of ["Description", "Title"]) {
+        const box = page.getByRole("textbox", { exact: true, name });
+
+        // oxlint-disable-next-line no-await-in-loop -- one field after another.
+        await box.focus();
+        // oxlint-disable-next-line no-await-in-loop -- one field after another.
+        await page.keyboard.press("ControlOrMeta+A");
+        // oxlint-disable-next-line no-await-in-loop -- one field after another.
+        await page.keyboard.press("Backspace");
+        // oxlint-disable-next-line no-await-in-loop -- main's echo comes back.
+        await page.waitForTimeout(300);
+
+        // oxlint-disable-next-line no-await-in-loop -- one field after another.
+        const label = await focusedLabel(page);
+
+        if (label !== name) {
+          problems.push(`clearing ${name} left the keyboard on “${label}”`);
+        }
+      }
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: UNIFORM_VIEW },
+    name: "shelf-uniform-details-cleared-field",
+    page: "shelf",
+  },
+  {
+    // A click on a step's words in the open row ticks it, a second unticks it, and the row stays open.
+    act: async (page) => {
+      await select(page, 10);
+    },
+    check: async (page) => {
+      const row = item(page, 10);
+      const steps = row.getByRole("list", { name: "Next steps" });
+
+      const words = steps.getByText("Book the lift for the delivery day", {
+        exact: true,
+      });
+
+      const box = steps.getByRole("checkbox", {
+        name: "Book the lift for the delivery day",
+      });
+
+      await words.click();
+
+      const ticked = await box.getAttribute("aria-checked");
+
+      // Past the double-click time, so the second click is a click of its own.
+      await page.waitForTimeout(700);
+      await words.click();
+
+      const unticked = await box.getAttribute("aria-checked");
+
+      const ops = await applied(page);
+      const toggles = ops.filter((op) => op.type === "toggleStep").length;
+
+      const open = {
+        current: await row.getAttribute("aria-current"),
+        details: await page.locator("[data-details-view]").count(),
+        editing: await page.getByRole("textbox", { name: "Edit item" }).count(),
+      };
+
+      return ticked === "true" &&
+        unticked === "false" &&
+        toggles === 2 &&
+        isDeepStrictEqual(open, { current: "true", details: 0, editing: 0 })
+        ? null
+        : `clicks on the step's words: ${JSON.stringify({ open, ticked, toggles, unticked })}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-step-words-tick",
+    page: "shelf",
+  },
+  // For the owner: details of a text entry with a picture attached, an image entry and a file entry, side by side.
+  {
+    act: async (page) => {
+      await details(page, 921);
+    },
+    data: { view: UNIFORM_VIEW },
+    layoutCheck: true,
+    name: "r11-details-text",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await details(page, 11);
+    },
+    data: { view: UNIFORM_VIEW },
+    layoutCheck: true,
+    name: "r11-details-image",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await details(page, 13);
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "r11-details-file",
+    page: "shelf",
+  },
+];
+
+// Where a file came from (release/r11): its folder on the row's second line, and in details' Source with Show in Finder.
+
+/** Where each system keeps the home folder main reports; no part of it may show on the page. */
+const ORIGIN_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Users/anna",
+  windows: "C:\\Users\\anna",
+};
+
+/** A near folder, and one deep enough that the narrowest shelf shows only its end, as each system writes them. */
+const ORIGIN_FOLDERS: Readonly<
+  Record<Platform, { readonly near: string; readonly far: string }>
+> = {
+  macos: {
+    far: "/Users/anna/Documents/Kunden/Rieder Immobilien AG/Angebote 2026/Endfassung",
+    near: "/Users/anna/Projects/Handover",
+  },
+  windows: {
+    far: "C:\\Users\\anna\\Documents\\Kunden\\Rieder Immobilien AG\\Angebote 2026\\Endfassung",
+    near: "C:\\Users\\anna\\Documents\\Handover",
+  },
+};
+
+/** The folders as the shelf writes them, from home. */
+const ORIGIN_SHOWN: Readonly<
+  Record<Platform, { readonly near: string; readonly far: string }>
+> = {
+  macos: {
+    far: "~/Documents/Kunden/Rieder Immobilien AG/Angebote 2026/Endfassung",
+    near: "~/Projects/Handover",
+  },
+  windows: {
+    far: "~\\Documents\\Kunden\\Rieder Immobilien AG\\Angebote 2026\\Endfassung",
+    near: "~\\Documents\\Handover",
+  },
+};
+
+const ORIGIN_ACTION: Readonly<Record<Platform, string>> = {
+  macos: "Show in Finder",
+  windows: "Show in File Explorer",
+};
+
+const originItem = (
+  n: number,
+  folder: string,
+  separator: string,
+  name: string
+) => ({
+  ...base(n, 10 + n - 1200),
+  file: { bytes: 2_480_000, name, stored: `${uuid(n)}.pdf` },
+  kind: "file",
+  note: "",
+  origin: `${folder}${separator}${name}`,
+  title: null,
+});
+
+const originView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const folders = ORIGIN_FOLDERS[platform];
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        originItem(1200, folders.near, separator, "keys.pdf"),
+        originItem(1201, folders.far, separator, "quote-2026-114.pdf"),
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** No part of the home folder shows on the page, in its words or in a tooltip. */
+const noHomeShown = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const home = ORIGIN_HOME[platform];
+
+  const shown = await page.evaluate(() => [
+    document.body.textContent,
+    ...[...document.querySelectorAll("[title]")].map(
+      (each) => each.getAttribute("title") ?? ""
+    ),
+  ]);
+
+  const named = shown.find((each) => each.includes(home));
+
+  return named === undefined
+    ? null
+    : `the page shows the home folder ${home}: “${named}”`;
+};
+
+const OriginLineSchema = z
+  .object({
+    cut: z.boolean(),
+    endShows: z.boolean(),
+    height: z.number(),
+    startShows: z.boolean(),
+    title: z.string().nullable(),
+  })
+  .nullable();
+
+/**
+ * Row n's folder on its second line: one line high, whether it shows cut,
+ * whether its first and last characters lie inside its box, and its
+ * tooltip.
+ */
+const originLine = async (page: Page, n: number, folder: string) =>
+  OriginLineSchema.parse(
+    await item(page, n).evaluate((row, words) => {
+      const text = [...row.querySelectorAll("*")]
+        .flatMap((each) =>
+          [...each.childNodes].filter(
+            (node) => node.nodeType === Node.TEXT_NODE
+          )
+        )
+        .find((node) => node.textContent === words);
+
+      const box = text?.parentElement?.closest("[title], span");
+
+      if (text === undefined || box === null || box === undefined) {
+        return null;
+      }
+
+      const bounds = box.getBoundingClientRect();
+
+      const inside = (start: number) => {
+        const range = new Range();
+
+        range.setStart(text, start);
+        range.setEnd(text, start + 1);
+
+        const { left, right } = range.getBoundingClientRect();
+
+        return left >= bounds.left - 0.5 && right <= bounds.right + 0.5;
+      };
+
+      return {
+        cut: box.scrollWidth > box.clientWidth,
+        endShows: inside(words.length - 1),
+        height: bounds.height,
+        startShows: inside(0),
+        title: box.getAttribute("title"),
+      };
+    }, folder)
+  );
+
+/**
+ * The near folder shows whole on its row's second line, before the file's
+ * size. The far one stays on one line and loses its start, never its end,
+ * and its tooltip gives it whole. No part of home shows.
+ */
+const originRows = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const { far, near: close } = ORIGIN_SHOWN[platform];
+
+  const [whole, cut] = await Promise.all([
+    originLine(page, 1200, close),
+    originLine(page, 1201, far),
+  ]);
+
+  if (whole === null || cut === null) {
+    return `a row's second line doesn't say the folder its file came from: ${JSON.stringify({ cut, whole })}`;
+  }
+
+  if (whole.cut || !whole.startShows || !whole.endShows) {
+    return `“${close}” must show whole: ${JSON.stringify(whole)}`;
+  }
+
+  const sized = await item(page, 1200)
+    .getByText("· 2.5 MB", { exact: true })
+    .isVisible();
+
+  if (!sized) {
+    return "the file's size must follow its folder on the second line";
+  }
+
+  if (cut.height > 17) {
+    return `“${far}” must keep to one line: ${cut.height.toFixed(1)} px high`;
+  }
+
+  if (!cut.cut || cut.startShows || !cut.endShows) {
+    return `“${far}” must lose its start, never its end: ${JSON.stringify(cut)}`;
+  }
+
+  if (cut.title?.startsWith(`${far} · `) !== true) {
+    return `the cut line's tooltip must give the folder whole, not “${cut.title}”`;
+  }
+
+  return await noHomeShown(page, platform);
+};
+
+/** Details' Source gives the folder whole with the action that shows the file, which asks main by the item's id alone. */
+const originDetails = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const view = page.locator("[data-details-view]");
+  const folder = ORIGIN_SHOWN[platform].near;
+
+  if (!(await view.getByText(folder, { exact: true }).isVisible())) {
+    return `details' Source must say “${folder}”`;
+  }
+
+  const action = view.getByRole("button", {
+    exact: true,
+    name: ORIGIN_ACTION[platform],
+  });
+
+  if (!(await action.isVisible())) {
+    return `details' Source has no ${ORIGIN_ACTION[platform]}`;
+  }
+
+  const home = await noHomeShown(page, platform);
+
+  if (home !== null) {
+    return home;
+  }
+
+  await action.click();
+
+  const all = await calls(page);
+
+  const sent = all.filter(
+    (call) => call.call === "showFile" || call.call === "openLink"
+  );
+
+  return isDeepStrictEqual(sent, [{ arg: uuid(1200), call: "showFile" }])
+    ? null
+    : `${ORIGIN_ACTION[platform]} must ask main to show the file by its id alone, not ${JSON.stringify(sent)}`;
+};
+
+const FILE_ORIGIN_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform): Scene[] => [
+  // No layoutCheck: it measures each box inside a card unclipped, and the far folder runs past the card's start by design.
+  {
+    check: async (page) => await originRows(page, platform),
+    data: { view: originView(platform) },
+    name: `file-origin-row-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+  {
+    act: async (page) => {
+      await searchFor(page, "handover");
+    },
+    // Only the folder holds "handover": the file is keys.pdf.
+    check: async (page) => {
+      const folder = ORIGIN_SHOWN[platform].near;
+
+      const marked = await page.evaluate(
+        (id) =>
+          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
+            range instanceof Range &&
+            range.startContainer.parentElement?.closest(
+              `[data-item-id="${id}"]`
+            )
+              ? [
+                  {
+                    in: range.startContainer.textContent ?? "",
+                    words: range.toString(),
+                  },
+                ]
+              : []
+          ),
+        uuid(1200)
+      );
+
+      return marked.some(
+        (each) => each.in === folder && each.words.toLowerCase() === "handover"
+      )
+        ? null
+        : `a search for the folder a file came from must mark it in “${folder}”, not ${JSON.stringify(marked)}`;
+    },
+    data: { view: originView(platform) },
+    name: `file-origin-search-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+  },
+  {
+    act: async (page) => {
+      await details(page, 1200);
+    },
+    check: async (page) => await originDetails(page, platform),
+    data: { view: originView(platform) },
+    layoutCheck: true,
+    name: `file-origin-details-${platform}`,
+    page: "shelf",
+    platforms: [platform],
+    width: NARROWEST,
+  },
+]);
 
 const SCENES: readonly Scene[] = [
   {
@@ -18469,6 +19643,9 @@ const SCENES: readonly Scene[] = [
   ...POLISH_SCENES,
   ...TRAILING_SCENES,
   ...SPACE_SCENES,
+  ...MENU_TOGGLE_SCENES,
+  ...UNIFORM_DETAILS_SCENES,
+  ...FILE_ORIGIN_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {

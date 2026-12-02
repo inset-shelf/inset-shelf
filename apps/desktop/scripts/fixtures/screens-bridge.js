@@ -463,6 +463,7 @@ if (page === "shelf") {
           globalThis.__emit("notice", data.openNotice);
         }
       }),
+      showFile: logged("showFile", nothing),
       // Attachments: each call logged; files dropped on an item land on it, and the answer names them, as main's does when all of it fits.
       addFilesTo: logged("addFilesTo", ({ id, paths }) => {
         const added = paths.map((file) => {

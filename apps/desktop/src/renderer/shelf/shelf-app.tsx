@@ -88,6 +88,7 @@ import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
 import { editorWithFocus } from "./markdown-field";
+import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { QuitPromptDialog } from "./quit-prompt";
@@ -695,8 +696,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const fromHere = useFromHere(view.here, query, setQuery);
   const now = useNow();
   const [editingId, setEditingId] = useState<ItemId | null>(null);
+
   // The item being typed in stays shown while its words stop matching the search.
-  const groups = fromHere(groupItems(doc, query, now, editingId));
+  const groups = fromHere(
+    groupItems(doc, query, now, editingId, view.home ?? null)
+  );
+
   const { collapsed, setOpen } = useCollapsedSections();
   // A search shows its matches in folded sections too.
   const searching = query.trim() !== "";
@@ -713,7 +718,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // ↑ and ↓ walk the items in the order they are shown, across sections.
   const ids = items.map((item) => item.id);
 
-  const archivedMatches = countArchivedMatches(doc, query, now);
+  const archivedMatches = countArchivedMatches(
+    doc,
+    query,
+    now,
+    view.home ?? null
+  );
 
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -790,17 +800,30 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // Opened once the menu has gone, so the menu handing focus back can't close it at once.
   const askedColorPick = useRef<ColorPick | null>(null);
 
+  const isMenuOpener = (button: Element | null): boolean =>
+    pressesOpener(
+      { open: openMenu !== null, opener: menuReturn.current.opener },
+      button
+    );
+
   /**
    * Opens a menu at an anchor. A button that opened it (⋯) gets focus back
-   * when it closes; a right-click gives it to the item the menu belongs to.
+   * when it closes, and closes it when clicked again; a right-click gives
+   * focus to the item the menu belongs to.
    */
   const showMenu = (menu: OpenMenu, owner: ItemId | null = null): void => {
     const active = document.activeElement;
 
-    menuReturn.current = {
-      opener: menu.width > 0 && active instanceof HTMLElement ? active : null,
-      owner,
-    };
+    const opener =
+      menu.width > 0 && active instanceof HTMLElement ? active : null;
+
+    if (isMenuOpener(opener)) {
+      setOpenMenu(null);
+
+      return;
+    }
+
+    menuReturn.current = { opener, owner };
     setOpenMenu(menu);
   };
 
@@ -2037,6 +2060,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     };
   }, []);
 
+  // A system drag of an item's own picture or file, from its row or its details.
+  const dragOut = (id: ItemId): void => {
+    flushEdits();
+    drag.startDragOut(id);
+    api.startDrag(id);
+  };
+
   // What every row asks of the shelf, by item: one object for the list, so a row re-renders only when its own data changes.
   const rowActions = useRowActions({
     attachments: attachmentHandlers,
@@ -2065,11 +2095,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     },
     discardChanges,
-    dragImage: (id) => {
-      flushEdits();
-      drag.startDragOut(id);
-      api.startDrag(id);
-    },
+    dragImage: dragOut,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
     edit: (id) => {
@@ -2186,6 +2212,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
               detailsItem.id
             );
           }}
+          onDragOut={() => {
+            dragOut(detailsItem.id);
+          }}
           onOpenImage={() => {
             api.openImage(detailsItem.id);
           }}
@@ -2194,6 +2223,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           }}
           onOpenLink={(url) => {
             api.openLink({ id: detailsItem.id, url });
+          }}
+          onShowFile={() => {
+            api.showFile(detailsItem.id);
           }}
           onReopenWindow={(window) => {
             reopenWindow(detailsItem.id, window);
@@ -2397,6 +2429,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <PointerMenu
         doc={doc}
         floatOnTop={status.floatOnTop}
+        isOpener={isMenuOpener}
         menu={openMenu}
         onChoose={choose}
         onClose={() => {

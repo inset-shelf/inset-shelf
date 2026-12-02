@@ -1,3 +1,4 @@
+import { shownFolder } from "@shared/file-origin";
 import { PICTURE_KIND } from "@shared/shelf";
 import type {
   Attachment,
@@ -227,6 +228,8 @@ const previewOf = (item: ShelfItem): RowPreview | null => {
 export interface KindPart {
   readonly text: string;
   readonly searched: boolean;
+  /** A folder loses its start when it doesn't fit, so its nearest folders show; other words lose their end. */
+  readonly cut?: "start";
 }
 
 const said = (text: string): KindPart => ({ searched: false, text });
@@ -234,13 +237,17 @@ const found = (text: string): KindPart => ({ searched: true, text });
 
 /**
  * What a row's second line says when the item has no source, in the parts
- * it shows with " · " between: a linked window's app, a file's size (after
- * its name, when a title takes the first line), what kind of picture it is
- * and the display it was taken on, or what kind of note. A picture whose
- * first line already says its kind gives its display, else when it was
- * added.
+ * it shows with " · " between: a linked window's app, a file's folder from
+ * `home` and its size (after its name, when a title takes the first line),
+ * what kind of picture it is and the display it was taken on, or what kind
+ * of note. A picture whose first line already says its kind gives its
+ * display, else when it was added.
  */
-export const kindLine = (item: ShelfItem, now: Date): readonly KindPart[] => {
+export const kindLine = (
+  item: ShelfItem,
+  now: Date,
+  home: string | null
+): readonly KindPart[] => {
   if (item.kind === "text") {
     const [window] = item.windows;
     const name = window?.app ?? window?.title ?? null;
@@ -257,9 +264,14 @@ export const kindLine = (item: ShelfItem, now: Date): readonly KindPart[] => {
   }
 
   if (item.kind === "file") {
-    const size = said(fileSizeText(item.file.bytes));
+    const named = item.title === null ? [] : [found(item.file.name)];
 
-    return item.title === null ? [size] : [found(item.file.name), size];
+    const folder: readonly KindPart[] =
+      item.origin === undefined
+        ? []
+        : [{ ...found(shownFolder(item.origin, home)), cut: "start" }];
+
+    return [...named, ...folder, said(fileSizeText(item.file.bytes))];
   }
 
   if (item.title === null && item.note === "") {
