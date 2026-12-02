@@ -1,28 +1,22 @@
 import type { AttachResult } from "@shared/contracts";
 import { shelfContract } from "@shared/contracts";
-import { AttachmentIdSchema, TextItemSchema } from "@shared/shelf";
+import { textEntry } from "@shared/fixtures/entries";
+import { AttachmentIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
+import { isValidElement } from "react";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const note = TextItemSchema.parse({
-  attachments: [],
-  color: null,
-  context: null,
+const note = textEntry({
   createdAt: "2026-11-25T10:00:00.000Z",
-  description: "",
-  done: false,
-  due: null,
   id: uuid(1),
-  kind: "text",
   sectionId: uuid(900),
-  steps: [],
   text: "Quote from the movers",
-  via: "typed",
-  windows: [],
 });
 
 const ATTACHED = AttachmentIdSchema.parse(uuid(50));
@@ -117,13 +111,26 @@ const { addDataFiles, attachDropped } = await import("./attach-files");
 const photos = (count: number): File[] =>
   Array.from({ length: count }, (_, n) => new File([], `photo-${n}.png`));
 
+/** The words of a toast's title drawn as an element, as an Undo line is: what the user reads. */
+const words = (title: ReactElement): string =>
+  renderToStaticMarkup(title).replaceAll(/<[^>]+>/gu, "");
+
 /** The toasts the shelf showed since `from`: what each said, and how. */
 const toastsSince = (from: number) =>
   toast
     .getHistory()
     .slice(from)
     .flatMap((each) =>
-      "dismiss" in each ? [] : [{ title: each.title, type: each.type }]
+      "dismiss" in each
+        ? []
+        : [
+            {
+              title: isValidElement(each.title)
+                ? words(each.title)
+                : each.title,
+              type: each.type,
+            },
+          ]
     );
 
 describe("files dropped on an open item", () => {
@@ -210,7 +217,10 @@ describe("files the preload sorted by where they are", () => {
       bytes: { pasted: 0, pastedTo: [], read: [] },
       toasts: [
         { title: REFUSED, type: "error" },
-        { title: "Attached 1 file", type: undefined },
+        {
+          title: "Attached 1 file to “Quote from the movers”",
+          type: undefined,
+        },
       ],
     });
   });
@@ -220,7 +230,12 @@ describe("files the preload sorted by where they are", () => {
 
     expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
       bytes: { pasted: 0, pastedTo: [note.id], read: ["Copied.png"] },
-      toasts: [{ title: "Attached 1 file", type: undefined }],
+      toasts: [
+        {
+          title: "Attached 1 file to “Quote from the movers”",
+          type: undefined,
+        },
+      ],
     });
   });
 

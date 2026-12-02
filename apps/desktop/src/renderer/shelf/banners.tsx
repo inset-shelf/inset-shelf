@@ -139,16 +139,24 @@ export const NotSavedLine = ({
   name,
   onDiscard,
   onRetry,
+  reach,
   undo,
 }: {
-  /** The item's words or title, so each row's buttons say which item they act on. */
+  /** The entry's words or name, so each row's buttons say which entry they act on. */
   readonly name: string;
+  /** Reaches under the ⋯ column, as the badges and Details do, on a row with no picture at its end. */
+  readonly reach: boolean;
   readonly undo: NotSavedItem["undo"];
   readonly onRetry: () => void;
   readonly onDiscard: () => void;
 }) => (
-  // Reaches under the ⋯ column, as the badges and Details do. Its words stay on one line; in a shelf too narrow for both, the buttons take the next line together.
-  <div className="text-destructive -mr-9 flex min-h-6 flex-wrap items-center gap-1 text-xs">
+  // Its words stay on one line; in a shelf too narrow for both, the buttons take the next line together.
+  <div
+    className={cn(
+      "text-destructive flex min-h-6 flex-wrap items-center gap-1 text-xs",
+      reach && "-mr-9"
+    )}
+  >
     <HugeiconsIcon className="size-3.5 shrink-0" icon={Alert02Icon} />
     <span className="font-medium whitespace-nowrap">Not saved</span>
     <span className="ml-auto flex items-center gap-1">

@@ -569,7 +569,7 @@ describe(itemsFrom, () => {
     ids.map((id) => {
       const found = doc.items.find((item) => item.id === id);
 
-      return found?.kind === "text" ? found.text : "";
+      return found?.text ?? "";
     });
 
   it("finds the open items from the front window, by their source or a linked window, in shelf order", () => {

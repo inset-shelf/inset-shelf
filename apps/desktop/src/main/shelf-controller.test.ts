@@ -1,6 +1,15 @@
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
+  addAttached,
+  pictureAttachment,
+  textEntry,
+} from "@shared/fixtures/entries";
+import {
+  ATTACHMENTS_MAX,
   AttachmentIdSchema,
   emptyShelf,
   itemDetailsText,
@@ -23,7 +32,8 @@ const SECTION = SectionIdSchema.parse(uuid(1));
 /** `hold` keeps every save on the disk until it resolves. */
 const setup = (
   results: WriteResult[] = [],
-  hold: Promise<void> = Promise.resolve()
+  hold: Promise<void> = Promise.resolve(),
+  initial: ShelfDoc = emptyShelf(SECTION)
 ) => {
   let next = 10;
   const saved: ShelfDoc[] = [];
@@ -40,7 +50,7 @@ const setup = (
       newSectionId: () => SectionIdSchema.parse(uuid((next += 1))),
       now: () => new Date("2026-10-22T10:00:00.000Z"),
     },
-    initial: emptyShelf(SECTION),
+    initial,
     restore: async () => await Promise.resolve(false),
     save: async (doc) => {
       saved.push(doc);
@@ -78,6 +88,14 @@ const image = {
   widthPx: 10,
 };
 
+/** The picture an area capture adds as an entry of its own. */
+const AREA = AttachmentIdSchema.parse(uuid(80));
+
+const ADD_AREA = addAttached(
+  [pictureAttachment({ id: AREA, image, name: "Screen area" })],
+  "area"
+);
+
 /** A window linked to an item, for the undo of its removal. */
 const linked = (n: number): WindowRef => ({
   app: "Safari",
@@ -103,14 +121,7 @@ describe(createShelfController, () => {
   it("saves additions at once and note edits after a pause", async () => {
     const { controller, saved, timers } = setup();
 
-    const id = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     await controller.flush();
     expect(saved).toHaveLength(1);
@@ -119,34 +130,27 @@ describe(createShelfController, () => {
       throw new Error("no id");
     }
 
-    controller.apply({ id, note: "a", type: "editNote" });
-    controller.apply({ id, note: "ab", type: "editNote" });
+    controller.apply({ id, text: "a", type: "editText" });
+    controller.apply({ id, text: "ab", type: "editText" });
     expect(timers).toStrictEqual([
       expect.objectContaining({ ms: EDIT_SAVE_DELAY_MS }),
     ]);
 
     await controller.flush();
-    expect(saved.at(-1)?.items[0]).toMatchObject({ note: "ab" });
+    expect(saved.at(-1)?.items[0]).toMatchObject({ text: "ab" });
     expect(saved).toHaveLength(2);
   });
 
   it("copies what was just typed while its save still waits for a pause", () => {
     const { controller, timers } = setup();
 
-    const id = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("no id");
     }
 
-    controller.apply({ id, note: "Call Rieder", type: "editNote" });
+    controller.apply({ id, text: "Call Rieder", type: "editText" });
     controller.apply({
       description: "Before Friday",
       id,
@@ -158,20 +162,13 @@ describe(createShelfController, () => {
     expect(timers).toHaveLength(1);
     expect(
       item === undefined ? null : itemDetailsText(item, "/Users/someone")
-    ).toBe("Call Rieder\n\nBefore Friday");
+    ).toBe("Call Rieder\n\nBefore Friday\nAttachments:\n- Screen area");
   });
 
   it("deletes an image file only once it falls off the undo list", async () => {
     const { controller, deleted } = setup();
 
-    const first = controller.apply({
-      image,
-      pins: [],
-      source: null,
-      context: null,
-      type: "addImage",
-      via: "area",
-    });
+    const first = controller.apply(ADD_AREA);
 
     const notes = Array.from({ length: UNDO_MAX }, (_, n) =>
       controller.apply({ text: `note ${n}`, type: "compose" })
@@ -333,9 +330,7 @@ describe(createShelfController, () => {
     disk.dispatchEvent(new Event("written"));
 
     await expect(persisting).resolves.toStrictEqual({ ok: true });
-    expect(
-      saved.map((doc) => doc.items[0]?.kind === "text" && doc.items[0].text)
-    ).toStrictEqual(["one"]);
+    expect(saved.map((doc) => doc.items[0]?.text)).toStrictEqual(["one"]);
     expect(controller.item(id)).toMatchObject({ text: "one more" });
   });
 
@@ -508,7 +503,7 @@ describe(createShelfController, () => {
 const textOf = (doc: ShelfDoc | undefined, id: string) => {
   const item = doc?.items.find((candidate) => candidate.id === id);
 
-  return item?.kind === "text" ? item.text : undefined;
+  return item?.text;
 };
 
 const DISK_FULL: WriteResult = { message: "The disk is full.", ok: false };
@@ -517,9 +512,10 @@ const DISK_FULL: WriteResult = { message: "The disk is full.", ok: false };
  * The real controller on a disk that fills up on request and can hold the
  * next write back. Like the store, a write asks whether it is still current
  * just before it replaces the file, and `restore` renames the file from
- * before the last write back.
+ * before the last write back. With `files`, a deleted attachment's file is
+ * removed from that folder.
  */
-const onDisk = (readOnly = false) => {
+const onDisk = (readOnly = false, files?: string) => {
   const disk = { full: readOnly, renamesBack: true };
   // What the shelf file held after each write that replaced it; the last is the file now.
   const writes: ShelfDoc[] = [];
@@ -540,6 +536,10 @@ const onDisk = (readOnly = false) => {
     deleteAttachment: async (file) => {
       deleted.push(file);
       await Promise.resolve();
+
+      if (files !== undefined) {
+        rmSync(path.join(files, file), { force: true });
+      }
     },
     env: {
       newItemId: () => ItemIdSchema.parse(uuid((next += 1))),
@@ -910,14 +910,7 @@ describe("Discard changes and each item's saved version", () => {
   it("keeps an image's saved picture when the drawing made since is discarded", async () => {
     const { controller, deleted, disk } = onDisk();
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -926,9 +919,10 @@ describe("Discard changes and each item's saved version", () => {
     await controller.flush();
     disk.full = true;
     controller.apply({
+      attachmentId: AREA,
       id,
       image: { ...image, file: `${uuid(91)}.png` },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     await controller.flush();
     controller.discard(id);
@@ -937,21 +931,14 @@ describe("Discard changes and each item's saved version", () => {
     await controller.flush();
 
     expect(deleted).toStrictEqual([`${uuid(91)}.png`]);
-    expect(controller.item(id)).toMatchObject({ image });
+    expect(controller.item(id)?.attachments[0]).toMatchObject({ image });
   });
 
   it("keeps the saved picture Discard puts back while a Retry holding the new drawing is on its way", async () => {
     const { controller, deleted, disk, hold } = onDisk();
     const drawn = { ...image, file: `${uuid(91)}.png` };
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -959,7 +946,12 @@ describe("Discard changes and each item's saved version", () => {
 
     await controller.flush();
     disk.full = true;
-    controller.apply({ id, image: drawn, type: "replaceImage" });
+    controller.apply({
+      attachmentId: AREA,
+      id,
+      image: drawn,
+      type: "replaceAttachmentImage",
+    });
     await controller.flush();
     disk.full = false;
 
@@ -976,9 +968,15 @@ describe("Discard changes and each item's saved version", () => {
     controller.apply({ text: "Anything", type: "compose" });
     await controller.flush();
 
-    expect({ afterDiscard, deleted, shown: controller.item(id) }).toMatchObject(
-      { afterDiscard: [], deleted: [drawn.file], shown: { image } }
-    );
+    expect({
+      afterDiscard,
+      deleted,
+      shown: controller.item(id)?.attachments,
+    }).toMatchObject({
+      afterDiscard: [],
+      deleted: [drawn.file],
+      shown: [{ image }],
+    });
   });
 
   it("keeps what the user kept when the file can't be renamed back, and the write replacing the discarded words fails", async () => {
@@ -1047,15 +1045,31 @@ describe("Discard changes and each item's saved version", () => {
     const activeDeleted = add("Active item");
 
     const archivedPending = controller.apply({
+      attachments: [
+        {
+          addedAt: "2026-11-20T10:00:00.000Z",
+          file: { bytes: 10, name: "a.txt", stored: "stored-a.txt" },
+          id: AttachmentIdSchema.parse(uuid(70)),
+          kind: "file",
+        },
+      ],
       context: null,
-      file: { bytes: 10, name: "a.txt", stored: "stored-a.txt" },
-      type: "addFile",
+      type: "addAttached",
+      via: "file",
     });
 
     const archivedKept = controller.apply({
+      attachments: [
+        {
+          addedAt: "2026-11-20T10:00:00.000Z",
+          file: { bytes: 10, name: "b.txt", stored: "stored-b.txt" },
+          id: AttachmentIdSchema.parse(uuid(72)),
+          kind: "file",
+        },
+      ],
       context: null,
-      file: { bytes: 10, name: "b.txt", stored: "stored-b.txt" },
-      type: "addFile",
+      type: "addAttached",
+      via: "file",
     });
 
     if (archivedPending === null || archivedKept === null) {
@@ -1117,6 +1131,111 @@ describe("attachments", () => {
       back: [a.id, b.id, c.id],
       removed: [a.id, c.id],
       timers: [],
+    });
+  });
+
+  it("puts back an attachment as it was when it was last removed, never as a removal that was refused left it", async () => {
+    const picture: Attachment = {
+      addedAt: "2026-11-20T10:00:00.000Z",
+      id: AttachmentIdSchema.parse(uuid(70)),
+      image,
+      kind: "image",
+      name: "Screenshot",
+      pins: [],
+    };
+
+    // A note a shelf kept with only spaces for words, which can't lose its last attachment.
+    const id = ItemIdSchema.parse(uuid(80));
+
+    const { controller, deleted } = setup([], Promise.resolve(), {
+      ...emptyShelf(SECTION),
+      items: [
+        textEntry({
+          attachments: [picture],
+          createdAt: "2026-11-20T10:00:00.000Z",
+          id,
+          sectionId: SECTION,
+          text: "   ",
+        }),
+      ],
+    });
+
+    const refused = controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "removeAttachment",
+    });
+
+    const annotated = { ...image, file: `${uuid(91)}.png` };
+
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      image: annotated,
+      type: "replaceAttachmentImage",
+    });
+    controller.apply({ id, text: "Chairs", type: "editText" });
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "removeAttachment",
+    });
+    controller.apply({
+      attachmentId: picture.id,
+      id,
+      type: "restoreAttachment",
+    });
+    await controller.flush();
+
+    expect({
+      back: controller.item(id)?.attachments,
+      deleted,
+      refused,
+    }).toStrictEqual({
+      back: [{ ...picture, image: annotated }],
+      deleted: [image.file],
+      refused: null,
+    });
+  });
+
+  it("keeps a removed attachment to put back when the item had no room for it, and puts it back once there is", () => {
+    const { controller } = setup();
+    const id = controller.apply({ text: "Quote", type: "compose" });
+
+    if (id === null) {
+      throw new Error("not added");
+    }
+
+    const full = Array.from({ length: ATTACHMENTS_MAX }, (_, at) =>
+      attachedFile(20 + at * 2)
+    );
+
+    const [first] = full;
+    const later = attachedFile(60);
+
+    if (first === undefined) {
+      throw new Error("no attachment");
+    }
+
+    controller.apply({ attachments: full, id, type: "attach" });
+    controller.apply({ attachmentId: first.id, id, type: "removeAttachment" });
+    controller.apply({ attachments: [later], id, type: "attach" });
+
+    const noRoom = controller.apply({
+      attachmentId: first.id,
+      id,
+      type: "restoreAttachment",
+    });
+
+    controller.apply({ attachmentId: later.id, id, type: "removeAttachment" });
+    controller.apply({ attachmentId: first.id, id, type: "restoreAttachment" });
+
+    expect({
+      back: controller.item(id)?.attachments.map((attachment) => attachment.id),
+      noRoom,
+    }).toStrictEqual({
+      back: full.map((attachment) => attachment.id),
+      noRoom: null,
     });
   });
 
@@ -1196,14 +1315,7 @@ describe("an item deleted while a picture's replacement is still to be written",
   it("keeps the files of an annotated item deleted before the next write, so Undo brings it back whole", async () => {
     const { controller, deleted, disk } = onDisk();
 
-    const id = controller.apply({
-      context: null,
-      image,
-      pins: [],
-      source: null,
-      type: "addImage",
-      via: "area",
-    });
+    const id = controller.apply(ADD_AREA);
 
     if (id === null) {
       throw new Error("not added");
@@ -1213,9 +1325,10 @@ describe("an item deleted while a picture's replacement is still to be written",
     await controller.flush();
     disk.full = true;
     controller.apply({
+      attachmentId: AREA,
       id,
       image: { ...image, file: `${uuid(91)}.png` },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     await controller.flush();
     controller.apply({ id, type: "remove" });
@@ -1227,7 +1340,7 @@ describe("an item deleted while a picture's replacement is still to be written",
     expect({
       back: controller.item(id)?.attachments.length,
       deleted,
-    }).toStrictEqual({ back: 1, deleted: [image.file] });
+    }).toStrictEqual({ back: 2, deleted: [image.file] });
   });
 
   it("keeps the files of an item whose attached picture was annotated, when it is deleted before the next write", async () => {
@@ -1263,5 +1376,158 @@ describe("an item deleted while a picture's replacement is still to be written",
     await controller.flush();
 
     expect(deleted).toStrictEqual([image.file]);
+  });
+});
+
+/** An entry holding a picture to annotate beside `others` and `windows`, saved, each stored file on disk holding its own name. */
+const annotatedBeside = async (
+  others: readonly Attachment[],
+  windows: readonly WindowRef[] = []
+) => {
+  const files = mkdtempSync(path.join(tmpdir(), "inset-controller-"));
+  const shelf = onDisk(false, files);
+
+  const id = shelf.controller.apply({
+    context: null,
+    html: null,
+    text: "Quote",
+    type: "addText",
+    via: "typed",
+    windows: [...windows],
+  });
+
+  if (id === null) {
+    throw new Error("not added");
+  }
+
+  shelf.controller.apply({
+    attachments: [pictureAttachment({ id: AREA, image }), ...others],
+    id,
+    type: "attach",
+  });
+  await shelf.controller.flush();
+
+  const read = (file: string): string | null => {
+    try {
+      return readFileSync(path.join(files, file), "utf-8");
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    ...shelf,
+    id,
+    read,
+    /** The picture's annotation save fails, then `remove` runs and the next save succeeds. */
+    removeAfterFailedAnnotation: async (remove: () => void) => {
+      shelf.disk.full = true;
+      shelf.controller.apply({
+        attachmentId: AREA,
+        id,
+        image: { ...image, file: `${uuid(91)}.png` },
+        type: "replaceAttachmentImage",
+      });
+      await shelf.controller.flush();
+      shelf.disk.full = false;
+      remove();
+      await shelf.controller.flush();
+    },
+    store: (stored: readonly string[]) => {
+      for (const file of [image.file, ...stored]) {
+        writeFileSync(path.join(files, file), file);
+      }
+    },
+  };
+};
+
+describe("an attachment or a window removed while a picture's replacement is still to be written", () => {
+  it("keeps a removed file's bytes through the cleanup after the next save, so Undo brings back a file that can be read", async () => {
+    const pdf = attachedFile(60);
+    const shelf = await annotatedBeside([pdf]);
+    const stored = `${uuid(61)}.pdf`;
+
+    shelf.store([stored]);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        attachmentId: pdf.id,
+        id: shelf.id,
+        type: "removeAttachment",
+      });
+    });
+    shelf.controller.apply({
+      attachmentId: pdf.id,
+      id: shelf.id,
+      type: "restoreAttachment",
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.attachments.at(-1),
+      bytes: shelf.read(stored),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: pdf, bytes: stored, deleted: [image.file] });
+  });
+
+  it("keeps a removed picture's file, its marks and the picture under them, so Undo brings it back whole", async () => {
+    const marked = pictureAttachment({
+      id: AttachmentIdSchema.parse(uuid(70)),
+      image: { ...image, file: `${uuid(71)}.png` },
+      scene: {
+        base: { ...image, file: `${uuid(73)}.png` },
+        file: `${uuid(72)}.json`,
+      },
+    });
+
+    const shelf = await annotatedBeside([marked]);
+    const stored = [`${uuid(71)}.png`, `${uuid(72)}.json`, `${uuid(73)}.png`];
+
+    shelf.store(stored);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        attachmentId: marked.id,
+        id: shelf.id,
+        type: "removeAttachment",
+      });
+    });
+    shelf.controller.apply({
+      attachmentId: marked.id,
+      id: shelf.id,
+      type: "restoreAttachment",
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.attachments.at(-1),
+      bytes: stored.map(shelf.read),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: marked, bytes: stored, deleted: [image.file] });
+  });
+
+  it("keeps a removed window's picture, so Undo brings the window back with it", async () => {
+    const thumb = `${uuid(75)}.png`;
+    const window = { ...linked(74), thumb: { ...image, file: thumb } };
+    const shelf = await annotatedBeside([], [window]);
+
+    shelf.store([thumb]);
+    await shelf.removeAfterFailedAnnotation(() => {
+      shelf.controller.apply({
+        id: shelf.id,
+        type: "removeWindow",
+        windowId: window.id,
+      });
+    });
+    shelf.controller.apply({
+      id: shelf.id,
+      type: "restoreWindow",
+      windowId: window.id,
+    });
+    await shelf.controller.flush();
+
+    expect({
+      back: shelf.controller.item(shelf.id)?.windows,
+      bytes: shelf.read(thumb),
+      deleted: shelf.deleted,
+    }).toStrictEqual({ back: [window], bytes: thumb, deleted: [image.file] });
   });
 });

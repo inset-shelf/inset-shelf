@@ -39,6 +39,7 @@ const INBOX = uuid(1);
 
 const textItem = (n: number) => ({
   attachments: [],
+  captured: null,
   color: null,
   context:
     n % 3 === 0
@@ -55,7 +56,6 @@ const textItem = (n: number) => ({
   due: null,
   html: null,
   id: uuid(100 + n),
-  kind: "text",
   links: [],
   sectionId: INBOX,
   steps: [],
@@ -70,7 +70,7 @@ const view = (count: number) => ({
   doc: {
     activeSectionId: INBOX,
     items: Array.from({ length: count }, (_, n) => textItem(n)),
-    schemaVersion: 4,
+    schemaVersion: 5,
     sections: [{ id: INBOX, name: "Inbox" }],
   },
   focus: null,

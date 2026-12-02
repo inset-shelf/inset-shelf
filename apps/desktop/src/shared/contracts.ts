@@ -180,6 +180,16 @@ export type ActionResult =
       readonly retrySave?: true;
     };
 
+/**
+ * How a copy of shelf items ended. `superseded`: a copy started after it
+ * reached the clipboard first, so this one put nothing there. It is no copy,
+ * and no failure to tell the user of: the clipboard holds what they copied
+ * last.
+ */
+export type CopyResult =
+  | ActionResult
+  | { readonly ok: false; readonly superseded: true };
+
 /** What attaching to an item did: the attachments it put there, and why any or all weren't, or null when all were. */
 export interface AttachResult {
   readonly attached: readonly AttachmentId[];
@@ -243,13 +253,22 @@ const attachmentMethods = {
   ),
   /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
   newDrawingFor: send(ItemIdSchema),
-  /** Opens an attached picture in the drawing window, to look at or draw on; `pinMode` with the Pin tool. */
+  /**
+   * Opens one of an item's pictures in the drawing window, to look at or
+   * draw on; `pinMode` with the Pin tool. `row`: the entry's own picture,
+   * opened from its row, so a save brings the row into view.
+   */
   openAttachment: send(
     z.object({
       attachmentId: AttachmentIdSchema,
       id: ItemIdSchema,
       pinMode: z.boolean(),
+      row: z.literal(true).optional(),
     })
+  ),
+  /** Show in Finder or File Explorer: main shows one of an item's files at the path it was added from, by its ids alone. */
+  showAttachmentFile: send(
+    z.object({ attachmentId: AttachmentIdSchema, id: ItemIdSchema })
   ),
 } as const;
 
@@ -325,18 +344,15 @@ export const shelfContract = defineContract({
     apply: send(ShelfOpSchema),
     /** The file dialog, from the "+" in the note field. */
     attachFiles: send(z.void()),
-    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
     /** Items as one numbered list, in the order given, with the first image beside it. */
-    copyList: invoke(
-      z.array(ItemIdSchema).min(1).max(1000),
-      out<ActionResult>()
-    ),
+    copyList: invoke(z.array(ItemIdSchema).min(1).max(1000), out<CopyResult>()),
     /** The item's words and the page it came from, as text, with its metadata when it has any. */
-    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
+    copyWithLink: invoke(ItemIdSchema, out<CopyResult>()),
     /** The window title, app and address the item came from, whole, as text. */
-    copySource: invoke(ItemIdSchema, out<ActionResult>()),
+    copySource: invoke(ItemIdSchema, out<CopyResult>()),
     /** The item's title, words, page and every piece of metadata, as text. */
-    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
+    copyDetails: invoke(ItemIdSchema, out<CopyResult>()),
     /** File › New Window Link…: the picker, in its own window; picking makes a note. */
     newWindowLink: send(z.void()),
     /** Link Window… in details: the picker, adding to this item. */
@@ -363,10 +379,6 @@ export const shelfContract = defineContract({
     newDrawing: send(z.void()),
     /** The user guide, in the browser: Help in the shelf's ⋯, and Help › Inset Shelf Help. */
     openHelp: send(z.void()),
-    /** Shows an image large in the drawing window, to look at or draw on. */
-    openImage: send(ItemIdSchema),
-    /** Add Pins… and Move pins in details: the image opens with the Pin tool. */
-    openPins: send(ItemIdSchema),
     /** Double Shift is off: the onboarding opens at Accessibility. */
     setUpDoubleShift: send(z.void()),
     /**
@@ -379,8 +391,6 @@ export const shelfContract = defineContract({
     /** Opens the Archive window, optionally pre-filtered to a search query. */
     openArchive: send(z.string().max(500).optional()),
     openSettings: send(z.void()),
-    /** Show in Finder or File Explorer in a file's details: main shows the file at the path it was added from, by the item's id alone. */
-    showFile: send(ItemIdSchema),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
     pasteImage: send(
@@ -388,7 +398,6 @@ export const shelfContract = defineContract({
         .instanceof(Uint8Array)
         .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES)
     ),
-    startDrag: send(ItemIdSchema),
   },
   name: "shelf",
 });
@@ -704,7 +713,7 @@ export const screenshotContract = defineContract({
 
 const DRAWING_MAX_BYTES = 30 * 1024 * 1024;
 
-/** The picture under the marks in the drawing window: an image item's, without the marks a save kept beside it. */
+/** The picture under the marks in the drawing window: an item's, without the marks a save kept beside it. */
 export interface DrawingImage {
   /** For showing it; the pixels for the saved copy come from getImage. */
   readonly url: string;
@@ -741,7 +750,7 @@ export interface DrawingView extends DrawingOpened {
  */
 export type DrawingOnShelf = "none" | "asIs" | "earlier";
 
-/** The drawing window: a blank canvas that saves one PNG to the shelf, or an image item drawn on. */
+/** The drawing window: a blank canvas that saves one PNG to the shelf, or an item's picture drawn on. */
 export const drawingContract = defineContract({
   events: {
     /** The window is closing with marks on the page: the page asks before throwing them away. */
@@ -920,7 +929,7 @@ export const archiveContract = defineContract({
   methods: {
     apply: send(ArchiveWindowOpSchema),
     close: send(z.void()),
-    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
     getView: invoke(z.void(), out<ArchiveView>()),
     menuOpen: send(z.boolean()),
     nativeEdit: send(z.enum(["copy", "undo"])),

@@ -338,6 +338,18 @@ html[data-platform="mac"]:not(.dark) .archive-window {
     color: var(--muted-foreground);
     pointer-events: none;
   }
+
+  /* An entry's name standing in for the words it has none of (item-row.tsx TextEditor): dimmed as it reads, and as many lines tall as it wraps to, so starting the edit moves nothing. Its zero-width margin box leaves the caret at the start of its first line. */
+  .shelf-editor.name-stand-in p.is-editor-empty:first-child {
+    display: flow-root;
+  }
+
+  .shelf-editor.name-stand-in p.is-editor-empty:first-child::before {
+    width: 100%;
+    height: auto;
+    margin-right: -100%;
+    color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  }
 }
 
 /* The tutorial's bubble and its arrow (src/renderer/tutorial/bubble.tsx), placed from measured values. */

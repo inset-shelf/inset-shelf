@@ -12,6 +12,16 @@ export interface CopiedSelection {
   readonly files: readonly string[];
 }
 
+/** The clipboard for the length of one capture: the only way to empty it and to put it back. */
+export interface ClipboardTurn<S> {
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is emptied. */
+  readonly clear: () => boolean;
+  /** Whether the app has copied something since the capture was asked for. A read made after it may show that copy, landed or still on its way. */
+  readonly superseded: () => boolean;
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is put back. */
+  readonly restore: (snapshot: S) => Promise<boolean>;
+}
+
 /** S is whatever the clipboard returns as a full copy of its content; it only goes back in. */
 export interface SelectionDeps<S> {
   /**
@@ -19,8 +29,15 @@ export interface SelectionDeps<S> {
    * UnverifiedClipboardError when it couldn't be checked for a change.
    */
   readonly snapshot: () => Promise<S>;
-  readonly restore: (snapshot: S) => Promise<void>;
-  readonly clear: () => void;
+  /**
+   * Runs the capture as one turn at the clipboard. It starts once every copy
+   * of the shelf's asked for before it has landed, so what the capture puts
+   * back holds that copy. One asked for during it lands after it, so the
+   * capture reads the selection and that copy is what the clipboard keeps.
+   */
+  readonly turn: <T>(
+    capture: (turn: ClipboardTurn<S>) => Promise<T>
+  ) => Promise<T>;
   /**
    * The copied text, HTML, source page and files, from one read checked for the private marks, so none of
    * them can come from a newer copy than the check saw. Throws ConcealedClipboardError on a private
@@ -105,6 +122,8 @@ export type SelectionResult =
       readonly paths: readonly string[];
     })
   | (PutBackResult & { readonly kind: "none" })
+  /** The app copied something itself before the selection was read: that copy keeps the clipboard, and nothing is saved. */
+  | (PutBackResult & { readonly kind: "superseded" })
   /** The window in front changed before the copy could be sent, so nothing was copied and the clipboard was left alone. */
   | (PutBackResult & { readonly kind: "moved" })
   /** Another app held the clipboard, so the selection couldn't be copied. Left alone if it held it from the start. */
@@ -445,21 +464,31 @@ const ENDED: Readonly<Record<Look, PutBackResult>> = {
   unchanged: { restored: false, unchecked: false },
 };
 
+const SUPERSEDED: SelectionResult = { kind: "superseded", ...ENDED.changed };
+
 /**
  * Puts the clipboard back and checks it took, waiting out another app's
  * hold before each look. It tries again while the clipboard is still as the
- * capture left it, and never replaces a newer copy.
+ * capture left it, and never replaces a newer copy: one the app made itself
+ * may not be on the clipboard yet for a look to show, so the turn says.
  */
 const putBack = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S,
   copied: S,
   until: number
 ): Promise<PutBackResult> => {
+  let put = true;
+
   try {
-    await deps.restore(saved);
+    put = await turn.restore(saved);
   } catch {
     // A write that failed is one more try; the look says what it left.
+  }
+
+  if (!put) {
+    return ENDED.changed;
   }
 
   const after = await look(deps, saved, copied, until);
@@ -476,12 +505,13 @@ const putBack = async <S>(
     return ENDED[before];
   }
 
-  return await putBack(deps, saved, copied, until);
+  return await putBack(deps, turn, saved, copied, until);
 };
 
 /** Puts the clipboard back after the capture: judged from what it holds right after the copy. */
 const restoreAfter = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S,
   copied: Copied,
   until: number
@@ -490,7 +520,7 @@ const restoreAfter = async <S>(
 
   switch (left.kind) {
     case "read": {
-      return await putBack(deps, saved, left.snapshot, until);
+      return await putBack(deps, turn, saved, left.snapshot, until);
     }
 
     case "newer": {
@@ -510,10 +540,13 @@ const restoreAfter = async <S>(
 /** One write putting `saved` back over a private selection, and whether one look then finds it there. */
 const putBackOnce = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S
 ): Promise<boolean> => {
   try {
-    await deps.restore(saved);
+    if (!(await turn.restore(saved))) {
+      return false;
+    }
 
     const current = await deps.snapshot();
 
@@ -560,51 +593,63 @@ const beforeCopy = async <S>(
 };
 
 /**
- * Copies the selection of the app in front and puts the clipboard back as it was.
- * The clipboard is cleared first, so "nothing copied" is told apart from
- * "the selection equals what was already on the clipboard".
+ * The clipboard as it was before the capture, to put back; or how the
+ * capture ends before it copies: a private or unverifiable clipboard, or one
+ * another app held throughout, which is left alone rather than emptied.
  */
-export const captureSelection = async <S>(
+const readSaved = async <S>(
   deps: SelectionDeps<S>
-): Promise<SelectionResult> => {
-  // Where focus was when Double Shift was pressed, sampled alongside the snapshot.
-  const frontAtStart = deps.front().catch(() => null);
-
-  // A clipboard that can't be read can't be put back: it is left alone rather than emptied.
-  let saved: S | null;
-
+): Promise<{ readonly saved: S } | { readonly ended: SelectionResult }> => {
   try {
-    saved = await readSnapshot(
+    const saved = await readSnapshot(
       deps,
       deps.now() + SNAPSHOT_WAIT_MS,
       SNAPSHOT_RETRY_MS
     );
+
+    return saved === null
+      ? { ended: { kind: "busy", restored: true, unchecked: false } }
+      : { saved };
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 
     if (refused !== null) {
       return {
-        kind: refused,
-        restored: true,
-        unchecked: false,
-        which: "original",
+        ended: {
+          kind: refused,
+          restored: true,
+          unchecked: false,
+          which: "original",
+        },
       };
     }
 
     throw error;
   }
+};
 
-  if (saved === null) {
-    return { kind: "busy", restored: true, unchecked: false };
+const capture = async <S>(
+  deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
+  frontAtStart: Promise<number | null>
+): Promise<SelectionResult> => {
+  const read = await readSaved(deps);
+
+  if ("ended" in read) {
+    return read.ended;
   }
 
+  const { saved } = read;
   const blocked = await beforeCopy(deps, saved, frontAtStart);
 
   if (blocked !== null) {
     return blocked;
   }
 
-  deps.clear();
+  if (!turn.clear()) {
+    return SUPERSEDED;
+  }
+
   deps.copy();
 
   const copiedAt = deps.now();
@@ -635,7 +680,7 @@ export const captureSelection = async <S>(
     // The clipboard was cleared for the copy and now holds a private selection: it goes back to what
     // it held, as one write, without waiting out a hold. One look says whether it took: a failed write,
     // or a clipboard still private or unreadable, may still hold the private selection.
-    const restored = await putBackOnce(deps, saved);
+    const restored = await putBackOnce(deps, turn, saved);
 
     return {
       kind: "concealed",
@@ -650,6 +695,11 @@ export const captureSelection = async <S>(
     held,
   } = polled;
 
+  // The read may have shown the app's own copy, not the selection in front.
+  if (turn.superseded()) {
+    return SUPERSEDED;
+  }
+
   // Without a readable selection, a later snapshot could be a newer copy: never put back over it.
   if (held) {
     return { kind: "busy", ...NOT_TRIED };
@@ -658,7 +708,7 @@ export const captureSelection = async <S>(
   let ended: PutBackResult;
 
   try {
-    ended = await restoreAfter(deps, saved, { files, html, text }, until);
+    ended = await restoreAfter(deps, turn, saved, { files, html, text }, until);
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 
@@ -693,4 +743,20 @@ export const captureSelection = async <S>(
     text: text.replaceAll("\r\n", "\n"),
     ...ended,
   };
+};
+
+/**
+ * Copies the selection of the app in front and puts the clipboard back as it was.
+ * The clipboard is cleared first, so "nothing copied" is told apart from
+ * "the selection equals what was already on the clipboard".
+ */
+export const captureSelection = async <S>(
+  deps: SelectionDeps<S>
+): Promise<SelectionResult> => {
+  // Where focus was when Double Shift was pressed: asked before the turn, which can wait behind a copy of the shelf's.
+  const frontAtStart = deps.front().catch(() => null);
+
+  return await deps.turn(
+    async (turn) => await capture(deps, turn, frontAtStart)
+  );
 };

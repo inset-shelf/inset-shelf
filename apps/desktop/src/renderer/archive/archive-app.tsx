@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type { ArchiveCommand, ArchiveView } from "@shared/contracts";
+import { entryName } from "@shared/entry";
 import {
   archivedItems,
   archivedSectionName,
@@ -56,10 +57,11 @@ import { usePushedView } from "@/shared/use-pushed-view";
 import { WindowHeader, WindowTitle } from "@/shared/window-header";
 import { ConfirmDialog } from "@/shelf/confirm-dialog";
 import type { ConfirmRequest } from "@/shelf/confirm-dialog";
+import { HomeFolder } from "@/shelf/item-row";
 import { NoMatches } from "@/shelf/search-bar";
 import { inTextContext, isTextField } from "@/shelf/use-shelf-keys";
 
-import { ArchiveCard, cardName } from "./archive-card";
+import { ArchiveCard } from "./archive-card";
 import type { MenuPoint } from "./archive-card";
 import { archiveKeyAction } from "./archive-keys";
 
@@ -98,7 +100,7 @@ const itemCount = (count: number): string =>
 
 /** A card's words for a dialog: its first line, cut short. */
 const quoted = (item: ShelfItem): string => {
-  const [line = ""] = cardName(item).trim().split("\n");
+  const [line = ""] = entryName(item).trim().split("\n");
 
   return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
 };
@@ -416,7 +418,7 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
       },
       description:
         item === undefined ? undefined : (
-          <span className="line-clamp-1 break-words">{cardName(item)}</span>
+          <span className="line-clamp-1 break-words">{entryName(item)}</span>
         ),
       duration: UNDO_VISIBLE_MS,
       id: entry.toastId,
@@ -467,7 +469,8 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
 
       if (result.ok) {
         setCopiedId(id);
-      } else {
+      } else if (!("superseded" in result)) {
+        // A copy a newer one took the place of says nothing: the clipboard holds what was copied last.
         toast.error(result.message, { duration: NOTICE_MS });
       }
     })();
@@ -685,53 +688,58 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
               query={query}
             />
           </div>
-          <main className="shelf-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2 pl-2">
-            {groups.length === 0 ? (
-              <NoMatches
-                onClear={() => {
-                  setQuery("");
-                  searchRef.current?.focus();
-                }}
-                query={query}
-              />
-            ) : null}
-            {groups.map((group) => (
-              <section
-                aria-label={group.label}
-                className="pb-1"
-                key={group.day ?? "unknown"}
-              >
-                <DayHeader label={group.label} />
-                <ul className="flex flex-col gap-1.5">
-                  {group.items.map((item) => (
-                    <ArchiveCard
-                      copied={copiedId === item.id}
-                      item={item}
-                      key={item.id}
-                      now={now}
-                      onMenu={(point) => {
-                        setMenu({ ...point, id: item.id, open: true });
-                      }}
-                      onOpenLink={(url) => {
-                        api.openLink({ id: item.id, url });
-                      }}
-                      onReopenWindow={(window) => {
-                        api.reopenWindow({ id: item.id, windowId: window.id });
-                      }}
-                      onRestore={() => {
-                        restore(item.id);
-                      }}
-                      onToggle={() => {
-                        toggle(item.id);
-                      }}
-                      open={openId === item.id}
-                      sectionName={archivedSectionName(item, doc.sections)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </main>
+          <HomeFolder value={view.home ?? null}>
+            <main className="shelf-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2 pl-2">
+              {groups.length === 0 ? (
+                <NoMatches
+                  onClear={() => {
+                    setQuery("");
+                    searchRef.current?.focus();
+                  }}
+                  query={query}
+                />
+              ) : null}
+              {groups.map((group) => (
+                <section
+                  aria-label={group.label}
+                  className="pb-1"
+                  key={group.day ?? "unknown"}
+                >
+                  <DayHeader label={group.label} />
+                  <ul className="flex flex-col gap-1.5">
+                    {group.items.map((item) => (
+                      <ArchiveCard
+                        copied={copiedId === item.id}
+                        item={item}
+                        key={item.id}
+                        now={now}
+                        onMenu={(point) => {
+                          setMenu({ ...point, id: item.id, open: true });
+                        }}
+                        onOpenLink={(url) => {
+                          api.openLink({ id: item.id, url });
+                        }}
+                        onReopenWindow={(window) => {
+                          api.reopenWindow({
+                            id: item.id,
+                            windowId: window.id,
+                          });
+                        }}
+                        onRestore={() => {
+                          restore(item.id);
+                        }}
+                        onToggle={() => {
+                          toggle(item.id);
+                        }}
+                        open={openId === item.id}
+                        sectionName={archivedSectionName(item, doc.sections)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </main>
+          </HomeFolder>
         </>
       )}
 

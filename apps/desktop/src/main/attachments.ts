@@ -24,17 +24,24 @@ export interface DecodedImage {
   readonly heightPx: number;
 }
 
+/** Where an upload was on disk when it was added, absolute (file-origin.ts). Pasted and captured pictures have none, nor does a file pasted from the shelf's own Copy. */
+interface FromDisk {
+  readonly origin?: string;
+}
+
 /** A picture or file now in the data folder, not yet on any item. */
-export type StoredUpload =
-  | {
-      readonly kind: "image";
-      readonly image: ShelfImage;
-      /** The picture's own name, without its extension. */
-      readonly name: string;
-      /** A PNG's extension as its file spelled it, where that isn't .png. */
-      readonly extension?: string;
-    }
-  | { readonly kind: "file"; readonly file: StoredFile };
+export type StoredUpload = FromDisk &
+  (
+    | {
+        readonly kind: "image";
+        readonly image: ShelfImage;
+        /** The picture's own name, without its extension. */
+        readonly name: string;
+        /** A PNG's extension as its file spelled it, where that isn't .png. */
+        readonly extension?: string;
+      }
+    | { readonly kind: "file"; readonly file: StoredFile }
+  );
 
 export interface Problem {
   readonly problem: string;
@@ -59,8 +66,11 @@ export interface AttachmentDeps {
   readonly deleteAttachment: (file: string) => Promise<void>;
   /** A copy the shelf staged for a drag out: dropped back, it is already on the shelf. */
   readonly isStaged: (file: string) => boolean;
+  /** A copy the shelf staged for the clipboard: pasted into an entry it is added, with no place it came from, since a later copy removes it. */
+  readonly isCopied: (file: string) => boolean;
   readonly item: (id: ItemId) => ShelfItem | undefined;
-  readonly apply: (op: MainOp) => void;
+  /** Applies an operation; the entry it made, if any. */
+  readonly apply: (op: MainOp) => ItemId | null;
   readonly newAttachmentId: () => AttachmentId;
   readonly now: () => Date;
 }
@@ -72,7 +82,15 @@ export interface AttachOutcome {
   readonly problems: readonly string[];
 }
 
-const PASTED_NAME = "Pasted image";
+/** What adding files to the shelf did: the entries made, how many files they hold, how many were tried, and why the rest couldn't be added. */
+export interface NewEntries {
+  readonly entries: readonly ItemId[];
+  readonly added: number;
+  readonly tried: number;
+  readonly problems: readonly string[];
+}
+
+export const PASTED_NAME = "Pasted image";
 
 const GONE = "This item no longer exists.";
 
@@ -81,13 +99,16 @@ const toAttachment = (
   id: AttachmentId,
   addedAt: string
 ): Attachment => {
+  const from = upload.origin === undefined ? {} : { origin: upload.origin };
+
   if (upload.kind === "file") {
-    return { addedAt, file: upload.file, id, kind: "file" };
+    return { addedAt, file: upload.file, id, kind: "file", ...from };
   }
 
   const picture: AttachedImage = {
     addedAt,
     id,
+    ...from,
     image: upload.image,
     kind: "image",
     name: upload.name,
@@ -141,6 +162,10 @@ export const createAttachments = (deps: AttachmentDeps) => {
    */
   const prepare = async (filePath: string): Promise<StoredUpload | Problem> => {
     const added = classifyAddedFile(filePath);
+    const parsed = OriginSchema.safeParse(filePath);
+
+    const from =
+      parsed.success && !deps.isCopied(filePath) ? { origin: parsed.data } : {};
 
     if (!isLocalAbsolutePath(filePath)) {
       return {
@@ -164,7 +189,10 @@ export const createAttachments = (deps: AttachmentDeps) => {
       const image = added.kind === "image" ? deps.readImage(filePath) : null;
 
       if (image !== null) {
-        const stored = await storePicture(image, pictureName(added.name));
+        const stored = {
+          ...(await storePicture(image, pictureName(added.name))),
+          ...from,
+        };
 
         // From the name on disk: `added.name` is capped, and can lose it.
         const extension = path.extname(path.basename(filePath));
@@ -182,6 +210,7 @@ export const createAttachments = (deps: AttachmentDeps) => {
           stored: await deps.copyAttachment(filePath, added.extension),
         },
         kind: "file",
+        ...from,
       };
     } catch {
       return { problem: `${reasonName(added.name)} couldn’t be read.` };
@@ -198,7 +227,9 @@ export const createAttachments = (deps: AttachmentDeps) => {
     uploads: readonly StoredUpload[]
   ): AttachOutcome => {
     const item = deps.item(id);
-    const room = ATTACHMENTS_MAX - (item?.attachments.length ?? 0);
+
+    // An older entry may already hold more than adding allows.
+    const room = Math.max(0, ATTACHMENTS_MAX - (item?.attachments.length ?? 0));
     const fitting = item === undefined ? [] : uploads.slice(0, room);
     const left = uploads.slice(fitting.length);
     const addedAt = deps.now().toISOString();
@@ -281,57 +312,57 @@ export const createAttachments = (deps: AttachmentDeps) => {
       : attachTo(id, [await storePicture(copied.image, PASTED_NAME)]);
   };
 
-  /** One added file as the operation that adds it as a new item, or why it can't be added. */
-  const prepareItem = async (filePath: string): Promise<MainOp | Problem> => {
-    const upload = await prepare(filePath);
-
-    if ("problem" in upload) {
-      return upload;
-    }
-
-    if (upload.kind === "file") {
-      const origin = OriginSchema.safeParse(filePath);
-      const add: MainOp = { context: null, file: upload.file, type: "addFile" };
-
-      return origin.success ? { ...add, origin: origin.data } : add;
-    }
-
-    const add: MainOp = {
-      context: null,
-      fileName: upload.name,
-      image: upload.image,
-      pins: [],
-      source: null,
-      title: upload.name,
-      type: "addImage",
-      via: "paste",
-    };
-
-    return upload.extension === undefined
-      ? add
-      : { ...add, extension: upload.extension };
-  };
-
   /**
-   * Added files as new items, in the order given. The shelf's own
-   * dragged-out copies are skipped without a word. A file that isn't on this
-   * computer stays in, refused by name, so it counts as tried and is said.
+   * Files added to the shelf in one go, in the order given, as entries of up
+   * to ATTACHMENTS_MAX each; the shelf's own dragged-out copies are skipped.
+   * What an entry refuses is deleted again.
    */
-  const prepareItems = async (
-    paths: readonly string[]
-  ): Promise<readonly (MainOp | Problem)[]> =>
-    await Promise.all(
-      paths.flatMap((file) => (deps.isStaged(file) ? [] : [prepareItem(file)]))
+  const newEntries = async (paths: readonly string[]): Promise<NewEntries> => {
+    const outside = paths.filter((file) => !deps.isStaged(file));
+    const prepared = await Promise.all(outside.map(prepare));
+    const addedAt = deps.now().toISOString();
+
+    const uploads = prepared.flatMap((entry) =>
+      "problem" in entry ? [] : [entry]
     );
 
-  return {
-    attachFilesTo,
-    attachTo,
-    pasteImageTo,
-    prepare,
-    prepareItem,
-    prepareItems,
+    const runs = Array.from(
+      { length: Math.ceil(uploads.length / ATTACHMENTS_MAX) },
+      (_, at) => uploads.slice(at * ATTACHMENTS_MAX, (at + 1) * ATTACHMENTS_MAX)
+    );
+
+    const made = runs.flatMap((run) => {
+      const id = deps.apply({
+        attachments: run.map((upload) =>
+          toAttachment(upload, deps.newAttachmentId(), addedAt)
+        ),
+        context: null,
+        type: "addAttached",
+        via: "file",
+      });
+
+      if (id === null) {
+        for (const file of run.flatMap(storedFiles)) {
+          void deps.deleteAttachment(file);
+        }
+
+        return [];
+      }
+
+      return [{ files: run.length, id }];
+    });
+
+    return {
+      added: made.reduce((sum, entry) => sum + entry.files, 0),
+      entries: made.map((entry) => entry.id),
+      problems: prepared.flatMap((entry) =>
+        "problem" in entry ? [entry.problem] : []
+      ),
+      tried: outside.length,
+    };
   };
+
+  return { attachFilesTo, attachTo, newEntries, pasteImageTo, prepare };
 };
 
 /**

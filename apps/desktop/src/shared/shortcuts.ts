@@ -133,7 +133,7 @@ export const shortcutSheet = (
     },
     {
       rows: [
-        { keys: [k("Enter")], label: "Edit the text or caption" },
+        { keys: [k("Enter")], label: "Edit the words" },
         { keys: ["Space"], label: "Check off" },
         { keys: [k("CommandOrControl+C")], label: "Copy" },
         own("copyDetails"),

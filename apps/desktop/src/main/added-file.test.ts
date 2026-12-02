@@ -25,6 +25,23 @@ describe(classifyAddedFile, () => {
     expect(classifyAddedFile("/").name).toBe("File");
   });
 
+  it("keeps the whole extension of a device name of the longest length, which takes “_” in front: the stem gives up the room", () => {
+    expect(classifyAddedFile(`/tmp/con.${"a".repeat(247)}.PNG`)).toStrictEqual({
+      extension: "png",
+      kind: "image",
+      name: `_con.${"a".repeat(246)}.PNG`,
+    });
+    expect(classifyAddedFile(`/tmp/nul.${"é".repeat(247)}.pdf`).name).toBe(
+      `_nul.${"é".repeat(123)}.pdf`
+    );
+  });
+
+  it("keeps a name of the longest length as it is", () => {
+    const longest = `${"a".repeat(251)}.pdf`;
+
+    expect(classifyAddedFile(`/tmp/${longest}`).name).toBe(longest);
+  });
+
   it("stores unusual extensions under a safe one", () => {
     expect(classifyAddedFile("/tmp/notes")).toMatchObject({
       extension: "bin",

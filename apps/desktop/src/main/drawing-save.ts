@@ -1,14 +1,18 @@
 import { once } from "node:events";
 
-import type { ActionResult, DrawingOnShelf } from "@shared/contracts";
+import type {
+  ActionResult,
+  CopyResult,
+  DrawingOnShelf,
+} from "@shared/contracts";
 import { parseSceneFile, sceneFileText } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
+import { attachmentIn } from "@shared/entry";
 import { ATTACHMENTS_MAX, clampPins } from "@shared/shelf";
 import type {
   AttachedImage,
   AttachmentId,
   DrawingScene,
-  ImageItem,
   ItemId,
   Picture,
   Pin,
@@ -44,19 +48,27 @@ export interface DrawingSaveInput {
 export type DrawingTarget =
   /** New Drawing: a new item. */
   | { readonly kind: "new" }
-  /** Annotate on an image item; `screenshot`: the screenshot card's, made as its Annotate opened. */
-  | { readonly kind: "item"; readonly id: ItemId; readonly screenshot?: true }
   /** New Drawing in an item's details: a new attachment of that item. */
   | { readonly kind: "newAttachment"; readonly id: ItemId }
-  /** Annotate on a picture attached to an item. */
+  /**
+   * Annotate on an item's picture. `row`: opened from the row, on the
+   * entry's own picture (⌘O, its picture, Annotate in its menu), so a save
+   * brings the row into view; a tile in details opens without it.
+   * `screenshot`: the screenshot card's, made as its Annotate opened.
+   */
   | {
       readonly kind: "attachment";
       readonly id: ItemId;
       readonly attachmentId: AttachmentId;
+      readonly row?: true;
+      readonly screenshot?: true;
     };
 
-/** Where marks a save already put on the shelf are: an item, or one of its attachments. */
-type Placed = Extract<DrawingTarget, { readonly kind: "item" | "attachment" }>;
+/** The picture marks a save already put on the shelf. */
+interface Placed {
+  readonly id: ItemId;
+  readonly attachmentId: AttachmentId;
+}
 
 export const sameTarget = (a: DrawingTarget, b: DrawingTarget): boolean =>
   a.kind === b.kind &&
@@ -87,7 +99,7 @@ export interface DrawingSaveDeps {
   readonly decode: (png: Uint8Array) => DrawingPicture | null;
   readonly copies: Pick<
     CopyCommands,
-    "copy" | "copyDrawing" | "copyOwnPicture" | "copyPicture"
+    "copy" | "copyOwnPicture" | "copyPicture"
   >;
   readonly newAttachmentId: () => AttachmentId;
   readonly now: () => Date;
@@ -107,7 +119,7 @@ export interface DrawingSaveDeps {
   readonly shotClosed: (id: ItemId) => void;
   /** After the user's own Save: the shelf shows the item, and says so when a copy failed or a copied drawing never reached the disk. */
   readonly show: (
-    copied: ActionResult | null,
+    copied: CopyResult | null,
     saving: Promise<WriteResult> | null
   ) => void;
   /** Copies dragged out earlier show the old picture and pins. */
@@ -157,12 +169,15 @@ interface Put {
   readonly via: "annotation" | "drawing";
   /** A new drawing: the user's own picture, copied even when the shelf can't save it. */
   readonly own: boolean;
+  /** The picture is the entry's own, on its row, or one of the tiles in its details. */
+  readonly lands: "row" | "tile";
+  /** The screenshot card's picture, which main announces. */
+  readonly shot: boolean;
 }
 
 /** Where a save's marks go now, read from the shelf. */
 type Destination =
   | { readonly kind: "newItem"; readonly full: boolean }
-  | { readonly kind: "item"; readonly item: ImageItem }
   | { readonly kind: "attach"; readonly item: ShelfItem }
   | {
       readonly kind: "attachment";
@@ -189,26 +204,19 @@ const whenStopped = async (stop: AbortSignal): Promise<typeof STOPPED> => {
   return STOPPED;
 };
 
-/** The picture attached to an item under this id, if it is a picture. */
+/** The picture an item holds under this id, if it is a picture. */
 const attachedImage = (
   item: ShelfItem | undefined,
   attachmentId: AttachmentId
 ): AttachedImage | undefined => {
-  const attachment = item?.attachments.find(
-    (candidate) => candidate.id === attachmentId
-  );
+  const attachment = attachmentIn(item, attachmentId);
 
   return attachment?.kind === "image" ? attachment : undefined;
 };
 
 /** The picture the marks were drawn on, when they go to one that exists. */
-const pictureOf = (to: Destination): ShelfImage | null => {
-  if (to.kind === "item") {
-    return to.item.image;
-  }
-
-  return to.kind === "attachment" ? to.attachment.image : null;
-};
+const pictureOf = (to: Destination): ShelfImage | null =>
+  to.kind === "attachment" ? to.attachment.image : null;
 
 /**
  * The drawing window's saves. The user's own Save puts the marks on the
@@ -249,23 +257,19 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
       : { attachment, item, kind: "attachment" };
   };
 
+  /** The picture a held quit's save put the marks on, while the shelf still holds it. */
+  const madeDestination = (): Destination | null => {
+    const back =
+      made === null ? null : attachmentDestination(made.id, made.attachmentId);
+
+    return back?.kind === "attachment" ? back : null;
+  };
+
   /** Where the marks go now: what the window opened as, or where a held quit's save put them. */
   const destination = (): Destination => {
     switch (opened.kind) {
       case "new": {
-        const item = made === null ? undefined : deps.controller.item(made.id);
-
-        return item?.kind === "image"
-          ? { item, kind: "item" }
-          : { full: false, kind: "newItem" };
-      }
-
-      case "item": {
-        const item = deps.controller.item(opened.id);
-
-        return item?.kind === "image"
-          ? { item, kind: "item" }
-          : { kind: "gone", message: "This image is no longer on the shelf." };
+        return madeDestination() ?? { full: false, kind: "newItem" };
       }
 
       case "attachment": {
@@ -282,19 +286,11 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
           };
         }
 
-        if (
-          made?.kind === "attachment" &&
-          attachedImage(item, made.attachmentId) !== undefined
-        ) {
-          return attachmentDestination(made.id, made.attachmentId);
-        }
+        // A held quit's save put it on this item, or on an item of its own while this one was full: the next save replaces it there.
+        const back = madeDestination();
 
-        // A held quit's save made it an item of its own, the item being full: the next save replaces that one.
-        const fallback =
-          made?.kind === "item" ? deps.controller.item(made.id) : undefined;
-
-        if (fallback?.kind === "image") {
-          return { item: fallback, kind: "item" };
+        if (back !== null) {
+          return back;
         }
 
         return item.attachments.length >= ATTACHMENTS_MAX
@@ -311,6 +307,22 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
     }
   };
 
+  /**
+   * Whether marks on an item's picture land on its row: the picture the row
+   * opened, or a new drawing's item of its own. A picture details opened, or
+   * a new drawing attached there, stays a tile in details.
+   */
+  const onRow = (item: ShelfItem): boolean => {
+    if (opened.kind === "attachment") {
+      return opened.row === true;
+    }
+
+    return opened.kind !== "newAttachment" || item.id !== opened.id;
+  };
+
+  const shot = (): boolean =>
+    opened.kind === "attachment" && opened.screenshot === true;
+
   /** The new picture and its marks (or, with none, only the pins) where the marks go. */
   const place = (
     to: Destination,
@@ -322,29 +334,6 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
     switch (to.kind) {
       case "gone": {
         return { message: to.message, ok: false };
-      }
-
-      case "item": {
-        const { id } = to.item;
-
-        if (drawn !== null) {
-          deps.controller.apply({
-            id,
-            image: drawn.image,
-            scene: drawn.scene,
-            type: "replaceImage",
-          });
-        }
-
-        deps.controller.apply({ id, pins: [...pins], type: "setPins" });
-        deps.clearStaging(id);
-
-        return {
-          own: own(),
-          placed: { id, kind: "item" },
-          rev: deps.controller.snapshot().rev,
-          via,
-        };
       }
 
       case "attachment": {
@@ -370,9 +359,11 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
         deps.clearStaging(id);
 
         return {
+          lands: onRow(to.item) ? "row" : "tile",
           own: own(),
-          placed: { attachmentId, id, kind: "attachment" },
+          placed: { attachmentId, id },
           rev: deps.controller.snapshot().rev,
+          shot: shot(),
           via,
         };
       }
@@ -405,9 +396,11 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
         });
 
         return {
+          lands: "tile",
           own: true,
-          placed: { attachmentId, id, kind: "attachment" },
+          placed: { attachmentId, id },
           rev: deps.controller.snapshot().rev,
+          shot: false,
           via: "drawing",
         };
       }
@@ -417,13 +410,23 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
           return { message: "There is nothing to save.", ok: false };
         }
 
-        const id = deps.controller.apply({
-          context: null,
+        const fresh: AttachedImage = {
+          addedAt: deps.now().toISOString(),
+          id: deps.newAttachmentId(),
           image: drawn.image,
+          kind: "image",
+          name: DRAWING_NAME,
           pins: [...pins],
-          scene: drawn.scene,
-          source: null,
-          type: "addImage",
+        };
+
+        const id = deps.controller.apply({
+          attachments: [
+            drawn.scene === undefined
+              ? fresh
+              : { ...fresh, scene: drawn.scene },
+          ],
+          context: null,
+          type: "addAttached",
           via: "drawing",
         });
 
@@ -436,9 +439,11 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
         }
 
         return {
+          lands: "row",
           own: true,
-          placed: { id, kind: "item" },
+          placed: { attachmentId: fresh.id, id },
           rev: deps.controller.snapshot().rev,
+          shot: false,
           via: "drawing",
         };
       }
@@ -548,21 +553,30 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
     return place(now, drawn, input.pins);
   };
 
-  /** The marks' own copy: a new drawing is the user's own picture, copied even when the shelf can't save it (Round 6). */
-  const copyOwn = async (put: Put): Promise<ActionResult | null> => {
+  /** The marks' own copy: a new drawing is the user's own picture, copied even when the shelf can't save it (Round 6). A drawing that made its own item copies as that item, which Copy can check off. */
+  const copyOwn = async (put: Put): Promise<CopyResult | null> => {
+    const picture = attachedImage(
+      deps.controller.item(put.placed.id),
+      put.placed.attachmentId
+    );
+
+    return picture === undefined
+      ? null
+      : await deps.copies.copyOwnPicture(
+          picture,
+          put.lands === "row" ? put.placed.id : null
+        );
+  };
+
+  /** Annotate's Copy and Save: the entry, as plain Copy gives it, when the picture is all it holds and the row opened it; else the picture alone. */
+  const copyAnnotated = async (put: Put): Promise<CopyResult> => {
     const item = deps.controller.item(put.placed.id);
 
-    if (put.placed.kind === "item") {
-      return item?.kind === "image"
-        ? await deps.copies.copyDrawing(item)
-        : null;
-    }
-
-    const attachment = attachedImage(item, put.placed.attachmentId);
-
-    return attachment === undefined
-      ? null
-      : await deps.copies.copyOwnPicture(attachment);
+    return put.lands === "row" &&
+      item !== undefined &&
+      item.attachments.length === 1
+      ? await deps.copies.copy(put.placed.id)
+      : await deps.copies.copyPicture(put.placed.id, put.placed.attachmentId);
   };
 
   /**
@@ -574,11 +588,11 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
   const landed = (put: Put): void => {
     deps.added(put.placed.id, put.via);
 
-    if (put.placed.kind !== "item") {
+    if (put.lands !== "row") {
       return;
     }
 
-    if (opened.kind === "item" && opened.screenshot === true) {
+    if (put.shot) {
       deps.shotSaved(put.placed.id);
     } else {
       deps.focus(put.placed.id);
@@ -608,20 +622,14 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
     input: DrawingSaveInput,
     put: Put
   ): Promise<ActionResult> => {
-    let copied: ActionResult | null = null;
+    let copied: CopyResult | null = null;
     let saving: Promise<WriteResult> | null = null;
 
     if (input.copy) {
       const mine = put.own ? await copyOwn(put) : null;
 
       if (mine === null) {
-        copied =
-          put.placed.kind === "attachment"
-            ? await deps.copies.copyPicture(
-                put.placed.id,
-                put.placed.attachmentId
-              )
-            : await deps.copies.copy(put.placed.id);
+        copied = await copyAnnotated(put);
       } else {
         copied = mine;
         saving = copied.ok ? deps.controller.persisted(put.rev) : null;
@@ -661,7 +669,8 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
   };
 
   /** What the marks go to: where a held quit's save put them, else what the window opened as. */
-  const target = (): DrawingTarget => made ?? opened;
+  const target = (): DrawingTarget =>
+    made === null ? opened : { ...made, kind: "attachment" };
 
   // Deleted, discarded or edited since, the shelf no longer holds these marks.
   const onShelf = (): boolean =>
@@ -677,11 +686,10 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
       return false;
     }
 
-    const item = deps.controller.item(now.id);
-
-    return now.kind === "item"
-      ? item !== undefined
-      : attachedImage(item, now.attachmentId) !== undefined;
+    return (
+      attachedImage(deps.controller.item(now.id), now.attachmentId) !==
+      undefined
+    );
   };
 
   const run = async (input: DrawingSaveInput): Promise<ActionResult> => {
@@ -716,7 +724,8 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
       // A clean window takes the next drawing without hiding.
       closedUnsaved();
       opened = to;
-      unannounced = to.kind === "item" && to.screenshot === true ? to.id : null;
+      unannounced =
+        to.kind === "attachment" && to.screenshot === true ? to.id : null;
       made = null;
       applied = null;
       error = null;

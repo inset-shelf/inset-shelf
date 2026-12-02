@@ -6,6 +6,7 @@ import {
 } from "./code-editors";
 import type { CodeEditor } from "./code-editors";
 import { tagOf } from "./colors";
+import { openTarget } from "./entry";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasAttachments, hasDetails, isArchived, sourceLines } from "./shelf";
@@ -18,7 +19,6 @@ import type {
   ShelfDoc,
   ShelfItem,
 } from "./shelf";
-import { sourceApp } from "./web-source";
 
 export type MenuChoice =
   | { readonly kind: "selectSection"; readonly id: SectionId }
@@ -57,7 +57,7 @@ export type MenuChoice =
   | { readonly kind: "copyDetails"; readonly id: ItemId }
   /** The details view: every field, for editing. */
   | { readonly kind: "details"; readonly id: ItemId }
-  /** Opens an image large, ready to draw on. */
+  /** Opens the entry's picture large, ready to draw on (`openTarget`). */
   | { readonly kind: "open"; readonly id: ItemId }
   /** Opens the page or desktop app an item came from. */
   | { readonly kind: "openSource"; readonly id: ItemId }
@@ -307,7 +307,7 @@ const copyDetails = (
   hasDetails(item) ||
   hasAttachments(item) ||
   (item.context?.url ?? null) !== null ||
-  (item.kind === "text" && isCodeCapture(item, editors))
+  isCodeCapture(item, editors)
     ? [
         {
           ...keyOf(keys, "copyDetails"),
@@ -332,7 +332,7 @@ const openLabel = (
   return way === null ? `Open in ${app}` : codeAction(app, way, mac);
 };
 
-/** ⌘O: an image opens to draw on; anything else opens where it came from, if the shelf knows. */
+/** ⌘O: annotate a picture, or open where the entry came from (`openTarget`). */
 const open = (
   item: ShelfItem,
   mac: boolean,
@@ -340,7 +340,13 @@ const open = (
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] => {
-  if (item.kind === "image") {
+  const target = openTarget(item, mac, chatLookups, editors);
+
+  if (target === null) {
+    return [];
+  }
+
+  if (target.kind === "annotate") {
     return [
       {
         ...keyOf(keys, "open"),
@@ -352,19 +358,16 @@ const open = (
     ];
   }
 
-  const app = sourceApp(item.context, mac, chatLookups, editors);
-
-  if (app === null && (item.context?.url ?? null) === null) {
-    return [];
-  }
-
   return [
     {
       ...keyOf(keys, "open"),
       choice: { id: item.id, kind: "openSource" },
       enabled: true,
       kind: "choice",
-      label: app === null ? "Open Page" : openLabel(item, app, mac, editors),
+      label:
+        target.app === null
+          ? "Open Page"
+          : openLabel(item, target.app, mac, editors),
     },
   ];
 };
@@ -414,7 +417,7 @@ export const itemMenu = (
     choice: { id: item.id, kind: "edit" },
     enabled: true,
     kind: "choice",
-    label: item.kind === "text" ? "Edit" : "Edit Caption",
+    label: "Edit",
   },
   {
     choice: { id: item.id, kind: "toggleDone" },

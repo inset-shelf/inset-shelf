@@ -4,6 +4,11 @@ import type { SelectionResult } from "./selection";
 
 /** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
 export const selectionProblem = (result: SelectionResult): string | null => {
+  // The clipboard holds what the user copied in Inset, as they left it.
+  if (result.kind === "superseded") {
+    return null;
+  }
+
   if (result.kind === "unverified") {
     if (result.which === "original") {
       return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";

@@ -1,4 +1,5 @@
-import { ItemIdSchema, TextItemSchema } from "@shared/shelf";
+import { textEntry } from "@shared/fixtures/entries";
+import { ItemIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,21 +11,11 @@ const uuid = (n: number): string =>
 const id = (n: number): ItemId => ItemIdSchema.parse(uuid(n));
 
 const item = (n: number) =>
-  TextItemSchema.parse({
-    attachments: [],
-    color: null,
-    context: null,
+  textEntry({
     createdAt: "2026-11-25T10:00:00.000Z",
-    description: "",
-    done: false,
-    due: null,
     id: uuid(n),
-    kind: "text",
     sectionId: uuid(900),
-    steps: [],
     text: `Item ${n}`,
-    via: "typed",
-    windows: [],
   });
 
 const HELD = new Set([id(1), id(2), id(3)]);

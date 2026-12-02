@@ -10,6 +10,9 @@ export const WORDS = "text-sm leading-snug break-words";
 
 export const DONE = "text-muted-foreground line-through";
 
+/** An entry's name read in place of the words it has none of, dimmed as a stand-in, as the editor's placeholder reads it (styles.css). */
+export const STAND_IN = "text-muted-foreground/70 hover:text-muted-foreground";
+
 /** Words being typed in where they are read, in the row's text or the note under its picture: the tint, field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
 export const EDITING =
   "bg-foreground/5 -mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";

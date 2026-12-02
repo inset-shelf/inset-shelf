@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -6,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { copyFile, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Picture } from "@shared/shelf";
@@ -71,11 +73,27 @@ export const exportImage = (
   return fitted(marked, longSideMax);
 };
 
+/** Whether a file is in the folder `name` of the temporary folder, however its path is spelled, through any link. */
+const within = (tempDir: string, name: string) => {
+  // The same folder as the disk names it: macOS hands the app /var, a link to /private/var, and a drop or a paste can name either.
+  const roots = [
+    path.join(tempDir, name),
+    path.join(realpathSync.native(tempDir), name),
+  ];
+
+  return (file: string): boolean => {
+    const where = onDisk(file);
+
+    return roots.some((each) => where.startsWith(`${each}${path.sep}`));
+  };
+};
+
+const DRAGS = "Inset Shelf";
+const CLIPBOARD = "Inset Shelf Clipboard";
+
 /** Dragged copies wait here for the drop, which can finish after startDrag returns. */
 export const createDragStaging = (tempDir: string) => {
-  const root = path.join(tempDir, "Inset Shelf");
-  // The same folder as the disk names it: macOS hands the app /var, a link to /private/var, and a drop can name either.
-  const roots = [root, path.join(realpathSync.native(tempDir), "Inset Shelf")];
+  const root = path.join(tempDir, DRAGS);
 
   /** The folder for an item and the file in it; both must stay inside the staging folder. */
   const target = (id: string, name: string) => {
@@ -91,11 +109,7 @@ export const createDragStaging = (tempDir: string) => {
 
   return {
     /** True for a file this staging wrote, however the drop spells its path, through any link, so a drag back onto the shelf is not added twice. */
-    contains: (file: string): boolean => {
-      const where = onDisk(file);
-
-      return roots.some((each) => where.startsWith(`${each}${path.sep}`));
-    },
+    contains: within(tempDir, DRAGS),
     clear: (id?: string): void => {
       const folder = id === undefined ? root : containedPath(root, id);
 
@@ -118,6 +132,103 @@ export const createDragStaging = (tempDir: string) => {
       writeFileSync(file, png);
 
       return file;
+    },
+  };
+};
+
+const ignore = (): void => undefined;
+
+/** A folder that can't be removed now, a file in it still open in another app, goes with a later copy. */
+const removeFolder = async (folder: string): Promise<void> => {
+  await rm(folder, { force: true, recursive: true }).catch(ignore);
+};
+
+/**
+ * Plain Copy stages an entry's pictures and files here for the clipboard,
+ * off the main thread: an entry holds up to a dozen files of 200 MB each.
+ * Each copy has a folder of its own, apart from the dragged copies, which
+ * are cleared with their entry: the clipboard names a copy's files until a
+ * later copy takes their place, through an annotation save, a removal and
+ * quitting. A paste of them into another entry is no drag back, either.
+ */
+export const createClipboardStaging = (tempDir: string) => {
+  const root = path.join(tempDir, CLIPBOARD);
+  // Copies still staging their files, by the order they started in.
+  const staging = new Map<string, number>();
+  let opened = 0;
+
+  /**
+   * The copy whose files the clipboard names: the last to start of those
+   * that reached it, since none reaches it after a copy started later
+   * (copy-gate.ts). The order they settle in doesn't count.
+   */
+  let named: { readonly folder: string; readonly started: number } | null =
+    null;
+
+  let swept = Promise.resolve();
+
+  /** Removes every copy's folder, an earlier session's too, but the one the clipboard names and those still staging. */
+  const sweep = async (): Promise<void> => {
+    const folders = await readdir(root).catch(() => []);
+
+    await Promise.all(
+      folders
+        .map((name) => path.join(root, name))
+        .filter((folder) => folder !== named?.folder && !staging.has(folder))
+        .map(removeFolder)
+    );
+  };
+
+  return {
+    /** True for a file this staging wrote, however the paste spells its path: no place to show a pasted file in, since a later copy removes it. */
+    contains: within(tempDir, CLIPBOARD),
+    /** A folder of its own for one copy's files. */
+    open: (): string => {
+      const folder = path.join(root, randomUUID());
+
+      opened += 1;
+      staging.set(folder, opened);
+
+      return folder;
+    },
+    copy: async (folder: string, name: string, from: string) => {
+      const file = path.join(folder, name);
+
+      await mkdir(folder, { recursive: true });
+      await copyFile(from, file);
+
+      return file;
+    },
+    write: async (folder: string, name: string, png: Uint8Array) => {
+      const file = path.join(folder, name);
+
+      await mkdir(folder, { recursive: true });
+      await writeFile(file, png);
+
+      return file;
+    },
+    /**
+     * The copy reached the clipboard, so the folders of the copies before it
+     * go, one sweep at a time; or it never will, and its own files go. A copy
+     * still staging keeps its files either way.
+     */
+    settle: async (folder: string, reached: boolean): Promise<void> => {
+      const started = staging.get(folder) ?? 0;
+
+      staging.delete(folder);
+
+      if (!reached) {
+        await removeFolder(folder);
+
+        return;
+      }
+
+      if (started > (named?.started ?? 0)) {
+        named = { folder, started };
+      }
+
+      swept = swept.then(sweep);
+      await swept;
     },
   };
 };

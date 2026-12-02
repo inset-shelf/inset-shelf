@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { addFiles, addFilesTo, shelfBridge } from "@/shared/bridge";
 
-import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS } from "./toast-parts";
+import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { AttachTarget, RowDropLook } from "./use-attach-drop";
 
@@ -98,15 +98,11 @@ const attachDataFiles = async (
   return { attached, message };
 };
 
-/** A drop on an item that holds all it can: refused, and said why while the files are over it. */
-export const fullToast = (item: ShelfItem): void => {
+/** A drop on an item that holds all it can: refused, and said why while the files are over it, which light that item. */
+export const fullToast = (): void => {
   toast.error(
     `This item holds ${ATTACHMENTS_MAX} attachments, the most it can`,
-    {
-      description: <Excerpt item={item} />,
-      duration: NOTICE_MS,
-      id: "attach-full",
-    }
+    { duration: NOTICE_MS, id: "attach-full" }
   );
 };
 
@@ -191,18 +187,24 @@ export const attachDropped = async (
         }
       },
     },
-    description: <Excerpt item={item} />,
     duration: UNDO_VISIBLE_MS,
   };
 
   if (message === null) {
     toast(
-      attached.length === 1
-        ? "Attached 1 file"
-        : `Attached ${attached.length} files`,
+      <UndoLine
+        said={
+          attached.length === 1
+            ? "Attached 1 file to"
+            : `Attached ${attached.length} files to`
+        }
+      >
+        <Excerpt item={item} />
+      </UndoLine>,
       options
     );
   } else {
+    // Why some files couldn't be attached, beside the row they were dropped on.
     toast.error(message, options);
   }
 };
@@ -237,7 +239,7 @@ export const useFileDrops = (
       event.dataTransfer.dropEffect = isFull(item) ? "none" : "copy";
 
       if (isFull(item) && !over) {
-        fullToast(item);
+        fullToast();
       }
     }
 

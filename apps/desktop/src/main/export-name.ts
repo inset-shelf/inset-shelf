@@ -1,51 +1,45 @@
-import type { AttachedImage, ImageItem } from "@shared/shelf";
+import { isSafeFileName } from "@shared/local-path";
+import type { Attachment } from "@shared/shelf";
 
-const NAME_MAX = 60;
+import { fitName, NAME_MAX_BYTES } from "./name-fit";
+
 const FIRST_PRINTABLE = 0x20;
+const DELETE = 0x7f;
+
+const printable = (char: string): boolean => {
+  const code = char.codePointAt(0) ?? 0;
+
+  return code >= FIRST_PRINTABLE && code !== DELETE;
+};
 
 /** Characters a file name can't hold on macOS or Windows, besides control characters. */
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|]/gu;
-const TRAILING_DOTS_AND_SPACES = /[.\s]+$/u;
-const WHITESPACE_RUN = /\s+/gu;
 
 /** `text` without control characters, and with each character a file name can't hold replaced. */
 const fileSafe = (text: string): string =>
-  Array.from(text, (char) =>
-    (char.codePointAt(0) ?? 0) < FIRST_PRINTABLE ? "" : char
-  )
+  Array.from(text, (char) => (printable(char) ? char : ""))
     .join("")
     .replaceAll(UNSAFE_FILE_CHARS, "-");
 
-const pngNamed = (base: string, extension = ".png"): string =>
-  `${base === "" ? "Screen area" : base}${extension}`;
+/**
+ * A picture's own name as the file it drags out as: as it is, spaces and
+ * dots too, but for what no file name can hold. A space or dot at its end
+ * stays, since ".png" (or the PNG's own spelling of it) comes after it. A
+ * name Windows keeps for a device ("NUL", "con.backup") takes "_" in front,
+ * as a stored file's name does (safeFileName). A name too long for a folder
+ * is cut at the end of its stem: the "_" and the extension stay whole.
+ */
+export const ownFileName = (name: string, extension = ".png"): string => {
+  const stem = fileSafe(name) || "Screen area";
+  const named = fitName(stem, extension);
 
-/** Names an exported image after the first line of its note. */
-export const exportFileName = (note: string): string => {
-  const line =
-    note
-      .split("\n")
-      .map((text) => text.replaceAll(WHITESPACE_RUN, " ").trim())
-      .find((text) => text.length > 0) ?? "";
-
-  return pngNamed(
-    fileSafe(line).slice(0, NAME_MAX).replace(TRAILING_DOTS_AND_SPACES, "")
-  );
+  return isSafeFileName(named)
+    ? named
+    : `_${fitName(stem, extension, NAME_MAX_BYTES - 1)}`;
 };
 
-/**
- * A picture's own name as the file it drags out as: as it is, spaces, dots
- * and length too, but for what no file name can hold. A space or dot at its
- * end stays, since ".png" (or the PNG's own spelling of it) comes after it.
- */
-export const ownFileName = (name: string, extension?: string): string =>
-  pngNamed(fileSafe(name), extension);
-
-/** The file a picture attached to an item drags out as. */
-export const attachedFileName = (attachment: AttachedImage): string =>
-  ownFileName(attachment.name, attachment.extension);
-
-/** The file an image item drags out as: the name of the file it was added from, else named after its note. */
-export const imageFileName = (item: ImageItem): string =>
-  item.fileName === undefined
-    ? exportFileName(item.note)
-    : ownFileName(item.fileName, item.extension);
+/** The file an item's picture or file drags and copies out as: a file under its own name, a picture as a PNG after its name. */
+export const attachedFileName = (attachment: Attachment): string =>
+  attachment.kind === "file"
+    ? attachment.file.name
+    : ownFileName(attachment.name, attachment.extension);

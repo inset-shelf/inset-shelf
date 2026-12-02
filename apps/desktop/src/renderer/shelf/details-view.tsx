@@ -15,7 +15,6 @@ import {
   PaintBrush01Icon,
   PlusSignIcon,
   TextAlignLeftIcon,
-  TextIcon,
   Unlink03Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -24,30 +23,32 @@ import { cn } from "@inset/ui/lib/utils";
 import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import { showFileAction, shownFolder } from "@shared/file-origin";
 import {
   attachmentName,
+  entryName,
+  firstPicture,
+  hasWords,
+} from "@shared/entry";
+import { showFileAction, shownFolder } from "@shared/file-origin";
+import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
   sourceLines,
   STEP_TEXT_MAX,
-  TEXT_MAX,
-  TITLE_MAX,
-  titleOf,
   withPinLabel,
 } from "@shared/shelf";
 import type {
+  Attachment,
   AttachmentId,
   Pin,
   ShelfItem,
   ShelfOp,
   Step,
-  TextItem,
   WindowRef,
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import { appName, windowName } from "@shared/window-title";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
@@ -65,7 +66,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Truncated } from "@/shared/clamp";
+import { TOOLTIP_MAX, Truncated, tooltipText, useCut } from "@/shared/clamp";
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
@@ -74,14 +75,9 @@ import {
   AttachmentCount,
   AttachmentGrid,
   AttachMenuItems,
-  OWN_TILE,
-  tileKey,
+  pickedAttachment,
 } from "./attachment-strip";
-import type {
-  AttachmentAdders,
-  AttachmentHandlers,
-  GridTile,
-} from "./attachment-strip";
+import type { AttachmentAdders, AttachmentHandlers } from "./attachment-strip";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import {
   dueLabel,
@@ -90,11 +86,18 @@ import {
   reopenLabel,
   WindowThumb,
 } from "./item-meta";
-import { HomeFolder, LinkList, SourceLine, TextEditor } from "./item-row";
+import {
+  addWordsLabel,
+  HomeFolder,
+  LinkList,
+  SourceLine,
+  TextEditor,
+} from "./item-row";
 import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
+import { STAND_IN } from "./row-look";
 import { tabTarget } from "./tile-tab";
 import { keysText, useShortcuts } from "./use-shortcuts";
 
@@ -104,8 +107,8 @@ export type DetailsUndo =
   | { readonly kind: "window"; readonly windowId: WindowRef["id"] }
   | {
       readonly kind: "pinLabel";
-      /** The attached picture whose pin it is; null for the item's own. */
-      readonly attachmentId: AttachmentId | null;
+      /** The picture whose pin it is. */
+      readonly attachmentId: AttachmentId;
       readonly index: number;
       readonly label: string;
     }
@@ -132,7 +135,7 @@ export interface DetailsProps {
   readonly now: Date;
   readonly request: FieldRequest | null;
   readonly stepsReset: StepsReset | null;
-  /** The main text (or the note) is being edited: Return. */
+  /** The words are being edited: Return. */
   readonly editing: boolean;
   readonly onBack: () => void;
   readonly onApply: (op: ShelfOp) => void;
@@ -142,16 +145,16 @@ export interface DetailsProps {
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
   readonly onOpenLink: (url?: string) => void;
-  /** Show in Finder or File Explorer: the file at the path it was added from. */
-  readonly onShowFile: () => void;
+  /** Show in Finder or File Explorer: one of the entry's files, at the path it was added from. */
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
   /** All the item's windows when none is given. */
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
-  readonly onOpenImage: () => void;
-  /** A system drag of the entry's own picture or file. */
-  readonly onDragOut: () => void;
-  /** The image in the drawing window with the Pin tool picked. */
-  readonly onOpenPins: () => void;
+  /** One of the entry's pictures in the drawing window; `pinMode` with the Pin tool picked. */
+  readonly onOpenAttachment: (
+    attachmentId: AttachmentId,
+    pinMode: boolean
+  ) => void;
   readonly onMenu: (anchor: MenuAnchor) => void;
   readonly onHide: () => void;
   /** A failed save's banner, under the header. */
@@ -367,7 +370,7 @@ const AutoText = ({
     value: text,
   };
 
-  // Read as text until typed in. A one-line text wraps as it grows, so a long title shows whole.
+  // Read as text until typed in. A one-line text wraps as it grows, so a long pin label shows whole.
   return <Textarea {...props} variant="inPlace" />;
 };
 
@@ -941,7 +944,7 @@ const WindowRow = ({
 
 /** The pins, right under the image they mark, each with an optional label: "1 · label". */
 const PinLabels = ({
-  label = "Pins",
+  label,
   onEdited,
   onOpenPins,
   onSave,
@@ -949,8 +952,7 @@ const PinLabels = ({
   tab,
 }: {
   readonly pins: readonly Pin[];
-  /** The field's name: "Pins" for the item's own picture. */
-  readonly label?: string;
+  readonly label: string;
   readonly onSave: (pins: Pin[]) => void;
   /** A label typed in, with what it said before, for ⌘Z. */
   readonly onEdited: (index: number, label: string) => void;
@@ -1000,13 +1002,6 @@ const PinLabels = ({
   </Field>
 );
 
-/** A tile's pins; a file has none. */
-const tilePins = (tile: GridTile): readonly Pin[] => {
-  const shown = tile.kind === "own" ? tile.item : tile.attachment;
-
-  return shown.kind === "image" ? shown.pins : [];
-};
-
 /** What Tab stops at inside a part of details; a field's place stop is one Tab passes over. */
 const tabStopsIn = (part: Element | null): HTMLElement[] =>
   part === null
@@ -1026,48 +1021,36 @@ const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
         ?.querySelector<HTMLElement>("textarea") ?? target);
 
 /**
- * The entry's own picture or file, then its attachments, and under them the
- * pin labels of the picture whose tile last had the keyboard or a click; the
- * entry's own until another is picked. Tab goes from a picture's tile to its
- * labels, then on to the next tile, and Shift+Tab back the same way
+ * Everything attached to the entry, and under it the pin labels of the
+ * picked picture: the first tile until another has the keyboard or a click.
+ * Tab goes from a picture's tile to its labels, then on to the next tile,
+ * and Shift+Tab back the same way
  * (tile-tab.ts).
  */
 const AttachmentsField = ({
   attachments: handlers,
   item,
   onApply,
-  onDragOut,
-  onOpenImage,
-  onOpenPins,
+  onOpenAttachment,
+  onPick,
   onUndoable,
+  picked,
 }: Pick<
   DetailsProps,
-  | "attachments"
-  | "item"
-  | "onApply"
-  | "onDragOut"
-  | "onOpenImage"
-  | "onOpenPins"
-  | "onUndoable"
->) => {
-  const [picked, setPicked] = useState(OWN_TILE);
+  "attachments" | "item" | "onApply" | "onOpenAttachment" | "onUndoable"
+> & {
+  readonly picked: Attachment | null;
+  readonly onPick: (attachment: Attachment) => void;
+}) => {
   const grid = useRef<HTMLElement>(null);
   const labels = useRef<HTMLElement>(null);
 
-  const tiles: readonly GridTile[] = [
-    ...(item.kind === "text" ? [] : [{ item, kind: "own" } as const]),
-    ...item.attachments.map(
-      (attachment) => ({ attachment, kind: "attachment" }) as const
-    ),
-  ];
-
-  const pinned = tiles.find(
-    (tile) => tileKey(tile) === picked && tilePins(tile).length > 0
-  );
-
-  if (tiles.length === 0) {
+  if (picked === null) {
     return null;
   }
+
+  const pinned =
+    picked.kind === "image" && picked.pins.length > 0 ? picked : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (
@@ -1083,12 +1066,14 @@ const AttachmentsField = ({
     const next = tabTarget(
       {
         labels: tabStopsIn(labels.current),
-        pinned: pinned === undefined ? null : tiles.indexOf(pinned),
+        pinned: pinned === null ? null : item.attachments.indexOf(pinned),
         tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
           tabStopsIn
         ),
-        withPins: tiles.flatMap((tile, index) =>
-          tilePins(tile).length > 0 ? [index] : []
+        withPins: item.attachments.flatMap((attachment, index) =>
+          attachment.kind === "image" && attachment.pins.length > 0
+            ? [index]
+            : []
         ),
       },
       tabsFrom(event.target, event.shiftKey),
@@ -1107,12 +1092,12 @@ const AttachmentsField = ({
       return;
     }
 
-    const hidden = tiles[next.labelsOf];
+    const hidden = item.attachments[next.labelsOf];
 
     if (hidden !== undefined) {
       // The labels have to be on the page before one of them can take the keyboard.
       flushSync(() => {
-        setPicked(tileKey(hidden));
+        onPick(hidden);
       });
       tabStopsIn(labels.current)
         .at(next.end === "last" ? -1 : 0)
@@ -1120,87 +1105,20 @@ const AttachmentsField = ({
     }
   };
 
-  const tab = { onKeyDown, ref: labels };
-
-  const pinLabels = (tile: GridTile) => {
-    const pins = tilePins(tile);
-
-    if (tile.kind === "own") {
-      return (
-        <PinLabels
-          onEdited={(index, label) => {
-            onUndoable({ attachmentId: null, index, kind: "pinLabel", label });
-          }}
-          onOpenPins={onOpenPins}
-          onSave={(next) => {
-            onApply({ id: item.id, pins: next, type: "setPins" });
-          }}
-          pins={pins}
-          tab={tab}
-        />
-      );
-    }
-
-    const { attachment } = tile;
-
-    return (
-      <PinLabels
-        label={`Pins on ${attachmentName(attachment)}`}
-        onEdited={(index, label) => {
-          onUndoable({
-            attachmentId: attachment.id,
-            index,
-            kind: "pinLabel",
-            label,
-          });
-        }}
-        onOpenPins={() => {
-          if (attachment.kind === "image") {
-            handlers.open(attachment, true);
-          }
-        }}
-        onSave={(next) => {
-          onApply({
-            attachmentId: attachment.id,
-            id: item.id,
-            pins: next,
-            type: "setAttachmentPins",
-          });
-        }}
-        pins={pins}
-        tab={tab}
-      />
-    );
-  };
-
   return (
     <>
       <Field
-        action={
-          item.attachments.length === 0 ? null : (
-            <AttachmentCount count={item.attachments.length} />
-          )
-        }
+        action={<AttachmentCount count={item.attachments.length} />}
         icon={Attachment01Icon}
         label="Attachments"
         tab={{ onKeyDown, ref: grid }}
       >
         <AttachmentGrid
-          active={pinned === undefined ? null : tileKey(pinned)}
+          active={pinned?.id ?? null}
           handlers={{
-            dragOut: (tile) => {
-              if (tile.kind === "own") {
-                onDragOut();
-              } else {
-                handlers.dragOut(tile.attachment);
-              }
-            },
-            open: (tile) => {
-              if (tile.kind === "own") {
-                onOpenImage();
-              } else if (tile.attachment.kind === "image") {
-                handlers.open(tile.attachment);
-              }
+            dragOut: handlers.dragOut,
+            open: (attachment) => {
+              onOpenAttachment(attachment.id, false);
             },
             remove: (attachment) => {
               onApply({
@@ -1215,49 +1133,81 @@ const AttachmentsField = ({
               });
             },
           }}
-          onPick={(tile) => {
-            setPicked(tileKey(tile));
-          }}
-          tiles={tiles}
+          item={item}
+          onPick={onPick}
         />
       </Field>
-      {pinned === undefined ? null : pinLabels(pinned)}
+      {pinned === null ? null : (
+        <PinLabels
+          label={`Pins on ${attachmentName(pinned)}`}
+          onEdited={(index, label) => {
+            onUndoable({
+              attachmentId: pinned.id,
+              index,
+              kind: "pinLabel",
+              label,
+            });
+          }}
+          onOpenPins={() => {
+            onOpenAttachment(pinned.id, true);
+          }}
+          onSave={(next) => {
+            onApply({
+              attachmentId: pinned.id,
+              id: item.id,
+              pins: next,
+              type: "setAttachmentPins",
+            });
+          }}
+          pins={pinned.pins}
+          tab={{ onKeyDown, ref: labels }}
+        />
+      )}
     </>
   );
 };
 
-type ContentProps = Pick<
-  DetailsProps,
-  "editing" | "item" | "onApply" | "onEdit" | "onOpenLink" | "onStopEditing"
->;
-
-/** A text item is its text: shown as in the list, edited in place with Return. */
-const TextContent = ({
+/** The entry's words at the top: shown as in the list, edited in place with Return; with none, its name, dimmed, stands in their place. */
+const Content = ({
   editing,
   item,
   onApply,
   onEdit,
+  onHide,
   onOpenLink,
   onStopEditing,
-}: Omit<ContentProps, "item"> & {
-  readonly item: TextItem;
-}) => {
+}: Pick<
+  DetailsProps,
+  | "editing"
+  | "item"
+  | "onApply"
+  | "onEdit"
+  | "onHide"
+  | "onOpenLink"
+  | "onStopEditing"
+>) => {
   const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
+  const said = hasWords(item);
   const code = isCodeCapture(item, use(KnownEditors));
 
-  return editing ? (
-    // The same card as the words read in, so starting an edit moves nothing.
-    <div className={cn(SURFACE, "px-3 py-2.5")}>
-      <TextEditor
-        caretAt={caretAt}
-        item={item}
-        onDone={onStopEditing}
-        onSave={(text) => {
-          onApply({ id: item.id, text, type: "editText" });
-        }}
-      />
-    </div>
-  ) : (
+  if (editing) {
+    return (
+      // The same card as the words read in, so starting an edit moves nothing.
+      <div className={cn(SURFACE, "px-3 py-2.5")}>
+        <TextEditor
+          caretAt={caretAt}
+          item={item}
+          onDone={onStopEditing}
+          onHide={onHide}
+          onSave={(text) => {
+            onApply({ id: item.id, text, type: "editText" });
+          }}
+        />
+      </div>
+    );
+  }
+
+  return said ? (
     // A click on the words edits them there, as in the open row; a link still opens. Return and Esc in the editor hand the keyboard back here, where Return edits again (use-shelf-keys.ts).
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Edit in the item menu (Return) edits from the keyboard; the click only says where the caret goes.
     <div
@@ -1281,54 +1231,27 @@ const TextContent = ({
         text={item.text}
       />
     </div>
+  ) : (
+    <button
+      aria-label={addWordsLabel(item)}
+      className={cn(
+        SURFACE,
+        RING,
+        STAND_IN,
+        "w-full cursor-text px-3 py-2.5 text-left text-sm leading-snug break-words"
+      )}
+      data-row-keys
+      onClick={() => {
+        setCaretAt(null);
+        onEdit();
+      }}
+      tabIndex={-1}
+      type="button"
+    >
+      {entryName(item)}
+    </button>
   );
 };
-
-/**
- * The item's words at the top, in one box for every kind: a text item's
- * text, or the caption copied with an image or a file, whose picture or file
- * is the first tile in Attachments.
- */
-const Content = (props: ContentProps) => {
-  const { editing, item, onApply } = props;
-
-  if (item.kind === "text") {
-    return (
-      <TextContent
-        editing={editing}
-        item={item}
-        onApply={onApply}
-        onEdit={props.onEdit}
-        onOpenLink={props.onOpenLink}
-        onStopEditing={props.onStopEditing}
-      />
-    );
-  }
-
-  return (
-    <FieldBox field="Caption">
-      <AutoText
-        autoFocus={editing}
-        key={editing ? "editing" : "note"}
-        label={
-          item.kind === "image"
-            ? "Caption, copied with the image"
-            : "Caption, copied with the file"
-        }
-        max={TEXT_MAX}
-        multiline
-        onSave={(note) => {
-          onApply({ id: item.id, note, type: "editNote" });
-        }}
-        placeholder="Add a caption"
-        value={item.note}
-      />
-    </FieldBox>
-  );
-};
-
-/** A field that shows once it holds something; until then Add to item offers it. */
-type OptionalField = DetailField | "title";
 
 interface FieldSpec {
   readonly field: DetailField;
@@ -1336,11 +1259,7 @@ interface FieldSpec {
   readonly holds: (item: ShelfItem) => boolean;
 }
 
-/**
- * The optional fields, in the order details show them and Add to item
- * offers them. Title is not one: an entry's words name it, so only an image
- * or file that already has a title shows it.
- */
+/** The fields that show once they hold something, in the order details show them and Add to item offers them; until then Add to item offers each. */
 const FIELDS: readonly FieldSpec[] = [
   {
     field: "description",
@@ -1371,16 +1290,17 @@ const AddMenu = ({
   item,
   onAdd,
   onLinkWindow,
-  onOpenPins,
+  onOpenAttachment,
 }: Pick<
   DetailsProps,
-  "attachments" | "item" | "onLinkWindow" | "onOpenPins"
+  "attachments" | "item" | "onLinkWindow" | "onOpenAttachment"
 > & {
   readonly addable: readonly FieldSpec[];
   readonly onAdd: (field: DetailField) => void;
 }) => {
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
   const chosen = useRef<DetailField | null>(null);
+  const picture = firstPicture(item);
   const keys = useShortcuts();
 
   return (
@@ -1424,9 +1344,15 @@ const AddMenu = ({
         <DropdownMenuItem onSelect={onLinkWindow}>
           Link Window…
         </DropdownMenuItem>
-        {item.kind === "image" ? (
-          <DropdownMenuItem onSelect={onOpenPins}>Add Pins…</DropdownMenuItem>
-        ) : null}
+        {picture === null ? null : (
+          <DropdownMenuItem
+            onSelect={() => {
+              onOpenAttachment(picture.id, true);
+            }}
+          >
+            Add Pins…
+          </DropdownMenuItem>
+        )}
         <AttachMenuItems adders={attachments} count={item.attachments.length} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -1591,52 +1517,80 @@ const DueField = ({
 const addedText = (item: ShelfItem): string => {
   const created = new Date(item.createdAt);
 
-  const from =
-    item.kind === "text" && item.via === "selection"
-      ? " · from a selection"
-      : "";
+  const from = item.via === "selection" ? " · from a selection" : "";
 
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
 
-/** The folder a file came from, whole, from home as "~". */
-const FolderLine = ({ origin }: { readonly origin: string }) => (
-  <p className="text-muted-foreground flex min-w-0 items-start gap-1 text-xs">
-    <HugeiconsIcon className="mt-0.5 shrink-0" icon={Folder01Icon} size={12} />
-    <span className="min-w-0 wrap-anywhere">
-      {shownFolder(origin, use(HomeFolder))}
-    </span>
-  </p>
-);
+/**
+ * The folder a file came from, from home as "~", as a link that shows the
+ * file in Finder or File Explorer. On one line it loses its start, never its
+ * end, and its tooltip then gives it whole.
+ */
+const FolderLink = ({
+  onShow,
+  origin,
+}: {
+  readonly origin: string;
+  readonly onShow: () => void;
+}) => {
+  const folder = shownFolder(origin, use(HomeFolder));
+  const action = showFileAction(isMac);
+  const words = useRef<HTMLSpanElement>(null);
+  const cut = useCut(words);
+  const id = useId();
 
-/** Where the item came from (for a file, its folder, with Show in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
+  return (
+    <button
+      aria-describedby={id}
+      aria-label={action}
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
+      onClick={onShow}
+      title={
+        cut
+          ? `${tooltipText(folder, TOOLTIP_MAX - action.length - 1)}\n${action}`
+          : action
+      }
+      type="button"
+    >
+      <HugeiconsIcon className="shrink-0" icon={Folder01Icon} size={12} />
+      {/* Right to left, the line overflows at its start; the folder inside still reads left to right. */}
+      <span className="truncate text-left" dir="rtl" id={id} ref={words}>
+        <bdi dir="ltr">{folder}</bdi>
+      </span>
+    </button>
+  );
+};
+
+/** Where the item came from (for the picked attachment, its folder, which shows it in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
   onShowFile,
+  picked,
 }: {
   readonly item: ShelfItem;
+  readonly picked: Attachment | null;
   readonly onOpenLink: (url?: string) => void;
-  readonly onShowFile: () => void;
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
 }) => {
-  const origin = item.kind === "file" ? item.origin : undefined;
+  const origin = picked?.origin;
 
   return item.context === null &&
     origin === undefined &&
-    (item.kind !== "text" || item.links.length === 0) ? null : (
-    <Field
-      action={
-        origin === undefined ? null : (
-          <Button onClick={onShowFile} size="xs" variant="quiet">
-            {showFileAction(isMac)}
-          </Button>
-        )
-      }
-      icon={ArrowUpRight01Icon}
-      label="Source"
-    >
+    item.links.length === 0 ? null : (
+    <Field icon={ArrowUpRight01Icon} label="Source">
       <div className="flex flex-col gap-1">
-        {origin === undefined ? null : <FolderLine origin={origin} />}
+        {origin === undefined || picked === null ? null : (
+          <div className="flex min-w-0">
+            <FolderLink
+              onShow={() => {
+                onShowFile(picked.id);
+              }}
+              origin={origin}
+            />
+          </div>
+        )}
         {item.context === null ? null : (
           <div className="flex min-w-0">
             <SourceLine
@@ -1660,7 +1614,7 @@ const SourceField = ({
             ))}
           </ul>
         )}
-        {item.kind === "text" && item.links.length > 0 ? (
+        {item.links.length > 0 ? (
           <LinkList
             links={item.links}
             onOpenLink={onOpenLink}
@@ -1727,7 +1681,9 @@ const WindowsField = ({
 export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
   // Fields opened from Add or typed in: one stays when its words are cleared, until details close.
-  const [added, setAdded] = useState<ReadonlySet<OptionalField>>(new Set());
+  const [added, setAdded] = useState<ReadonlySet<DetailField>>(new Set());
+  // The tile last given the keyboard or a click; until then, and once it goes, the first.
+  const [pickedId, setPickedId] = useState<AttachmentId | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [stepsFocus, setStepsFocus] = useState(0);
   const [dueOpen, setDueOpen] = useState(false);
@@ -1758,17 +1714,15 @@ export const DetailsView = (props: DetailsProps) => {
 
   const current = { ...item, steps: [...steps] };
 
-  const shown = new Set<OptionalField>(
+  const shown = new Set<DetailField>(
     FIELDS.flatMap((spec) =>
       spec.holds(current) || added.has(spec.field) ? [spec.field] : []
     )
   );
 
-  if (titleOf(item) !== null || added.has("title")) {
-    shown.add("title");
-  }
+  const picked = pickedAttachment(item, pickedId);
 
-  const keep = (field: OptionalField): void => {
+  const keep = (field: DetailField): void => {
     setAdded((fields) =>
       fields.has(field) ? fields : new Set([...fields, field])
     );
@@ -1880,26 +1834,10 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onApply={props.onApply}
           onEdit={props.onEdit}
+          onHide={props.onHide}
           onOpenLink={props.onOpenLink}
           onStopEditing={props.onStopEditing}
         />
-        {shown.has("title") ? (
-          <Field icon={TextIcon} label="Title">
-            <FieldBox field="Title">
-              <AutoText
-                label="Title"
-                max={TITLE_MAX}
-                multiline={false}
-                onSave={(title) => {
-                  keep("title");
-                  props.onApply({ id: item.id, title, type: "setTitle" });
-                }}
-                placeholder="Shown as the main line"
-                value={titleOf(item) ?? ""}
-              />
-            </FieldBox>
-          </Field>
-        ) : null}
         {shown.has("description") ? (
           <Field icon={TextAlignLeftIcon} label="Description">
             <FieldBox field="Description">
@@ -1983,10 +1921,12 @@ export const DetailsView = (props: DetailsProps) => {
           attachments={props.attachments}
           item={item}
           onApply={props.onApply}
-          onDragOut={props.onDragOut}
-          onOpenImage={props.onOpenImage}
-          onOpenPins={props.onOpenPins}
+          onOpenAttachment={props.onOpenAttachment}
+          onPick={(attachment) => {
+            setPickedId(attachment.id);
+          }}
           onUndoable={props.onUndoable}
+          picked={picked}
         />
         <AddMenu
           addable={FIELDS.filter((spec) => !shown.has(spec.field))}
@@ -1994,12 +1934,13 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onAdd={open}
           onLinkWindow={props.onLinkWindow}
-          onOpenPins={props.onOpenPins}
+          onOpenAttachment={props.onOpenAttachment}
         />
         <SourceField
           item={item}
           onOpenLink={props.onOpenLink}
           onShowFile={props.onShowFile}
+          picked={picked}
         />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
         <footer className="text-muted-foreground mt-auto pt-2 text-xs">

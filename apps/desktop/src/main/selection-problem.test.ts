@@ -78,6 +78,19 @@ describe("the clipboard warning of a capture", () => {
     expect(warningToUser(PUT_BACK, false)).toBeNull();
   });
 
+  it("is none for a capture that stood back for words copied in Inset: the clipboard holds them, as the user left it", () => {
+    const superseded: SelectionResult = {
+      kind: "superseded",
+      restored: false,
+      unchecked: false,
+    };
+
+    expect([
+      selectionProblem(superseded),
+      warningToUser(superseded, false),
+    ]).toStrictEqual([null, null]);
+  });
+
   it("keeps a failed save's reason, saying the clipboard after it in the same notice", () => {
     const failed = {
       headline: "Inset couldn't save the shelf.",

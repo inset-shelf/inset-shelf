@@ -14,6 +14,7 @@ import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
 import type { AttachResult, ShotSaveTo } from "@shared/contracts";
+import { fileEntry, pictureEntry } from "@shared/fixtures/entries";
 import {
   AttachmentIdSchema,
   ATTACHMENTS_MAX,
@@ -38,7 +39,7 @@ import {
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
-import type { Shot, ShotView } from "./screenshot-saves";
+import type { Shot, ShotCaption, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
 import { createShotDrop, SHOT_NOT_ADDED } from "./shot-drop";
@@ -174,18 +175,31 @@ const setup = () => {
     type: "compose",
   });
 
-  const saves = createShotSaves<CardShot>({
-    addItem: (image, caption) =>
-      controller.apply({
+  const shotSaves = createShotSaves<CardShot>({
+    // As index.ts wires it: the entry, and its picture's attachment id.
+    addItem: (image, caption) => {
+      const attachment = AttachmentIdSchema.parse(uuid((next += 1)));
+
+      const id = controller.apply({
+        attachments: [
+          {
+            addedAt: new Date(NOW).toISOString(),
+            id: attachment,
+            image,
+            kind: "image",
+            name: "Screenshot",
+            pins: [],
+          },
+        ],
         context: null,
-        image,
-        note: caption.note,
-        pins: [],
         sectionId: caption.sectionId,
-        source: null,
-        type: "addImage",
+        text: caption.note,
+        type: "addAttached",
         via: "screenshot",
-      }),
+      });
+
+      return id === null ? null : { attachment, item: id };
+    },
     apply: (op) => {
       controller.apply(op);
     },
@@ -281,7 +295,20 @@ const setup = () => {
   });
 
   // As index.ts wires it: the card looks again after every change to the shelf or its save.
-  controller.subscribe(saves.retarget);
+  controller.subscribe(shotSaves.retarget);
+
+  /** The save path, its Add to Shelf answering with the item alone, as most cases read it. */
+  const saves = {
+    ...shotSaves,
+    addToShelf: async (
+      seq: number,
+      caption?: ShotCaption
+    ): Promise<ItemId | null> => {
+      const placed = await shotSaves.addToShelf(seq, caption);
+
+      return placed?.item ?? null;
+    },
+  };
 
   const note = ItemIdSchema.parse(noteId);
 
@@ -289,7 +316,7 @@ const setup = () => {
   const holds = (doc: ShelfDoc) => ({
     attached:
       doc.items.find((each) => each.id === note)?.attachments.length ?? 0,
-    items: doc.items.filter((each) => each.kind === "image").length,
+    items: doc.items.filter((each) => each.via === "screenshot").length,
   });
 
   return {
@@ -342,7 +369,9 @@ const setup = () => {
       run?.();
     },
     images: () =>
-      controller.snapshot().doc.items.filter((each) => each.kind === "image"),
+      controller
+        .snapshot()
+        .doc.items.filter((each) => each.via === "screenshot"),
     /** How many attachments an item holds now. */
     attachmentsOn: (id: ItemId) => controller.item(id)?.attachments.length,
     note,
@@ -390,6 +419,7 @@ const setup = () => {
     /** Where the card said its screenshot was saved, when a write other than its own save landed it. */
     saved,
     saves,
+    shotSaves,
     view: () => view,
   };
 };
@@ -436,7 +466,7 @@ describe("the screenshot card's save path", () => {
     });
 
     expect(card.images()).toMatchObject([
-      { note: "the red banner", sectionId: movers },
+      { sectionId: movers, text: "the red banner" },
     ]);
   });
 
@@ -849,7 +879,7 @@ const PIN = { label: "the red banner", x: 40, y: 60 };
 const writeOnRow = async (card: ReturnType<typeof setup>) => {
   const row = rowOf(card);
 
-  card.controller.apply({ id: row, note: "the red banner", type: "editNote" });
+  card.controller.apply({ id: row, text: "the red banner", type: "editText" });
   await card.controller.flush();
 
   return row;
@@ -881,7 +911,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // A drop on the note that reached main after the card went.
     await dropOn(card, card.note);
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.shown()).toStrictEqual({ attached: 0, items: 1 });
     expect(card.view()).toBeNull();
     expect(card.saved).toStrictEqual(["shelf"]);
@@ -912,14 +942,14 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // A drop on the note while the card still offered Retry for the row.
     await dropOn(card, card.note);
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.notices).toStrictEqual([SHOT_STAYS]);
 
     card.failWrites({ ok: true });
 
     await expect(card.saves.addToShelf(1)).resolves.toBe(row);
     expect(card.disk().at(-1)).toStrictEqual({ attached: 0, items: 1 });
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
   });
 
   it("saves the caption the card holds at Retry, in the section it names then, while its row is as the card made it", async () => {
@@ -938,7 +968,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
       card.saves.addToShelf(1, { note: " the red banner ", sectionId: first })
     ).resolves.toBe(row);
 
-    const saved = { id: row, note: "the red banner", sectionId: first };
+    const saved = { id: row, sectionId: first, text: "the red banner" };
 
     expect(card.images()).toMatchObject([saved]);
     expect(card.controller.stored(row)).toMatchObject(saved);
@@ -950,7 +980,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
 
     await card.saves.addToShelf(1, { note: "the red banner" });
 
-    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ text: "the red banner" }]);
     expect(card.view()).toMatchObject(retryOnly(card, "shelf"));
   });
 
@@ -963,7 +993,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
     await expect(
       card.saves.addToShelf(1, { note: "from the card" })
     ).resolves.toBe(row);
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
   });
 
   it("never takes off an attachment the user drew on, and Retry saves it with their marks", async () => {
@@ -1066,8 +1096,8 @@ describe("a screenshot the user or a later write touched in its place", () => {
 
     card.controller.apply({
       id: row,
-      note: "the red banner",
-      type: "editNote",
+      text: "the red banner",
+      type: "editText",
     });
     card.controller.apply({ id: row, type: "remove" });
     card.failWrites({ ok: true });
@@ -1075,7 +1105,7 @@ describe("a screenshot the user or a later write touched in its place", () => {
     // The user's own Undo of their own delete: both now hold the picture, and nothing written is lost.
     card.controller.apply({ type: "undoRemove" });
 
-    expect(card.images()).toMatchObject([{ id: row, note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ id: row, text: "the red banner" }]);
     expect(card.shown()).toStrictEqual({ attached: 1, items: 1 });
   });
 });
@@ -1198,6 +1228,21 @@ describe("a save that gave up waiting while its write was still on its way", () 
     expect(card.view()).toBeNull();
   });
 
+  it("names the item and the picture Add to Shelf made, and Retry names the same two", async () => {
+    const { card, end } = await waitedOut("shelf");
+
+    end(DISK_REFUSES);
+    await settled(card);
+
+    const retried = await card.shotSaves.addToShelf(1);
+    const row = rowOf(card);
+
+    expect(retried).toStrictEqual({
+      attachment: card.controller.item(row)?.attachments[0]?.id,
+      item: row,
+    });
+  });
+
   it("says saved once when Retry waits for that write and it lands", async () => {
     const { card, end } = await waitedOut("shelf");
     const retrying = card.saves.addToShelf(1);
@@ -1246,24 +1291,27 @@ describe("a save that gave up waiting while its write was still on its way", () 
         state: "failed",
       },
       saved: [],
-      stored: { note: "", sectionId: first },
+      stored: { sectionId: first, text: "" },
     });
 
     card.failWrites({ ok: true });
 
     await expect(card.saves.addToShelf(1, caption)).resolves.toBe(row);
-    expect(card.controller.stored(row)).toMatchObject(caption);
+    expect(card.controller.stored(row)).toMatchObject({
+      sectionId: caption.sectionId,
+      text: caption.note,
+    });
     expect(card.view()).toBeNull();
   });
 
-  it("goes once that write lands, though a title the user gave its row since is still on its way", async () => {
+  it("goes once that write lands, though a description the user gave its row since is still on its way", async () => {
     const { card, end } = await waitedOut("shelf");
     const endLater = card.holdWrite();
 
     card.controller.apply({
+      description: "Banner",
       id: rowOf(card),
-      title: "Banner",
-      type: "setTitle",
+      type: "setDescription",
     });
     end({ ok: true });
     await turn();
@@ -1875,12 +1923,12 @@ describe("a screenshot dropped on an item", () => {
       card.saves.addToShelf(1, { note: "the red banner" })
     ).resolves.toBeNull();
     expect({
-      images: card.images().map(({ id, note }) => ({ id, note })),
+      images: card.images().map(({ id, text }) => ({ id, text })),
       onNote: card.attachmentsOn(card.note),
       view: card.view(),
       written: written(card),
     }).toStrictEqual({
-      images: [{ id: row, note: "the red banner" }],
+      images: [{ id: row, text: "the red banner" }],
       onNote: 0,
       view: null,
       written: { doubled: [], last: { attached: 0, items: 1 } },
@@ -1951,12 +1999,14 @@ describe("a drop that reaches main after the composer said something newer", () 
 
     const row = rowOf(card);
 
+    const saved = { sectionId: first, text: "the red banner" };
+
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.toBe(row);
     expect({
       rows: card.images(),
       stored: card.controller.stored(row),
       view: card.view(),
-    }).toMatchObject({ rows: [newer], stored: newer, view: null });
+    }).toMatchObject({ rows: [saved], stored: saved, view: null });
   });
 
   it("makes its row with the words Add to Shelf last sent, when that press placed nothing and an older drag is dropped on the shelf", async () => {
@@ -1972,7 +2022,7 @@ describe("a drop that reaches main after the composer said something newer", () 
     card.failAttachments(null);
 
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
-    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+    expect(card.images()).toMatchObject([{ text: "the red banner" }]);
   });
 });
 
@@ -1988,7 +2038,7 @@ describe("a drop on the shelf after the composer's words changed", () => {
 
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
     expect({ rows: card.images(), view: card.view() }).toMatchObject({
-      rows: [{ note: "the red banner" }],
+      rows: [{ text: "the red banner" }],
       view: null,
     });
   });
@@ -2187,7 +2237,7 @@ describe("what a drop off any item tells who asked, Quick Capture too", () => {
     expect(card.view()).toBeNull();
   });
 
-  it("says the screenshot wasn't added when its write is refused, and the card stays to say why", async () => {
+  it("says the screenshot wasn't added when its write is refused, with the card and the drag's copy kept", async () => {
     const card = setup();
 
     await card.controller.flush();
@@ -2201,8 +2251,14 @@ describe("what a drop off any item tells who asked, Quick Capture too", () => {
       message: SHOT_NOT_ADDED,
       ok: false,
     });
-    expect({ added, save: card.view()?.save }).toMatchObject({
+    expect({
+      added,
+      copy: existsSync(file),
+      save: card.view()?.save,
+    }).toMatchObject({
       added: [],
+      // The disk doesn't hold the screenshot: the drag's copy stays, its only one outside the card.
+      copy: true,
       save: { message: "The disk is full.", state: "failed" },
     });
   });
@@ -2514,7 +2570,7 @@ describe("the card's file dropped on the shelf", () => {
       expect(added).toHaveLength(1);
     });
     expect(card.images()).toMatchObject([
-      { note: "the red banner", sectionId: movers },
+      { sectionId: movers, text: "the red banner" },
     ]);
   });
 
@@ -3358,13 +3414,9 @@ describe("a write that landed while the user had the screenshot off the shelf", 
 /** The scale of every picture of the screenshot the shelf shows, as a row or on the note. */
 const scales = (card: ReturnType<typeof setup>) =>
   [
-    ...card.images(),
+    ...card.images().flatMap((each) => each.attachments),
     ...(card.controller.item(card.note)?.attachments ?? []),
-  ].flatMap((each) =>
-    each.kind === "image" && each.image !== null
-      ? [each.image.pixelsPerDip]
-      : []
-  );
+  ].flatMap((each) => (each.kind === "image" ? [each.image.pixelsPerDip] : []));
 
 /** A card whose drop on the note gave up waiting, with the tile then removed in details: the write that holds the tile is still on its way, until `end`. */
 const tileOffWhileItsWriteIsHeld = async () => {
@@ -3825,7 +3877,7 @@ describe("a card whose composer holds words while an item holds its screenshot",
     await card.saves.addToShelf(1, { note: "Call them back" });
 
     expect({ images: card.images(), view: card.view() }).toMatchObject({
-      images: [{ note: "Call them back" }],
+      images: [{ text: "Call them back" }],
       view: null,
     });
   });
@@ -3839,34 +3891,20 @@ describe("a card whose composer holds words while an item holds its screenshot",
     await card.saves.addToShelf(1, { note: "the red banner" });
 
     expect({ images: card.images(), view: card.view() }).toMatchObject({
-      images: [{ note: "the red banner" }],
+      images: [{ text: "the red banner" }],
       view: null,
     });
   });
 });
 
 const picture = (note: string, title: string | null = null) => ({
-  item: {
-    attachments: [],
-    color: null,
-    context: null,
+  item: pictureEntry({
     createdAt: "2026-11-25T13:02:00.000Z",
-    description: "",
-    done: false,
-    due: null,
-    id: ItemIdSchema.parse(uuid(40)),
-    image: { file: "a.png", heightPx: 10, pixelsPerDip: 1, widthPx: 10 },
-    kind: "image" as const,
-    links: [],
+    id: uuid(40),
     note,
-    pins: [],
-    sectionId: SectionIdSchema.parse(uuid(1)),
-    source: null,
-    steps: [],
+    sectionId: uuid(1),
     title,
-    via: "screenshot" as const,
-    windows: [],
-  },
+  }),
 });
 
 describe(cardLabel, () => {
@@ -3879,6 +3917,36 @@ describe(cardLabel, () => {
         ({ item }) => cardLabel(item)
       )
     ).toStrictEqual(["Login error", "the red banner", `Screenshot ${time}`]);
+  });
+
+  it("names a picture by all its words, title and caption alike", () => {
+    expect(cardLabel(picture("the red banner", "Login error").item)).toBe(
+      "Login error\nthe red banner"
+    );
+  });
+
+  it("names a picture added from a file by that file's name, with no time", () => {
+    const item = pictureEntry({
+      createdAt: "2026-11-25T13:02:00.000Z",
+      fileName: "floor-plan.png",
+      id: uuid(41),
+      sectionId: uuid(1),
+      via: "paste",
+    });
+
+    expect(cardLabel(item)).toBe("floor-plan.png");
+  });
+
+  it("names a file with no words by its name", () => {
+    expect(
+      cardLabel(
+        fileEntry({
+          file: { bytes: 10, name: "offer.pdf", stored: `${uuid(60)}.pdf` },
+          id: uuid(42),
+          sectionId: uuid(1),
+        })
+      )
+    ).toBe("offer.pdf");
   });
 });
 

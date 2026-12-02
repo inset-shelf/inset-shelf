@@ -1,5 +1,12 @@
 import type { NotSavedItem, ShelfStatus, ShelfView } from "@shared/contracts";
-import { applyOp, isArchived, storedFilesOf, UNDO_MAX } from "@shared/shelf";
+import {
+  applyOp,
+  attachmentFiles,
+  isArchived,
+  storedFilesOf,
+  UNDO_MAX,
+  windowFiles,
+} from "@shared/shelf";
 import type {
   Attachment,
   ItemId,
@@ -102,14 +109,11 @@ export interface ShelfController {
 }
 
 /** Typing saves after a pause; everything else at once. */
-const TYPED: ReadonlySet<string> = new Set([
+const TYPED: ReadonlySet<string> = new Set<(ShelfOp | MainOp)["type"]>([
   "editText",
-  "editNote",
-  "setTitle",
   "setDescription",
   "setSteps",
   "describeWindow",
-  "setPins",
   "setAttachmentPins",
 ]);
 
@@ -134,6 +138,27 @@ interface RemovedAttachment {
 
 /** Attachments removed in details that can still come back; their files stay until the shelf is next opened. */
 const REMOVED_ATTACHMENTS_MAX = 20;
+
+/** A removal a restore puts back. */
+type Restoring =
+  | { readonly kind: "window"; readonly removed: RemovedWindow }
+  | { readonly kind: "attachment"; readonly removed: RemovedAttachment };
+
+/** The op that puts a removed window or attachment back where it was. */
+const putBack = (restoring: Restoring): MainOp =>
+  restoring.kind === "window"
+    ? {
+        id: restoring.removed.itemId,
+        index: restoring.removed.index,
+        type: "insertWindow",
+        window: restoring.removed.window,
+      }
+    : {
+        attachment: restoring.removed.attachment,
+        id: restoring.removed.itemId,
+        index: restoring.removed.index,
+        type: "insertAttachment",
+      };
 
 const byId = (doc: ShelfDoc): ReadonlyMap<ItemId, ShelfItem> =>
   new Map(doc.items.map((item) => [item.id, item]));
@@ -322,15 +347,19 @@ export const createShelfController = (
       setStatus({ saveError: null });
     }
 
-    // A file the saved shelf, the shown shelf, a Discard's saved version or a deleted item Undo can still bring back names stays: Discard changes can bring back an image's old picture while this write was on its way.
-    const used = new Set(
-      [
+    // A file the saved shelf, the shown shelf, a Discard's saved version or anything Undo can still bring back (a deleted item, a removed attachment or window) names stays: Discard changes can bring back an image's old picture while this write was on its way.
+    const used = new Set([
+      ...[
         ...snapshot.items,
         ...doc.items,
         ...[...kept.values()].map((e) => e.item),
         ...pending.map((removed) => removed.item),
-      ].flatMap(storedFilesOf)
-    );
+      ].flatMap(storedFilesOf),
+      ...removedAttachments.flatMap((removed) =>
+        attachmentFiles(removed.attachment)
+      ),
+      ...removedWindows.flatMap((removed) => windowFiles(removed.window)),
+    ]);
 
     await Promise.all(
       deletable
@@ -388,10 +417,54 @@ export const createShelfController = (
     return true;
   };
 
-  /** removeWindow remembers the window; restoreWindow puts it back where it was. */
-  const windowOp = (op: ShelfOp | MainOp): ShelfOp | MainOp | null => {
+  /** The latest removal remembered of the window or attachment a restore asks for. */
+  const restoring = (op: ShelfOp | MainOp): Restoring | null => {
+    if (op.type === "restoreWindow") {
+      const removed = removedWindows.findLast(
+        (candidate) =>
+          candidate.itemId === op.id && candidate.window.id === op.windowId
+      );
+
+      return removed === undefined ? null : { kind: "window", removed };
+    }
+
+    if (op.type === "restoreAttachment") {
+      const removed = removedAttachments.findLast(
+        (candidate) =>
+          candidate.itemId === op.id &&
+          candidate.attachment.id === op.attachmentId
+      );
+
+      return removed === undefined ? null : { kind: "attachment", removed };
+    }
+
+    return null;
+  };
+
+  /**
+   * Remembers what a removal took from `before`, once the shelf shows it
+   * gone, and forgets a removal once it is back: a removal that was refused,
+   * or a restore that put nothing back, leaves the list as it was.
+   */
+  const remember = (
+    op: ShelfOp | MainOp,
+    before: ShelfDoc,
+    restored: Restoring | null
+  ): void => {
+    if (restored?.kind === "window") {
+      removedWindows = removedWindows.filter(
+        (candidate) => candidate !== restored.removed
+      );
+    }
+
+    if (restored?.kind === "attachment") {
+      removedAttachments = removedAttachments.filter(
+        (candidate) => candidate !== restored.removed
+      );
+    }
+
     if (op.type === "removeWindow") {
-      const item = doc.items.find((candidate) => candidate.id === op.id);
+      const item = before.items.find((candidate) => candidate.id === op.id);
 
       const index =
         item?.windows.findIndex((window) => window.id === op.windowId) ?? -1;
@@ -404,39 +477,10 @@ export const createShelfController = (
           { index, itemId: op.id, window },
         ].slice(-REMOVED_WINDOWS_MAX);
       }
-
-      return op;
     }
 
-    if (op.type !== "restoreWindow") {
-      return op;
-    }
-
-    const removed = removedWindows.find(
-      (candidate) =>
-        candidate.itemId === op.id && candidate.window.id === op.windowId
-    );
-
-    if (removed === undefined) {
-      return null;
-    }
-
-    removedWindows = removedWindows.filter(
-      (candidate) => candidate !== removed
-    );
-
-    return {
-      id: removed.itemId,
-      index: removed.index,
-      type: "insertWindow",
-      window: removed.window,
-    };
-  };
-
-  /** removeAttachment remembers the attachment; restoreAttachment puts it back where it was. */
-  const attachmentOp = (op: ShelfOp | MainOp): ShelfOp | MainOp | null => {
     if (op.type === "removeAttachment") {
-      const item = doc.items.find((candidate) => candidate.id === op.id);
+      const item = before.items.find((candidate) => candidate.id === op.id);
 
       const index =
         item?.attachments.findIndex(
@@ -451,34 +495,7 @@ export const createShelfController = (
           { attachment, index, itemId: op.id },
         ].slice(-REMOVED_ATTACHMENTS_MAX);
       }
-
-      return op;
     }
-
-    if (op.type !== "restoreAttachment") {
-      return op;
-    }
-
-    const removed = removedAttachments.find(
-      (candidate) =>
-        candidate.itemId === op.id &&
-        candidate.attachment.id === op.attachmentId
-    );
-
-    if (removed === undefined) {
-      return null;
-    }
-
-    removedAttachments = removedAttachments.filter(
-      (candidate) => candidate !== removed
-    );
-
-    return {
-      attachment: removed.attachment,
-      id: removed.itemId,
-      index: removed.index,
-      type: "insertAttachment",
-    };
   };
 
   const persisted = async (rev: number): Promise<WriteResult> => {
@@ -537,13 +554,9 @@ export const createShelfController = (
 
   return {
     apply: (requested) => {
-      const windowed = windowOp(requested);
-      const op = windowed === null ? null : attachmentOp(windowed);
-
-      if (op === null) {
-        return null;
-      }
-
+      // Only main remembers what was removed, so a restore asks for it here; with nothing remembered, the restore changes nothing.
+      const back = restoring(requested);
+      const op = back === null ? requested : putBack(back);
       const result = applyOp(doc, op, deps.env, pending);
 
       const pendingArchived =
@@ -555,6 +568,7 @@ export const createShelfController = (
         return null;
       }
 
+      remember(op, doc, back);
       ({ doc } = result);
 
       version += 1;
