@@ -13242,6 +13242,19 @@ const sourceOnlyRows = async (page: Page): Promise<string | null> => {
     }
   }
 
+  // A closed row's picture keeps its size when the row has one line of words.
+  for (const height of await page
+    .locator("[data-item-id]:not([aria-current]) [data-row-preview]")
+    .evaluateAll((pictures) =>
+      pictures.map((each) => each.getBoundingClientRect().height)
+    )) {
+    if (height < 48) {
+      problems.push(
+        `a one-line row's picture is ${height.toFixed(1)} px tall, under 48 px`
+      );
+    }
+  }
+
   const source = item(page, 1300).locator("[data-coach=item-source]");
 
   const line = await source.evaluate((element) => ({
