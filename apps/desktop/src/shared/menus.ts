@@ -1,4 +1,9 @@
-import { CODE_EDITORS, codeAction, codeWay } from "./code-editors";
+import {
+  CODE_EDITORS,
+  codeAction,
+  codeWay,
+  isCodeCapture,
+} from "./code-editors";
 import type { CodeEditor } from "./code-editors";
 import { tagOf } from "./colors";
 import { resolveShortcuts } from "./keybindings";
@@ -293,14 +298,16 @@ const copySource = (item: ShelfItem): readonly MenuEntry[] =>
         },
       ];
 
-/** ⌥⌘C in every Inset app; shown only where it copies more than Copy does. */
+/** ⌥⌘C in every Inset app; shown only where it copies more than Copy does, as code under its file does. */
 const copyDetails = (
   item: ShelfItem,
-  keys: ShortcutMap
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[]
 ): readonly MenuEntry[] =>
   hasDetails(item) ||
   hasAttachments(item) ||
-  (item.context?.url ?? null) !== null
+  (item.context?.url ?? null) !== null ||
+  (item.kind === "text" && isCodeCapture(item, editors))
     ? [
         {
           ...keyOf(keys, "copyDetails"),
@@ -387,7 +394,7 @@ export const itemMenu = (
     kind: "choice",
     label: "Copy",
   },
-  ...copyDetails(item, keys),
+  ...copyDetails(item, keys, editors),
   ...copyWithLink(item),
   ...copySource(item),
   SEPARATOR,
