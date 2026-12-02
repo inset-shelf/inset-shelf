@@ -71,6 +71,7 @@ import {
 } from "./attach-files";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
+import { ChatLookups } from "./chat-lookups";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -2478,7 +2479,9 @@ export const ShelfApp = () => {
   return view === null ? null : (
     <HomeFolder value={view.home ?? null}>
       <KnownEditors value={view.editors ?? CODE_EDITORS}>
-        <Shelf view={view} />
+        <ChatLookups value={view.chatLookups ?? false}>
+          <Shelf view={view} />
+        </ChatLookups>
       </KnownEditors>
     </HomeFolder>
   );

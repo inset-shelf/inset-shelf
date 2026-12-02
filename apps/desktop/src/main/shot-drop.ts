@@ -56,6 +56,9 @@ interface Claimed {
   readonly png: Uint8Array;
 }
 
+/** What a drop off any item answers when a drag's file didn't get its place on the shelf: the card, or a notice, has said why. */
+export const SHOT_NOT_ADDED = "The screenshot couldn’t be added.";
+
 /** What the shelf's drop says when a drag's file went the card's way: nothing, and no Undo. */
 const NOTHING: AttachResult = { attached: [], message: null };
 
@@ -128,24 +131,18 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
     return { cards, plain };
   };
 
-  /** Runs what a drop does after the shelf has its reply: whatever throws on the way is said once, and never escapes main's handler. */
-  const settle = (run: () => Promise<void>): void => {
-    void (async () => {
-      try {
-        await run();
-      } catch (error) {
-        deps.dropFailed(errorMessage(error));
-      }
-    })();
-  };
-
-  /** The card's add for its file: the card says how it went, and the user hears where it is. */
-  const land = (
+  /**
+   * The card's add for its file: the card says how it went, and the user
+   * hears where it is. True once the screenshot is saved in the place this
+   * drop gave it. Whatever throws on the way is said once, counts as not
+   * saved, and never escapes main's handler.
+   */
+  const land = async (
     to: ShotSaveTo,
     claimed: Claimed,
     add: () => Promise<ItemId | null>
-  ): void => {
-    settle(async () => {
+  ): Promise<boolean> => {
+    try {
       deps.dropped(to);
 
       const id = await add();
@@ -155,7 +152,26 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
       if (id !== null) {
         deps.added(to, id);
       }
-    });
+
+      return id !== null;
+    } catch (error) {
+      deps.dropFailed(errorMessage(error));
+
+      return false;
+    }
+  };
+
+  /** Files from outside dropped off any item, the shelf's plain route. Whatever throws on the way is said once, and never escapes main's handler. */
+  const addPlain = async (paths: readonly string[]): Promise<ActionResult> => {
+    try {
+      return await deps.addFiles(paths);
+    } catch (error) {
+      const why = errorMessage(error);
+
+      deps.dropFailed(why);
+
+      return { message: why, ok: false };
+    }
   };
 
   const staged = (shot: S, folder: string): string | null => {
@@ -194,7 +210,7 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
       return { file, shot };
     },
 
-    /** Files dropped on an item: each drag's file attached through its screenshot's own add, the rest attached as files. */
+    /** Files dropped on an item: each drag's file attached through its screenshot's own add, after the shelf has its reply, the rest attached as files. */
     onItem: async (
       id: ItemId,
       paths: readonly string[]
@@ -202,7 +218,7 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
       const { cards, plain } = sort(paths);
 
       for (const claimed of cards) {
-        land(
+        void land(
           "item",
           claimed,
           async () => await claimed.copy.drop.onItem(id, claimed.png)
@@ -214,32 +230,36 @@ export const createShotDrop = <S extends NamedShot>(deps: ShotDropDeps<S>) => {
         : await deps.attachFiles(id, plain);
     },
 
-    /** Files dropped on the shelf off any item: each drag's file through its screenshot's Add to Shelf, the rest as new items. */
+    /**
+     * Files dropped on the shelf off any item: each drag's file through its
+     * screenshot's Add to Shelf, the rest as new items. The answer waits for
+     * both, as long as the card waits for its save: Quick Capture reads it to
+     * say a drop failed, and keeps what it holds.
+     */
     onShelf: async (paths: readonly string[]): Promise<ActionResult> => {
       const { cards, plain } = sort(paths);
 
-      for (const claimed of cards) {
-        land(
-          "shelf",
-          claimed,
-          async () => await claimed.copy.drop.onShelf(claimed.png)
-        );
+      const landing = cards.map(
+        async (claimed) =>
+          await land(
+            "shelf",
+            claimed,
+            async () => await claimed.copy.drop.onShelf(claimed.png)
+          )
+      );
+
+      const files: ActionResult =
+        plain.length > 0 || cards.length === 0
+          ? await addPlain(plain)
+          : { ok: true };
+
+      const saved = await Promise.all(landing);
+
+      if (!files.ok || saved.every(Boolean)) {
+        return files;
       }
 
-      if (cards.length > 0 && plain.length === 0) {
-        return { ok: true };
-      }
-
-      // Whatever throws on the way is said once, and never escapes main's handler.
-      try {
-        return await deps.addFiles(plain);
-      } catch (error) {
-        const why = errorMessage(error);
-
-        deps.dropFailed(why);
-
-        return { message: why, ok: false };
-      }
+      return { message: SHOT_NOT_ADDED, ok: false };
     },
 
     /** At quit: each drag's file still as it was written goes; one the user edited in another app stays theirs. */
