@@ -122,7 +122,8 @@ import type {
   WebContents,
 } from "electron";
 
-import { addedNotice } from "./added-file";
+import { addedNotice, noticeText } from "./added-file";
+import type { AddedNotice } from "./added-file";
 import { appMenuTemplate, HELP_URL, PRIVACY_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
 import { attachResult, createAttachments } from "./attachments";
@@ -202,7 +203,8 @@ import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
-import type { CopiedSelection, SelectionResult } from "./selection";
+import type { CopiedSelection } from "./selection";
+import { selectionProblem, warningToUser } from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
@@ -309,47 +311,6 @@ const trayIconPath = (): string => {
       ? "tray-on-dark.png"
       : "tray.png"
   );
-};
-
-/** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
-const selectionProblem = (result: SelectionResult): string | null => {
-  if (result.kind === "unverified") {
-    if (result.which === "original") {
-      return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";
-    }
-
-    return result.restored
-      ? "Inset couldn't check that selection for passwords, so it wasn’t captured."
-      : "Inset couldn't check that selection for passwords, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the selection.";
-  }
-
-  if (result.kind === "concealed") {
-    if (result.which === "original") {
-      return "The clipboard holds something marked private, such as a password, so Inset left it alone and copied nothing. Try again once it has cleared.";
-    }
-
-    return result.restored
-      ? "That selection is marked private, such as a password, so it wasn’t captured."
-      : "That selection is marked private, such as a password, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the private selection.";
-  }
-
-  if (result.kind === "moved") {
-    return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
-  }
-
-  if (result.unchecked) {
-    return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
-  }
-
-  if (!result.restored) {
-    return result.kind === "busy"
-      ? "Another app kept the clipboard busy, so your selection wasn't copied and the clipboard couldn't be put back."
-      : "The clipboard could not be put back after copying your selection.";
-  }
-
-  return result.kind === "busy"
-    ? "Another app was using the clipboard, so your selection wasn't copied. Try again."
-    : null;
 };
 
 const excerpt = (text: string, max = TOAST_EXCERPT): string => {
@@ -1623,7 +1584,7 @@ const start = async (): Promise<void> => {
     tried: number,
     problems: readonly string[],
     noun: "file" | "picture" = "file"
-  ): Promise<void> => {
+  ): Promise<AddedNotice> => {
     if (added > 0) {
       const written = await withinWait(
         controller.persisted(controller.snapshot().rev),
@@ -1633,23 +1594,31 @@ const start = async (): Promise<void> => {
       if (!written.ok) {
         notify(written.message, "failed");
 
-        return;
+        return { headline: written.message, reasons: [], tone: "failed" };
       }
     }
 
-    const { message, tone } = addedNotice(added, tried, problems, noun);
+    const notice = addedNotice(added, tried, problems, noun);
 
-    notify(message, tone);
+    notify(noticeText(notice), notice.tone);
+
+    return notice;
   };
 
   /**
    * Adds files in the order given; the last one added is shown, and a notice
    * says how it went. Fails, naming each file that couldn't be added, when
-   * any couldn't. `added` counts the files the shelf took.
+   * any couldn't. `added` counts the files the shelf took, and `notice` is
+   * what the user was told, null when there was nothing to add.
    */
   const addFiles = async (
     paths: readonly string[]
-  ): Promise<ActionResult & { readonly added: number }> => {
+  ): Promise<
+    ActionResult & {
+      readonly added: number;
+      readonly notice: AddedNotice | null;
+    }
+  > => {
     const prepared = await attachments.prepareItems(paths);
     let lastId: ItemId | null = null;
     let added = 0;
@@ -1674,22 +1643,27 @@ const start = async (): Promise<void> => {
       "problem" in op ? [op.problem] : []
     );
 
-    if (prepared.length > 0) {
-      await noticeAdded(added, prepared.length, problems);
-    }
+    const notice =
+      prepared.length > 0
+        ? await noticeAdded(added, prepared.length, problems)
+        : null;
 
     return problems.length === 0
-      ? { added, ok: true }
-      : { added, message: problems.join(" "), ok: false };
+      ? { added, notice, ok: true }
+      : { added, message: problems.join(" "), notice, ok: false };
   };
 
-  /** Files selected in Explorer or Finder are saved as dropping them on the shelf would. */
-  const saveSelectedFiles = async (paths: readonly string[]): Promise<void> => {
-    const { added } = await addFiles(paths);
+  /** Files selected in Explorer or Finder are saved as dropping them on the shelf would; resolves to the notice the user was told. */
+  const saveSelectedFiles = async (
+    paths: readonly string[]
+  ): Promise<AddedNotice | null> => {
+    const { added, notice } = await addFiles(paths);
 
     if (added > 0) {
       tutorial.complete(SHELF_TASK_IDS.doubleShift);
     }
+
+    return notice;
   };
 
   const keyMonitor = createKeyMonitor();
@@ -2161,6 +2135,15 @@ const start = async (): Promise<void> => {
         controller.setStatus({ problem });
       }
 
+      /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
+      const warn = (shown: AddedNotice | null): void => {
+        const warning = warningToUser(result, shelf.isVisible(), shown);
+
+        if (warning !== null) {
+          notify(warning.message, warning.tone);
+        }
+      };
+
       if (result.kind === "busy") {
         return;
       }
@@ -2174,16 +2157,21 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
+        // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
+        warn(null);
         openCapture(null);
 
         return;
       }
 
       if (result.kind === "files") {
-        await saveSelectedFiles(result.paths);
+        warn(await saveSelectedFiles(result.paths));
 
         return;
       }
+
+      // Quick Capture saves it later: with the shelf hidden, a clipboard problem is told now, not left in the banner.
+      warn(null);
 
       const { context } = await front;
 
