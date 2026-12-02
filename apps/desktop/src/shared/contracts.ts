@@ -115,6 +115,8 @@ export interface ShelfView {
   readonly home?: string;
   /** The code editors main knows, whose items open their file on a click; absent, the registry's own. */
   readonly editors?: readonly CodeEditor[];
+  /** Whether main looks up chat titles and links (the setting): only then does a ChatGPT item kept by its title alone offer its thread. Absent, it does not. */
+  readonly chatLookups?: boolean;
 }
 
 /** The open items from the window the shelf opened beside (src/shared/recall.ts). */
