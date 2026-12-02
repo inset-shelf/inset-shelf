@@ -63,8 +63,8 @@ globalThis.__applied = [];
 
 // `menuKeys`: macOS's menu bar, which Electron hands every key down a page leaves unhandled
 // (WebContents::PlatformHandleKeyboardEvent). Each is a plain key of the real menu (src/main/app-menu.ts)
-// that types a character, with the command main sends the shelf for it. Main shows the shelf to run it,
-// so the pill's why field gives way. Checked once the page's own listeners have had the key.
+// that types a character, with the command main sends the shelf for it. Checked once the page's own
+// listeners have had the key.
 if (data?.menuKeys !== undefined) {
   window.addEventListener("keydown", (event) => {
     const entry = data.menuKeys.find(
@@ -85,12 +85,7 @@ if (data?.menuKeys !== undefined) {
       }
 
       globalThis.__calls.push({ arg: entry.command, call: "menuKey" });
-
-      if (page === "toast") {
-        globalThis.__emit("view", null);
-      } else {
-        globalThis.__emit("command", entry.command);
-      }
+      globalThis.__emit("command", entry.command);
     }, 0);
   });
 }
@@ -701,27 +696,7 @@ if (page === "toast") {
       hover: nothing,
       on,
       open: logged("open", nothing),
-      // Say why: main answers a ready field by showing its caret.
-      cancelWhy: logged("cancelWhy", nothing),
       dismiss: logged("dismiss", nothing),
-      // `whySaves`: main answers Return with the words on their way to the disk, as the pill's write state shows them.
-      saveWhy: logged("saveWhy", (sent) => {
-        if (data.whySaves === true) {
-          globalThis.__emit("view", {
-            ...data.view,
-            phase: "saving",
-            seq: sent.seq,
-            text: sent.text.trim(),
-          });
-        }
-      }),
-      why: logged("why", nothing),
-      whyInput: logged("whyInput", nothing),
-      whyReady: logged("whyReady", (seq) => {
-        if (data.view?.kind === "why" && data.view.phase === "taking") {
-          globalThis.__emit("view", { ...data.view, phase: "typing", seq });
-        }
-      }),
     },
     nothing
   );

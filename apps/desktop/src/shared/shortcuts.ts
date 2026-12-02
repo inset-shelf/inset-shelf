@@ -64,23 +64,11 @@ export const shortcutSheet = (
 
   const click = mac ? "⌘-click" : "Ctrl+click";
   const rangeClick = mac ? "⇧-click" : "Shift+click";
-  const capture = keys.captureSelection;
-
-  // The capture keys pressed again while a saved notice shows open its why field.
-  const again: readonly ShortcutRow[] =
-    capture === null
-      ? []
-      : [
-          {
-            keys: [`${bindingText(capture, mac)} again`],
-            label: "Say why, while its notice shows",
-          },
-        ];
 
   return [
     {
       note: "Works in every app",
-      rows: [own("captureSelection"), ...again, own("toggleShelf")],
+      rows: [own("captureSelection"), own("toggleShelf")],
       title: "Global",
     },
     {

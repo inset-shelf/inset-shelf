@@ -35,7 +35,7 @@ import type { NoticeFate } from "../../src/shared/notice-fate.ts";
 const root = path.resolve(import.meta.dirname, "../..");
 const mode = process.argv[2] === "packaged" ? "packaged" : "dev";
 
-/** A trial name (`reopen`, `say-why`, `recall`, `card`, `code`, `reroute`, …: see `main`) runs only that trial (README.md, Testing). */
+/** A trial name (`reopen`, `second-tap`, `recall`, `card`, `code`, `reroute`, …: see `main`) runs only that trial (README.md, Testing). */
 const only = process.argv[3] ?? "";
 
 const packagedApp = path.join(
@@ -896,7 +896,7 @@ const checkSelection = async (): Promise<void> => {
     pbpaste().slice(0, 40)
   );
 
-  // Once the capture notice has gone: while it shows, a Double Shift on the same text opens its why field.
+  // Once the capture notice has gone.
   await delay(3000);
 
   const right = events().length;
@@ -4069,8 +4069,6 @@ const checkCopyAttachments = async (): Promise<void> => {
   shelfShot("copy-attachments");
 };
 
-// Say why (src/shared/pill.ts): Double Shift opens Quick Capture, whose Return saves the selection; a second Double Shift while its notice shows opens a field in the notice; Return saves it.
-
 /**
  * Captures the selection as a user does: Double Shift opens Quick Capture,
  * and Return there saves it. Resolves with the item's event once added.
@@ -4088,309 +4086,7 @@ const captureSelected = async (mark: number) => {
   return await waitFor("itemAdded", mark);
 };
 
-/** What the source app's text view holds now. */
-const sourceText = (): string =>
-  jxa(`const area = Application("System Events").processes.byName("source").windows().flatMap((w) => w.entireContents()).find((e) => { try { return e.role() === "AXTextArea"; } catch { return false; } });
-    area ? String(area.value()) : "";`);
-
 const itemWith = (text: string) => items().filter((item) => item.text === text);
-
-const RETURN = "36";
-const ESCAPE = "53";
-
-/**
- * One say-why trial: capture, Double Shift again, type a why and Return,
- * then type into the source. Passes only when the why reached the item and
- * no key leaked either way: none into the source while the field had the
- * keyboard, none into the field after it gave it back.
- */
-const sayWhyTrial = async (
-  n: number,
-  window: { readonly fullScreen?: boolean } = {}
-): Promise<string | null> => {
-  const text = `Why trial ${n} sentence`;
-
-  if (!(await showSource(text, "all", window))) {
-    return `the source app is not in front (${frontmost()})`;
-  }
-
-  const mark = events().length;
-
-  if ((await captureSelected(mark)) === undefined) {
-    return "the capture added no item";
-  }
-
-  const second = events().length;
-
-  guardedKeys(() => {
-    input("double-shift");
-  });
-
-  const opened = await waitFor("whyOpened", second, Date.now() + 3000);
-
-  if (opened === undefined) {
-    const fellBack = events()
-      .slice(second)
-      .some((event) => event.event === "whyFallback");
-
-    return fellBack
-      ? "the field didn't get the keyboard: the shelf opened at the description"
-      : "the field never opened";
-  }
-
-  if (frontmost() !== "source") {
-    return `the app in front changed to ${frontmost()}`;
-  }
-
-  guardedKeys(() => {
-    input("type", "because");
-    input("key", RETURN);
-  });
-
-  if ((await waitFor("whySaved", second, Date.now() + 3000)) === undefined) {
-    return "Return saved nothing";
-  }
-
-  await delay(400);
-
-  const [saved, ...duplicates] = itemWith(text);
-
-  if (saved?.description !== "because" || duplicates.length > 0) {
-    return `the item holds ${JSON.stringify(saved?.description)}, ${duplicates.length} duplicates`;
-  }
-
-  if (sourceText() !== text) {
-    return `a key leaked into the source: ${JSON.stringify(sourceText())}`;
-  }
-
-  guardedKeys(() => {
-    input("type", "x");
-  });
-  await delay(400);
-
-  if (!sourceText().includes("x")) {
-    return `the keyboard didn't come back: the source holds ${JSON.stringify(sourceText())}`;
-  }
-
-  return itemWith(text)[0]?.description === "because"
-    ? null
-    : "a key after Return reached the field";
-};
-
-/**
- * Say why on a disk that refuses the why's write (INSET_FAIL_NEXT_WRITE=2:
- * the capture's write lands, the why's fails): Return gives the keyboard
- * back at once, so a key pressed with it reaches the source while the notice
- * offers the words again. A second Double Shift then writes them, once,
- * without opening the field or taking a key.
- */
-const checkSayWhyFailed = async (): Promise<void> => {
-  await hideShelf();
-
-  const text = "Why trial failing disk sentence";
-
-  if (!(await showSource(text, "all"))) {
-    record("say why on a failing disk", false, `front: ${frontmost()}`);
-
-    return;
-  }
-
-  const mark = events().length;
-
-  await captureSelected(mark);
-
-  const second = events().length;
-
-  guardedKeys(() => {
-    input("double-shift");
-  });
-  await waitFor("whyOpened", second, Date.now() + 3000);
-  // The x replaces the selection, so the second Double Shift below copies nothing.
-  guardedKeys(() => {
-    input("type", "because");
-    input("key", RETURN);
-    input("type", "x");
-  });
-
-  const refused = await waitFor("whyNotSaved", second, Date.now() + 5000);
-
-  await delay(400);
-  record(
-    "say why: a failed write still gives the keyboard back on Return, and nothing is on disk",
-    refused !== undefined &&
-      sourceText().includes("x") &&
-      itemWith(text)[0]?.description === "",
-    JSON.stringify({
-      description: itemWith(text)[0]?.description,
-      refused: refused !== undefined,
-      source: sourceText(),
-    })
-  );
-
-  // The notice offers the words again: Double Shift takes the offer.
-  const third = events().length;
-
-  guardedKeys(() => {
-    input("double-shift");
-  });
-
-  const saved = await waitFor("whySaved", third, Date.now() + 5000);
-
-  await delay(400);
-  guardedKeys(() => {
-    input("type", "y");
-  });
-  await delay(400);
-  record(
-    "say why: Double Shift after a failed write saves the words once and takes no key",
-    saved !== undefined &&
-      itemWith(text)[0]?.description === "because" &&
-      sourceText().includes("y") &&
-      !events()
-        .slice(third)
-        .some((event) => event.event === "whyOpened"),
-    JSON.stringify({
-      description: itemWith(text)[0]?.description,
-      source: sourceText(),
-    })
-  );
-};
-
-const SAY_WHY_TRIALS = 20;
-
-const checkSayWhy = async (): Promise<void> => {
-  // The notice that offers the why field shows only while the shelf is hidden.
-  await hideShelf();
-
-  const failures: string[] = [];
-
-  for (let n = 1; n <= SAY_WHY_TRIALS; n += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one trial at a time on the one desktop.
-    const failed = await sayWhyTrial(n);
-
-    if (failed !== null) {
-      failures.push(`${n}: ${failed}`);
-    }
-  }
-
-  record(
-    `say why: Return saves the why and gives the keyboard back, ${SAY_WHY_TRIALS - failures.length} of ${SAY_WHY_TRIALS}`,
-    failures.length === 0,
-    failures.join("; ")
-  );
-
-  // Esc: the capture stays, nothing is saved, the keyboard comes back.
-  const escText = "Why trial Esc sentence";
-
-  if (await showSource(escText, "all")) {
-    const mark = events().length;
-
-    await captureSelected(mark);
-
-    const second = events().length;
-
-    guardedKeys(() => {
-      input("double-shift");
-    });
-    await waitFor("whyOpened", second, Date.now() + 3000);
-    guardedKeys(() => {
-      input("type", "nope");
-      input("key", ESCAPE);
-    });
-    await delay(400);
-    guardedKeys(() => {
-      input("type", "x");
-    });
-    await delay(400);
-    record(
-      "say why: Esc saves nothing and gives the keyboard back",
-      itemWith(escText)[0]?.description === "" && sourceText().includes("x"),
-      JSON.stringify({
-        description: itemWith(escText)[0]?.description,
-        source: sourceText(),
-      })
-    );
-  }
-
-  // A key pressed right after Return, while the words are written, lands in the source.
-  const burstText = "Why trial burst sentence";
-
-  if (await showSource(burstText, "all")) {
-    const mark = events().length;
-
-    await captureSelected(mark);
-
-    const second = events().length;
-
-    guardedKeys(() => {
-      input("double-shift");
-    });
-    await waitFor("whyOpened", second, Date.now() + 3000);
-    guardedKeys(() => {
-      input("type", "because");
-      input("key", RETURN);
-      input("type", "z");
-    });
-    await waitFor("whySaved", second, Date.now() + 5000);
-    await delay(400);
-    record(
-      "say why: a key pressed with Return reaches the source, and the words are saved",
-      sourceText().includes("z") &&
-        itemWith(burstText)[0]?.description === "because",
-      JSON.stringify({
-        description: itemWith(burstText)[0]?.description,
-        source: sourceText(),
-      })
-    );
-  }
-
-  // Unused: a capture with no second Double Shift costs nothing.
-  const plainText = "Why trial unused sentence";
-
-  if (await showSource(plainText, "all")) {
-    const mark = events().length;
-
-    await captureSelected(mark);
-    await delay(3000);
-    guardedKeys(() => {
-      input("type", "x");
-    });
-    await delay(400);
-    record(
-      "say why: an unused notice takes no key",
-      itemWith(plainText)[0]?.description === "" &&
-        sourceText().includes("x") &&
-        !events()
-          .slice(mark)
-          .some((event) => event.event === "whyOpened"),
-      sourceText()
-    );
-  }
-
-  // The shelf shown and hidden once leaves the whole app hidden.
-  showShelfFromTray();
-  await delay(800);
-  trayItem("Hide Inset Shelf");
-  await delay(800);
-
-  const hidden = await sayWhyTrial(SAY_WHY_TRIALS + 1);
-
-  record(
-    "say why: works after the shelf hid the app",
-    hidden === null,
-    hidden ?? ""
-  );
-
-  const fullScreen = await sayWhyTrial(SAY_WHY_TRIALS + 2, {
-    fullScreen: true,
-  });
-
-  record(
-    "say why: works over a full-screen app",
-    fullScreen === null,
-    fullScreen ?? ""
-  );
-};
 
 // A second Double Shift while the capture notice shows does what Double Shift does with no notice: Quick Capture opens, with the selection or empty.
 
@@ -4758,14 +4454,11 @@ const SEEDED_TRIALS = new Map(
   } satisfies Record<string, SeededTrial>)
 );
 
-/** Trials that start on a disk refusing one write: the card's and the failed paste's the first, the why's the second (the capture's lands). */
-const failingWrite = (trial: string) => {
-  if (trial === "card" || trial === "added-failed" || trial === "reroute") {
-    return { INSET_FAIL_NEXT_WRITE: "1" };
-  }
-
-  return trial === "say-why-failed" ? { INSET_FAIL_NEXT_WRITE: "2" } : {};
-};
+/** Trials that start on a disk refusing its first write: the card's, the failed paste's and the reroute's. */
+const failingWrite = (trial: string): Record<string, string> =>
+  trial === "card" || trial === "added-failed" || trial === "reroute"
+    ? { INSET_FAIL_NEXT_WRITE: "1" }
+    : {};
 
 const main = async (): Promise<void> => {
   if (process.platform !== "darwin") {
@@ -4829,10 +4522,6 @@ const main = async (): Promise<void> => {
       if (only === "reopen") {
         await showSource("", "none");
         await checkReopenCaret();
-      } else if (only === "say-why") {
-        await checkSayWhy();
-      } else if (only === "say-why-failed") {
-        await checkSayWhyFailed();
       } else if (only === "second-tap") {
         await checkSecondTap();
       } else if (only === "recall") {
@@ -4847,7 +4536,6 @@ const main = async (): Promise<void> => {
         await checkShelfStaysInFront();
         await checkComposer();
         await checkSelection();
-        await checkSayWhy();
         await checkSecondTap();
         await checkNoFalseTaps();
         await checkToggle();

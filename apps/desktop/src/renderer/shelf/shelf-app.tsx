@@ -117,7 +117,6 @@ import { ShortcutSheet } from "./shortcut-sheet";
 import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
-import type { Details } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
@@ -709,15 +708,6 @@ const DetailsNotSaved = ({
 /** An item main brings into view, and how. */
 type Shown = Omit<NonNullable<ShelfView["focus"]>, "seq">;
 
-/** A capture's focus closes details, unless it asks for them at a field: the why field's way in when the pill couldn't get the keyboard. */
-const showFocusDetails = (details: Details, focus: Shown): void => {
-  if (focus.field === undefined) {
-    details.close(focus.id);
-  } else {
-    details.open(focus.id, focus.field);
-  }
-};
-
 const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const { canUndo, doc, focus, status } = view;
   const [query, setQuery] = useState("");
@@ -1004,7 +994,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         ? shown.id
         : null
     );
-    showFocusDetails(details, shown);
+    // A capture's focus closes details.
+    details.close(shown.id);
   };
 
   // A capture asks main to show its item. A screenshot's leaves open details as they are: its notice offers Show.

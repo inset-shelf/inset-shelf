@@ -63,7 +63,7 @@ export interface ShelfController {
   /** Returns the id of an item the operation added. */
   readonly apply: (op: ShelfOp | MainOp) => ItemId | null;
   readonly item: (id: ItemId) => ShelfItem | undefined;
-  /** Selects an item in the shelf; `edit` opens its text for typing, `field` its details at that field, and `keepDetails` leaves open details as they are. */
+  /** Selects an item in the shelf; `edit` opens its text for typing and `keepDetails` leaves open details as they are. */
   readonly focus: (id: ItemId, how?: FocusHow) => void;
   readonly setStatus: (patch: Partial<ShelfStatus>) => void;
   readonly subscribe: (listener: () => void) => () => void;
