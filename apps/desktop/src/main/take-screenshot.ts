@@ -53,9 +53,20 @@ export interface ScreenshotResult {
   readonly png: Uint8Array | null;
   /** Why it failed, in the tool's own words; empty for a cancel, which is no failure. */
   readonly problem: string;
+  /**
+   * The picture may be no snip of the user's: Windows hands a snip over by
+   * the clipboard, and another copy stayed there while the snip was open, so
+   * a picture that came after it could be that copy's.
+   */
+  readonly doubted: boolean;
 }
 
-const CANCELLED: ScreenshotResult = { png: null, problem: "" };
+const CANCELLED: ScreenshotResult = { doubted: false, png: null, problem: "" };
+
+const failed = (problem: string): ScreenshotResult => ({
+  ...CANCELLED,
+  problem,
+});
 
 export interface ScreenshotTaker {
   readonly take: () => Promise<ScreenshotResult>;
@@ -78,18 +89,20 @@ export const createScreenshotTaker = (
       ]);
 
       if (code === null) {
-        return { png: null, problem: "The screenshot tool could not start." };
+        return failed("The screenshot tool could not start.");
       }
 
       // Esc exits quietly; a tool that can't capture says why on stderr (as when Screen Recording is denied).
       if (code !== 0) {
-        return { png: null, problem: stderr.trim().slice(0, 300) };
+        return failed(stderr.trim().slice(0, 300));
       }
 
       // Cancelling (Esc) writes no file.
       const bytes = await seams.readFile(file);
 
-      return bytes.byteLength === 0 ? CANCELLED : { png: bytes, problem: "" };
+      return bytes.byteLength === 0
+        ? CANCELLED
+        : { doubted: false, png: bytes, problem: "" };
     } catch {
       return CANCELLED;
     } finally {
@@ -114,6 +127,10 @@ export const createScreenshotTaker = (
     // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
     const start = now();
     let seen = before;
+    // The change last seen gave no picture.
+    let unread = false;
+    // A change that gave no picture was still there a poll later: another copy. One gone by then was a snip half written.
+    let doubted = false;
 
     // Each poll waits for the one before: the clipboard is read in turn, not at once.
     /* oxlint-disable no-await-in-loop */
@@ -122,14 +139,18 @@ export const createScreenshotTaker = (
 
       const current = await seams.clipboard.sequence();
 
-      if (current !== null && current !== seen) {
+      if (current === seen) {
+        doubted ||= unread;
+      } else if (current !== null) {
         seen = current;
 
         const png = await seams.clipboard.readPng(current);
 
         if (png !== null && png.byteLength > 0) {
-          return { png, problem: "" };
+          return { doubted, png, problem: "" };
         }
+
+        unread = true;
       }
     }
     /* oxlint-enable no-await-in-loop */
@@ -151,6 +172,19 @@ export const createScreenshotTaker = (
     },
   };
 };
+
+/**
+ * The screenshot to save: one that is doubted only once the user, shown the
+ * picture by `ask`, says it is the snip, and a cancel when they say it is
+ * not. Nothing is asked about any other.
+ */
+export const keepUndoubted = async (
+  taken: ScreenshotResult,
+  ask: (png: Uint8Array) => Promise<boolean>
+): Promise<ScreenshotResult> =>
+  taken.png !== null && taken.doubted && !(await ask(taken.png))
+    ? CANCELLED
+    : taken;
 
 /**
  * The PNG of the snip Quick Capture asked Windows for, while the clipboard

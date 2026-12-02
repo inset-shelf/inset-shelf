@@ -242,8 +242,7 @@ import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
-import { screenshotTaker } from "./take-screenshot";
-import type { ScreenshotResult } from "./take-screenshot";
+import { keepUndoubted, screenshotTaker } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -651,8 +650,15 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
-/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
-const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+/**
+ * Shows the picture the clipboard gave for a Windows snip, over `parent`,
+ * and asks whether it is the one just taken. Windows opens a box that has
+ * no window of its own behind the app in front, where nobody sees it.
+ */
+const confirmSnip = async (
+  png: Uint8Array,
+  parent: BrowserWindow
+): Promise<boolean> => {
   const picture = nativeImage.createFromBuffer(Buffer.from(png));
 
   if (picture.isEmpty()) {
@@ -661,7 +667,7 @@ const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
 
   const { width } = picture.getSize();
 
-  const { response } = await dialog.showMessageBox({
+  const { response } = await dialog.showMessageBox(parent, {
     buttons: ["Save", "Discard"],
     cancelId: 1,
     defaultId: 0,
@@ -675,16 +681,6 @@ const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
 
   return response === 0;
 };
-
-/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
-const keepConfirmed = async (
-  taken: ScreenshotResult
-): Promise<ScreenshotResult> =>
-  taken.png !== null &&
-  process.platform === "win32" &&
-  !(await confirmSnip(taken.png))
-    ? { png: null, problem: "" }
-    : taken;
 
 const start = async (): Promise<void> => {
   await app.whenReady();
@@ -1984,8 +1980,9 @@ const start = async (): Promise<void> => {
       captureWindow.hide({ returnFocus: false });
       shelf.hide();
 
-      const { png, problem } = await keepConfirmed(
-        await takeScreenshots.take()
+      const { png, problem } = await keepUndoubted(
+        await takeScreenshots.take(),
+        async (doubted) => await confirmSnip(doubted, captureWindow.boxParent())
       );
 
       const image =

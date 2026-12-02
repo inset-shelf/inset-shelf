@@ -19,6 +19,13 @@ const isMac = process.platform === "darwin";
 export interface CaptureWindow {
   readonly webContents: WebContents;
   readonly dialogParent: BrowserWindow;
+  /**
+   * The window for a native box to open over while Quick Capture is hidden,
+   * put back at its level above every app's first: Windows keeps a box
+   * above the window it belongs to, and opens one that belongs to none
+   * behind the app in front.
+   */
+  readonly boxParent: () => BrowserWindow;
   readonly load: () => Promise<void>;
   readonly show: (view: CaptureView) => void;
   /** Pushes updated sections or shortcuts while open without moving or refocusing. */
@@ -129,6 +136,15 @@ export const createCaptureWindow = (options: {
       closable = true;
     },
     dialogParent: window,
+    boxParent: () => {
+      if (!window.isDestroyed()) {
+        // Setting the same level again does nothing; it has to be left first (keepOnTop).
+        window.setAlwaysOnTop(false);
+        raise();
+      }
+
+      return window;
+    },
     fitHeight: (height) => {
       lastHeight = height;
 
