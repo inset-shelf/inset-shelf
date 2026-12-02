@@ -15554,11 +15554,13 @@ const tilesInDetails = async (
 
   const addPins = await page
     .getByRole("menuitem", { exact: true, name: "Add Pins…" })
-    .count();
+    .waitFor({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
 
   await page.keyboard.press("Escape");
 
-  if (addPins !== 1) {
+  if (!addPins) {
     problems.push("Add to item must still offer Add Pins…");
   }
 
