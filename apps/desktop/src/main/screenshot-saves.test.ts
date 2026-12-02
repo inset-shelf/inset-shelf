@@ -1931,6 +1931,50 @@ describe("a screenshot dropped on an item", () => {
   });
 });
 
+describe("a drop that reaches main after the composer said something newer", () => {
+  it("keeps the caption and section a newer Add to Shelf gave the row when an older drag is dropped on the shelf", async () => {
+    const card = setup();
+    const first = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Later", type: "addSection" });
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    // The drag starts with the composer's first words; its drop is still on its way.
+    const drag = card.saves.drag(1, { note: "the old banner" });
+    const newer = { note: "the red banner", sectionId: first };
+
+    card.failWrites(DISK_REFUSES);
+    await card.saves.addToShelf(1, newer);
+    card.failWrites({ ok: true });
+
+    const row = rowOf(card);
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.toBe(row);
+    expect({
+      rows: card.images(),
+      stored: card.controller.stored(row),
+      view: card.view(),
+    }).toMatchObject({ rows: [newer], stored: newer, view: null });
+  });
+
+  it("makes its row with the words Add to Shelf last sent, when that press placed nothing and an older drag is dropped on the shelf", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { note: "the old banner" });
+
+    // The press's picture file can't be written: nothing is placed, and main has heard the newer words.
+    card.failAttachments(DISK_FULL);
+    await card.saves.addToShelf(1, { note: "the red banner" });
+    card.failAttachments(null);
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
+    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+  });
+});
+
 const OTHER_FILE = "/Users/anna/Desktop/offer.pdf";
 
 /** Where macOS saved the card's screenshot: the user's own file, which they can edit and drag in from Finder. */
