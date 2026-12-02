@@ -1264,7 +1264,11 @@ interface Scene {
 }
 
 const AppliedSchema = z.array(
-  z.looseObject({ text: z.string().optional(), type: z.string() })
+  z.looseObject({
+    ids: z.array(z.string()).optional(),
+    text: z.string().optional(),
+    type: z.string(),
+  })
 );
 
 /** The operations the page sent to the fake main process so far. */
@@ -1345,6 +1349,17 @@ const removes = async (page: Page): Promise<number> => {
 
   return ops.filter((op) => op.type === "remove").length;
 };
+
+/** The rows the page asked main to archive so far, in order. */
+const archivedRows = async (page: Page): Promise<readonly string[]> => {
+  const ops = await applied(page);
+
+  return ops.flatMap((op) => (op.type === "archive" ? (op.ids ?? []) : []));
+};
+
+/** The shelf draws no row for this item any more. */
+const rowLeft = async (page: Page, id: string): Promise<boolean> =>
+  (await page.locator(`[data-item-id="${id}"]`).count()) === 0;
 
 /** Opens Keyboard Shortcuts, as ⌘/ does. */
 const openShortcuts = async (page: Page): Promise<void> => {
@@ -10380,7 +10395,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // ↓ to a row and A twice, with main's view arriving late as over IPC: each A archives a row, and no "a" lands in the search or the note field.
+    // ↓ to a row and A twice, with main's view arriving late as over IPC: each A archives a row, which leaves the shelf, the keyboard goes on to another row in between, and no "a" lands in the search or the note field.
     act: async (page) => {
       await select(page, 10);
       await page.keyboard.press("ArrowDown");
@@ -10393,12 +10408,15 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const after = await keyboardPlace(page);
+      const [first] = await archivedRows(page);
+      const firstLeft = first !== undefined && (await rowLeft(page, first));
 
       await page.keyboard.press("a");
       await page.waitForTimeout(400);
 
-      const ops = await applied(page);
-      const archived = ops.filter((op) => op.type === "archive").length;
+      const archived = await archivedRows(page);
+      const [, second] = archived;
+      const secondLeft = second !== undefined && (await rowLeft(page, second));
 
       // The search, the note field and any other field that took a typed "a".
       const typed = String(
@@ -10407,11 +10425,18 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         )
       );
 
-      return archived === 2 &&
+      if (!firstLeft || !secondLeft) {
+        return `two As asked to archive ${JSON.stringify(archived)}; the first row ${firstLeft ? "left" : "stayed on"} the shelf and the second ${secondLeft ? "left" : "stayed"}`;
+      }
+
+      // The keyboard went on to another row once the first left, and the second A archived that one.
+      return archived.length === 2 &&
         typed === "[]" &&
-        after.label !== "Search the shelf"
+        after.row !== "" &&
+        after.row !== first &&
+        after.row === second
         ? null
-        : `after the first A focus was on ${placeText(after)}; two As archived ${archived} rows and typed ${typed}`;
+        : `after the first A focus was on ${placeText(after)}, row "${after.row}"; two As asked to archive ${JSON.stringify(archived)} and typed ${typed}`;
     },
     data: { echo: "later", view: shelfView() },
     name: "shelf-keeps-place-archive-twice",
