@@ -41,6 +41,7 @@ import {
 import { ANY_COLOR } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
 
+import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
 import { useShortcuts } from "./use-shortcuts";
 
@@ -338,7 +339,8 @@ const entriesFor = (
   doc: ShelfDoc,
   floatOnTop: boolean,
   keys: ShortcutMap,
-  editors: readonly CodeEditor[]
+  editors: readonly CodeEditor[],
+  chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
     return shelfMenu(windowMenu(floatOnTop), keys);
@@ -362,7 +364,7 @@ const entriesFor = (
 
   return item === undefined
     ? null
-    : itemMenu(item, doc, isMac, target.place, keys, editors);
+    : itemMenu(item, doc, isMac, target.place, keys, editors, chatLookups);
 };
 
 /**
@@ -393,11 +395,12 @@ export const PointerMenu = ({
 }) => {
   const keys = useShortcuts();
   const editors = use(KnownEditors);
+  const chatLookups = use(ChatLookups);
 
   const entries =
     menu === null
       ? null
-      : entriesFor(menu.target, doc, floatOnTop, keys, editors);
+      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);

@@ -28,6 +28,7 @@ import type {
 
 import type { ClipboardData, CopyGate, Payload } from "./copy-gate";
 import { attachedFileName } from "./export-name";
+import { cutTo, NAME_MAX_BYTES } from "./name-fit";
 
 /** The macOS pasteboard type for a file, which Electron reaches through its raw formats. */
 const MAC_FILE_URL =
@@ -147,25 +148,6 @@ const wordsData = (words: ReturnType<typeof copiedNote>): ClipboardData =>
 const sameName = (name: string): string => name.normalize("NFC").toLowerCase();
 
 /** The longest name a folder holds, in UTF-8 bytes as macOS counts it: never fewer than the UTF-16 units Windows counts. */
-const NAME_MAX_BYTES = 255;
-
-const characters = new Intl.Segmenter();
-
-/** As much of `stem` as `bytes` hold, cut between whole characters. */
-const cutTo = (stem: string, bytes: number): string => {
-  let kept = "";
-
-  for (const { segment } of characters.segment(stem)) {
-    if (Buffer.byteLength(kept + segment) > bytes) {
-      break;
-    }
-
-    kept += segment;
-  }
-
-  return kept;
-};
-
 /**
  * `stem 2.ext`, or the first number after it whose name isn't taken. A stem
  * too long for the number and the extension is cut to fit them, and an

@@ -8,6 +8,7 @@ import {
   isAppLink,
   isPageAddress,
   linksInHtml,
+  sourceApp,
   sourceLabel,
   t3Thread,
   webUrl,
@@ -235,7 +236,11 @@ describe(chatGptTitleToFind, () => {
   };
 
   it("finds a ChatGPT thread by its title on Windows when the item kept no link to it", () => {
-    expect(chatGptTitleToFind(chat, false)).toBe("Plan");
+    expect(chatGptTitleToFind(chat, false, true)).toBe("Plan");
+  });
+
+  it("finds no thread by its title while chat lookups are off, when no thread is looked up", () => {
+    expect(chatGptTitleToFind(chat, false, false)).toBeNull();
   });
 
   it("leaves an item with its own link, a Mac's item and another app's to openingApp", () => {
@@ -245,13 +250,53 @@ describe(chatGptTitleToFind, () => {
           ...chat,
           appLink: "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07",
         },
-        false
+        false,
+        true
       )
     ).toBeNull();
-    expect(chatGptTitleToFind(chat, true)).toBeNull();
-    expect(chatGptTitleToFind({ ...chat, app: "Notepad" }, false)).toBeNull();
-    expect(chatGptTitleToFind({ ...chat, title: null }, false)).toBeNull();
-    expect(chatGptTitleToFind(null, false)).toBeNull();
+    expect(chatGptTitleToFind(chat, true, true)).toBeNull();
+    expect(
+      chatGptTitleToFind({ ...chat, app: "Notepad" }, false, true)
+    ).toBeNull();
+    expect(
+      chatGptTitleToFind({ ...chat, title: null }, false, true)
+    ).toBeNull();
+    expect(chatGptTitleToFind(null, false, true)).toBeNull();
+  });
+});
+
+describe(sourceApp, () => {
+  const chat = {
+    app: "ChatGPT",
+    appLink: null,
+    code: null,
+    title: "Plan",
+    url: null,
+  };
+
+  const linked = {
+    ...chat,
+    appLink: "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07",
+  };
+
+  it("offers ChatGPT on Windows for an item its title alone finds, while chat lookups are on", () => {
+    expect(sourceApp(chat, false, true)).toBe("ChatGPT");
+  });
+
+  it("offers no app on Windows for an item its title alone would find, while chat lookups are off", () => {
+    expect(sourceApp(chat, false, false)).toBeNull();
+    expect(
+      sourceApp({ ...chat, url: "https://chatgpt.com/c/plan" }, false, false)
+    ).toBeNull();
+  });
+
+  it("still offers ChatGPT for an item with its own link to its thread, whatever chat lookups are", () => {
+    expect(sourceApp(linked, false, false)).toBe("ChatGPT");
+    expect(sourceApp(linked, false, true)).toBe("ChatGPT");
+  });
+
+  it("offers ChatGPT on a Mac, which brings the app forward by name", () => {
+    expect(sourceApp(chat, true, false)).toBe("ChatGPT");
   });
 });
 

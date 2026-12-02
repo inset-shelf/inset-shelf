@@ -2,6 +2,8 @@ import path from "node:path";
 
 import { safeFileName } from "@shared/local-path";
 
+import { fitName, NAME_MAX_BYTES } from "./name-fit";
+
 /** Pictures are kept as pictures, shown in the shelf; anything else is kept as a file. */
 const IMAGE_EXTENSIONS = new Set([
   "bmp",
@@ -27,6 +29,27 @@ export interface AddedFile {
   readonly name: string;
 }
 
+/**
+ * The name the shelf keeps for an added file (safeFileName), its extension
+ * whole. A name Windows keeps for a device takes "_" in front, which pushes
+ * a name of the longest length past the cap and would cost the extension its
+ * end (".PN"): the stem gives up that room instead.
+ */
+const keptName = (name: string): string => {
+  const kept = safeFileName(name);
+  const extension = path.extname(name);
+
+  return path.extname(kept).length === extension.length
+    ? kept
+    : safeFileName(
+        fitName(
+          name.slice(0, name.length - extension.length),
+          extension,
+          NAME_MAX_BYTES - 1
+        )
+      );
+};
+
 export const classifyAddedFile = (filePath: string): AddedFile => {
   const name = path.basename(filePath);
   const raw = path.extname(name).slice(1).toLowerCase();
@@ -35,7 +58,7 @@ export const classifyAddedFile = (filePath: string): AddedFile => {
   return {
     extension,
     kind: IMAGE_EXTENSIONS.has(extension) ? "image" : "file",
-    name: safeFileName(name),
+    name: keptName(name),
   };
 };
 

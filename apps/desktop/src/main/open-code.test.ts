@@ -56,6 +56,7 @@ const system = (
     notify: (message) => {
       asked.push(`say ${message}`);
     },
+    onNetwork: async () => await Promise.resolve(false),
     open: async (address) => {
       asked.push(`open ${address}`);
       await Promise.resolve();
@@ -225,6 +226,65 @@ describe(openCode, () => {
     );
 
     expect(mac.asked).toStrictEqual([]);
+  });
+
+  it("says a file on a mounted network share stays closed: it does not look for it, ask for its editor, read it for its line, open it or show it", async () => {
+    const mac = system(true, ["vscode"]);
+
+    await openCode(
+      "Code",
+      {
+        ...PLACE,
+        file: "/Volumes/Team/proj/a.ts",
+        root: "/Volumes/Team/proj",
+      },
+      CAPTURED,
+      CODE_EDITORS,
+      {
+        ...mac,
+        fileIsThere: async (file) => {
+          mac.asked.push(`look ${file}`);
+
+          return await Promise.resolve(true);
+        },
+        onNetwork: async (file) =>
+          await Promise.resolve(file.startsWith("/Volumes/Team/")),
+        registered: (address) => {
+          mac.asked.push(`registered ${address}`);
+
+          return true;
+        },
+      }
+    );
+
+    expect(mac.asked).toStrictEqual([
+      "say a.ts is on a network drive, and Inset opens only files on this computer",
+    ]);
+  });
+
+  it("opens a file on a mounted volume that is no network share", async () => {
+    const mac = system(true, ["vscode"]);
+
+    await openCode(
+      "Code",
+      {
+        ...PLACE,
+        file: "/Volumes/USB/proj/a.ts",
+        root: "/Volumes/USB/proj",
+      },
+      CAPTURED,
+      CODE_EDITORS,
+      {
+        ...mac,
+        onNetwork: async (file) =>
+          await Promise.resolve(file.startsWith("/Volumes/Team/")),
+      }
+    );
+
+    expect(mac.asked).toStrictEqual([
+      "look for retry(1); in /Volumes/USB/proj/a.ts",
+      "open vscode://file/Volumes/USB/proj/a.ts:12",
+    ]);
   });
 
   it("says a file that is gone is gone, and brings its editor forward", async () => {

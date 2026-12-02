@@ -6,6 +6,7 @@ import {
   pathInProject,
 } from "./code-place";
 import type { CodePlace } from "./code-place";
+import { isLocalAbsolutePath } from "./local-path";
 import type { ShelfItem } from "./shelf";
 import { cleanTitle } from "./window-title";
 
@@ -417,8 +418,9 @@ export type CodeWay = "editor" | "folder";
 
 /**
  * What a click on a code item does. Only an item whose app has a row among
- * `editors` reaches a file at all: null for any other. A file no address
- * opens as itself is shown in its folder.
+ * `editors`, and whose file is on this computer, reaches a file at all: null
+ * for any other, as main opens nothing for it. A file no address opens as
+ * itself is shown in its folder.
  */
 export const codeWay = (
   app: string | null,
@@ -427,7 +429,7 @@ export const codeWay = (
 ): CodeWay | null => {
   const editor = codeEditor(app, editors);
 
-  if (editor === undefined) {
+  if (editor === undefined || !isLocalAbsolutePath(place.file)) {
     return null;
   }
 

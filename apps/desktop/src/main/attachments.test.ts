@@ -600,6 +600,42 @@ describe(createAttachments, () => {
     }).toStrictEqual({ cut: true, reason: true, touched: [] });
   });
 
+  it("keeps a file on a network share in a batch of new entries, refused by name and unread, and skips only the shelf's own copies", async () => {
+    const { attachments, touched } = setup(0);
+
+    const outcome = async (paths: readonly string[]) => {
+      const { added, problems, tried } = await attachments.newEntries(paths);
+
+      return { added, problems, tried };
+    };
+
+    expect({
+      allRefused: await outcome([
+        "//server/share/Plan.png",
+        "//server/share/Quote.pdf",
+      ]),
+      mixed: await outcome(["/a/Notes.txt", "//server/share/Plan.png"]),
+      ownCopies: await outcome(["/tmp/Inset Shelf/1/Notes.txt"]),
+      touched,
+    }).toStrictEqual({
+      allRefused: {
+        added: 0,
+        problems: [
+          "Plan.png isn’t a file on this computer.",
+          "Quote.pdf isn’t a file on this computer.",
+        ],
+        tried: 2,
+      },
+      mixed: {
+        added: 1,
+        problems: ["Plan.png isn’t a file on this computer."],
+        tried: 2,
+      },
+      ownCopies: { added: 0, problems: [], tried: 0 },
+      touched: ["/a/Notes.txt", "/a/Notes.txt"],
+    });
+  });
+
   it("deletes what was stored for an item deleted while it was read", async () => {
     const { attachments, controller, deleted, id, stored } = setup(0);
     const outcome = attachments.attachFilesTo(id, ["/a/Late.pdf"]);

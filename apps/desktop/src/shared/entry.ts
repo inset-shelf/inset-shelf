@@ -79,11 +79,14 @@ export type OpenTarget =
 
 /**
  * ⌘O annotates an entry that came as a picture, else opens where it came
- * from when the shelf knows, else annotates its first picture.
+ * from when the shelf knows, else annotates its first picture. A ChatGPT
+ * thread kept by its title alone counts as known only while `chatLookups`
+ * is on (web-source.ts sourceApp).
  */
 export const openTarget = (
   item: ShelfItem,
   mac = true,
+  chatLookups = false,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): OpenTarget => {
   const [first] = item.attachments;
@@ -92,7 +95,7 @@ export const openTarget = (
     return { attachmentId: first.id, kind: "annotate" };
   }
 
-  const app = sourceApp(item.context, mac, editors);
+  const app = sourceApp(item.context, mac, chatLookups, editors);
 
   if (app !== null || (item.context?.url ?? null) !== null) {
     return { app, kind: "source" };
