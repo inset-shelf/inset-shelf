@@ -193,6 +193,8 @@ interface Held<S extends Shot> {
   tried: ItemId | null;
   /** The write the last save waited for, until it ends: so long that save's own words stand, then the shelf's. */
   write: Promise<WriteResult> | null;
+  /** The words and section the composer holds, as the card last told them. */
+  draft: ShotCaption;
 }
 
 interface Unplaced {
@@ -799,6 +801,15 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** The card's screenshot, while it is the newest. */
     current: (seq: number): S | null => current(seq)?.shot ?? null,
 
+    /** The composer's words and section as they stand now: the card tells them as they change. */
+    draft: (seq: number, caption: ShotCaption): void => {
+      const now = current(seq);
+
+      if (now !== null) {
+        now.draft = caption;
+      }
+    },
+
     /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
     done: (shot: S, options?: { readonly returnFocus?: boolean }): void => {
       if (held?.shot === shot) {
@@ -812,6 +823,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** A new screenshot: the card shows it, and the last one is forgotten. */
     show: (shot: S): void => {
       const now: Held<S> = {
+        draft: {},
         failed: null,
         places: [],
         saving: null,
