@@ -1,8 +1,10 @@
 import { isCodeCapture } from "@shared/code-editors";
 import { entryName, hasWords } from "@shared/entry";
 import type { ShelfItem } from "@shared/shelf";
+import { use } from "react";
 import type { ReactNode } from "react";
 
+import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 
 // What the shelf's toasts share (shelf-app.tsx, attach-files.tsx): how long they stay, and the one line a toast with Undo reads.
@@ -17,7 +19,7 @@ const ignoreLink = (): void => undefined;
 
 /** An entry's words for a toast, formatted as on its card, else its name as its row names it, cut to one line. Captured code is never read as Markdown, so it reads as typed. */
 export const Excerpt = ({ item }: { readonly item: ShelfItem }) =>
-  hasWords(item) && !isCodeCapture(item) ? (
+  hasWords(item) && !isCodeCapture(item, use(KnownEditors)) ? (
     <Markdown
       className="line-clamp-1 break-all"
       interactive={false}
