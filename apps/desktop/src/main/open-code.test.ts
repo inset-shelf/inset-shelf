@@ -228,16 +228,17 @@ describe(openCode, () => {
     expect(mac.asked).toStrictEqual([]);
   });
 
-  it("says a file on a mounted network share stays closed: it does not look for it, ask for its editor, open it or show it", async () => {
+  it("says a file on a mounted network share stays closed: it does not look for it, ask for its editor, read it for its line, open it or show it", async () => {
     const mac = system(true, ["vscode"]);
 
     await openCode(
       "Code",
       {
+        ...PLACE,
         file: "/Volumes/Team/proj/a.ts",
-        line: 12,
         root: "/Volumes/Team/proj",
       },
+      CAPTURED,
       CODE_EDITORS,
       {
         ...mac,
@@ -267,10 +268,11 @@ describe(openCode, () => {
     await openCode(
       "Code",
       {
+        ...PLACE,
         file: "/Volumes/USB/proj/a.ts",
-        line: 12,
         root: "/Volumes/USB/proj",
       },
+      CAPTURED,
       CODE_EDITORS,
       {
         ...mac,
@@ -280,6 +282,7 @@ describe(openCode, () => {
     );
 
     expect(mac.asked).toStrictEqual([
+      "look for retry(1); in /Volumes/USB/proj/a.ts",
       "open vscode://file/Volumes/USB/proj/a.ts:12",
     ]);
   });
