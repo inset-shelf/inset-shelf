@@ -576,6 +576,27 @@ describe(createShelfHere, () => {
     expect(here.here()?.seq).toBe(chip);
   });
 
+  it("gives a note typed under the chip the docs page's source once every note it named is archived, names it from here, and names the others beside it once they are restored", async () => {
+    const { apply, here, switchTo } = beside(ON_PRICING);
+    const ids = FROM_DOCS.map((id) => ItemIdSchema.parse(id));
+
+    here.opened(cheap(DOCS));
+    const chip = here.here()?.seq;
+
+    apply({ ids, type: "archive" });
+    await switchTo(DOCS);
+
+    const typed = here.typed(compose(chip));
+    const made = apply(typed);
+
+    expect(typed).toMatchObject({ context: DOCS });
+    expect(here.here()).toMatchObject({ ids: [made], seq: chip });
+
+    apply({ ids, type: "unarchive" });
+
+    expect(here.here()?.ids).toStrictEqual([...FROM_DOCS, made]);
+  });
+
   it("leaves the shelf reopened beside T3 Code alone when a read of the docs page begun before it finishes after", async () => {
     const { changes, here, holdReads, switchTo } = beside();
 

@@ -249,7 +249,14 @@ const NO_CAPTION = "A screenshot in an item takes no caption.";
 const WORDS_KEPT =
   "The screenshot is in its item’s details, not saved yet, and takes no caption there. Remove it from the item, then Add to Shelf keeps your words with it.";
 
-/** Why the save failed, reason first, then what `after` says it means for the screenshot, in a compact bar under the picture: two lines, the rest in its tooltip and, with the keyboard on it, scrolled into view. */
+/** Once a write landed the screenshot on its item while the composer keeps words: that it is saved without them, and how both are kept. Dismiss stays for words the user gives up. */
+const SAVED_WORDS_LEFT = {
+  after:
+    "It takes no caption there. Remove it from the item, then Add to Shelf keeps your words with it.",
+  message: "The screenshot is saved in its item, without your words.",
+} as const;
+
+/** Why the save failed, or that it left the composer's words behind, reason first, then what `after` says it means for the screenshot, in a compact bar under the picture: two lines, the rest in its tooltip and, with the keyboard on it, scrolled into view. */
 const FailureBar = ({
   after,
   message,
@@ -272,6 +279,26 @@ const FailureBar = ({
   </div>
 );
 
+/** The bar under the picture for how the save stands: why it failed, or that it left the composer's words behind. Nothing before a save, and while one writes. */
+const SaveBar = ({
+  keepsWords,
+  save,
+}: {
+  readonly keepsWords: boolean;
+  readonly save: ScreenshotView["save"];
+}) => {
+  if (save.state === "saved") {
+    return <FailureBar {...SAVED_WORDS_LEFT} />;
+  }
+
+  return save.state === "failed" ? (
+    <FailureBar
+      after={keepsWords ? WORDS_KEPT : afterFailure(save.placed)}
+      message={save.message}
+    />
+  ) : null;
+};
+
 /**
  * A screenshot card beside the shelf, paired with an inline composer whose
  * words save as its caption. On the card, Add to Shelf shows at once. On
@@ -284,7 +311,9 @@ const FailureBar = ({
  * item adds it with the composer's caption; into another app, it drops as a
  * file. While an item holds the picture, the composer takes no words and
  * saves none (card-composer.ts); words typed before stay in it, and turn
- * that Retry off.
+ * that Retry off. Main hears the words as they change, so a write that lands
+ * the screenshot on its item never closes the card over them: it stays, and
+ * says the screenshot is saved without them.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
@@ -310,6 +339,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   useEffect(() => {
     api.captioned(captioned);
   }, [captioned]);
+
+  const draft = cardCaption(text);
+
+  useEffect(() => {
+    api.draft({ note: draft, sectionId: view.activeSectionId, seq });
+  }, [draft, seq, view.activeSectionId]);
 
   useEffect(() => {
     const onFocus = (): void => {
@@ -411,7 +446,10 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       </section>
       <div
         className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
-        data-failed={save.state === "failed" ? "" : undefined}
+        // A screenshot saved without the composer's words keeps every action in view, as a failed save does.
+        data-failed={
+          save.state === "failed" || save.state === "saved" ? "" : undefined
+        }
         {...coach("screenshot-card")}
       >
         <div className="relative min-h-0 flex-1">
@@ -545,12 +583,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             />
           </div>
         </div>
-        {save.state === "failed" ? (
-          <FailureBar
-            after={keepsWords ? WORDS_KEPT : afterFailure(save.placed)}
-            message={save.message}
-          />
-        ) : null}
+        <SaveBar keepsWords={keepsWords} save={save} />
       </div>
     </main>
   );
