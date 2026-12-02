@@ -41,7 +41,7 @@ import {
 import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
-import { createShotDrop } from "./shot-drop";
+import { createShotDrop, SHOT_NOT_ADDED } from "./shot-drop";
 import type { ShotDropDeps } from "./shot-drop";
 
 // Staging never draws a picture.
@@ -2095,6 +2095,98 @@ const dropping = (
     },
   };
 };
+
+describe("what a drop off any item tells who asked, Quick Capture too", () => {
+  it("answers only once the card's screenshot is saved", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { drop } = dropping(card);
+    const end = card.holdWrite();
+    let answered = false;
+
+    const answer = (async () => {
+      const result = await drop.onShelf([drop.drag(1)?.file ?? ""]);
+
+      answered = true;
+
+      return result;
+    })();
+
+    await vi.waitFor(() => {
+      expect(card.images()).toHaveLength(1);
+    });
+    await turn();
+
+    // The write of its row is still on its way.
+    expect(answered).toBeFalsy();
+
+    end({ ok: true });
+
+    await expect(answer).resolves.toStrictEqual({ ok: true });
+    expect(card.view()).toBeNull();
+  });
+
+  it("says the screenshot wasn't added when its write is refused, and the card stays to say why", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+    card.failWrites(DISK_REFUSES);
+
+    const { added, drop } = dropping(card);
+    const file = drop.drag(1, { note: "the red banner" })?.file ?? "";
+
+    await expect(drop.onShelf([file])).resolves.toStrictEqual({
+      message: SHOT_NOT_ADDED,
+      ok: false,
+    });
+    expect({ added, save: card.view()?.save }).toMatchObject({
+      added: [],
+      save: { message: "The disk is full.", state: "failed" },
+    });
+  });
+
+  it("says so too when the files dropped with it were added", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { drop, plain } = dropping(card);
+    const file = drop.drag(1)?.file ?? "";
+
+    // The screenshot's picture file can't be written; the other file takes the shelf's plain route.
+    card.failAttachments(DISK_FULL);
+
+    await expect(drop.onShelf([file, OTHER_FILE])).resolves.toStrictEqual({
+      message: SHOT_NOT_ADDED,
+      ok: false,
+    });
+    expect(plain).toStrictEqual([{ call: "addFiles", paths: [OTHER_FILE] }]);
+  });
+
+  it("says all went well once the screenshot and the files dropped with it are in", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { added, drop, plain } = dropping(card);
+    const file = drop.drag(1)?.file ?? "";
+
+    await expect(drop.onShelf([file, OTHER_FILE])).resolves.toStrictEqual({
+      ok: true,
+    });
+    expect({ added, plain, view: card.view() }).toStrictEqual({
+      added: [["shelf", rowOf(card)]],
+      plain: [{ call: "addFiles", paths: [OTHER_FILE] }],
+      view: null,
+    });
+  });
+});
 
 describe("the card's file dropped on the shelf", () => {
   it("adds exactly one tile through the card's own add, and the card goes saying Added, when it is dropped on an item", async () => {
