@@ -1897,9 +1897,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   useEffect(() => api.on("command", onCommand), []);
 
-  // Show is pressed long after its notice came: the item is found as the shelf holds it now, and a deleted one leaves the shelf as it is.
+  // Show is pressed long after its notice came: the item is found as the shelf holds it now, and one deleted or archived since leaves the shelf as it is.
   const onShow = useEffectEvent((id: ItemId) => {
-    if (!doc.items.some((item) => item.id === id)) {
+    const shot = doc.items.find((item) => item.id === id);
+
+    if (shot === undefined || isArchived(shot)) {
       toast("That item is no longer on the shelf", { duration: NOTICE_MS });
 
       return;
