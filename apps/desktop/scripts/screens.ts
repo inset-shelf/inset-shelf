@@ -15116,8 +15116,14 @@ const sourceByTile = async (
     each.map((tile) => tile.getAttribute("aria-label") ?? "")
   );
 
+  // A tile names its folder; Source names the file by its path.
+  const tileFolders = [
+    ...threeFolders(platform).map((file) => file.shown),
+    null,
+  ];
+
   const unnamed = labels.flatMap((label, index) => {
-    const folder = expected[index];
+    const folder = tileFolders[index];
 
     return (
       folder === null || folder === undefined
@@ -16013,15 +16019,17 @@ const r12NoteFile = (platform: Platform) => {
 };
 
 const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
-  macos: "~/Projects/Handover",
-  windows: "~\\Projects\\Handover",
+  macos: "~/Projects/Handover/keys.pdf",
+  windows: "~\\Projects\\Handover\\keys.pdf",
 };
 
 const R12_DETAILS_SCENES: readonly Scene[] = [
   ...(["macos", "windows"] as const).map((platform): Scene => ({
-    // A note's attached file shows the folder it came from in Source, as the link that shows it, which asks main by its ids.
+    // A note's attached file, once its tile is picked, shows where it came from in Source, as the link that shows it, which asks main by its ids.
     act: async (page) => {
       await details(page, 1310);
+      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+      await page.waitForTimeout(150);
     },
     check: async (page) => {
       const shown = (await page.locator("body").textContent()) ?? "";
