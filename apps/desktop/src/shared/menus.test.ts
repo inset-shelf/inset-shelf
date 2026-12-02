@@ -161,7 +161,7 @@ const chatGptOpenEntry = (
 ) => {
   const [item] = doc.items;
 
-  if (item?.kind !== "text") {
+  if (item === undefined) {
     throw new Error("missing item");
   }
 

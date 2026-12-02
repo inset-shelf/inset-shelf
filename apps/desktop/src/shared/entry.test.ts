@@ -134,6 +134,32 @@ describe("how an entry came, and what ⌘O does", () => {
       null,
     ]);
   });
+
+  it("opens a ChatGPT entry kept by its title alone, elsewhere than macOS, only while chats are looked up, and annotates its picture when they aren't", () => {
+    const picture = attachedPicture(1);
+
+    const chat = {
+      app: "ChatGPT",
+      appLink: null,
+      code: null,
+      title: "Chat",
+      url: null,
+    };
+
+    expect([
+      openTarget(textEntry({ context: chat }), false, true),
+      openTarget(textEntry({ context: chat }), false, false),
+      openTarget(
+        textEntry({ attachments: [picture], context: chat }),
+        false,
+        false
+      ),
+    ]).toStrictEqual([
+      { app: "ChatGPT", kind: "source" },
+      null,
+      { attachmentId: picture.id, kind: "annotate" },
+    ]);
+  });
 });
 
 const windowRef = (n: number) => ({
