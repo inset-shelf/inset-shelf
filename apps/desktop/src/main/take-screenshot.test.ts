@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { rawFormat } from "./clipboard-privacy";
-import { createScreenshotTaker, readTakenSnip } from "./take-screenshot";
+import {
+  createScreenshotTaker,
+  keepUndoubted,
+  readTakenSnip,
+} from "./take-screenshot";
 import type { ScreenshotTakerSeams } from "./take-screenshot";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
@@ -53,6 +57,35 @@ const take = async (s: ScreenshotTakerSeams) => {
   return png;
 };
 
+/** A Windows clipboard whose change count is `counts`' next at each poll, and its last from then on; `snips` are the counts that hold a snip. */
+const windowsSnip = (
+  counts: readonly number[],
+  snips: readonly number[]
+): ScreenshotTakerSeams => {
+  let polls = 0;
+  let sequence = counts[0] ?? 0;
+
+  return seams({
+    clipboard: {
+      readPng: (at) => (snips.includes(at) ? PNG : null),
+      sequence: () => {
+        sequence = counts[polls] ?? sequence;
+        polls += 1;
+
+        return sequence;
+      },
+    },
+    platform: "win32",
+    ...clock(),
+  });
+};
+
+/** The box that asks about a doubted picture, answered with `answer`. */
+const ask = (answer: boolean) =>
+  vi.fn<(png: Uint8Array) => Promise<boolean>>(
+    async () => await Promise.resolve(answer)
+  );
+
 describe(createScreenshotTaker, () => {
   it("returns the PNG the macOS selection tool wrote", async () => {
     const s = seams();
@@ -77,6 +110,7 @@ describe(createScreenshotTaker, () => {
     await expect(
       takeResult(seams({ run: () => ({ code: 1, stderr }) }))
     ).resolves.toStrictEqual({
+      doubted: false,
       png: null,
       problem: "could not create image from display",
     });
@@ -85,7 +119,7 @@ describe(createScreenshotTaker, () => {
   it("says nothing for a cancel, which exits without a word", async () => {
     await expect(
       takeResult(seams({ run: () => ({ code: 1, stderr: "" }) }))
-    ).resolves.toStrictEqual({ png: null, problem: "" });
+    ).resolves.toStrictEqual({ doubted: false, png: null, problem: "" });
   });
 
   it("says so when the selection tool cannot start", async () => {
@@ -199,11 +233,69 @@ describe(createScreenshotTaker, () => {
     await expect(take(s)).resolves.toStrictEqual(PNG);
   });
 
+  it("doubts no snip that is the clipboard's only change, so a normal snip asks nothing", async () => {
+    await expect(
+      takeResult(windowsSnip([5, 5, 5, 6], [6]))
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts a picture that comes once another copy has stayed on the clipboard, since it could be that copy's", async () => {
+    await expect(
+      takeResult(windowsSnip([5, 5, 6, 6, 6, 7], [7]))
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
+  it("doubts no snip whose own write was read half done: the change with no picture is gone by the next look", async () => {
+    await expect(
+      takeResult(windowsSnip([5, 5, 6, 7], [7]))
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts no screenshot on macOS, which hands it over in a file of its own", async () => {
+    await expect(takeResult(seams())).resolves.toStrictEqual({
+      doubted: false,
+      png: PNG,
+      problem: "",
+    });
+  });
+
   it("is null on other platforms", async () => {
     const s = seams({ platform: "linux" });
 
     await expect(take(s)).resolves.toBeNull();
     expect(s.run).not.toHaveBeenCalled();
+  });
+});
+
+describe(keepUndoubted, () => {
+  it("asks nothing about a screenshot that is not doubted, and keeps it", async () => {
+    const asked = ask(false);
+    const taken = { doubted: false, png: PNG, problem: "" };
+
+    await expect(keepUndoubted(taken, asked)).resolves.toBe(taken);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about a cancel or a failure", async () => {
+    const asked = ask(false);
+    const failed = { doubted: false, png: null, problem: "No display." };
+
+    await expect(keepUndoubted(failed, asked)).resolves.toBe(failed);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("shows a doubted picture and keeps it when the user says it is the snip", async () => {
+    const asked = ask(true);
+    const taken = { doubted: true, png: PNG, problem: "" };
+
+    await expect(keepUndoubted(taken, asked)).resolves.toBe(taken);
+    expect(asked).toHaveBeenCalledExactlyOnceWith(PNG);
+  });
+
+  it("drops a doubted picture the user says is not the snip, as a cancel", async () => {
+    await expect(
+      keepUndoubted({ doubted: true, png: PNG, problem: "" }, ask(false))
+    ).resolves.toStrictEqual({ doubted: false, png: null, problem: "" });
   });
 });
 
