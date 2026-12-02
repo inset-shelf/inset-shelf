@@ -36,6 +36,12 @@ describe(cardComposer, () => {
     ).toStrictEqual({ keepsWords: true, locked: true });
   });
 
+  it("stays locked over the words once a write landed the picture on its item", () => {
+    expect(
+      cardComposer({ placed: onItem, state: "saved" }, "the red banner")
+    ).toStrictEqual({ keepsWords: true, locked: true });
+  });
+
   it("takes words while Add to Shelf can still save them", () => {
     const open = { keepsWords: false, locked: false };
 
