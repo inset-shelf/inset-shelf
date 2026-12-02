@@ -1,10 +1,7 @@
 import {
-  Attachment01Icon,
   Cancel01Icon,
-  ClipboardIcon,
   File01Icon,
   ImageNotFound01Icon,
-  PaintBrush01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
@@ -541,7 +538,6 @@ export const AttachMenuItems = ({
           adders.attachFiles();
         }}
       >
-        <HugeiconsIcon icon={Attachment01Icon} />
         Attach Files…
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -551,7 +547,6 @@ export const AttachMenuItems = ({
         }}
         shortcut="CommandOrControl+V"
       >
-        <HugeiconsIcon icon={ClipboardIcon} />
         Paste Image
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -560,7 +555,6 @@ export const AttachMenuItems = ({
           adders.newDrawing();
         }}
       >
-        <HugeiconsIcon icon={PaintBrush01Icon} />
         New Drawing…
       </DropdownMenuItem>
     </>
