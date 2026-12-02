@@ -10,7 +10,7 @@ import type {
 } from "@shared/contracts";
 import { ATTACHMENTS_MAX } from "@shared/contracts";
 import type { ItemId, SectionId } from "@shared/shelf";
-import { useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { shelfBridge } from "@/shared/bridge";
@@ -21,6 +21,8 @@ import { coach } from "@/tutorial/anchors";
 
 import type { MarkdownFieldHandle } from "./markdown-field";
 import type { AddActions } from "./menus";
+import { settleNote } from "./settle-note";
+import type { NoteState } from "./settle-note";
 import { keysText, useShortcuts } from "./use-shortcuts";
 
 const api = shelfBridge();
@@ -141,6 +143,23 @@ export const Composer = ({
   // The section picked with "#" for this note only; null for where new items go.
   const [noteSection, setNoteSection] = useState<NoteSection | null>(null);
 
+  // What the field holds now, for a save that finishes after more was typed.
+  const live = useRef<NoteState>({
+    attachments: attachments.map((attachment) => attachment.id),
+    details: JSON.stringify(fields.details),
+    noteSection: JSON.stringify(noteSection),
+    text,
+  });
+
+  useEffect(() => {
+    live.current = {
+      attachments: attachments.map((attachment) => attachment.id),
+      details: JSON.stringify(fields.details),
+      noteSection: JSON.stringify(noteSection),
+      text,
+    };
+  });
+
   const focusField = (): void => {
     requestAnimationFrame(() => {
       field.current?.focus();
@@ -188,11 +207,27 @@ export const Composer = ({
     takeScreenshot,
   }));
 
-  const clear = (): void => {
-    onTextChange("");
-    fields.clear();
-    setAttachments([]);
-    setNoteSection(null);
+  /** The note saved: what it held goes, and whatever was typed or added while it saved stays. */
+  const settle = (sent: NoteState): void => {
+    const settled = settleNote(sent, live.current);
+
+    if (settled.text !== null) {
+      onTextChange(settled.text);
+    }
+
+    if (settled.clearDetails) {
+      fields.clear();
+    }
+
+    if (settled.clearSection) {
+      setNoteSection(null);
+    }
+
+    setAttachments((current) =>
+      current.filter(
+        (attachment) => !settled.savedAttachments.includes(attachment.id)
+      )
+    );
   };
 
   const submit = (markdown: string): void => {
@@ -211,11 +246,18 @@ export const Composer = ({
       return;
     }
 
+    const sent: NoteState = {
+      attachments: attachments.map((attachment) => attachment.id),
+      details: JSON.stringify(fields.details),
+      noteSection: JSON.stringify(noteSection),
+      text: markdown,
+    };
+
     setSubmitting(true);
     void (async () => {
       const result = await saveNote({
         ...fields.details,
-        attachments: attachments.map((attachment) => attachment.id),
+        attachments: sent.attachments,
         reveal,
         section: noteSection,
         text: markdown,
@@ -224,7 +266,7 @@ export const Composer = ({
       setSubmitting(false);
 
       if (result.ok) {
-        clear();
+        settle(sent);
         onSaved({
           itemId: result.itemId,
           revealed: reveal,

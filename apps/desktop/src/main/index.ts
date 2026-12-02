@@ -1583,6 +1583,18 @@ const start = async (): Promise<void> => {
       return refused;
     }
 
+    // An unsaved note open in Quick Capture is put aside before the snip hides it, and waits in the stash.
+    if (!(await stashOpenDraft())) {
+      return {
+        message: "Quick Capture did not answer. Try the screenshot again.",
+        ok: false,
+      };
+    }
+
+    if (screenshotInFlight) {
+      return { message: "", ok: false };
+    }
+
     const { image, problem } = await shootPicture();
 
     if (image === null) {
