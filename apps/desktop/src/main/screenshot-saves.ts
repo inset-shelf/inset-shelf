@@ -54,6 +54,10 @@ export const SHOT_STAYS =
 export const SHOT_ON_SHELF =
   "The screenshot is already on the shelf, so nothing was added.";
 
+/** A drop on an item while the card's composer holds words: an attachment keeps no caption, and the card would go over them. */
+export const SHOT_WORDS_STAY =
+  "The screenshot wasn’t attached: in an item it keeps no caption. Add to Shelf keeps your words with it.";
+
 /** A press of an add while the shelf shows the screenshot nowhere, but it can still come back where the user took it off without their Undo: a new place now could end beside the old one, which Discard changes brings back. */
 export const SHOT_REMOVAL_UNSAVED =
   "The shelf hasn’t saved the screenshot’s removal yet. Add it again once it has.";

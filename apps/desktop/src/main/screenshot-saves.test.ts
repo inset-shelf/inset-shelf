@@ -34,6 +34,7 @@ import {
   cardLabel,
   createShotSaves,
   SHOT_ON_SHELF,
+  SHOT_WORDS_STAY,
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
@@ -1972,6 +1973,58 @@ describe("a drop that reaches main after the composer said something newer", () 
 
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
     expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+  });
+});
+
+describe("a drop on an item while the composer holds words", () => {
+  it("attaches nothing, keeps the card, and says Add to Shelf keeps both", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { note: "the red banner" });
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+      placed: drag?.drop.placed(),
+      save: card.view()?.save,
+    }).toStrictEqual({
+      attached: 0,
+      notices: [SHOT_WORDS_STAY],
+      placed: false,
+      save: { state: "idle" },
+    });
+  });
+
+  it("attaches nothing for a drag that started without words, once Add to Shelf sent some and placed nothing", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1);
+
+    card.failAttachments(DISK_FULL);
+    await card.saves.addToShelf(1, { note: "the red banner" });
+    card.failAttachments(null);
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+    }).toStrictEqual({ attached: 0, notices: [SHOT_WORDS_STAY] });
+  });
+
+  it("still attaches when the composer holds only blanks", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    await expect(
+      card.saves.drag(1, { note: " \n " })?.drop.onItem(card.note, shot(1).png)
+    ).resolves.toBe(card.note);
+    expect(card.attachmentsOn(card.note)).toBe(1);
   });
 });
 
