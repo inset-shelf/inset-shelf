@@ -183,7 +183,12 @@ describe(labelledPicture, () => {
         (picked) =>
           labelledPicture(item, selectedAttachment(item, picked))?.id ?? null
       )
-    ).toStrictEqual([idAt(item, 2), idAt(item, 2), idAt(item, 2), idAt(item, 2)]);
+    ).toStrictEqual([
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+    ]);
   });
 
   it("follows the selected picture among several with pins, and is the first while a file or nothing is selected", () => {
@@ -194,13 +199,20 @@ describe(labelledPicture, () => {
         (picked) =>
           labelledPicture(item, selectedAttachment(item, picked))?.id ?? null
       )
-    ).toStrictEqual([idAt(item, 3), idAt(item, 2), idAt(item, 2), idAt(item, 2)]);
+    ).toStrictEqual([
+      idAt(item, 3),
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+    ]);
   });
 
   it("is none when no picture has pins", () => {
     const item = twoFilesTwoPictures([]);
 
-    expect(labelledPicture(item, selectedAttachment(item, idAt(item, 2)))).toBeNull();
+    expect(
+      labelledPicture(item, selectedAttachment(item, idAt(item, 2)))
+    ).toBeNull();
   });
 });
 
@@ -307,15 +319,18 @@ describe("a tile's folder", () => {
     expect(tiles(strip(fromThreeFolders().attachments, HOME))).toStrictEqual([
       {
         label: "File 1.pdf · 3 bytes, from ~/Projects/Handover",
-        title: "File 1.pdf · 3 bytes\nFrom ~/Projects/Handover\nDouble-click to open, or drag into another app",
+        title:
+          "File 1.pdf · 3 bytes\nFrom ~/Projects/Handover\nDouble-click to open, or drag into another app",
       },
       {
         label: "File 2.pdf · 3 bytes, from ~/Documents/Offers",
-        title: "File 2.pdf · 3 bytes\nFrom ~/Documents/Offers\nDouble-click to open, or drag into another app",
+        title:
+          "File 2.pdf · 3 bytes\nFrom ~/Documents/Offers\nDouble-click to open, or drag into another app",
       },
       {
         label: "File 3.pdf · 3 bytes, from /Volumes/Share/Scans",
-        title: "File 3.pdf · 3 bytes\nFrom /Volumes/Share/Scans\nDouble-click to open, or drag into another app",
+        title:
+          "File 3.pdf · 3 bytes\nFrom /Volumes/Share/Scans\nDouble-click to open, or drag into another app",
       },
       {
         label: "Pasted image · Picture",
