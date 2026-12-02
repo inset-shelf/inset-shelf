@@ -1,18 +1,20 @@
 import type { ScreenshotView } from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
 
-/** What the pill reads: its add, Saving… while any save writes, Retry once it failed. */
+/** What the pill reads: its add, Saving… while any save writes, Retry once it failed, Saved once its item holds the screenshot and only the composer's words keep the card. */
 export const PILL_LABEL = {
   failed: "Retry",
   idle: "Add to Shelf",
+  saved: "Saved",
   saving: "Saving…",
 } as const;
 
-/** The only Retry's whole name, before the item's: after the pill's word, the caption under it reads the same. */
-const RETRY_LEAD = "Retry adding to";
-
-/** Under Retry, once it is the only add: where it adds to. */
-const SOLE_LEAD = "adding to";
+/** Under the pill, once it is the only add: where it adds to, or where the screenshot is saved. After the pill's word it reads as one line, which is the pill's whole name: Retry adding to “…”, Saved in “…”. */
+const SOLE_LEAD = {
+  failed: "adding to",
+  saved: "in",
+  saving: "adding to",
+} as const;
 
 /**
  * Where the pill's add puts the screenshot, as one word: the shelf, or one
@@ -32,11 +34,11 @@ export interface CardAdds {
     /** The item a press adds the screenshot to; null for the shelf. */
     readonly item: ItemId | null;
   };
-  /** Only names the item the pill's Retry adds to: not a button. */
+  /** Only names the item the pill's Retry adds to, or the screenshot is saved in: not a button. */
   readonly line: { readonly lead: string; readonly name: string } | null;
   /**
-   * The screenshot is on its item, not saved: Retry adding to it is the only
-   * add, so it is the pill.
+   * The screenshot is on its item: Retry adding to it is the only add, so it
+   * is the pill, which reads Saved once the item's write landed.
    */
   readonly sole: boolean;
 }
@@ -63,15 +65,15 @@ export const cardAdds = ({ save }: Pick<ScreenshotView, "save">): CardAdds => {
     }
 
     return {
-      line: { lead: SOLE_LEAD, name: placed.label },
+      line: { lead: SOLE_LEAD[state], name: placed.label },
       pill: {
         add: `item:${placed.id}`,
         item: placed.id,
         label: PILL_LABEL[state],
         name:
-          state === "failed"
-            ? `${RETRY_LEAD} “${placed.label}”`
-            : PILL_LABEL[state],
+          state === "saving"
+            ? PILL_LABEL[state]
+            : `${PILL_LABEL[state]} ${SOLE_LEAD[state]} “${placed.label}”`,
       },
       sole: true,
     };
