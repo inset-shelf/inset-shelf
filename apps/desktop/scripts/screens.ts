@@ -3996,12 +3996,17 @@ const fieldLook = async (locator: Locator): Promise<FieldLook> => {
         cursor: style.cursor,
         font: `${style.fontFamily} ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`,
         height: box.height,
+        // An outline that draws nothing has no width worth comparing.
         ring:
           style.boxShadow === "none" &&
           (style.outlineStyle === "none" ||
             Number(style.outlineWidth.replace("px", "")) === 0)
             ? "none"
-            : `${style.boxShadow} ${style.outlineStyle} ${style.outlineWidth}`,
+            : [style.boxShadow, style.outlineStyle, style.outlineWidth]
+                .filter(
+                  (_, index) => index === 0 || style.outlineStyle !== "none"
+                )
+                .join(" "),
         textLeft:
           box.left +
           Number(style.borderLeftWidth.replace("px", "")) +
