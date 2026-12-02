@@ -38,6 +38,7 @@ import {
   WindowFace,
   windowLabel,
 } from "@/shelf/item-row";
+import { KnownEditors } from "@/shelf/known-editors";
 import { CODE_BLOCK, Markdown } from "@/shelf/markdown";
 import { DONE, WORDS } from "@/shelf/row-look";
 import { rowParts, rowSource } from "@/shelf/row-parts";
@@ -136,7 +137,7 @@ const Words = ({
   readonly open: boolean;
   readonly onOpenLink: (url?: string) => void;
 }) => {
-  const code = isCodeCapture(item);
+  const code = isCodeCapture(item, use(KnownEditors));
 
   if (!hasWords(item)) {
     return (
