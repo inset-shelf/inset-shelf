@@ -8,13 +8,18 @@ import type { SequenceCommand } from "./clipboard-sequence";
 
 const COMMAND: SequenceCommand = { args: [], file: "/helper" };
 
-/** A helper process answering each line it is sent with `answer()`, or not at all while that is null. */
-const fakeProcess = (answer: () => string | null) => {
+const SNIPPING_TOOL = String.raw`C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe`;
+
+/** What a helper answers the line it is sent, `asked`; null for no answer at all. */
+type Answer = (asked: string) => string | null;
+
+/** A helper process answering each line it is sent with `answer`. */
+const fakeProcess = (answer: Answer) => {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
 
-  stdin.on("data", () => {
-    const line = answer();
+  stdin.on("data", (sent: Buffer) => {
+    const line = answer(sent.toString().trim());
 
     if (line !== null) {
       stdout.write(`${line}\n`);
@@ -36,7 +41,7 @@ const fakeProcess = (answer: () => string | null) => {
   return child;
 };
 
-const fakeHelper = (answer: () => string | null) => {
+const fakeHelper = (answer: Answer) => {
   const spawned: ReturnType<typeof fakeProcess>[] = [];
 
   const start = () => {
@@ -137,5 +142,51 @@ describe(createSequenceReader, () => {
     const reader = createSequenceReader(null);
 
     await expect(reader.read()).resolves.toBeNull();
+    await expect(reader.change()).resolves.toBeNull();
+  });
+
+  it("names the program that owns the clipboard at its counter when asked for the change, and the counter alone otherwise", async () => {
+    const helper = fakeHelper((asked) =>
+      asked === "owner" ? `41\t${SNIPPING_TOOL}` : "41"
+    );
+
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.change()).resolves.toStrictEqual({
+      owner: SNIPPING_TOOL,
+      seq: 41,
+    });
+    await expect(reader.read()).resolves.toBe(41);
+    expect(helper.spawned).toHaveLength(1);
+  });
+
+  it.each([
+    ["Windows names no program for the clipboard", "41\t"],
+    ["the helper answers with the counter alone, as on macOS", "41"],
+  ])("names no program for a change when %s", async (_, answer) => {
+    const helper = fakeHelper(() => answer);
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.change()).resolves.toStrictEqual({
+      owner: null,
+      seq: 41,
+    });
+    expect(helper.spawned[0]?.killed).toBeFalsy();
+  });
+
+  it("answers no change when the system has no counter, and keeps the helper", async () => {
+    const helper = fakeHelper(() => "none");
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.change()).resolves.toBeNull();
+    expect(helper.spawned[0]?.killed).toBeFalsy();
+  });
+
+  it("gives up on a helper whose change starts with something other than a counter", async () => {
+    const helper = fakeHelper(() => `soon\t${SNIPPING_TOOL}`);
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.change()).resolves.toBeNull();
+    expect(helper.spawned[0]?.killed).toBeTruthy();
   });
 });
