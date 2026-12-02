@@ -83,9 +83,9 @@ export interface ShotDrag<S extends Shot> {
  * alive.
  */
 export interface ShotDrop {
-  /** Dropped on an item: attached to it, or Retry for its attachment there. Refused while the card's composer holds words. */
+  /** Dropped on an item: attached to it, or Retry for its attachment there. Refused while the card's composer holds words, whenever they were typed. */
   readonly onItem: (id: ItemId, png: Uint8Array) => Promise<ItemId | null>;
-  /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer last sent. The row it already is keeps the caption it has. */
+  /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer holds as the drop lands. The row it already is keeps the caption it has. */
   readonly onShelf: (png: Uint8Array) => Promise<ItemId | null>;
   /** The shelf shows the screenshot in a place an add made, and the disk holds it there. */
   readonly placed: () => boolean;
@@ -200,7 +200,7 @@ interface Held {
   readonly widthPx: number;
   /** Every place an add put it, newest first. None is forgotten: the user's Undo can bring any of them back. */
   places: readonly Placement[];
-  /** The words and section the composer last sent, with a press of Add to Shelf or as a drag started. A drop can come long after its drag: it takes these, never the ones its drag started with. */
+  /** The words and section the composer holds now: the card tells them with every change, and again with a press of Add to Shelf and as a drag starts. Only the card has them until an add takes them. A drop can come long after its drag: it takes these, never the ones its drag started with. */
   caption: ShotCaption;
   /** The add a save of it runs for: a second click waits for it. */
   saving: ShotSaveTo | null;
@@ -300,6 +300,17 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     );
   };
 
+  /** The composer holds words, as the card last told them. */
+  const worded = (now: Held): boolean => (now.caption.note ?? "").trim() !== "";
+
+  /**
+   * A write landed the screenshot on an item while the composer holds words.
+   * An attachment keeps no caption, and the card would go with the only copy
+   * of them: it stays, and says the screenshot is saved.
+   */
+  const wordsLeft = (now: Held, on: Shown): boolean =>
+    on.at.to === "item" && worded(now) && now.saving === null && landed(on);
+
   /**
    * A place an add made can still hold the screenshot without the user's
    * Undo. Asked while the shelf shows it nowhere: the user took it off, and
@@ -381,6 +392,22 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     if (on !== null) {
       const { at, holder } = on;
 
+      if (wordsLeft(now, on)) {
+        // What failed before is over: off the item again, the card offers Add to Shelf as new.
+        now.failed = null;
+
+        return {
+          save: {
+            placed: {
+              id: at.item,
+              label: excerpt(cardLabel(holder)),
+              to: "item",
+            },
+            state: "saved",
+          },
+        };
+      }
+
       const placed: ShotPlaced =
         at.to === "shelf"
           ? { to: "shelf" }
@@ -423,8 +450,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
   /**
    * The card as the shelf and the disk stand now: it goes once a write landed
-   * its screenshot, and else shows what `look` reads, with its time stopped
-   * while that is a save.
+   * its screenshot, unless its composer holds words that would go with it,
+   * and else shows what `look` reads, with its time stopped while that is a
+   * save.
    */
   const retarget = (): void => {
     const view = card.view();
@@ -437,7 +465,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     const on = shown(now);
 
     // Another write did the card's save: the card goes as after its own. While the card's own save runs, that save says how it went.
-    if (now.saving === null && on !== null && landed(on)) {
+    if (
+      now.saving === null &&
+      on !== null &&
+      landed(on) &&
+      !wordsLeft(now, on)
+    ) {
       held = null;
       card.hide();
       deps.saved(on.at.to, on.at.item);
@@ -595,6 +628,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         if (mine) {
           retarget();
         }
+
+        return null;
+      }
+
+      if (mine && wordsLeft(now, on)) {
+        retarget();
 
         return null;
       }
@@ -770,7 +809,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     return {
       onItem: async (id, png) => {
         // The card would go once the attachment is saved, and its composer's words with it.
-        if (isCard(now) && (now.caption.note ?? "").trim() !== "") {
+        if (isCard(now) && worded(now)) {
           deps.notify(SHOT_WORDS_STAY, "failed");
 
           return null;
@@ -825,6 +864,16 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       on.now.caption = caption;
 
       return { drop: dropOf(on.now), shot: on.shot };
+    },
+
+    /** The composer's words and section as they stand now: the card tells them as they change, and goes once it holds none that a saved screenshot left behind. */
+    draft: (seq: number, caption: ShotCaption): void => {
+      const on = current(seq);
+
+      if (on !== null) {
+        on.now.caption = caption;
+        retarget();
+      }
     },
 
     /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
