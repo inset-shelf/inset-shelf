@@ -3601,6 +3601,108 @@ describe("the screenshot card's time after the shelf changed under an add", () =
 });
 
 /** A screenshot item made at 13:02 UTC with this note and title. */
+/** What the card shows once the disk holds its screenshot on the note while its composer holds words. */
+const savedOnNote = (card: ReturnType<typeof setup>) => ({
+  placed: { id: card.note, label: "Quote from the movers", to: "item" },
+  state: "saved",
+});
+
+describe("a card whose composer holds words while an item holds its screenshot", () => {
+  it("stays when another edit's write lands the attachment, after the user removed its failed tile, typed a caption, and undid the removal", async () => {
+    const card = await refused("item");
+    const tile = { attachmentId: tileOf(card), id: card.note };
+
+    card.controller.apply({ ...tile, type: "removeAttachment" });
+    card.saves.draft(1, { note: "Call them back" });
+    card.controller.apply({ ...tile, type: "restoreAttachment" });
+    card.failWrites({ ok: true });
+    card.controller.apply({ text: "Buy tape", type: "compose" });
+    await settled(card);
+
+    expect({
+      disk: card.disk().at(-1),
+      held: card.held(),
+      save: card.view()?.save,
+      saved: card.saved,
+    }).toStrictEqual({
+      disk: { attached: 1, items: 0 },
+      held: true,
+      save: savedOnNote(card),
+      saved: [],
+    });
+  });
+
+  it("goes, and says where the screenshot is, once the composer holds no words", async () => {
+    const card = await refused("item");
+
+    card.saves.draft(1, { note: "Call them back" });
+    card.failWrites({ ok: true });
+    card.controller.apply({ text: "Buy tape", type: "compose" });
+    await settled(card);
+    card.saves.draft(1, { note: " " });
+
+    expect({ saved: card.saved, view: card.view() }).toStrictEqual({
+      saved: ["item"],
+      view: null,
+    });
+  });
+
+  it("stays when its own drop on an item lands the attachment, for words typed while it wrote", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const end = card.holdWrite();
+    const adding = dropOn(card, card.note);
+
+    await turn();
+    card.saves.draft(1, { note: "Call them back" });
+    end({ ok: true });
+
+    await expect(adding).resolves.toBeNull();
+    expect({ save: card.view()?.save, shown: card.shown() }).toStrictEqual({
+      save: savedOnNote(card),
+      shown: { attached: 1, items: 0 },
+    });
+  });
+
+  it("offers its adds again, without the old failure, once the saved screenshot is off the item", async () => {
+    const card = await refused("item");
+    const tile = { attachmentId: tileOf(card), id: card.note };
+
+    card.saves.draft(1, { note: "Call them back" });
+    card.failWrites({ ok: true });
+    card.controller.apply({ text: "Buy tape", type: "compose" });
+    await settled(card);
+    card.controller.apply({ ...tile, type: "removeAttachment" });
+    await settled(card);
+
+    expect(card.view()?.save).toStrictEqual({ state: "idle" });
+
+    await card.saves.addToShelf(1, { note: "Call them back" });
+
+    expect({ images: card.images(), view: card.view() }).toMatchObject({
+      images: [{ note: "Call them back" }],
+      view: null,
+    });
+  });
+
+  it("goes as before when Add to Shelf saves the words as its row's caption", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    card.saves.draft(1, { note: "the red banner" });
+
+    await card.saves.addToShelf(1, { note: "the red banner" });
+
+    expect({ images: card.images(), view: card.view() }).toMatchObject({
+      images: [{ note: "the red banner" }],
+      view: null,
+    });
+  });
+});
+
 const picture = (note: string, title: string | null = null) => ({
   item: {
     attachments: [],
