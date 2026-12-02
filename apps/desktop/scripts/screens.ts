@@ -3956,6 +3956,7 @@ const FieldLookSchema = z.object({
   ring: z.string(),
   textLeft: z.number(),
   textTop: z.number(),
+  width: z.number(),
 });
 
 type FieldLook = z.infer<typeof FieldLookSchema>;
@@ -4011,6 +4012,7 @@ const fieldLook = async (locator: Locator): Promise<FieldLook> => {
           Number(style.borderTopWidth.replace("px", "")) +
           Number(style.paddingTop.replace("px", "")) -
           (element.closest("li, section")?.getBoundingClientRect().top ?? 0),
+        width: box.width,
       };
     })
   );
@@ -4074,49 +4076,87 @@ const inPlaceLooks = async (page: Page, fields: readonly InPlaceField[]) => {
   return looks;
 };
 
-/** What breaks "typed where it is read" for one field, or nothing. */
+/** The cue that text edits in place: the tint and hairline its field shows while typed in. */
+type EditCue = Pick<FieldLook, "background" | "ring">;
+
+/** Words that move, resize or change type as typing starts in them. */
+const typingMoves = (
+  name: string,
+  rest: FieldLook,
+  typing: FieldLook
+): string[] =>
+  Math.abs(typing.textLeft - rest.textLeft) > 0.5 ||
+  Math.abs(typing.textTop - rest.textTop) > 0.5 ||
+  Math.abs(typing.height - rest.height) > 0.5 ||
+  typing.font !== rest.font
+    ? [
+        `${name}'s words move when typing starts: (${rest.textLeft}, ${rest.textTop}) ${rest.height} px ${rest.font} → (${typing.textLeft}, ${typing.textTop}) ${typing.height} px ${typing.font}`,
+      ]
+    : [];
+
+/** What breaks the cue on an editable text pointed at: no tint, no hairline or no text cursor, or a box that grows or moves its words. */
+const hoverCueProblems = (
+  name: string,
+  rest: FieldLook,
+  hover: FieldLook,
+  cue: EditCue
+): string[] => {
+  const problems: string[] = [];
+
+  if (rest.background !== "rgba(0, 0, 0, 0)" || rest.ring !== "none") {
+    problems.push(
+      `${name} shows a cue at rest: tint ${rest.background}, ring ${rest.ring}`
+    );
+  }
+
+  if (
+    hover.background !== cue.background ||
+    hover.ring !== cue.ring ||
+    hover.cursor !== "text"
+  ) {
+    problems.push(
+      `${name} hovered shows the tint ${hover.background}, the ring ${hover.ring} and a ${hover.cursor} cursor, not the field's ${cue.background} and ${cue.ring} and a text cursor`
+    );
+  }
+
+  if (
+    Math.abs(hover.width - rest.width) > 0.5 ||
+    Math.abs(hover.height - rest.height) > 0.5 ||
+    Math.abs(hover.textLeft - rest.textLeft) > 0.5 ||
+    Math.abs(hover.textTop - rest.textTop) > 0.5
+  ) {
+    problems.push(
+      `${name} moves when hovered: ${rest.width}×${rest.height} at (${rest.textLeft}, ${rest.textTop}) → ${hover.width}×${hover.height} at (${hover.textLeft}, ${hover.textTop})`
+    );
+  }
+
+  return problems;
+};
+
+/** What breaks "typed where it is read" for one field, or nothing. The cue is a tint and a hairline, the same hovered as typed in. */
 const inPlaceProblems = (
   looks: Awaited<ReturnType<typeof inPlaceLooks>>,
-  cue: string
-): string[] =>
-  looks.flatMap(({ hover, name, rest, typing }) => {
-    const problems: string[] = [];
+  cue: EditCue
+): string[] => [
+  ...(cue.ring === "none"
+    ? [`a field typed in draws no hairline, only the tint ${cue.background}`]
+    : []),
+  ...looks.flatMap(({ hover, name, rest, typing }) => {
+    const problems = hoverCueProblems(name, rest, hover, cue);
 
-    if (rest.background !== "rgba(0, 0, 0, 0)") {
-      problems.push(`${name} is tinted at rest (${rest.background})`);
-    }
-
-    if (hover.background !== cue || hover.cursor !== "text") {
+    if (typing.background !== cue.background || typing.ring !== cue.ring) {
       problems.push(
-        `${name} hovered shows ${hover.background} and a ${hover.cursor} cursor, not the tint ${cue} and a text cursor`
+        `${name} typed in shows ${typing.background} and ${typing.ring}, not ${cue.background} and ${cue.ring}`
       );
     }
 
-    if (typing.background !== cue) {
-      problems.push(
-        `${name} typed in is tinted ${typing.background}, not ${cue}`
-      );
+    if (typing.border !== "none") {
+      problems.push(`${name} typed in draws a border (${typing.border})`);
     }
 
-    if (typing.ring !== "none" || typing.border !== "none") {
-      problems.push(
-        `${name} typed in draws a ring (${typing.ring}) or border (${typing.border})`
-      );
-    }
-
-    if (
-      Math.abs(typing.textLeft - rest.textLeft) > 0.5 ||
-      Math.abs(typing.textTop - rest.textTop) > 0.5 ||
-      Math.abs(typing.height - rest.height) > 0.5 ||
-      typing.font !== rest.font
-    ) {
-      problems.push(
-        `${name}'s words move when typing starts: (${rest.textLeft}, ${rest.textTop}) ${rest.height} px ${rest.font} → (${typing.textLeft}, ${typing.textTop}) ${typing.height} px ${typing.font}`
-      );
-    }
-
-    return problems;
-  });
+    return [...problems, ...typingMoves(name, rest, typing)];
+  }),
+];
 
 /** The ISO day of the calendar day that has focus, or "" when focus is elsewhere. */
 const focusedDay = async (page: Page): Promise<string> =>
@@ -15882,6 +15922,283 @@ const CARD_CLICK_SCENES: readonly Scene[] = [
   },
 ];
 
+/** A text in an open row or details, and what it is called in a problem. */
+interface CueSpot {
+  readonly name: string;
+  readonly at: Locator;
+}
+
+/** Each text's look with the pointer away, then on it. */
+const pointedLooks = async (page: Page, spots: readonly CueSpot[]) => {
+  const looks: {
+    readonly name: string;
+    readonly rest: FieldLook;
+    readonly hover: FieldLook;
+  }[] = [];
+
+  for (const { at, name } of spots) {
+    // oxlint-disable-next-line no-await-in-loop -- one text after another, each from rest.
+    await at.scrollIntoViewIfNeeded();
+    // oxlint-disable-next-line no-await-in-loop -- the pointer away, so the text is at rest.
+    await page.mouse.move(1, 1);
+
+    // oxlint-disable-next-line no-await-in-loop -- read at rest.
+    const rest = await fieldLook(at);
+
+    // oxlint-disable-next-line no-await-in-loop -- the pointer over it.
+    await at.hover();
+    // oxlint-disable-next-line no-await-in-loop -- read pointed at.
+    looks.push({ hover: await fieldLook(at), name, rest });
+  }
+
+  await page.mouse.move(1, 1);
+
+  return looks;
+};
+
+/**
+ * Text that edits in place shows the cue pointed at: the tint and hairline
+ * its field shows typed in, and the text cursor, its box and words where
+ * they were. Text that doesn't edit shows nothing new and no text cursor.
+ */
+const editCueProblems = (
+  cue: EditCue,
+  editable: Awaited<ReturnType<typeof pointedLooks>>,
+  fixed: Awaited<ReturnType<typeof pointedLooks>>
+): string[] => [
+  ...(cue.ring === "none"
+    ? [`the field typed in draws no hairline, only the tint ${cue.background}`]
+    : []),
+  ...editable.flatMap(({ hover, name, rest }) =>
+    hoverCueProblems(name, rest, hover, cue)
+  ),
+  ...fixed.flatMap(({ hover, name, rest }) =>
+    hover.background === rest.background &&
+    hover.ring === rest.ring &&
+    hover.border === rest.border &&
+    hover.cursor !== "text"
+      ? []
+      : [
+          `${name} doesn't edit, yet pointed at it shows the tint ${hover.background}, the ring ${hover.ring}, the border ${hover.border} and a ${hover.cursor} cursor`,
+        ]
+  ),
+];
+
+/** The cue with the keyboard on the words, after Return ends an edit and hands it back: the same as typed in. */
+const keyboardCueProblems = (
+  name: string,
+  keyed: FieldLook,
+  cue: EditCue
+): string[] =>
+  keyed.background === cue.background && keyed.ring === cue.ring
+    ? []
+    : [
+        `${name} with the keyboard on them shows ${keyed.background} and ${keyed.ring}, not the field's ${cue.background} and ${cue.ring}`,
+      ];
+
+/**
+ * Starts an edit with a click on `words`, reads the field typed in (the cue),
+ * ends it with Return, which hands the keyboard back to the words, and reads
+ * them then.
+ */
+const typedAndKeyed = async (
+  page: Page,
+  words: Locator,
+  field: Locator
+): Promise<{ readonly typing: FieldLook; readonly keyed: FieldLook }> => {
+  await words.click();
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await fieldLook(field);
+
+  await page.keyboard.press("Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  return { keyed: await fieldLook(words), typing };
+};
+
+/** The open row's words: the cue where they edit, none on its source line, its badges or a closed row. */
+const editCueRowCheck = async (page: Page): Promise<string | null> => {
+  const row = item(page, 10);
+  const words = row.locator("[data-row-note]");
+
+  const editable = await pointedLooks(page, [
+    { at: words, name: "the open row's words" },
+  ]);
+
+  const fixed = await pointedLooks(page, [
+    { at: row.locator("[data-coach=item-source]"), name: "its source line" },
+    { at: row.locator("span[title]").first(), name: "its first badge" },
+    {
+      at: item(page, 12).locator("[data-row-words]"),
+      name: "a closed row's words",
+    },
+  ]);
+
+  const { keyed, typing } = await typedAndKeyed(
+    page,
+    words,
+    row.getByRole("textbox", { name: "Edit item" })
+  );
+
+  const problems = [
+    ...editCueProblems(typing, editable, fixed),
+    ...typingMoves("the open row", editable[0].rest, typing),
+    ...keyboardCueProblems("the open row's words", keyed, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** The text at the top of details, as it reads: its words, or the name standing in for them. */
+const detailsWords = (page: Page) =>
+  page.locator("[data-details] [data-row-keys] > *").first();
+
+/** Details: one cue on its words, Description, a step and a window's description; none on a field's label, the source or the Due chip. */
+const editCueDetailsCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("heading", { name: "Details" }).focus();
+
+  const editable = await pointedLooks(page, [
+    { at: detailsWords(page), name: "details' words" },
+    {
+      at: page.getByRole("textbox", { exact: true, name: "Description" }),
+      name: "Description",
+    },
+    {
+      at: page.getByRole("textbox", { exact: true, name: "Step 3" }),
+      name: "Step 3",
+    },
+    {
+      at: page.getByRole("button", {
+        name: /Edit the description of Office move budget$/u,
+      }),
+      name: "a window's description",
+    },
+  ]);
+
+  const fixed = await pointedLooks(page, [
+    {
+      at: page.getByRole("heading", { exact: true, name: "Description" }),
+      name: "Description's label",
+    },
+    {
+      at: page
+        .getByRole("list", { name: "Whole source" })
+        .getByRole("listitem")
+        .first(),
+      name: "the source",
+    },
+    {
+      at: page.getByRole("button", { name: /Change Due$/u }),
+      name: "the Due chip",
+    },
+  ]);
+
+  const { keyed, typing } = await typedAndKeyed(
+    page,
+    detailsWords(page),
+    page.locator("[data-details]").getByRole("textbox", { name: "Edit item" })
+  );
+
+  const problems = [
+    ...editCueProblems(typing, editable, fixed),
+    ...typingMoves("details' words", editable[0].rest, typing),
+    ...keyboardCueProblems("details' words", keyed, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** An entry with no words: the name standing in for them takes the cue, in the open row and in details. */
+const editCueNameCheck = async (page: Page): Promise<string | null> => {
+  const name = item(page, 1102).locator("[data-row-words]");
+
+  const inRow = await pointedLooks(page, [
+    { at: name, name: "the open row's stand-in name" },
+  ]);
+
+  await name.click();
+
+  const field = item(page, 1102).getByRole("textbox", { name: "Edit item" });
+
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await fieldLook(field);
+
+  await page.keyboard.press("Escape");
+  await field.waitFor({ state: "detached" });
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Back to the list" }).waitFor();
+  await page.getByRole("heading", { name: "Details" }).focus();
+
+  const detailsLooks = await pointedLooks(page, [
+    { at: detailsWords(page), name: "details' stand-in name" },
+  ]);
+
+  const problems = [
+    ...editCueProblems(typing, [...inRow, ...detailsLooks], []),
+    ...typingMoves("the open row's stand-in name", inRow[0].rest, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** Which text edits in place shows before a click, at the shelf's usual width and its narrowest. */
+const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
+  (width): Scene[] => {
+    const narrow = width === 300 ? "-narrow" : "";
+
+    return [
+      {
+        act: async (page) => {
+          await select(page, 10);
+          await item(page, 10).locator("[data-row-note]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueRowCheck,
+        data: { view: shelfView() },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-row${narrow}`,
+        page: "shelf",
+        width,
+      },
+      {
+        act: async (page) => {
+          await details(page, 10);
+          await page.getByRole("heading", { name: "Details" }).focus();
+          await detailsWords(page).hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueDetailsCheck,
+        data: { view: shelfView() },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-details${narrow}`,
+        page: "shelf",
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 1102);
+          await item(page, 1102).locator("[data-row-words]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueNameCheck,
+        data: { view: kindsView() },
+        height: KINDS_HEIGHT,
+        keepPointer: true,
+        name: `edit-cue-name${narrow}`,
+        page: "shelf",
+        width,
+      },
+    ];
+  }
+);
+
 const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
@@ -16846,13 +17163,13 @@ const SCENES: readonly Scene[] = [
     width: 360,
   },
   {
-    // Every field of a text item's details typed in where it is read: one tint on hover and while typing, no ring, the words where they were; Description on the same filled box as the steps, its words in line with the item's.
+    // Every field of a text item's details typed in where it is read: one tint and hairline on hover and while typing, the words where they were; Description on the same filled box as the steps, its words in line with the item's.
     act: async (page) => {
       await details(page, 10);
       await page.getByRole("textbox", { exact: true, name: "Step 3" }).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(
+      const cue = await fieldLook(
         page.getByRole("textbox", { exact: true, name: "Step 3" })
       );
 
@@ -16922,13 +17239,13 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A picture's pin labels: the same tint, no ring, the words where they were, each on a filled box.
+    // A picture's pin labels: the same tint and hairline, the words where they were, each on a filled box.
     act: async (page) => {
       await details(page, 11);
       await pinLabelBox(page).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(pinLabelBox(page));
+      const cue = await fieldLook(pinLabelBox(page));
 
       const looks = await inPlaceLooks(page, [
         alwaysField("Pin 1's label", "Label for pin 1"),
@@ -21543,6 +21860,7 @@ const SCENES: readonly Scene[] = [
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,
   ...CARD_CLICK_SCENES,
+  ...EDIT_CUE_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
