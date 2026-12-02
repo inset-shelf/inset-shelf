@@ -47,12 +47,6 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
           : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",
         title: "Safer and more reliable",
       },
-    ],
-    spotlight: [],
-    version: "0.5.0",
-  },
-  {
-    changes: [
       {
         kind: "feature",
         text: mac
@@ -67,7 +61,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
     ],
     spotlight: [],
-    version: "0.4.1",
+    version: "0.5.0",
   },
   {
     changes: [
