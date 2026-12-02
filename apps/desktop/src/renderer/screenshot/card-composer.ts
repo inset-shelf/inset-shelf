@@ -17,6 +17,14 @@ export interface CardComposer {
 }
 
 export const cardComposer = (
-  _save: ScreenshotView["save"],
-  _text: string
-): CardComposer => ({ keepsWords: false, locked: false });
+  save: ScreenshotView["save"],
+  text: string
+): CardComposer => {
+  const locked =
+    save.state !== "idle" &&
+    (save.placed === null
+      ? save.state === "saving" && save.to === "item"
+      : save.placed.to === "item");
+
+  return { keepsWords: locked && text.trim() !== "", locked };
+};
