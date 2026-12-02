@@ -5676,7 +5676,7 @@ const moreGapProblem = async (strip: Locator): Promise<string | null> => {
     : `“+N” starts ${gaps.toMore} px after the last tile, and the tiles are ${gaps.between} px apart`;
 };
 
-/** An open row without a source: its badges sit on its foot line, after the words and before Details, and take no line of their own. */
+/** An open row without a source: its badges sit on its foot line before Details, with no words beside them, and take no line of their own. */
 const badgesOnFoot = (n: number) =>
   async function check(page: Page): Promise<string | null> {
     const row = item(page, n);
@@ -5690,31 +5690,21 @@ const badgesOnFoot = (n: number) =>
     const badge = await boxOf(lines.locator("> *").first());
     const more = await boxOf(row.locator("[data-details-button]"));
 
-    // The time shows whole; what follows it shows with room for a word, or not at all.
-    const words = z
-      .array(
-        z.object({ cut: z.boolean(), shown: z.boolean(), width: z.number() })
-      )
-      .parse(
-        await row.locator("[data-foot-words]").evaluate((foot) => {
-          const { bottom } = foot.getBoundingClientRect();
+    // The foot's words, less its badges' and Details'.
+    const foot = await row
+      .locator("[data-details-button]")
+      .evaluate((button) => {
+        const line = button.parentElement;
+        const shown = line?.querySelector("[data-badges]")?.textContent ?? "";
 
-          return [...foot.children].map((each) => ({
-            cut: each.scrollWidth > each.clientWidth,
-            shown: each.getBoundingClientRect().top < bottom,
-            width: each.clientWidth,
-          }));
-        })
-      );
+        return (line?.textContent ?? "")
+          .replace(shown, "")
+          .replace(button.textContent ?? "", "")
+          .trim();
+      });
 
-    const [time, ...rest] = words;
-
-    if (time === undefined || time.cut) {
-      return `the foot's time is cut: ${JSON.stringify(words)}`;
-    }
-
-    if (rest.some((each) => each.shown && each.width < 60)) {
-      return `the foot's words after the time are cut to a letter or two: ${JSON.stringify(words)}`;
+    if (foot !== "") {
+      return `the foot says “${foot}” beside its badges; it says nothing but Details`;
     }
 
     return badge.right <= more.left &&
@@ -12288,7 +12278,7 @@ const POLISH_SCENES: readonly Scene[] = [
 
 /** Every kind of entry in one list, each on its own row; the comments name the kind. */
 const KINDS = [
-  // A typed note: "Note" on its second line.
+  // A typed note with no source: its second line holds only its Due chip.
   {
     ...base(1100, 60),
     due: isoDay(1),
@@ -12299,7 +12289,7 @@ const KINDS = [
   },
   // Code, its lines kept and wrapped in monospace.
   { ...snippetMac, ...base(1101, 55), context: snippetMac.context },
-  // A screenshot with no words: "Screenshot", then its display.
+  // A screenshot with no words, taken on a display: no second line.
   {
     ...base(1102, 50),
     ...cameWith(""),
@@ -12313,7 +12303,7 @@ const KINDS = [
     ],
     via: "screenshot",
   },
-  // A pasted picture, tall and dark: "Pasted image".
+  // A pasted picture, tall and dark: no second line.
   {
     ...base(1103, 45),
     ...cameWith("asdf"),
@@ -12322,7 +12312,7 @@ const KINDS = [
     ],
     via: "paste",
   },
-  // A file: its size, and its tile at the row's end.
+  // A file: its tile at the row's end, and no second line.
   {
     ...base(1104, 40),
     ...cameWith(""),
@@ -12336,7 +12326,7 @@ const KINDS = [
     ],
     via: "file",
   },
-  // A drawing: "Drawing".
+  // A drawing: no second line.
   {
     ...base(1105, 35),
     ...cameWith("Reception sign sketch"),
@@ -12354,7 +12344,7 @@ const KINDS = [
     ],
     via: "drawing",
   },
-  // A linked window: its app, and the window's picture.
+  // A linked window: the window's picture, and no second line.
   {
     ...base(1106, 30),
     html: null,
@@ -12403,16 +12393,12 @@ const kindsView = () => ({
   home: CODE_HOME,
 });
 
-/** Each row's second line, by item: where it came from, or what it is. */
-const SECOND_LINES: ReadonlyMap<number, string> = new Map([
-  [1100, "Note"],
+/** The rows of kindsView, by item. */
+const KIND_ROWS = [1100, 1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108];
+
+/** The second line of each row of kindsView with a source: where it came from. */
+const SOURCE_LINES: ReadonlyMap<number, string> = new Map([
   [1101, "recall.ts:147"],
-  [1102, "Built-in Retina Display"],
-  [1103, "Pasted image"],
-  [1104, "2.5 MB"],
-  [1105, "Drawing"],
-  [1106, "Numbers"],
-  [1107, "Note"],
   [1108, "example.com"],
 ]);
 
@@ -12449,7 +12435,7 @@ const MORE_TARGET = 24;
 const moreInCorner = async (page: Page): Promise<string | null> => {
   const problems: string[] = [];
 
-  for (const n of SECOND_LINES.keys()) {
+  for (const n of KIND_ROWS) {
     const glyph = moreOn(page, n).locator("svg");
 
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
@@ -12549,7 +12535,7 @@ const moreInCorner = async (page: Page): Promise<string | null> => {
 };
 
 /** The rows of kindsView without a picture, where ⋯ sits in the card's own corner. */
-const BARE_ROWS = [...SECOND_LINES.keys()].filter((n) => !PREVIEWS.has(n));
+const BARE_ROWS = KIND_ROWS.filter((n) => !PREVIEWS.has(n));
 
 /** The least room ⋯'s background keeps to the card's border, its rounded corner included, on a row without a picture. */
 const MORE_GAP = 6;
@@ -12671,21 +12657,23 @@ const moreClearOfCard = async (
 const FILE_TILES: ReadonlySet<number> = new Set([1104]);
 
 /**
- * Every row has a second line; the rows with a picture or a file show it
- * one inset inside the card's top, right and bottom, with a field's corners,
- * the picture filling it and the words clear of it; the others show none.
+ * Every row with a source names it on its second line; the rows with a
+ * picture or a file show it one inset inside the card's top, right and
+ * bottom, with a field's corners, the picture filling it and the words clear
+ * of it; the others show none.
  */
 const trailingRows = async (page: Page): Promise<string | null> => {
-  const problems: string[] = [];
+  const counts = await Promise.all(
+    KIND_ROWS.map(async (n) => [n, await preview(page, n).count()] as const)
+  );
 
-  for (const [n, line] of SECOND_LINES) {
-    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
-    const count = await preview(page, n).count();
+  const problems = counts.flatMap(([n, count]) =>
+    count === (PREVIEWS.has(n) ? 1 : 0)
+      ? []
+      : [`row ${n} shows ${count} pictures at its end`]
+  );
 
-    if (count !== (PREVIEWS.has(n) ? 1 : 0)) {
-      problems.push(`row ${n} shows ${count} pictures at its end`);
-    }
-
+  for (const [n, line] of SOURCE_LINES) {
     const second = item(page, n).getByText(line).first();
 
     // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
@@ -13126,6 +13114,152 @@ const pictureRingContrast = async (page: Page, n: number): Promise<number> => {
   return best;
 };
 
+/** A shelf whose rows say only where each entry came from, by item; the comments name each. */
+const SOURCE_ONLY = [
+  // A note from a page, with a source far longer than the row.
+  {
+    ...base(1300, 40),
+    context: {
+      app: "Safari",
+      appLink: null,
+      title:
+        "Key handover for the new office at Seestrasse 14 · Building management tenant portal",
+      url: "https://example.com/keys",
+    },
+    html: null,
+    links: [],
+    text: "Ask for early keys",
+    via: "selection",
+  },
+  // A typed note with no source and no badges.
+  {
+    ...base(1301, 35),
+    html: null,
+    links: [],
+    text: "Water the plants",
+    via: "typed",
+  },
+  // A selection with no source.
+  {
+    ...base(1302, 30),
+    html: null,
+    links: [],
+    text: "Bring the badge",
+    via: "selection",
+  },
+  // A screenshot with no words, taken on a display.
+  {
+    ...base(1303, 25),
+    ...cameWith(""),
+    attachments: [
+      heldPicture({ display: LOGIN_DISPLAY, image: LOGIN, n: 1303 }),
+    ],
+    via: "screenshot",
+  },
+  // A file with no folder it came from.
+  {
+    ...base(1304, 20),
+    ...cameWith(""),
+    attachments: [
+      heldFile({
+        bytes: 2_480_000,
+        n: 1304,
+        name: "floor-plan-level-3.pdf",
+        stored: `${uuid(1304)}.pdf`,
+      }),
+    ],
+    via: "file",
+  },
+];
+
+const sourceOnlyView = () => ({
+  ...shelfView(),
+  doc: { ...DOC, items: SOURCE_ONLY },
+  home: CODE_HOME,
+});
+
+/** The rows of sourceOnlyView with no source. */
+const UNSOURCED_ROWS = [1301, 1302, 1303, 1304];
+
+/** What a row said before it said only its source: a kind, a time, a size or a display. */
+const NOT_A_SOURCE =
+  /\b(?:Note|Selection|Screenshot|Screen area|Pasted image|Drawing|Pinned spot|File|Picture|Linked window|from a selection|Yesterday)\b|\d{1,2}[:.]\d{2}|\d (?:bytes?|kB|MB|GB)\b|Retina Display/u;
+
+/**
+ * Every row of sourceOnlyView, the open one's foot included, says no kind,
+ * time, size or display below its words; a row without a source ends at its
+ * words, with no line or gap under them; the long source keeps to one line.
+ */
+const sourceOnlyRows = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+
+  for (const n of [1300, ...UNSOURCED_ROWS]) {
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const said = await item(page, n).evaluate((row) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const words: string[] = [];
+
+      for (
+        let node = walker.nextNode();
+        node !== null;
+        node = walker.nextNode()
+      ) {
+        if (
+          node.parentElement?.closest(
+            "[data-row-words], [data-row-preview], [data-details-button]"
+          ) === null
+        ) {
+          words.push(node.textContent ?? "");
+        }
+      }
+
+      return words.join(" ").trim();
+    });
+
+    if (NOT_A_SOURCE.test(said)) {
+      problems.push(`row ${n} says “${said}” below its words`);
+    }
+  }
+
+  // The open screenshot's row goes on to its picture and foot.
+  for (const n of UNSOURCED_ROWS.filter((each) => each !== 1303)) {
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time, in order.
+    const gap = await item(page, n)
+      .locator("[data-row-words]")
+      .evaluate((words) => {
+        const column = words.closest(".flex-col");
+
+        return column === null
+          ? Number.POSITIVE_INFINITY
+          : column.getBoundingClientRect().bottom -
+              words.getBoundingClientRect().bottom;
+      });
+
+    if (gap > 1) {
+      problems.push(
+        `row ${n} has no source, yet takes ${gap.toFixed(1)} px under its words`
+      );
+    }
+  }
+
+  const source = item(page, 1300).locator("[data-coach=item-source]");
+
+  const line = await source.evaluate((element) => ({
+    cut: [...element.querySelectorAll("*")].some(
+      (each) => each.scrollWidth > each.clientWidth + 0.5
+    ),
+    height: element.getBoundingClientRect().height,
+  }));
+
+  if (line.height > 17 || !line.cut) {
+    problems.push(
+      `the long source must keep to one line, cut: ${JSON.stringify(line)}`
+    );
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
 /** The pointer rests on row n's words. */
 const hoverRow = (n: number) => async (page: Page) => {
   await item(page, n).locator("button:not([role=checkbox])").first().hover();
@@ -13134,30 +13268,40 @@ const hoverRow = (n: number) => async (page: Page) => {
 
 const TRAILING_SCENES: readonly Scene[] = [
   {
-    // A titled file names its file on its second line: a search for the name marks it there.
+    // The screenshot's row open, so its foot shows too.
+    act: async (page) => {
+      await select(page, 1303);
+    },
+    check: sourceOnlyRows,
+    data: { view: sourceOnlyView() },
+    layoutCheck: true,
+    name: "row-source-only",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await select(page, 1303);
+    },
+    check: sourceOnlyRows,
+    data: { view: sourceOnlyView() },
+    layoutCheck: true,
+    name: "row-source-only-narrow",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    width: NARROWEST,
+  },
+  {
+    // A titled file's row names no file on its second line, but a search for the name still finds it.
     act: async (page) => {
       await page
         .getByRole("textbox", { name: "Search the shelf" })
         .fill("floor-plan");
     },
-    check: async (page) => {
-      const marked = await page.evaluate(
-        (id) =>
-          [...(CSS.highlights.get("shelf-search") ?? [])].flatMap((range) =>
-            range instanceof Range &&
-            range.startContainer.parentElement?.closest(
-              `[data-item-id="${id}"]`
-            )
-              ? [range.toString()]
-              : []
-          ),
-        uuid(13)
-      );
-
-      return marked.some((each) => each.toLowerCase() === "floor-plan")
+    check: async (page) =>
+      (await item(page, 13).isVisible())
         ? null
-        : `a search for a titled file's name marks ${JSON.stringify(marked)} on its row`;
-    },
+        : "a search for a titled file's name must still find its row",
     data: { view: shelfView() },
     name: "trailing-search-file-name",
     page: "shelf",
@@ -14598,9 +14742,9 @@ const originLine = async (scope: Locator, folder: string) =>
   );
 
 /**
- * The near folder shows whole on its row's second line, before the file's
- * size. The far one stays on one line and loses its start, never its end,
- * and its tooltip gives it whole. No part of home shows.
+ * The near folder shows whole on its row's second line, alone: no size
+ * follows it. The far one stays on one line and loses its start, never its
+ * end, and its tooltip gives it whole. No part of home shows.
  */
 const originRows = async (
   page: Page,
@@ -14621,12 +14765,10 @@ const originRows = async (
     return `“${close}” must show whole: ${JSON.stringify(whole)}`;
   }
 
-  const sized = await item(page, 1200)
-    .getByText("· 2.5 MB", { exact: true })
-    .isVisible();
+  const sized = await item(page, 1200).getByText("2.5 MB").count();
 
-  if (!sized) {
-    return "the file's size must follow its folder on the second line";
+  if (sized > 0) {
+    return "the row must not say the file's size after its folder";
   }
 
   if (cut.height > 17) {
@@ -14637,7 +14779,7 @@ const originRows = async (
     return `“${far}” must lose its start, never its end: ${JSON.stringify(cut)}`;
   }
 
-  if (cut.title?.startsWith(`${far} · `) !== true) {
+  if (cut.title !== far) {
     return `the cut line's tooltip must give the folder whole, not “${cut.title}”`;
   }
 
