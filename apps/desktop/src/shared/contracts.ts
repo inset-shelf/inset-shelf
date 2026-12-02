@@ -497,6 +497,11 @@ export type ShotSave =
       readonly placed: null;
       /** The add that reads Retry; null when none does (the item it went to is gone or full, or the card names another now). */
       readonly to: ShotSaveTo | null;
+    }
+  | {
+      /** A write landed the screenshot on its item while the card's composer holds words. An attachment keeps no caption, so the card stays for them. */
+      readonly state: "saved";
+      readonly placed: Extract<ShotPlaced, { readonly to: "item" }>;
     };
 
 const Seq = z.number().int().min(0);
@@ -671,6 +676,8 @@ export const screenshotContract = defineContract({
     attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
+    /** The composer's words and section as they stand, sent as they change: main never closes the card over words only the composer holds. */
+    draft: send(ScreenshotSaveInput),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
     /** Keeps the card on screen until it is used or dismissed. */
     hold: send(Seq),
