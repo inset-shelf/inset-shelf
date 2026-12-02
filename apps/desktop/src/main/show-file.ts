@@ -59,14 +59,16 @@ const inAppBundle = (folder: string): boolean =>
  * added from. Where the disk won't say, the file is shown all the same. A
  * file that has moved opens its folder, and the shelf says why; a folder that
  * is an app, or is inside one, is shown instead. With the folder gone too,
- * nothing opens and the shelf says so. A network path shows nothing: the
- * system would reach the share to show it.
+ * nothing opens and the shelf says so. A network path shows nothing, and
+ * the shelf says so: the system would reach the share to show it.
  */
 export const showFile = async (
   origin: string,
   system: ShowSystem
 ): Promise<void> => {
   if (!isLocalAbsolutePath(origin)) {
+    system.notify("Inset only shows files on this computer");
+
     return;
   }
 
