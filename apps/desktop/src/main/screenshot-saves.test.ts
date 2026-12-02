@@ -34,13 +34,14 @@ import {
   cardLabel,
   createShotSaves,
   SHOT_ON_SHELF,
+  SHOT_WORDS_STAY,
   SHOT_REMOVAL_UNSAVED,
   SHOT_STAYS,
 } from "./screenshot-saves";
 import type { Shot, ShotView } from "./screenshot-saves";
 import { createShelfController } from "./shelf-controller";
 import type { WriteResult } from "./shelf-store";
-import { createShotDrop } from "./shot-drop";
+import { createShotDrop, SHOT_NOT_ADDED } from "./shot-drop";
 import type { ShotDropDeps } from "./shot-drop";
 
 // Staging never draws a picture.
@@ -1931,6 +1932,102 @@ describe("a screenshot dropped on an item", () => {
   });
 });
 
+describe("a drop that reaches main after the composer said something newer", () => {
+  it("keeps the caption and section a newer Add to Shelf gave the row when an older drag is dropped on the shelf", async () => {
+    const card = setup();
+    const first = card.controller.snapshot().doc.activeSectionId;
+
+    card.controller.apply({ name: "Later", type: "addSection" });
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    // The drag starts with the composer's first words; its drop is still on its way.
+    const drag = card.saves.drag(1, { note: "the old banner" });
+    const newer = { note: "the red banner", sectionId: first };
+
+    card.failWrites(DISK_REFUSES);
+    await card.saves.addToShelf(1, newer);
+    card.failWrites({ ok: true });
+
+    const row = rowOf(card);
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.toBe(row);
+    expect({
+      rows: card.images(),
+      stored: card.controller.stored(row),
+      view: card.view(),
+    }).toMatchObject({ rows: [newer], stored: newer, view: null });
+  });
+
+  it("makes its row with the words Add to Shelf last sent, when that press placed nothing and an older drag is dropped on the shelf", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { note: "the old banner" });
+
+    // The press's picture file can't be written: nothing is placed, and main has heard the newer words.
+    card.failAttachments(DISK_FULL);
+    await card.saves.addToShelf(1, { note: "the red banner" });
+    card.failAttachments(null);
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
+    expect(card.images()).toMatchObject([{ note: "the red banner" }]);
+  });
+});
+
+describe("a drop on an item while the composer holds words", () => {
+  it("attaches nothing, keeps the card, and says Add to Shelf keeps both", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { note: "the red banner" });
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+      placed: drag?.drop.placed(),
+      save: card.view()?.save,
+    }).toStrictEqual({
+      attached: 0,
+      notices: [SHOT_WORDS_STAY],
+      placed: false,
+      save: { state: "idle" },
+    });
+  });
+
+  it("attaches nothing for a drag that started without words, once Add to Shelf sent some and placed nothing", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1);
+
+    card.failAttachments(DISK_FULL);
+    await card.saves.addToShelf(1, { note: "the red banner" });
+    card.failAttachments(null);
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+    }).toStrictEqual({ attached: 0, notices: [SHOT_WORDS_STAY] });
+  });
+
+  it("still attaches when the composer holds only blanks", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    await expect(
+      card.saves.drag(1, { note: " \n " })?.drop.onItem(card.note, shot(1).png)
+    ).resolves.toBe(card.note);
+    expect(card.attachmentsOn(card.note)).toBe(1);
+  });
+});
+
 const OTHER_FILE = "/Users/anna/Desktop/offer.pdf";
 
 /** Where macOS saved the card's screenshot: the user's own file, which they can edit and drag in from Finder. */
@@ -1998,6 +2095,98 @@ const dropping = (
     },
   };
 };
+
+describe("what a drop off any item tells who asked, Quick Capture too", () => {
+  it("answers only once the card's screenshot is saved", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { drop } = dropping(card);
+    const end = card.holdWrite();
+    let answered = false;
+
+    const answer = (async () => {
+      const result = await drop.onShelf([drop.drag(1)?.file ?? ""]);
+
+      answered = true;
+
+      return result;
+    })();
+
+    await vi.waitFor(() => {
+      expect(card.images()).toHaveLength(1);
+    });
+    await turn();
+
+    // The write of its row is still on its way.
+    expect(answered).toBeFalsy();
+
+    end({ ok: true });
+
+    await expect(answer).resolves.toStrictEqual({ ok: true });
+    expect(card.view()).toBeNull();
+  });
+
+  it("says the screenshot wasn't added when its write is refused, and the card stays to say why", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+    card.failWrites(DISK_REFUSES);
+
+    const { added, drop } = dropping(card);
+    const file = drop.drag(1, { note: "the red banner" })?.file ?? "";
+
+    await expect(drop.onShelf([file])).resolves.toStrictEqual({
+      message: SHOT_NOT_ADDED,
+      ok: false,
+    });
+    expect({ added, save: card.view()?.save }).toMatchObject({
+      added: [],
+      save: { message: "The disk is full.", state: "failed" },
+    });
+  });
+
+  it("says so too when the files dropped with it were added", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { drop, plain } = dropping(card);
+    const file = drop.drag(1)?.file ?? "";
+
+    // The screenshot's picture file can't be written; the other file takes the shelf's plain route.
+    card.failAttachments(DISK_FULL);
+
+    await expect(drop.onShelf([file, OTHER_FILE])).resolves.toStrictEqual({
+      message: SHOT_NOT_ADDED,
+      ok: false,
+    });
+    expect(plain).toStrictEqual([{ call: "addFiles", paths: [OTHER_FILE] }]);
+  });
+
+  it("says all went well once the screenshot and the files dropped with it are in", async () => {
+    const card = setup();
+
+    await card.controller.flush();
+    card.saves.show(shot(1));
+
+    const { added, drop, plain } = dropping(card);
+    const file = drop.drag(1)?.file ?? "";
+
+    await expect(drop.onShelf([file, OTHER_FILE])).resolves.toStrictEqual({
+      ok: true,
+    });
+    expect({ added, plain, view: card.view() }).toStrictEqual({
+      added: [["shelf", rowOf(card)]],
+      plain: [{ call: "addFiles", paths: [OTHER_FILE] }],
+      view: null,
+    });
+  });
+});
 
 describe("the card's file dropped on the shelf", () => {
   it("adds exactly one tile through the card's own add, and the card goes saying Added, when it is dropped on an item", async () => {
