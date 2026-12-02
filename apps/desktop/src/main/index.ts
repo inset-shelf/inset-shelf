@@ -144,6 +144,7 @@ import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
+  datalessClipboard,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
@@ -212,7 +213,11 @@ import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
-import { selectionProblem, warningToUser } from "./selection-problem";
+import {
+  selectionProblem,
+  selectionUnread,
+  warningToUser,
+} from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
@@ -300,6 +305,7 @@ const selectionEvent = (result: SelectionResult) => ({
   restored: result.restored,
   text: result.kind === "text" ? result.text : "",
   unchecked: result.unchecked,
+  unreadable: result.kind === "unreadable",
 });
 
 /** Double Shift needs Accessibility on macOS only. */
@@ -2098,6 +2104,7 @@ const start = async (): Promise<void> => {
       const capture = captureSelection({
         copy: keyMonitor.copy,
         content: clipboardContent,
+        dataless: datalessClipboard,
         front: frontWindowId,
         unchanged: stillHolds,
         holds: holdsAgainIn,
@@ -2161,7 +2168,15 @@ const start = async (): Promise<void> => {
         }
       };
 
-      if (result.kind === "busy" || result.kind === "superseded") {
+      if (selectionUnread(result)) {
+        // Never a dead shortcut: Quick Capture opens empty, and the notice says the selection wasn't read.
+        warn(null);
+        openCapture(null);
+
+        return;
+      }
+
+      if (result.kind === "superseded") {
         return;
       }
 

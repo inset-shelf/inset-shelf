@@ -23,7 +23,11 @@ import type {
 } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readableClipboard, sameClipboard } from "./clipboard-match";
+import {
+  datalessClipboard,
+  readableClipboard,
+  sameClipboard,
+} from "./clipboard-match";
 import { createCopyCommands } from "./copy-commands";
 import type { CopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
@@ -577,6 +581,7 @@ const doubleShift = async (
       shelf.clip.holds = [{ "text/plain": new Blob(["in front"]) }];
       during.copied?.();
     },
+    dataless: datalessClipboard,
     front: async () => await Promise.resolve(1),
     holds: sameClipboard,
     now: () => time,

@@ -65,6 +65,8 @@ export interface SelectionDeps<S> {
   }>;
   /** False for a read made while another app had the clipboard open: Electron hands back formats with nothing in them. */
   readonly readable: (snapshot: S) => boolean;
+  /** True for an unreadable read that listed the clipboard's own formats with no data in them: no app holds it, and no wait ends that. */
+  readonly dataless: (snapshot: S) => boolean;
   /** Whether two snapshots hold the same content, format by format. */
   readonly same: (a: S, b: S) => Promise<boolean>;
   readonly now: () => number;
@@ -128,6 +130,8 @@ export type SelectionResult =
   | (PutBackResult & { readonly kind: "moved" })
   /** Another app held the clipboard, so the selection couldn't be copied. Left alone if it held it from the start. */
   | (PutBackResult & { readonly kind: "busy" })
+  /** The clipboard listed formats with no data in them and stayed so: with nothing read to put back after a copy, it was left alone and nothing was copied. */
+  | (PutBackResult & { readonly kind: "unreadable" })
   /**
    * A password manager's private copy was met, so the capture stopped at once. `original`: the clipboard
    * it started with (left alone); `selection`: the copied selection (not captured).
@@ -170,20 +174,22 @@ const orNull = (error: Error): null => {
 const newerOrNull = (error: Error): "newer" | null =>
   error instanceof ClipboardChangedError ? "newer" : orNull(error);
 
-/** A snapshot that could be read, waiting for another app to let go of the clipboard; null if it doesn't by `until`. */
+/** A snapshot that could be read, waiting for another app to let go of the clipboard; if none can by `until`, what the last read met. */
 const readSnapshot = async <S>(
   deps: SelectionDeps<S>,
   until: number,
   retryMs: number
-): Promise<S | null> => {
+): Promise<{ readonly saved: S } | { readonly met: "busy" | "unreadable" }> => {
   const snapshot = await deps.snapshot().catch(orNull);
 
   if (snapshot !== null && deps.readable(snapshot)) {
-    return snapshot;
+    return { saved: snapshot };
   }
 
   if (deps.now() >= until) {
-    return null;
+    return {
+      met: snapshot !== null && deps.dataless(snapshot) ? "unreadable" : "busy",
+    };
   }
 
   await deps.wait(retryMs);
@@ -595,21 +601,22 @@ const beforeCopy = async <S>(
 /**
  * The clipboard as it was before the capture, to put back; or how the
  * capture ends before it copies: a private or unverifiable clipboard, or one
- * another app held throughout, which is left alone rather than emptied.
+ * another app held throughout or that had no data to read, which is left
+ * alone rather than emptied.
  */
 const readSaved = async <S>(
   deps: SelectionDeps<S>
 ): Promise<{ readonly saved: S } | { readonly ended: SelectionResult }> => {
   try {
-    const saved = await readSnapshot(
+    const read = await readSnapshot(
       deps,
       deps.now() + SNAPSHOT_WAIT_MS,
       SNAPSHOT_RETRY_MS
     );
 
-    return saved === null
-      ? { ended: { kind: "busy", restored: true, unchecked: false } }
-      : { saved };
+    return "saved" in read
+      ? read
+      : { ended: { kind: read.met, restored: true, unchecked: false } };
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 

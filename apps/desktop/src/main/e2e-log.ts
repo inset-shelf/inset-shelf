@@ -52,6 +52,8 @@ export interface E2eDetails {
   readonly restored?: boolean;
   /** Another app held the clipboard, so the selection wasn't copied. */
   readonly busy?: boolean;
+  /** The clipboard's formats had no data, so the selection wasn't copied. */
+  readonly unreadable?: boolean;
   /** Another app still held the clipboard when time ran out: whether it was put back couldn't be read. */
   readonly unchecked?: boolean;
   readonly count?: number;

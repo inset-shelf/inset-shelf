@@ -33,6 +33,10 @@ export const selectionProblem = (result: SelectionResult): string | null => {
     return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
   }
 
+  if (result.kind === "unreadable") {
+    return "The clipboard holds something Inset can't read, so Inset left it alone and copied nothing. Copy something else, then try again.";
+  }
+
   if (result.unchecked) {
     return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
   }
@@ -47,6 +51,17 @@ export const selectionProblem = (result: SelectionResult): string | null => {
     ? "Another app was using the clipboard, so your selection wasn't copied. Try again."
     : null;
 };
+
+/**
+ * Whether the selection couldn't be read off the clipboard. Double Shift then opens Quick Capture empty, as
+ * for no selection, and says why: a shortcut that did nothing would look dead.
+ */
+export const selectionUnread = (
+  result: SelectionResult
+): result is Extract<
+  SelectionResult,
+  { readonly kind: "busy" | "unreadable" }
+> => result.kind === "busy" || result.kind === "unreadable";
 
 /**
  * The notice that carries the clipboard problem to the user where they are.
