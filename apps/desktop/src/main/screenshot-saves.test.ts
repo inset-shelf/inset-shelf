@@ -2038,7 +2038,7 @@ describe("a drop on the shelf after the composer's words changed", () => {
 
     await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
     expect({ rows: card.images(), view: card.view() }).toMatchObject({
-      rows: [{ note: "the red banner" }],
+      rows: [{ text: "the red banner" }],
       view: null,
     });
   });
@@ -3877,7 +3877,7 @@ describe("a card whose composer holds words while an item holds its screenshot",
     await card.saves.addToShelf(1, { note: "Call them back" });
 
     expect({ images: card.images(), view: card.view() }).toMatchObject({
-      images: [{ note: "Call them back" }],
+      images: [{ text: "Call them back" }],
       view: null,
     });
   });
@@ -3891,7 +3891,7 @@ describe("a card whose composer holds words while an item holds its screenshot",
     await card.saves.addToShelf(1, { note: "the red banner" });
 
     expect({ images: card.images(), view: card.view() }).toMatchObject({
-      images: [{ note: "the red banner" }],
+      images: [{ text: "the red banner" }],
       view: null,
     });
   });
