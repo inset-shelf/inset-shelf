@@ -46,6 +46,10 @@ export const OriginSchema = z
   .max(PATH_MAX)
   .refine(isOriginPath);
 
+/** The names a path steps through, split as its own system splits it: a "\" in a Mac's folder name starts no new step. */
+export const pathSteps = (path: string): readonly string[] =>
+  path.split(SEPARATORS[formOf(path) ?? "windows"]);
+
 /** Where the last separator is, the one before the file's name. */
 const lastSeparator = (origin: string): number =>
   formOf(origin) === "windows"
