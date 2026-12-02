@@ -6,6 +6,7 @@ import {
   hasPlaces,
   hereOf,
   hereWith,
+  openingAt,
   openingOf,
   holdsPagesFrom,
   INITIAL_RECALL,
@@ -34,6 +35,7 @@ import {
 } from "./shelf";
 import type {
   ItemContext,
+  ItemId,
   MainOp,
   OpEnv,
   ShelfDoc,
@@ -503,6 +505,12 @@ const PR: ItemContext = {
   url: "https://github.com/acme/app/pull/12",
 };
 
+/** A second pull request under the first one's title: only its address tells the two apart. */
+const OTHER_PR: ItemContext = {
+  ...PR,
+  url: "https://github.com/acme/app/pull/13",
+};
+
 const linkedWindow = (url: string): WindowRef => ({
   app: "Safari",
   appPath: null,
@@ -533,10 +541,7 @@ const shelf = (): ShelfDoc => {
   const ops: readonly (ShelfOp | MainOp)[] = [
     addText("from the pull request", PR),
     addText("done, from the pull request", PR),
-    addText("from elsewhere", {
-      ...PR,
-      url: "https://github.com/acme/app/pull/13",
-    }),
+    addText("from elsewhere", OTHER_PR),
     { name: "Later", type: "addSection" },
     addText("linked to the pull request", null),
     addText("from nowhere", null),
@@ -872,6 +877,104 @@ describe(hereWith, () => {
       ...open.here.ids,
       after.item?.id,
     ]);
+  });
+});
+
+/** The shelf opened beside the pull request's tab before its address was read: its items by title, a second pull request under that title among them. */
+const byTitle = (doc: ShelfDoc): Opening => {
+  const read = { ...PR, url: null };
+
+  return openingOf(doc, read, {
+    filter: false,
+    ids: itemsFrom(doc, read),
+    label: "Fix the build",
+    seq: 4,
+  });
+};
+
+const archive = (doc: ShelfDoc, ids: readonly ItemId[]): ShelfDoc =>
+  applyOp(doc, { ids: [...ids], type: "archive" }, env(70), []).doc;
+
+const restore = (doc: ShelfDoc, ids: readonly ItemId[]): ShelfDoc =>
+  applyOp(doc, { ids: [...ids], type: "unarchive" }, env(70), []).doc;
+
+describe(openingAt, () => {
+  it("names the pull request's items and the other one's by title, before the address is read", () => {
+    const doc = shelf();
+
+    expect(new Set(byTitle(doc).here.ids)).toStrictEqual(
+      new Set([...itemsFrom(doc, PR), ...itemsFrom(doc, OTHER_PR)])
+    );
+    expect(itemsFrom(doc, OTHER_PR)).toHaveLength(1);
+  });
+
+  it("keeps the opening when every item it named is archived and one is from the page: it counts none, and the page's own again once they are restored", () => {
+    const doc = shelf();
+    const open = byTitle(doc);
+    const archived = archive(doc, open.here.ids);
+    const at = openingAt(open, archived, PR);
+
+    expect(at?.context).toStrictEqual(PR);
+    expect(at?.here.seq).toBe(open.here.seq);
+
+    const restored = restore(archived, open.here.ids);
+
+    expect(at === null ? null : hereWith(at, archived).ids).toStrictEqual([]);
+    expect(at === null ? null : hereWith(at, restored).ids).toStrictEqual(
+      itemsFrom(doc, PR)
+    );
+  });
+
+  it("is another window's when every item it named is archived and none is from the page", () => {
+    const doc = shelf();
+    const open = byTitle(doc);
+
+    expect(
+      openingAt(open, archive(doc, open.here.ids), {
+        ...PR,
+        url: "https://github.com/acme/app/pull/99",
+      })
+    ).toBeNull();
+  });
+
+  it("leaves an archived item from another page under the same title out once it is restored", () => {
+    const doc = shelf();
+    const open = byTitle(doc);
+    const twin = itemsFrom(doc, OTHER_PR);
+    const archived = archive(doc, twin);
+    const at = openingAt(open, archived, PR);
+
+    expect(at).not.toBeNull();
+    expect(
+      at === null ? null : hereWith(at, restore(archived, twin)).ids
+    ).toStrictEqual(itemsFrom(doc, PR));
+  });
+
+  it("keeps an item that is checked off and still on the shelf while the others are archived", () => {
+    const doc = shelf();
+    const open = byTitle(doc);
+    const [first, ...rest] = itemsFrom(doc, PR);
+
+    expect(first).toBeDefined();
+
+    const checked =
+      first === undefined
+        ? doc
+        : applyOp(doc, { id: first, type: "toggleDone" }, env(70), []).doc;
+
+    const archived = archive(checked, [...rest, ...itemsFrom(doc, OTHER_PR)]);
+    const at = openingAt(open, archived, PR);
+
+    expect(at === null ? null : hereWith(at, archived).ids).toStrictEqual([
+      first,
+    ]);
+  });
+
+  it("is another window's when an item still on the shelf is from another page", () => {
+    const doc = shelf();
+    const open = byTitle(doc);
+
+    expect(openingAt(open, archive(doc, itemsFrom(doc, PR)), PR)).toBeNull();
   });
 });
 
