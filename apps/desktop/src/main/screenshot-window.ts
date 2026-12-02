@@ -39,6 +39,8 @@ export interface ScreenshotWindow {
   readonly hover: (on: boolean) => void;
   /** Keeps the card until it is used or dismissed. */
   readonly hold: () => void;
+  /** Keeps the card while it shows a save (`on`), and gives it its time again after. */
+  readonly holdForSave: (on: boolean) => void;
   /** Typing in the inline composer pauses the card's time. */
   readonly typing: (active: boolean) => void;
   /** A caption written in the composer pauses it too. */
@@ -181,6 +183,7 @@ export const createScreenshotWindow = (options: {
     dialogParent: window,
     hide,
     hold: clock.hold,
+    holdForSave: clock.holdForSave,
     hover: clock.hover,
     isFocused: () =>
       !window.isDestroyed() && window.isVisible() && window.isFocused(),

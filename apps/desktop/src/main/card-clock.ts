@@ -10,8 +10,9 @@ type Pause = "hover" | "focus" | "typing" | "caption";
  * When the screenshot card goes by itself: its time runs while it shows and
  * nothing holds it. The pointer or the keyboard on it (`hover`, `focus`),
  * typing in its composer (`typing`) or a caption written there (`captioned`)
- * pause it; `hold` (Keep on Screen, or a save under way) stops it until the
- * card hides.
+ * pause it; `hold` (Keep on Screen) stops it until the card hides. A save can
+ * also hold it, for as long as the card shows one, without changing Keep on
+ * Screen.
  */
 export const createCardClock = (options: {
   readonly setTimer: (run: () => void, ms: number) => () => void;
@@ -20,6 +21,7 @@ export const createCardClock = (options: {
 }) => {
   let showing = false;
   let held = false;
+  let saveHeld = false;
   const paused = new Set<Pause>();
   let cancel = ignore;
 
@@ -32,6 +34,7 @@ export const createCardClock = (options: {
     stop();
     showing = false;
     held = false;
+    saveHeld = false;
     paused.clear();
   };
 
@@ -43,6 +46,14 @@ export const createCardClock = (options: {
     }, CARD_VISIBLE_MS);
   };
 
+  const resume = (): void => {
+    if (paused.size > 0 || held || saveHeld) {
+      stop();
+    } else if (showing) {
+      run();
+    }
+  };
+
   const pause = (reason: Pause, on: boolean): void => {
     if (on) {
       paused.add(reason);
@@ -50,11 +61,7 @@ export const createCardClock = (options: {
       paused.delete(reason);
     }
 
-    if (paused.size > 0) {
-      stop();
-    } else if (showing && !held) {
-      run();
-    }
+    resume();
   };
 
   return {
@@ -62,14 +69,10 @@ export const createCardClock = (options: {
     shown: (): void => {
       showing = true;
       held = false;
+      saveHeld = false;
       paused.delete("typing");
       paused.delete("caption");
-
-      if (paused.size > 0) {
-        stop();
-      } else {
-        run();
-      }
+      resume();
     },
     /** The card went: nothing on it any more. */
     hidden,
@@ -88,6 +91,15 @@ export const createCardClock = (options: {
     hold: (): void => {
       held = true;
       stop();
+    },
+    /** A save holds the card (`on`), or none does any more. Told what it already knows, it changes nothing: the time it has runs on. */
+    holdForSave: (on: boolean): void => {
+      if (on === saveHeld) {
+        return;
+      }
+
+      saveHeld = on;
+      resume();
     },
   };
 };

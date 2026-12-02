@@ -8,7 +8,9 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import type { ScreenshotView } from "@shared/contracts";
+import type { ScreenshotView, ShotPlaced } from "@shared/contracts";
+import { TEXT_MAX } from "@shared/shelf";
+import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, RefObject } from "react";
@@ -28,6 +30,7 @@ import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
 import type { AddId, AddLine } from "./card-adds";
+import { cardComposer } from "./card-composer";
 import { fitName } from "./fit-name";
 
 const api = screenshotBridge();
@@ -80,8 +83,12 @@ const CornerButton = ({
     <div className={cn("absolute", className)}>
       <Tooltip>
         <TooltipTrigger asChild>
-          {/* A disabled button takes no pointer: the span around it still says why it is off. */}
-          {off === undefined ? button : <span className="flex">{button}</span>}
+          {/* A disabled button takes no pointer: the span around it does, among corners that let the pointer through to the picture, and says why the button is off. */}
+          {off === undefined ? (
+            button
+          ) : (
+            <span className="pointer-events-auto flex">{button}</span>
+          )}
         </TooltipTrigger>
         <TooltipContent>{off ?? label}</TooltipContent>
       </Tooltip>
@@ -122,8 +129,8 @@ const Steady = ({
 
 const PILL_LABELS = Object.values(PILL_LABEL);
 
-/** Why Annotate is off while Retry is the only add: it would add the screenshot to the shelf, and it stays on its item. The dimmed button says it on hover. The keyboard never reaches a button that is off, so the failure message ends with it too. */
-const ANNOTATE_OFF = "Annotate it on its item, once Retry has saved it";
+/** Why Annotate is off while Retry is the only add: it would add the screenshot to the shelf, and the shelf holds it on its item. Its tile there opens to annotate, saved or not. The dimmed button says where on hover; the failure message says it for the keyboard (ON_SHELF). */
+const ANNOTATE_OFF = "Annotate it in its item’s details";
 
 /**
  * “Name”, cut inside the quotes so the closing one always shows, right after
@@ -241,7 +248,31 @@ const FOOT_CAPTION =
 /** Shown after the reason a save failed: what it means for the screenshot. */
 const NOT_KEPT = "The screenshot isn’t saved yet.";
 
-/** Why the save failed, reason first, then what `after` says it means for the screenshot, in a compact bar under the picture: two lines, the rest in its tooltip and, with the keyboard on it, scrolled into view. */
+/** While the shelf holds the screenshot, Retry is the only add: that it isn't saved, and what the user does on the shelf to get the other add back. For an attachment the place to act comes first, so the card's two lines hold it. There the tile opens to annotate, which the keyboard can't learn from a button that is off, and the tile's own removal brings the other add back (not Discard changes, which would put back the item's other changes too). */
+const ON_SHELF = {
+  item: "The screenshot is in its item’s details, not saved yet. Annotate it there, or remove it to add it elsewhere.",
+  shelf: `${NOT_KEPT} Delete it on the shelf to add it elsewhere.`,
+} as const;
+
+/** What follows the reason a save failed: the screenshot isn't saved, and where the shelf holds it, what to do there. */
+const afterFailure = (placed: ShotPlaced | null): string =>
+  placed === null ? NOT_KEPT : ON_SHELF[placed.to];
+
+/** Under the composer while an item holds the picture, or is about to: why it takes no words. */
+const NO_CAPTION = "A screenshot in an item takes no caption.";
+
+/** In place of ON_SHELF.item while the composer keeps words typed before the item took the picture: why Retry is off, and how both are kept. */
+const WORDS_KEPT =
+  "The screenshot is in its item’s details, not saved yet, and takes no caption there. Remove it from the item, then Add to Shelf keeps your words with it.";
+
+/** Once a write landed the screenshot on its item while the composer keeps words: that it is saved without them, and how both are kept. Dismiss stays for words the user gives up. */
+const SAVED_WORDS_LEFT = {
+  after:
+    "It takes no caption there. Remove it from the item, then Add to Shelf keeps your words with it.",
+  message: "The screenshot is saved in its item, without your words.",
+} as const;
+
+/** Why the save failed, or that it left the composer's words behind, reason first, then what `after` says it means for the screenshot, in a compact bar under the picture: two lines, the rest in its tooltip and, with the keyboard on it, scrolled into view. */
 const FailureBar = ({
   after,
   message,
@@ -263,6 +294,26 @@ const FailureBar = ({
     </p>
   </div>
 );
+
+/** The bar under the picture for how the save stands: why it failed, or that it left the composer's words behind. Nothing before a save, and while one writes. */
+const SaveBar = ({
+  keepsWords,
+  save,
+}: {
+  readonly keepsWords: boolean;
+  readonly save: ScreenshotView["save"];
+}) => {
+  if (save.state === "saved") {
+    return <FailureBar {...SAVED_WORDS_LEFT} />;
+  }
+
+  return save.state === "failed" ? (
+    <FailureBar
+      after={keepsWords ? WORDS_KEPT : afterFailure(save.placed)}
+      message={save.message}
+    />
+  ) : null;
+};
 
 /** The add whose button left the card with the keyboard on it, until the card has drawn what replaces it. */
 type Carried = RefObject<AddId | null>;
@@ -310,7 +361,7 @@ const FootLine = ({
 }: {
   readonly carried: Carried;
   readonly line: AddLine;
-  readonly onAdd: () => void;
+  readonly onAdd: (item: ItemId) => void;
   readonly saving: boolean;
 }) =>
   line.kind === "caption" ? (
@@ -328,7 +379,9 @@ const FootLine = ({
       carried={carried}
       className="w-full"
       key={line.add}
-      onClick={onAdd}
+      onClick={() => {
+        onAdd(line.item);
+      }}
       size="line"
       variant="overlay-text"
     >
@@ -349,24 +402,29 @@ const FootLine = ({
  * picture dims, Copy shows beside Add to Shelf, and the corner actions show.
  * While a save runs its button reads Saving…; a failed save keeps every
  * action in view, says why under the picture, and offers Retry. Once the
- * screenshot must stay on its item, Retry is the one pill and the line under
- * it only names the item. Dragging the picture into another app drops it as
- * a file.
+ * screenshot is on its item, not saved, Retry is the one pill and the line
+ * under it only names the item. From the press of Add to “…” until the
+ * screenshot is off its item, the composer takes no words and saves none
+ * (card-composer.ts); words typed before stay in it, and turn that Retry
+ * off. Main hears the words as they change, so a write that lands the
+ * screenshot on its item never closes the card over them: it stays, and says
+ * the screenshot is saved without them. Dragging the picture into another
+ * app drops it as a file.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
-  const { save, seq, target } = view;
+  const { save, seq } = view;
   const [held, setHeld] = useState(false);
-  const [wasSole, setWasSole] = useState(false);
   const [text, setText] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
   const carried = useRef<AddId | null>(null);
   const saving = save.state === "saving";
-  const adds = cardAdds(view, wasSole);
+  const adds = cardAdds(view);
   const { pill, sole } = adds;
   const worded = text.trim() !== "";
   const line = worded && adds.line?.kind === "add" ? null : adds.line;
+  const { keepsWords, locked } = cardComposer(save, text);
 
   const typing = focused || menuOpen || worded;
 
@@ -380,6 +438,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   useEffect(() => {
     api.captioned(captioned);
   }, [captioned]);
+
+  // Cut to what a caption holds, so main never turns the words away.
+  const draft = text.trim().slice(0, TEXT_MAX);
+
+  useEffect(() => {
+    api.draft({ note: draft, sectionId: view.activeSectionId, seq });
+  }, [draft, seq, view.activeSectionId]);
 
   useEffect(() => {
     const onFocus = (): void => {
@@ -402,24 +467,14 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     };
   }, [menuOpen, seq]);
 
-  if (sole !== wasSole) {
-    setWasSole(sole);
-  }
-
   // After the add buttons drawn in this change had their turn: an add that left and wasn't drawn again hands the keyboard to no later button.
   useLayoutEffect(() => {
     carried.current = null;
   });
 
-  const addToItem = (): void => {
-    if (!saving && target !== null) {
-      api.addToItem({ id: target.id, seq });
-    }
-  };
-
   /** The composer's words go with it as its caption. */
   const addToShelf = (note: string = text): void => {
-    if (!saving) {
+    if (!saving && !locked) {
       api.addToShelf({
         note: note.trim(),
         sectionId: view.activeSectionId,
@@ -428,11 +483,25 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     }
   };
 
+  /** A press of an add: to the item its button named, or to the shelf with the composer's words. */
+  const add = (item: ItemId | null): void => {
+    if (item === null) {
+      addToShelf();
+    } else if (!saving && !keepsWords) {
+      api.addToItem({ id: item, seq });
+    }
+  };
+
   return (
     <main className="flex h-svh w-svw items-stretch gap-2.5 p-2">
       <section
         aria-label="Quick capture for screenshot"
-        className="bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg"
+        className={cn(
+          "bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg",
+          locked && "opacity-60"
+        )}
+        // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
+        inert={locked}
       >
         <QuickCaptureComposer
           activeSectionId={view.activeSectionId}
@@ -454,6 +523,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           className="flex min-h-0 flex-1 flex-col"
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
+          footerHint={locked ? NO_CAPTION : undefined}
           onEscape={() => {
             api.dismiss(seq);
           }}
@@ -475,12 +545,16 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           placeholder="Add a thought or press ↩ to save…"
           sections={view.sections}
           shortcuts={view.shortcuts}
+          submitting={locked}
           text={text}
         />
       </section>
       <div
         className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
-        data-failed={save.state === "failed" ? "" : undefined}
+        // A screenshot saved without the composer's words keeps every action in view, as a failed save does.
+        data-failed={
+          save.state === "failed" || save.state === "saved" ? "" : undefined
+        }
         {...coach("screenshot-card")}
       >
         <div className="relative min-h-0 flex-1">
@@ -492,16 +566,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             <div className="relative flex">
               <AddButton
                 add={pill.add}
-                aria-disabled={saving ? true : undefined}
+                aria-disabled={saving || keepsWords ? true : undefined}
                 aria-label={pill.name}
                 carried={carried}
                 key={pill.add}
                 onClick={() => {
-                  if (pill.to === "item") {
-                    addToItem();
-                  } else {
-                    addToShelf();
-                  }
+                  add(pill.item);
                 }}
                 size="pill-sm"
                 variant="overlay"
@@ -537,7 +607,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               <FootLine
                 carried={carried}
                 line={line}
-                onAdd={addToItem}
+                onAdd={add}
                 saving={saving}
               />
             )}
@@ -623,12 +693,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             />
           </div>
         </div>
-        {save.state === "failed" ? (
-          <FailureBar
-            after={sole ? `${NOT_KEPT} ${ANNOTATE_OFF}.` : NOT_KEPT}
-            message={save.message}
-          />
-        ) : null}
+        <SaveBar keepsWords={keepsWords} save={save} />
       </div>
     </main>
   );
