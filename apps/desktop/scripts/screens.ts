@@ -12258,37 +12258,59 @@ const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
 
 const POLISH_SCENES: readonly Scene[] = [
   {
-    // The capture pill: one row, its words and then Why in plain muted ink past a short rule (release/r10/review/pill-divider-zoom.png, row B); pointing at the words tints the whole pill.
+    // A capture's notice is one button that opens the shelf, with no Why: the capture keys pressed again while it shows do what they always do. Pointing at it tints it.
     check: async (page) => {
-      const words = page.getByRole("button", { name: /^Saved to Test/u });
-      const why = page.getByRole("button", { name: /^Why/u });
-      const look = await plainOffer(page, words, why, "Why");
+      const buttons = await page.getByRole("button").allTextContents();
 
-      if (look !== null) {
-        return look;
+      if (buttons.length !== 1) {
+        return `a capture's notice must be one button, with no Why: ${JSON.stringify(buttons)}`;
       }
 
-      const rest = await inkOf(why);
+      const notice = page.getByRole("button", { name: /^Saved to Test/u });
+      const rest = await inkOf(notice);
 
-      await words.hover();
+      await notice.hover();
       await page.waitForTimeout(200);
 
-      const tinted = await inkOf(why);
+      const tinted = await inkOf(notice);
 
       await page.mouse.move(1, 1);
 
-      if (tinted.pill === rest.pill) {
-        return `pointing at the words must tint the whole pill: ${rest.pill}`;
+      if (tinted.fill === rest.fill) {
+        return `pointing at the notice must tint it: ${rest.fill}`;
       }
 
-      return await legible([
-        { at: words.locator("span"), min: WORDS_CONTRAST, what: "the words" },
-        { at: words.locator("svg"), min: MARK_CONTRAST, what: "the tick" },
-        { at: why, min: WORDS_CONTRAST, what: "Why" },
+      const faint = await legible([
+        { at: notice.locator("span"), min: WORDS_CONTRAST, what: "the words" },
+        {
+          at: notice.locator("svg").first(),
+          min: MARK_CONTRAST,
+          what: "the tick",
+        },
       ]);
+
+      if (faint !== null) {
+        return faint;
+      }
+
+      await notice.click();
+
+      const sent = await callsTo(page, ["open"]);
+
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "open" }])
+        ? null
+        : `a click must open the shelf at the item: ${JSON.stringify(sent)}`;
     },
-    data: { view: pillNotice("Saved to Test") },
-    name: "polish-pill-why",
+    data: {
+      view: {
+        corner: "bottom-right",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Test",
+        tone: "done",
+      },
+    },
+    name: "polish-pill-capture",
     page: "toast",
     platforms: ["macos", "windows"],
   },
@@ -18267,7 +18289,7 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // With other capture keys, the sheet's say-why row names them pressed again.
+    // With other capture keys, the sheet names them once: pressed again while a capture notice shows they do what they always do, so no row says so.
     act: async (page) => {
       await openShortcuts(page);
     },
@@ -18277,22 +18299,19 @@ const SCENES: readonly Scene[] = [
         "captureSelection"
       ).textContent();
 
-      // The row itself: every box around the sheet holds this label too.
       const again = await page
-        .locator("dt", { hasText: "Say why, while its notice shows" })
-        .locator("xpath=..")
-        .locator("kbd")
-        .textContent();
+        .locator("kbd", { hasText: /again$/u })
+        .allTextContents();
 
-      return capture !== null && again === `${capture} again`
+      return capture !== null && again.length === 0
         ? null
-        : `the say-why row shows “${String(again)}”, not “${String(capture)} again”`;
+        : `the sheet presses the capture keys “${String(capture)}” again: ${JSON.stringify(again)}`;
     },
     data: {
       shortcuts: { keys: { captureSelection: "Control+Alt+C" } },
       view: shelfView(),
     },
-    name: "shelf-shortcuts-capture-again",
+    name: "shelf-shortcuts-capture-once",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

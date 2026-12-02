@@ -4392,6 +4392,77 @@ const checkSayWhy = async (): Promise<void> => {
   );
 };
 
+// A second Double Shift while the capture notice shows does what Double Shift does with no notice: Quick Capture opens, with the selection or empty.
+
+const RIGHT = "124";
+
+/**
+ * Captures `text` with the shelf hidden, so the capture notice shows, then
+ * presses Double Shift again while it does, after `between` keys in the
+ * source. Resolves with the second Double Shift's copy and whether Quick
+ * Capture opened for it, which Esc then closes.
+ */
+const tapAgain = async (text: string, between: readonly string[]) => {
+  if (!(await showSource(text, "all"))) {
+    return { failed: `the source app is not in front (${frontmost()})` };
+  }
+
+  if ((await captureSelected(events().length)) === undefined) {
+    return { failed: "the capture added no item" };
+  }
+
+  const second = events().length;
+
+  guardedKeys(() => {
+    for (const key of between) {
+      input("key", key);
+    }
+
+    input("double-shift");
+  });
+
+  const copied = await waitFor("selection", second, Date.now() + 3000);
+  const opened = await waitFor("captureShown", second, Date.now() + 3000);
+
+  if (opened !== undefined) {
+    await delay(600);
+    captureKey("escape");
+    await delay(400);
+  }
+
+  return {
+    copied: copied?.text,
+    failed: null,
+    opened: opened !== undefined,
+  };
+};
+
+const checkSecondTap = async (): Promise<void> => {
+  // The capture notice shows only while the shelf is hidden.
+  await hideShelf();
+
+  const same = "Second tap same sentence";
+  const again = await tapAgain(same, []);
+
+  record(
+    "second tap: Double Shift on the same selection while the capture notice shows opens Quick Capture with it, and Esc adds nothing",
+    again.failed === null &&
+      again.opened &&
+      again.copied === same &&
+      itemWith(same).length === 1,
+    JSON.stringify({ ...again, items: itemWith(same).length })
+  );
+
+  // Right arrow leaves the selection behind: the source holds nothing selected.
+  const none = await tapAgain("Second tap nothing selected", [RIGHT]);
+
+  record(
+    "second tap: Double Shift with nothing selected while the capture notice shows opens an empty Quick Capture",
+    none.failed === null && none.opened && none.copied === "",
+    JSON.stringify(none)
+  );
+};
+
 // Context recall (src/shared/recall.ts): a pill when open items came from the window in front.
 
 const RECALL_SECTION = "8d4c6a3e-2f1b-4c5d-9e8f-7a6b5c4d3e21";
@@ -4762,6 +4833,8 @@ const main = async (): Promise<void> => {
         await checkSayWhy();
       } else if (only === "say-why-failed") {
         await checkSayWhyFailed();
+      } else if (only === "second-tap") {
+        await checkSecondTap();
       } else if (only === "recall") {
         app = await checkRecall(app);
       } else if (only === "code") {
@@ -4775,6 +4848,7 @@ const main = async (): Promise<void> => {
         await checkComposer();
         await checkSelection();
         await checkSayWhy();
+        await checkSecondTap();
         await checkNoFalseTaps();
         await checkToggle();
         await checkCopy();
