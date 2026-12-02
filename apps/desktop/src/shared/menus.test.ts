@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveShortcuts } from "./keybindings";
 import {
   isAppChord,
   itemMenu,
   menuChoiceForKey,
   pickedMenu,
+  pressesAccelerator,
   sectionMenu,
   shelfMenu,
+  shelfMenuKeys,
 } from "./menus";
 import type { MenuEntry, MenuKeyPress } from "./menus";
 import {
@@ -74,41 +77,44 @@ const image: ImageItem = {
 };
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Archive and Settings, without listing the sections", () => {
+  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "New Section",
-      "New Window Link…",
       "---",
       "Archive",
       "---",
       "Settings",
-      "Keyboard Shortcuts",
+      "Help",
     ]);
   });
 
-  it("holds Float on Top, the tutorial and Help where there is no menu bar", () => {
+  it("holds Float on Top and the tutorial too where there is no menu bar", () => {
     const entries = shelfMenu({ floatOnTop: true });
 
     expect(labels(entries)).toStrictEqual([
       "New Section",
-      "New Window Link…",
       "---",
       "Archive",
       "---",
       "Float on Top",
       "---",
       "Settings",
-      "Keyboard Shortcuts",
       "Getting Started",
       "Show Me Around",
       "What’s New",
       "Changelog",
-      "Inset Shelf Help",
+      "Help",
     ]);
-    expect(entries[5]).toMatchObject({
+    expect(entries[4]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
+  });
+
+  it("opens the docs from Help on every system", () => {
+    for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
+      expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+    }
   });
 });
 
@@ -571,6 +577,129 @@ describe(menuChoiceForKey, () => {
         true
       )
     ).toStrictEqual({ ids: [doc.items[0]?.id, image.id], kind: "copyList" });
+  });
+});
+
+describe("the keys the shelf's menu answers unseen", () => {
+  it("answers the user's own keys for both, and neither once they removed it", () => {
+    const keys = shelfMenuKeys({
+      ...resolveShortcuts({}, true),
+      newWindowLink: "Alt+CommandOrControl+L",
+      shortcuts: null,
+    });
+
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { altKey: true, metaKey: true }),
+        true,
+        keys
+      )
+    ).toStrictEqual({ kind: "newWindowLink" });
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { metaKey: true, shiftKey: true }),
+        true,
+        keys
+      )
+    ).toBeNull();
+    expect(
+      menuChoiceForKey(shelfMenu(), press("/", { metaKey: true }), true, keys)
+    ).toBeNull();
+  });
+
+  it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
+    for (const [mac, modifier, entries] of [
+      [true, { metaKey: true }, shelfMenu()],
+      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+    ] as const) {
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("l", { ...modifier, shiftKey: true }),
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "newWindowLink" });
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("/", modifier),
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "shortcuts" });
+    }
+  });
+
+  it("shows Keyboard Shortcuts for a / that needs Shift, as Ctrl+Shift+7 types it on a German layout", () => {
+    for (const [mac, modifier, entries] of [
+      [true, { metaKey: true }, shelfMenu()],
+      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+    ] as const) {
+      expect(
+        menuChoiceForKey(
+          entries,
+          { ...press("/", { ...modifier, shiftKey: true }), code: "Digit7" },
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "shortcuts" });
+    }
+  });
+});
+
+describe(pressesAccelerator, () => {
+  it("takes punctuation typed with Shift for its key without Shift, and still needs Shift where the key shows it", () => {
+    const german = {
+      ...press("/", { metaKey: true, shiftKey: true }),
+      code: "Digit7",
+    };
+
+    const question = {
+      ...press("?", { metaKey: true, shiftKey: true }),
+      code: "Slash",
+    };
+
+    const slash = { ...press("/", { metaKey: true }), code: "Slash" };
+
+    expect(pressesAccelerator(german, "CommandOrControl+/", true)).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "Shift+CommandOrControl+/", true)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "CommandOrControl+/", true)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
+    ).toBeFalsy();
+  });
+
+  it("takes + typed with Shift for a saved Plus key, as Windows records Ctrl+Plus and its menu answers it", () => {
+    const shifted = {
+      ...press("+", { ctrlKey: true, shiftKey: true }),
+      code: "Equal",
+    };
+
+    const keypad = { ...press("+", { ctrlKey: true }), code: "NumpadAdd" };
+    const equal = { ...press("=", { ctrlKey: true }), code: "Equal" };
+
+    expect(
+      pressesAccelerator(shifted, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(equal, "CommandOrControl+Plus", false)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(shifted, "Shift+CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "Shift+CommandOrControl+Plus", false)
+    ).toBeFalsy();
   });
 });
 

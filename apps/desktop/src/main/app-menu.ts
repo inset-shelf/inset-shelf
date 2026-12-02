@@ -9,6 +9,7 @@ import type { UpdateState } from "./update-state";
 
 const SITE_URL = "https://inset-shelf.levexis.workers.dev";
 
+/** The docs on the Inset Shelf site (apps/web): Help in the menu bar and in the shelf's ⋯ open them. */
 export const HELP_URL = `${SITE_URL}/docs`;
 
 export const PRIVACY_URL = `${SITE_URL}/privacy`;

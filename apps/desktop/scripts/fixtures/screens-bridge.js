@@ -376,6 +376,7 @@ if (page === "shelf") {
       },
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
+      openHelp: logged("openHelp", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {

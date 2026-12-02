@@ -14,9 +14,15 @@ import {
   menuChoiceForKey,
   pickedMenu,
   sectionMenu,
+  shelfMenuKeys,
   shelfMenu,
 } from "@shared/menus";
-import type { ItemMenuPlace, MenuChoice, MenuEntry } from "@shared/menus";
+import type {
+  ItemMenuPlace,
+  MenuChoice,
+  MenuEntry,
+  MenuKey,
+} from "@shared/menus";
 import { COLORS } from "@shared/shelf";
 import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
 import { use, useState } from "react";
@@ -199,17 +205,20 @@ const keepFocus = (event: Event): void => {
 
 /**
  * A menu's content, showing one group's entries in place when it is opened.
- * With `onKey`, the keys its entries show run them for the menu's item from
- * any page of the menu, "Move to" included, whichever entry is highlighted.
- * Return and Space choose the highlighted entry, on either page.
+ * With `onKey`, the keys its entries show, and its unseen `keys`, run them
+ * for the menu's item from any page of the menu, "Move to" included,
+ * whichever entry is highlighted. Return and Space choose the highlighted
+ * entry, on either page.
  */
 const MenuContent = ({
   entries,
+  keys,
   onChoose,
   onKey,
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
+  readonly keys?: readonly MenuKey[];
   readonly onChoose: (choice: MenuChoice) => void;
   readonly onKey?: (choice: MenuChoice) => void;
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) => {
@@ -251,7 +260,9 @@ const MenuContent = ({
     }
 
     const choice =
-      onKey === undefined ? null : menuChoiceForKey(entries, event, isMac);
+      onKey === undefined
+        ? null
+        : menuChoiceForKey(entries, event, isMac, keys);
 
     if (choice !== null) {
       event.preventDefault();
@@ -416,6 +427,7 @@ export const PointerMenu = ({
         <MenuContent
           align={menu?.align ?? "start"}
           entries={entries}
+          keys={menu?.target.kind === "shelf" ? shelfMenuKeys(keys) : undefined}
           // A new target starts on the first page of its menu.
           key={
             menu === null
@@ -456,14 +468,20 @@ export const ShelfMenu = ({
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
+  const [open, setOpen] = useState(false);
 
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
         entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
+        onKey={(choice) => {
+          setOpen(false);
+          onChoose(choice);
+        }}
       />
     </DropdownMenu>
   );
