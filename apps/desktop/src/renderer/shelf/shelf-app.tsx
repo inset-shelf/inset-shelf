@@ -73,6 +73,7 @@ import {
 } from "./attach-files";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
+import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
@@ -637,10 +638,6 @@ interface MenuReturn {
   readonly opener: HTMLElement | null;
   readonly owner: ItemId | null;
 }
-
-/** What a press can land on that takes focus or acts, as opposed to empty space. */
-const CONTROLS =
-  'button, input, textarea, select, a[href], [contenteditable="true"], [role="button"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
 
 /**
  * Puts focus back after a menu has gone, unless a choice or a click already

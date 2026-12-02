@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { TileFace, attachmentLabel } from "@/shelf/attachment-strip";
+import { cardClick, opensCard } from "@/shelf/card-click";
 import {
   AttachmentList,
   CARD,
@@ -284,6 +285,12 @@ export const ArchiveCard = ({
           : "border-foreground/10 hover:border-foreground/20 focus-within:border-foreground/20"
       )}
       data-archive-item={item.id}
+      // A click anywhere on a closed card opens it, as on its words.
+      onClickCapture={(event) => {
+        if (opensCard(cardClick(event, !open))) {
+          onToggle();
+        }
+      }}
       // A right-click anywhere on the card, its buttons too, opens its menu at the pointer.
       onContextMenuCapture={(event) => {
         event.preventDefault();
