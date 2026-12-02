@@ -242,7 +242,7 @@ const ON_SHELF = {
 const afterFailure = (placed: ShotPlaced | null): string =>
   placed === null ? NOT_KEPT : ON_SHELF[placed.to];
 
-/** Under the composer while an item holds the picture, or is about to: why it takes no words. */
+/** Under the composer while an item holds the picture: why it takes no words. */
 const NO_CAPTION = "A screenshot in an item takes no caption.";
 
 /** In place of ON_SHELF.item while the composer keeps words typed before the item took the picture: why Retry is off, and how both are kept. */
@@ -282,9 +282,9 @@ const FailureBar = ({
  * one pill and a line under it only names the item. Dragging the picture
  * onto an item in the shelf attaches it there, and onto the shelf off any
  * item adds it with the composer's caption; into another app, it drops as a
- * file. While an item holds the picture, or a drop is writing it there, the
- * composer takes no words and saves none (card-composer.ts); words typed
- * before stay in it, and turn that Retry off.
+ * file. While an item holds the picture, the composer takes no words and
+ * saves none (card-composer.ts); words typed before stay in it, and turn
+ * that Retry off.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
