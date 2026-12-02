@@ -178,6 +178,18 @@ interface Shown {
   readonly holder: ShelfItem;
 }
 
+const captionOf = (row: ShelfItem): string =>
+  row.kind === "text" ? row.text : row.note;
+
+/**
+ * Whether the disk holds the screenshot's row with the caption and section
+ * the shelf shows. A Retry gives its row both, and an earlier write that
+ * lands meanwhile holds the row without them. Anything else changed on the
+ * row since is the shelf's own to save.
+ */
+const captioned = (kept: ShelfItem, shown: ShelfItem): boolean =>
+  captionOf(kept) === captionOf(shown) && kept.sectionId === shown.sectionId;
+
 /** A screenshot's save, from the card's first add to the last drop of a drag of it. Its picture is the card's, or the drop's. */
 interface Held {
   readonly heightPx: number;
@@ -271,9 +283,16 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     return null;
   };
 
-  /** A write landed the screenshot where it is. */
-  const landed = (at: Placement): boolean =>
-    within(deps.stored(at.item), at) !== undefined;
+  /** A write landed the screenshot where it is: its attachment, or its row with the caption and section the shelf shows. */
+  const landed = ({ at, holder }: Shown): boolean => {
+    const stored = deps.stored(at.item);
+
+    return (
+      stored !== undefined &&
+      within(stored, at) !== undefined &&
+      (at.to === "item" || captioned(stored, holder))
+    );
+  };
 
   /**
    * A place an add made can still hold the screenshot without the user's
@@ -339,7 +358,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       const ended = await deps.persisted();
       const on = shown(now);
 
-      if (!ended.ok || on === null || landed(on.at)) {
+      if (!ended.ok || on === null || landed(on)) {
         return ended;
       }
     }
@@ -412,7 +431,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     const on = shown(now);
 
     // Another write did the card's save: the card goes as after its own. While the card's own save runs, that save says how it went.
-    if (now.saving === null && on !== null && landed(on.at)) {
+    if (now.saving === null && on !== null && landed(on)) {
       held = null;
       card.hide();
       deps.saved(on.at.to, on.at.item);
