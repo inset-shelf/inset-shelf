@@ -540,7 +540,9 @@ const archiveView = (
     | typeof ARCHIVED_DOC
     | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
-    | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
+    | typeof TALL_ARCHIVED_DOC
+    | typeof CODE_ARCHIVED_DOC
+    | typeof SNIPPET_ARCHIVED_DOC = ARCHIVED_DOC
 ) => ({
   doc,
   initialQuery: null,
@@ -1292,7 +1294,11 @@ interface Scene {
 }
 
 const AppliedSchema = z.array(
-  z.looseObject({ text: z.string().optional(), type: z.string() })
+  z.looseObject({
+    ids: z.array(z.string()).optional(),
+    text: z.string().optional(),
+    type: z.string(),
+  })
 );
 
 /** The operations the page sent to the fake main process so far. */
@@ -1417,6 +1423,17 @@ const removes = async (page: Page): Promise<number> => {
 
   return ops.filter((op) => op.type === "remove").length;
 };
+
+/** The rows the page asked main to archive so far, in order. */
+const archivedRows = async (page: Page): Promise<readonly string[]> => {
+  const ops = await applied(page);
+
+  return ops.flatMap((op) => (op.type === "archive" ? (op.ids ?? []) : []));
+};
+
+/** The shelf draws no row for this item any more. */
+const rowLeft = async (page: Page, id: string): Promise<boolean> =>
+  (await page.locator(`[data-item-id="${id}"]`).count()) === 0;
 
 /** Opens Keyboard Shortcuts, as ⌘/ does. */
 const openShortcuts = async (page: Page): Promise<void> => {
@@ -6594,25 +6611,28 @@ const pillNotice = (
   tone: "done",
 });
 
-/** The Why offer says `keys` after its word and in its tooltip; with null it names no key at all. */
+/** The Why offer says `keys` after its word, and `spoken` in its tooltip and its name for a screen reader, where a double tap is spelled with a space; with null it names no key at all. */
 const whyOfferKeys = async (
   page: Page,
-  keys: string | null
+  keys: string | null,
+  spoken = keys
 ): Promise<string | null> => {
   const why = page.getByRole("button", { name: /^Why/u });
 
   const shown = {
     keys: await why.locator("kbd").allTextContents(),
+    label: await why.getAttribute("aria-label"),
     title: await why.getAttribute("title"),
     words: await why.textContent(),
   };
 
   const wanted =
     keys === null
-      ? { keys: [], title: "Say why this matters", words: "Why" }
+      ? { keys: [], label: "Why", title: "Say why this matters", words: "Why" }
       : {
           keys: [keys],
-          title: `Say why this matters (${keys} again)`,
+          label: `Why (${spoken} again)`,
+          title: `Say why this matters (${spoken} again)`,
           words: `Why${keys}`,
         };
 
@@ -6987,6 +7007,28 @@ const PILL_SCENES: readonly Scene[] = (
       check: async (page) => await whyOfferKeys(page, null),
       data: { view: pillNotice("Saved to Inbox", null) },
       name: "pill-why-keys-none",
+      platforms: ["macos", "windows"],
+    },
+    {
+      // A double tap of a key other than Shift: the pill writes it as Keyboard Shortcuts does on this system, "Ctrl Ctrl" on Windows, where macOS's glyphs name no key.
+      check: async (page) =>
+        (await isMacPage(page))
+          ? await whyOfferKeys(page, "⌃⌃", "⌃ ⌃")
+          : await whyOfferKeys(page, "Ctrl Ctrl"),
+      data: { view: pillNotice("Saved to Inbox", "DoubleControl") },
+      name: "pill-why-keys-double-control",
+      platforms: ["macos", "windows"],
+    },
+    {
+      // Double Shift keeps its glyphs on every system; its tooltip and its name for a screen reader spell the keys the system's way.
+      check: async (page) =>
+        await whyOfferKeys(
+          page,
+          "⇧⇧",
+          (await isMacPage(page)) ? "⇧ ⇧" : "Shift Shift"
+        ),
+      data: { view: pillNotice("Saved to Inbox") },
+      name: "pill-why-keys-double-shift",
       platforms: ["macos", "windows"],
     },
     {
@@ -9244,6 +9286,51 @@ const CODE_COLON = {
   root: CODE_ROOT,
 };
 
+/** A file on a network share, which main opens nothing for. */
+const CODE_SHARE = {
+  file: "//fileserver/share/proj/a.ts",
+  line: null,
+  root: "//fileserver/share/proj",
+};
+
+/** A workspace file, which Code opens as a workspace, never as the file. */
+const CODE_WORKSPACE = {
+  file: `${CODE_ROOT}/team.code-workspace`,
+  line: null,
+  root: CODE_ROOT,
+};
+
+/** The archive with three items from Code: a file its address opens, and a workspace file and a path with a colon, which a click only shows in their folder. */
+const CODE_ARCHIVED_DOC = {
+  ...DOC,
+  items: [
+    { n: 761, place: CODE_PLACE, title: "recall.ts — inset-shelf" },
+    {
+      n: 762,
+      place: CODE_WORKSPACE,
+      title: "team.code-workspace — inset-shelf",
+    },
+    { n: 763, place: CODE_COLON, title: "a:12.ts — inset-shelf" },
+  ].map(({ n, place, title }) => ({
+    ...codeItem("Code", title, place),
+    archivedAt: archivedFirst,
+    id: uuid(n),
+  })),
+};
+
+/** An archived code item's source line ends its tooltip with what a click on it does. */
+const archiveSourceSays =
+  (n: number, action: RegExp): Check =>
+  async (page) => {
+    const title = await archiveCard(page, n)
+      .locator("[data-coach='item-source']")
+      .getAttribute("title");
+
+    return title !== null && action.test(title)
+      ? null
+      : `the tooltip of archived item ${n} is "${title}", which doesn't end ${action.source}`;
+  };
+
 /** The code item's source line, as a button: on its row, or in its details. */
 const codeLink = (page: Page) =>
   page
@@ -9346,6 +9433,12 @@ const snippetWindows = {
     null
   ),
   text: CODE_SNIPPET,
+};
+
+/** The archive with the snippet captured on macOS. */
+const SNIPPET_ARCHIVED_DOC = {
+  ...DOC,
+  items: [{ ...snippetMac, archivedAt: archivedFirst }],
 };
 
 /**
@@ -9899,6 +9992,42 @@ const CODE_SCENES: readonly Scene[] = (
         ),
       },
       name: "item-code-unknown-app",
+    },
+    {
+      // Main opens nothing for a file on a network share: its line says where the item is from and offers no click.
+      check: async (page) => {
+        const source = await codeSource(page, "a.ts · proj");
+
+        if (source === null) {
+          return "no source line reads a.ts · proj";
+        }
+
+        return source.button
+          ? "an item whose file is on a network share must not offer to open it"
+          : null;
+      },
+      data: {
+        view: codeView(codeItem("Code", "a.ts — proj", CODE_SHARE)),
+      },
+      name: "item-code-share",
+    },
+    {
+      act: async (page) => {
+        await openMenuOn(page, 760);
+      },
+      check: async (page) => {
+        const entries = await menuEntries(page);
+
+        return entries.some((entry) =>
+          /^(?:Open in Code|Show in (?:Finder|Folder))/u.test(entry)
+        )
+          ? `the menu offers ${JSON.stringify(entries)}: main opens nothing for a file on a network share`
+          : null;
+      },
+      data: {
+        view: codeView(codeItem("Code", "a.ts — proj", CODE_SHARE)),
+      },
+      name: "menu-code-share",
     },
     {
       act: async (page) => {
@@ -10924,7 +11053,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // ↓ to a row and A twice, with main's view arriving late as over IPC: each A archives a row, and no "a" lands in the search or the note field.
+    // ↓ to a row and A twice, with main's view arriving late as over IPC: each A archives a row, which leaves the shelf, the keyboard goes on to another row in between, and no "a" lands in the search or the note field.
     act: async (page) => {
       await select(page, 10);
       await page.keyboard.press("ArrowDown");
@@ -10937,12 +11066,15 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const after = await keyboardPlace(page);
+      const [first] = await archivedRows(page);
+      const firstLeft = first !== undefined && (await rowLeft(page, first));
 
       await page.keyboard.press("a");
       await page.waitForTimeout(400);
 
-      const ops = await applied(page);
-      const archived = ops.filter((op) => op.type === "archive").length;
+      const archived = await archivedRows(page);
+      const [, second] = archived;
+      const secondLeft = second !== undefined && (await rowLeft(page, second));
 
       // The search, the note field and any other field that took a typed "a".
       const typed = String(
@@ -10951,11 +11083,18 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
         )
       );
 
-      return archived === 2 &&
+      if (!firstLeft || !secondLeft) {
+        return `two As asked to archive ${JSON.stringify(archived)}; the first row ${firstLeft ? "left" : "stayed on"} the shelf and the second ${secondLeft ? "left" : "stayed"}`;
+      }
+
+      // The keyboard went on to another row once the first left, and the second A archived that one.
+      return archived.length === 2 &&
         typed === "[]" &&
-        after.label !== "Search the shelf"
+        after.row !== "" &&
+        after.row !== first &&
+        after.row === second
         ? null
-        : `after the first A focus was on ${placeText(after)}; two As archived ${archived} rows and typed ${typed}`;
+        : `after the first A focus was on ${placeText(after)}, row "${after.row}"; two As asked to archive ${JSON.stringify(archived)} and typed ${typed}`;
     },
     data: { echo: "later", view: shelfView() },
     name: "shelf-keeps-place-archive-twice",
@@ -17679,6 +17818,38 @@ const SCENES: readonly Scene[] = [
       ]),
     data: { view: archiveView() },
     name: "archive-open-text",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // An archived code item's tooltip says what its click does, as the shelf's does: Code opens a file by its address, and a file no address opens as itself is shown in its folder.
+    check: async (page) =>
+      await firstProblem(page, [
+        archiveSourceSays(761, /\nOpen in Code$/u),
+        archiveSourceSays(762, /\nShow in (?:Finder|Folder)$/u),
+        archiveSourceSays(763, /\nShow in (?:Finder|Folder)$/u),
+      ]),
+    data: { view: archiveView(CODE_ARCHIVED_DOC) },
+    name: "archive-code-source",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A closed archived card shows captured code as the shelf's closed row does: one block of code, every line's indentation kept.
+    check: async (page) => await snippetChecks(archiveCard(page, 760), false),
+    data: { view: archiveView(SNIPPET_ARCHIVED_DOC) },
+    name: "archive-code-closed",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Open, the card shows the code whole: a long line wraps and nothing scrolls sideways.
+    act: async (page) => {
+      await openArchiveCard(page, 760);
+    },
+    check: async (page) => await snippetChecks(archiveCard(page, 760), true),
+    data: { view: archiveView(SNIPPET_ARCHIVED_DOC) },
+    name: "archive-code-open",
     page: "archive",
     platforms: ["macos", "windows"],
   },

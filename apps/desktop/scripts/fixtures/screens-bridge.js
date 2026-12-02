@@ -247,6 +247,25 @@ const applyOp = (doc, op) => {
       return { ...doc, items: doc.items.filter((item) => item.id !== op.id) };
     }
 
+    case "archive": {
+      const archivedAt = new Date().toISOString();
+
+      return {
+        ...doc,
+        items: doc.items.map((item) =>
+          op.ids.includes(item.id) && item.archivedAt === undefined
+            ? {
+                ...item,
+                archivedAt,
+                archivedFrom:
+                  doc.sections.find((section) => section.id === item.sectionId)
+                    ?.name ?? "Inbox",
+              }
+            : item
+        ),
+      };
+    }
+
     case "setTitle": {
       return updateItem(doc, op.id, (item) => ({
         ...item,

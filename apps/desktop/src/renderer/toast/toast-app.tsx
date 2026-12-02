@@ -103,14 +103,18 @@ const OFFER_ACTION =
   "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex shrink-0 cursor-default items-center gap-1.5 self-stretch rounded-full py-1.5 pr-3 pl-2.5 whitespace-nowrap outline-none focus-visible:ring-2";
 
 /**
- * The capture keys as the offer shows them: a double tap in its glyphs on
- * every system, so the pill reads alike on macOS and Windows, and a key
- * combination the system's way.
+ * The capture keys as the offer shows them: double Shift in its glyphs on
+ * every system, so the pill reads alike on macOS and Windows, and any other
+ * keys the system's way. Windows has no glyph for Ctrl, Alt or Win, so a
+ * double tap of one reads "Ctrl Ctrl" there, as Keyboard Shortcuts writes it.
  */
-const shownKeys = (binding: string): string =>
-  tapOf(binding) === null
+const shownKeys = (binding: string): string => {
+  const tap = tapOf(binding);
+
+  return tap === null || (tap !== "Shift" && !isMac)
     ? bindingText(binding, isMac)
     : bindingText(binding, true).replaceAll(" ", "");
+};
 
 /**
  * A notice with an offer at its end, which the capture keys pressed again

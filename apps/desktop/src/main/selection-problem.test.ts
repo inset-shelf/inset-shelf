@@ -56,6 +56,20 @@ describe("the clipboard warning of a capture", () => {
     });
   });
 
+  it("goes to the user when nothing was selected and Quick Capture opens empty, as the clipboard may still not be put back", () => {
+    const nothing: SelectionResult = {
+      kind: "none",
+      restored: false,
+      unchecked: false,
+    };
+
+    expect(warningToUser(nothing, false)).toStrictEqual({
+      message:
+        "The clipboard could not be put back after copying your selection.",
+      tone: "failed",
+    });
+  });
+
   it("stays in the shelf's banner when the shelf is showing", () => {
     expect(warningToUser(NOT_PUT_BACK, true)).toBeNull();
   });

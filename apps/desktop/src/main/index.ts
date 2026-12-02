@@ -171,6 +171,7 @@ import {
   createMenuOpenTracker,
   holdMenuBarKeys,
 } from "./menu-open";
+import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
@@ -195,6 +196,7 @@ import {
   withinWait,
 } from "./quit-hold";
 import { errorMessage, reportSaveError } from "./save-error";
+import { savedNotice } from "./saved-notice";
 import { createShotSaves } from "./screenshot-saves";
 import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
@@ -942,12 +944,13 @@ const start = async (): Promise<void> => {
 
   const home = app.getPath("home");
 
-  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, and the editors whose items open. */
+  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, the editors whose items open, and whether a chat is looked up by its title. */
   const pageView = () => {
     const view = controller.view();
 
     return {
       ...view,
+      chatLookups: settings.current().chatLookups,
       editors: EDITORS,
       here: shelfHere.here(),
       home,
@@ -1147,15 +1150,35 @@ const start = async (): Promise<void> => {
     );
   };
 
-  /** Says where something was saved while the shelf is hidden. A click on it opens the shelf at that item. */
+  /**
+   * Says where something was saved while the shelf is hidden, once the disk
+   * holds it; says why not when it doesn't. A click on it opens the shelf at
+   * that item.
+   */
   const noticeSaved = (
     sectionId: SectionId | undefined,
     item: ItemId | null
   ): void => {
-    const title = `Saved to ${sectionNameFor(sectionId)}`;
+    const saved = savedNotice({
+      item,
+      title: `Saved to ${sectionNameFor(sectionId)}`,
+      written: withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      ),
+    });
 
-    e2eLog("noticeSent", { text: title, tone: "done", via: "toast" });
-    toast.send({ item, title, tone: "done", type: "notified" });
+    void (async () => {
+      const notice = await saved;
+
+      e2eLog("noticeSent", {
+        text: notice.title,
+        tone: notice.tone,
+        via: "toast",
+      });
+
+      toast.send(notice);
+    })();
   };
 
   let screenshotContents: WebContents | null = null;
@@ -1258,6 +1281,7 @@ const start = async (): Promise<void> => {
       notify: (message) => {
         notify(message, "failed");
       },
+      onNetwork: async (file) => isMac && (await onNetworkMount(file)),
       open: async (address) => {
         await shell.openExternal(address);
       },
@@ -1290,8 +1314,16 @@ const start = async (): Promise<void> => {
 
     const fromApp = openingApp(context, isMac, EDITORS);
 
+    // With chat lookups off no thread is looked up: the item's page opens below, when it has one.
     const threadTitle =
-      url === undefined ? chatGptTitleToFind(context, isMac, EDITORS) : null;
+      url === undefined
+        ? chatGptTitleToFind(
+            context,
+            isMac,
+            settings.current().chatLookups,
+            EDITORS
+          )
+        : null;
 
     if (threadTitle !== null) {
       await openThreadByTitle(threadTitle, context?.url ?? null, {
@@ -1580,12 +1612,7 @@ const start = async (): Promise<void> => {
       readonly notice: AddedNotice | null;
     }
   > => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter(
-      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
-    );
-
-    const prepared = await Promise.all(outside.map(attachments.prepareItem));
+    const prepared = await attachments.prepareItems(paths);
     let lastId: ItemId | null = null;
     let added = 0;
 
@@ -1610,8 +1637,8 @@ const start = async (): Promise<void> => {
     );
 
     const notice =
-      outside.length > 0
-        ? await noticeAdded(added, outside.length, problems)
+      prepared.length > 0
+        ? await noticeAdded(added, prepared.length, problems)
         : null;
 
     return problems.length === 0
@@ -2123,6 +2150,8 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
+        // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
+        warn(null);
         openCapture(null);
 
         return;
@@ -4856,6 +4885,8 @@ const start = async (): Promise<void> => {
             }
 
             recall.sync();
+            // What an item offers to open follows chat lookups, in a shelf that is open too.
+            emitShelfView();
 
             // The user just chose this channel, so look for its newest version now.
             if (channelChanges && updater.state().kind === "idle") {
