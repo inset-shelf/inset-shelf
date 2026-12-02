@@ -12274,7 +12274,7 @@ const POLISH_SCENES: readonly Scene[] = [
   },
 ];
 
-// One row for every kind (release/r9/trailing): a circle, the words, a second line, and a picture filling the row's trailing end where the item has one
+// One row for every kind (release/r9/trailing): a circle, the words, a second line where the item has a source or badges, and a picture filling the row's trailing end where the item has one
 
 /** Every kind of entry in one list, each on its own row; the comments name the kind. */
 const KINDS = [

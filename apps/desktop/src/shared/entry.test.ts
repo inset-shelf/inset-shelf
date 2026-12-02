@@ -7,11 +7,9 @@ import {
   hasWords,
   leadAttachment,
   openTarget,
-  SECOND_LINE,
 } from "./entry";
 import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import { AttachmentIdSchema } from "./shelf";
-import type { ShelfItem } from "./shelf";
 
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -159,121 +157,5 @@ describe("how an entry came, and what ⌘O does", () => {
       null,
       { attachmentId: picture.id, kind: "annotate" },
     ]);
-  });
-});
-
-const windowRef = (n: number) => ({
-  app: "Safari",
-  appPath: null,
-  capturedAt: "2026-11-05T10:00:00.000Z",
-  description: "",
-  document: null,
-  id: uuid(100 + n),
-  thumb: null,
-  title: `Window ${n}`,
-  url: null,
-});
-
-describe("a row's second line, by how the entry came", () => {
-  const now = new Date("2026-11-05T12:00:00.000Z");
-
-  /** The line as it shows, the parts a search marks in brackets. */
-  const shown = (item: ShelfItem, home: string | null = null): string =>
-    SECOND_LINE[item.via](item, now, home)
-      .map((part) => (part.searched ? `[${part.text}]` : part.text))
-      .join(" · ");
-
-  it("says what a row said before, for every kind of entry", () => {
-    expect([
-      shown(textEntry()),
-      shown(textEntry({ via: "selection" })),
-      shown(textEntry({ windows: [windowRef(1), windowRef(2)] })),
-      shown(
-        textEntry({ windows: [{ ...windowRef(1), app: null, title: null }] })
-      ),
-      shown(
-        fileEntry({
-          file: {
-            bytes: 2_480_000,
-            name: "plan.pdf",
-            stored: `${uuid(60)}.pdf`,
-          },
-        })
-      ),
-      shown(fileEntry({ title: "Floor plan" })),
-      shown(pictureEntry({ source: "Built-in Display", title: "Login" })),
-      shown(pictureEntry({ note: "The button", via: "drawing" })),
-      shown(pictureEntry({ source: "Studio Display" })),
-    ]).toStrictEqual([
-      "Note",
-      "Selection",
-      "[Safari]",
-      "Linked window",
-      "2.5 MB",
-      "[plan.pdf] · 10 bytes",
-      "Screenshot · [Built-in Display]",
-      "Drawing",
-      "[Studio Display]",
-    ]);
-  });
-
-  it("gives an untitled picture with no display the time it was added", () => {
-    expect(shown(pictureEntry({ via: "paste" }))).not.toBe("Pasted image");
-  });
-
-  it.each([
-    [
-      "/Users/someone/Projects/Office move/plan.pdf",
-      "/Users/someone",
-      "~/Projects/Office move",
-    ],
-    [
-      "C:\\Users\\someone\\Documents\\plan.pdf",
-      "C:\\Users\\someone",
-      "~\\Documents",
-    ],
-  ])(
-    "says the folder %s came from, from home, before its size, and cuts only it at its start",
-    (origin, home, folder) => {
-      expect({
-        cut: SECOND_LINE.file(
-          fileEntry({ origin, title: "Plan" }),
-          now,
-          home
-        ).map((part) => part.cut ?? "end"),
-        lines: [
-          shown(fileEntry({ origin }), home),
-          shown(fileEntry({ origin, title: "Floor plan" }), home),
-        ],
-      }).toStrictEqual({
-        cut: ["end", "start", "end"],
-        lines: [
-          `[${folder}] · 10 bytes`,
-          `[plan.pdf] · [${folder}] · 10 bytes`,
-        ],
-      });
-    }
-  );
-
-  it("names a captioned file on its second line, as its caption takes the first, and calls a picture added from a file a picture", () => {
-    expect([
-      shown(fileEntry({ note: "Level 3" })),
-      shown(pictureEntry({ fileName: "floor plan", title: "floor plan" })),
-      shown(pictureEntry({ fileName: "floor plan", note: "Level 3" })),
-    ]).toStrictEqual([
-      "[plan.pdf] · 10 bytes",
-      "Picture",
-      "[floor plan] · Picture",
-    ]);
-  });
-
-  it("says what a note says once the picture or file an entry came with is gone", () => {
-    expect([
-      shown(textEntry({ text: "Words", via: "typed" })),
-      SECOND_LINE.screenshot(textEntry(), now, null).map((part) => part.text),
-      SECOND_LINE.file(textEntry({ via: "selection" }), now, null).map(
-        (part) => part.text
-      ),
-    ]).toStrictEqual(["Note", ["Note"], ["Selection"]]);
   });
 });

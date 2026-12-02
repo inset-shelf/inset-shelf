@@ -297,6 +297,7 @@ describe(rowSource, () => {
   const context = {
     app: "Safari",
     appLink: null,
+    code: null,
     title: "Key handover",
     url: "https://example.com/keys",
   };
@@ -345,7 +346,7 @@ describe(rowSource, () => {
     }
   );
 
-  it("names nothing for an entry with no source: never its kind, its time, its size, its display or a linked window", () => {
+  it("names nothing for an entry with no source: never its kind, its time, its size, its display, a linked window or a context that names nothing", () => {
     expect(
       [
         textEntry(),
@@ -359,8 +360,11 @@ describe(rowSource, () => {
         pictureEntry({ via: "paste" }),
         pictureEntry({ via: "area" }),
         pictureEntry({ via: "pin" }),
+        textEntry({
+          context: { app: null, appLink: null, title: null, url: null },
+        }),
       ].map((item) => rowSource(item, "/Users/someone"))
-    ).toStrictEqual(Array.from({ length: 11 }, () => null));
+    ).toStrictEqual(Array.from({ length: 12 }, () => null));
   });
 });
 

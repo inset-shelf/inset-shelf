@@ -24,13 +24,9 @@ import type { NotSavedItem } from "@shared/contracts";
 import {
   attachmentName,
   cameAsPicture,
-  ENTRY_KIND,
   entryName,
-  firstPicture,
   hasWords,
 } from "@shared/entry";
-import type { KindPart } from "@shared/entry";
-import { fileSizeText, whenText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import type {
   AttachedImage,
@@ -105,12 +101,12 @@ import {
 } from "./row-look";
 import {
   checkedSteps,
-  kindLine,
   linksOf,
   ROW_CAPS,
   rowParts,
+  rowSource,
 } from "./row-parts";
-import type { RowLinks, RowOpen, RowPreview } from "./row-parts";
+import type { RowLinks, RowOpen, RowPreview, RowSource } from "./row-parts";
 import { secondClickOpens } from "./second-click";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
@@ -447,7 +443,7 @@ export const BadgeLine = ({
   reach,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
   readonly reach: boolean;
 }) => {
   const words = children !== null && children !== undefined;
@@ -553,68 +549,6 @@ interface RowViewProps extends RowHandlers {
 
 const percent = (value: number, total: number): string =>
   `${(value / total) * 100}%`;
-
-/** What the foot says after the time, by how the entry came: from a selection, a file's size, or what kind of picture and the display it was taken on. Empty for a typed note. */
-const metaRest = (item: ShelfItem): string => {
-  const { via } = item;
-
-  if (via === "typed") {
-    return "";
-  }
-
-  if (via === "selection") {
-    return "from a selection";
-  }
-
-  if (via === "file") {
-    const [first] = item.attachments;
-
-    if (first === undefined) {
-      return "";
-    }
-
-    return first.kind === "file" ? fileSizeText(first.file.bytes) : "Picture";
-  }
-
-  const display = firstPicture(item)?.display;
-
-  return display === undefined
-    ? ENTRY_KIND[via]
-    : `${ENTRY_KIND[via]} · ${display}`;
-};
-
-const metaText = (item: ShelfItem): string => {
-  const when = whenText(item.createdAt);
-  const rest = metaRest(item);
-
-  return rest === "" ? when : `${when} · ${rest}`;
-};
-
-/**
- * The foot's words beside badges, where room is short: the time always
- * shows, and what follows it shows when it has room for a word or two and
- * not at all when it would be cut to a letter. The whole line is the time's
- * tooltip then.
- */
-const FootWords = ({ item }: { readonly item: ShelfItem }) => {
-  const rest = metaRest(item);
-
-  return (
-    <span
-      className="text-muted-foreground flex h-4 min-w-0 flex-1 flex-wrap gap-x-1 overflow-hidden text-xs"
-      data-foot-words
-    >
-      <Truncated
-        className="min-w-0"
-        text={whenText(item.createdAt)}
-        tooltip={metaText(item)}
-      />
-      {rest === "" ? null : (
-        <Truncated className="min-w-16 flex-1" text={`· ${rest}`} />
-      )}
-    </span>
-  );
-};
 
 /** The accessible name of an entry's name where it stands in for words, which a click starts. */
 export const addWordsLabel = (item: ShelfItem): string =>
@@ -979,82 +913,45 @@ const TextBody = ({
   );
 };
 
-/**
- * What an item without a source is, on its second line. A part that
- * doesn't fit whole after the first goes out of sight, and the whole line
- * is the tooltip; a search marks only the parts it looks at.
- */
-const KindWords = ({ parts }: { readonly parts: readonly KindPart[] }) => {
-  const whole = parts.map((part) => part.text).join(" · ");
-
-  return (
-    <span className="text-muted-foreground flex h-4 min-w-0 flex-1 flex-wrap gap-x-1 overflow-hidden text-xs">
-      {parts.map((part, index) => (
-        <span
-          className={cn("flex min-w-0", index > 0 && "min-w-16 flex-1")}
-          data-no-highlight={part.searched ? undefined : ""}
-          key={part.text}
-        >
-          {part.cut === "start" ? (
-            <>
-              {/* Kept out of the folder, which loses its start when cut. */}
-              {index > 0 ? (
-                <span className="shrink-0 pe-1" data-no-highlight="">
-                  ·
-                </span>
-              ) : null}
-              <Truncated
-                className="min-w-0"
-                from="start"
-                text={part.text}
-                tooltip={whole}
-              />
-            </>
-          ) : (
-            <Truncated
-              className="min-w-0"
-              text={index === 0 ? part.text : `· ${part.text}`}
-              tooltip={whole}
-            />
-          )}
-        </span>
-      ))}
+/** Where an item came from: its page, app or code file, else the folder a file came from, which loses its start when it doesn't fit, so its nearest folders show. */
+const SourceWords = ({
+  onOpenLink,
+  source,
+}: {
+  readonly source: NonNullable<RowSource>;
+  readonly onOpenLink: () => void;
+}) =>
+  source.kind === "context" ? (
+    <SourceLine context={source.context} onOpenLink={onOpenLink} />
+  ) : (
+    <span className="text-muted-foreground flex min-w-0 text-xs">
+      <Truncated className="min-w-0" from="start" text={source.folder} />
     </span>
   );
-};
 
 /**
- * The line under an item: where it came from on the left, else, on a closed
- * row, what it is; its metadata badges on the right. An open row without a
- * source has its badges on its foot, which says what it is.
+ * The line under an item: where it came from on the left, its metadata
+ * badges on the right. A row with neither has no line. An open row without
+ * a source has its badges on its foot.
  */
 export const SourceRow = ({
   badges,
-  context,
-  kind,
   onOpenLink,
   reach,
+  source,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly context: ItemContext | null;
-  /** What the line says without a source: what the item is (row-parts.ts kindLine). Null on the open row, whose foot says it. */
-  readonly kind: readonly KindPart[] | null;
+  readonly source: RowSource;
   readonly onOpenLink: () => void;
   /** The badges run on under ⋯; not where a picture takes the row's end. */
   readonly reach: boolean;
-}) => {
-  const kindWords = kind === null ? null : <KindWords parts={kind} />;
-
-  return (
-    <BadgeLine badges={badges} reach={reach}>
-      {context === null ? (
-        kindWords
-      ) : (
-        <SourceLine context={context} onOpenLink={onOpenLink} />
-      )}
-    </BadgeLine>
-  );
-};
+}) => (
+  <BadgeLine badges={badges} reach={reach}>
+    {source === null ? null : (
+      <SourceWords onOpenLink={onOpenLink} source={source} />
+    )}
+  </BadgeLine>
+);
 
 /** A quiet line under a list that says how much more details hold, and opens them. */
 const MoreLine = ({
@@ -1475,32 +1372,21 @@ const TrailingPreview = ({
 };
 
 /**
- * The open row's foot: when and how it was captured, and Details (→). A row
- * without a source has its badges here too, before Details, under the rules
- * of every badge line: the words give way, and the Due chip always shows.
+ * The open row's foot: Details (→). A row without a source has its badges
+ * here too, before Details, under the rules of every badge line: the Due
+ * chip always shows.
  */
 const OpenFooter = ({
   badges,
-  item,
   onShowDetails,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly item: ShelfItem;
   readonly onShowDetails: () => void;
 }) => (
   // Reaches under the ⋯ column, as the badges do, and past the button's own inset, so the › ends where the Due chip does.
   <div className="-mr-9 flex min-h-6 items-center gap-2">
     <div className="min-w-0 flex-1">
-      <BadgeLine badges={badges} reach={false}>
-        {badges.length === 0 ? (
-          <Truncated
-            className="text-muted-foreground min-w-0 flex-1 text-xs"
-            text={metaText(item)}
-          />
-        ) : (
-          <FootWords item={item} />
-        )}
-      </BadgeLine>
+      <BadgeLine badges={badges} reach={false} />
     </div>
     <Button
       aria-label="Show details"
@@ -1693,12 +1579,11 @@ const RowView = (props: RowViewProps) => {
         )}
         <SourceRow
           badges={parts.badgesOn === "source" ? badges : []}
-          context={item.context}
-          kind={selected ? null : kindLine(item, props.now, home)}
           onOpenLink={() => {
             props.onOpenLink();
           }}
           reach={preview === null}
+          source={rowSource(item, home)}
         />
         {props.notSaved === undefined ? null : (
           <NotSavedLine
@@ -1712,7 +1597,6 @@ const RowView = (props: RowViewProps) => {
         {selected ? (
           <OpenFooter
             badges={parts.badgesOn === "foot" ? badges : []}
-            item={item}
             onShowDetails={props.onShowDetails}
           />
         ) : null}
