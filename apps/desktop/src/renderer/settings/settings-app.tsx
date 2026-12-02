@@ -165,6 +165,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const tipsId = useId();
   const chatId = useId();
   const channelId = useId();
+  const recallId = useId();
   const { settings } = view;
   const header = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -295,6 +296,21 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                 id={chatId}
                 onCheckedChange={(checked) => {
                   api.update({ chatLookups: checked });
+                }}
+              />
+            </Row>
+          </Group>
+          <Group title="Recall">
+            <Row
+              label="Show items from the window in front"
+              labelFor={recallId}
+              note={`A small pill when you return to a window, page or repo that open items came from.${isMac ? " Needs Screen Recording or Accessibility." : ""}`}
+            >
+              <Switch
+                checked={settings.recall}
+                id={recallId}
+                onCheckedChange={(checked) => {
+                  api.update({ recall: checked });
                 }}
               />
             </Row>

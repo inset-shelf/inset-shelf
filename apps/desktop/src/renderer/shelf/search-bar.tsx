@@ -8,13 +8,16 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import type { ShelfHere } from "@shared/contracts";
 import {
   DUE_FILTER_LABEL,
   DUE_FILTERS,
   dueSuggestions,
+  FROM_HERE,
   parseSearch,
 } from "@shared/due";
 import type { DueFilter } from "@shared/due";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import {
@@ -38,6 +41,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+import {
+  FromHereChip,
+  hereText,
+  withFromHere,
+  withoutFromHere,
+} from "./from-here";
 import { keysText, useShortcuts } from "./use-shortcuts";
 
 const DUE_WORD = /(?:^|\s)due:\S*/gu;
@@ -56,70 +65,136 @@ export const withDueFilter = (
   return words === "" ? `due:${filter}` : `${words} due:${filter}`;
 };
 
-/** The filter button in the search field: the due filters, so `due:` can be found without knowing it. */
-const DueFilterMenu = ({
+/** The tick by the filter that is on. */
+const On = () => (
+  <HugeiconsIcon
+    aria-label="On"
+    className="text-primary mr-1 inline size-3.5"
+    icon={Tick02Icon}
+  />
+);
+
+/**
+ * The filter button in the search field: the due filters, so `due:` can be
+ * found without knowing it, and with items from the window the shelf opened
+ * beside, From this window (`from:here`).
+ */
+const FilterMenu = ({
   current,
+  fromHere,
+  here,
   onChoose,
+  onFromHere,
 }: {
   readonly current: DueFilter | null;
   readonly onChoose: (filter: DueFilter | null) => void;
-}) => (
-  <DropdownMenu modal={false}>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <DropdownMenuTrigger asChild>
-          <InputGroupButton
-            aria-label="Filter by Due"
-            aria-pressed={current !== null}
-            size="icon-xs"
-          >
-            <HugeiconsIcon
-              className={cn(current !== null && "text-primary")}
-              icon={FilterHorizontalIcon}
-            />
-          </InputGroupButton>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">Filter by Due</TooltipContent>
-    </Tooltip>
-    <DropdownMenuContent align="end" className="min-w-60">
-      <DropdownMenuLabel>Show items</DropdownMenuLabel>
-      {DUE_FILTERS.map((filter) => (
-        <DropdownMenuItem
-          aria-current={current === filter ? "true" : undefined}
-          key={filter}
-          onSelect={() => {
-            onChoose(current === filter ? null : filter);
-          }}
-        >
-          {DUE_FILTER_LABEL[filter]}
-          <DropdownMenuShortcut>
-            {current === filter ? (
+  readonly here: ShelfHere | null | undefined;
+  readonly fromHere: boolean;
+  readonly onFromHere: (on: boolean) => void;
+}) => {
+  const anyOn = current !== null || fromHere;
+  const recall = here !== null && here !== undefined && here.ids.length > 0;
+
+  return (
+    <DropdownMenu modal={false}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <InputGroupButton
+              aria-label="Filter"
+              aria-pressed={anyOn}
+              size="icon-xs"
+            >
               <HugeiconsIcon
-                aria-label="On"
-                className="text-primary mr-1 inline size-3.5"
-                icon={Tick02Icon}
+                className={cn(anyOn && "text-primary")}
+                icon={FilterHorizontalIcon}
               />
-            ) : null}
-            due:{filter}
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
-      ))}
-      {current === null ? null : (
-        <>
-          <DropdownMenuSeparator />
+            </InputGroupButton>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Filter</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="min-w-60">
+        <DropdownMenuLabel>Show items</DropdownMenuLabel>
+        {DUE_FILTERS.map((filter) => (
           <DropdownMenuItem
+            aria-current={current === filter ? "true" : undefined}
+            key={filter}
             onSelect={() => {
-              onChoose(null);
+              onChoose(current === filter ? null : filter);
             }}
           >
-            Show All
+            {DUE_FILTER_LABEL[filter]}
+            <DropdownMenuShortcut>
+              {current === filter ? <On /> : null}
+              due:{filter}
+            </DropdownMenuShortcut>
           </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+        ))}
+        {recall ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              aria-current={fromHere ? "true" : undefined}
+              onSelect={() => {
+                onFromHere(!fromHere);
+              }}
+              title={hereText(here)}
+            >
+              From this window
+              <DropdownMenuShortcut>
+                {fromHere ? <On /> : null}
+                {FROM_HERE}
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {anyOn ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                onChoose(null);
+                onFromHere(false);
+              }}
+            >
+              Show All
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** The search field's own width, in px, from which the full placeholder fits beside the from-here chip. */
+const ROOMY_FIELD = 330;
+
+/** Whether the field is that wide, read from the field itself: what else shares its row doesn't matter. */
+const useRoomy = (field: RefObject<HTMLElement | null>): boolean => {
+  const [roomy, setRoomy] = useState(false);
+
+  useLayoutEffect(() => {
+    const group = field.current;
+
+    const read = (): void => {
+      setRoomy((group?.clientWidth ?? 0) >= ROOMY_FIELD);
+    };
+
+    const observer = new ResizeObserver(read);
+
+    if (group !== null) {
+      observer.observe(group);
+      read();
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [field]);
+
+  return roomy;
+};
 
 /**
  * Under the search field while `due:` is typed: the filters it may become,
@@ -168,6 +243,7 @@ export const DueSuggestions = ({
  * calendar. Escape clears a search, and hides the shelf when there is none.
  */
 export const SearchBar = ({
+  here,
   inputRef,
   onChange,
   onHide,
@@ -177,14 +253,23 @@ export const SearchBar = ({
   readonly onChange: (query: string) => void;
   readonly onHide: () => void;
   readonly inputRef: RefObject<HTMLInputElement | null>;
+  /** Recall: the open items from the window the shelf opened beside. */
+  readonly here?: ShelfHere | null;
 }) => {
+  const chip = here !== null && here !== undefined && here.ids.length > 0;
+  const field = useRef<HTMLDivElement>(null);
+  // Beside the from-here chip in a narrower field, the placeholder is one word, never cut.
+  const wide = useRoomy(field);
+  const { due, here: fromHere } = parseSearch(query);
   const find = keysText(useShortcuts().find);
 
   return (
+    // A container, so the chip and Clear Search follow the field's width (from-here.tsx).
     // On the light material the field's usual hairline vanishes, so it gets a page-white fill and an edge at 3:1, as in the Archive.
     <InputGroup
       brand
-      className="bg-background border-foreground/50 dark:border-foreground/35"
+      className="bg-background border-foreground/50 dark:border-foreground/35 @container/search"
+      ref={field}
     >
       <InputGroupAddon>
         <HugeiconsIcon icon={Search01Icon} />
@@ -216,16 +301,24 @@ export const SearchBar = ({
             }
           }
         }}
-        placeholder="Search or due:today"
+        placeholder={chip && !wide ? "Search" : "Search or due:today"}
         ref={inputRef}
         title={find === null ? "Search" : `Search (${find})`}
         type="text"
         value={query}
       />
       <InputGroupAddon align="inline-end">
+        {/* The chip keeps the keyboard, so Return on it turns the filter off again. */}
+        <FromHereChip here={here} onChange={onChange} query={query} />
         {query === "" ? null : (
           <InputGroupButton
             aria-label="Clear Search"
+            // Searching only from:here in a field under 240 px, the pressed chip clears it the same way and the field keeps the room to show it.
+            className={cn(
+              query === FROM_HERE &&
+                (here?.ids.length ?? 0) > 0 &&
+                "@max-[240px]/search:hidden"
+            )}
             onClick={() => {
               onChange("");
               inputRef.current?.focus();
@@ -235,10 +328,15 @@ export const SearchBar = ({
             <HugeiconsIcon icon={Cancel01Icon} />
           </InputGroupButton>
         )}
-        <DueFilterMenu
-          current={parseSearch(query).due}
+        <FilterMenu
+          current={due}
+          fromHere={fromHere}
+          here={here}
           onChoose={(filter) => {
             onChange(withDueFilter(query, filter));
+          }}
+          onFromHere={(on) => {
+            onChange(on ? withFromHere(query) : withoutFromHere(query));
           }}
         />
       </InputGroupAddon>
@@ -256,7 +354,11 @@ const NOTHING_DUE: Readonly<Record<DueFilter, string>> = {
 
 /** What an empty search says, so a filter reads as one. */
 const noMatchesText = (query: string): string => {
-  const { due, terms } = parseSearch(query);
+  const { due, here, terms } = parseSearch(query);
+
+  if (here && due === null && terms.length === 0) {
+    return "No open items came from the window in front";
+  }
 
   if (due !== null && terms.length === 0) {
     return NOTHING_DUE[due];
@@ -282,7 +384,7 @@ export const NoMatches = ({
       icon={parseSearch(query).due === null ? Search01Icon : Calendar03Icon}
       size={22}
     />
-    <p className="text-muted-foreground text-sm break-words">
+    <p className="text-muted-foreground max-w-full text-sm wrap-anywhere">
       {noMatchesText(query)}
     </p>
     <Button onClick={onClear} size="sm" variant="outline">

@@ -1,7 +1,7 @@
 import { tagOf } from "./colors";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
-import { hasDetails, isArchived, sourceLines } from "./shelf";
+import { hasAttachments, hasDetails, isArchived, sourceLines } from "./shelf";
 import type {
   HexColor,
   ItemColor,
@@ -308,7 +308,9 @@ const copyDetails = (
   item: ShelfItem,
   keys: ShortcutMap
 ): readonly MenuEntry[] =>
-  hasDetails(item) || (item.context?.url ?? null) !== null
+  hasDetails(item) ||
+  hasAttachments(item) ||
+  (item.context?.url ?? null) !== null
     ? [
         {
           ...keyOf(keys, "copyDetails"),

@@ -13,14 +13,12 @@ import type { Rect } from "@shared/geometry";
 import { app, BrowserWindow, screen } from "electron";
 import type { Rectangle, WebContents } from "electron";
 
+import { createCardClock } from "./card-clock";
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
 import { harden, secureWebPreferences } from "./window-security";
 
 const isMac = process.platform === "darwin";
-
-/** Without the pointer or focus on it, the card goes after this long. */
-const VISIBLE_MS = 12_000;
 
 export interface ScreenshotWindow {
   readonly webContents: WebContents;
@@ -28,17 +26,22 @@ export interface ScreenshotWindow {
   readonly load: () => Promise<void>;
   /** Shows the card and inline composer beside the shelf, or at the screen's bottom-right without it. */
   readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
-  /** Pushes updated sections or shortcuts while open without moving or refocusing. */
-  readonly update: (view: ScreenshotView) => void;
+  /**
+   * Changes the view while it shows, without moving or refocusing it: new
+   * sections or shortcuts, the item Add to “…” names, or how its save stands,
+   * for as long as it had.
+   */
+  readonly update: (change: Partial<ScreenshotView>) => void;
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   readonly isVisible: () => boolean;
   readonly isFocused: () => boolean;
-  /** The pointer is on the card: it stays until the pointer leaves. */
+  /** The pointer or the keyboard is on the card: it stays until both leave. */
   readonly hover: (on: boolean) => void;
   /** Keeps the card until it is used or dismissed. */
   readonly hold: () => void;
-  /** Typing in the inline composer holds the auto-dismiss timer. */
+  /** Typing in the inline composer pauses the card's time. */
   readonly typing: (active: boolean) => void;
+  /** A caption written in the composer pauses it too. */
   readonly captioned: (on: boolean) => void;
   /** Whether the card holds a written caption: a newer screenshot must not replace it. */
   readonly isCaptioned: () => boolean;
@@ -80,11 +83,7 @@ export const createScreenshotWindow = (options: {
 }): ScreenshotWindow => {
   let current: ScreenshotView | null = null;
   let closable = false;
-  let hovered = false;
-  let held = false;
-  let typingActive = false;
   let captionActive = false;
-  let timer: NodeJS.Timeout | undefined;
   let listener: (view: ScreenshotView | null) => void = ignore;
 
   const window = new BrowserWindow({
@@ -128,10 +127,7 @@ export const createScreenshotWindow = (options: {
   }: { readonly returnFocus?: boolean } = {}): void => {
     const wasFocused = !window.isDestroyed() && window.isFocused();
 
-    clearTimeout(timer);
-    hovered = false;
-    held = false;
-    typingActive = false;
+    clock.hidden();
     captionActive = false;
     current = null;
     listener(null);
@@ -150,12 +146,18 @@ export const createScreenshotWindow = (options: {
     }
   };
 
-  const hideLater = (): void => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
+  const clock = createCardClock({
+    expire: () => {
       hide();
-    }, VISIBLE_MS);
-  };
+    },
+    setTimer: (run, ms) => {
+      const timer = setTimeout(run, ms);
+
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+  });
 
   window.on("close", (event) => {
     if (!closable) {
@@ -165,13 +167,11 @@ export const createScreenshotWindow = (options: {
   });
 
   window.on("focus", () => {
-    clearTimeout(timer);
+    clock.focus(true);
   });
 
   window.on("blur", () => {
-    if (current !== null && !hovered && !held && !typingActive) {
-      hideLater();
-    }
+    clock.focus(false);
   });
 
   return {
@@ -180,24 +180,8 @@ export const createScreenshotWindow = (options: {
     },
     dialogParent: window,
     hide,
-    hold: () => {
-      held = true;
-      clearTimeout(timer);
-    },
-    hover: (on) => {
-      hovered = on;
-
-      if (hovered) {
-        clearTimeout(timer);
-      } else if (
-        current !== null &&
-        !held &&
-        !typingActive &&
-        !window.isFocused()
-      ) {
-        hideLater();
-      }
-    },
+    hold: clock.hold,
+    hover: clock.hover,
     isFocused: () =>
       !window.isDestroyed() && window.isVisible() && window.isFocused(),
     // Asked by the tutorial while the app quits, too: a destroyed window throws.
@@ -214,8 +198,6 @@ export const createScreenshotWindow = (options: {
       }
 
       current = view;
-      held = false;
-      typingActive = false;
       captionActive = false;
       listener(view);
       window.setBounds(placement(view, shelf));
@@ -226,33 +208,21 @@ export const createScreenshotWindow = (options: {
 
       window.show();
       window.focus();
-
-      if (!hovered && !window.isFocused()) {
-        hideLater();
-      } else {
-        clearTimeout(timer);
-      }
+      clock.shown();
     },
     captioned: (on) => {
       captionActive = on;
+      clock.captioned(on);
     },
     isCaptioned: () => current !== null && captionActive,
-    typing: (active) => {
-      typingActive = active;
-
-      if (active) {
-        clearTimeout(timer);
-      } else if (current !== null && !hovered && !held && !window.isFocused()) {
-        hideLater();
-      }
-    },
-    update: (view) => {
+    typing: clock.typing,
+    update: (change) => {
       if (current === null) {
         return;
       }
 
-      current = view;
-      listener(view);
+      current = { ...current, ...change };
+      listener(current);
     },
     view: () => current,
     webContents: window.webContents,

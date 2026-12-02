@@ -165,7 +165,18 @@ const Entries = ({
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
-            <span className="truncate">{entry.label}</span>
+            {/* A section to move to may be too long to show whole. */}
+            <span
+              className="truncate"
+              title={
+                entry.choice.kind === "moveTo" ||
+                entry.choice.kind === "moveMany"
+                  ? entry.label
+                  : undefined
+              }
+            >
+              {entry.label}
+            </span>
             {entry.checked === true ? (
               <HugeiconsIcon className="ml-auto" icon={Tick02Icon} />
             ) : null}

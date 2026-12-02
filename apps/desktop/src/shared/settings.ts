@@ -23,6 +23,8 @@ export const SettingsSchema = z.object({
   markDoneOnCopy: z.boolean(),
   /** A card with each new screenshot appears beside the shelf. Off until asked for: it watches the clipboard and the screenshot folder. */
   screenshotCards: z.boolean(),
+  /** A small pill says how many open items came from the window in front (src/shared/recall.ts). */
+  recall: z.boolean(),
   /**
    * Titles and links of chats are looked up in other apps' private files (~/.codex/session_index.jsonl and
    * T3 Code's database under ~/.t3). Off until asked for.
@@ -39,6 +41,8 @@ export type Settings = z.output<typeof SettingsSchema>;
 export const DEFAULT_SETTINGS: Settings = {
   iconIn: "dockAndMenuBar",
   markDoneOnCopy: false,
+  // Open decision 1: recall is on for a new install.
+  recall: true,
   screenshotCards: false,
   chatLookups: false,
   shortcuts: {},

@@ -331,7 +331,7 @@ export const Expansion = ({
   return (
     <div className="flex flex-col gap-2 pt-0.5">
       {labelled && item.kind === "image" ? (
-        <PinLegend pins={item.pins} />
+        <PinLegend pins={item.pins} shown={item.pins.length} />
       ) : null}
       {description === "" ? null : (
         <p className="text-muted-foreground text-sm leading-snug break-words whitespace-pre-wrap">
