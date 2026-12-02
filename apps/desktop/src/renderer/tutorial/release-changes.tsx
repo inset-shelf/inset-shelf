@@ -59,7 +59,8 @@ const Group = ({ group }: { readonly group: ReleaseChangeGroup }) => (
  * Changes by kind: what's new and improved first, then fixes and security
  * changes, quieter. With `foldMinor`, those quieter ones fold away behind a
  * one-line summary, unless there is nothing else to say. With `onMore`, at
- * most `limit` new and improved changes show, and a "+N more" line calls it.
+ * most `limit` new and improved changes show, folded or not, and a "+N more"
+ * line calls it.
  */
 export const ReleaseChanges = ({
   changes,
@@ -77,10 +78,13 @@ export const ReleaseChanges = ({
   const minor = groups.filter((group) => group.minor);
   const fold = foldMinor && major.length > 0 && minor.length > 0;
 
-  const { hidden, shown } =
-    fold && onMore !== undefined
-      ? capReleaseChanges(major, limit)
-      : { hidden: 0, shown: fold ? major : groups };
+  const capped =
+    onMore === undefined
+      ? { hidden: 0, shown: major }
+      : capReleaseChanges(major, limit);
+
+  const { hidden } = capped;
+  const shown = fold ? capped.shown : [...capped.shown, ...minor];
 
   return (
     <div className="flex flex-col gap-2">
