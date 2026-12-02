@@ -59,6 +59,18 @@ describe(showFile, () => {
     expect(asked.asked).toStrictEqual([]);
   });
 
+  it("opens the folder of a moved file on a Mac when a backslash in the folder's name follows “.app”: that is one folder, and no app", async () => {
+    const folder = "/Users/someone/Reports.app\\2026";
+    const asked = system({ [folder]: "folder" });
+
+    await showFile(`${folder}/a.pdf`, asked);
+
+    expect(asked.asked).toStrictEqual([
+      "say a.pdf is no longer at this path, so Inset opens its folder",
+      `open ${folder}`,
+    ]);
+  });
+
   it("shows the file when the disk won't say whether it is there", async () => {
     const asked = system({ [MAC]: "unsure" });
 
