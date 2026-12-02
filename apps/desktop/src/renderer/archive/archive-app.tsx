@@ -59,6 +59,7 @@ import { ConfirmDialog } from "@/shelf/confirm-dialog";
 import type { ConfirmRequest } from "@/shelf/confirm-dialog";
 import { HomeFolder } from "@/shelf/item-row";
 import { NoMatches } from "@/shelf/search-bar";
+import { Excerpt, UndoLine } from "@/shelf/toast-parts";
 import { inTextContext, isTextField } from "@/shelf/use-shelf-keys";
 
 import { ArchiveCard } from "./archive-card";
@@ -409,23 +410,28 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
     item: ShelfItem | undefined
   ): void => {
     pushUndo(entry);
-    toast(message, {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          runUndo(entry);
+    toast(
+      item === undefined ? (
+        message
+      ) : (
+        <UndoLine said={message}>
+          <Excerpt item={item} />
+        </UndoLine>
+      ),
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            runUndo(entry);
+          },
         },
-      },
-      description:
-        item === undefined ? undefined : (
-          <span className="line-clamp-1 break-words">{entryName(item)}</span>
-        ),
-      duration: UNDO_VISIBLE_MS,
-      id: entry.toastId,
-      onAutoClose: () => {
-        dropUndo(entry.toastId);
-      },
-    });
+        duration: UNDO_VISIBLE_MS,
+        id: entry.toastId,
+        onAutoClose: () => {
+          dropUndo(entry.toastId);
+        },
+      }
+    );
   };
 
   const restore = (id: ItemId): void => {
