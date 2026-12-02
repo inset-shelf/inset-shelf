@@ -511,7 +511,8 @@ const archiveView = (
     | typeof ARCHIVED_DOC
     | typeof LONG_FILE_ARCHIVED_DOC
     | typeof EMPTY_DOC
-    | typeof TALL_ARCHIVED_DOC = ARCHIVED_DOC
+    | typeof TALL_ARCHIVED_DOC
+    | typeof CODE_ARCHIVED_DOC = ARCHIVED_DOC
 ) => ({
   doc,
   initialQuery: null,
@@ -9010,6 +9011,51 @@ const CODE_COLON = {
   root: CODE_ROOT,
 };
 
+/** A file on a network share, which main opens nothing for. */
+const CODE_SHARE = {
+  file: "//fileserver/share/proj/a.ts",
+  line: null,
+  root: "//fileserver/share/proj",
+};
+
+/** A workspace file, which Code opens as a workspace, never as the file. */
+const CODE_WORKSPACE = {
+  file: `${CODE_ROOT}/team.code-workspace`,
+  line: null,
+  root: CODE_ROOT,
+};
+
+/** The archive with three items from Code: a file its address opens, and a workspace file and a path with a colon, which a click only shows in their folder. */
+const CODE_ARCHIVED_DOC = {
+  ...DOC,
+  items: [
+    { n: 761, place: CODE_PLACE, title: "recall.ts — inset-shelf" },
+    {
+      n: 762,
+      place: CODE_WORKSPACE,
+      title: "team.code-workspace — inset-shelf",
+    },
+    { n: 763, place: CODE_COLON, title: "a:12.ts — inset-shelf" },
+  ].map(({ n, place, title }) => ({
+    ...codeItem("Code", title, place),
+    archivedAt: archivedFirst,
+    id: uuid(n),
+  })),
+};
+
+/** An archived code item's source line ends its tooltip with what a click on it does. */
+const archiveSourceSays =
+  (n: number, action: RegExp): Check =>
+  async (page) => {
+    const title = await archiveCard(page, n)
+      .locator("[data-coach='item-source']")
+      .getAttribute("title");
+
+    return title !== null && action.test(title)
+      ? null
+      : `the tooltip of archived item ${n} is "${title}", which doesn't end ${action.source}`;
+  };
+
 /** The code item's source line, as a button: on its row, or in its details. */
 const codeLink = (page: Page) =>
   page
@@ -9311,6 +9357,42 @@ const CODE_SCENES: readonly Scene[] = (
         ),
       },
       name: "item-code-unknown-app",
+    },
+    {
+      // Main opens nothing for a file on a network share: its line says where the item is from and offers no click.
+      check: async (page) => {
+        const source = await codeSource(page, "a.ts · proj");
+
+        if (source === null) {
+          return "no source line reads a.ts · proj";
+        }
+
+        return source.button
+          ? "an item whose file is on a network share must not offer to open it"
+          : null;
+      },
+      data: {
+        view: codeView(codeItem("Code", "a.ts — proj", CODE_SHARE)),
+      },
+      name: "item-code-share",
+    },
+    {
+      act: async (page) => {
+        await openMenuOn(page, 760);
+      },
+      check: async (page) => {
+        const entries = await menuEntries(page);
+
+        return entries.some((entry) =>
+          /^(?:Open in Code|Show in (?:Finder|Folder))/u.test(entry)
+        )
+          ? `the menu offers ${JSON.stringify(entries)}: main opens nothing for a file on a network share`
+          : null;
+      },
+      data: {
+        view: codeView(codeItem("Code", "a.ts — proj", CODE_SHARE)),
+      },
+      name: "menu-code-share",
     },
     {
       act: async (page) => {
@@ -13916,6 +13998,19 @@ const SCENES: readonly Scene[] = [
       ]),
     data: { view: archiveView() },
     name: "archive-open-text",
+    page: "archive",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // An archived code item's tooltip says what its click does, as the shelf's does: Code opens a file by its address, and a file no address opens as itself is shown in its folder.
+    check: async (page) =>
+      await firstProblem(page, [
+        archiveSourceSays(761, /\nOpen in Code$/u),
+        archiveSourceSays(762, /\nShow in (?:Finder|Folder)$/u),
+        archiveSourceSays(763, /\nShow in (?:Finder|Folder)$/u),
+      ]),
+    data: { view: archiveView(CODE_ARCHIVED_DOC) },
+    name: "archive-code-source",
     page: "archive",
     platforms: ["macos", "windows"],
   },
