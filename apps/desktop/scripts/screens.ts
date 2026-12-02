@@ -16151,6 +16151,258 @@ const editCueNameCheck = async (page: Page): Promise<string | null> => {
   return problems.length === 0 ? null : problems.join("; ");
 };
 
+const CueBoxSchema = z
+  .object({
+    /** What keeps part of the box from showing: a mask over it, or a clip it reaches past. */
+    cut: z.array(z.string()),
+    /** Its words fade at a cut. */
+    fades: z.boolean(),
+    height: z.number(),
+    left: z.number(),
+    top: z.number(),
+    width: z.number(),
+  })
+  .nullable();
+
+type CueBox = z.infer<typeof CueBoxSchema>;
+
+/**
+ * The box that draws the hairline around `text` now: the nearest box around
+ * it in its row with a ring, placed from the row's top so that a scroll moves
+ * nothing, and what hides part of it. Null when no box draws one.
+ */
+const cueBox = async (text: Locator): Promise<CueBox> => {
+  // Lets the cue's fade finish before it is read.
+  await text.page().waitForTimeout(250);
+
+  return CueBoxSchema.parse(
+    await text.evaluate((element) => {
+      const row = element.closest("li");
+      let cue: Element | null = element;
+
+      while (
+        cue !== null &&
+        cue !== row &&
+        getComputedStyle(cue).boxShadow === "none"
+      ) {
+        cue = cue.parentElement;
+      }
+
+      if (row === null || cue === null || cue === row) {
+        return null;
+      }
+
+      const box = cue.getBoundingClientRect();
+      const cut: string[] = [];
+      let fades = false;
+
+      for (
+        let up: Element | null = element;
+        up !== null && up !== row;
+        up = up.parentElement
+      ) {
+        const style = getComputedStyle(up);
+
+        fades ||= style.maskImage !== "none";
+
+        if (up === cue || up.contains(cue)) {
+          const outer = up.getBoundingClientRect();
+
+          if (style.maskImage !== "none") {
+            cut.push("a mask fades it");
+          }
+
+          if (
+            style.overflowY !== "visible" &&
+            (box.top < outer.top - 0.5 || box.bottom > outer.bottom + 0.5)
+          ) {
+            cut.push("a clip cuts its top or bottom edge");
+          }
+
+          if (
+            style.overflowX !== "visible" &&
+            (box.left < outer.left - 0.5 || box.right > outer.right + 0.5)
+          ) {
+            cut.push("a clip cuts its sides");
+          }
+        }
+      }
+
+      return {
+        cut,
+        fades,
+        height: box.height,
+        left: box.left,
+        top: box.top - row.getBoundingClientRect().top,
+        width: box.width,
+      };
+    })
+  );
+};
+
+const CUE_EDGES = ["left", "top", "width", "height"] as const;
+
+/** What sets the cue's box in one state apart from its box pointed at: no hairline, or other edges. */
+const cueBoxMoves = (
+  name: string,
+  state: string,
+  pointed: CueBox,
+  box: CueBox
+): string[] => {
+  if (pointed === null || box === null) {
+    return box === null ? [`${name} ${state} draws no hairline`] : [];
+  }
+
+  return CUE_EDGES.every((edge) => Math.abs(box[edge] - pointed[edge]) <= 0.5)
+    ? []
+    : [
+        `${name}'s hairline ${state} is ${box.width}×${box.height} at (${box.left}, ${box.top}), not the ${pointed.width}×${pointed.height} at (${pointed.left}, ${pointed.top}) it is pointed at`,
+      ];
+};
+
+/** Captured code in an open row: one box draws the cue pointed at, typed in and with the keyboard on it, so the hairline stays where it is as an edit starts and ends. */
+const editCueCodeCheck = async (page: Page): Promise<string | null> => {
+  const row = item(page, 760);
+  const words = row.locator("[data-row-note]");
+  const field = row.getByRole("textbox", { name: "Edit item" });
+
+  await words.hover();
+
+  const pointed = await cueBox(words.locator("code"));
+
+  await words.click();
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await cueBox(field);
+
+  // Return adds a line to code; this saves it and hands the keyboard back to the code.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  const keyed = await cueBox(words.locator("code"));
+
+  const problems = [
+    ...(pointed === null
+      ? ["the open row's code pointed at draws no hairline"]
+      : []),
+    ...cueBoxMoves("the open row's code", "typed in", pointed, typing),
+    ...cueBoxMoves(
+      "the open row's code",
+      "with the keyboard on it",
+      pointed,
+      keyed
+    ),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** What keeps a cue from showing whole around words cut with Show more: no hairline, an edge hidden, or words that no longer fade at the cut. */
+const cutCueProblems = (name: string, state: string, box: CueBox): string[] => {
+  if (box === null) {
+    return [`${name} ${state} draw no hairline`];
+  }
+
+  return [
+    ...box.cut.map((what) => `${name} ${state}: ${what}`),
+    ...(box.fades ? [] : [`${name} ${state} no longer fade at their cut`]),
+  ];
+};
+
+const CUE_CUT_NAME =
+  "Bildschirmfoto der Anmeldeseite mit dem neuen Hinweis zur Anmeldung in zwei Schritten, aufgenommen vor der Freigabe. ".repeat(
+    2
+  );
+
+/** A note of fourteen lines, four over an open row's cap, and a picture without words whose name runs past a name's cap: the open row cuts each, with Show more. */
+const CUE_CUT_DOC = {
+  ...STRESS_DOC,
+  items: [
+    {
+      ...base(728, 30, STRESS_A),
+      html: null,
+      links: [],
+      text: Array.from(
+        { length: 14 },
+        (_, line) => `Zeile ${line + 1} der Notiz`
+      ).join("\n"),
+      via: "typed",
+    },
+    {
+      ...base(729, 20, STRESS_A),
+      ...cameWith(""),
+      attachments: [
+        heldPicture({ image: LOGIN, n: 729, name: CUE_CUT_NAME.trim() }),
+      ],
+      via: "screenshot",
+    },
+  ],
+};
+
+/**
+ * Words cut with Show more show the cue whole, all four edges, around the
+ * lines that show, and still fade at the cut: a long note pointed at and
+ * with the keyboard on it, and a long name standing in for words.
+ */
+const editCueCutCheck = async (page: Page): Promise<string | null> => {
+  const note = item(page, 728);
+  const words = note.locator("[data-row-note]");
+  const text = note.getByText("Zeile 1 der Notiz").first();
+  const field = note.getByRole("textbox", { name: "Edit item" });
+  // On the first line, which shows however much below it is cut.
+  const position = { x: 24, y: 14 };
+
+  if (
+    (await note
+      .getByRole("button", { name: "Show more of the text" })
+      .count()) !== 1
+  ) {
+    return "the scene must hold a note cut with Show more";
+  }
+
+  await words.hover({ position });
+
+  const pointed = await cueBox(text);
+
+  await words.click({ position });
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  const keyed = await cueBox(text);
+
+  await select(page, 729);
+
+  const named = item(page, 729);
+  const name = named.locator("[data-row-words]");
+
+  if (
+    (await named
+      .getByRole("button", { name: "Show more of the name" })
+      .count()) !== 1
+  ) {
+    return "the scene must hold a name cut with Show more";
+  }
+
+  await name.hover({ position });
+
+  const problems = [
+    ...cutCueProblems("a cut note's words", "pointed at", pointed),
+    ...cutCueProblems("a cut note's words", "with the keyboard on them", keyed),
+    ...cutCueProblems(
+      "a cut name",
+      "pointed at",
+      await cueBox(named.getByText(CUE_CUT_NAME.slice(0, 40)).first())
+    ),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
 /** Which text edits in place shows before a click, at the shelf's usual width and its narrowest. */
 const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
   (width): Scene[] => {
@@ -16197,6 +16449,37 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         height: KINDS_HEIGHT,
         keepPointer: true,
         name: `edit-cue-name${narrow}`,
+        page: "shelf",
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 760);
+          await item(page, 760).locator("[data-row-note]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueCodeCheck,
+        // Few and short lines: code that shows whole, as its editor shows it.
+        data: { view: codeView({ ...snippetMac, text: codeLines(6) }) },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-code${narrow}`,
+        page: "shelf",
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 728);
+          await item(page, 728)
+            .locator("[data-row-note]")
+            .hover({ position: { x: 24, y: 14 } });
+          await page.waitForTimeout(250);
+        },
+        check: editCueCutCheck,
+        data: { view: shelfView(CUE_CUT_DOC) },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-cut${narrow}`,
         page: "shelf",
         width,
       },
