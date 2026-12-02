@@ -1,6 +1,9 @@
 import path from "node:path";
 
-import { isSafeFileName } from "@shared/local-path";
+import {
+  isSafeFileName,
+  withoutTrailingDotsAndSpaces,
+} from "@shared/local-path";
 import type { Attachment } from "@shared/shelf";
 
 import { fitName, fitsRoom, hasRoom, NAME_ROOM, roomBeside } from "./name-fit";
@@ -24,13 +27,26 @@ const fileSafe = (text: string): string =>
     .join("")
     .replaceAll(UNSAFE_FILE_CHARS, "-");
 
-/** `stem` then `extension` as a name that fits `room` and that Windows saves: one it keeps for a device takes "_" in front, and the stem gives up that room. */
+/** `stem` then `extension` as a name that fits `room`, without the dots and spaces a cut with no extension after it leaves at its end. */
+const fitted = (stem: string, extension: string, room: NameRoom): string =>
+  withoutTrailingDotsAndSpaces(fitName(stem, extension, room));
+
+/**
+ * `stem` then `extension` as a name that fits `room` and that Windows saves:
+ * one it keeps for a device takes "_" in front, and the stem gives up that
+ * room. A cut that leaves nothing but dots and spaces is named "File", as a
+ * stored file with no usable name is (safeFileName).
+ */
 const savedName = (stem: string, extension: string, room: NameRoom): string => {
-  const named = fitName(stem, extension, room);
+  const named = fitted(stem, extension, room);
+
+  if (named === "") {
+    return "File";
+  }
 
   return isSafeFileName(named)
     ? named
-    : `_${fitName(stem, extension, roomBeside(room, "_"))}`;
+    : `_${fitted(stem, extension, roomBeside(room, "_"))}`;
 };
 
 /**
