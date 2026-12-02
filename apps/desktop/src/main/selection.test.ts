@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { ClipboardChangedError } from "./clipboard-changed";
-import { readableClipboard, sameClipboard } from "./clipboard-match";
+import {
+  datalessClipboard,
+  readableClipboard,
+  sameClipboard,
+} from "./clipboard-match";
 import { ConcealedClipboardError } from "./clipboard-privacy";
 import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { captureSelection } from "./selection";
@@ -12,6 +16,9 @@ type Snapshot = readonly Record<string, Blob>[];
 
 /** What Electron reads while another app has the clipboard open, as measured on Windows: one empty text. */
 const HELD_READ: Snapshot = [{ "text/plain": new Blob([]) }];
+
+/** What Electron reads once the app that promised a picture has quit, as Snipping Tool did mid-snip on Windows: the picture's format, with no data. */
+const DATALESS_READ: Snapshot = [{ "image/png": new Blob([]) }];
 
 const fakeClipboard = (
   initial: string,
@@ -106,6 +113,7 @@ const fakeClipboard = (
       html: (await read[0]?.["text/html"]?.text()) ?? "",
       text: (await read[0]?.["text/plain"]?.text()) ?? "",
     }),
+    dataless: datalessClipboard,
     holds: async (saved, current) => await sameClipboard(saved, current),
     front: async () => await Promise.resolve(1),
     unchanged: async () => await Promise.resolve(true),
@@ -808,6 +816,43 @@ otes.txt`,
       cleared: clip.cleared(),
       restored: clip.restoredWith.length,
     }).toStrictEqual({ cleared: 0, restored: 0 });
+  });
+
+  it("says the clipboard can't be read, not that another app holds it, when its formats have no data, on every Double Shift until it changes", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    const deps: SelectionDeps<Snapshot> = {
+      ...clip.deps,
+      snapshot: async () => await Promise.resolve(DATALESS_READ),
+    };
+
+    const unreadable = { kind: "unreadable", restored: true, unchecked: false };
+
+    expect([
+      await captureSelection(deps),
+      await captureSelection(deps),
+    ]).toStrictEqual([unreadable, unreadable]);
+    expect({
+      cleared: clip.cleared(),
+      restored: clip.restoredWith.length,
+    }).toStrictEqual({ cleared: 0, restored: 0 });
+  });
+
+  it("copies as usual once a clipboard that listed formats without data can be read", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let reads = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        snapshot: async () => {
+          reads += 1;
+
+          return reads <= 3 ? DATALESS_READ : await clip.deps.snapshot();
+        },
+      })
+    ).resolves.toMatchObject({ restored: true, text: "x" });
+    expect(clip.content()).toBe("earlier");
   });
 
   it("leaves an empty clipboard empty, putting nothing back again", async () => {

@@ -4,7 +4,11 @@ import { INITIAL_PILL, stepPill } from "../shared/pill";
 import type { PillEvent, PillState } from "../shared/pill";
 import { addedNotice } from "./added-file";
 import type { SelectionResult } from "./selection";
-import { selectionProblem, warningToUser } from "./selection-problem";
+import {
+  selectionProblem,
+  selectionUnread,
+  warningToUser,
+} from "./selection-problem";
 
 /** A files capture whose clipboard was never put back, as at the deadline of a hold. */
 const NOT_PUT_BACK: SelectionResult = {
@@ -165,5 +169,49 @@ describe("the toast after a hidden-shelf capture", () => {
     ]);
 
     expect(shown).toBe(selectionProblem(NOT_PUT_BACK));
+  });
+});
+
+describe("a Double Shift whose selection couldn't be read", () => {
+  it.each([
+    [
+      { kind: "busy", restored: true, unchecked: false },
+      "Another app was using the clipboard, so your selection wasn't copied. Try again.",
+    ],
+    [
+      { kind: "busy", restored: false, unchecked: false },
+      "Another app kept the clipboard busy, so your selection wasn't copied and the clipboard couldn't be put back.",
+    ],
+    [
+      { kind: "unreadable", restored: true, unchecked: false },
+      "The clipboard holds something Inset can't read, so Inset left it alone and copied nothing. Copy something else, then try again.",
+    ],
+  ] as const)(
+    "opens Quick Capture empty and tells the user why, never ending in silence: %o",
+    (result, told) => {
+      expect({
+        opensEmpty: selectionUnread(result),
+        told: warningToUser(result, false),
+      }).toStrictEqual({
+        opensEmpty: true,
+        told: { message: told, tone: "failed" },
+      });
+    }
+  );
+
+  it("is no other capture: one that read the selection, found none, was refused, or stood back", () => {
+    const ended = { restored: true, unchecked: false };
+
+    const others: readonly SelectionResult[] = [
+      { ...ended, html: null, kind: "text", source: null, text: "x" },
+      PUT_BACK,
+      { ...ended, kind: "none" },
+      { ...ended, kind: "superseded" },
+      { ...ended, kind: "moved" },
+      { ...ended, kind: "concealed", which: "original" },
+      { ...ended, kind: "unverified", which: "selection" },
+    ];
+
+    expect(others.filter(selectionUnread)).toStrictEqual([]);
   });
 });
