@@ -708,6 +708,32 @@ describe(pressesAccelerator, () => {
       pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
     ).toBeFalsy();
   });
+
+  it("takes + typed with Shift for a saved Plus key, as Windows records Ctrl+Plus and its menu answers it", () => {
+    const shifted = {
+      ...press("+", { ctrlKey: true, shiftKey: true }),
+      code: "Equal",
+    };
+
+    const keypad = { ...press("+", { ctrlKey: true }), code: "NumpadAdd" };
+    const equal = { ...press("=", { ctrlKey: true }), code: "Equal" };
+
+    expect(
+      pressesAccelerator(shifted, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(equal, "CommandOrControl+Plus", false)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(shifted, "Shift+CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "Shift+CommandOrControl+Plus", false)
+    ).toBeFalsy();
+  });
 });
 
 describe(isAppChord, () => {
