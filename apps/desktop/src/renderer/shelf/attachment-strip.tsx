@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import { attachmentIn, attachmentName, hasWords } from "@shared/entry";
+import { shownFolder } from "@shared/file-origin";
 import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX } from "@shared/shelf";
@@ -74,6 +75,40 @@ export const attachmentLabel = (attachment: Attachment): string => {
   const what = attachment.scene?.base === null ? "Drawing" : "Picture";
 
   return withPins(`${name} · ${what}`, attachment.pins.length);
+};
+
+/** The folder an attachment was added from, from home as "~"; null for a picture captured, pasted or drawn here. */
+export const attachmentFolder = (
+  attachment: Attachment,
+  home: string | null
+): string | null =>
+  attachment.origin === undefined ? null : shownFolder(attachment.origin, home);
+
+/** A tile's name for assistive technology: what it is, then the folder it came from. */
+const tileLabel = (attachment: Attachment, home: string | null): string => {
+  const folder = attachmentFolder(attachment, home);
+  const label = attachmentLabel(attachment);
+
+  return folder === null ? label : `${label}, from ${folder}`;
+};
+
+/** A tile's tooltip: its whole name, the folder it came from, then what a click does. */
+const tileTip = (
+  attachment: Attachment,
+  home: string | null,
+  click: string | null
+): string => {
+  const folder = attachmentFolder(attachment, home);
+
+  return tooltipText(
+    [
+      attachmentLabel(attachment),
+      folder === null ? null : `From ${folder}`,
+      click,
+    ]
+      .filter((line) => line !== null)
+      .join("\n")
+  );
 };
 
 /** What a tile draws: a picture, or a file by its name. */
@@ -249,16 +284,19 @@ export const opensOrDragsOut = (
  * opens details. A picture's tile opens it large on a click, as in details,
  * and a file's selects the row; each drags out as a file. A tile answers
  * the row's keys and is no stop of its own for Tab, as the row's picture.
- * A right-click opens the item's menu, as anywhere on the card.
+ * A right-click opens the item's menu, as anywhere on the card. Its
+ * tooltip names the folder it came from; the row's line keeps the entry's.
  */
 export const AttachmentStrip = ({
   attachments,
   handlers,
+  home,
   onMore,
   onSelect,
   strip,
 }: {
   readonly attachments: readonly Attachment[];
+  readonly home: string | null;
   /** Null for an item without attachments: the row shows nothing for them. */
   readonly strip: RowList | null;
   readonly handlers: AttachmentHandlers;
@@ -274,7 +312,7 @@ export const AttachmentStrip = ({
       {attachments.slice(0, strip.shown).map((attachment) => (
         <li className="shrink-0" key={attachment.id}>
           <button
-            aria-label={attachmentLabel(attachment)}
+            aria-label={tileLabel(attachment, home)}
             className="focus-visible:ring-ring/50 block cursor-grab rounded-md outline-none focus-visible:ring-3 active:cursor-grabbing"
             data-row-keys
             draggable
@@ -290,10 +328,12 @@ export const AttachmentStrip = ({
               })
             )}
             tabIndex={-1}
-            title={tooltipText(
+            title={tileTip(
+              attachment,
+              home,
               attachment.kind === "image"
-                ? `${attachmentLabel(attachment)}\nClick to open, or drag into another app`
-                : attachmentLabel(attachment)
+                ? "Click to open, or drag into another app"
+                : null
             )}
             type="button"
           >
@@ -361,10 +401,12 @@ export const pickedAttachment = (
 export const AttachmentGrid = ({
   active,
   handlers,
+  home,
   item,
   onPick,
 }: {
   readonly item: ShelfItem;
+  readonly home: string | null;
   /** The tile whose pin labels show under the tiles, marked as picked. */
   readonly active: AttachmentId | null;
   /** A tile got the keyboard or a click. */
@@ -378,7 +420,6 @@ export const AttachmentGrid = ({
   // Each tile keeps a 4 px margin inside its button, where its remove badge sits on the corner.
   <ul className="-m-1 flex flex-wrap" data-attachment-grid>
     {item.attachments.map((attachment) => {
-      const label = attachmentLabel(attachment);
       const canRemove = removable(item);
 
       const remove = (event: KeyboardEvent | MouseEvent): void => {
@@ -393,7 +434,7 @@ export const AttachmentGrid = ({
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                aria-label={label}
+                aria-label={tileLabel(attachment, home)}
                 className={cn(
                   "focus-visible:ring-ring/50 block rounded-lg p-1 outline-none focus-visible:ring-3",
                   attachment.id === active && "ring-primary ring-2",
@@ -442,10 +483,10 @@ export const AttachmentGrid = ({
             >
               {/* A long word wraps rather than run past the window. */}
               <span className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-line">
-                {tooltipText(
-                  attachment.kind === "image"
-                    ? `${label}\nClick to open`
-                    : label
+                {tileTip(
+                  attachment,
+                  home,
+                  attachment.kind === "image" ? "Click to open" : null
                 )}
               </span>
             </TooltipContent>

@@ -29,7 +29,7 @@ import {
   firstPicture,
   hasWords,
 } from "@shared/entry";
-import { showFileAction, shownFolder } from "@shared/file-origin";
+import { showFileAction } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
@@ -74,6 +74,7 @@ import { coach } from "@/tutorial/anchors";
 import {
   AttachmentCount,
   AttachmentGrid,
+  attachmentFolder,
   AttachMenuItems,
   pickedAttachment,
 } from "./attachment-strip";
@@ -1044,6 +1045,7 @@ const AttachmentsField = ({
 }) => {
   const grid = useRef<HTMLElement>(null);
   const labels = useRef<HTMLElement>(null);
+  const home = use(HomeFolder);
 
   if (picked === null) {
     return null;
@@ -1133,6 +1135,7 @@ const AttachmentsField = ({
               });
             },
           }}
+          home={home}
           item={item}
           onPick={onPick}
         />
@@ -1528,13 +1531,12 @@ const addedText = (item: ShelfItem): string => {
  * end, and its tooltip then gives it whole.
  */
 const FolderLink = ({
+  folder,
   onShow,
-  origin,
 }: {
-  readonly origin: string;
+  readonly folder: string;
   readonly onShow: () => void;
 }) => {
-  const folder = shownFolder(origin, use(HomeFolder));
   const action = showFileAction(isMac);
   const words = useRef<HTMLSpanElement>(null);
   const cut = useCut(words);
@@ -1562,7 +1564,7 @@ const FolderLink = ({
   );
 };
 
-/** Where the item came from (for the picked attachment, its folder, which shows it in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
+/** Where the item came from (for the picked attachment, the first until another tile is picked, its folder, which shows it in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
@@ -1574,20 +1576,21 @@ const SourceField = ({
   readonly onOpenLink: (url?: string) => void;
   readonly onShowFile: (attachmentId: AttachmentId) => void;
 }) => {
-  const origin = picked?.origin;
+  const home = use(HomeFolder);
+  const folder = picked === null ? null : attachmentFolder(picked, home);
 
   return item.context === null &&
-    origin === undefined &&
+    folder === null &&
     item.links.length === 0 ? null : (
     <Field icon={ArrowUpRight01Icon} label="Source">
       <div className="flex flex-col gap-1">
-        {origin === undefined || picked === null ? null : (
+        {folder === null || picked === null ? null : (
           <div className="flex min-w-0">
             <FolderLink
+              folder={folder}
               onShow={() => {
                 onShowFile(picked.id);
               }}
-              origin={origin}
             />
           </div>
         )}
