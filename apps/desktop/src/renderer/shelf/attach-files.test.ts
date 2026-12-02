@@ -1,31 +1,31 @@
 import type { AttachResult } from "@shared/contracts";
+import { shelfContract } from "@shared/contracts";
 import { AttachmentIdSchema, TextItemSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 const uuid = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const ITEM = TextItemSchema.parse({
+const note = TextItemSchema.parse({
   attachments: [],
   color: null,
   context: null,
-  createdAt: "2026-11-05T10:00:00.000Z",
+  createdAt: "2026-11-25T10:00:00.000Z",
   description: "",
   done: false,
   due: null,
   id: uuid(1),
   kind: "text",
-  sectionId: uuid(2),
+  sectionId: uuid(900),
   steps: [],
-  text: "Call Marco",
+  text: "Quote from the movers",
   via: "typed",
   windows: [],
 });
 
-const ATTACHED = AttachmentIdSchema.parse(uuid(3));
+const ATTACHED = AttachmentIdSchema.parse(uuid(50));
 
 const REFUSED = "Plan.png isn’t a file on this computer.";
 
@@ -33,27 +33,58 @@ interface Refused {
   readonly refused?: readonly string[];
 }
 
-/** What the preload answers next, and what reached main as bytes. */
-interface Bridge {
-  add: ({ readonly count: number; readonly ok: boolean } & Refused) | null;
-  addTo: (AttachResult & Refused) | null;
+/** What reached main's addFilesTo handler: only input its contract accepts, as ipc-kit.ts checks it. */
+const reached: unknown[] = [];
+
+/** Every file has a path on this computer: the preload turns each into its path, and main refuses input its contract doesn't accept. */
+const toMain = async (
+  id: ItemId,
+  files: readonly File[]
+): Promise<AttachResult> => {
+  await Promise.resolve();
+
+  const input = {
+    id,
+    paths: files.map((file) => `/Users/anna/Photos/${file.name}`),
+  };
+
+  if (!shelfContract.methods.addFilesTo.input.safeParse(input).success) {
+    throw new Error(
+      "Error invoking remote method 'shelf:addFilesTo': shelf.addFilesTo rejected: invalid input"
+    );
+  }
+
+  reached.push(input);
+
+  return { attached: [ATTACHED], message: null };
+};
+
+/** The shelf window's preload, as src/preload/shelf.ts gives it: each test says what it answers. Null is its answer when no file has a path on disk. */
+interface Preload {
+  add: () =>
+    | ({ readonly count: number; readonly ok: boolean } & Refused)
+    | null;
+  addTo: (
+    id: ItemId,
+    files: readonly File[]
+  ) => Promise<(AttachResult & Refused) | null>;
+}
+
+const preload: Preload = { add: () => null, addTo: toMain };
+
+/** What reached main as a picture's bytes, and the files whose bytes the page read. */
+interface Bytes {
   pasted: number;
   pastedTo: ItemId[];
   read: string[];
 }
 
-const bridge: Bridge = {
-  add: null,
-  addTo: null,
-  pasted: 0,
-  pastedTo: [],
-  read: [],
-};
+const bytes: Bytes = { pasted: 0, pastedTo: [], read: [] };
 
 /** A dropped file that notes when the page reads its bytes. */
 class Dropped extends File {
   override async arrayBuffer(): Promise<ArrayBuffer> {
-    bridge.read.push(this.name);
+    bytes.read.push(this.name);
 
     return await super.arrayBuffer();
   }
@@ -64,16 +95,17 @@ const png = (name: string): File =>
 
 vi.stubGlobal("window", {
   insetFiles: {
-    add: async () => await Promise.resolve(bridge.add),
-    addTo: async () => await Promise.resolve(bridge.addTo),
+    add: async () => await Promise.resolve(preload.add()),
+    addTo: async (id: ItemId, files: readonly File[]) =>
+      await preload.addTo(id, files),
   },
   insetShelf: {
     apply: () => {},
     pasteImage: () => {
-      bridge.pasted += 1;
+      bytes.pasted += 1;
     },
     pasteImageTo: async ({ id }: { readonly id: ItemId }) => {
-      bridge.pastedTo.push(id);
+      bytes.pastedTo.push(id);
 
       return await Promise.resolve({ attached: [ATTACHED], message: null });
     },
@@ -82,90 +114,122 @@ vi.stubGlobal("window", {
 
 const { addDataFiles, attachDropped } = await import("./attach-files");
 
-const ShownSchema = z.object({
-  title: z.string(),
-  type: z.string().optional(),
-});
+const photos = (count: number): File[] =>
+  Array.from({ length: count }, (_, n) => new File([], `photo-${n}.png`));
 
-/** The toasts shown since `from`, as their kind and words. */
-const shownSince = (from: number): string[] =>
+/** The toasts the shelf showed since `from`: what each said, and how. */
+const toastsSince = (from: number) =>
   toast
     .getHistory()
     .slice(from)
-    .flatMap((shown) => {
-      const parsed = ShownSchema.safeParse(shown);
+    .flatMap((each) =>
+      "dismiss" in each ? [] : [{ title: each.title, type: each.type }]
+    );
 
-      return parsed.success
-        ? [`${parsed.data.type ?? "plain"}: ${parsed.data.title}`]
-        : [];
+describe("files dropped on an open item", () => {
+  beforeEach(() => {
+    preload.addTo = toMain;
+  });
+
+  it("says how many files one drop can bring, and asks main for nothing, when more are dropped", async () => {
+    const from = toast.getHistory().length;
+
+    reached.length = 0;
+
+    await expect(attachDropped(note, photos(51))).resolves.toBeUndefined();
+    expect({ reached, toasts: toastsSince(from) }).toStrictEqual({
+      reached: [],
+      toasts: [
+        {
+          title:
+            "Nothing was attached. Drop or paste up to 50 files at a time.",
+          type: "error",
+        },
+      ],
     });
+  });
 
-describe("files dropped on the shelf", () => {
+  it("hands main a drop of as many files as one can bring", async () => {
+    reached.length = 0;
+
+    await attachDropped(note, photos(50));
+    expect(reached).toHaveLength(1);
+  });
+});
+
+describe("files the preload sorted by where they are", () => {
   let from = 0;
 
   beforeEach(() => {
-    bridge.add = null;
-    bridge.addTo = null;
-    bridge.pasted = 0;
-    bridge.pastedTo = [];
-    bridge.read = [];
+    preload.add = () => null;
+    preload.addTo = async () => await Promise.resolve(null);
+    bytes.pasted = 0;
+    bytes.pastedTo = [];
+    bytes.read = [];
     from = toast.getHistory().length;
   });
 
-  describe("files on a network share", () => {
-    it("names a picture dropped on an item, and never reads its bytes", async () => {
-      bridge.addTo = { attached: [], message: null, refused: ["Plan.png"] };
-
-      await attachDropped(ITEM, [png("Plan.png")]);
-
-      expect(bridge.read).toStrictEqual([]);
-      expect(bridge.pastedTo).toStrictEqual([]);
-      expect(shownSince(from)).toStrictEqual([`error: ${REFUSED}`]);
-    });
-
-    it("names a picture dropped on the shelf, and never reads its bytes", async () => {
-      bridge.add = { count: 0, ok: false, refused: ["Plan.png"] };
-
-      await addDataFiles([png("Plan.png")]);
-
-      expect(bridge.read).toStrictEqual([]);
-      expect(bridge.pasted).toBe(0);
-      expect(shownSince(from)).toStrictEqual([`error: ${REFUSED}`]);
-    });
-
-    it("attaches the local file dropped beside one, and names the one left out", async () => {
-      bridge.addTo = {
-        attached: [ATTACHED],
+  it("names a picture on a network share dropped on an item, and never reads its bytes", async () => {
+    preload.addTo = async () =>
+      await Promise.resolve({
+        attached: [],
         message: null,
         refused: ["Plan.png"],
-      };
+      });
 
-      await attachDropped(ITEM, [png("Local.png"), png("Plan.png")]);
+    await attachDropped(note, [png("Plan.png")]);
 
-      expect(bridge.read).toStrictEqual([]);
-
-      expect(shownSince(from)).toStrictEqual([
-        `error: ${REFUSED}`,
-        "plain: Attached 1 file",
-      ]);
+    expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
+      bytes: { pasted: 0, pastedTo: [], read: [] },
+      toasts: [{ title: REFUSED, type: "error" }],
     });
   });
 
-  describe("a picture with no path on disk", () => {
-    it("still attaches to an item from its bytes", async () => {
-      await attachDropped(ITEM, [png("Copied.png")]);
+  it("names a picture on a network share dropped on the shelf, and never reads its bytes", async () => {
+    preload.add = () => ({ count: 0, ok: false, refused: ["Plan.png"] });
 
-      expect(bridge.read).toStrictEqual(["Copied.png"]);
-      expect(bridge.pastedTo).toStrictEqual([ITEM.id]);
-      expect(shownSince(from)).toStrictEqual(["plain: Attached 1 file"]);
+    await addDataFiles([png("Plan.png")]);
+
+    expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
+      bytes: { pasted: 0, pastedTo: [], read: [] },
+      toasts: [{ title: REFUSED, type: "error" }],
     });
+  });
 
-    it("still lands on the shelf from its bytes", async () => {
-      await addDataFiles([png("Copied.png")]);
+  it("attaches the local file dropped beside one on a network share, and names the one left out", async () => {
+    preload.addTo = async () =>
+      await Promise.resolve({
+        attached: [ATTACHED],
+        message: null,
+        refused: ["Plan.png"],
+      });
 
-      expect(bridge.read).toStrictEqual(["Copied.png"]);
-      expect(bridge.pasted).toBe(1);
-      expect(shownSince(from)).toStrictEqual([]);
+    await attachDropped(note, [png("Local.png"), png("Plan.png")]);
+
+    expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
+      bytes: { pasted: 0, pastedTo: [], read: [] },
+      toasts: [
+        { title: REFUSED, type: "error" },
+        { title: "Attached 1 file", type: undefined },
+      ],
+    });
+  });
+
+  it("still attaches a picture with no path on disk to an item from its bytes", async () => {
+    await attachDropped(note, [png("Copied.png")]);
+
+    expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
+      bytes: { pasted: 0, pastedTo: [note.id], read: ["Copied.png"] },
+      toasts: [{ title: "Attached 1 file", type: undefined }],
+    });
+  });
+
+  it("still lands a picture with no path on disk on the shelf from its bytes", async () => {
+    await addDataFiles([png("Copied.png")]);
+
+    expect({ bytes, toasts: toastsSince(from) }).toStrictEqual({
+      bytes: { pasted: 1, pastedTo: [], read: ["Copied.png"] },
+      toasts: [],
     });
   });
 });

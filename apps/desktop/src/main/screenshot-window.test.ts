@@ -227,7 +227,6 @@ const makeView = (overrides: Partial<ScreenshotView> = {}): ScreenshotView => ({
     toggleShelf: "Control+Alt+S",
   },
   save: { state: "idle" },
-  target: null,
   widthPx: 600,
   ...overrides,
 });

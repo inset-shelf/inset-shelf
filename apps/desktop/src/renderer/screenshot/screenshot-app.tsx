@@ -9,11 +9,9 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type { ScreenshotView, ShotPlaced } from "@shared/contracts";
-import { TEXT_MAX } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentProps, RefObject } from "react";
 
 import {
   Tooltip,
@@ -29,8 +27,7 @@ import { coach } from "@/tutorial/anchors";
 import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
-import type { AddId, AddLine } from "./card-adds";
-import { cardComposer } from "./card-composer";
+import { cardCaption, cardComposer } from "./card-composer";
 import { fitName } from "./fit-name";
 
 const api = screenshotBridge();
@@ -132,19 +129,13 @@ const PILL_LABELS = Object.values(PILL_LABEL);
 /** Why Annotate is off while Retry is the only add: it would add the screenshot to the shelf, and the shelf holds it on its item. Its tile there opens to annotate, saved or not. The dimmed button says where on hover; the failure message says it for the keyboard (ON_SHELF). */
 const ANNOTATE_OFF = "Annotate it in its item’s details";
 
-/**
- * “Name”, cut inside the quotes so the closing one always shows, right after
- * the ellipsis (fit-name.ts); `stacked` puts the name on a line of its own
- * under the lead.
- */
+/** “Name”, cut inside the quotes so the closing one always shows, right after the ellipsis (fit-name.ts). */
 const Quoted = ({
   lead,
   name,
-  stacked = false,
 }: {
   readonly lead: string;
   readonly name: string;
-  readonly stacked?: boolean;
 }) => {
   const line = useRef<HTMLSpanElement>(null);
   const whole = useRef<HTMLSpanElement>(null);
@@ -209,20 +200,13 @@ const Quoted = ({
     };
   }, [name]);
 
-  const leadText = (
-    <span className="shrink-0 whitespace-pre">
-      {stacked ? lead : `${lead} `}
-    </span>
-  );
-
   return (
     <span
-      className={cn("flex w-full min-w-0", stacked && "flex-col items-center")}
+      className="flex w-full min-w-0"
       title={tooltipText(`${lead} “${name}”`)}
     >
-      {stacked ? leadText : null}
       <span className="flex w-full min-w-0 justify-center" ref={line}>
-        {stacked ? null : leadText}
+        <span className="shrink-0 whitespace-pre">{`${lead} `}</span>
         <span className="shrink-0">“</span>
         <span className="relative min-w-0 overflow-hidden whitespace-nowrap">
           {shown}
@@ -241,7 +225,7 @@ const Quoted = ({
   );
 };
 
-/** The words under Retry that only name the item: the look of the Add to “…” line (Button's overlay-text and line), without being a button. */
+/** The words under Retry that only name the item: white words on the picture's darkened foot, not a button. */
 const FOOT_CAPTION =
   "w-full px-0.5 py-0.5 text-xs leading-4 tracking-tight text-white/90 text-shadow-xs text-shadow-black/60";
 
@@ -258,7 +242,7 @@ const ON_SHELF = {
 const afterFailure = (placed: ShotPlaced | null): string =>
   placed === null ? NOT_KEPT : ON_SHELF[placed.to];
 
-/** Under the composer while an item holds the picture, or is about to: why it takes no words. */
+/** Under the composer while an item holds the picture: why it takes no words. */
 const NO_CAPTION = "A screenshot in an item takes no caption.";
 
 /** In place of ON_SHELF.item while the composer keeps words typed before the item took the picture: why Retry is off, and how both are kept. */
@@ -315,101 +299,21 @@ const SaveBar = ({
   ) : null;
 };
 
-/** The add whose button left the card with the keyboard on it, until the card has drawn what replaces it. */
-type Carried = RefObject<AddId | null>;
-
-/**
- * The button of one add, drawn as the pill or as the line. Its add is its
- * `key` at both places, so React never turns it into the button of another
- * add: a press goes where the button said when the keyboard came to it. When
- * it leaves with the keyboard on it and the same add is drawn at the other
- * place in the same change, that button takes the keyboard.
- */
-const AddButton = ({
-  add,
-  carried,
-  ...props
-}: ComponentProps<typeof Button> & {
-  readonly add: AddId;
-  readonly carried: Carried;
-}) => {
-  const button = useRef<HTMLButtonElement>(null);
-
-  useLayoutEffect(() => {
-    const { current } = button;
-
-    if (carried.current === add) {
-      current?.focus();
-    }
-
-    return () => {
-      if (current !== null && current === document.activeElement) {
-        carried.current = add;
-      }
-    };
-  }, [add, carried]);
-
-  return <Button ref={button} {...props} />;
-};
-
-/** The line of words under the pill, between the bottom corner buttons. */
-const FootLine = ({
-  carried,
-  line,
-  onAdd,
-  saving,
-}: {
-  readonly carried: Carried;
-  readonly line: AddLine;
-  readonly onAdd: (item: ItemId) => void;
-  readonly saving: boolean;
-}) =>
-  line.kind === "caption" ? (
-    // The pill's name already says it all to a screen reader.
-    <p aria-hidden="true" className={FOOT_CAPTION}>
-      <Quoted lead={line.lead} name={line.name} />
-    </p>
-  ) : (
-    <AddButton
-      add={line.add}
-      aria-disabled={saving ? true : undefined}
-      aria-label={
-        line.kind === "saving" ? "Saving…" : `${line.lead} “${line.name}”`
-      }
-      carried={carried}
-      className="w-full"
-      key={line.add}
-      onClick={() => {
-        onAdd(line.item);
-      }}
-      size="line"
-      variant="overlay-text"
-    >
-      {line.kind === "saving" ? (
-        "Saving…"
-      ) : (
-        <Quoted lead={line.lead} name={line.name} stacked={line.stacked} />
-      )}
-    </AddButton>
-  );
-
 /**
  * A screenshot card beside the shelf, paired with an inline composer whose
- * words save as its caption. On the card, Add to Shelf shows at once. When an
- * item can be named, Add to “…” is a line of words under it, on the
- * picture's darkened foot; it hides while the composer holds words, which an
- * attachment can't carry. On hover or keyboard focus the
- * picture dims, Copy shows beside Add to Shelf, and the corner actions show.
- * While a save runs its button reads Saving…; a failed save keeps every
- * action in view, says why under the picture, and offers Retry. Once the
- * screenshot is on its item, not saved, Retry is the one pill and the line
- * under it only names the item. From the press of Add to “…” until the
- * screenshot is off its item, the composer takes no words and saves none
- * (card-composer.ts); words typed before stay in it, and turn that Retry
- * off. Main hears the words as they change, so a write that lands the
- * screenshot on its item never closes the card over them: it stays, and says
- * the screenshot is saved without them. Dragging the picture into another
- * app drops it as a file.
+ * words save as its caption. On the card, Add to Shelf shows at once. On
+ * hover or keyboard focus the picture dims, Copy shows beside Add to Shelf,
+ * and the corner actions show. While a save runs the pill reads Saving…; a
+ * failed save keeps every action in view, says why under the picture, and
+ * offers Retry. Once the screenshot is on its item, not saved, Retry is the
+ * one pill and a line under it only names the item. Dragging the picture
+ * onto an item in the shelf attaches it there, and onto the shelf off any
+ * item adds it with the composer's caption; into another app, it drops as a
+ * file. While an item holds the picture, the composer takes no words and
+ * saves none (card-composer.ts); words typed before stay in it, and turn
+ * that Retry off. Main hears the words as they change, so a write that lands
+ * the screenshot on its item never closes the card over them: it stays, and
+ * says the screenshot is saved without them.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
@@ -418,12 +322,9 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
-  const carried = useRef<AddId | null>(null);
   const saving = save.state === "saving";
-  const adds = cardAdds(view);
-  const { pill, sole } = adds;
+  const { line, pill, sole } = cardAdds(view);
   const worded = text.trim() !== "";
-  const line = worded && adds.line?.kind === "add" ? null : adds.line;
   const { keepsWords, locked } = cardComposer(save, text);
 
   const typing = focused || menuOpen || worded;
@@ -439,8 +340,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     api.captioned(captioned);
   }, [captioned]);
 
-  // Cut to what a caption holds, so main never turns the words away.
-  const draft = text.trim().slice(0, TEXT_MAX);
+  const draft = cardCaption(text);
 
   useEffect(() => {
     api.draft({ note: draft, sectionId: view.activeSectionId, seq });
@@ -467,23 +367,18 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     };
   }, [menuOpen, seq]);
 
-  // After the add buttons drawn in this change had their turn: an add that left and wasn't drawn again hands the keyboard to no later button.
-  useLayoutEffect(() => {
-    carried.current = null;
-  });
-
   /** The composer's words go with it as its caption. */
   const addToShelf = (note: string = text): void => {
     if (!saving && !locked) {
       api.addToShelf({
-        note: note.trim(),
+        note: cardCaption(note),
         sectionId: view.activeSectionId,
         seq,
       });
     }
   };
 
-  /** A press of an add: to the item its button named, or to the shelf with the composer's words. */
+  /** A press of the pill: to the item it named, or to the shelf with the composer's words. */
   const add = (item: ItemId | null): void => {
     if (item === null) {
       addToShelf();
@@ -559,16 +454,15 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       >
         <div className="relative min-h-0 flex-1">
           {/*
-          First in the card, so Tab from the composer lands on Add to Shelf first, then Copy, then Add to “…”; drawn above the picture and its dimming.
-          Add to Shelf is in the card's middle, and Copy shows beside it without taking room in the row, so it never moves; Add to “…” is a line under it, between the corner buttons.
+          First in the card, so Tab from the composer lands on Add to Shelf first, then Copy; drawn above the picture and its dimming.
+          Add to Shelf is in the card's middle, and Copy shows beside it without taking room in the row, so it never moves; under the only Retry, a line names its item, between the corner buttons.
         */}
           <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
             <div className="relative flex">
-              <AddButton
-                add={pill.add}
+              {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
+              <Button
                 aria-disabled={saving || keepsWords ? true : undefined}
                 aria-label={pill.name}
-                carried={carried}
                 key={pill.add}
                 onClick={() => {
                   add(pill.item);
@@ -577,7 +471,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 variant="overlay"
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
-              </AddButton>
+              </Button>
               {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
               <span
                 className={cn(
@@ -604,21 +498,23 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               </span>
             </div>
             {line === null ? null : (
-              <FootLine
-                carried={carried}
-                line={line}
-                onAdd={add}
-                saving={saving}
-              />
+              // The pill's name already says it all to a screen reader.
+              <p aria-hidden="true" className={FOOT_CAPTION}>
+                <Quoted lead={line.lead} name={line.name} />
+              </p>
             )}
           </div>
           <button
-            aria-label="Drag the screenshot into another app"
+            aria-label="Drag the screenshot onto an item or into another app"
             className="block h-full w-full cursor-grab active:cursor-grabbing"
             draggable
             onDragStart={(event) => {
               event.preventDefault();
-              api.startDrag(seq);
+              api.startDrag({
+                note: cardCaption(text),
+                sectionId: view.activeSectionId,
+                seq,
+              });
             }}
             type="button"
           >
@@ -631,13 +527,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           </button>
           {/* The line under the pill is white words with no pill of their own: the picture's foot darkens under them, so they read on a white picture too. */}
           {line === null ? null : (
-            <div
-              className={cn(
-                "pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/60 to-transparent",
-                // Two lines of words when a failed Add to “…” names its item under Retry adding to.
-                line.kind === "add" && line.stacked ? "h-20" : "h-14"
-              )}
-            />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-t from-black/80 via-black/60 to-transparent" />
           )}
           {/* The other actions show while the pointer is on the card or the keyboard is on one of them; between them the picture still drags. */}
           <div
@@ -677,7 +567,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               off={sole ? ANNOTATE_OFF : undefined}
               onClick={() => {
                 api.annotate({
-                  note: text.trim(),
+                  note: cardCaption(text),
                   sectionId: view.activeSectionId,
                   seq,
                 });

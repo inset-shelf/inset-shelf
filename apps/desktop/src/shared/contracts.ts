@@ -186,6 +186,9 @@ export interface AttachResult {
 
 const PASTE_MAX_BYTES = 30 * 1024 * 1024;
 
+/** The most files one drop or paste hands main by path: the page says so for more, and main refuses them. */
+export const DROPPED_PATHS_MAX = 50;
+
 /** Paths of files the user dropped, pasted or picked; each must be an absolute local path. */
 const LocalPathsInput = z
   .array(
@@ -196,7 +199,7 @@ const LocalPathsInput = z
       .refine(isLocalAbsolutePath, "Not an absolute local path")
   )
   .min(1)
-  .max(50);
+  .max(DROPPED_PATHS_MAX);
 
 /**
  * The in-app tutorial (src/main/tutorial/, src/renderer/tutorial/), in
@@ -236,8 +239,6 @@ const attachmentMethods = {
   startAttachmentDrag: send(
     z.object({ attachmentId: AttachmentIdSchema, id: ItemIdSchema })
   ),
-  /** The item selected or open in details, so main knows what an attachment from outside the shelf goes to. */
-  selection: send(ItemIdSchema.nullable()),
   /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
   newDrawingFor: send(ItemIdSchema),
   /** Opens an attached picture in the drawing window, to look at or draw on; `pinMode` with the Pin tool. */
@@ -451,8 +452,6 @@ export interface ScreenshotView {
   readonly imageUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
-  /** The item Add to “…” attaches it to, and its name on the button; null when there is none the user can know, it holds all it can, or the shelf holds the screenshot already (`save.placed`). */
-  readonly target: { readonly id: ItemId; readonly label: string } | null;
   /** Where its save stands. */
   readonly save: ShotSave;
   readonly sections: readonly SectionSummary[];
@@ -460,7 +459,7 @@ export interface ScreenshotView {
   readonly shortcuts: AddMenuShortcuts;
 }
 
-/** Which add saves the screenshot: Add to Shelf, or Add to “…”. */
+/** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
 export type ShotSaveTo = "shelf" | "item";
 
 /**
@@ -474,20 +473,14 @@ export type ShotPlaced =
   | { readonly to: "item"; readonly id: ItemId; readonly label: string };
 
 /**
- * A screenshot card's save: none yet, writing (its button reads Saving…), or
- * failed (the card says why). `placed` is read from the shelf each time the
- * view is sent. While it is null, nothing holds the screenshot and the card
- * offers both adds.
+ * A screenshot card's save: none yet, writing (its button reads Saving…, a
+ * drop's save too), or failed (the card says why). `placed` is read from the
+ * shelf each time the view is sent. While it is null, nothing holds the
+ * screenshot and the card offers Add to Shelf, and a drop on an item.
  */
 export type ShotSave =
   | { readonly state: "idle" }
-  | { readonly state: "saving"; readonly placed: ShotPlaced }
-  | {
-      readonly state: "saving";
-      readonly placed: null;
-      /** The add that writes. */
-      readonly to: ShotSaveTo;
-    }
+  | { readonly state: "saving"; readonly placed: ShotPlaced | null }
   | {
       readonly state: "failed";
       readonly message: string;
@@ -497,8 +490,8 @@ export type ShotSave =
       readonly state: "failed";
       readonly message: string;
       readonly placed: null;
-      /** The add that reads Retry; null when none does (the item it went to is gone or full, or the card names another now). */
-      readonly to: ShotSaveTo | null;
+      /** "shelf" when Add to Shelf reads Retry; null when it reads Add to Shelf (a failed drop's retry is another drag). */
+      readonly to: "shelf" | null;
     }
   | {
       /** A write landed the screenshot on its item while the card's composer holds words. An attachment keeps no caption, so the card stays for them. */
@@ -671,7 +664,7 @@ export const screenshotContract = defineContract({
   methods: {
     ...tutorialMethods,
     addToShelf: send(ScreenshotSaveInput),
-    /** Attaches it to the item the card named when pressed; main refuses once the card names another. */
+    /** The only Retry adding to “…”: main refuses it once the shelf shows the screenshot on another item, or on none. */
     addToItem: send(z.object({ id: ItemIdSchema, seq: Seq })),
     /** Adds it to the shelf and opens it to draw on. */
     annotate: send(ScreenshotSaveInput),
@@ -692,8 +685,8 @@ export const screenshotContract = defineContract({
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
     selectSection: send(SectionIdSchema),
-    /** Drags the screenshot out as a file. */
-    startDrag: send(Seq),
+    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
+    startDrag: send(ScreenshotSaveInput),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
     captioned: send(z.boolean()),
     typing: send(z.boolean()),
