@@ -1,18 +1,23 @@
 import type { ScreenshotView } from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
 
-/** What the pill reads: its add, Saving… while it writes, Retry once it failed. */
+/** What the pill reads: its add, Saving… while it writes, Retry once it failed, Saved once its item holds the screenshot and only the composer's words keep the card. */
 export const PILL_LABEL = {
   failed: "Retry",
   idle: "Add to Shelf",
+  saved: "Saved",
   saving: "Saving…",
 } as const;
 
 /** What Add to “…” reads before the item's name. */
 const ITEM_LEAD = { failed: "Retry adding to", idle: "Add to" } as const;
 
-/** Under Retry, once it is the only add: where it adds to. After the pill's word it reads as ITEM_LEAD.failed does. */
-const SOLE_LEAD = "adding to";
+/** Under the pill, once it is the only add: where it adds to, or where the screenshot is saved. After the pill's word it reads as one line: Retry adding to “…”, Saved in “…”. */
+const SOLE_LEAD = {
+  failed: "adding to",
+  saved: "in",
+  saving: "adding to",
+} as const;
 
 /**
  * Where an add puts the screenshot, as one word: the shelf, or one item. The
@@ -51,8 +56,8 @@ export interface CardAdds {
   };
   readonly line: AddLine | null;
   /**
-   * The screenshot is on its item, not saved: Retry adding to it is the only
-   * add, so it is the pill.
+   * The screenshot is on its item: Retry adding to it is the only add, so it
+   * is the pill, which reads Saved once the item's write landed.
    */
   readonly sole: boolean;
 }
@@ -81,15 +86,15 @@ export const cardAdds = ({
     }
 
     return {
-      line: { kind: "caption", lead: SOLE_LEAD, name: placed.label },
+      line: { kind: "caption", lead: SOLE_LEAD[state], name: placed.label },
       pill: {
         add: `item:${placed.id}`,
         item: placed.id,
         label: PILL_LABEL[state],
         name:
-          state === "failed"
-            ? `${ITEM_LEAD.failed} “${placed.label}”`
-            : PILL_LABEL[state],
+          state === "saving"
+            ? PILL_LABEL[state]
+            : `${PILL_LABEL[state]} ${SOLE_LEAD[state]} “${placed.label}”`,
       },
       sole: true,
     };

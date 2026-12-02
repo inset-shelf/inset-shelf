@@ -155,17 +155,15 @@ export const FromHereChip = ({
  * The opening a note typed now goes with: the window from here, while the
  * list shows its items and × hasn't taken the chip off for this opening
  * (`dismissed` is the seq it was taken off in). Null makes a plain note.
+ * It stays once the last of its items is archived or deleted: the list
+ * still shows only items from here, so a plain note would be hidden in it.
  */
 export const noteHere = (
   here: ShelfHere | null | undefined,
   filtering: boolean,
   dismissed: number | null
 ): ShelfHere | null =>
-  filtering &&
-  here !== null &&
-  here !== undefined &&
-  here.ids.length > 0 &&
-  here.seq !== dismissed
+  filtering && here !== null && here !== undefined && here.seq !== dismissed
     ? here
     : null;
 
