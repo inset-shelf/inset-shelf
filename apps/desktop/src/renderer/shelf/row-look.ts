@@ -1,5 +1,7 @@
 import type { MouseEvent } from "react";
 
+import { EDIT_CUE, EDITING_CUE } from "@/components/ui/textarea";
+
 import type { MenuAnchor } from "./menus";
 import { leavesRowAlone } from "./use-shelf-keys";
 
@@ -13,9 +15,15 @@ export const DONE = "text-muted-foreground line-through";
 /** An entry's name read in place of the words it has none of, dimmed as a stand-in, as the editor's placeholder reads it (styles.css). */
 export const STAND_IN = "text-muted-foreground/70 hover:text-muted-foreground";
 
-/** Words being typed in where they are read, in the row's text or the note under its picture: the tint, field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
-export const EDITING =
-  "bg-foreground/5 -mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";
+/** The box words edit in where they are read: the field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
+export const REACH =
+  "-mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";
+
+/** Words that edit where they are read, at rest: the cue shows on them when pointed at or given the keyboard. */
+export const EDITABLE = `${REACH} ${EDIT_CUE}`;
+
+/** Words being typed in where they are read, in the row's text or details': the cue, in the box they rest in. */
+export const EDITING = `${REACH} ${EDITING_CUE}`;
 
 /** A right-click on any part of an item opens its menu at the pointer. */
 export const contextMenuAt =

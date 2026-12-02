@@ -97,7 +97,7 @@ import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
 import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
-import { STAND_IN } from "./row-look";
+import { REACH, STAND_IN } from "./row-look";
 import { tabTarget } from "./tile-tab";
 import { keysText, useShortcuts } from "./use-shortcuts";
 
@@ -177,6 +177,13 @@ const isUndoKey = (event: KeyboardEvent): boolean =>
 
 /** The card surface the list's items sit on, so details read as the same material. */
 const SURFACE = "border-foreground/10 bg-background/60 rounded-lg border";
+
+/**
+ * The cue on the words at the top of details, in the box their editor takes
+ * (row-look.ts EDITING): their card takes the click and the keyboard, so
+ * the cue answers the card's hover and focus (textarea.tsx EDIT_CUE).
+ */
+const WORDS_CUE = `${REACH} inset-ring-foreground/20 group-hover/words:bg-foreground/5 group-focus-visible/words:bg-foreground/5 transition group-hover/words:inset-ring group-focus-visible/words:inset-ring`;
 
 /** The ring of a part of details that has the keyboard without typing in it. */
 const RING =
@@ -1211,7 +1218,7 @@ const Content = ({
     // A click on the words edits them there, as in the open row; a link still opens. Return and Esc in the editor hand the keyboard back here, where Return edits again (use-shelf-keys.ts).
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Edit in the item menu (Return) edits from the keyboard; the click only says where the caret goes.
     <div
-      className={cn(SURFACE, RING, "cursor-text px-3 py-2.5")}
+      className={cn(SURFACE, RING, "group/words cursor-text px-3 py-2.5")}
       data-row-keys
       tabIndex={-1}
       onClick={(event) => {
@@ -1224,7 +1231,7 @@ const Content = ({
       }}
     >
       <Markdown
-        className="text-sm leading-snug break-words"
+        className={cn("text-sm leading-snug break-words", WORDS_CUE)}
         code={code}
         interactive
         onOpenLink={onOpenLink}
@@ -1238,7 +1245,7 @@ const Content = ({
         SURFACE,
         RING,
         STAND_IN,
-        "w-full cursor-text px-3 py-2.5 text-left text-sm leading-snug break-words"
+        "group/words w-full cursor-text px-3 py-2.5 text-left text-sm leading-snug break-words"
       )}
       data-row-keys
       onClick={() => {
@@ -1248,7 +1255,7 @@ const Content = ({
       tabIndex={-1}
       type="button"
     >
-      {entryName(item)}
+      <span className={cn("block", WORDS_CUE)}>{entryName(item)}</span>
     </button>
   );
 };
