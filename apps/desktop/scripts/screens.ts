@@ -20863,6 +20863,43 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // Code whose words look like HTML still names itself in the Delete notice.
+    act: async (page) => {
+      await archiveDownTo(page, 760);
+      await page.keyboard.press("Backspace");
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) => {
+      const said = await page
+        .locator("[data-sonner-toast] [data-title]")
+        .first()
+        .textContent();
+
+      return said.startsWith("Deleted “<Button")
+        ? null
+        : `the notice must name the code, not say “${said}”`;
+    },
+    data: {
+      view: archiveView({
+        ...DOC,
+        items: [
+          {
+            ...snippetMac,
+            archivedAt: archivedFirst,
+            text: '<Button variant="quiet" />',
+          },
+        ],
+      }),
+    },
+    name: "archive-delete-undo-code",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12)
