@@ -2525,7 +2525,7 @@ const openTargetDetails = async (): Promise<boolean> => {
 
 /** Opens details' Add menu and picks `entry`; a menu item's name ends with its shortcut ("Paste Image ⌘V"). */
 const addMenu = async (entry: string): Promise<boolean> => {
-  if (!(await clickElement("AXPopUpButton", "Add a field", 4))) {
+  if (!(await clickElement("AXPopUpButton", "Add to item", 4))) {
     return false;
   }
 

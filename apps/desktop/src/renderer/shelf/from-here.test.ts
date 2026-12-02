@@ -19,7 +19,7 @@ import {
 import type { OpEnv, ShelfDoc } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { noteHere, withoutStaleHere } from "./from-here";
+import { noteHere, onlyFromHere, withoutStaleHere } from "./from-here";
 
 const HERE: ShelfHere = {
   filter: true,
@@ -144,5 +144,19 @@ describe(withoutStaleHere, () => {
     expect(withoutStaleHere("from:here", HERE, true)).toBeNull();
     expect(withoutStaleHere("from:here", null, false)).toBeNull();
     expect(withoutStaleHere("build", null, true)).toBeNull();
+  });
+});
+
+describe(onlyFromHere, () => {
+  it("is true while from:here is the whole search, however it was typed", () => {
+    expect(onlyFromHere("from:here")).toBeTruthy();
+    expect(onlyFromHere("FROM:HERE")).toBeTruthy();
+    expect(onlyFromHere(" from:here ")).toBeTruthy();
+  });
+
+  it("is false with other words beside it, or without it", () => {
+    expect(onlyFromHere("build from:here")).toBeFalsy();
+    expect(onlyFromHere("build")).toBeFalsy();
+    expect(onlyFromHere("   ")).toBeFalsy();
   });
 });

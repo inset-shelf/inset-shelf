@@ -160,23 +160,25 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
     );
   };
 
-  const title =
-    view.target.kind === "new"
-      ? "New Window Link"
-      : `Link Windows to “${view.target.label}”`;
-
   const { state } = view;
   const count = picked.length;
 
   return (
     <main
+      aria-label={
+        view.target.kind === "item"
+          ? `Link Windows to ${view.target.label}`
+          : undefined
+      }
       className={cn(
         "flex h-svh flex-col overflow-hidden",
         !isMac && "bg-background"
       )}
     >
       <WindowHeader>
-        <WindowTitle>{title}</WindowTitle>
+        <WindowTitle>
+          {view.target.kind === "new" ? "New Window Link" : "Link Windows"}
+        </WindowTitle>
       </WindowHeader>
       <div className="shelf-list min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
         {state.kind === "loading" ? (
@@ -270,15 +272,9 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
         </Button>
         <p
           aria-live="polite"
-          className={cn(
-            "min-w-0 flex-1 truncate text-xs",
-            problem === null ? "text-muted-foreground" : "text-destructive"
-          )}
+          className="text-destructive min-w-0 flex-1 truncate text-xs"
         >
-          {problem ??
-            (count === 0
-              ? "Pick the windows to link, in any order"
-              : `${count} picked`)}
+          {problem}
         </p>
         <Button
           onClick={() => {

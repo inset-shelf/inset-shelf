@@ -2527,7 +2527,7 @@ const otherMenusCheck = async (page: Page): Promise<string | null> => {
     return `Alt+${mod}+C in the details ⋯ sent ${JSON.stringify(fromDetailsMenu)}, not copyDetails(B)`;
   }
 
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menu").waitFor();
   await page.keyboard.press(`${mod}+d`);
   await menuClosed(page);
@@ -2588,7 +2588,7 @@ const DRAFT_TEXT = "The upload test fails one run in ten on CI today";
  */
 const keepDraftsAct = async (page: Page): Promise<void> => {
   await details(page, ENTRY_A);
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menuitem", { name: /^Description/u }).click();
   await page.getByRole("textbox", { name: "Description" }).waitFor();
   await page.keyboard.type(DRAFT_DESCRIPTION);
@@ -3723,14 +3723,14 @@ const windowDescriptionCheck = async (page: Page): Promise<string | null> => {
     : "the description stayed a field after a click elsewhere";
 };
 
-/** When it was added sits at the foot of details, and the field menu reads Add. */
+/** When it was added sits at the foot of details, and the field menu reads Add to item. */
 const detailsFooterCheck = async (page: Page): Promise<string | null> => {
   const add = await page
-    .getByRole("button", { name: "Add a field" })
+    .getByRole("button", { name: "Add to item" })
     .textContent();
 
-  if (add?.trim() !== "Add") {
-    return `the field menu reads “${String(add)}”, not “Add”`;
+  if (add?.trim() !== "Add to item") {
+    return `the field menu reads “${String(add)}”, not “Add to item”`;
   }
 
   const footer = page.locator("[data-details] > footer");
@@ -4986,6 +4986,9 @@ const reachedDetails = (n: number) =>
 /** A linked window's button in a row, by what reopening it does (item-meta.tsx reopenLabel). */
 const REOPENS = /^(?:Open|Bring|Show in)/u;
 
+/** The reopen mark beside a window in details: that label alone, without the window's name after a colon. */
+const REOPEN_MARK = /^(?:Open|Bring|Show in)[^:]*$/u;
+
 /**
  * Item 711 with 30 labelled pins, 20 steps and 10 windows, open: three pin
  * labels, five steps, a line of windows, each list with its own more line,
@@ -6052,7 +6055,7 @@ const STRESS_SCENES: readonly Scene[] = (
         await clickToEdit(page, 722, "button");
       },
       check: async (page) => {
-        // The field's tint is as wide as the text column: it ends where the picture over it does. Read first: finding the caret's word ends the edit.
+        // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture over it. Read first: finding the caret's word ends the edit.
         const field = await boxOf(
           item(page, 722).locator("div:has(> textarea)")
         );
@@ -6060,10 +6063,10 @@ const STRESS_SCENES: readonly Scene[] = (
         const picture = await boxOf(item(page, 722).locator("img").first());
 
         if (
-          Math.abs(field.left - picture.left) > 0.5 ||
-          Math.abs(field.right - picture.right) > 0.5
+          Math.abs(picture.left - field.left - 6) > 0.5 ||
+          Math.abs(field.right - picture.right - 6) > 0.5
         ) {
-          return `the edit field runs from ${field.left} to ${field.right}, the picture over it from ${picture.left} to ${picture.right}`;
+          return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture over it, which runs from ${picture.left} to ${picture.right}`;
         }
 
         return await editedInPlace(page, 722, "button");
@@ -6593,25 +6596,28 @@ const pillNotice = (
   tone: "done",
 });
 
-/** The Why offer says `keys` after its word and in its tooltip; with null it names no key at all. */
+/** The Why offer says `keys` after its word, and `spoken` in its tooltip and its name for a screen reader, where a double tap is spelled with a space; with null it names no key at all. */
 const whyOfferKeys = async (
   page: Page,
-  keys: string | null
+  keys: string | null,
+  spoken = keys
 ): Promise<string | null> => {
   const why = page.getByRole("button", { name: /^Why/u });
 
   const shown = {
-    keys: await why.locator("span[aria-hidden]").allTextContents(),
+    keys: await why.locator("kbd").allTextContents(),
+    label: await why.getAttribute("aria-label"),
     title: await why.getAttribute("title"),
     words: await why.textContent(),
   };
 
   const wanted =
     keys === null
-      ? { keys: [], title: "Say why this matters", words: "Why" }
+      ? { keys: [], label: "Why", title: "Say why this matters", words: "Why" }
       : {
           keys: [keys],
-          title: `Say why this matters (${keys} again)`,
+          label: `Why (${spoken} again)`,
+          title: `Say why this matters (${spoken} again)`,
           words: `Why${keys}`,
         };
 
@@ -6635,6 +6641,158 @@ const callsTo = async (page: Page, names: readonly string[]) => {
   return sent.filter((each) => names.includes(each.call));
 };
 
+const InkSchema = z.object({
+  fill: z.string(),
+  foreground: z.string(),
+  ink: z.string(),
+  muted: z.string(),
+  pill: z.string(),
+});
+
+/** A pill's end control's colours: its own words and fill, the pill's fill, and the theme's muted and foreground ink. */
+const inkOf = async (action: Locator) =>
+  InkSchema.parse(
+    await action.evaluate((element) => {
+      const probe = (css: string): string => {
+        const span = document.createElement("span");
+
+        span.style.color = css;
+        element.append(span);
+        const { color } = getComputedStyle(span);
+        span.remove();
+
+        return color;
+      };
+
+      return {
+        fill: getComputedStyle(element).backgroundColor,
+        foreground: probe("var(--foreground)"),
+        ink: getComputedStyle(element).color,
+        muted: probe("var(--muted-foreground)"),
+        pill: getComputedStyle(element.parentElement ?? element)
+          .backgroundColor,
+      };
+    })
+  );
+
+const CLEAR = "rgba(0, 0, 0, 0)";
+
+/** The thin rules between two boxes of a pill: where each sits. */
+const rulesBetween = async (
+  pill: Locator,
+  left: number,
+  right: number
+): Promise<readonly z.infer<typeof BoxSchema>[]> =>
+  z.array(BoxSchema).parse(
+    await pill.evaluate(
+      (element, gap) =>
+        [...element.querySelectorAll("*")].flatMap((child) => {
+          const {
+            bottom,
+            left: from,
+            right: to,
+            top,
+          } = child.getBoundingClientRect();
+
+          return to - from > 0 &&
+            to - from <= 1.5 &&
+            from >= gap.left - 0.5 &&
+            to <= gap.right + 0.5 &&
+            getComputedStyle(child).backgroundColor !== "rgba(0, 0, 0, 0)"
+            ? [{ bottom, left: from, right: to, top }]
+            : [];
+        }),
+      { left, right }
+    )
+  );
+
+/**
+ * A pill's end control as the owner chose it (release/r10/review/pill-divider-zoom.png, row B):
+ * plain muted words or ×, no chip behind them, set off from the pill's words
+ * by a short rule; pointing at it turns it the foreground ink and leaves the
+ * pill's fill alone. Why and Try again show the double Shift in muted ink,
+ * ⇧⇧ on every system, and name it. What looks otherwise, or null.
+ */
+const plainOffer = async (
+  page: Page,
+  words: Locator,
+  action: Locator,
+  label: string | null
+): Promise<string | null> => {
+  const pill = action.locator("..");
+  const box = await boxOf(pill);
+  const said = await boxOf(words);
+  const offer = await boxOf(action);
+  const rules = await rulesBetween(pill, said.right, offer.left);
+  const [rule] = rules;
+
+  if (
+    rules.length !== 1 ||
+    rule === undefined ||
+    tall(rule) > tall(box) * 0.6 ||
+    Math.abs(middle(rule) - middle(box)) > 1
+  ) {
+    return `one short rule, centred, must part the words from the offer: ${JSON.stringify({ pill: box, rules })}`;
+  }
+
+  const rest = await inkOf(action);
+
+  await action.hover();
+  await page.waitForTimeout(200);
+
+  const pointed = await inkOf(action);
+
+  const mac =
+    (await page.evaluate("navigator.userAgent.includes('Mac')")) === true;
+
+  // The same keys on every system, so the pill reads alike on macOS and
+  // Windows; its accessible name still spells them out the system's way.
+  const hint = "⇧⇧";
+
+  // The keys' own ink while the offer is pointed at: they stay muted.
+  const keysInk = await action.evaluate((element, text) => {
+    const keys = [...element.querySelectorAll("*")].find(
+      (child) => child.textContent.trim() === text
+    );
+
+    return keys === undefined ? null : getComputedStyle(keys).color;
+  }, hint);
+
+  await page.mouse.move(1, 1);
+
+  if (
+    rest.fill !== CLEAR ||
+    pointed.fill !== CLEAR ||
+    pointed.pill !== rest.pill
+  ) {
+    return `the offer must have no chip, at rest or pointed at: ${JSON.stringify({ pointed, rest })}`;
+  }
+
+  if (rest.ink !== rest.muted || pointed.ink !== pointed.foreground) {
+    return `the offer must be muted, and foreground when pointed at: ${JSON.stringify({ pointed, rest })}`;
+  }
+
+  if (label === null) {
+    return null;
+  }
+
+  // The words and the keys, spaces aside: the page sets them apart by a gap, not a space.
+  const read = (await action.textContent()) ?? "";
+  const shown = read.replaceAll(/\s+/gu, "");
+
+  const named = await page
+    .getByRole("button", {
+      name: `${label} (${mac ? "⇧ ⇧" : "Shift Shift"} again)`,
+    })
+    .count();
+
+  return shown === `${label}${hint}`.replaceAll(" ", "") &&
+    keysInk === pointed.muted &&
+    named === 1
+    ? null
+    : `the offer must read “${label} ${hint}”, the keys muted, and name them: ${JSON.stringify({ keysInk, named, shown })}`;
+};
+
 const recallView = (count: number, label: string) => ({
   corner: "bottom-right",
   count,
@@ -6649,10 +6807,20 @@ const recallChecks = async (page: Page): Promise<string | null> => {
     return "the recall pill must not offer Why";
   }
 
-  await page.getByRole("button", { name: /^\d+ items? from /u }).click();
-  await page
-    .getByRole("button", { name: "Don’t show for this place again" })
-    .click();
+  const words = page.getByRole("button", { name: /^\d+ items? from /u });
+
+  const close = page.getByRole("button", {
+    name: "Don’t show for this place again",
+  });
+
+  const look = await plainOffer(page, words, close, null);
+
+  if (look !== null) {
+    return look;
+  }
+
+  await words.click();
+  await close.click();
 
   const sent = await callsTo(page, ["open", "dismiss"]);
 
@@ -6782,8 +6950,16 @@ const PILL_SCENES: readonly Scene[] = (
   [
     {
       check: async (page) => {
-        await page.getByRole("button", { name: /Saved to Inbox/u }).click();
-        await page.getByRole("button", { name: /^Why/u }).click();
+        const words = page.getByRole("button", { name: /^Saved to Inbox/u });
+        const why = page.getByRole("button", { name: /^Why/u });
+        const look = await plainOffer(page, words, why, "Why");
+
+        if (look !== null) {
+          return look;
+        }
+
+        await words.click();
+        await why.click();
 
         const sent = await callsTo(page, ["open", "why"]);
 
@@ -6796,6 +6972,7 @@ const PILL_SCENES: readonly Scene[] = (
       },
       data: { view: pillNotice("Saved to Inbox") },
       name: "pill-why-offer",
+      platforms: ["macos", "windows"],
     },
     {
       // The capture shortcut changed to a key combination: Why names those keys, as Keyboard Shortcuts writes them.
@@ -6808,16 +6985,48 @@ const PILL_SCENES: readonly Scene[] = (
         ),
       data: { view: pillNotice("Saved to Inbox", "Alt+CommandOrControl+S") },
       name: "pill-why-keys-changed",
+      platforms: ["macos", "windows"],
     },
     {
       // No capture shortcut, or another app holds it: Why is a click only, and names no key.
       check: async (page) => await whyOfferKeys(page, null),
       data: { view: pillNotice("Saved to Inbox", null) },
       name: "pill-why-keys-none",
+      platforms: ["macos", "windows"],
     },
     {
+      // A double tap of a key other than Shift: the pill writes it as Keyboard Shortcuts does on this system, "Ctrl Ctrl" on Windows, where macOS's glyphs name no key.
+      check: async (page) =>
+        (await isMacPage(page))
+          ? await whyOfferKeys(page, "⌃⌃", "⌃ ⌃")
+          : await whyOfferKeys(page, "Ctrl Ctrl"),
+      data: { view: pillNotice("Saved to Inbox", "DoubleControl") },
+      name: "pill-why-keys-double-control",
+      platforms: ["macos", "windows"],
+    },
+    {
+      // Double Shift keeps its glyphs on every system; its tooltip and its name for a screen reader spell the keys the system's way.
+      check: async (page) =>
+        await whyOfferKeys(
+          page,
+          "⇧⇧",
+          (await isMacPage(page)) ? "⇧ ⇧" : "Shift Shift"
+        ),
+      data: { view: pillNotice("Saved to Inbox") },
+      name: "pill-why-keys-double-shift",
+      platforms: ["macos", "windows"],
+    },
+    {
+      check: async (page) =>
+        await plainOffer(
+          page,
+          page.getByRole("button", { name: /^Saved to /u }),
+          page.getByRole("button", { name: /^Why/u }),
+          "Why"
+        ),
       data: { view: pillNotice(`Saved to ${SECTION_PHRASE}`) },
       name: "pill-why-offer-long-section",
+      platforms: ["macos", "windows"],
     },
     {
       data: { view: pillNotice(`Saved to ${SECTION_WORD}`) },
@@ -6925,7 +7134,20 @@ const PILL_SCENES: readonly Scene[] = (
           return "words that couldn't be written must be offered without taking the keyboard";
         }
 
-        await page.getByRole("button", { name: /^Try again/u }).click();
+        const again = page.getByRole("button", { name: /^Try again/u });
+
+        const look = await plainOffer(
+          page,
+          page.getByRole("button", { name: /wasn’t saved/u }),
+          again,
+          "Try again"
+        );
+
+        if (look !== null) {
+          return look;
+        }
+
+        await again.click();
 
         const sent = await callsTo(page, ["why", "saveWhy"]);
 
@@ -6946,6 +7168,7 @@ const PILL_SCENES: readonly Scene[] = (
       },
       height: 72,
       name: "pill-why-failed",
+      platforms: ["macos", "windows"],
       width: 360,
     },
     {
@@ -6957,6 +7180,7 @@ const PILL_SCENES: readonly Scene[] = (
       check: recallChecks,
       data: { view: recallView(3, "GitHub · acme/app #12") },
       name: "pill-recall",
+      platforms: ["macos", "windows"],
     },
     {
       data: { view: recallView(1, "Notes · Standup") },
@@ -7042,8 +7266,11 @@ const PILL_SCENES: readonly Scene[] = (
       page: "shelf",
     },
     {
+      // With only from:here searched, the pressed chip's × clears the search; Clear Search would be a second ×.
       act: async (page) => {
-        await page.getByRole("button", { name: "Clear Search" }).click();
+        await page
+          .getByRole("button", { name: "Show the item from here" })
+          .click();
       },
       check: async (page) => {
         const shown = await listed(page);
@@ -7084,7 +7311,7 @@ const PILL_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440.
+      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
       check: async (page) => {
         const sweep = async (on: boolean) => {
           const seen: {
@@ -7144,9 +7371,9 @@ const PILL_SCENES: readonly Scene[] = (
           off300: "Here · 2 | Search",
           off340: "2 from here | Search",
           off440: "2 from here | Search or due:today",
-          on300: "Here | Search",
-          on340: "Here | Search",
-          on440: "2 from here | Search or due:today",
+          on300: " | Search",
+          on340: " | Search",
+          on440: " | Search or due:today",
         })
           ? null
           : `the field's words at 300, 340 and 440 changed: ${JSON.stringify(looks)}`;
@@ -7280,7 +7507,10 @@ const PILL_SCENES: readonly Scene[] = (
         const ops = await applied(page);
         const sent = ops.filter((op) => op.type === "compose");
 
-        await page.getByRole("button", { name: "Clear Search" }).click();
+        // With only from:here searched, the pressed chip's × is the field's one way to clear it.
+        await page
+          .getByRole("button", { name: "Show the item from here" })
+          .click();
         await page
           .getByRole("button", { name: "Show the item from here" })
           .click();
@@ -7698,7 +7928,7 @@ const dropFilesOn = async (page: Page, selector: string): Promise<void> => {
 /** Details' Add menu, opened once the last one has gone, and one of its entries chosen. */
 const chooseInAdd = async (page: Page, name: RegExp): Promise<void> => {
   await page.getByRole("menu").waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: "Add to item" }).click();
   await page.getByRole("menuitem", { name }).click();
 };
 
@@ -8297,7 +8527,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
           .getByText("12/12")
           .isVisible();
 
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
 
         const off = await page
           .getByRole("menuitem", {
@@ -8325,7 +8555,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await details(page, 901);
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
         await page.getByRole("menuitem", { name: /Link Window/u }).waitFor();
       },
       data: { view: ROW_ATTACH_VIEW },
@@ -8335,7 +8565,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await details(page, 906);
-        await page.getByRole("button", { name: "Add a field" }).click();
+        await page.getByRole("button", { name: "Add to item" }).click();
         await page.getByRole("menuitem", { name: /Attach Files/u }).waitFor();
       },
       check: async (page) => {
@@ -10942,6 +11172,580 @@ const SETTINGS_SCENES: readonly Scene[] = [
   },
 ];
 
+// One visual system: contrast on the colours the page paints, and the shared field, card and menu looks
+
+const RgbaSchema = z.array(z.number()).length(4);
+
+const PaintedSchema = z.object({
+  ink: RgbaSchema,
+  layers: z.array(z.object({ fill: RgbaSchema, opacity: z.number() })),
+});
+
+type Rgba = z.infer<typeof RgbaSchema>;
+
+const mix = (under: Rgba, over: Rgba, alpha: number): Rgba => [
+  ...[0, 1, 2].map(
+    (channel) =>
+      (over[channel] ?? 0) * alpha + (under[channel] ?? 0) * (1 - alpha)
+  ),
+  1,
+];
+
+const luminance = (color: Rgba): number => {
+  const [r = 0, g = 0, b = 0] = color.map((c) =>
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  );
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * The WCAG contrast of an element's colour (its words, or an icon drawn in
+ * currentColor) against what is painted behind it. The browser parses each
+ * colour; they are composited from the root down: every background,
+ * translucent or not, and every ancestor's opacity, which blends its whole
+ * subtree. A backdrop blur is left out: the material behind the shelf is a
+ * flat stand-in here.
+ */
+const contrastOf = async (locator: Locator): Promise<number> => {
+  const { ink, layers } = PaintedSchema.parse(
+    await locator.evaluate((element) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      if (context === null) {
+        throw new Error("no 2D canvas");
+      }
+
+      canvas.width = 1;
+      canvas.height = 1;
+
+      const rgba = (css: string): number[] => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = css;
+        context.fillRect(0, 0, 1, 1);
+
+        return [...context.getImageData(0, 0, 1, 1).data].map((n) => n / 255);
+      };
+
+      const chain: Element[] = [];
+
+      for (
+        let node: Element | null = element;
+        node !== null;
+        node = node.parentElement
+      ) {
+        chain.unshift(node);
+      }
+
+      return {
+        ink: rgba(getComputedStyle(element).color),
+        layers: chain.map((node) => {
+          const style = getComputedStyle(node);
+
+          return {
+            fill: rgba(style.backgroundColor),
+            opacity: Number(style.opacity),
+          };
+        }),
+      };
+    })
+  );
+
+  // Each layer paints its fill, then what it holds, and blends the lot over its backdrop at its opacity.
+  const paint = (index: number, backdrop: Rgba, words: boolean): Rgba => {
+    const layer = layers[index];
+
+    if (layer === undefined) {
+      return words ? mix(backdrop, ink, ink[3] ?? 0) : backdrop;
+    }
+
+    const inner = paint(
+      index + 1,
+      mix(backdrop, layer.fill, layer.fill[3] ?? 0),
+      words
+    );
+
+    return mix(backdrop, inner, layer.opacity);
+  };
+
+  const white = [1, 1, 1, 1];
+  const words = luminance(paint(0, white, true));
+  const behind = luminance(paint(0, white, false));
+
+  return (Math.max(words, behind) + 0.05) / (Math.min(words, behind) + 0.05);
+};
+
+/** Words need 4.5:1; an icon, chip or border that alone marks a control needs 3:1 (WCAG 2.2 AA). */
+const WORDS_CONTRAST = 4.5;
+const MARK_CONTRAST = 3;
+
+interface ContrastPair {
+  readonly what: string;
+  readonly at: Locator;
+  readonly min: number;
+}
+
+/** Measures each pair and prints it; what reads too faintly, or null. */
+const legible = async (
+  pairs: readonly ContrastPair[]
+): Promise<string | null> => {
+  const faint: string[] = [];
+
+  for (const { at, min, what } of pairs) {
+    // oxlint-disable-next-line no-await-in-loop -- one element at a time, in order.
+    const ratio = await contrastOf(at);
+
+    console.log(`  contrast ${what}: ${ratio.toFixed(2)} (needs ${min})`);
+
+    if (ratio < min) {
+      faint.push(`${what} ${ratio.toFixed(2)}:1 < ${min}:1`);
+    }
+  }
+
+  return faint.length === 0 ? null : `too faint: ${faint.join(", ")}`;
+};
+
+const StyleSchema = z.object({
+  paddingLeft: z.string(),
+  radius: z.string(),
+});
+
+const styleOf = async (locator: Locator) =>
+  StyleSchema.parse(
+    await locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+
+      return {
+        paddingLeft: style.paddingLeft,
+        radius: style.borderTopLeftRadius,
+      };
+    })
+  );
+
+/** The field radius and inset every typed-in-place field shares (textarea.tsx IN_PLACE, row-look.ts EDITING). */
+const FIELD_RADIUS = "8px";
+const FIELD_INSET = "6px";
+
+/** Every entry of the open menu shows an icon before its words. */
+const menuHasIcons = async (page: Page): Promise<string | null> => {
+  const bare = await page
+    .getByRole("menuitem")
+    .evaluateAll((entries) =>
+      entries
+        .filter((entry) => entry.querySelector("svg") === null)
+        .map((entry) => entry.textContent.trim())
+    );
+
+  return bare.length === 0
+    ? null
+    : `menu entries without an icon: ${bare.join(", ")}`;
+};
+
+/** A destructive menu entry: its words and its mark in the destructive red, still legible on the menu. */
+const inRed = async (entry: Locator): Promise<string | null> => {
+  const ink = await entry.evaluate((element) => {
+    const probe = document.createElement("span");
+
+    probe.style.color = "var(--destructive)";
+    element.append(probe);
+
+    const red = getComputedStyle(probe).color;
+
+    probe.remove();
+
+    const mark = element.querySelector("svg");
+
+    return {
+      mark: mark === null ? null : getComputedStyle(mark).color,
+      red,
+      words: getComputedStyle(element).color,
+    };
+  });
+
+  if (ink.words !== ink.red || ink.mark !== ink.red) {
+    return `the entry must be in the destructive red, words and mark: ${JSON.stringify(ink)}`;
+  }
+
+  return await legible([
+    { at: entry, min: WORDS_CONTRAST, what: "the destructive entry" },
+  ]);
+};
+
+/** The picker's action row holds its buttons and nothing else: no line explains them. */
+const bareActionRow = async (page: Page): Promise<string | null> => {
+  const footer = page.locator("footer");
+  const words = (await footer.textContent()) ?? "";
+
+  const labels = await footer.getByRole("button").allTextContents();
+  const buttons = labels.join("");
+
+  return words === buttons
+    ? null
+    : `the action row reads “${words}”, more than its buttons “${buttons}”`;
+};
+
+const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
+
+const POLISH_SCENES: readonly Scene[] = [
+  {
+    // The capture pill: one row, its words and then Why in plain muted ink past a short rule (release/r10/review/pill-divider-zoom.png, row B); pointing at the words tints the whole pill.
+    check: async (page) => {
+      const words = page.getByRole("button", { name: /^Saved to Test/u });
+      const why = page.getByRole("button", { name: /^Why/u });
+      const look = await plainOffer(page, words, why, "Why");
+
+      if (look !== null) {
+        return look;
+      }
+
+      const rest = await inkOf(why);
+
+      await words.hover();
+      await page.waitForTimeout(200);
+
+      const tinted = await inkOf(why);
+
+      await page.mouse.move(1, 1);
+
+      if (tinted.pill === rest.pill) {
+        return `pointing at the words must tint the whole pill: ${rest.pill}`;
+      }
+
+      return await legible([
+        { at: words.locator("span"), min: WORDS_CONTRAST, what: "the words" },
+        { at: words.locator("svg"), min: MARK_CONTRAST, what: "the tick" },
+        { at: why, min: WORDS_CONTRAST, what: "Why" },
+      ]);
+    },
+    data: { view: pillNotice("Saved to Test") },
+    name: "polish-pill-why",
+    page: "toast",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // From here, on: the search says from:here once, the chip marks it in the pin's tint and takes it off, and nothing in the field is faint.
+    check: async (page) => {
+      const chip = page.getByRole("button", { name: /from here$/u });
+      const filter = page.getByRole("button", { exact: true, name: "Filter" });
+
+      const words = ((await chip.textContent()) ?? "").trim();
+
+      const clears = await page
+        .getByRole("button", { name: "Clear Search" })
+        .isVisible();
+
+      if (words !== "" || clears) {
+        return `on, the chip must not repeat the filter in words (“${words}”) and only it takes the filter off (Clear Search shown: ${clears})`;
+      }
+
+      return await legible([
+        {
+          at: chip.locator("svg").first(),
+          min: MARK_CONTRAST,
+          what: "the chip",
+        },
+        {
+          at: filter.locator("svg"),
+          min: MARK_CONTRAST,
+          what: "the filter mark",
+        },
+        {
+          at: page.getByRole("textbox", { name: SEARCH_FIELD }),
+          min: WORDS_CONTRAST,
+          what: "from:here",
+        },
+      ]);
+    },
+    data: { view: hereView(true) },
+    name: "polish-from-here-on",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Linking to an item with a long name: one short title clear of the traffic lights, the item's name only in the window's accessible name, and the action row only its buttons.
+    check: async (page) => {
+      const header = page.locator("header");
+      const title = header.locator("h1");
+      const words = (await header.textContent()) ?? "";
+
+      if (words !== "Link Windows") {
+        return `the header reads “${words}”, not only “Link Windows”`;
+      }
+
+      const named = await page
+        .getByRole("main", { name: `Link Windows to ${LONG_TITLE}` })
+        .count();
+
+      if (named !== 1) {
+        return "the window does not name the item it links to for a screen reader";
+      }
+
+      const mac = await page.evaluate(() =>
+        navigator.userAgent.includes("Mac")
+      );
+
+      const room = await boxOf(header);
+      const box = await boxOf(title);
+
+      // The traffic lights take the header's first 78 px on macOS.
+      const clear = 78;
+
+      if (
+        mac &&
+        (box.left < room.left + clear || box.right > room.right - clear)
+      ) {
+        return `the title must keep ${clear} px clear at both ends: ${JSON.stringify({ box, room })}`;
+      }
+
+      return await firstProblem(page, [
+        bareActionRow,
+        async () =>
+          await legible([
+            { at: title, min: WORDS_CONTRAST, what: "the title" },
+          ]),
+      ]);
+    },
+    data: {
+      view: pickerView(
+        { candidates: CANDIDATES, kind: "ready" },
+        { kind: "item", label: LONG_TITLE }
+      ),
+    },
+    name: "polish-picker-long-target",
+    page: "picker",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Two windows picked: the cards' badges say so, and the Link button counts them. The action row holds only its buttons, picked or not.
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Quote 2026-114/u }).click();
+      await page.getByRole("button", { name: /^Office move budget/u }).click();
+    },
+    check: async (page) => {
+      const link = await page
+        .getByRole("button", { name: /^Link 2 Windows/u })
+        .count();
+
+      if (link !== 1) {
+        return "no Link 2 Windows button";
+      }
+
+      const picked = await bareActionRow(page);
+
+      if (picked !== null) {
+        return `two picked, ${picked}`;
+      }
+
+      await page.getByRole("button", { name: /^Quote 2026-114/u }).click();
+      await page.getByRole("button", { name: /^Office move budget/u }).click();
+
+      const none = await bareActionRow(page);
+
+      return none === null ? null : `none picked, ${none}`;
+    },
+    data: { view: pickerView({ candidates: CANDIDATES, kind: "ready" }) },
+    name: "polish-picker-picked",
+    page: "picker",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A linked window's description being typed: its tint sits as far from the card's edges as a field's on its own card, and its words start under the picture's edge.
+    act: async (page) => {
+      await details(page, 10);
+      await page
+        .getByRole("button", { name: /^The total is CHF 260 over the cap\./u })
+        .click();
+      await page
+        .getByRole("textbox", { name: /^Description of Office move budget/u })
+        .waitFor();
+    },
+    check: async (page) => {
+      const windows = page.getByRole("region", { name: "Linked windows" });
+      const card = await boxOf(windows.getByRole("list"));
+
+      const field = page.getByRole("textbox", {
+        name: /^Description of Office move budget/u,
+      });
+
+      const tint = await boxOf(field);
+
+      const thumb = await boxOf(
+        page.getByRole("button", { name: /: Office move budget$/u })
+      );
+
+      const look = await styleOf(field);
+      const left = tint.left - card.left;
+      const right = card.right - tint.right;
+      const text = tint.left + Number(look.paddingLeft.replace("px", ""));
+
+      if (
+        Math.abs(left - right) > 0.5 ||
+        left < 6 ||
+        Math.abs(text - thumb.left) > 0.5 ||
+        look.radius !== FIELD_RADIUS
+      ) {
+        return `the field's tint must be inset alike on both sides, as far as a field on its own card, its words under the picture's edge, its corners the field radius: ${JSON.stringify({ left, look, right, text, thumb: thumb.left })}`;
+      }
+
+      return await legible([
+        { at: field, min: WORDS_CONTRAST, what: "the description" },
+        {
+          at: windows.getByText(/^Numbers · /u).first(),
+          min: WORDS_CONTRAST,
+          what: "the window's app",
+        },
+      ]);
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "polish-details-window-card",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A row's words being typed in place: the field radius and inset details' fields have.
+    act: async (page) => {
+      await clickToEdit(page, 720, "movers");
+    },
+    check: async (page) => {
+      const field = item(page, 720).getByRole("textbox", { name: "Edit item" });
+      const look = await styleOf(field);
+
+      if (look.radius !== FIELD_RADIUS || look.paddingLeft !== FIELD_INSET) {
+        return `the row's field must have the ${FIELD_RADIUS} field radius and ${FIELD_INSET} inset: ${JSON.stringify(look)}`;
+      }
+
+      return await legible([
+        { at: field, min: WORDS_CONTRAST, what: "the words being typed" },
+        {
+          at: item(page, 720).locator("[data-details-button]"),
+          min: WORDS_CONTRAST,
+          what: "Details",
+        },
+      ]);
+    },
+    data: { view: stressView(EDIT_DOC) },
+    keepPointer: true,
+    name: "polish-row-title-field",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A linked window's ⋯ menu, its entries marked like every other menu's.
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: QUOTE_MORE }).click();
+      await page.getByRole("menuitem", { name: "Move Up" }).waitFor();
+    },
+    check: menuHasIcons,
+    data: { view: shelfView() },
+    name: "polish-window-menu",
+    page: "shelf",
+  },
+  {
+    // The Getting started ⋯ menu, marked the same way, its Remove Examples in the destructive red, at rest and highlighted.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Getting started menu" }).click();
+      await page.getByRole("menuitem", { name: "Remove Examples" }).waitFor();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        menuHasIcons,
+        async (on) =>
+          await inRed(on.getByRole("menuitem", { name: "Remove Examples" })),
+        // Highlighted by the keys or the pointer, on its red tint, it still reads.
+        async (on) => {
+          const entry = on.getByRole("menuitem", { name: "Remove Examples" });
+
+          await entry.focus();
+          await on.waitForTimeout(200);
+
+          return await inRed(entry);
+        },
+      ]),
+    data: {
+      tutorial: tutorialView({ done: 0, examples: true }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "polish-checklist-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Add reads as adding to the item, under the fields it adds to and apart from Due.
+    act: async (page) => {
+      await details(page, 10);
+      await page
+        .getByRole("button", { name: /Add to item/u })
+        .or(page.getByRole("button", { name: "Add to item" }))
+        .scrollIntoViewIfNeeded();
+    },
+    check: async (page) => {
+      const add = page.getByRole("button", { name: "Add to item" });
+
+      if ((await add.count()) !== 1) {
+        return "no button reads and is named “Add to item”";
+      }
+
+      const windows = await boxOf(
+        page.getByRole("region", { name: "Linked windows" })
+      );
+
+      const box = await boxOf(add);
+
+      if (box.top < windows.bottom) {
+        return `Add must come after the last field it adds, Linked windows: ${JSON.stringify({ add: box.top, windows: windows.bottom })}`;
+      }
+
+      return await legible([
+        { at: add, min: WORDS_CONTRAST, what: "Add to item" },
+        {
+          at: page.getByRole("button", { name: /\. Change Due$/u }),
+          min: WORDS_CONTRAST,
+          what: "the Due chip",
+        },
+        {
+          at: page.getByRole("heading", { name: "Due" }),
+          min: WORDS_CONTRAST,
+          what: "a field's label",
+        },
+        {
+          at: page.getByRole("button", { name: "Reopen all" }),
+          min: WORDS_CONTRAST,
+          what: "Reopen all",
+        },
+        {
+          at: page
+            .getByRole("button", { name: /^Add a description of /u })
+            .first(),
+          min: WORDS_CONTRAST,
+          what: "+ Description",
+        },
+        {
+          at: page
+            .getByRole("region", { name: "Linked windows" })
+            .getByRole("button", { name: REOPEN_MARK })
+            .first()
+            .locator("svg"),
+          min: MARK_CONTRAST,
+          what: "a window's reopen mark at rest",
+        },
+        {
+          at: page.locator("[data-details] > footer"),
+          min: WORDS_CONTRAST,
+          what: "when it was added",
+        },
+      ]);
+    },
+    data: { view: shelfView() },
+    layoutCheck: true,
+    name: "polish-details-add",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 const ignore = (): void => undefined;
 
 /**
@@ -11811,7 +12615,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Description/u }).waitFor();
     },
     data: { view: shelfView() },
@@ -11821,7 +12625,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       // Focus moves into the new step once the menu has closed.
       await page.waitForFunction(
@@ -11852,7 +12656,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11869,7 +12673,7 @@ const SCENES: readonly Scene[] = [
     // A click on Add step while a new step is still blank: the blank one goes once the click is done, not under the pointer, so the click adds a step.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11899,7 +12703,7 @@ const SCENES: readonly Scene[] = [
     // A press on Add step, then Shift+Tab back into the blank step before the release elsewhere: the step the keyboard is in stays.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -11934,7 +12738,7 @@ const SCENES: readonly Scene[] = [
     // A press on Add step, then Shift+Tab back into the blank step, typing in it, and Tab away before the release elsewhere: the typed step stays.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -12239,7 +13043,7 @@ const SCENES: readonly Scene[] = [
     // Description added and not typed yet: its placeholder says what goes there.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Description/u }).click();
       await page.waitForFunction(
         () =>
@@ -12293,7 +13097,7 @@ const SCENES: readonly Scene[] = [
     // Next steps added from Add and left untyped: no blank step and no empty box, only Add step.
     act: async (page) => {
       await details(page, 12);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Next steps/u }).click();
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Step 1"
@@ -12464,7 +13268,7 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await details(page, 13);
-      await page.getByRole("button", { name: "Add a field" }).click();
+      await page.getByRole("button", { name: "Add to item" }).click();
       await page.getByRole("menuitem", { name: /^Due/u }).click();
       await page.getByRole("menuitem", { name: "Pick a date…" }).click();
       await calendar(page).waitFor();
@@ -14393,7 +15197,7 @@ const SCENES: readonly Scene[] = [
         })
         .click();
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { name: "Add a field" }).waitFor();
+      await page.getByRole("button", { name: "Add to item" }).waitFor();
       await page.waitForTimeout(500);
 
       const asked = await tutorialAsks(page);
@@ -14436,7 +15240,7 @@ const SCENES: readonly Scene[] = [
         })
         .click();
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { name: "Add a field" }).waitFor();
+      await page.getByRole("button", { name: "Add to item" }).waitFor();
       await page.getByRole("button", { name: "Back to the list" }).focus();
       await page.evaluate(
         `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ active: grantedHint(DETAILS_HINT), checklist: false, examples: true }))})`
@@ -16558,6 +17362,7 @@ const SCENES: readonly Scene[] = [
   ...ATTACHMENT_SCENES,
   ...KEEPS_PLACE_SCENES,
   ...SETTINGS_SCENES,
+  ...POLISH_SCENES,
   ...SPACE_SCENES,
 ];
 

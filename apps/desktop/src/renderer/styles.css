@@ -7,8 +7,21 @@
   --color-granted: var(--granted);
 }
 
+/*
+ * The light shelf sits on the macOS material (about #ececee), greyer than the
+ * white page the shared palette is tuned for: quiet words, the pin's ink on
+ * its tint, and the destructive red on a highlighted menu entry's red tint go
+ * a step darker to keep 4.5:1 there. Not on .dark, which
+ * shares the root element and comes earlier, from the shared sheet.
+ */
 :root {
   --granted: oklch(0.508 0.118 165.612);
+}
+
+:root:not(.dark) {
+  --muted-foreground: oklch(0.52 0 0);
+  --pin-ink: oklch(0.47 0.134 242.749);
+  --destructive: oklch(0.52 0.22 27.325);
 }
 
 .dark {

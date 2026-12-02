@@ -9,7 +9,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { NoticeCorner, ToastView } from "@shared/contracts";
-import { bindingText } from "@shared/keybindings";
+import { bindingText, tapOf } from "@shared/keybindings";
 import { WHY_MAX } from "@shared/pill";
 import { useEffect, useRef } from "react";
 
@@ -83,6 +83,40 @@ const PlainNotice = ({ view }: { readonly view: NoticeView }) => {
 };
 
 /**
+ * A pill with a control at its end, the capture notice's Why or Try again or
+ * the recall pill's ×: one row, the words, a short rule, then the control in
+ * plain muted ink with no chip behind it. Words and control each reach the
+ * pill's edges, so a click anywhere lands on one of them. Pointing at the
+ * words tints the whole pill, as a click on them opens the shelf.
+ */
+const OFFER_PILL =
+  "has-[>button:first-child:hover]:bg-accent gap-0 p-0 font-medium";
+
+const OFFER_WORDS =
+  "flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch py-1.5 pr-2.5 pl-3 text-left";
+
+const OFFER_RULE = (
+  <span aria-hidden="true" className="bg-border h-3.5 w-px shrink-0" />
+);
+
+const OFFER_ACTION =
+  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex shrink-0 cursor-default items-center gap-1.5 self-stretch rounded-full py-1.5 pr-3 pl-2.5 whitespace-nowrap outline-none focus-visible:ring-2";
+
+/**
+ * The capture keys as the offer shows them: double Shift in its glyphs on
+ * every system, so the pill reads alike on macOS and Windows, and any other
+ * keys the system's way. Windows has no glyph for Ctrl, Alt or Win, so a
+ * double tap of one reads "Ctrl Ctrl" there, as Keyboard Shortcuts writes it.
+ */
+const shownKeys = (binding: string): string => {
+  const tap = tapOf(binding);
+
+  return tap === null || (tap !== "Shift" && !isMac)
+    ? bindingText(binding, isMac)
+    : bindingText(binding, true).replaceAll(" ", "");
+};
+
+/**
  * A notice with an offer at its end, which the capture keys pressed again
  * take too; the offer names them, and no key when there are none. After a
  * capture its words open the shelf and Why opens the why field. When the why
@@ -97,6 +131,7 @@ const OfferNotice = ({
   readonly view: NoticeView;
 }) => {
   const again = offer === "again";
+  const label = again ? "Try again" : "Why";
 
   const keys =
     view.captureKeys === null ? null : bindingText(view.captureKeys, isMac);
@@ -107,14 +142,15 @@ const OfferNotice = ({
     <div
       className={cn(
         NOTICE_CLASS,
-        "animate-in fade-in-0 zoom-in-95 gap-0 p-0 font-medium duration-150"
+        OFFER_PILL,
+        "animate-in fade-in-0 zoom-in-95 duration-150"
       )}
       key={view.seq}
       role={again ? "alert" : undefined}
       {...hover}
     >
       <button
-        className="hover:bg-accent flex min-w-0 flex-1 cursor-default items-center gap-2 rounded-l-2xl py-1.5 pr-2 pl-3 text-left"
+        className={OFFER_WORDS}
         onClick={() => {
           api.open(view.seq);
         }}
@@ -126,8 +162,10 @@ const OfferNotice = ({
           {view.title}
         </span>
       </button>
+      {OFFER_RULE}
       <button
-        className="hover:bg-accent text-muted-foreground hover:text-foreground flex shrink-0 cursor-default items-center gap-1 self-stretch rounded-r-2xl border-l py-1.5 pr-3 pl-2"
+        aria-label={`${label}${hint}`}
+        className={OFFER_ACTION}
         onClick={() => {
           api.why(view.seq);
         }}
@@ -138,11 +176,14 @@ const OfferNotice = ({
         }
         type="button"
       >
-        {again ? "Try again" : "Why"}
-        {keys === null ? null : (
-          <span aria-hidden="true" className="text-xs tracking-tight">
-            {keys}
-          </span>
+        {label}
+        {view.captureKeys === null ? null : (
+          <kbd
+            aria-hidden="true"
+            className="text-muted-foreground font-sans text-xs tracking-tight"
+          >
+            {shownKeys(view.captureKeys)}
+          </kbd>
         )}
       </button>
     </div>
@@ -276,15 +317,14 @@ const RecallPill = ({ view }: { readonly view: RecallView }) => (
   <div
     className={cn(
       NOTICE_CLASS,
-      "animate-in fade-in-0 gap-0 p-0 font-medium duration-300",
-      // Pointing at the words tints the whole pill, × included: × has no fill of its own.
-      "has-[>button:first-child:hover]:bg-accent"
+      OFFER_PILL,
+      "animate-in fade-in-0 duration-300"
     )}
     key={view.seq}
     {...hover}
   >
     <button
-      className="flex min-w-0 flex-1 cursor-default items-center gap-2 rounded-l-2xl py-1.5 pr-2 pl-3 text-left"
+      className={OFFER_WORDS}
       // Names the place, as the tooltip does: "12 items from Figma – Login".
       aria-label={fromPlace(view)}
       onClick={() => {
@@ -300,9 +340,10 @@ const RecallPill = ({ view }: { readonly view: RecallView }) => (
       />
       <span className="truncate">{fromHere(view.count)}</span>
     </button>
+    {OFFER_RULE}
     <button
       aria-label="Don’t show for this place again"
-      className="hover:bg-accent text-muted-foreground hover:text-foreground flex shrink-0 cursor-default items-center rounded-r-2xl py-1.5 pr-2.5 pl-1.5"
+      className={OFFER_ACTION}
       onClick={() => {
         api.dismiss(view.seq);
       }}
