@@ -117,14 +117,17 @@ const searchIfRowLeaves = (row: Element): void => {
  * Focus on an item's row itself, where Return edits, Space checks off and ⌫
  * deletes. False when the row is gone or hidden. The row can leave the
  * search's results after it took the keyboard (`searchIfRowLeaves`).
+ * `byKey` says a key sent the keyboard here, so the row shows that it has
+ * it: the browser shows it by itself only after a key pressed without ⌘ or
+ * Ctrl, which ⌘↩ is not.
  */
-export const focusRow = (row: Element | null): boolean => {
+export const focusRow = (row: Element | null, byKey = false): boolean => {
   const target =
     row?.querySelector<HTMLElement>("[data-row-keys]") ??
     row?.querySelector<HTMLElement>("[data-details-button]") ??
     null;
 
-  target?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true, ...(byKey && { focusVisible: true }) });
 
   const focused = target !== null && document.activeElement === target;
 
@@ -161,8 +164,8 @@ export const focusRowLater = (id: string): void => {
  * Focus on the row, else on the search field: an edit can take away the
  * row's match, and the search is where the keyboard was before the results.
  */
-export const focusRowOrSearch = (row: Element | null): void => {
-  if (!focusRow(row)) {
+export const focusRowOrSearch = (row: Element | null, byKey = false): void => {
+  if (!focusRow(row, byKey)) {
     focusSearch();
   }
 };
@@ -170,7 +173,7 @@ export const focusRowOrSearch = (row: Element | null): void => {
 /**
  * `focusRowOrSearch` a frame on, once the field that had the keyboard is
  * gone, and only if nothing took the keyboard meanwhile: a Tab or click
- * before that frame keeps it where it went.
+ * before that frame keeps it where it went. A key ended the field's edit.
  */
 export const focusRowOrSearchLater = (row: Element | null): void => {
   const from = document.activeElement;
@@ -179,7 +182,7 @@ export const focusRowOrSearchLater = (row: Element | null): void => {
     const now = document.activeElement;
 
     if (now === null || now === document.body || now === from) {
-      focusRowOrSearch(row);
+      focusRowOrSearch(row, true);
     }
   });
 };
