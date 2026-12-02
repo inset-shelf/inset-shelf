@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { CODE_EDITORS } from "./code-editors";
 import { resolveShortcuts } from "./keybindings";
 import {
   isAppChord,
@@ -162,6 +163,41 @@ describe(sectionMenu, () => {
     ).toMatchObject({ enabled: false, label: "Delete Section" });
   });
 });
+
+/** What the menu of a ChatGPT item offers to open on Windows, by what the item kept and whether chats are looked up. */
+const chatGptOpenEntry = (
+  chatLookups: boolean,
+  context: {
+    readonly title: string | null;
+    readonly url?: string;
+    readonly appLink?: string;
+  }
+) => {
+  const [item] = doc.items;
+
+  if (item?.kind !== "text") {
+    throw new Error("missing item");
+  }
+
+  return itemMenu(
+    {
+      ...item,
+      context: {
+        app: "ChatGPT",
+        appLink: context.appLink ?? null,
+        code: null,
+        title: context.title,
+        url: context.url ?? null,
+      },
+    },
+    doc,
+    false,
+    "row",
+    resolveShortcuts({}, false),
+    CODE_EDITORS,
+    chatLookups
+  ).find((each) => each.kind === "choice" && each.choice.kind === "openSource");
+};
 
 describe(itemMenu, () => {
   it("names the actions for the item's kind and state", () => {
@@ -347,36 +383,41 @@ describe(itemMenu, () => {
     expect(from("Zen", null)).toBeUndefined();
   });
 
-  it("offers ChatGPT elsewhere than macOS for an item kept without a link, found by its title", () => {
-    const [item] = doc.items;
+  describe("a ChatGPT item kept without a link, elsewhere than macOS", () => {
+    const THREAD = "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07";
 
-    if (item?.kind !== "text") {
-      throw new Error("missing item");
-    }
-
-    const entry = (title: string | null) =>
-      itemMenu(
-        {
-          ...item,
-          context: {
-            app: "ChatGPT",
-            appLink: null,
-            code: null,
-            title,
-            url: null,
-          },
-        },
-        doc,
-        false
-      ).find(
-        (each) => each.kind === "choice" && each.choice.kind === "openSource"
-      );
-
-    expect(entry("Chat")).toMatchObject({
-      accelerator: "CommandOrControl+O",
-      label: "Open in ChatGPT",
+    it("offers ChatGPT, found by the item's title, while chat lookups are on", () => {
+      expect(chatGptOpenEntry(true, { title: "Chat" })).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open in ChatGPT",
+      });
+      expect(chatGptOpenEntry(true, { title: null })).toBeUndefined();
     });
-    expect(entry(null)).toBeUndefined();
+
+    it("offers nothing to open while chat lookups are off, when its title finds no thread", () => {
+      expect(chatGptOpenEntry(false, { title: "Chat" })).toBeUndefined();
+    });
+
+    it("offers its saved page while chat lookups are off", () => {
+      expect(
+        chatGptOpenEntry(false, {
+          title: "Chat",
+          url: "https://chatgpt.com/c/chat",
+        })
+      ).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open Page",
+      });
+    });
+
+    it("offers ChatGPT at its own link while chat lookups are off", () => {
+      expect(
+        chatGptOpenEntry(false, { appLink: THREAD, title: "Chat" })
+      ).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open in ChatGPT",
+      });
+    });
   });
 
   it("offers a desktop app elsewhere than macOS only with a link to open at", () => {
@@ -742,6 +783,32 @@ describe(pressesAccelerator, () => {
     ).toBeFalsy();
     expect(
       pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
+    ).toBeFalsy();
+  });
+
+  it("takes + typed with Shift for a saved Plus key, as Windows records Ctrl+Plus and its menu answers it", () => {
+    const shifted = {
+      ...press("+", { ctrlKey: true, shiftKey: true }),
+      code: "Equal",
+    };
+
+    const keypad = { ...press("+", { ctrlKey: true }), code: "NumpadAdd" };
+    const equal = { ...press("=", { ctrlKey: true }), code: "Equal" };
+
+    expect(
+      pressesAccelerator(shifted, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(equal, "CommandOrControl+Plus", false)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(shifted, "Shift+CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "Shift+CommandOrControl+Plus", false)
     ).toBeFalsy();
   });
 });
