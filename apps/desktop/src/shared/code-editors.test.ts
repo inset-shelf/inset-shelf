@@ -564,6 +564,14 @@ describe(codeWay, () => {
   it("knows only the editors it is given", () => {
     expect(codeWay("Code", at("/Users/anna/p/a.ts"), [])).toBeNull();
   });
+
+  it.each([
+    ["a share", "//fileserver/share/proj/a.ts"],
+    ["a share's workspace file", "//fileserver/share/proj/all.code-workspace"],
+    ["a share written with backslashes", "\\\\fileserver\\share\\proj\\a.ts"],
+  ])("has no way to a file on %s, which main opens nothing for", (_, file) => {
+    expect(codeWay("Code", at(file))).toBeNull();
+  });
 });
 
 describe(codeAction, () => {

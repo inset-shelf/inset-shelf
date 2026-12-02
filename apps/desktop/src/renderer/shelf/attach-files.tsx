@@ -18,8 +18,18 @@ const api = shelfBridge();
 
 const TOO_MANY = `Drop or paste up to ${DROPPED_PATHS_MAX} files at a time.`;
 
+/** Names the files left out because they are on a network share: main was never asked about them, and their bytes stay unread. */
+const sayRefused = (names: readonly string[] = []): void => {
+  if (names.length > 0) {
+    toast.error(
+      names.map((name) => `${name} isn’t a file on this computer.`).join(" "),
+      { duration: NOTICE_MS }
+    );
+  }
+};
+
 /** Files dropped or pasted in: by path when they have one, else as image bytes (an image copied from a page). Main's notice says how it went once they are on disk. */
-const addDataFiles = async (files: readonly File[]): Promise<void> => {
+export const addDataFiles = async (files: readonly File[]): Promise<void> => {
   // Main takes no more than this at once.
   if (files.length > DROPPED_PATHS_MAX) {
     toast.error(`Nothing was added. ${TOO_MANY}`, { duration: NOTICE_MS });
@@ -27,7 +37,11 @@ const addDataFiles = async (files: readonly File[]): Promise<void> => {
     return;
   }
 
-  if ((await addFiles(files)) !== null) {
+  const added = await addFiles(files);
+
+  if (added !== null) {
+    sayRefused(added.refused);
+
     return;
   }
 
@@ -53,6 +67,8 @@ const attachDataFiles = async (
   const added = await addFilesTo(id, files);
 
   if (added !== null) {
+    sayRefused(added.refused);
+
     return added;
   }
 
