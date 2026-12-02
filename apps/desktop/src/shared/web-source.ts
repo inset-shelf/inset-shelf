@@ -294,13 +294,16 @@ export const openingApp = (
 /**
  * The title to find a ChatGPT thread by when the item opens in no app
  * otherwise: on Windows an item kept without a link to its thread, as an
- * older build kept them. Null for every other item.
+ * older build kept them. Null for every other item, and for every item
+ * while `chatLookups` is off, when no thread is looked up.
  */
 export const chatGptTitleToFind = (
   source: (AppSource & { readonly title: string | null }) | null,
   anyApp: boolean,
+  chatLookups: boolean,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): string | null =>
+  chatLookups &&
   source !== null &&
   desktopApp(source.app) === "ChatGPT" &&
   openingApp(source, anyApp, editors) === null
@@ -309,15 +312,20 @@ export const chatGptTitleToFind = (
 
 /**
  * The app the shelf offers to open an item in: where `openingApp` opens it,
- * or ChatGPT for an item whose thread main finds by its title.
+ * or ChatGPT for an item whose thread main finds by its title. Only while
+ * `chatLookups` is on does main look, so only then is that offered: with it
+ * off the item's page is what opens, when it has one.
  */
 export const sourceApp = (
   source: (AppSource & { readonly title: string | null }) | null,
   anyApp: boolean,
+  chatLookups: boolean,
   editors: readonly CodeEditor[] = CODE_EDITORS
 ): string | null =>
   openingApp(source, anyApp, editors) ??
-  (chatGptTitleToFind(source, anyApp, editors) === null ? null : "ChatGPT");
+  (chatGptTitleToFind(source, anyApp, chatLookups, editors) === null
+    ? null
+    : "ChatGPT");
 
 export interface SourceLabel {
   /** A site the shelf knows, shown with its mark. */
