@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createScreenshotTaker } from "./take-screenshot";
+import { rawFormat } from "./clipboard-privacy";
+import { createScreenshotTaker, readTakenSnip } from "./take-screenshot";
 import type { ScreenshotTakerSeams } from "./take-screenshot";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
@@ -203,5 +204,47 @@ describe(createScreenshotTaker, () => {
 
     await expect(take(s)).resolves.toBeNull();
     expect(s.run).not.toHaveBeenCalled();
+  });
+});
+
+/** A Windows DWORD of 1, as a clipboard format holds it: clipboard history and the cloud clipboard may take the copy. */
+const allowed = (): Blob => new Blob([new Uint8Array([1, 0, 0, 0])]);
+
+/** The clipboard after a snip, as Electron lists it: the PNG beside what Windows adds to every snip, and `more` formats beside those. */
+const snipBoard =
+  (more: readonly string[] = []) =>
+  async () => {
+    const values = new Map<string, Blob>([
+      ["image/png", new Blob([PNG])],
+      [rawFormat("DataObject"), new Blob(["ole"])],
+      [rawFormat("Ole Private Data"), new Blob(["ole"])],
+      [rawFormat("CanIncludeInClipboardHistory"), allowed()],
+      [rawFormat("CanUploadToCloudClipboard"), allowed()],
+      ...more.map((type) => [type, new Blob(["more"])] as const),
+    ]);
+
+    return await Promise.resolve([
+      {
+        getType: async (type: string) =>
+          await Promise.resolve(values.get(type) ?? new Blob([])),
+        types: [...values.keys()],
+      },
+    ]);
+  };
+
+const atChange = async () => await Promise.resolve(6);
+
+describe(readTakenSnip, () => {
+  it("reads the snip Quick Capture asked for, with the formats Windows adds to every snip beside it", async () => {
+    await expect(
+      readTakenSnip(6, snipBoard(), atChange)
+    ).resolves.toStrictEqual(PNG);
+  });
+
+  it("leaves a picture that comes with anything else, as an image copied from an app does, and a clipboard that moved on", async () => {
+    await expect(
+      readTakenSnip(6, snipBoard(["text/html"]), atChange)
+    ).resolves.toBeNull();
+    await expect(readTakenSnip(5, snipBoard(), atChange)).resolves.toBeNull();
   });
 });

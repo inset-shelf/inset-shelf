@@ -199,6 +199,7 @@ vi.mock("electron", () => ({
   },
   BrowserWindow: electronState.FakeWindow,
   screen: {
+    getAllDisplays: () => [{ workArea: electronState.workArea }],
     getCursorScreenPoint: () => electronState.cursor,
     getDisplayMatching: () => ({ workArea: electronState.workArea }),
     getDisplayNearestPoint: () => ({ workArea: electronState.workArea }),

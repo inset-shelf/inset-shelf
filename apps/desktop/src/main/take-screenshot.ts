@@ -9,8 +9,8 @@ import { promisify } from "node:util";
 import { clipboard, shell } from "electron";
 import { z } from "zod";
 
-import type { ClipboardSequence } from "./clipboard-privacy";
-import { readScreenshotPng } from "./screenshot-clipboard";
+import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
+import { readSnipPng } from "./screenshot-clipboard";
 
 const ExitError = z.object({
   code: z.number().int(),
@@ -152,20 +152,32 @@ export const createScreenshotTaker = (
   };
 };
 
+/**
+ * The PNG of the snip Quick Capture asked Windows for, while the clipboard
+ * holds change `expected`, read as the watcher reads a snip (`readSnipPng`):
+ * beside nothing but what Windows adds to every one. Null when it holds
+ * none, is private, or moved on.
+ */
+export const readTakenSnip = async (
+  expected: number,
+  read: () => Promise<readonly MarkedItem[]>,
+  sequence: ClipboardSequence
+): Promise<Uint8Array | null> => {
+  const blob = await readSnipPng(expected, read, sequence);
+
+  return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
+};
+
 /** The app's own taker, on the real platform. */
 export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
   createScreenshotTaker({
     clipboard: {
-      readPng: async (expected) => {
-        const blob = await readScreenshotPng(
+      readPng: async (expected) =>
+        await readTakenSnip(
           expected,
           async () => await clipboard.read(),
-          sequence,
-          true
-        );
-
-        return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
-      },
+          sequence
+        ),
       sequence,
     },
     openExternal: async (url) => {

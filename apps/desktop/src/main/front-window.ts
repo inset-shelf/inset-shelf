@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { CODE_EDITORS, codeEditor, codePlace } from "@shared/code-editors";
-import { rect } from "@shared/geometry";
+import { rect, workAreaOf } from "@shared/geometry";
 import type { Rect } from "@shared/geometry";
 import {
   APP_NAME_MAX,
@@ -42,6 +42,7 @@ export const frontWindowId = async (): Promise<number | null> => {
 };
 
 export interface FrontWindow {
+  /** Null for a window on no display, as a minimized one in front on Windows: there is nothing to dock beside. */
   readonly bounds: Rect<"screen"> | null;
   readonly context: ItemContext | null;
   /** One of Inset's own windows is in front, so there is nothing new to dock to. */
@@ -246,6 +247,13 @@ export const frontWindow = async (
     }
 
     const { height, width, x, y } = toDip(front.bounds);
+    const bounds = rect<"screen">(x, y, width, height);
+
+    const onDisplay =
+      workAreaOf(
+        bounds,
+        screen.getAllDisplays().map(({ workArea }) => workArea)
+      ) !== null;
 
     const owner = orNull(front.owner.name);
 
@@ -282,7 +290,7 @@ export const frontWindow = async (
     );
 
     return {
-      bounds: width > 0 && height > 0 ? rect(x, y, width, height) : null,
+      bounds: onDisplay ? bounds : null,
       context,
       own: false,
     };

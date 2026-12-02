@@ -1,5 +1,6 @@
 import type { ScreenshotView } from "@shared/contracts";
 import {
+  placeShotCard,
   rect,
   SCREENSHOT_CARD_WIDTH_DIP,
   SCREENSHOT_COMPOSER_WIDTH_DIP,
@@ -7,7 +8,6 @@ import {
   SCREENSHOT_PAD_DIP,
   SCREENSHOT_PANE_GAP_DIP,
   screenshotCardHeight,
-  screenshotWindowBounds,
 } from "@shared/geometry";
 import type { Rect } from "@shared/geometry";
 import { app, BrowserWindow, screen } from "electron";
@@ -24,7 +24,7 @@ export interface ScreenshotWindow {
   readonly webContents: WebContents;
   readonly dialogParent: BrowserWindow;
   readonly load: () => Promise<void>;
-  /** Shows the card and inline composer beside the shelf, or at the screen's bottom-right without it. */
+  /** Shows the card and inline composer beside the shelf, or in the corner of the screen under the pointer without one on a display. */
   readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
   /**
    * Changes the view while it shows, without moving or refocusing it: new
@@ -35,6 +35,8 @@ export interface ScreenshotWindow {
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   readonly isVisible: () => boolean;
   readonly isFocused: () => boolean;
+  /** Where the card is, or was last shown. */
+  readonly bounds: () => Rectangle;
   /** The pointer or the keyboard is on the card: it stays until both leave. */
   readonly hover: (on: boolean) => void;
   /** Keeps the card until it is used or dismissed. */
@@ -57,21 +59,15 @@ const ignore = (): void => undefined;
 const toRect = (bounds: Rectangle): Rect<"screen"> =>
   rect(bounds.x, bounds.y, bounds.width, bounds.height);
 
-const placement = (
-  view: ScreenshotView,
-  shelf: Rectangle | null
-): Rectangle => {
-  const { workArea } =
-    shelf === null
-      ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-      : screen.getDisplayMatching(shelf);
-
-  return screenshotWindowBounds(
+const placement = (view: ScreenshotView, shelf: Rectangle | null): Rectangle =>
+  placeShotCard(
     screenshotCardHeight(view.widthPx, view.heightPx),
     shelf === null ? null : toRect(shelf),
-    toRect(workArea)
+    screen.getAllDisplays().map(({ workArea }) => toRect(workArea)),
+    toRect(
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    )
   );
-};
 
 /**
  * A floating card with an inline composer for a new screenshot. It floats
@@ -180,6 +176,7 @@ export const createScreenshotWindow = (options: {
     allowClose: () => {
       closable = true;
     },
+    bounds: () => window.getBounds(),
     dialogParent: window,
     hide,
     hold: clock.hold,

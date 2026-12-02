@@ -69,8 +69,9 @@ const centredTop = (top: number, extent: number, height: number): number =>
 /**
  * Docks the shelf to the window in front: beside its right edge, else beside
  * its left edge, else inside its right edge when it fills the screen. It is
- * centred on the window's height and kept on screen. Without a window it
- * opens at the right of the work area, centred on its height. It is always
+ * centred on the window's height and kept inside the work area, wherever the
+ * window is. Without a window it opens at the right of the work area, centred
+ * on its height. It is always
  * SHELF_HEIGHT_DIP tall, less the gaps on a screen too short for that. `frameInset` is the invisible border included
  * in the target's bounds, so the visible gap stays SHELF_GAP_DIP.
  */
@@ -108,11 +109,13 @@ export const dockShelf = (
   const beside = target.x + target.width - frameInset + SHELF_GAP_DIP;
   const before = target.x + frameInset - width - SHELF_GAP_DIP;
 
-  if (beside + width <= right) {
+  const fits = (x: number): boolean => x >= workArea.x && x + width <= right;
+
+  if (fits(beside)) {
     return rect(beside, y, width, height);
   }
 
-  if (before >= workArea.x) {
+  if (fits(before)) {
     return rect(before, y, width, height);
   }
 
@@ -157,6 +160,55 @@ export const dockedBeside = (
     shelf.x === target.x + target.width + SHELF_GAP_DIP &&
     Math.abs(shelf.y - top) <= DOCK_TOLERANCE_DIP &&
     shelf.height === height
+  );
+};
+
+const sharedArea = (a: Rect<"screen">, b: Rect<"screen">): number =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+/**
+ * The work area a window shows on, the one that holds most of it. Null when
+ * it is on none: Windows parks a minimized window near (-32000, -32000), and
+ * it can still be the one in front.
+ */
+export const workAreaOf = (
+  bounds: Rect<"screen">,
+  workAreas: readonly Rect<"screen">[]
+): Rect<"screen"> | null => {
+  let most: Rect<"screen"> | null = null;
+  let area = 0;
+
+  for (const workArea of workAreas) {
+    const overlap = sharedArea(bounds, workArea);
+
+    if (overlap > area) {
+      most = workArea;
+      area = overlap;
+    }
+  }
+
+  return most;
+};
+
+/**
+ * The screenshot card's window beside the shelf, on the work area the shelf
+ * shows on (`screenshotWindowBounds`). With no shelf, or one on no display,
+ * it sits in the bottom right corner of `pointerArea`, the work area under
+ * the pointer.
+ */
+export const placeShotCard = (
+  cardHeight: number,
+  shelf: Rect<"screen"> | null,
+  workAreas: readonly Rect<"screen">[],
+  pointerArea: Rect<"screen">
+): Rect<"screen"> => {
+  const shelfArea = shelf === null ? null : workAreaOf(shelf, workAreas);
+
+  return screenshotWindowBounds(
+    cardHeight,
+    shelfArea === null ? null : shelf,
+    shelfArea ?? pointerArea
   );
 };
 

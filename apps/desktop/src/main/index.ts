@@ -579,8 +579,8 @@ const pad = (value: number): string => String(value).padStart(2, "0");
 /** Named like the system names its own: "Screenshot 2026-10-23 at 21.03.46.png" on macOS, "Screenshot 2026-10-23 210346.png" on Windows. */
 /** The newest screenshot on its card, with what dragging it out needs. */
 interface CardShot extends Shot {
-  /** The name macOS saved the screenshot under, else Screenshot.png: the card's drag hands out a PNG named after it. */
-  readonly name: string;
+  /** The name the system saved the screenshot under, else Screenshot.png: the card's drag hands out a PNG named after it. A Windows snip can get its file after its card. */
+  name: string;
   readonly image: NativeImage;
   /** Names its picture for the card's page, and for no other. */
   readonly token: string;
@@ -1536,33 +1536,50 @@ const start = async (): Promise<void> => {
 
   let shotSeq = 0;
 
-  // Until when a screenshot taken from Quick Capture is still being saved: its file, on Windows, is no card.
+  // Until when a screenshot taken from Quick Capture is still being saved: its snip, on Windows, is no card.
   let cardsHeldUntil = 0;
 
-  const screenshots = createScreenshotWatcher((image, file) => {
-    if (
-      !settings.current().screenshotCards ||
-      Date.now() < cardsHeldUntil ||
-      screenshotCard.isCaptioned()
-    ) {
-      return;
-    }
+  const screenshots = createScreenshotWatcher({
+    onSaved: (image, file) => {
+      const shot = shotSaves.shot();
 
-    shotSeq += 1;
+      // The card stays as it is, with whatever the user did with it; only a drag out of it is named anew.
+      if (shot?.image === image) {
+        shot.name = path.basename(file);
+      }
+    },
+    onScreenshot: (image, file) => {
+      if (
+        !settings.current().screenshotCards ||
+        Date.now() < cardsHeldUntil ||
+        screenshotCard.isCaptioned()
+      ) {
+        return;
+      }
 
-    const { height, width } = image.getSize();
+      shotSeq += 1;
 
-    shotSaves.show({
-      heightPx: height,
-      image,
-      name: file === null ? "Screenshot.png" : path.basename(file),
-      png: image.toPNG(),
-      seq: shotSeq,
-      token: randomUUID().replaceAll("-", ""),
-      widthPx: width,
-    });
-    e2eLog("screenshotShown");
-  }, clipboardSequence.read);
+      const { height, width } = image.getSize();
+
+      shotSaves.show({
+        heightPx: height,
+        image,
+        name: file === null ? "Screenshot.png" : path.basename(file),
+        png: image.toPNG(),
+        seq: shotSeq,
+        token: randomUUID().replaceAll("-", ""),
+        widthPx: width,
+      });
+
+      const bounds = screenshotCard.bounds();
+
+      e2eLog("screenshotShown", {
+        bounds,
+        workArea: screen.getDisplayMatching(bounds).workArea,
+      });
+    },
+    sequence: clipboardSequence.read,
+  });
 
   handleInsetProtocol({
     // Only images are shown in the shelf; other attached files are never served to a page.
