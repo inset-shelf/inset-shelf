@@ -630,6 +630,58 @@ describe(hereWith, () => {
     expect(hereWith(opening(doc), doc)).toStrictEqual(opening(doc).here);
   });
 
+  it("counts no item of the opening's own once it is archived, down to none, and counts it again once it is restored", () => {
+    const doc = shelf();
+    const open = opening(doc);
+    const [first, ...rest] = open.here.ids;
+
+    expect(first).toBeDefined();
+    expect(rest).not.toHaveLength(0);
+
+    const one =
+      first === undefined
+        ? doc
+        : applyOp(doc, { ids: [first], type: "archive" }, env(70), []).doc;
+
+    const all = applyOp(
+      doc,
+      { ids: [...open.here.ids], type: "archive" },
+      env(70),
+      []
+    ).doc;
+
+    const restored = applyOp(
+      all,
+      { ids: [...open.here.ids], type: "unarchive" },
+      env(70),
+      []
+    ).doc;
+
+    expect(hereWith(open, one).ids).toStrictEqual(rest);
+    expect(hereWith(open, all).ids).toStrictEqual([]);
+    expect(hereWith(open, restored).ids).toStrictEqual(open.here.ids);
+  });
+
+  it("keeps an item of the opening's own that is checked off while another is archived", () => {
+    const doc = shelf();
+    const open = opening(doc);
+    const [first, second] = open.here.ids;
+
+    expect(second).toBeDefined();
+
+    const checked =
+      first === undefined
+        ? doc
+        : applyOp(doc, { id: first, type: "toggleDone" }, env(70), []).doc;
+
+    const archived =
+      second === undefined
+        ? checked
+        : applyOp(checked, { ids: [second], type: "archive" }, env(70), []).doc;
+
+    expect(hereWith(open, archived).ids).toStrictEqual([first]);
+  });
+
   it("keeps a note typed under the chip once it is checked off, as it keeps the opening's own items", () => {
     const doc = shelf();
     const open = opening(doc);
