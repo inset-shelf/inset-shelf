@@ -15821,7 +15821,17 @@ const archiveCardClickCheck = async (page: Page): Promise<string | null> => {
   const anyOpen = async (): Promise<number> =>
     await page.locator("[data-archive-open]").count();
 
-  await archiveCard(page, 13).locator("[data-archive-preview]").click();
+  // Low on the picture: the card's Restore and ⋯, shown on hover, cover its top.
+  const picture = archiveCard(page, 13).locator("[data-archive-preview]");
+  const pictureBox = await picture.boundingBox();
+
+  if (pictureBox === null) {
+    return "the closed archived card's picture must show";
+  }
+
+  await picture.click({
+    position: { x: pictureBox.width / 2, y: pictureBox.height - 6 },
+  });
   await page.waitForTimeout(150);
 
   if (!(await archiveOpen(page, 13))) {
