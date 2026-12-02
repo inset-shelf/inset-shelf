@@ -85,17 +85,11 @@ const windowsClipboard = (
 
   return seams({
     clipboard: {
-      // What a look at the clipboard alone tells: its count, and the owner then.
-      change: () => {
-        const newest = changes.findLast(([at]) => at <= now());
-
-        return { owner: newest?.[2] ?? null, seq: newest?.[1] ?? 5 };
-      },
       changes: () => ({
         changes: listening
-          ? changes
-              .filter(([at]) => at + lag <= now())
-              .map(([at, seq, owner]) => ({ at, owner, seq }))
+          ? changes.flatMap(([at, seq, owner]) =>
+              at + lag <= now() ? [{ at, owner, seq }] : []
+            )
           : null,
         seq: changes.findLast(([at]) => at <= now())?.[1] ?? 5,
       }),
