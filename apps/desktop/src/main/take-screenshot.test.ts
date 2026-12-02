@@ -22,7 +22,7 @@ const seams = (
   overrides: Partial<ScreenshotTakerSeams> = {}
 ): ScreenshotTakerSeams => ({
   clipboard: {
-    change: () => ({ owner: null, seq: 1 }),
+    changes: () => ({ changes: [], seq: 1 }),
     readPng: () => null,
   },
   openExternal: vi.fn<(url: string) => void>(),
@@ -61,31 +61,49 @@ const take = async (s: ScreenshotTakerSeams) => {
   return png;
 };
 
-/** One look at the Windows clipboard: its change count, and the program that owns it then, or null when Windows names none. */
-type Look = readonly [seq: number, owner: string | null];
+/** One change of the Windows clipboard: when it came, in ms after the snip opened (before it when negative), its count, and the program Windows names for it, or null. */
+type Change = readonly [at: number, seq: number, owner: string | null];
 
-/** A Windows clipboard that is `looks`' next at each poll, and its last from then on; `pictures` are the counts that hold a picture read as a snip's. */
+interface Listener {
+  /** Whether the helper's listener started. */
+  readonly listening?: boolean;
+  /** How long after a change the listener has it recorded. */
+  readonly lag?: number;
+}
+
+/**
+ * A Windows clipboard that `changes` change as the clock passes them, at
+ * count 5 before the first; `pictures` are the counts that hold a picture
+ * read as a snip's.
+ */
 const windowsClipboard = (
-  looks: readonly Look[],
-  pictures: readonly number[]
+  changes: readonly Change[],
+  pictures: readonly number[],
+  { lag = 0, listening = true }: Listener = {}
 ): ScreenshotTakerSeams => {
-  let polls = 0;
-  let look: Look = looks[0] ?? [0, null];
+  const { now, wait } = clock();
 
   return seams({
     clipboard: {
+      // What a look at the clipboard alone tells: its count, and the owner then.
       change: () => {
-        look = looks[polls] ?? look;
-        polls += 1;
+        const newest = changes.findLast(([at]) => at <= now());
 
-        const [seq, owner] = look;
-
-        return { owner, seq };
+        return { owner: newest?.[2] ?? null, seq: newest?.[1] ?? 5 };
       },
+      changes: () => ({
+        changes: listening
+          ? changes
+              .filter(([at]) => at + lag <= now())
+              .map(([at, seq, owner]) => ({ at, owner, seq }))
+          : null,
+        seq: changes.findLast(([at]) => at <= now())?.[1] ?? 5,
+      }),
       readPng: (at) => (pictures.includes(at) ? PNG : null),
     },
+    now,
     platform: "win32",
-    ...clock(),
+    wait,
   });
 };
 
@@ -165,14 +183,7 @@ describe(createScreenshotTaker, () => {
   });
 
   it("reads the clipboard image the Windows snip leaves", async () => {
-    const s = windowsClipboard(
-      [
-        [5, null],
-        [5, null],
-        [6, SNIPPING_TOOL],
-      ],
-      [6]
-    );
+    const s = windowsClipboard([[500, 6, SNIPPING_TOOL]], [6]);
 
     await expect(take(s)).resolves.toStrictEqual(PNG);
     expect(s.openExternal).toHaveBeenCalledWith("ms-screenclip:");
@@ -180,7 +191,7 @@ describe(createScreenshotTaker, () => {
 
   it("opens no snip on Windows when the clipboard counter can't be read", async () => {
     const s = seams({
-      clipboard: { change: () => null, readPng: () => PNG },
+      clipboard: { changes: () => null, readPng: () => PNG },
       platform: "win32",
     });
 
@@ -189,21 +200,11 @@ describe(createScreenshotTaker, () => {
   });
 
   it("gives up on Windows after 30 seconds", async () => {
-    const { now, wait } = clock();
-
-    const s = seams({
-      clipboard: {
-        change: () => ({ owner: SNIPPING_TOOL, seq: 5 }),
-        readPng: () => PNG,
-      },
-      now,
-      platform: "win32",
-      wait,
-    });
+    const s = windowsClipboard([[-300, 5, SNIPPING_TOOL]], [5]);
 
     await expect(take(s)).resolves.toBeNull();
-    expect(now()).toBeGreaterThanOrEqual(30_000);
-    expect(now()).toBeLessThan(31_000);
+    expect(s.now?.()).toBeGreaterThanOrEqual(30_000);
+    expect(s.now?.()).toBeLessThan(31_000);
   });
 
   it("keeps waiting when the clipboard changes to something that is no image", async () => {
@@ -211,11 +212,8 @@ describe(createScreenshotTaker, () => {
       take(
         windowsClipboard(
           [
-            [5, null],
-            [5, null],
-            [6, NOTEPAD],
-            [6, NOTEPAD],
-            [7, SNIPPING_TOOL],
+            [500, 6, NOTEPAD],
+            [1000, 7, SNIPPING_TOOL],
           ],
           [7]
         )
@@ -225,44 +223,23 @@ describe(createScreenshotTaker, () => {
 
   it("doubts no picture Snipping Tool put on the clipboard, so a normal snip asks nothing", async () => {
     await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [5, null],
-            [5, null],
-            [5, null],
-            [6, SNIPPING_TOOL],
-          ],
-          [6]
-        )
-      )
+      takeResult(windowsClipboard([[700, 6, SNIPPING_TOOL]], [6]))
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
   });
 
   it("doubts a picture another program copies once the snip is cancelled, though it is the clipboard's only change", async () => {
     await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [5, null],
-            [5, null],
-            [5, null],
-            [6, BROWSER],
-          ],
-          [6]
-        )
-      )
+      takeResult(windowsClipboard([[700, 6, BROWSER]], [6]))
     ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
   });
 
-  it("doubts a picture copied under no program's name when Snipping Tool put none there before it", async () => {
+  it("doubts a picture copied under no program's name after a change Snipping Tool made before the snip opened", async () => {
     await expect(
       takeResult(
         windowsClipboard(
           [
-            [5, SNIPPING_TOOL],
-            [5, SNIPPING_TOOL],
-            [6, null],
+            [-300, 5, SNIPPING_TOOL],
+            [300, 6, null],
           ],
           [6]
         )
@@ -275,9 +252,8 @@ describe(createScreenshotTaker, () => {
       takeResult(
         windowsClipboard(
           [
-            [5, null],
-            [6, SNIPPING_TOOL],
-            [7, null],
+            [300, 6, SNIPPING_TOOL],
+            [1000, 7, null],
           ],
           [7]
         )
@@ -285,15 +261,56 @@ describe(createScreenshotTaker, () => {
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
   });
 
+  it("doubts no snip whose two changes both come between two looks at the clipboard", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [300, 6, SNIPPING_TOOL],
+            [480, 7, null],
+          ],
+          [7]
+        )
+      )
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts a picture copied under no program's name seconds after a change of Snipping Tool's that gave none", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [300, 6, SNIPPING_TOOL],
+            [5000, 7, null],
+          ],
+          [7]
+        )
+      )
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
+  it("doubts a picture copied under no program's name when another program's change came between it and Snipping Tool's", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [300, 6, SNIPPING_TOOL],
+            [400, 7, NOTEPAD],
+            [700, 8, null],
+          ],
+          [8]
+        )
+      )
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
   it("doubts no snip taken after another copy stayed on the clipboard: Snipping Tool made it", async () => {
     await expect(
       takeResult(
         windowsClipboard(
           [
-            [5, null],
-            [6, NOTEPAD],
-            [6, NOTEPAD],
-            [7, SNIPPING_TOOL],
+            [100, 6, NOTEPAD],
+            [800, 7, SNIPPING_TOOL],
           ],
           [7]
         )
@@ -306,12 +323,35 @@ describe(createScreenshotTaker, () => {
       takeResult(
         windowsClipboard(
           [
-            [5, null],
-            [6, SNIPPING_TOOL],
-            [7, BROWSER],
+            [300, 6, SNIPPING_TOOL],
+            [600, 7, BROWSER],
           ],
           [7]
         )
+      )
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
+  it("doubts no snip looked at before the listener has its change recorded: the next look has it", async () => {
+    await expect(
+      takeResult(windowsClipboard([[490, 6, SNIPPING_TOOL]], [6], { lag: 20 }))
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts a picture whose change the listener never records, and still hands it over", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard([[700, 6, SNIPPING_TOOL]], [6], {
+          lag: Number.POSITIVE_INFINITY,
+        })
+      )
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
+  it("doubts every picture when the listener could not start, Snipping Tool's too", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard([[700, 6, SNIPPING_TOOL]], [6], { listening: false })
       )
     ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
   });
