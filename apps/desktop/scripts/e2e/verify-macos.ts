@@ -3281,6 +3281,7 @@ const main = async (): Promise<void> => {
     path.join(userData, "onboarding.json"),
     `${JSON.stringify({ status: "finished", step: { kind: "done" }, version: 2 })}\n`
   );
+  writeFileSync(path.join(userData, "settings.json"), `${JSON.stringify({ screenshotCards: true })}\n`);
   // The tutorial is done too: no examples on the shelf, no checklist, no hint over the strokes the test draws.
   writeFileSync(
     path.join(userData, "tutorial.json"),
