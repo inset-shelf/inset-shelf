@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { atLine, CodePlaceSchema, PATH_MAX, pathInProject } from "./code-place";
+import {
+  atLine,
+  CodePlaceSchema,
+  PATH_MAX,
+  pathInProject,
+  textMark,
+} from "./code-place";
 import { COLOR_HEX, isHexColor, nearestHue } from "./colors";
 import { dateText, isoDay, isValidDay, matchesDue, parseSearch } from "./due";
 import { safeFileName } from "./local-path";
@@ -1335,6 +1341,21 @@ const replaceImage = (
   };
 };
 
+/**
+ * The context of a capture whose kept text is `text`: its place in the code
+ * knows that text for its own. Not when the shelf kept only the selection's
+ * start (`clipped`): the whole of it may be nowhere in the file, so a click
+ * looks for no line.
+ */
+const withTextMark = (
+  context: ItemContext | null,
+  text: string,
+  clipped: boolean
+): ItemContext | null =>
+  context === null || context.code === null || clipped
+    ? context
+    : { ...context, code: { ...context.code, mark: textMark(text) } };
+
 /** A selection or other text from main; blank text adds nothing. */
 const addText = (
   doc: ShelfDoc,
@@ -1345,10 +1366,12 @@ const addText = (
     return unchanged(doc);
   }
 
+  const text = op.text.slice(0, TEXT_MAX);
+
   return addItem(doc, {
     ...NO_META,
     color: null,
-    context: op.context,
+    context: withTextMark(op.context, text, op.text.length > TEXT_MAX),
     createdAt: env.now().toISOString(),
     description: (op.description ?? "").trim().slice(0, DESCRIPTION_MAX),
     done: false,
@@ -1363,7 +1386,7 @@ const addText = (
             (link) => LinkSchema.safeParse(link).success
           ),
     sectionId: resolveSectionId(doc, op.sectionId),
-    text: op.text.slice(0, TEXT_MAX),
+    text,
     via: op.via,
     windows: (op.windows ?? []).slice(0, WINDOWS_MAX),
   });
