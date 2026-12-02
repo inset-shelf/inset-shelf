@@ -171,6 +171,7 @@ import {
   createMenuOpenTracker,
   holdMenuBarKeys,
 } from "./menu-open";
+import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
@@ -942,12 +943,13 @@ const start = async (): Promise<void> => {
 
   const home = app.getPath("home");
 
-  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, and the editors whose items open. */
+  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, the editors whose items open, and whether a chat is looked up by its title. */
   const pageView = () => {
     const view = controller.view();
 
     return {
       ...view,
+      chatLookups: settings.current().chatLookups,
       editors: EDITORS,
       here: shelfHere.here(),
       home,
@@ -1258,6 +1260,7 @@ const start = async (): Promise<void> => {
       notify: (message) => {
         notify(message, "failed");
       },
+      onNetwork: async (file) => isMac && (await onNetworkMount(file)),
       open: async (address) => {
         await shell.openExternal(address);
       },
@@ -1290,8 +1293,16 @@ const start = async (): Promise<void> => {
 
     const fromApp = openingApp(context, isMac, EDITORS);
 
+    // With chat lookups off no thread is looked up: the item's page opens below, when it has one.
     const threadTitle =
-      url === undefined ? chatGptTitleToFind(context, isMac, EDITORS) : null;
+      url === undefined
+        ? chatGptTitleToFind(
+            context,
+            isMac,
+            settings.current().chatLookups,
+            EDITORS
+          )
+        : null;
 
     if (threadTitle !== null) {
       await openThreadByTitle(threadTitle, context?.url ?? null, {
@@ -4856,6 +4867,8 @@ const start = async (): Promise<void> => {
             }
 
             recall.sync();
+            // What an item offers to open follows chat lookups, in a shelf that is open too.
+            emitShelfView();
 
             // The user just chose this channel, so look for its newest version now.
             if (channelChanges && updater.state().kind === "idle") {
