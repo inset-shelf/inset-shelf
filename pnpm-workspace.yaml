@@ -3,6 +3,7 @@ packages:
   - packages/*
 minimumReleaseAgeExclude:
   - electron@45.0.0
+  - tar@8.0.5
 allowBuilds:
   electron-winstaller: false
   # Both install scripts only pick the bundled prebuilds.
@@ -17,6 +18,8 @@ catalog:
 overrides:
   vite@*: "catalog:"
   cross-spawn@>=7.0.0 <7.1.0: "^7.1.0"
+  # get-windows pulls tar in through node-gyp and node-pre-gyp; 7.x has open high advisories.
+  tar@<8.0.0: "^8.0.5"
 peerDependencyRules:
   allowAny:
     - vite
