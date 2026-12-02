@@ -334,7 +334,7 @@ const SHELF_TOGGLES = {
 
 const shelfOnScreen = (): boolean =>
   windows().some(
-    (window) => window.owner === processName && window.width >= 300
+    (window) => window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
 /** True when the tray took the click; false when the shelf was shown or hidden with the shortcut instead. */
@@ -382,7 +382,7 @@ const trayItem = (item: string): boolean => {
 /** Opens the shelf from the tray unless it is on screen already. */
 const showShelfFromTray = (): void => {
   const open = windows().some(
-    (window) => window.owner === processName && window.width >= 300
+    (window) => window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
   if (!open) {
@@ -393,7 +393,7 @@ const showShelfFromTray = (): void => {
 const hideShelf = async (): Promise<void> => {
   if (
     windows().some(
-      (window) => window.owner === processName && window.width >= 300
+      (window) => window.owner === processName && window.width >= 300 && window.layer !== 4
     )
   ) {
     trayItem("Hide Inset Shelf");
@@ -650,7 +650,7 @@ const checkShelfStaysInFront = async (): Promise<void> => {
   const list = windows();
 
   const shelf = list.find(
-    (window) => window.owner === processName && window.width >= 300
+    (window) => window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
   const other = list.find((window) => window.owner === "source");
