@@ -15984,6 +15984,22 @@ const SCENES: readonly Scene[] = [
     width: NARROWEST,
   },
   {
+    // Archive's Undo notice reads on one line, as Delete's does.
+    act: async (page) => {
+      await select(page, 10);
+      await item(page, 10).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("a");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) =>
+      await undoNoticeOnOneLine(page, "Archived “Rieder’s quote", true),
+    data: { view: shelfView() },
+    name: "shelf-notice-undo-archived",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     act: async (page) => {
       await select(page, 11);
       await item(page, 11).scrollIntoViewIfNeeded();
