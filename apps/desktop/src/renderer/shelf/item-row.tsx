@@ -53,7 +53,6 @@ import {
 import type { DragEvent, ReactNode, RefObject } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
-import { EDIT_CUE } from "@/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
@@ -747,12 +746,6 @@ const LeadPicture = ({
   );
 };
 
-/** Room above words that are cut, for their box's reach (row-look.ts REACH): a cut clips what reaches past its top. */
-const CLAMP_ROOM = "-mt-1 pt-1";
-
-/** Code edits in its block, so the cue fills the block, up into the padding above the lines. */
-const CODE_EDITABLE = `${EDIT_CUE} -mx-2 -mt-1.5 rounded-md px-2 py-1.5`;
-
 /**
  * An entry's words, clamped to two lines until it is selected, and its
  * links while it is. With no words, its name stands in their place:
@@ -831,70 +824,74 @@ const TextBody = ({
     );
   }
 
+  // What takes the click and the keyboard holds the cut words, so the cue it draws is the box their editor takes (row-look.ts EDITING), around the lines that show.
   const shown = named ? (
     <Clamp
-      className={cn(WORDS, CLAMP_ROOM)}
+      renderFrame={(name) => (
+        <button
+          aria-label={addWordsLabel(item)}
+          className={cn(
+            WORDS,
+            STAND_IN,
+            item.done && "line-through",
+            EDITABLE,
+            "block text-left outline-none"
+          )}
+          data-row-keys
+          data-row-words
+          onClick={() => {
+            setCaretAt(null);
+            onEdit();
+          }}
+          tabIndex={-1}
+          type="button"
+        >
+          {name}
+        </button>
+      )}
       lines={ROW_CAPS.name}
       what="the name"
     >
-      <button
-        aria-label={addWordsLabel(item)}
-        className={cn(
-          STAND_IN,
-          item.done && "line-through",
-          EDITABLE,
-          "block text-left outline-none"
-        )}
-        data-row-keys
-        data-row-words
-        onClick={() => {
-          setCaretAt(null);
-          onEdit();
-        }}
-        tabIndex={-1}
-        type="button"
-      >
-        {entryName(item)}
-      </button>
+      {entryName(item)}
     </Clamp>
   ) : (
     // Ten lines at most until Show more; an edit shows all of it. Code is cut in its own lines, inside its block.
     <Clamp
-      className={
-        code
-          ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE)
-          : cn(WORDS, CLAMP_ROOM)
-      }
+      className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : undefined}
+      renderFrame={(note) => (
+        // Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work.
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes.
+        <div
+          className={cn(WORDS, EDITABLE, "outline-none")}
+          data-row-keys
+          data-row-note
+          onClick={(event) => {
+            const point = editPoint(wordsClick(event));
+
+            if (point !== null) {
+              setCaretAt(point);
+              onEdit();
+            }
+          }}
+          tabIndex={-1}
+        >
+          {note}
+        </div>
+      )}
       lines={ROW_CAPS.words}
       what="the text"
     >
-      {/* Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work. */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes. */}
-      <div
-        className={cn(code ? CODE_EDITABLE : EDITABLE, "outline-none")}
-        data-row-keys
-        data-row-note
-        onClick={(event) => {
-          const point = editPoint(wordsClick(event));
-
-          if (point !== null) {
-            setCaretAt(point);
-            onEdit();
-          }
-        }}
-        tabIndex={-1}
-      >
-        {code ? (
-          <code>{text}</code>
-        ) : (
-          <Markdown
-            className={words}
-            interactive
-            onOpenLink={onOpenLink}
-            text={text}
-          />
-        )}
-      </div>
+      {code ? (
+        // Space under the lines belongs inside the cut (clamp.tsx CUT_LINES).
+        <code className="block pb-1.5">{text}</code>
+      ) : (
+        <Markdown
+          className={words}
+          interactive
+          onOpenLink={onOpenLink}
+          text={text}
+        />
+      )}
     </Clamp>
   );
 

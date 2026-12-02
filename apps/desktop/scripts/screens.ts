@@ -22352,8 +22352,11 @@ const capProblems = async (page: Page): Promise<readonly string[]> =>
               line
           );
 
-          const opened =
-            words.nextElementSibling?.getAttribute("aria-expanded") === "true";
+          // Show more follows the words, or the box that holds them (clamp.tsx `renderFrame`).
+          const more =
+            words.nextElementSibling ?? words.parentElement?.nextElementSibling;
+
+          const opened = more?.getAttribute("aria-expanded") === "true";
 
           return opened || shown <= cap
             ? []
