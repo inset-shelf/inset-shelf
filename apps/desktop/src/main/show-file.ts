@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 
-import { originFolder, originName } from "@shared/file-origin";
+import { originFolder, originName, pathSteps } from "@shared/file-origin";
 import { isLocalAbsolutePath } from "@shared/local-path";
 
 import { FsErrorSchema } from "./save-error";
@@ -48,11 +48,11 @@ export const foundAt = async (
 };
 
 /**
- * A folder that is a Mac app, or sits inside one, on either system's
- * separators: opening it would launch the app, so it is only ever shown.
+ * A folder that is a Mac app, or sits inside one, split as its own system
+ * splits it: opening it would launch the app, so it is only ever shown.
  */
 const inAppBundle = (folder: string): boolean =>
-  folder.split(/[\\/]/u).some((part) => /\.app$/iu.test(part));
+  pathSteps(folder).some((part) => /\.app$/iu.test(part));
 
 /**
  * Shows a file entry's file in Finder or File Explorer, at the path it was
