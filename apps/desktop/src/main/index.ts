@@ -2157,6 +2157,8 @@ const start = async (): Promise<void> => {
       }
 
       if (result.kind === "none") {
+        // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
+        warn(null);
         openCapture(null);
 
         return;
