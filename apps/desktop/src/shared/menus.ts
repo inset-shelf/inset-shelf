@@ -13,7 +13,7 @@ import type {
   ShelfDoc,
   ShelfItem,
 } from "./shelf";
-import { openingApp } from "./web-source";
+import { sourceApp } from "./web-source";
 
 export type MenuChoice =
   | { readonly kind: "selectSection"; readonly id: SectionId }
@@ -330,7 +330,8 @@ const open = (
   item: ShelfItem,
   mac: boolean,
   keys: ShortcutMap,
-  editors: readonly CodeEditor[]
+  editors: readonly CodeEditor[],
+  chatLookups: boolean
 ): readonly MenuEntry[] => {
   if (item.kind === "image") {
     return [
@@ -344,7 +345,7 @@ const open = (
     ];
   }
 
-  const app = openingApp(item.context, mac, editors);
+  const app = sourceApp(item.context, mac, chatLookups, editors);
 
   if (app === null && (item.context?.url ?? null) === null) {
     return [];
@@ -375,7 +376,9 @@ export const itemMenu = (
   mac = true,
   place: ItemMenuPlace = "row",
   keys: ShortcutMap = DEFAULT_KEYS,
-  editors: readonly CodeEditor[] = CODE_EDITORS
+  editors: readonly CodeEditor[] = CODE_EDITORS,
+  /** Whether main looks up a ChatGPT thread by its title: the setting, off until the user turns it on. */
+  chatLookups = false
 ): readonly MenuEntry[] => [
   {
     accelerator: "CommandOrControl+C",
@@ -399,7 +402,7 @@ export const itemMenu = (
           label: "Details",
         } satisfies MenuEntry,
       ]),
-  ...open(item, mac, keys, editors),
+  ...open(item, mac, keys, editors, chatLookups),
   {
     choice: { id: item.id, kind: "edit" },
     enabled: true,

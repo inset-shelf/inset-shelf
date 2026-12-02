@@ -91,11 +91,13 @@ import type {
 } from "@shared/shelf";
 import {
   allowDevAppLinks,
+  chatGptTitleToFind,
   desktopLink,
   isAppLink,
   isPageAddress,
   openingApp,
 } from "@shared/web-source";
+import { windowName } from "@shared/window-title";
 import {
   app,
   BrowserWindow,
@@ -173,6 +175,7 @@ import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
+import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
 import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
@@ -501,7 +504,8 @@ const openInApp = async (
 
   // Reads ChatGPT's session index in ~/.codex only when the user allowed chat lookups.
   const lookups = gatedLookups(chatLookups, {
-    chatGptLink: chatGptThreadLink,
+    // The title is a saved one, not a caption: an older build's names the thread as it is.
+    chatGptLink: async (title) => await chatGptThreadLink(title, false),
     t3Title: t3ThreadTitle,
   });
 
@@ -522,9 +526,9 @@ const openInApp = async (
   }
 };
 
-/** The note a new window link starts as: the windows' titles, which the user can then edit. */
+/** The note a new window link starts as: the windows' names, as details shows them, which the user can then edit. */
 const linkText = (windows: readonly WindowRef[]): string =>
-  windows.map((window) => window.title ?? window.app ?? "Window").join(" · ");
+  windows.map(windowName).join(" · ");
 
 /** Pages with a menu open, which then take every key themselves (src/renderer/lib/menu-keys.ts). */
 const menus = createMenuOpenTracker<WebContents>();
@@ -972,12 +976,13 @@ const start = async (): Promise<void> => {
 
   const home = app.getPath("home");
 
-  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, and the editors whose items open. */
+  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, the editors whose items open, and whether a chat is looked up by its title. */
   const pageView = () => {
     const view = controller.view();
 
     return {
       ...view,
+      chatLookups: settings.current().chatLookups,
       editors: EDITORS,
       here: hereOpening === null ? null : hereWith(hereOpening, view.doc),
       home,
@@ -1363,6 +1368,37 @@ const start = async (): Promise<void> => {
     }
 
     const fromApp = openingApp(context, isMac, EDITORS);
+
+    // With chat lookups off no thread is looked up: the item's page opens below, when it has one.
+    const threadTitle =
+      url === undefined
+        ? chatGptTitleToFind(
+            context,
+            isMac,
+            settings.current().chatLookups,
+            EDITORS
+          )
+        : null;
+
+    if (threadTitle !== null) {
+      await openThreadByTitle(threadTitle, context?.url ?? null, {
+        // Strict, as for a caption: a title that names two threads opens neither. ChatGPT's session index is read only when the user allowed chat lookups.
+        find: async (title) =>
+          await gatedLookups(settings.current().chatLookups, {
+            chatGptLink: async (caption) =>
+              await chatGptThreadLink(caption, true),
+            t3Title: t3ThreadTitle,
+          }).chatGptLink(title),
+        open: async (address) => {
+          await shell.openExternal(address);
+        },
+        registered: (address) =>
+          isAppLink(address) &&
+          app.getApplicationNameForProtocol(address) !== "",
+      });
+
+      return;
+    }
 
     // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
     if (url === undefined && fromApp !== null) {
@@ -4783,6 +4819,8 @@ const start = async (): Promise<void> => {
             }
 
             recall.sync();
+            // What an item offers to open follows chat lookups, in a shelf that is open too.
+            emitShelfView();
 
             // The user just chose this channel, so look for its newest version now.
             if (channelChanges && updater.state().kind === "idle") {

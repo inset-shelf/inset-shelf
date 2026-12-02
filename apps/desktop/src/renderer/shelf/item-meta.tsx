@@ -22,6 +22,7 @@ import {
 import type { DueBucket } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
 import type { Pin, ShelfItem, Step, WindowRef } from "@shared/shelf";
+import { windowName } from "@shared/window-title";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -297,9 +298,6 @@ export const reopenLabel = (window: WindowRef): string => {
   // On Windows the app's file is shown, never run (reopenWindow in src/main/index.ts).
   return window.appPath === null ? "Open app" : "Show in Explorer";
 };
-
-export const windowName = (window: WindowRef): string =>
-  window.title ?? window.app ?? "Window";
 
 /** A linked window's picture, or its app's initial where there is none. */
 export const WindowThumb = ({

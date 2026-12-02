@@ -11,7 +11,6 @@ import {
 } from "@shared/shelf";
 import type { ItemContext } from "@shared/shelf";
 import { desktopLink, isAppLink, t3Thread, webUrl } from "@shared/web-source";
-import { withoutAppName } from "@shared/window-title";
 import { app, screen, systemPreferences } from "electron";
 import type { Rectangle } from "electron";
 import { activeWindow } from "get-windows";
@@ -219,9 +218,8 @@ export const frontWindow = async (
           )
         : null;
 
-    const title = orNull(
-      isMac ? front.title : withoutAppName(front.title, owner)
-    );
+    // As the window has it: the shelf cleans a title where it shows or compares it, src/shared/window-title.ts.
+    const title = orNull(front.title);
 
     const document =
       shown === null || shown.document === null
@@ -237,7 +235,9 @@ export const frontWindow = async (
       },
       shown?.areas ?? null,
       gatedLookups(options.chatLookups === true, {
-        chatGptLink: chatGptThreadLink,
+        // A caption read at capture: only Windows adds ChatGPT's name to it.
+        chatGptLink: async (caption) =>
+          await chatGptThreadLink(caption, process.platform === "win32"),
         t3Title: t3ThreadTitle,
       })
     );
