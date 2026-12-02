@@ -76,6 +76,21 @@ describe(cardAdds, () => {
     });
   });
 
+  it("reads Saved, and names the item it is saved in, once a write landed it there and only the composer's words keep the card", () => {
+    expect(
+      cardAdds({ save: { placed: onItem, state: "saved" } })
+    ).toStrictEqual({
+      line: { lead: "in", name: item.label },
+      pill: {
+        add: `item:${item.id}`,
+        item: item.id,
+        label: "Saved",
+        name: "Saved in “Quote from the movers”",
+      },
+      sole: true,
+    });
+  });
+
   it("offers Retry alone while the screenshot is a row of its own, not saved", () => {
     expect(
       cardAdds({ save: { message: MESSAGE, placed: onShelf, state: "failed" } })
