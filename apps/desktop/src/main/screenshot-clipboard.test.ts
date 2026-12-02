@@ -12,6 +12,7 @@ import {
   isSnip,
   parseClipboardChange,
   readScreenshotPng,
+  readSnipPng,
   sightSnip,
   SNIP_PAIR_MS,
   snipPicture,
@@ -130,6 +131,106 @@ describe(readScreenshotPng, () => {
         41,
         board.read,
         async () => await Promise.reject(new Error("gone"))
+      )
+    ).resolves.toBeNull();
+  });
+});
+
+/** A Windows DWORD, as a clipboard format holds it. */
+const dword = (value: number): Blob =>
+  new Blob([new Uint8Array([value, 0, 0, 0])]);
+
+/** What a mark holds: its DWORD, or nothing Windows will hand over. */
+type Mark = Blob | "unreadable";
+
+/**
+ * A Win+Shift+S snip as Electron lists it: the PNG, the OLE data object's
+ * own formats, and the two marks that let clipboard history and the cloud
+ * clipboard take it, each a DWORD. `more` are formats beside those.
+ */
+const snipBoard =
+  (
+    marks: { readonly history?: Mark; readonly cloud?: Mark } = {},
+    more: readonly string[] = []
+  ) =>
+  async () => {
+    const values = new Map<string, Mark>([
+      ["image/png", new Blob(["snip"])],
+      [rawFormat("DataObject"), new Blob(["ole"])],
+      [rawFormat("Ole Private Data"), new Blob(["ole"])],
+      [rawFormat("CanIncludeInClipboardHistory"), marks.history ?? dword(1)],
+      [rawFormat("CanUploadToCloudClipboard"), marks.cloud ?? dword(1)],
+      ...more.map((type) => [type, new Blob(["more"])] as const),
+    ]);
+
+    return await Promise.resolve([
+      {
+        getType: async (type: string) => {
+          const value = values.get(type);
+
+          if (!(value instanceof Blob)) {
+            throw new TypeError("The format can’t be read.");
+          }
+
+          return await Promise.resolve(value);
+        },
+        types: [...values.keys()],
+      },
+    ]);
+  };
+
+describe(readSnipPng, () => {
+  it("reads a snip that comes with what Windows adds to every one, when history and the cloud may take it", async () => {
+    const png = await readSnipPng(41, snipBoard(), fixedSequence);
+
+    await expect(png?.text()).resolves.toBe("snip");
+  });
+
+  it("drops a snip marked to stay out of clipboard history or off the cloud clipboard", async () => {
+    await expect(
+      readSnipPng(41, snipBoard({ history: dword(0) }), fixedSequence)
+    ).resolves.toBeNull();
+    await expect(
+      readSnipPng(41, snipBoard({ cloud: dword(0) }), fixedSequence)
+    ).resolves.toBeNull();
+  });
+
+  it("drops a snip whose mark can't be read", async () => {
+    await expect(
+      readSnipPng(41, snipBoard({ history: "unreadable" }), fixedSequence)
+    ).resolves.toBeNull();
+    await expect(
+      readSnipPng(41, snipBoard({ cloud: "unreadable" }), fixedSequence)
+    ).resolves.toBeNull();
+  });
+
+  it("drops a picture that comes with anything else, as an image copied from an app does", async () => {
+    await expect(
+      readSnipPng(41, snipBoard({}, ["text/html"]), fixedSequence)
+    ).resolves.toBeNull();
+    await expect(
+      readSnipPng(41, snipBoard({}, ["text/plain"]), fixedSequence)
+    ).resolves.toBeNull();
+    await expect(
+      readSnipPng(41, snipBoard({}, [rawFormat("FileName")]), fixedSequence)
+    ).resolves.toBeNull();
+  });
+
+  it("drops the snip when the clipboard moved on, before the read or during it", async () => {
+    let count = 41;
+
+    await expect(
+      readSnipPng(40, snipBoard(), fixedSequence)
+    ).resolves.toBeNull();
+    await expect(
+      readSnipPng(
+        41,
+        async () => {
+          count += 1;
+
+          return await snipBoard()();
+        },
+        async () => await Promise.resolve(count)
       )
     ).resolves.toBeNull();
   });

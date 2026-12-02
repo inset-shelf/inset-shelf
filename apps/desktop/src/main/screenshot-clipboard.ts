@@ -59,6 +59,14 @@ export const readScreenshotPng = async (
   return png instanceof Blob && (await at()) === expected ? png : null;
 };
 
+/** A Snipping Tool picture on the Windows clipboard, read as `readScreenshotPng` reads a picture and nothing else. */
+export const readSnipPng = async (
+  expected: number,
+  read: () => Promise<readonly MarkedItem[]>,
+  sequence: ClipboardSequence
+): Promise<Blob | null> =>
+  await readScreenshotPng(expected, read, sequence, true);
+
 /** One line from the Windows clipboard helper: a change of the clipboard, and the program that owned it then. */
 const ClipboardChangeSchema = z.object({
   /** The program's full path; null when Windows names no owner. */
