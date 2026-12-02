@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
+import { codeAction, codeWay } from "@shared/code-editors";
 import { tagHex } from "@shared/colors";
 import { insetUrl } from "@shared/inset-url";
 import { sourceLines } from "@shared/shelf";
@@ -86,6 +87,13 @@ const SourceText = ({ label }: { readonly label: string }) => {
   );
 };
 
+/** What a click on a source that opens in `app` does, in its tooltip's words: a code file opens in its editor or is shown in its folder, as the shelf says it. */
+const clickOf = (context: ItemContext, app: string): string => {
+  const way = context.code === null ? null : codeWay(app, context.code);
+
+  return way === null ? `Open ${app}` : codeAction(app, way, isMac);
+};
+
 /**
  * Where an item came from, in one quiet line: the site and what on it for
  * pages the shelf knows, else the app and window. A page address opens in the
@@ -125,7 +133,7 @@ export const SourceLine = ({
       className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
       {...coach("item-source")}
       onClick={onOpenLink}
-      title={app === null ? whole : `${whole}\n\nOpen ${app}`}
+      title={app === null ? whole : `${whole}\n\n${clickOf(context, app)}`}
       type="button"
     >
       <HugeiconsIcon className="shrink-0" icon={icon} size={12} />
