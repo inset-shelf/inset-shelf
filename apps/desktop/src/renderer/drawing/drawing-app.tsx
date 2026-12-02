@@ -1,3 +1,4 @@
+import { isHexColor } from "@shared/colors";
 import type {
   DrawingImage,
   DrawingOnShelf,
@@ -33,6 +34,7 @@ import { Page } from "./page";
 import type { PageImage } from "./page";
 import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
 import { exportAnnotated, exportPng, measureText } from "./render";
+import { useSavedInks } from "./saved-inks";
 import { fromScene, toScene } from "./scene-marks";
 import {
   draftEdit,
@@ -350,15 +352,16 @@ const Editor = ({
     }
   };
 
-  // The custom colour picker has focus while it is open; the selection it colours stays.
-  const pickingColor = useRef(false);
+  // The custom colour picker, or a saved colour's menu, has focus while it is open; the selection it colours stays.
+  const overlayOpen = useRef(false);
+  const savedInks = useSavedInks();
 
   // Focus leaving the page and its toolbar, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
     const letGo = (): void => {
-      if (!pickingColor.current) {
+      if (!overlayOpen.current) {
         setSelection(NOTHING);
       }
     };
@@ -834,16 +837,23 @@ const Editor = ({
             onColor={(next) => {
               setColor(next);
               applyStyle({ color: next });
+
+              if (isHexColor(next)) {
+                savedInks.keep(next);
+              }
             }}
             onCopyAndSave={() => {
               void save(true, toSave);
             }}
-            onPickColor={() => {
-              pickingColor.current = true;
-              closeText(true);
+            onDropSaved={(dropped) => {
+              savedInks.drop(dropped);
             }}
-            onPickedColor={() => {
-              pickingColor.current = false;
+            onOverlayClose={() => {
+              overlayOpen.current = false;
+            }}
+            onOverlayOpen={() => {
+              overlayOpen.current = true;
+              closeText(true);
             }}
             onRedo={() => {
               historyStep("redo");
@@ -859,6 +869,7 @@ const Editor = ({
             onUndo={() => {
               historyStep("undo");
             }}
+            saved={savedInks.saved}
             stroke={style.stroke}
             tool={tool}
           />

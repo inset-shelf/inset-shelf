@@ -22,6 +22,12 @@ import type { HexColor } from "@shared/shelf";
 import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -82,10 +88,13 @@ export interface ToolbarProps {
   readonly locked: boolean;
   readonly onTool: (tool: Tool) => void;
   readonly onColor: (color: Ink) => void;
-  /** The custom colour picker opens; it reports what it chose through `onColor`. */
-  readonly onPickColor: () => void;
-  /** The custom colour picker has closed, whether or not it chose a colour. */
-  readonly onPickedColor: () => void;
+  /** Custom colours kept in the toolbar, between the inks and the picker. */
+  readonly saved: readonly HexColor[];
+  readonly onDropSaved: (color: HexColor) => void;
+  /** The custom colour picker or a saved colour's menu opens; the picker reports what it chose through `onColor`. */
+  readonly onOverlayOpen: () => void;
+  /** The picker or menu has closed, whether or not it chose anything. */
+  readonly onOverlayClose: () => void;
   readonly onStroke: (stroke: Stroke) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -121,25 +130,99 @@ const keepFocus = (event: MouseEvent): void => {
   event.preventDefault();
 };
 
+/** Swatches sit closer than the other buttons, as one palette, so a full row of saved colours still fits the smallest window. */
+const SWATCH_BUTTON = "w-6";
+
 const SWATCH =
   "ring-offset-background group-aria-pressed/button:ring-foreground/40 size-4 rounded-full group-aria-pressed/button:ring-2 group-aria-pressed/button:ring-offset-1";
 
-/** The last swatch: any colour, from a picker above it. It shows the colour when the ink is one. */
+/** A custom colour has no theme to follow, so a hairline keeps one near the toolbar's own colour visible. */
+const HAIRLINE = "inset-ring-foreground/15 inset-ring";
+
+type OverlayProps = Pick<
+  ToolbarProps,
+  "locked" | "onOverlayOpen" | "onOverlayClose"
+>;
+
+/** A custom colour kept in the toolbar; its right-click menu removes it. */
+const SavedInk = ({
+  color,
+  locked,
+  onColor,
+  onDrop,
+  onOverlayClose,
+  onOverlayOpen,
+  pressed,
+}: OverlayProps & {
+  readonly color: HexColor;
+  readonly pressed: boolean;
+  readonly onColor: (color: HexColor) => void;
+  readonly onDrop: (color: HexColor) => void;
+}) => {
+  const label = `Saved Colour ${color.toUpperCase()}`;
+
+  return (
+    <ContextMenu
+      onOpenChange={(open) => {
+        if (open) {
+          onOverlayOpen();
+        } else {
+          onOverlayClose();
+        }
+      }}
+    >
+      <Tip label={label}>
+        <ContextMenuTrigger asChild disabled={locked}>
+          <Button
+            aria-label={label}
+            className={SWATCH_BUTTON}
+            data-swatch
+            aria-pressed={pressed}
+            disabled={locked}
+            onClick={() => {
+              onColor(color);
+            }}
+            onMouseDown={keepFocus}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <span
+              className={cn(SWATCH, HAIRLINE, "bg-(--swatch)")}
+              style={{ "--swatch": color }}
+            />
+          </Button>
+        </ContextMenuTrigger>
+      </Tip>
+      <ContextMenuContent>
+        <ContextMenuItem
+          onSelect={() => {
+            onDrop(color);
+          }}
+        >
+          Remove from Toolbar
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+};
+
+/** The last swatch: any colour, from a picker above it. It shows the colour when the ink is one the toolbar doesn't keep. */
 const CustomInk = ({
   color,
   dark,
   locked,
   onColor,
-  onPickColor,
-  onPickedColor,
-}: Pick<
-  ToolbarProps,
-  "color" | "dark" | "locked" | "onColor" | "onPickColor" | "onPickedColor"
->) => {
+  onOverlayClose,
+  onOverlayOpen,
+  saved,
+}: OverlayProps &
+  Pick<ToolbarProps, "color" | "dark" | "onColor" | "saved">) => {
   const [open, setOpen] = useState(false);
 
   const custom: HexColor | null =
-    color !== null && isHexColor(color) ? color : null;
+    color !== null && isHexColor(color) && !saved.includes(color)
+      ? color
+      : null;
 
   return (
     <ColorPopover
@@ -147,14 +230,14 @@ const CustomInk = ({
       modal
       onClose={(chosen) => {
         setOpen(false);
-        onPickedColor();
+        onOverlayClose();
 
         if (chosen !== null) {
           onColor(chosen);
         }
       }}
       onOpen={() => {
-        onPickColor();
+        onOverlayOpen();
         setOpen(true);
       }}
       open={open}
@@ -164,6 +247,8 @@ const CustomInk = ({
         <PopoverTrigger asChild>
           <Button
             aria-label="Custom Colour"
+            className={SWATCH_BUTTON}
+            data-swatch
             aria-pressed={custom !== null}
             disabled={locked}
             onMouseDown={keepFocus}
@@ -173,7 +258,9 @@ const CustomInk = ({
             <span
               className={cn(
                 SWATCH,
-                custom === null ? "bg-(image:--swatch)" : "bg-(--swatch)"
+                custom === null
+                  ? "bg-(image:--swatch)"
+                  : cn(HAIRLINE, "bg-(--swatch)")
               )}
               style={{ "--swatch": custom ?? ANY_COLOR }}
             />
@@ -196,20 +283,22 @@ export const Toolbar = ({
   onClear,
   onColor,
   onCopyAndSave,
-  onPickColor,
-  onPickedColor,
+  onDropSaved,
+  onOverlayClose,
+  onOverlayOpen,
   onRedo,
   onSave,
   onStroke,
   onTool,
   onUndo,
+  saved,
   stroke,
   tool,
 }: ToolbarProps) => (
   <div
     aria-label="Drawing tools"
     // In a window near its smallest (600 wide) the buttons draw smaller, so every tool still fits on one line.
-    className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150 max-[720px]:gap-0 max-[720px]:[&>button]:size-6.5"
+    className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150 max-[720px]:gap-0 max-[720px]:[&>[data-swatch]]:w-5.5 max-[720px]:[&>button]:size-6.5"
     role="toolbar"
   >
     {TOOLS.map((each) => (
@@ -234,6 +323,8 @@ export const Toolbar = ({
       <Tip key={each} label={COLOR_LABEL[each]}>
         <Button
           aria-label={COLOR_LABEL[each]}
+          className={SWATCH_BUTTON}
+          data-swatch
           disabled={locked}
           aria-pressed={each === color}
           onClick={() => {
@@ -250,13 +341,26 @@ export const Toolbar = ({
         </Button>
       </Tip>
     ))}
+    {saved.map((each) => (
+      <SavedInk
+        color={each}
+        key={each}
+        locked={locked}
+        onColor={onColor}
+        onDrop={onDropSaved}
+        onOverlayClose={onOverlayClose}
+        onOverlayOpen={onOverlayOpen}
+        pressed={each === color}
+      />
+    ))}
     <CustomInk
       color={color}
       dark={dark}
       locked={locked}
       onColor={onColor}
-      onPickColor={onPickColor}
-      onPickedColor={onPickedColor}
+      onOverlayClose={onOverlayClose}
+      onOverlayOpen={onOverlayOpen}
+      saved={saved}
     />
     <Tip label="Thick stroke">
       <Button
