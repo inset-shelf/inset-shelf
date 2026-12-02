@@ -121,6 +121,7 @@ export const shortcutSheet = (
         { keys: [k("Right")], label: "Show details" },
         { keys: [k("Left"), "Esc"], label: "Back to the list" },
         own("find"),
+        { keys: [k("Down")], label: "From search, select the first result" },
         { keys: [click, rangeClick], label: "Pick several items" },
         { keys: [k("CommandOrControl+A")], label: "Pick every item shown" },
         {
@@ -152,6 +153,7 @@ export const shortcutSheet = (
         own("steps"),
         own("due"),
         { keys: [k("Enter")], label: "Add a step, in a step" },
+        { keys: ["Esc"], label: "Leave a field; Return types in it again" },
         { keys: [k("Backspace")], label: "Remove an empty step" },
         {
           keys: [k("CommandOrControl+Z")],
@@ -214,6 +216,7 @@ export const shortcutSheet = (
         { keys: ["Esc"], label: "Close a menu, then details, then the shelf" },
         own("openArchive"),
         own("settings"),
+        { keys: ["Esc"], label: "Close Settings" },
         own("shortcuts"),
       ],
       title: "Window",

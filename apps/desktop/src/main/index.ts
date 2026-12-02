@@ -202,6 +202,7 @@ import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
 import { openSettingsStore } from "./settings-store";
+import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
 import {
@@ -4749,6 +4750,7 @@ const start = async (): Promise<void> => {
   const settingsServer = serveContract(
     settingsContract,
     {
+      close: settingsWindow.close,
       fitHeight: settingsWindow.fitHeight,
       getView: settingsView,
       openPane: (pane) => {
@@ -4778,8 +4780,6 @@ const start = async (): Promise<void> => {
         settingsServer.emit("view", settingsView());
       },
       update: (change) => {
-        const before = settings.current().iconIn;
-
         const channelChanges =
           effectiveUpdateChannel(
             { ...settings.current(), ...change },
@@ -4799,36 +4799,37 @@ const start = async (): Promise<void> => {
           heldOffer.clear();
         }
 
-        void (async () => {
-          try {
-            await settings.update(change);
-          } catch (error) {
-            console.warn(`Settings not saved: ${errorMessage(error)}`);
-          }
+        void updateSettings(change, {
+          current: settings.current,
+          follow: () => {
+            if (settings.current().screenshotCards) {
+              startScreenshots();
+            } else {
+              screenshots.stop();
+              screenshotCard.hide();
+            }
 
-          if (settings.current().screenshotCards) {
-            startScreenshots();
-          } else {
-            screenshots.stop();
-            screenshotCard.hide();
-          }
+            recall.sync();
 
-          recall.sync();
-
-          if (settings.current().iconIn !== before) {
-            placeIcon(settings.current().iconIn);
-            // Turning into an accessory can send the app's windows away.
-            settingsWindow.open();
-          }
-
-          // The user just chose this channel, so look for its newest version now.
-          if (channelChanges && updater.state().kind === "idle") {
-            automaticCheck.begin("now", { quiet: false });
-            updater.check();
-          }
-
-          settingsServer.emit("view", settingsView());
-        })();
+            // The user just chose this channel, so look for its newest version now.
+            if (channelChanges && updater.state().kind === "idle") {
+              automaticCheck.begin("now", { quiet: false });
+              updater.check();
+            }
+          },
+          placeIcon,
+          save: async (next) => {
+            try {
+              await settings.update(next);
+            } catch (error) {
+              console.warn(`Settings not saved: ${errorMessage(error)}`);
+            }
+          },
+          showView: () => {
+            settingsServer.emit("view", settingsView());
+          },
+          window: settingsWindow,
+        });
       },
     },
     {

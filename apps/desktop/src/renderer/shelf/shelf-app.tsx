@@ -82,7 +82,7 @@ import type { DetailsUndo } from "./details-view";
 import { liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
-import { focusRow, HomeFolder, ItemRow } from "./item-row";
+import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
@@ -91,6 +91,7 @@ import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
+import { focusRow, focusRowLater } from "./row-look";
 import {
   DueSuggestions,
   NoMatches,
@@ -1152,6 +1153,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     toast.dismiss(toastId);
   };
 
+  /**
+   * Selects the next item still shown once `list` leaves. A leaving row that
+   * has the keyboard hands it to that item's row, as a row's menu does after
+   * ⌫, so Tab goes on from there and not from the top of the page.
+   */
+  const selectAfterRemoval = (list: readonly ItemId[]): void => {
+    const next = selectionAfterRemoval(ids, list);
+
+    const keyboardRow =
+      document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
+        .itemId;
+
+    setSelectedId(next);
+
+    if (next !== null && list.some((id) => id === keyboardRow)) {
+      focusRowLater(next);
+    }
+  };
+
   /** Archives one item with an Undo toast; if open in details, returns to the list. */
   const archiveItem = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
@@ -1166,7 +1186,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       closeDetails();
     }
 
-    setSelectedId(selectionAfterRemoval(ids, [id]));
+    selectAfterRemoval([id]);
     setEditingId(null);
     apply({ ids: [id], type: "archive" });
 
@@ -1204,7 +1224,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     flushEdits();
     unpick();
-    setSelectedId(selectionAfterRemoval(ids, list));
+    selectAfterRemoval(list);
     setEditingId(null);
 
     for (const batch of idBatches(list)) {
@@ -1240,7 +1260,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const remove = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
 
-    setSelectedId(selectionAfterRemoval(ids, [id]));
+    selectAfterRemoval([id]);
     setEditingId(null);
     apply({ id, type: "remove" });
 
@@ -1275,7 +1295,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     const run = (): void => {
       unpick();
       // The next item still shown takes the selection, and with it the focus a closing menu gives back.
-      setSelectedId(selectionAfterRemoval(ids, list));
+      selectAfterRemoval(list);
       setEditingId(null);
 
       for (const id of list) {
@@ -1403,14 +1423,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     composerRef.current?.focus();
   };
 
-  // Moving into the list leaves the note field, so plain keys act on the selection.
+  // The keys' way into the list and through it: one item selected and no picks, so plain keys act on it alone, and its row has the keyboard, so Tab goes on from it.
   const selectItem = (id: ItemId): void => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
 
+    unpick();
     setSelectedId(id);
     reveal(id);
+    focusRowLater(id);
   };
 
   const onSelected = (run: (id: ItemId) => void): (() => void) | null =>
@@ -1454,11 +1476,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     },
     move: (offset: 1 | -1) => {
-      unpick();
-
       const next = stepSelection(ids, selectedId, offset);
 
       if (next === null) {
+        unpick();
         focusComposer();
       } else {
         selectItem(next);
@@ -1473,7 +1494,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }, toggleMany),
   };
 
-  useShelfKeys({ ...listKeys, back: closeDetails }, inDetails);
+  useShelfKeys(
+    {
+      ...listKeys,
+      back: closeDetails,
+      // Return in details edits the item they show, which an edit may have taken out of the search's results.
+      edit:
+        detailsItem === undefined
+          ? listKeys.edit
+          : () => {
+              setEditingId(detailsItem.id);
+            },
+    },
+    inDetails
+  );
 
   /**
    * A press anywhere in the list view outside the items (search, the note
@@ -2165,6 +2199,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             onChange={setQuery}
             onHide={() => {
               hideShelf();
+            }}
+            onLeaveDown={() => {
+              const [first] = ids;
+
+              if (first !== undefined) {
+                selectItem(first);
+              }
             }}
             query={query}
           />

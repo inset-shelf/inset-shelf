@@ -216,6 +216,25 @@ const applyOp = (doc, op) => {
       return { ...doc, items: doc.items.filter((item) => item.id !== op.id) };
     }
 
+    case "archive": {
+      const archivedAt = new Date().toISOString();
+
+      return {
+        ...doc,
+        items: doc.items.map((item) =>
+          op.ids.includes(item.id) && item.archivedAt === undefined
+            ? {
+                ...item,
+                archivedAt,
+                archivedFrom:
+                  doc.sections.find((section) => section.id === item.sectionId)
+                    ?.name ?? "Inbox",
+              }
+            : item
+        ),
+      };
+    }
+
     case "setTitle": {
       return updateItem(doc, op.id, (item) => ({
         ...item,
@@ -260,11 +279,21 @@ if (page === "shelf") {
       : [...view.notSaved, { id: op.id, undo: known ? "discard" : "delete" }];
   };
 
-  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `ipc: true` sends a copy, as IPC's structured clone does.
+  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
+  const held = [];
+
+  globalThis.__releaseViews = () => {
+    for (const next of held.splice(0)) {
+      globalThis.__emit("view", next);
+    }
+  };
+
   const echo = (shown) => {
     const next = data.ipc === true ? structuredClone(shown) : shown;
 
-    if (data.echo === "later") {
+    if (data.echo === "held") {
+      held.push(next);
+    } else if (data.echo === "later") {
       setTimeout(() => {
         globalThis.__emit("view", next);
       }, 250);
@@ -548,6 +577,7 @@ if (page === "settings") {
   // A change is saved and pushed back, as main does.
   globalThis.insetSettings = withFallback(
     {
+      close: logged("close", nothing),
       getView: () => Promise.resolve(view),
       on,
       openPane: logged("openPane", nothing),
