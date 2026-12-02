@@ -20939,6 +20939,55 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // In the Archive too, code from an editor the user added reads as code on its card and names itself in the Delete notice.
+    act: async (page) => {
+      await archiveDownTo(page, 760);
+      await page.keyboard.press("Backspace");
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) => {
+      const card = await archiveCard(page, 760).locator("code").count();
+
+      const said = await page
+        .locator("[data-sonner-toast] [data-title]")
+        .first()
+        .textContent();
+
+      return card > 0 && said.startsWith("Deleted “<Button")
+        ? null
+        : `the card must show the code as code (${card} code blocks) and the notice must name it, not say “${said}”`;
+    },
+    data: {
+      view: {
+        ...archiveView({
+          ...DOC,
+          items: [
+            {
+              ...codeItem("Fancy Editor", "recall.ts - inset-shelf", null),
+              archivedAt: archivedFirst,
+              text: '<Button variant="quiet" />',
+            },
+          ],
+        }),
+        editors: [
+          {
+            apps: ["Fancy Editor"],
+            document: null,
+            open: null,
+            title: ["file", "project"],
+          },
+        ],
+      },
+    },
+    name: "archive-delete-undo-added-editor-code",
+    page: "archive",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12)
