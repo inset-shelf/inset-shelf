@@ -170,6 +170,7 @@ import {
   createMenuOpenTracker,
   holdMenuBarKeys,
 } from "./menu-open";
+import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
@@ -193,6 +194,7 @@ import {
   withinWait,
 } from "./quit-hold";
 import { causeText, FsErrorSchema, reportSaveError } from "./save-error";
+import { savedNotice } from "./saved-notice";
 import { createShotSaves } from "./screenshot-saves";
 import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
@@ -1199,15 +1201,35 @@ const start = async (): Promise<void> => {
     );
   };
 
-  /** Says where something was saved while the shelf is hidden. A click on it opens the shelf at that item. */
+  /**
+   * Says where something was saved while the shelf is hidden, once the disk
+   * holds it; says why not when it doesn't. A click on it opens the shelf at
+   * that item.
+   */
   const noticeSaved = (
     sectionId: SectionId | undefined,
     item: ItemId | null
   ): void => {
-    const title = `Saved to ${sectionNameFor(sectionId)}`;
+    const saved = savedNotice({
+      item,
+      title: `Saved to ${sectionNameFor(sectionId)}`,
+      written: withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      ),
+    });
 
-    e2eLog("noticeSent", { text: title, tone: "done", via: "toast" });
-    toast.send({ item, title, tone: "done", type: "notified" });
+    void (async () => {
+      const notice = await saved;
+
+      e2eLog("noticeSent", {
+        text: notice.title,
+        tone: notice.tone,
+        via: "toast",
+      });
+
+      toast.send(notice);
+    })();
   };
 
   let screenshotContents: WebContents | null = null;
@@ -1310,6 +1332,7 @@ const start = async (): Promise<void> => {
       notify: (message) => {
         notify(message, "failed");
       },
+      onNetwork: async (file) => isMac && (await onNetworkMount(file)),
       open: async (address) => {
         await shell.openExternal(address);
       },
