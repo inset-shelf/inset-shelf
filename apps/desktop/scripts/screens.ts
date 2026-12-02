@@ -15284,6 +15284,34 @@ const ATTACHMENT_SOURCE_SCENES: readonly Scene[] = (
   ])
 );
 
+/** Details' Add to item menu reads as words alone, as its fields do: no entry shows an icon, Attach Files…, Paste Image and New Drawing… included. */
+const ADD_MENU_SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: "Add to item" }).click();
+      await page.getByRole("menuitem", { name: "Attach Files…" }).waitFor();
+    },
+    check: async (page) => {
+      const marked = await page
+        .getByRole("menuitem")
+        .evaluateAll((entries) =>
+          entries
+            .filter((entry) => entry.querySelector("svg") !== null)
+            .map((entry) => entry.textContent.trim())
+        );
+
+      return marked.length === 0
+        ? null
+        : `Add to item's entries must show no icon: ${marked.join(", ")}`;
+    },
+    data: { view: shelfView() },
+    name: "add-menu-no-icons",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 // Every entry is words plus attachments (release/r12/plan.md)
 
 /** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
@@ -21232,6 +21260,7 @@ const SCENES: readonly Scene[] = [
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
   ...ATTACHMENT_SOURCE_SCENES,
+  ...ADD_MENU_SCENES,
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,
