@@ -81,7 +81,7 @@ export interface ShotDrag<S extends Shot> {
 export interface ShotDrop {
   /** Dropped on an item: attached to it, or Retry for its attachment there. */
   readonly onItem: (id: ItemId, png: Uint8Array) => Promise<ItemId | null>;
-  /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer held as the drag started. */
+  /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer last sent. The row it already is keeps the caption it has. */
   readonly onShelf: (png: Uint8Array) => Promise<ItemId | null>;
   /** The shelf shows the screenshot in a place an add made. */
   readonly placed: () => boolean;
@@ -196,6 +196,8 @@ interface Held {
   readonly widthPx: number;
   /** Every place an add put it, newest first. None is forgotten: the user's Undo can bring any of them back. */
   places: readonly Placement[];
+  /** The words and section the composer last sent, with a press of Add to Shelf or as a drag started. A drop can come long after its drag: it takes these, never the ones its drag started with. */
+  caption: ShotCaption;
   /** The add a save of it runs for: a second click waits for it. */
   saving: ShotSaveTo | null;
   /** How its last save failed, and whether Add to Shelf reads Retry for it; null before one failed, and while one runs. A failed drop's retry is another drag. */
@@ -693,11 +695,15 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     });
   };
 
-  /** The screenshot as a new item with the composer's caption, or Retry for the row it already is, with the caption held then. */
+  /**
+   * The screenshot as a new item with the composer's caption, or Retry for
+   * the row it already is. Only a press of Add to Shelf gives that row the
+   * caption held then: a drop saves the row as it is.
+   */
   const toShelf = async (
     state: Held | null,
     png: Uint8Array,
-    caption: ShotCaption
+    by: "press" | "drop"
   ): Promise<ItemId | null> => {
     const start = ready(state, "shelf");
 
@@ -710,7 +716,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     return await save(now, "shelf", async () => {
       // Its row is on the shelf: Retry saves that row, and never makes a second.
       if (at !== null) {
-        recaption(now, at, caption);
+        if (by === "press") {
+          recaption(now, at, now.caption);
+        }
 
         return { ok: true };
       }
@@ -721,7 +729,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return image;
       }
 
-      const id = deps.addItem(image, caption);
+      const id = deps.addItem(image, now.caption);
       const row = id === null ? undefined : deps.item(id);
 
       if (row === undefined) {
@@ -744,7 +752,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    * moved on: the screenshot then gets a place when it has none, and keeps
    * the one it has, which the user hears.
    */
-  const dropOf = (now: Held, caption: ShotCaption): ShotDrop => {
+  const dropOf = (now: Held): ShotDrop => {
     const dropped = (): Held | null => {
       if (!isCard(now) && shown(now) !== null) {
         deps.notify(SHOT_ON_SHELF, "failed");
@@ -757,7 +765,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
     return {
       onItem: async (id, png) => await toItem(dropped(), id, true, png),
-      onShelf: async (png) => await toShelf(dropped(), png, caption),
+      onShelf: async (png) => await toShelf(dropped(), png, "drop"),
       placed: () => shown(now) !== null,
     };
   };
@@ -770,7 +778,13 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     ): Promise<ItemId | null> => {
       const on = current(seq);
 
-      return on === null ? null : await toShelf(on.now, on.shot.png, caption);
+      if (on === null) {
+        return null;
+      }
+
+      on.now.caption = caption;
+
+      return await toShelf(on.now, on.shot.png, "press");
     },
 
     /** The card's only Retry adding to “…”: only while the shelf shows the screenshot on `id`. */
@@ -787,9 +801,13 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     drag: (seq: number, caption: ShotCaption = {}): ShotDrag<S> | null => {
       const on = current(seq);
 
-      return on === null
-        ? null
-        : { drop: dropOf(on.now, caption), shot: on.shot };
+      if (on === null) {
+        return null;
+      }
+
+      on.now.caption = caption;
+
+      return { drop: dropOf(on.now), shot: on.shot };
     },
 
     /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
@@ -805,6 +823,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** A new screenshot: the card shows it, and the last one is forgotten. */
     show: (shot: S): void => {
       const now: Held = {
+        caption: {},
         failed: null,
         heightPx: shot.heightPx,
         places: [],
