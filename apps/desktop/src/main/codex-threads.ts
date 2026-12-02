@@ -27,42 +27,66 @@ export const parseThreadIndex = (text: string): readonly Thread[] =>
     }
   });
 
-/** The most recently updated thread with this exact title, or null. */
-export const threadNamed = (
+/** The threads with this exact title, each once: the index lists a thread again after each change to it. */
+const idsNamed = (
   threads: readonly Thread[],
   title: string
-): string | null =>
-  threads
-    .filter((thread) => thread.thread_name === title)
-    .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at))[0]?.id ??
-  null;
+): ReadonlySet<string> =>
+  new Set(
+    threads.flatMap((thread) =>
+      thread.thread_name === title ? [thread.id] : []
+    )
+  );
+
+/** The thread, when there is exactly one: of two, nothing says which the title means. */
+const only = (ids: ReadonlySet<string>): string | null => {
+  const [id] = ids;
+
+  return ids.size === 1 && id !== undefined ? id : null;
+};
 
 /**
  * The thread a ChatGPT window shows: found by its title as read, or without
  * the app's name Windows adds to it, which items kept by an earlier build
- * also lack. For a caption Windows shows now, null when both name a thread:
- * `Plan - ChatGPT` is then thread Plan, or the thread of that name, and
- * nothing says which. A Mac's caption and a saved title are the title as
- * read first.
+ * also lack. Null when the title names two threads, never the newer of
+ * them: the older may be the one in front. For a caption Windows shows now,
+ * that is also when both spellings name a thread: `Plan - ChatGPT` is then
+ * thread Plan, or the thread of that name. A Mac's caption and a saved title
+ * are the title as read first.
  */
 export const threadOfWindow = (
   threads: readonly Thread[],
   title: string,
   windowsCaption: boolean
 ): string | null => {
-  const asRead = threadNamed(threads, title);
+  const asRead = idsNamed(threads, title);
   const bare = withoutAppName(title, "ChatGPT");
-  const shown = bare === title ? null : threadNamed(threads, bare);
 
-  return windowsCaption && asRead !== null && shown !== null
-    ? null
-    : (asRead ?? shown);
+  const shown = bare === title ? new Set<string>() : idsNamed(threads, bare);
+
+  if (windowsCaption) {
+    return only(new Set([...asRead, ...shown]));
+  }
+
+  return only(asRead.size > 0 ? asRead : shown);
+};
+
+/** The codex:// link of the thread `title` names in the index's `text`; null when it names none, or two. */
+export const threadLinkIn = (
+  text: string,
+  title: string,
+  windowsCaption: boolean
+): string | null => {
+  const id = threadOfWindow(parseThreadIndex(text), title, windowsCaption);
+
+  return id === null ? null : `codex://threads/${id}`;
 };
 
 /**
  * The ChatGPT desktop app (built on Codex) names its window after the open
  * thread, and lists its threads with their titles in ~/.codex. A thread found
- * by its title opens again with a codex:// link; null when there is none.
+ * by its title opens again with a codex:// link; null when there is none,
+ * or two share the title.
  */
 export const chatGptThreadLink = async (
   title: string | null,
@@ -78,9 +102,7 @@ export const chatGptThreadLink = async (
       "utf-8"
     );
 
-    const id = threadOfWindow(parseThreadIndex(text), title, windowsCaption);
-
-    return id === null ? null : `codex://threads/${id}`;
+    return threadLinkIn(text, title, windowsCaption);
   } catch {
     return null;
   }

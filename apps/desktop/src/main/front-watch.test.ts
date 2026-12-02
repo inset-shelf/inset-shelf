@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import type { PlaceSource } from "@shared/recall";
 import {
   afterEach,
@@ -41,6 +43,8 @@ const NOTES = window("Notes", "Standup");
 const watched = (options: Partial<FrontWatchDeps> = {}) => {
   let front: FrontRead | null = NOTES;
   let idle = 0;
+  let held: Promise<unknown> | null = null;
+  let heldAddress: Promise<unknown> | null = null;
   const reads: boolean[] = [];
   const arrived: PlaceSource[] = [];
 
@@ -53,11 +57,14 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
     probe: async (address) => {
       reads.push(address);
 
-      return await Promise.resolve(
+      const seen =
         front === null || address
           ? front
-          : { ...front, source: { ...front.source, url: null } }
-      );
+          : { ...front, source: { ...front.source, url: null } };
+
+      await (address ? (heldAddress ?? held) : held);
+
+      return seen;
     },
     setTimer: (run, ms) => {
       const timer = setTimeout(run, ms);
@@ -72,6 +79,30 @@ const watched = (options: Partial<FrontWatchDeps> = {}) => {
 
   return {
     arrived,
+    /** Reads from now on stay out, each with the window it saw, until the returned call lets them finish. */
+    hold: (): (() => Promise<void>) => {
+      const gate = new EventTarget();
+
+      held = once(gate, "open");
+
+      return async () => {
+        held = null;
+        gate.dispatchEvent(new Event("open"));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    },
+    /** Reads of a page's address from now on stay out, each with the page it saw, until the returned call lets them finish. A read without it comes back at once. */
+    holdAddress: (): (() => Promise<void>) => {
+      const gate = new EventTarget();
+
+      heldAddress = once(gate, "open");
+
+      return async () => {
+        heldAddress = null;
+        gate.dispatchEvent(new Event("open"));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    },
     reads,
     set: (next: FrontRead | null) => {
       front = next;
@@ -183,7 +214,10 @@ describe(createFrontWatch, () => {
     }
 
     expect(reads).toStrictEqual([false, false, false, true, false, true]);
-    expect(arrived).toStrictEqual([NOTES.source, PR_IN_CHROME.source]);
+    expect(arrived.map((source) => source.app)).toStrictEqual([
+      "Notes",
+      "Google Chrome",
+    ]);
   });
 
   it("reports two pages of one app with one title, each by its address, and the return to the first", async () => {
@@ -278,5 +312,96 @@ describe(createFrontWatch, () => {
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
 
     expect(arrived).toStrictEqual([]);
+  });
+
+  it("keeps a read begun before a restart out of the watch since: it reports nothing, and holds up no read", async () => {
+    const { arrived, hold, reads, set, watch } = watched();
+
+    watch.start();
+
+    const release = hold();
+
+    watch.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    watch.stop();
+    watch.start();
+    set(PR_IN_CHROME);
+    watch.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    expect(reads).toStrictEqual([false, false]);
+
+    await release();
+
+    expect(arrived.map((source) => source.app)).toStrictEqual([
+      "Google Chrome",
+    ]);
+  });
+
+  it("reads at once when told to look, with no pause to wait out", async () => {
+    const { arrived, set, watch } = watched();
+
+    watch.start();
+    set(PR_IN_CHROME);
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(arrived.map((source) => source.app)).toStrictEqual([
+      "Google Chrome",
+    ]);
+  });
+
+  it("reads at once when told to look while another read is out, and reports both windows in the order they were in front", async () => {
+    const { arrived, hold, set, watch } = watched();
+
+    watch.start();
+
+    const release = hold();
+
+    watch.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    set(PR_IN_CHROME);
+    watch.look();
+    await release();
+
+    expect(arrived.map((source) => source.app)).toStrictEqual([
+      "Notes",
+      "Google Chrome",
+    ]);
+  });
+
+  it("reports the window it is told to look at while a page's address is still being read, and nothing of that page once the read is done", async () => {
+    const { arrived, holdAddress, set, watch } = watched({
+      wantsAddress: inChrome,
+    });
+
+    watch.start();
+    set(tracker(BOARD));
+
+    const release = holdAddress();
+
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+    set(NOTES);
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(arrived.map((source) => source.app)).toStrictEqual(["Notes"]);
+
+    set(null);
+    await release();
+
+    expect(arrived.map((source) => source.app)).toStrictEqual(["Notes"]);
+  });
+
+  it("looks at nothing once stopped", async () => {
+    const { reads, watch } = watched();
+
+    watch.start();
+    watch.stop();
+    watch.look();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reads).toStrictEqual([]);
   });
 });

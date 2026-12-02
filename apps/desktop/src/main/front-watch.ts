@@ -8,10 +8,13 @@ import type { ItemContext } from "@shared/shelf";
  * makes starts with input the key hook already sees: a click, or a shortcut
  * held with Cmd, Ctrl or Alt. A pause after it reads the front window once. A
  * slow poll covers the rest (a swipe between Spaces, an address typed into a
- * browser) while the machine is in use, and waits for the same pause. Nothing
+ * browser) while the machine is in use, and waits for the same pause. A
+ * caller that knows the window just changed has it read at once. Nothing
  * is read while recall can't show, and the costly page address only in an app
  * where it could match: there it is asked on every read, since two pages of
- * one app can share a title.
+ * one app can share a title. No read waits for another: of two, the one
+ * begun later tells what is in front, and the other reports nothing once
+ * that one has seen a window.
  */
 
 /** A window must stay in front this long, with no click or key, before it is read. */
@@ -47,6 +50,11 @@ export interface FrontWatchDeps {
 export interface FrontWatch {
   /** Input the key hook saw, as a kind only: no key is passed on or kept. */
   readonly activity: (kind: Activity) => void;
+  /**
+   * Reads the front window now, with no pause to wait out: the caller knows
+   * it has just changed.
+   */
+  readonly look: () => void;
   readonly start: () => void;
   readonly stop: () => void;
 }
@@ -60,47 +68,58 @@ const samePage = (a: PlaceSource, b: PlaceSource): boolean =>
   a.url === b.url &&
   (a.appLink ?? null) === (b.appLink ?? null);
 
+/** One run of the watch, from a start to its stop. A read belongs to the run it began in. */
+interface Run {
+  /** How many reads began. */
+  begun: number;
+  /** The newest read, by when it began, that saw a window in front. */
+  seen: number;
+  last: PlaceSource | null;
+}
+
 export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
-  let running = false;
-  let reading = false;
-  let last: PlaceSource | null = null;
+  let run: Run | null = null;
   let cancelSettle: (() => void) | null = null;
   let cancelPoll: (() => void) | null = null;
 
   const read = async (): Promise<void> => {
-    if (!running || reading || !deps.allowed()) {
+    const mine = run;
+
+    if (mine === null || !deps.allowed()) {
       return;
     }
 
-    reading = true;
+    mine.begun += 1;
 
-    try {
-      const cheap = await deps.probe(false);
+    const turn = mine.begun;
+    const cheap = await deps.probe(false);
 
-      // Inset in front: nothing new.
-      if (cheap === null) {
-        return;
-      }
+    // Inset in front: nothing new. Stopped since, or started anew: what this read finds is of a watch that is over. A read begun later saw a window already: this one is of before.
+    if (cheap === null || run !== mine || turn < mine.seen) {
+      return;
+    }
 
-      // An app the shelf holds a page from is told apart by its address, since a web app can keep one title on every page. Any other app is the same window while its title stays, and is never asked.
-      const addressed = deps.wantsAddress(cheap.source.app);
+    mine.seen = turn;
 
-      const front =
-        addressed && deps.allowed() ? await deps.probe(true) : cheap;
+    // An app the shelf holds a page from is told apart by its address, since a web app can keep one title on every page. Any other app is the same window while its title stays, and is never asked.
+    const addressed = deps.wantsAddress(cheap.source.app);
+    const front = addressed && deps.allowed() ? await deps.probe(true) : cheap;
+    const same = addressed ? samePage : sameWindow;
 
-      const same = addressed ? samePage : sameWindow;
+    // The address can take a while, and a read begun meanwhile has seen the window in front since.
+    if (
+      front === null ||
+      run !== mine ||
+      turn !== mine.seen ||
+      (mine.last !== null && same(mine.last, front.source))
+    ) {
+      return;
+    }
 
-      if (front === null || (last !== null && same(last, front.source))) {
-        return;
-      }
+    mine.last = front.source;
 
-      last = front.source;
-
-      if (running && deps.allowed()) {
-        deps.onArrived(front);
-      }
-    } finally {
-      reading = false;
+    if (deps.allowed()) {
+      deps.onArrived(front);
     }
   };
 
@@ -125,7 +144,7 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
 
   return {
     activity: (kind) => {
-      if (!running) {
+      if (run === null) {
         return;
       }
 
@@ -134,17 +153,19 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
         settle();
       }
     },
+    look: () => {
+      void read();
+    },
     start: () => {
-      if (running) {
+      if (run !== null) {
         return;
       }
 
-      running = true;
+      run = { begun: 0, last: null, seen: 0 };
       poll();
     },
     stop: () => {
-      running = false;
-      last = null;
+      run = null;
       cancelSettle?.();
       cancelSettle = null;
       cancelPoll?.();
