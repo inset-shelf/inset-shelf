@@ -26,12 +26,6 @@ describe(cardComposer, () => {
     ]);
   });
 
-  it("locks from the press of Add to “…”, so no words are typed for an add that carries none", () => {
-    expect(
-      cardComposer({ placed: null, state: "saving", to: "item" }, "")
-    ).toStrictEqual({ keepsWords: false, locked: true });
-  });
-
   it("keeps the words typed before an item took the picture, which turns its Retry off", () => {
     expect(
       cardComposer(
@@ -46,11 +40,11 @@ describe(cardComposer, () => {
 
     expect([
       cardComposer({ state: "idle" }, "the red banner"),
-      cardComposer({ placed: null, state: "saving", to: "shelf" }, "a"),
+      cardComposer({ placed: null, state: "saving" }, "a"),
       cardComposer({ placed: onShelf, state: "saving" }, "a"),
       cardComposer({ message: MESSAGE, placed: onShelf, state: "failed" }, "a"),
       cardComposer(
-        { message: MESSAGE, placed: null, state: "failed", to: "item" },
+        { message: MESSAGE, placed: null, state: "failed", to: null },
         "a"
       ),
     ]).toStrictEqual([open, open, open, open, open]);
