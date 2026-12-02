@@ -340,7 +340,7 @@ const open = (
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] => {
-  const target = openTarget(item, mac, editors);
+  const target = openTarget(item, mac, chatLookups, editors);
 
   if (target === null) {
     return [];

@@ -1162,7 +1162,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
   const openItem = (item: ShelfItem): void => {
-    const target = openTarget(item, isMac, view.editors ?? CODE_EDITORS);
+    const target = openTarget(
+      item,
+      isMac,
+      view.chatLookups ?? false,
+      view.editors ?? CODE_EDITORS
+    );
 
     if (target?.kind === "annotate") {
       api.openAttachment({
