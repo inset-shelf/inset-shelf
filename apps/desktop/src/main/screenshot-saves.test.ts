@@ -1352,11 +1352,15 @@ describe("a save that gave up waiting while its write was still on its way", () 
   it("stays, with Retry, when that write lands the first caption and the write of the Retry's caption and section is refused", async () => {
     const { card, end } = await waitedOut("shelf");
     const row = rowOf(card);
+    const first = card.controller.snapshot().doc.activeSectionId;
 
     card.controller.apply({ name: "Later", type: "addSection" });
 
-    const later = card.controller.snapshot().doc.activeSectionId;
-    const caption = { note: "the red banner", sectionId: later };
+    const caption = {
+      note: "the red banner",
+      sectionId: card.controller.snapshot().doc.activeSectionId,
+    };
+
     const retrying = card.saves.addToShelf(1, caption);
 
     // The first write lands; every write after it, the Retry's among them, is refused.
@@ -1367,13 +1371,14 @@ describe("a save that gave up waiting while its write was still on its way", () 
     await turn();
 
     // The disk holds the row as the first save made it: the words and the section of the Retry are in memory alone.
-    expect(card.controller.stored(row)).toMatchObject({ note: "" });
-    expect(card.controller.stored(row)?.sectionId).not.toBe(later);
-    expect(card.saved).toStrictEqual([]);
-    expect(card.view()?.save).toMatchObject({
-      message: "The disk is full.",
-      state: "failed",
-      to: "shelf",
+    expect({
+      save: card.view()?.save,
+      saved: card.saved,
+      stored: card.controller.stored(row),
+    }).toMatchObject({
+      save: { message: "The disk is full.", state: "failed", to: "shelf" },
+      saved: [],
+      stored: { note: "", sectionId: first },
     });
 
     card.failWrites({ ok: true });
