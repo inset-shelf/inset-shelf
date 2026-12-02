@@ -1266,6 +1266,7 @@ interface Scene {
 
 const AppliedSchema = z.array(
   z.looseObject({
+    id: z.string().optional(),
     ids: z.array(z.string()).optional(),
     text: z.string().optional(),
     type: z.string(),
@@ -1389,6 +1390,15 @@ const removes = async (page: Page): Promise<number> => {
   const ops = await applied(page);
 
   return ops.filter((op) => op.type === "remove").length;
+};
+
+/** The rows the page asked main to delete so far, in order. */
+const removedRows = async (page: Page): Promise<readonly string[]> => {
+  const ops = await applied(page);
+
+  return ops.flatMap((op) =>
+    op.type === "remove" && op.id !== undefined ? [op.id] : []
+  );
 };
 
 /** The rows the page asked main to archive so far, in order. */
@@ -10734,7 +10744,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // ↓ to a row and Delete twice, with main's view arriving late as over IPC: each Delete removes a row, and the keyboard stays in the list, not in the search.
+    // ↓ to a row and Delete twice, with main's view arriving late as over IPC: each Delete removes a row, which leaves the shelf, and the keyboard goes on to the next row in between, not to the search or the page.
     act: async (page) => {
       await select(page, 10);
       await page.keyboard.press("ArrowDown");
@@ -10747,15 +10757,27 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const after = await keyboardPlace(page);
+      const [first] = await removedRows(page);
+      const firstLeft = first !== undefined && (await rowLeft(page, first));
 
       await page.keyboard.press("Delete");
       await page.waitForTimeout(400);
 
-      const removed = await removes(page);
+      const removed = await removedRows(page);
+      const [, second] = removed;
+      const secondLeft = second !== undefined && (await rowLeft(page, second));
 
-      return removed === 2 && after.label !== "Search the shelf"
+      if (!firstLeft || !secondLeft) {
+        return `two Deletes asked to remove ${JSON.stringify(removed)}; the first row ${firstLeft ? "left" : "stayed on"} the shelf and the second ${secondLeft ? "left" : "stayed"}`;
+      }
+
+      // The keyboard went on to another row once the first left, and the second Delete removed that one.
+      return removed.length === 2 &&
+        after.row !== "" &&
+        after.row !== first &&
+        after.row === second
         ? null
-        : `after the first Delete focus was on ${placeText(after)}, and two Deletes removed ${removed} rows`;
+        : `after the first Delete focus was on ${placeText(after)}, row "${after.row}"; two Deletes asked to remove ${JSON.stringify(removed)}`;
     },
     data: { echo: "later", view: shelfView() },
     name: "shelf-keeps-place-delete-twice",
