@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import { CODE_EDITORS } from "./code-editors";
+import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import { resolveShortcuts } from "./keybindings";
 import {
   isAppChord,
