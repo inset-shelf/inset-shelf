@@ -268,21 +268,21 @@ const madeHere = (item: ShelfItem, opening: Opening): boolean =>
   item.context.title === opening.context.title &&
   item.context.url === opening.context.url;
 
-/** The shelf's here for this opening: its items, and each note typed under the chip since and still on the shelf, checked ones too, and each open item from the window since. */
+/** The shelf's here for this opening: its items, and each note typed under the chip since, checked ones too, and each open item from the window since. Only the ones on the shelf now, so the chip counts no archived one. */
 export const hereWith = (opening: Opening, doc: ShelfDoc): ShelfHere => {
-  const kept = new Set(opening.here.ids);
-  const typed = activeItems(doc).filter((item) => madeHere(item, opening));
+  const active = activeItems(doc);
+  const held = new Set(active.map((item) => item.id));
+  const typed = active.filter((item) => madeHere(item, opening));
 
-  const since = [
+  const ids = [
     ...new Set([
+      ...opening.here.ids,
       ...itemsFrom(doc, opening.context),
       ...typed.map((item) => item.id),
     ]),
-  ].filter((id) => !kept.has(id));
+  ].filter((id) => held.has(id));
 
-  return since.length === 0
-    ? opening.here
-    : { ...opening.here, ids: [...opening.here.ids, ...since] };
+  return { ...opening.here, ids };
 };
 
 /** Some open item has a source to match, so the front window is worth reading at all. An empty shelf costs nothing. */

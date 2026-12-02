@@ -2,6 +2,7 @@ import { codeEditor, openAddress } from "@shared/code-editors";
 import type { CodeEditor } from "@shared/code-editors";
 import {
   fellBackMessage,
+  fileName,
   goneMessage,
   isCapturedText,
 } from "@shared/code-place";
@@ -12,6 +13,8 @@ import type { QuietDisk } from "./quiet-disk";
 
 /** What opening a code place asks of the system; main passes Electron's. */
 export interface CodeSystem {
+  /** Whether the file is on a network share mounted here, told without asking the file or its volume (src/main/network-mounts.ts). */
+  readonly onNetwork: (file: string) => Promise<boolean>;
   /** Whether the file is still at its path, as far as Inset may look. */
   readonly fileIsThere: (file: string) => Promise<boolean>;
   /** The line `captured` begins on in `file` now, when it is there once (src/main/code-line.ts); else null. */
@@ -26,6 +29,10 @@ export interface CodeSystem {
   readonly reveal: (file: string) => void;
   readonly notify: (message: string) => void;
 }
+
+/** What the shelf says when a code item's file is on a mounted network share, which a path alone does not show before the click. */
+const networkMessage = (place: CodePlace): string =>
+  `${fileName(place)} is on a network drive, and Inset opens only files on this computer`;
 
 /**
  * The line to open a code item's file at: where its words are in the file
@@ -53,7 +60,9 @@ const lineToOpen = async (
  * Opens a code item's file in its editor, at the line its words are on now
  * when it holds the words it was captured with (`text`). Only an item whose
  * app has a row among `editors`, and whose file is on this computer, starts
- * anything: for any other nothing is looked at, opened or shown. Only an
+ * anything: for any other nothing is looked at, opened or shown. A file on a
+ * network share mounted here reads as a path on this computer, so the shelf
+ * says why it stays closed. Only an
  * address the row builds opens, and only when its scheme is registered here;
  * only then is the file read for its line. A file no address opens as itself
  * is shown in its folder, as its tooltip says. When the editor was to open it
@@ -74,6 +83,12 @@ export const openCode = async (
     editor === undefined ||
     !isLocalAbsolutePath(place.file)
   ) {
+    return;
+  }
+
+  if (await system.onNetwork(place.file)) {
+    system.notify(networkMessage(place));
+
     return;
   }
 
