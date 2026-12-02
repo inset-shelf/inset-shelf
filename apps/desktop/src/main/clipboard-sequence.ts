@@ -3,13 +3,19 @@ import { once } from "node:events";
 import path from "node:path";
 
 import type { ClipboardSequence } from "./clipboard-privacy";
+import type { ClipboardChange } from "./screenshot-clipboard";
 
 /**
  * The clipboard's change counter, which Electron doesn't expose: NSPasteboard's changeCount on macOS, the
  * clipboard sequence number (GetClipboardSequenceNumber) on Windows. One system helper (osascript,
  * Windows PowerShell) stays running and answers each newline on its input with the counter on a line of
- * its own. It reads only the counter, never what the clipboard holds.
+ * its own. On Windows a line that says "owner" is answered with the counter, a tab, and the full path of
+ * the program that owns the clipboard then, or nothing where Windows names none. It reads only the counter
+ * and that path, never what the clipboard holds.
  */
+
+/** The line that asks the helper for the clipboard's owner beside its counter. */
+const OWNER = "owner";
 
 /** macOS: JavaScript for Automation, answering each line read with the general pasteboard's changeCount. */
 const MAC_SCRIPT = `
@@ -25,14 +31,91 @@ for (;;) {
 }
 `;
 
-/** Windows: user32's GetClipboardSequenceNumber, answered for each line read. */
+/**
+ * Windows: user32's GetClipboardSequenceNumber, answered for each line read.
+ * The owner's path is read as the screenshot watcher's helper reads it, and
+ * compiled with the counter, so the helper starts no later for it. If that
+ * can't be compiled, the counter is compiled alone and every owner is left
+ * unnamed. An owner is the counter's only while the counter stands: one read
+ * as the clipboard changed is left unnamed.
+ */
 const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
-while ($null -ne [Console]::In.ReadLine()) {
+$owners = $true
+try {
+  Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition @'
+[DllImport("user32.dll")]
+public static extern uint GetClipboardSequenceNumber();
+
+[DllImport("user32.dll")]
+static extern IntPtr GetClipboardOwner();
+
+[DllImport("user32.dll")]
+static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+[DllImport("kernel32.dll")]
+static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+static extern bool QueryFullProcessImageName(IntPtr process, uint flags, System.Text.StringBuilder path, ref uint size);
+
+[DllImport("kernel32.dll")]
+static extern bool CloseHandle(IntPtr handle);
+
+public static string OwnerPath()
+{
+    IntPtr window = GetClipboardOwner();
+
+    if (window == IntPtr.Zero)
+    {
+        return "";
+    }
+
+    uint id;
+
+    if (GetWindowThreadProcessId(window, out id) == 0 || id == 0)
+    {
+        return "";
+    }
+
+    // PROCESS_QUERY_LIMITED_INFORMATION
+    IntPtr process = OpenProcess(0x1000, false, id);
+
+    if (process == IntPtr.Zero)
+    {
+        return "";
+    }
+
+    try
+    {
+        System.Text.StringBuilder path = new System.Text.StringBuilder(32768);
+        uint size = (uint)path.Capacity;
+
+        return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : "";
+    }
+    finally
+    {
+        CloseHandle(process);
+    }
+}
+'@
+} catch {
+  $owners = $false
+  Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
+}
+while ($null -ne ($asked = [Console]::In.ReadLine())) {
   # 0 means the counter couldn't be read (no clipboard access): unknown, never a counter to compare.
   $sequence = [InsetShelf.Clipboard]::GetClipboardSequenceNumber()
-  [Console]::Out.WriteLine($(if ($sequence -eq 0) { 'none' } else { $sequence }))
+  $answer = if ($sequence -eq 0) { 'none' } else { "$sequence" }
+  if ($sequence -ne 0 -and $asked -eq '${OWNER}') {
+    $owner = ''
+    if ($owners) {
+      try { $owner = [InsetShelf.Clipboard]::OwnerPath() } catch { $owner = '' }
+    }
+    if ([InsetShelf.Clipboard]::GetClipboardSequenceNumber() -ne $sequence) { $owner = '' }
+    $answer = "$sequence\`t$owner"
+  }
+  [Console]::Out.WriteLine($answer)
   [Console]::Out.Flush()
 }
 `;
@@ -110,6 +193,13 @@ const spawnHidden: Spawn = ({ args, file }) =>
 export interface SequenceReader {
   /** The counter now, waiting for the helper to start; null when it failed, the system had none, or there is no helper. */
   readonly read: ClipboardSequence;
+  /**
+   * The counter now, and the program that owns the clipboard at it: the one
+   * that made that change. `owner` is null when Windows names none, when the
+   * clipboard changed as it was read, and on macOS, which names no program
+   * for a change. Null as `read` is.
+   */
+  readonly change: () => Promise<ClipboardChange | null>;
   /** Starts the helper ahead of the first read, so that read doesn't wait for it. */
   readonly start: () => void;
   /** Ends the helper. */
@@ -217,10 +307,12 @@ export const createSequenceReader = (
     return started;
   };
 
+  /** The helper's answer to a line that says `word`: the counter, and the owner it wrote after a tab, if it wrote one. */
   const ask = async (
     asked: Helper,
-    timeoutMs: number
-  ): Promise<number | null> => {
+    timeoutMs: number,
+    word = ""
+  ): Promise<ClipboardChange | null> => {
     // It ended while this waited its turn.
     if (helper !== asked) {
       return null;
@@ -232,9 +324,11 @@ export const createSequenceReader = (
       .then(() => true)
       .catch(() => false);
 
-    asked.child.stdin.write("\n");
+    asked.child.stdin.write(`${word}\n`);
 
-    const text = (await answered) ? (asked.line?.trim() ?? "") : "";
+    const [text = "", owner = ""] = (await answered)
+      ? (asked.line ?? "").split("\t").map((part) => part.trim())
+      : [];
 
     // The helper is working but the system couldn't give the counter this time.
     if (text === UNKNOWN) {
@@ -243,9 +337,9 @@ export const createSequenceReader = (
       return null;
     }
 
-    const value = Number(text);
+    const seq = Number(text);
 
-    if (text === "" || !Number.isSafeInteger(value)) {
+    if (text === "" || !Number.isSafeInteger(seq)) {
       // No answer in time, or not a counter: the helper is not to be trusted with the next one.
       fail(asked);
 
@@ -254,7 +348,7 @@ export const createSequenceReader = (
 
     asked.ready = true;
 
-    return value;
+    return { owner: owner === "" ? null : owner, seq };
   };
 
   const start = (): void => {
@@ -271,7 +365,8 @@ export const createSequenceReader = (
     }
   };
 
-  const read: ClipboardSequence = async () => {
+  /** The helper's answer to `word`, waiting for it to start. */
+  const answer = async (word: string): Promise<ClipboardChange | null> => {
     start();
 
     const current = helper;
@@ -282,8 +377,14 @@ export const createSequenceReader = (
 
     // Queued behind the helper's first answer, so a read made while it starts waits for it.
     return await serial(async () =>
-      current.ready ? await ask(current, ANSWER_TIMEOUT_MS) : null
+      current.ready ? await ask(current, ANSWER_TIMEOUT_MS, word) : null
     );
+  };
+
+  const read: ClipboardSequence = async () => {
+    const counted = await answer("");
+
+    return counted?.seq ?? null;
   };
 
   const stop = (): void => {
@@ -295,5 +396,5 @@ export const createSequenceReader = (
     }
   };
 
-  return { read, start, stop };
+  return { change: async () => await answer(OWNER), read, start, stop };
 };

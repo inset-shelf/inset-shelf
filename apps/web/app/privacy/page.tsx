@@ -126,7 +126,8 @@ const Privacy = () => (
         excluded from history on Windows) are never read, kept or rewritten, and
         a selection copied with those marks is not captured. Screenshot cards,
         when turned on, watch the clipboard for screenshots and ignore such
-        items.
+        items. On Windows, a screenshot taken from Quick Capture reads which
+        program last changed the clipboard, to tell your snip from another copy.
       </li>
       <li>
         <strong>Other apps’ chat files.</strong> Off by default. If you turn on

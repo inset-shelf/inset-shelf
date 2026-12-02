@@ -10,7 +10,9 @@ import { clipboard, shell } from "electron";
 import { z } from "zod";
 
 import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
-import { readSnipPng } from "./screenshot-clipboard";
+import type { SequenceReader } from "./clipboard-sequence";
+import { isSnip, readSnipPng } from "./screenshot-clipboard";
+import type { ClipboardChange } from "./screenshot-clipboard";
 
 const ExitError = z.object({
   code: z.number().int(),
@@ -40,7 +42,8 @@ export interface ScreenshotTakerSeams {
   readonly tempPath: () => string;
   readonly openExternal: (url: string) => Soon<void>;
   readonly clipboard: {
-    readonly sequence: () => Soon<number | null>;
+    /** The clipboard's change count and the program that owns it then; null when the count can't be read. */
+    readonly change: () => Soon<ClipboardChange | null>;
     /** The PNG on the clipboard at change `sequence`, or null when it holds none, is private, or moved on. */
     readonly readPng: (sequence: number) => Soon<Uint8Array | null>;
   };
@@ -55,8 +58,9 @@ export interface ScreenshotResult {
   readonly problem: string;
   /**
    * The picture may be no snip of the user's: Windows hands a snip over by
-   * the clipboard, and another copy stayed there while the snip was open, so
-   * a picture that came after it could be that copy's.
+   * the clipboard and tells of no cancel, and this one is not known to be
+   * Snipping Tool's, so it could be another program's copy, made after a
+   * snip the user cancelled.
    */
   readonly doubted: boolean;
 }
@@ -115,7 +119,7 @@ export const createScreenshotTaker = (
   };
 
   const takeOnWindows = async (): Promise<ScreenshotResult> => {
-    const before = await seams.clipboard.sequence();
+    const before = await seams.clipboard.change();
 
     // Without the counter nothing tells the snip's copy from an image that was already there, or copied later.
     if (before === null) {
@@ -126,31 +130,29 @@ export const createScreenshotTaker = (
 
     // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
     const start = now();
-    let seen = before;
-    // The change last seen gave no picture.
-    let unread = false;
-    // A change that gave no picture was still there a poll later: another copy. One gone by then was a snip half written.
-    let doubted = false;
+    let seen = before.seq;
+    // Snipping Tool made the newest change, since the snip opened, that Windows names a program for. A snip's own second change has none (`isSnip`).
+    let snipped = false;
 
     // Each poll waits for the one before: the clipboard is read in turn, not at once.
     /* oxlint-disable no-await-in-loop */
     while (now() - start < WINDOWS_TIMEOUT_MS) {
       await seams.wait(WINDOWS_POLL_MS);
 
-      const current = await seams.clipboard.sequence();
+      const current = await seams.clipboard.change();
 
-      if (current === seen) {
-        doubted ||= unread;
-      } else if (current !== null) {
-        seen = current;
+      if (current !== null && current.seq !== seen) {
+        seen = current.seq;
 
-        const png = await seams.clipboard.readPng(current);
-
-        if (png !== null && png.byteLength > 0) {
-          return { doubted, png, problem: "" };
+        if (current.owner !== null) {
+          snipped = isSnip(current);
         }
 
-        unread = true;
+        const png = await seams.clipboard.readPng(current.seq);
+
+        if (png !== null && png.byteLength > 0) {
+          return { doubted: !snipped, png, problem: "" };
+        }
       }
     }
     /* oxlint-enable no-await-in-loop */
@@ -202,17 +204,19 @@ export const readTakenSnip = async (
   return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
 };
 
-/** The app's own taker, on the real platform. */
-export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
+/** The app's own taker, on the real platform, with the clipboard's counter and owner read by `reader`. */
+export const screenshotTaker = (
+  reader: Pick<SequenceReader, "change" | "read">
+): ScreenshotTaker =>
   createScreenshotTaker({
     clipboard: {
+      change: reader.change,
       readPng: async (expected) =>
         await readTakenSnip(
           expected,
           async () => await clipboard.read(),
-          sequence
+          reader.read
         ),
-      sequence,
     },
     openExternal: async (url) => {
       await shell.openExternal(url);

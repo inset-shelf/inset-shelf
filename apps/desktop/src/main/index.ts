@@ -1888,7 +1888,7 @@ const start = async (): Promise<void> => {
     return id;
   };
 
-  const takeScreenshots = screenshotTaker(clipboardSequence.read);
+  const takeScreenshots = screenshotTaker(clipboardSequence);
   let screenshotInFlight = false;
 
   /** The details go on the saved picture; the stashed draft, now saved, needs no keeping unless a newer one took its place. */
