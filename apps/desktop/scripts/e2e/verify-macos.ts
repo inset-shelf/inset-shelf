@@ -896,9 +896,6 @@ const checkSelection = async (): Promise<void> => {
     pbpaste().slice(0, 40)
   );
 
-  // Once the capture notice has gone.
-  await delay(3000);
-
   const right = events().length;
 
   guardedKeys(() => {

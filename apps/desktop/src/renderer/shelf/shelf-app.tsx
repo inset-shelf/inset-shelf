@@ -973,7 +973,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     });
   };
 
-  /** Shows an item main named: opens its section, selects it, and opens an image's note for typing. */
+  /** Shows an item main named: opens its section, selects it, opens an image's note for typing and closes details. */
   const showItem = (shown: Shown): void => {
     const item = doc.items.find(({ id }) => id === shown.id);
 
@@ -994,7 +994,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         ? shown.id
         : null
     );
-    // A capture's focus closes details.
     details.close(shown.id);
   };
 
