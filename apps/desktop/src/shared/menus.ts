@@ -553,7 +553,7 @@ const pressesKey = (press: MenuKeyPress, key: string, mac: boolean): boolean =>
  * Whether a key press is an accelerator, such as "Alt+CommandOrControl+C", on
  * this system. Punctuation in an accelerator without Shift also matches a
  * press that typed it with Shift, as / is Shift+7 on a German layout and as in
- * the app menu. One with Shift still needs it.
+ * the app menu, and as + is Shift+= on a US one. One with Shift still needs it.
  */
 export const pressesAccelerator = (
   press: MenuKeyPress,
@@ -566,8 +566,13 @@ export const pressesAccelerator = (
   const other = mac ? press.ctrlKey : press.metaKey;
   const shift = parts.includes("Shift");
 
+  // "Plus" names "+", which an accelerator's own "+" would split.
+  const character = key === "Plus" ? "+" : key;
+
   const typedWithShift =
-    !shift && PUNCTUATION_CODES.has(key) && press.key === key;
+    !shift &&
+    (character === "+" || PUNCTUATION_CODES.has(key)) &&
+    press.key === character;
 
   return (
     !other &&
