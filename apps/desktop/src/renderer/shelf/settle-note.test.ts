@@ -23,19 +23,19 @@ describe(settleNote, () => {
     });
   });
 
-  it("keeps words typed after the saved ones, without the saved ones", () => {
-    const result = settleNote(
+  it("keeps words that changed during the save whole, added to or replaced", () => {
+    const added = settleNote(
       note(),
       note({ text: "Original caption\nSecond note" })
     );
 
-    expect(result.text).toBe("Second note");
-  });
+    const replaced = settleNote(
+      note({ text: "Call Pat" }),
+      note({ text: "Call Pat about the invoice" })
+    );
 
-  it("leaves words that no longer start with the saved ones alone", () => {
-    const result = settleNote(note(), note({ text: "Something else" }));
-
-    expect(result.text).toBeNull();
+    expect(added.text).toBeNull();
+    expect(replaced.text).toBeNull();
   });
 
   it("keeps details and a section that changed while it saved", () => {

@@ -15,18 +15,13 @@ export interface Settled {
 }
 
 /**
- * The note saved while the field stayed editable: what it held goes, and whatever was typed or added
+ * The note saved while the field stayed editable: what it held goes, and whatever was typed or changed
  * since stays, so a slow save never takes the next note with it.
  */
 export const settleNote = (sent: NoteState, now: NoteState): Settled => {
-  let text: string | null = null;
-
-  if (now.text === sent.text) {
-    text = "";
-  } else if (now.text.startsWith(sent.text)) {
-    // Typed after the saved words: only that part is kept.
-    text = now.text.slice(sent.text.length).trimStart();
-  }
+  // Words that changed during the save stay whole: a shared start can't tell an addition from a
+  // replacement, and keeping a repeated phrase costs less than dropping words the user kept.
+  const text = now.text === sent.text ? "" : null;
 
   return {
     clearDetails: now.details === sent.details,
