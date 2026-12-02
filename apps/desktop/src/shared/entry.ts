@@ -1,7 +1,5 @@
 import { CODE_EDITORS } from "./code-editors";
 import type { CodeEditor } from "./code-editors";
-import { shownFolder } from "./file-origin";
-import { fileSizeText, whenText } from "./format";
 import type {
   AttachedImage,
   Attachment,
@@ -106,97 +104,4 @@ export const openTarget = (
   return picture === null
     ? null
     : { attachmentId: picture.id, kind: "annotate" };
-};
-
-/** A part of a row's second line; `searched` when a search looks at its words (shelf.ts searchableText), so it marks them there. */
-export interface KindPart {
-  readonly text: string;
-  readonly searched: boolean;
-  /** A folder loses its start when it doesn't fit, so its nearest folders show; other words lose their end. */
-  readonly cut?: "start";
-}
-
-const said = (text: string): KindPart => ({ searched: false, text });
-const found = (text: string): KindPart => ({ searched: true, text });
-
-type SecondLine = (
-  item: ShelfItem,
-  now: Date,
-  home: string | null
-) => readonly KindPart[];
-
-/** A note's line: a linked window's app, else that it has one, else what kind of note. */
-const noteLine = (item: ShelfItem): readonly KindPart[] => {
-  const [window] = item.windows;
-  const name = window?.app ?? window?.title ?? null;
-
-  if (name !== null) {
-    return [found(name)];
-  }
-
-  if (window !== undefined) {
-    return [said("Linked window")];
-  }
-
-  return [said(ENTRY_KIND[item.via === "selection" ? "selection" : "typed"])];
-};
-
-/** A file's line: its name when words take the first line, the folder it came from, then its size, or "Picture". */
-const fileLine: SecondLine = (item, _now, home) => {
-  const [first] = item.attachments;
-
-  if (first === undefined) {
-    return noteLine(item);
-  }
-
-  const named = hasWords(item) ? [found(attachmentName(first))] : [];
-
-  const folder: readonly KindPart[] =
-    first.origin === undefined
-      ? []
-      : [{ ...found(shownFolder(first.origin, home)), cut: "start" }];
-
-  return [
-    ...named,
-    ...folder,
-    said(first.kind === "file" ? fileSizeText(first.file.bytes) : "Picture"),
-  ];
-};
-
-/**
- * A picture's line: with words, what kind of picture it is and the display
- * it was taken on. Without, its first line already says its kind, so the
- * display, else when it was added.
- */
-const pictureLine =
-  (via: Via): SecondLine =>
-  (item, now) => {
-    const picture = firstPicture(item);
-
-    if (picture === null) {
-      return noteLine(item);
-    }
-
-    const display =
-      picture.display === undefined ? null : found(picture.display);
-
-    if (!hasWords(item)) {
-      return [display ?? said(whenText(item.createdAt, now))];
-    }
-
-    const kind = said(ENTRY_KIND[via]);
-
-    return display === null ? [kind] : [kind, display];
-  };
-
-/** What a row's second line says when the entry has no source, by how it came, in parts shown with " · " between. `home` writes a folder from "~". */
-export const SECOND_LINE: Readonly<Record<Via, SecondLine>> = {
-  area: pictureLine("area"),
-  drawing: pictureLine("drawing"),
-  file: fileLine,
-  paste: pictureLine("paste"),
-  pin: pictureLine("pin"),
-  screenshot: pictureLine("screenshot"),
-  selection: noteLine,
-  typed: noteLine,
 };

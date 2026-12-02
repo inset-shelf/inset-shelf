@@ -40,7 +40,7 @@ import {
 } from "@/shelf/item-row";
 import { CODE_BLOCK, Markdown } from "@/shelf/markdown";
 import { DONE, WORDS } from "@/shelf/row-look";
-import { kindLine, rowParts } from "@/shelf/row-parts";
+import { rowParts, rowSource } from "@/shelf/row-parts";
 import type { RowPreview } from "@/shelf/row-parts";
 
 const ARCHIVE_TIME = new Intl.DateTimeFormat(undefined, {
@@ -320,12 +320,11 @@ export const ArchiveCard = ({
         ) : null}
         <SourceRow
           badges={[]}
-          context={item.context}
-          kind={kindLine(item, now, home)}
           onOpenLink={() => {
             onOpenLink();
           }}
           reach={false}
+          source={rowSource(item, home)}
         />
         <BadgeLine
           badges={
