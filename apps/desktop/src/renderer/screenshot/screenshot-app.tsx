@@ -27,6 +27,7 @@ import { coach } from "@/tutorial/anchors";
 import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
+import { cardCaption, cardComposer } from "./card-composer";
 import { fitName } from "./fit-name";
 
 const api = screenshotBridge();
@@ -241,6 +242,13 @@ const ON_SHELF = {
 const afterFailure = (placed: ShotPlaced | null): string =>
   placed === null ? NOT_KEPT : ON_SHELF[placed.to];
 
+/** Under the composer while an item holds the picture: why it takes no words. */
+const NO_CAPTION = "A screenshot in an item takes no caption.";
+
+/** In place of ON_SHELF.item while the composer keeps words typed before the item took the picture: why Retry is off, and how both are kept. */
+const WORDS_KEPT =
+  "The screenshot is in its item’s details, not saved yet, and takes no caption there. Remove it from the item, then Add to Shelf keeps your words with it.";
+
 /** Why the save failed, reason first, then what `after` says it means for the screenshot, in a compact bar under the picture: two lines, the rest in its tooltip and, with the keyboard on it, scrolled into view. */
 const FailureBar = ({
   after,
@@ -274,7 +282,9 @@ const FailureBar = ({
  * one pill and a line under it only names the item. Dragging the picture
  * onto an item in the shelf attaches it there, and onto the shelf off any
  * item adds it with the composer's caption; into another app, it drops as a
- * file.
+ * file. While an item holds the picture, the composer takes no words and
+ * saves none (card-composer.ts); words typed before stay in it, and turn
+ * that Retry off.
  */
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
@@ -286,6 +296,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
   const worded = text.trim() !== "";
+  const { keepsWords, locked } = cardComposer(save, text);
 
   const typing = focused || menuOpen || worded;
 
@@ -323,9 +334,9 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
 
   /** The composer's words go with it as its caption. */
   const addToShelf = (note: string = text): void => {
-    if (!saving) {
+    if (!saving && !locked) {
       api.addToShelf({
-        note: note.trim(),
+        note: cardCaption(note),
         sectionId: view.activeSectionId,
         seq,
       });
@@ -336,7 +347,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const add = (item: ItemId | null): void => {
     if (item === null) {
       addToShelf();
-    } else if (!saving) {
+    } else if (!saving && !keepsWords) {
       api.addToItem({ id: item, seq });
     }
   };
@@ -345,7 +356,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     <main className="flex h-svh w-svw items-stretch gap-2.5 p-2">
       <section
         aria-label="Quick capture for screenshot"
-        className="bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg"
+        className={cn(
+          "bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg",
+          locked && "opacity-60"
+        )}
+        // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
+        inert={locked}
       >
         <QuickCaptureComposer
           activeSectionId={view.activeSectionId}
@@ -367,6 +383,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           className="flex min-h-0 flex-1 flex-col"
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
+          footerHint={locked ? NO_CAPTION : undefined}
           onEscape={() => {
             api.dismiss(seq);
           }}
@@ -388,6 +405,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           placeholder="Add a thought or press ↩ to save…"
           sections={view.sections}
           shortcuts={view.shortcuts}
+          submitting={locked}
           text={text}
         />
       </section>
@@ -405,7 +423,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             <div className="relative flex">
               {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
               <Button
-                aria-disabled={saving ? true : undefined}
+                aria-disabled={saving || keepsWords ? true : undefined}
                 aria-label={pill.name}
                 key={pill.add}
                 onClick={() => {
@@ -455,7 +473,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({
-                note: text.trim(),
+                note: cardCaption(text),
                 sectionId: view.activeSectionId,
                 seq,
               });
@@ -511,7 +529,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               off={sole ? ANNOTATE_OFF : undefined}
               onClick={() => {
                 api.annotate({
-                  note: text.trim(),
+                  note: cardCaption(text),
                   sectionId: view.activeSectionId,
                   seq,
                 });
@@ -529,7 +547,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         </div>
         {save.state === "failed" ? (
           <FailureBar
-            after={afterFailure(save.placed)}
+            after={keepsWords ? WORDS_KEPT : afterFailure(save.placed)}
             message={save.message}
           />
         ) : null}
