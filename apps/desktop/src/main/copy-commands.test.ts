@@ -1466,6 +1466,34 @@ describe(createCopyCommands, () => {
     });
   });
 
+  it("copies an entry whose pictures have names of the longest length beside a file, each under a name of its own that a folder takes", async () => {
+    const shelf = await setup();
+
+    attach(shelf, shelf.items.text, [
+      { ...attachedPicture(72), name: `con.${"a".repeat(247)}` },
+      attachedFile(74),
+      { ...attachedPicture(76), name: "a".repeat(255) },
+      { ...attachedPicture(78), name: `${"a".repeat(254)}b` },
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      fits: shelf.staged.every((name) => Buffer.byteLength(name) <= 255),
+      result,
+      staged: shelf.staged,
+    }).toStrictEqual({
+      fits: true,
+      result: { ok: true },
+      staged: [
+        `_con.${"a".repeat(246)}.png`,
+        "Quote 74.pdf",
+        `${"a".repeat(251)}.png`,
+        `${"a".repeat(249)} 2.png`,
+      ],
+    });
+  });
+
   it("stages an entry's files one at a time while the app goes on, in order, and writes the clipboard only once the last is staged", async () => {
     const shelf = await setup();
 
