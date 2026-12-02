@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { codeEditor, titleParts } from "./code-editors";
 import type { ShelfHere } from "./contracts";
-import { activeItems, parseComposer } from "./shelf";
+import { activeItems, archivedItems, parseComposer } from "./shelf";
 import type {
   ItemContext,
   ItemGroup,
@@ -292,9 +292,12 @@ const tellsMore = (read: PlaceSource, known: PlaceSource): boolean =>
  * share one. A read that has the address is of the opening's window only
  * when every item the chip names that is still on the shelf is from that
  * page: the opening takes the address then, and names what it named. A page
- * only some of them are from is another window, with a chip of its own. So
- * is any page once every item the chip named is deleted: nothing is left to
- * tell the page by.
+ * only some of them are from is another window, with a chip of its own.
+ * Once none is left on the shelf, an archived one tells the page instead,
+ * so restoring it brings the chip its note back; with every one deleted, or
+ * none of the archived ones from the page, nothing tells it, and it is
+ * another window. An archived item from another page under the title is
+ * named no longer, so restoring it adds nothing here.
  */
 export const openingAt = (
   opening: Opening,
@@ -311,9 +314,14 @@ export const openingAt = (
 
   const named = new Set(namedBy(opening, doc).ids);
   const left = activeItems(doc).filter((item) => named.has(item.id));
+  const away = archivedItems(doc).filter((item) => named.has(item.id));
+
+  const elsewhere = new Set(
+    away.filter((item) => !fromHere(item, front)).map((item) => item.id)
+  );
 
   if (
-    (named.size > 0 && left.length === 0) ||
+    (named.size > 0 && left.length === 0 && elsewhere.size === away.length) ||
     !left.every((item) => fromHere(item, front))
   ) {
     return null;
@@ -323,6 +331,10 @@ export const openingAt = (
     ...opening,
     context: front,
     earlier: [...opening.earlier, opening.context],
+    here: {
+      ...opening.here,
+      ids: opening.here.ids.filter((id) => !elsewhere.has(id)),
+    },
   };
 };
 
