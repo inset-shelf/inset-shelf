@@ -20900,6 +20900,45 @@ const SCENES: readonly Scene[] = [
     page: "archive",
   },
   {
+    // Code from an editor the user added names itself in the Delete notice too.
+    act: async (page) => {
+      await select(page, 760);
+      await item(page, 760).locator("[data-row-keys]").first().focus();
+      await page.keyboard.press("Backspace");
+      await page.locator("[data-sonner-toast]").first().waitFor();
+      await page.waitForTimeout(500);
+    },
+    check: async (page) => {
+      const said = await page
+        .locator("[data-sonner-toast] [data-title]")
+        .first()
+        .textContent();
+
+      return said.startsWith("Deleted “<Button")
+        ? null
+        : `the notice must name the code, not say “${said}”`;
+    },
+    data: {
+      view: {
+        ...codeView({
+          ...codeItem("Fancy Editor", "recall.ts - inset-shelf", null),
+          text: '<Button variant="quiet" />',
+        }),
+        // An editor the user added, read as Cursor is: file, then project.
+        editors: [
+          {
+            apps: ["Fancy Editor"],
+            document: null,
+            open: null,
+            title: ["file", "project"],
+          },
+        ],
+      },
+    },
+    name: "shelf-delete-undo-added-editor-code",
+    page: "shelf",
+  },
+  {
     act: async (page) => {
       await archiveCard(page, 12).hover();
       await archiveCard(page, 12)
