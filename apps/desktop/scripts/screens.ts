@@ -6580,25 +6580,28 @@ const pillNotice = (
   tone: "done",
 });
 
-/** The Why offer says `keys` after its word and in its tooltip; with null it names no key at all. */
+/** The Why offer says `keys` after its word, and `spoken` in its tooltip and its name for a screen reader, where a double tap is spelled with a space; with null it names no key at all. */
 const whyOfferKeys = async (
   page: Page,
-  keys: string | null
+  keys: string | null,
+  spoken = keys
 ): Promise<string | null> => {
   const why = page.getByRole("button", { name: /^Why/u });
 
   const shown = {
     keys: await why.locator("kbd").allTextContents(),
+    label: await why.getAttribute("aria-label"),
     title: await why.getAttribute("title"),
     words: await why.textContent(),
   };
 
   const wanted =
     keys === null
-      ? { keys: [], title: "Say why this matters", words: "Why" }
+      ? { keys: [], label: "Why", title: "Say why this matters", words: "Why" }
       : {
           keys: [keys],
-          title: `Say why this matters (${keys} again)`,
+          label: `Why (${spoken} again)`,
+          title: `Say why this matters (${spoken} again)`,
           words: `Why${keys}`,
         };
 
@@ -6973,6 +6976,28 @@ const PILL_SCENES: readonly Scene[] = (
       check: async (page) => await whyOfferKeys(page, null),
       data: { view: pillNotice("Saved to Inbox", null) },
       name: "pill-why-keys-none",
+      platforms: ["macos", "windows"],
+    },
+    {
+      // A double tap of a key other than Shift: the pill writes it as Keyboard Shortcuts does on this system, "Ctrl Ctrl" on Windows, where macOS's glyphs name no key.
+      check: async (page) =>
+        (await isMacPage(page))
+          ? await whyOfferKeys(page, "⌃⌃", "⌃ ⌃")
+          : await whyOfferKeys(page, "Ctrl Ctrl"),
+      data: { view: pillNotice("Saved to Inbox", "DoubleControl") },
+      name: "pill-why-keys-double-control",
+      platforms: ["macos", "windows"],
+    },
+    {
+      // Double Shift keeps its glyphs on every system; its tooltip and its name for a screen reader spell the keys the system's way.
+      check: async (page) =>
+        await whyOfferKeys(
+          page,
+          "⇧⇧",
+          (await isMacPage(page)) ? "⇧ ⇧" : "Shift Shift"
+        ),
+      data: { view: pillNotice("Saved to Inbox") },
+      name: "pill-why-keys-double-shift",
       platforms: ["macos", "windows"],
     },
     {
