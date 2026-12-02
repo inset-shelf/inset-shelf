@@ -714,7 +714,7 @@ export interface DrawingOpened {
    * saved picture.
    */
   readonly marks: readonly DrawingMark[];
-  /** Opened from details to place or move pins: the Pin tool is picked at once. */
+  /** Opened from Add Pins… in details: the Pin tool is picked at once. */
   readonly pinMode: boolean;
 }
 
