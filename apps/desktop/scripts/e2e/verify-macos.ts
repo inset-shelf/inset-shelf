@@ -155,7 +155,7 @@ const input = (...args: string[]): void => {
 const captureKey = (key: "return" | "escape"): boolean => {
   const front = frontmost();
 
-  if (front !== processName) {
+  if (front !== processName && front !== "source") {
     console.log(`  skipped ${key}: ${front} is in front`);
 
     return false;
@@ -373,7 +373,8 @@ const SHELF_TOGGLES = {
 
 const shelfOnScreen = (): boolean =>
   windows().some(
-    (window) => window.owner === processName && window.width >= 300
+    (window) =>
+      window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
 /** True when the tray took the click; false when the shelf was shown or hidden with the shortcut instead. */
@@ -429,7 +430,8 @@ const trayItem = (item: string): boolean => {
 /** Opens the shelf from the tray unless it is on screen already. */
 const showShelfFromTray = (): void => {
   const open = windows().some(
-    (window) => window.owner === processName && window.width >= 300
+    (window) =>
+      window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
   if (!open) {
@@ -440,7 +442,10 @@ const showShelfFromTray = (): void => {
 const hideShelf = async (): Promise<void> => {
   if (
     windows().some(
-      (window) => window.owner === processName && window.width >= 300
+      (window) =>
+        window.owner === processName &&
+        window.width >= 300 &&
+        window.layer !== 4
     )
   ) {
     trayItem("Hide Inset Shelf");
@@ -703,7 +708,8 @@ const checkShelfStaysInFront = async (): Promise<void> => {
   const list = windows();
 
   const shelf = list.find(
-    (window) => window.owner === processName && window.width >= 300
+    (window) =>
+      window.owner === processName && window.width >= 300 && window.layer !== 4
   );
 
   const other = list.find((window) => window.owner === "source");
@@ -3040,7 +3046,7 @@ const checkFinderDrop = async (): Promise<void> => {
   }
 
   // The drag starts where the trial's window showed its entries a moment ago, in the script that saw it in front.
-  input("drag", ...from.split(" "), ...row.split(" "));
+  input("drag-hold", ...from.split(" "), ...row.split(" "));
 
   const attached = await waitUntil(
     () =>
@@ -4403,6 +4409,10 @@ const main = async (): Promise<void> => {
   writeFileSync(
     path.join(userData, "onboarding.json"),
     `${JSON.stringify({ status: "finished", step: { kind: "done" }, version: 2 })}\n`
+  );
+  writeFileSync(
+    path.join(userData, "settings.json"),
+    `${JSON.stringify({ screenshotCards: true })}\n`
   );
   // The tutorial is done too: no examples on the shelf, no checklist, no hint over the strokes the test draws.
   writeFileSync(
