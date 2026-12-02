@@ -3720,6 +3720,9 @@ const start = async (): Promise<void> => {
           shotSaves.done(current);
         }
       },
+      draft: ({ note, sectionId, seq }) => {
+        shotSaves.draft(seq, { note, sectionId });
+      },
       getTutorial: () => tutorial.view("screenshot"),
       getView: () => screenshotCard.view(),
       hold: (seq) => {
