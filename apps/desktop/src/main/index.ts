@@ -1655,12 +1655,7 @@ const start = async (): Promise<void> => {
   const addFiles = async (
     paths: readonly string[]
   ): Promise<ActionResult & { readonly added: number }> => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter(
-      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
-    );
-
-    const prepared = await Promise.all(outside.map(attachments.prepareItem));
+    const prepared = await attachments.prepareItems(paths);
     let lastId: ItemId | null = null;
     let added = 0;
 
@@ -1684,8 +1679,8 @@ const start = async (): Promise<void> => {
       "problem" in op ? [op.problem] : []
     );
 
-    if (outside.length > 0) {
-      await noticeAdded(added, outside.length, problems);
+    if (prepared.length > 0) {
+      await noticeAdded(added, prepared.length, problems);
     }
 
     return problems.length === 0
