@@ -62,7 +62,6 @@ import type {
 } from "@shared/keybindings";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
-import { secondTap } from "@shared/pill";
 import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
@@ -261,7 +260,6 @@ import {
   updateNotice,
 } from "./update-state";
 import { createUpdater } from "./updater";
-import { createWhySave } from "./why-save";
 import { createWindowLinker } from "./window-links";
 import {
   appOrigin,
@@ -1054,17 +1052,12 @@ const start = async (): Promise<void> => {
   });
 
   const toast = createToastWindow({
-    captureKeys: () =>
-      // oxlint-disable-next-line no-use-before-define -- the global keys are made further down, before any pill shows.
-      globalKeyState.unavailable().includes("captureSelection")
-        ? null
-        : currentShortcuts().captureSelection,
-    openShelf: (item, field) => {
+    openShelf: (item) => {
       void (async () => {
         await showShelf();
 
         if (item !== null) {
-          controller.focus(item, field === null ? {} : { field });
+          controller.focus(item);
         }
       })();
     },
@@ -1084,18 +1077,6 @@ const start = async (): Promise<void> => {
       // oxlint-disable-next-line no-use-before-define -- recall watches input, so it is made with the key monitor.
       recall.ended(place, how);
     },
-    // Say why: the pill says so once the disk holds the words.
-    saveWhy: createWhySave({
-      describe: (id, description) => {
-        controller.apply({ description, id, type: "setDescription" });
-      },
-      item: controller.item,
-      written: async () =>
-        await withinWait(
-          controller.persisted(controller.snapshot().rev),
-          setTimer
-        ),
-    }),
     url: pageUrl("toast"),
   });
 
@@ -2075,8 +2056,7 @@ const start = async (): Promise<void> => {
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
-    // The why field has the keyboard: a copy now would copy from it.
-    if (capturingSelection || toast.holdsKeys() || tapOverOwnWindow()) {
+    if (capturingSelection || tapOverOwnWindow()) {
       return;
     }
 
@@ -2087,13 +2067,6 @@ const start = async (): Promise<void> => {
     }
 
     capturingSelection = true;
-
-    // The capture notice showing now: the copy decides whether this Double Shift means its why field. It waits meanwhile.
-    const offer = toast.offer();
-
-    if (offer !== null) {
-      toast.send({ on: true, seq: offer.seq, type: "holding" });
-    }
 
     try {
       const capture = captureSelection({
@@ -2166,14 +2139,6 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      const move = secondTap(offer, result);
-
-      if (move === "why" && offer !== null) {
-        toast.send({ seq: offer.seq, type: "whyAsked" });
-
-        return;
-      }
-
       if (result.kind === "none") {
         // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
         warn(null);
@@ -2207,11 +2172,6 @@ const start = async (): Promise<void> => {
       });
     } finally {
       capturingSelection = false;
-
-      // Ignored when the field opened or a new notice replaced it.
-      if (offer !== null) {
-        toast.send({ on: false, seq: offer.seq, type: "holding" });
-      }
     }
   };
 
@@ -3830,10 +3790,9 @@ const start = async (): Promise<void> => {
 
   /**
    * The saved notice for a selection Quick Capture kept, once the disk holds
-   * it. It offers the why field only while the item has no description; it
-   * says why not when the disk doesn't hold it.
+   * it; it says why not when the disk doesn't hold it.
    */
-  const noticeCaptured = (id: ItemId, text: string, title: string): void => {
+  const noticeCaptured = (id: ItemId, title: string): void => {
     void (async () => {
       const written = await withinWait(
         controller.persisted(controller.snapshot().rev),
@@ -3850,11 +3809,7 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      toast.send(
-        controller.item(id)?.description === ""
-          ? { item: id, text, title, type: "captured" }
-          : { item: id, title, tone: "done", type: "notified" }
-      );
+      toast.send({ item: id, title, tone: "done", type: "notified" });
     })();
   };
 
@@ -3893,8 +3848,6 @@ const start = async (): Promise<void> => {
     }
 
     if (pendingCapture.selection !== null && keepSelection) {
-      const selected = pendingCapture.selection.text;
-
       const id = controller.apply({
         context: pendingCapture.selection.context,
         description: mergeDescription(text, description ?? ""),
@@ -3921,7 +3874,7 @@ const start = async (): Promise<void> => {
           controller.focus(id);
         }
       } else if (id !== null) {
-        noticeCaptured(id, selected, `Saved to ${sectionNameFor(sectionId)}`);
+        noticeCaptured(id, `Saved to ${sectionNameFor(sectionId)}`);
       }
 
       return { ok: true };
@@ -4172,22 +4125,6 @@ const start = async (): Promise<void> => {
       },
       open: (seq) => {
         toast.send({ seq, type: "opened" });
-      },
-      // Say why: the field's events go to the pill's reducer as they are.
-      why: (seq) => {
-        toast.send({ seq, type: "whyAsked" });
-      },
-      whyReady: (seq) => {
-        toast.send({ seq, type: "whyReady" });
-      },
-      whyInput: ({ seq, text }) => {
-        toast.send({ seq, text, type: "whyInput" });
-      },
-      saveWhy: ({ seq, text }) => {
-        toast.send({ seq, text, type: "whySaved" });
-      },
-      cancelWhy: (seq) => {
-        toast.send({ seq, type: "whyCancelled" });
       },
       dismiss: (seq) => {
         toast.send({ seq, type: "dismissed" });
