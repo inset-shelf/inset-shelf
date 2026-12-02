@@ -249,6 +249,7 @@ export const shelfExamples = (
       context: {
         app: null,
         appLink: null,
+        code: null,
         title: "Inset Shelf user guide",
         url: HELP_URL,
       },

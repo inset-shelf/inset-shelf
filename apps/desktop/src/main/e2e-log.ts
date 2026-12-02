@@ -1,5 +1,6 @@
 import { appendFileSync } from "node:fs";
 
+import type { CodeEditor } from "@shared/code-editors";
 import { app, BrowserWindow } from "electron";
 import type { Rectangle } from "electron";
 
@@ -64,6 +65,15 @@ export const e2eEnv = (name: string): string | undefined =>
   !app.isPackaged || (typeof __INSET_E2E__ !== "undefined" && __INSET_E2E__)
     ? process.env[name]
     : undefined;
+
+/**
+ * The desktop test's stand-in editor, scripts/e2e/source.swift, whose window
+ * names a file. Only the capture's code place reads it, never recall.
+ */
+export const E2E_EDITORS: readonly CodeEditor[] =
+  (e2eEnv("INSET_E2E_LOG") ?? "") === ""
+    ? []
+    : [{ apps: ["source"], document: "file", title: ["file", "project"] }];
 
 export const e2eLog = (event: E2eEvent, details: E2eDetails = {}): void => {
   const logFile = e2eEnv("INSET_E2E_LOG");

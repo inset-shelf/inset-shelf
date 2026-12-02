@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { CODE_EDITORS, codeEditor, codePlace } from "@shared/code-editors";
 import { rect } from "@shared/geometry";
 import type { Rect } from "@shared/geometry";
 import {
@@ -18,9 +19,11 @@ import { activeWindow } from "get-windows";
 import { gatedLookups } from "./chat-lookups";
 import type { ChatLookups } from "./chat-lookups";
 import { chatGptThreadLink } from "./codex-threads";
-import { readWebAreas } from "./page-address";
-import type { WebArea } from "./page-address";
+import { E2E_EDITORS } from "./e2e-log";
+import { NO_WINDOW, readFocusedWindow } from "./page-address";
+import type { FocusedWindow, WebArea } from "./page-address";
 import { t3ThreadTitle } from "./t3-threads";
+import { documentPath } from "./window-origin";
 
 /** The id of the window in front, to tell whether focus moved; null when it can't be read. */
 export const frontWindowId = async (): Promise<number | null> => {
@@ -134,25 +137,30 @@ const sourceContext = async (
       ? await lookups.chatGptLink(title)
       : null);
 
-  return fitted({ app: window.app, appLink: openable(found), title, url });
+  return fitted({ ...window, appLink: openable(found), title, url });
 };
 
-/** The pages a window shows: its web areas, read with `pid`, and the page the copied text came from. */
-const pageAreas = async (
+/** What a window shows: its document and web areas, read with `pid`, and the page the copied text came from. */
+const shownBy = async (
   pid: number | null,
   copiedFrom: Promise<string | null> | undefined
-): Promise<readonly WebArea[]> => {
-  const [tree, copied] = await Promise.all([
-    pid === null ? [] : readWebAreas(pid),
+): Promise<FocusedWindow> => {
+  const [read, copied] = await Promise.all([
+    pid === null ? NO_WINDOW : readFocusedWindow(pid),
     copiedFrom ?? null,
   ]);
 
-  return copied === null ? tree : [...tree, { title: "", url: copied }];
+  return copied === null
+    ? read
+    : { ...read, areas: [...read.areas, { title: "", url: copied }] };
 };
+
+const EDITORS = [...CODE_EDITORS, ...E2E_EDITORS];
 
 /**
  * The window in front, read before Inset takes focus: its bounds for docking,
- * and the app, window title and browser page as an item's source. It asks
+ * and the app, window title and browser page as an item's source, with the
+ * file a code editor shows on macOS. It asks
  * only for what is already granted, so it never prompts: the title needs
  * Screen Recording, the page address needs Accessibility. Chrome, Safari and
  * their kin also need the user's one-time consent to Automation; with
@@ -202,21 +210,31 @@ export const frontWindow = async (
 
     const owner = orNull(front.owner.name);
 
-    const areas =
+    const shown =
       options.page === true
-        ? await pageAreas(
+        ? await shownBy(
             isMac && trusted ? front.owner.processId : null,
             options.copiedFrom
           )
         : null;
 
+    const title = orNull(
+      isMac ? front.title : withoutAppName(front.title, owner)
+    );
+
+    const document =
+      shown === null || shown.document === null
+        ? null
+        : documentPath(shown.document);
+
     const context = await sourceContext(
       {
         app: owner,
-        title: orNull(isMac ? front.title : withoutAppName(front.title, owner)),
+        code: codePlace(codeEditor(owner, EDITORS), document, title, owner),
+        title,
         url: "url" in front ? pageUrl(front.url) : null,
       },
-      areas,
+      shown?.areas ?? null,
       gatedLookups(options.chatLookups === true, {
         chatGptLink: chatGptThreadLink,
         t3Title: t3ThreadTitle,
