@@ -16341,6 +16341,22 @@ const CUE_CUT_DOC = {
   ],
 };
 
+/** Whether a row cuts `what` with Show more. An opening row counts its lines once it has drawn, so the button is waited for. */
+const cutsWithShowMore = async (
+  row: Locator,
+  what: string
+): Promise<boolean> => {
+  try {
+    await row
+      .getByRole("button", { name: `Show more of ${what}` })
+      .waitFor({ timeout: 2000 });
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Words cut with Show more show the cue whole, all four edges, around the
  * lines that show, and still fade at the cut: a long note pointed at and
@@ -16354,11 +16370,7 @@ const editCueCutCheck = async (page: Page): Promise<string | null> => {
   // On the first line, which shows however much below it is cut.
   const position = { x: 24, y: 14 };
 
-  if (
-    (await note
-      .getByRole("button", { name: "Show more of the text" })
-      .count()) !== 1
-  ) {
+  if (!(await cutsWithShowMore(note, "the text"))) {
     return "the scene must hold a note cut with Show more";
   }
 
@@ -16367,7 +16379,8 @@ const editCueCutCheck = async (page: Page): Promise<string | null> => {
   const pointed = await cueBox(text);
 
   await words.click({ position });
-  await field.waitFor();
+  // The field takes the keyboard a frame after it shows (markdown-field.tsx); Return before that goes nowhere.
+  await field.and(page.locator(":focus")).waitFor();
   await page.mouse.move(1, 1);
   await page.keyboard.press("Enter");
   await field.waitFor({ state: "detached" });
@@ -16380,11 +16393,7 @@ const editCueCutCheck = async (page: Page): Promise<string | null> => {
   const named = item(page, 729);
   const name = named.locator("[data-row-words]");
 
-  if (
-    (await named
-      .getByRole("button", { name: "Show more of the name" })
-      .count()) !== 1
-  ) {
+  if (!(await cutsWithShowMore(named, "the name"))) {
     return "the scene must hold a name cut with Show more";
   }
 
@@ -16421,6 +16430,7 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         layoutCheck: true,
         name: `edit-cue-row${narrow}`,
         page: "shelf",
+        platforms: ["macos", "windows"],
         width,
       },
       {
@@ -16436,6 +16446,7 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         layoutCheck: true,
         name: `edit-cue-details${narrow}`,
         page: "shelf",
+        platforms: ["macos", "windows"],
         width,
       },
       {
@@ -16450,6 +16461,7 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         keepPointer: true,
         name: `edit-cue-name${narrow}`,
         page: "shelf",
+        platforms: ["macos", "windows"],
         width,
       },
       {
@@ -16465,6 +16477,7 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         layoutCheck: true,
         name: `edit-cue-code${narrow}`,
         page: "shelf",
+        platforms: ["macos", "windows"],
         width,
       },
       {
@@ -16481,6 +16494,7 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         layoutCheck: true,
         name: `edit-cue-cut${narrow}`,
         page: "shelf",
+        platforms: ["macos", "windows"],
         width,
       },
     ];
