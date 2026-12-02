@@ -6820,7 +6820,6 @@ const STRESS_SCENES: readonly Scene[] = (
           kind: "notice",
           seq: 1,
           title: `Saved to ${SECTION_PHRASE}`,
-          offer: null,
           tone: "done",
         },
       },
@@ -6834,7 +6833,6 @@ const STRESS_SCENES: readonly Scene[] = (
           kind: "notice",
           seq: 1,
           title: `Zwischenablage wiederhergestellt, aber die Bildschirmaufnahme und Systemaudio konnten nicht gespeichert werden, weil ${LONG_WORD} den Datenträger blockiert.`,
-          offer: null,
           tone: "failed",
         },
       },
@@ -7167,63 +7165,8 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
   ] satisfies readonly StressScene[]
 ).map((scene) => stress({ ...scene, ...DRAWING_MIN, page: "drawing" }));
 
-// Pill scenes: the notice window's say-why and recall states (src/shared/pill.ts), at its sizes in src/main/toast-window.ts,
+// Pill scenes: the notice window's recall state (src/shared/pill.ts), at its sizes in src/main/toast-window.ts,
 // and the shelf's from:here filter and chip (src/renderer/shelf/from-here.tsx).
-
-/** The why field's window: 320 wide. */
-const WHY_WIDTH = 320;
-
-/** A capture notice that offers Why; `captureKeys` is the capture shortcut as main sends it, null when the user removed it. */
-const pillNotice = (
-  title: string,
-  captureKeys: string | null = "DoubleShift"
-) => ({
-  captureKeys,
-  corner: "bottom-right",
-  kind: "notice",
-  offer: "why",
-  seq: 1,
-  title,
-  tone: "done",
-});
-
-/** The Why offer says `keys` after its word, and `spoken` in its tooltip and its name for a screen reader, where a double tap is spelled with a space; with null it names no key at all. */
-const whyOfferKeys = async (
-  page: Page,
-  keys: string | null,
-  spoken = keys
-): Promise<string | null> => {
-  const why = page.getByRole("button", { name: /^Why/u });
-
-  const shown = {
-    keys: await why.locator("kbd").allTextContents(),
-    label: await why.getAttribute("aria-label"),
-    title: await why.getAttribute("title"),
-    words: await why.textContent(),
-  };
-
-  const wanted =
-    keys === null
-      ? { keys: [], label: "Why", title: "Say why this matters", words: "Why" }
-      : {
-          keys: [keys],
-          label: `Why (${spoken} again)`,
-          title: `Say why this matters (${spoken} again)`,
-          words: `Why${keys}`,
-        };
-
-  if (!isDeepStrictEqual(shown, wanted)) {
-    return `the Why offer must name ${keys ?? "no keys"}: ${JSON.stringify(shown)}`;
-  }
-
-  const fits = await why.evaluate(
-    (button) =>
-      button.getBoundingClientRect().right <=
-      (button.parentElement?.getBoundingClientRect().right ?? 0) + 0.5
-  );
-
-  return fits ? null : "the Why offer runs out of the pill";
-};
 
 /** The calls named so, with what each was sent. */
 const callsTo = async (page: Page, names: readonly string[]) => {
@@ -7298,17 +7241,15 @@ const rulesBetween = async (
   );
 
 /**
- * A pill's end control as the owner chose it (release/r10/review/pill-divider-zoom.png, row B):
- * plain muted words or ×, no chip behind them, set off from the pill's words
- * by a short rule; pointing at it turns it the foreground ink and leaves the
- * pill's fill alone. Why and Try again show the double Shift in muted ink,
- * ⇧⇧ on every system, and name it. What looks otherwise, or null.
+ * The recall pill's × as the owner chose it (release/r10/review/pill-divider-zoom.png, row B):
+ * plain muted ink, no chip behind it, set off from the pill's words by a
+ * short rule; pointing at it turns it the foreground ink and leaves the
+ * pill's fill alone. What looks otherwise, or null.
  */
 const plainOffer = async (
   page: Page,
   words: Locator,
-  action: Locator,
-  label: string | null
+  action: Locator
 ): Promise<string | null> => {
   const pill = action.locator("..");
   const box = await boxOf(pill);
@@ -7333,22 +7274,6 @@ const plainOffer = async (
 
   const pointed = await inkOf(action);
 
-  const mac =
-    (await page.evaluate("navigator.userAgent.includes('Mac')")) === true;
-
-  // The same keys on every system, so the pill reads alike on macOS and
-  // Windows; its accessible name still spells them out the system's way.
-  const hint = "⇧⇧";
-
-  // The keys' own ink while the offer is pointed at: they stay muted.
-  const keysInk = await action.evaluate((element, text) => {
-    const keys = [...element.querySelectorAll("*")].find(
-      (child) => child.textContent.trim() === text
-    );
-
-    return keys === undefined ? null : getComputedStyle(keys).color;
-  }, hint);
-
   await page.mouse.move(1, 1);
 
   if (
@@ -7359,29 +7284,9 @@ const plainOffer = async (
     return `the offer must have no chip, at rest or pointed at: ${JSON.stringify({ pointed, rest })}`;
   }
 
-  if (rest.ink !== rest.muted || pointed.ink !== pointed.foreground) {
-    return `the offer must be muted, and foreground when pointed at: ${JSON.stringify({ pointed, rest })}`;
-  }
-
-  if (label === null) {
-    return null;
-  }
-
-  // The words and the keys, spaces aside: the page sets them apart by a gap, not a space.
-  const read = (await action.textContent()) ?? "";
-  const shown = read.replaceAll(/\s+/gu, "");
-
-  const named = await page
-    .getByRole("button", {
-      name: `${label} (${mac ? "⇧ ⇧" : "Shift Shift"} again)`,
-    })
-    .count();
-
-  return shown === `${label}${hint}`.replaceAll(" ", "") &&
-    keysInk === pointed.muted &&
-    named === 1
+  return rest.ink === rest.muted && pointed.ink === pointed.foreground
     ? null
-    : `the offer must read “${label} ${hint}”, the keys muted, and name them: ${JSON.stringify({ keysInk, named, shown })}`;
+    : `the offer must be muted, and foreground when pointed at: ${JSON.stringify({ pointed, rest })}`;
 };
 
 const recallView = (count: number, label: string) => ({
@@ -7392,19 +7297,15 @@ const recallView = (count: number, label: string) => ({
   seq: 3,
 });
 
-/** The recall pill is not the capture notice: no Why, a close button instead. */
+/** The recall pill: its words open the shelf, and × beside them dismisses it. */
 const recallChecks = async (page: Page): Promise<string | null> => {
-  if ((await page.getByRole("button", { name: /^Why/u }).count()) > 0) {
-    return "the recall pill must not offer Why";
-  }
-
   const words = page.getByRole("button", { name: /^\d+ items? from /u });
 
   const close = page.getByRole("button", {
     name: "Don’t show for this place again",
   });
 
-  const look = await plainOffer(page, words, close, null);
+  const look = await plainOffer(page, words, close);
 
   if (look !== null) {
     return look;
@@ -7516,257 +7417,8 @@ const fieldAtWidth = async (page: Page) =>
       })
     );
 
-const whyView = (phase: "taking" | "typing" | "saved") => ({
-  corner: "top-left",
-  kind: "why",
-  phase,
-  seq: 2,
-});
-
-const WHY_WORDS = "because the API changes";
-
-/** What main says when the disk refuses a write (saveErrorText in src/main/save-error.ts). */
-const PILL_WRITE_FAILED = "The disk is full.";
-
-/** The page holds nothing a key could land in, as the pill's window holds no keyboard. */
-const takesNoKey = async (page: Page): Promise<boolean> =>
-  (await page.getByRole("textbox").count()) === 0 &&
-  (await page.evaluate(
-    "document.activeElement === document.body || document.activeElement === null"
-  )) === true;
-
-const WHY_LONG = `Weil die ${LONG_WORD} das Protokoll der Quartalsübersicht vor Freitag braucht`;
-
 const PILL_SCENES: readonly Scene[] = (
   [
-    {
-      check: async (page) => {
-        const words = page.getByRole("button", { name: /^Saved to Inbox/u });
-        const why = page.getByRole("button", { name: /^Why/u });
-        const look = await plainOffer(page, words, why, "Why");
-
-        if (look !== null) {
-          return look;
-        }
-
-        await words.click();
-        await why.click();
-
-        const sent = await callsTo(page, ["open", "why"]);
-
-        return isDeepStrictEqual(sent, [
-          { arg: 1, call: "open" },
-          { arg: 1, call: "why" },
-        ])
-          ? null
-          : `a click on the words must open the shelf and one on Why the field: ${JSON.stringify(sent)}`;
-      },
-      data: { view: pillNotice("Saved to Inbox") },
-      name: "pill-why-offer",
-      platforms: ["macos", "windows"],
-    },
-    {
-      // The capture shortcut changed to a key combination: Why names those keys, as Keyboard Shortcuts writes them.
-      check: async (page) =>
-        await whyOfferKeys(
-          page,
-          (await page.evaluate("navigator.userAgent.includes('Mac')")) === true
-            ? "⌥⌘S"
-            : "Ctrl+Alt+S"
-        ),
-      data: { view: pillNotice("Saved to Inbox", "Alt+CommandOrControl+S") },
-      name: "pill-why-keys-changed",
-      platforms: ["macos", "windows"],
-    },
-    {
-      // No capture shortcut, or another app holds it: Why is a click only, and names no key.
-      check: async (page) => await whyOfferKeys(page, null),
-      data: { view: pillNotice("Saved to Inbox", null) },
-      name: "pill-why-keys-none",
-      platforms: ["macos", "windows"],
-    },
-    {
-      // A double tap of a key other than Shift: the pill writes it as Keyboard Shortcuts does on this system, "Ctrl Ctrl" on Windows, where macOS's glyphs name no key.
-      check: async (page) =>
-        (await isMacPage(page))
-          ? await whyOfferKeys(page, "⌃⌃", "⌃ ⌃")
-          : await whyOfferKeys(page, "Ctrl Ctrl"),
-      data: { view: pillNotice("Saved to Inbox", "DoubleControl") },
-      name: "pill-why-keys-double-control",
-      platforms: ["macos", "windows"],
-    },
-    {
-      // Double Shift keeps its glyphs on every system; its tooltip and its name for a screen reader spell the keys the system's way.
-      check: async (page) =>
-        await whyOfferKeys(
-          page,
-          "⇧⇧",
-          (await isMacPage(page)) ? "⇧ ⇧" : "Shift Shift"
-        ),
-      data: { view: pillNotice("Saved to Inbox") },
-      name: "pill-why-keys-double-shift",
-      platforms: ["macos", "windows"],
-    },
-    {
-      check: async (page) =>
-        await plainOffer(
-          page,
-          page.getByRole("button", { name: /^Saved to /u }),
-          page.getByRole("button", { name: /^Why/u }),
-          "Why"
-        ),
-      data: { view: pillNotice(`Saved to ${SECTION_PHRASE}`) },
-      name: "pill-why-offer-long-section",
-      platforms: ["macos", "windows"],
-    },
-    {
-      data: { view: pillNotice(`Saved to ${SECTION_WORD}`) },
-      name: "pill-why-offer-long-word",
-    },
-    {
-      check: async (page) => {
-        const field = page.getByRole("textbox", { name: "Why this matters" });
-
-        const focusedField = await field.evaluate(
-          (element) => document.activeElement === element
-        );
-
-        if (!focusedField) {
-          return "the field must have the keyboard";
-        }
-
-        const ready = await callsTo(page, ["whyReady"]);
-
-        if (!isDeepStrictEqual(ready.at(0), { arg: 2, call: "whyReady" })) {
-          return `the page must say the field is ready: ${JSON.stringify(ready)}`;
-        }
-
-        await page.keyboard.type("because the API changes");
-        await page.keyboard.press("Enter");
-        await page.keyboard.press("Escape");
-
-        const sent = await callsTo(page, ["saveWhy", "cancelWhy"]);
-
-        return isDeepStrictEqual(sent, [
-          {
-            arg: { seq: 2, text: "because the API changes" },
-            call: "saveWhy",
-          },
-          { arg: 2, call: "cancelWhy" },
-        ])
-          ? null
-          : `Return must save the words and Esc cancel: ${JSON.stringify(sent)}`;
-      },
-      data: { view: whyView("taking") },
-      name: "pill-why-field",
-      width: WHY_WIDTH,
-    },
-    {
-      act: async (page) => {
-        await page.keyboard.type(WHY_LONG);
-      },
-      check: async (page) => {
-        const typed = await callsTo(page, ["whyInput"]);
-
-        return typed.at(-1)?.arg !== undefined &&
-          isDeepStrictEqual(typed.at(-1)?.arg, { seq: 2, text: WHY_LONG })
-          ? null
-          : "every change must reach main, so a click away keeps the words";
-      },
-      data: { view: whyView("taking") },
-      keepPointer: true,
-      name: "pill-why-field-long-text",
-      width: WHY_WIDTH,
-    },
-    {
-      // Typed into the field and sent with Return, as a user does; `whySaves` has main answer with the words on their way to the disk.
-      act: async (page) => {
-        await page.keyboard.type(WHY_WORDS);
-        await page.keyboard.press("Enter");
-        await page.getByText("Saving…").waitFor();
-      },
-      check: async (page) => {
-        if ((await page.getByText("Why saved").count()) > 0) {
-          return "Why saved must wait until the disk holds the words";
-        }
-
-        if (!(await page.getByText(WHY_WORDS, { exact: true }).isVisible())) {
-          return "the pill must show the typed words beside Saving…";
-        }
-
-        // A key pressed now belongs to the app in front: nothing in the pill takes it.
-        await page.keyboard.type("z");
-
-        const sent = await callsTo(page, ["whyInput", "saveWhy"]);
-
-        return (await takesNoKey(page)) &&
-          sent.at(-1)?.call === "saveWhy" &&
-          sent.filter((each) => each.call === "saveWhy").length === 1
-          ? null
-          : `while the words are written the pill must take no key: ${JSON.stringify(sent.slice(-2))}`;
-      },
-      data: { view: whyView("taking"), whySaves: true },
-      keepPointer: true,
-      name: "pill-why-saving",
-      width: WHY_WIDTH,
-    },
-    {
-      check: async (page) => {
-        const said = await page.getByRole("alert").textContent();
-
-        if (
-          said?.includes(PILL_WRITE_FAILED) !== true ||
-          !said.includes(WHY_WORDS)
-        ) {
-          return `a failed write must repeat the words and say why: ${JSON.stringify(said)}`;
-        }
-
-        if (!(await takesNoKey(page))) {
-          return "words that couldn't be written must be offered without taking the keyboard";
-        }
-
-        const again = page.getByRole("button", { name: /^Try again/u });
-
-        const look = await plainOffer(
-          page,
-          page.getByRole("button", { name: /wasn’t saved/u }),
-          again,
-          "Try again"
-        );
-
-        if (look !== null) {
-          return look;
-        }
-
-        await again.click();
-
-        const sent = await callsTo(page, ["why", "saveWhy"]);
-
-        return isDeepStrictEqual(sent, [{ arg: 3, call: "why" }])
-          ? null
-          : `Try again must ask main for the same words again: ${JSON.stringify(sent)}`;
-      },
-      data: {
-        view: {
-          captureKeys: "DoubleShift",
-          corner: "top-left",
-          kind: "notice",
-          offer: "again",
-          seq: 3,
-          title: `${PILL_WRITE_FAILED} “${WHY_WORDS}” wasn’t saved.`,
-          tone: "failed",
-        },
-      },
-      height: 72,
-      name: "pill-why-failed",
-      platforms: ["macos", "windows"],
-      width: 360,
-    },
-    {
-      data: { view: whyView("saved") },
-      name: "pill-why-saved",
-      width: WHY_WIDTH,
-    },
     {
       check: recallChecks,
       data: { view: recallView(3, "GitHub · acme/app #12") },
@@ -8199,29 +7851,6 @@ const PILL_SCENES: readonly Scene[] = (
       name: "shelf-from-here-note-section-narrow",
       page: "shelf",
       width: NARROWEST,
-    },
-    {
-      // The why field couldn't get the keyboard: the shelf opens at the item's description instead.
-      act: async (page) => {
-        await page.evaluate(
-          `globalThis.__emit("view", ${JSON.stringify({ ...shelfView(), focus: { field: "description", id: uuid(10), seq: 1 } })})`
-        );
-        await page.getByRole("button", { name: "Back to the list" }).waitFor();
-      },
-      check: async (page) => {
-        const field = page.getByRole("textbox", { name: "Description" });
-
-        const focusedField = await field.evaluate(
-          (element) => document.activeElement === element
-        );
-
-        return focusedField
-          ? null
-          : "the description field must have the keyboard";
-      },
-      data: { view: shelfView() },
-      name: "pill-why-fallback-shelf",
-      page: "shelf",
     },
   ] satisfies readonly StressScene[]
 ).map((scene) => stress({ page: "toast", ...scene }));
@@ -12258,37 +11887,59 @@ const QUOTE_MORE = `More for ${QUOTE_WINDOW}`;
 
 const POLISH_SCENES: readonly Scene[] = [
   {
-    // The capture pill: one row, its words and then Why in plain muted ink past a short rule (release/r10/review/pill-divider-zoom.png, row B); pointing at the words tints the whole pill.
+    // A capture's notice is one button that opens the shelf, with no Why: the capture keys pressed again while it shows do what they always do. Pointing at it tints it.
     check: async (page) => {
-      const words = page.getByRole("button", { name: /^Saved to Test/u });
-      const why = page.getByRole("button", { name: /^Why/u });
-      const look = await plainOffer(page, words, why, "Why");
+      const buttons = await page.getByRole("button").allTextContents();
 
-      if (look !== null) {
-        return look;
+      if (buttons.length !== 1) {
+        return `a capture's notice must be one button, with no Why: ${JSON.stringify(buttons)}`;
       }
 
-      const rest = await inkOf(why);
+      const notice = page.getByRole("button", { name: /^Saved to Test/u });
+      const rest = await inkOf(notice);
 
-      await words.hover();
+      await notice.hover();
       await page.waitForTimeout(200);
 
-      const tinted = await inkOf(why);
+      const tinted = await inkOf(notice);
 
       await page.mouse.move(1, 1);
 
-      if (tinted.pill === rest.pill) {
-        return `pointing at the words must tint the whole pill: ${rest.pill}`;
+      if (tinted.fill === rest.fill) {
+        return `pointing at the notice must tint it: ${rest.fill}`;
       }
 
-      return await legible([
-        { at: words.locator("span"), min: WORDS_CONTRAST, what: "the words" },
-        { at: words.locator("svg"), min: MARK_CONTRAST, what: "the tick" },
-        { at: why, min: WORDS_CONTRAST, what: "Why" },
+      const faint = await legible([
+        { at: notice.locator("span"), min: WORDS_CONTRAST, what: "the words" },
+        {
+          at: notice.locator("svg").first(),
+          min: MARK_CONTRAST,
+          what: "the tick",
+        },
       ]);
+
+      if (faint !== null) {
+        return faint;
+      }
+
+      await notice.click();
+
+      const sent = await callsTo(page, ["open"]);
+
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "open" }])
+        ? null
+        : `a click must open the shelf at the item: ${JSON.stringify(sent)}`;
     },
-    data: { view: pillNotice("Saved to Test") },
-    name: "polish-pill-why",
+    data: {
+      view: {
+        corner: "bottom-right",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Test",
+        tone: "done",
+      },
+    },
+    name: "polish-pill-capture",
     page: "toast",
     platforms: ["macos", "windows"],
   },
@@ -14054,32 +13705,6 @@ const SPACE_SCENES: readonly Scene[] = [
     data: { menuKeys: MAC_MENU_KEYS, view: shelfView() },
     name: "space-details-step",
     page: "shelf",
-  },
-  {
-    act: async (page) => {
-      await page.getByRole("textbox", { name: "Why this matters" }).waitFor();
-      await page.keyboard.type("a b");
-      await page.waitForTimeout(100);
-    },
-    check: async (page) => {
-      const field = page.getByRole("textbox", { name: "Why this matters" });
-
-      if ((await field.count()) === 0) {
-        return `the field closed: ${JSON.stringify(await callsTo(page, ["menuKey"]))}`;
-      }
-
-      const typed = await callsTo(page, ["whyInput"]);
-
-      return (await field.inputValue()) === "a b" &&
-        isDeepStrictEqual(typed.at(-1)?.arg, { seq: 2, text: "a b" })
-        ? null
-        : `the field holds “${await field.inputValue()}”, not “a b”`;
-    },
-    data: { menuKeys: MAC_MENU_KEYS, view: whyView("taking") },
-    keepPointer: true,
-    name: "space-pill-why",
-    page: "toast",
-    width: WHY_WIDTH,
   },
 ];
 
@@ -18267,7 +17892,7 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // With other capture keys, the sheet's say-why row names them pressed again.
+    // With other capture keys, the sheet names them once: pressed again while a capture notice shows they do what they always do, so no row says so.
     act: async (page) => {
       await openShortcuts(page);
     },
@@ -18277,22 +17902,19 @@ const SCENES: readonly Scene[] = [
         "captureSelection"
       ).textContent();
 
-      // The row itself: every box around the sheet holds this label too.
       const again = await page
-        .locator("dt", { hasText: "Say why, while its notice shows" })
-        .locator("xpath=..")
-        .locator("kbd")
-        .textContent();
+        .locator("kbd", { hasText: /again$/u })
+        .allTextContents();
 
-      return capture !== null && again === `${capture} again`
+      return capture !== null && again.length === 0
         ? null
-        : `the say-why row shows “${String(again)}”, not “${String(capture)} again”`;
+        : `the sheet presses the capture keys “${String(capture)}” again: ${JSON.stringify(again)}`;
     },
     data: {
       shortcuts: { keys: { captureSelection: "Control+Alt+C" } },
       view: shelfView(),
     },
-    name: "shelf-shortcuts-capture-again",
+    name: "shelf-shortcuts-capture-once",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

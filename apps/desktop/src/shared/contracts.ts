@@ -10,7 +10,6 @@ import type { ShortcutsView } from "./keybindings";
 import { isLocalAbsolutePath } from "./local-path";
 import { HandOffChoiceSchema, PermissionIdSchema } from "./onboarding";
 import type { OnboardingView } from "./onboarding";
-import { WHY_MAX } from "./pill";
 import type { PillView } from "./pill";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
@@ -104,8 +103,6 @@ export interface ShelfView {
     readonly id: ItemId;
     readonly seq: number;
     readonly edit?: boolean;
-    /** Opens the item's details at this field: the why field's way in when the pill couldn't get the keyboard. */
-    readonly field?: DetailField;
     /** A screenshot's item: open details stay open, and the notice main sends offers Show. */
     readonly keepDetails?: true;
   } | null;
@@ -518,11 +515,6 @@ export type ShotSave =
 
 const Seq = z.number().int().min(0);
 
-const WhyTextSchema = z.object({
-  seq: Seq,
-  text: z.string().max(WHY_MAX),
-});
-
 const ScreenshotSaveInput = z.object({
   note: z.string().max(TEXT_MAX).optional(),
   sectionId: SectionIdSchema.optional(),
@@ -655,17 +647,6 @@ export const toastContract = defineContract({
     hover: send(z.boolean()),
     /** Opens the shelf at what the notice named; `seq` keeps a late click from reaching a newer notice. */
     open: send(Seq),
-    // Say why (src/shared/pill.ts): the capture notice turns into a one-line field.
-    /** The Why target: open the field. */
-    why: send(Seq),
-    /** The field has the keyboard; its caret shows from now on. */
-    whyReady: send(Seq),
-    /** The field's words, on every change, so main keeps them when the field closes another way. */
-    whyInput: send(WhyTextSchema),
-    /** Return. */
-    saveWhy: send(WhyTextSchema),
-    /** Esc. */
-    cancelWhy: send(Seq),
     /** The recall pill's close button: this place stays quiet from now on. */
     dismiss: send(Seq),
   },
