@@ -10,7 +10,7 @@ import { clipboard, shell } from "electron";
 import { z } from "zod";
 
 import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
-import { readScreenshotPng } from "./screenshot-clipboard";
+import { readSnipPng } from "./screenshot-clipboard";
 
 const ExitError = z.object({
   code: z.number().int(),
@@ -152,13 +152,18 @@ export const createScreenshotTaker = (
   };
 };
 
-/** The PNG of the snip Quick Capture asked Windows for, while the clipboard holds change `expected`; null when it holds none, is private, or moved on. */
+/**
+ * The PNG of the snip Quick Capture asked Windows for, while the clipboard
+ * holds change `expected`, read as the watcher reads a snip (`readSnipPng`):
+ * beside nothing but what Windows adds to every one. Null when it holds
+ * none, is private, or moved on.
+ */
 export const readTakenSnip = async (
   expected: number,
   read: () => Promise<readonly MarkedItem[]>,
   sequence: ClipboardSequence
 ): Promise<Uint8Array | null> => {
-  const blob = await readScreenshotPng(expected, read, sequence, true);
+  const blob = await readSnipPng(expected, read, sequence);
 
   return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
 };
