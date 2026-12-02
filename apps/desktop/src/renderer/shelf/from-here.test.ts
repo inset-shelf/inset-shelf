@@ -10,12 +10,13 @@ import {
 import type { Opening } from "@shared/recall";
 import {
   applyOp,
+  ContextSchema,
   emptyShelf,
   groupItems,
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
-import type { ItemContext, OpEnv, ShelfDoc } from "@shared/shelf";
+import type { OpEnv, ShelfDoc } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
 import { noteHere, withoutStaleHere } from "./from-here";
@@ -61,12 +62,12 @@ const env = (): OpEnv => {
   };
 };
 
-const PR: ItemContext = {
+/** Read as a stored source is, so a field a source gains later needs no word here. */
+const PR = ContextSchema.parse({
   app: "Safari",
-  appLink: null,
   title: "Fix the build",
   url: "https://github.com/acme/app/pull/12",
-};
+});
 
 /** The notes the list shows with from:here in the search, as the shelf filters them. */
 const listed = (opening: Opening, doc: ShelfDoc): readonly string[] =>
