@@ -274,6 +274,13 @@ export const shelfContract = defineContract({
      * the menu takes every key, so main holds back the menu bar's keys.
      */
     menuOpen: send(z.boolean()),
+    /** A notice main sent is on the page, for the trial log; the page says nothing of one that never rendered. */
+    noticeShown: send(
+      z.object({
+        message: z.string().max(2000),
+        tone: z.enum(["done", "failed"]),
+      })
+    ),
     getShortcuts: invoke(z.void(), out<ShortcutsView>()),
     /** New keys for a shortcut, null to remove them; refused when they don't fit or are taken. */
     setShortcut: invoke(

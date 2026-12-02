@@ -1182,7 +1182,15 @@ const start = async (): Promise<void> => {
     });
 
     void (async () => {
-      toast.send(await saved);
+      const notice = await saved;
+
+      e2eLog("noticeSent", {
+        text: notice.title,
+        tone: notice.tone,
+        via: "toast",
+      });
+
+      toast.send(notice);
     })();
   };
 
@@ -1261,6 +1269,7 @@ const start = async (): Promise<void> => {
     message,
     tone = "done"
   ) => {
+    e2eLog("noticeSent", { text: message, tone, via: "toast" });
     toast.send({ title: message, tone, type: "notified" });
   };
 
@@ -3368,6 +3377,9 @@ const start = async (): Promise<void> => {
       menuOpen: (open) => {
         menus.set(shelf.webContents, open);
       },
+      noticeShown: ({ message, tone }) => {
+        e2eLog("noticeShown", { text: message, tone, via: "shelf" });
+      },
       getShortcuts: shortcutsView,
       recordingShortcut: (on) => {
         globalKeys.pause(on);
@@ -4104,7 +4116,11 @@ const start = async (): Promise<void> => {
   };
 
   notify = (message, tone = "done") => {
-    if (shelf.isVisible()) {
+    const via = shelf.isVisible() ? "shelf" : "toast";
+
+    e2eLog("noticeSent", { text: message, tone, via });
+
+    if (via === "shelf") {
       shelfServer.emit("notice", { message, tone });
     } else {
       toast.send({ title: message, tone, type: "notified" });

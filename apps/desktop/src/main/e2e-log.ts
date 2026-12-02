@@ -30,7 +30,10 @@ export type E2eEvent =
   | "captureKeys"
   | "toggleKeys"
   | "recordingShortcut"
-  | "shortcutsChanged";
+  | "shortcutsChanged"
+  // A notice: main sent it (`text`, `tone`, and `via` the shelf page or the toast window), then the shelf page put it on screen. The toast window reports nothing, so a notice sent its way is never logged as shown.
+  | "noticeSent"
+  | "noticeShown";
 
 export interface E2eDetails {
   readonly bounds?: Rectangle;
@@ -46,6 +49,7 @@ export interface E2eDetails {
   readonly count?: number;
   /** Why something couldn't be saved. */
   readonly reason?: string;
+  readonly tone?: string;
   /** Keyboard Shortcuts started (true) or stopped recording. */
   readonly on?: boolean;
   /** Every shortcut's keys after a change. */
