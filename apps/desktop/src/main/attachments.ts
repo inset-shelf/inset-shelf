@@ -312,7 +312,26 @@ export const createAttachments = (deps: AttachmentDeps) => {
       : { ...add, extension: upload.extension };
   };
 
-  return { attachFilesTo, attachTo, pasteImageTo, prepare, prepareItem };
+  /**
+   * Added files as new items, in the order given. The shelf's own
+   * dragged-out copies are skipped without a word. A file that isn't on this
+   * computer stays in, refused by name, so it counts as tried and is said.
+   */
+  const prepareItems = async (
+    paths: readonly string[]
+  ): Promise<readonly (MainOp | Problem)[]> =>
+    await Promise.all(
+      paths.flatMap((file) => (deps.isStaged(file) ? [] : [prepareItem(file)]))
+    );
+
+  return {
+    attachFilesTo,
+    attachTo,
+    pasteImageTo,
+    prepare,
+    prepareItem,
+    prepareItems,
+  };
 };
 
 /**

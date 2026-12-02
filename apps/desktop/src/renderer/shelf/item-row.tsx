@@ -74,6 +74,7 @@ import {
 } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
+import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { liveEdits } from "./drafts";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
@@ -270,7 +271,7 @@ export const SourceLine = ({
   const icon = code === undefined ? serviceIcon : CodeIcon;
   // A code editor opens its file again; a desktop app it came from opens again (elsewhere than macOS, only at a link, or ChatGPT at the thread its title names); else the page does.
   const editors = use(KnownEditors);
-  const app = sourceApp(context, isMac, editors);
+  const app = sourceApp(context, isMac, use(ChatLookups), editors);
   const shown = label === "" ? (context.url ?? "") : label;
   const plain = useRef<HTMLParagraphElement>(null);
   const link = useRef<HTMLButtonElement>(null);
