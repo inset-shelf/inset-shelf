@@ -188,6 +188,7 @@ import {
   withinWait,
 } from "./quit-hold";
 import { causeText, FsErrorSchema, reportSaveError } from "./save-error";
+import { savedNotice } from "./saved-notice";
 import { createShotSaves } from "./screenshot-saves";
 import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
@@ -1162,17 +1163,27 @@ const start = async (): Promise<void> => {
     );
   };
 
-  /** Says where something was saved while the shelf is hidden. A click on it opens the shelf at that item. */
+  /**
+   * Says where something was saved while the shelf is hidden, once the disk
+   * holds it; says why not when it doesn't. A click on it opens the shelf at
+   * that item.
+   */
   const noticeSaved = (
     sectionId: SectionId | undefined,
     item: ItemId | null
   ): void => {
-    toast.send({
+    const saved = savedNotice({
       item,
       title: `Saved to ${sectionNameFor(sectionId)}`,
-      tone: "done",
-      type: "notified",
+      written: withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      ),
     });
+
+    void (async () => {
+      toast.send(await saved);
+    })();
   };
 
   let screenshotContents: WebContents | null = null;
