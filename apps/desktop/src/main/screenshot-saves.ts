@@ -160,9 +160,11 @@ type Placement =
  * How the screenshot stands in its place. The card may move it only while it
  * is `placed`: as the card made it, in no write that landed and in none that
  * still can. `saved` ends the card's part, since the disk holds the
- * screenshot there. `landing` and `changed` leave Retry for that place
- * alone: a write on its way holds the screenshot there and would land it
- * beside the new place, or moving it would lose the change.
+ * screenshot there, a row with the caption and section the shelf shows.
+ * `landing` and `changed` leave Retry for that place alone: a write on its
+ * way holds the screenshot there and would land it beside the new place, or
+ * moving it would lose the change. A row the disk holds with an older
+ * caption or section is `changed` too: Retry writes the ones it has now.
  */
 interface Standing {
   readonly placed: Placement;
@@ -181,6 +183,18 @@ const within = (
   placed.to === "shelf"
     ? item
     : item?.attachments.find((each) => each.id === placed.attachment);
+
+const captionOf = (row: ShelfItem): string =>
+  row.kind === "text" ? row.text : row.note;
+
+/**
+ * Whether the disk holds the screenshot's row with the caption and section
+ * the shelf shows. A Retry gives its row both, and an earlier write that
+ * lands meanwhile holds the row without them. Anything else changed on the
+ * row since is the shelf's own to save.
+ */
+const captioned = (kept: ShelfItem, shown: ShelfItem): boolean =>
+  captionOf(kept) === captionOf(shown) && kept.sectionId === shown.sectionId;
 
 interface Held<S extends Shot> {
   readonly shot: S;
@@ -305,13 +319,17 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       return null;
     }
 
-    const shown = within(deps.item(placed.item), placed);
+    const row = deps.item(placed.item);
+    const shown = within(row, placed);
 
-    if (shown === undefined) {
+    if (row === undefined || shown === undefined) {
       return null;
     }
 
-    if (within(deps.stored(placed.item), placed) !== undefined) {
+    const kept = deps.stored(placed.item);
+    const onDisk = kept !== undefined && within(kept, placed) !== undefined;
+
+    if (onDisk && (placed.to === "item" || captioned(kept, row))) {
       return { placed, state: "saved" };
     }
 
@@ -319,7 +337,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       return { placed, state: "landing" };
     }
 
-    return { placed, state: shown === placed.as ? "placed" : "changed" };
+    return {
+      placed,
+      state: !onDisk && shown === placed.as ? "placed" : "changed",
+    };
   };
 
   /** The screenshot's own row stays: Add to “…” would drop the row, so it names nothing. */
