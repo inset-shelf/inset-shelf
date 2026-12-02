@@ -1,3 +1,5 @@
+import { CODE_EDITORS, codeAction, codeWay } from "./code-editors";
+import type { CodeEditor } from "./code-editors";
 import { tagOf } from "./colors";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
@@ -322,11 +324,25 @@ const copyDetails = (
       ]
     : [];
 
+/** What ⌘O on an item from `app` says it does: a code file opens in its editor or is shown in its folder. */
+const openLabel = (
+  item: ShelfItem,
+  app: string,
+  mac: boolean,
+  editors: readonly CodeEditor[]
+): string => {
+  const place = item.context?.code ?? null;
+  const way = place === null ? null : codeWay(app, place, editors);
+
+  return way === null ? `Open in ${app}` : codeAction(app, way, mac);
+};
+
 /** ⌘O: an image opens to draw on; anything else opens where it came from, if the shelf knows. */
 const open = (
   item: ShelfItem,
   mac: boolean,
-  keys: ShortcutMap
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[]
 ): readonly MenuEntry[] => {
   if (item.kind === "image") {
     return [
@@ -340,7 +356,7 @@ const open = (
     ];
   }
 
-  const app = openingApp(item.context, mac);
+  const app = openingApp(item.context, mac, editors);
 
   if (app === null && (item.context?.url ?? null) === null) {
     return [];
@@ -352,7 +368,7 @@ const open = (
       choice: { id: item.id, kind: "openSource" },
       enabled: true,
       kind: "choice",
-      label: app === null ? "Open Page" : `Open in ${app}`,
+      label: app === null ? "Open Page" : openLabel(item, app, mac, editors),
     },
   ];
 };
@@ -370,7 +386,8 @@ export const itemMenu = (
   doc: ShelfDoc,
   mac = true,
   place: ItemMenuPlace = "row",
-  keys: ShortcutMap = DEFAULT_KEYS
+  keys: ShortcutMap = DEFAULT_KEYS,
+  editors: readonly CodeEditor[] = CODE_EDITORS
 ): readonly MenuEntry[] => [
   {
     accelerator: "CommandOrControl+C",
@@ -394,7 +411,7 @@ export const itemMenu = (
           label: "Details",
         } satisfies MenuEntry,
       ]),
-  ...open(item, mac, keys),
+  ...open(item, mac, keys, editors),
   {
     choice: { id: item.id, kind: "edit" },
     enabled: true,

@@ -5,6 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
+import type { CodeEditor } from "@shared/code-editors";
 import { COLOR_HEX, isHexColor } from "@shared/colors";
 import type { ShortcutMap } from "@shared/keybindings";
 import {
@@ -18,7 +19,7 @@ import {
 import type { ItemMenuPlace, MenuChoice, MenuEntry } from "@shared/menus";
 import { COLORS } from "@shared/shelf";
 import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
-import { useState } from "react";
+import { use, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 import {
@@ -34,6 +35,7 @@ import {
 import { ANY_COLOR } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
 
+import { KnownEditors } from "./known-editors";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -324,7 +326,8 @@ const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
-  keys: ShortcutMap
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[]
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
     return shelfMenu(windowMenu(floatOnTop), keys);
@@ -348,7 +351,7 @@ const entriesFor = (
 
   return item === undefined
     ? null
-    : itemMenu(item, doc, isMac, target.place, keys);
+    : itemMenu(item, doc, isMac, target.place, keys, editors);
 };
 
 /**
@@ -375,9 +378,12 @@ export const PointerMenu = ({
   readonly onClosed: () => void;
 }) => {
   const keys = useShortcuts();
+  const editors = use(KnownEditors);
 
   const entries =
-    menu === null ? null : entriesFor(menu.target, doc, floatOnTop, keys);
+    menu === null
+      ? null
+      : entriesFor(menu.target, doc, floatOnTop, keys, editors);
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
