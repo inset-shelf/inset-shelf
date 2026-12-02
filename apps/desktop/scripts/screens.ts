@@ -1360,17 +1360,23 @@ const noticeShow = (page: Page) =>
     .locator("[data-sonner-toast]")
     .getByRole("button", { exact: true, name: "Show" });
 
-/** The shelf as main sends it after the screenshot's item (11) changed: moved to `section`, or deleted (null). */
+/** The shelf as main sends it after the screenshot's item (11) changed: moved to a section, archived, which keeps it in the document and off the list, or deleted (null). */
 const shotChanged = async (
   page: Page,
-  section: string | null
+  to: { readonly section: string } | "archived" | null
 ): Promise<void> => {
   const items = ITEMS.flatMap((entry) => {
     if (entry.id !== uuid(11)) {
       return [entry];
     }
 
-    return section === null ? [] : [{ ...entry, sectionId: section }];
+    if (to === null) {
+      return [];
+    }
+
+    return to === "archived"
+      ? [{ ...entry, archivedAt: archivedFirst }]
+      : [{ ...entry, sectionId: to.section }];
   });
 
   await page.evaluate(
@@ -7295,6 +7301,40 @@ const PILL_SCENES: readonly Scene[] = (
       page: "shelf",
     },
     {
+      // The last item from here archived with the filter still on: the list is empty, and the composer still names the window, so the next note goes with it and shows.
+      check: async (page) => {
+        const chip = await page
+          .getByRole("button", {
+            name: "Type notes without GitHub · inset/shelf #482",
+          })
+          .count();
+
+        const empty = await page
+          .getByText("No open items came from the window in front")
+          .count();
+
+        await page.getByRole("textbox", { name: /^New note in/u }).click();
+        await page.keyboard.type("Ask about the flaky test");
+        await page.keyboard.press("Enter");
+
+        const ops = await applied(page);
+        const sent = ops.filter((op) => op.type === "compose");
+
+        return chip === 1 &&
+          empty === 1 &&
+          isDeepStrictEqual(sent, [
+            { here: 1, text: "Ask about the flaky test", type: "compose" },
+          ])
+          ? null
+          : `with no item left from here and the filter on, the composer must keep the window's chip and send the note with its opening: ${JSON.stringify({ chip, empty, sent })}`;
+      },
+      data: {
+        view: { ...hereView(true), here: { ...hereView(true).here, ids: [] } },
+      },
+      name: "shelf-from-here-note-none",
+      page: "shelf",
+    },
+    {
       // A long German window name at the shelf's narrowest: cut with a tooltip that holds it, × still in view.
       check: async (page) => {
         const remove = page.getByRole("button", {
@@ -11553,7 +11593,7 @@ const SCENES: readonly Scene[] = [
       await page.getByRole("button", { name: "Back to the list" }).click();
       await page.locator("[data-details-view]").waitFor({ state: "detached" });
       await page.locator(`button[title="Fold “Inbox” away"]`).click();
-      await shotChanged(page, INBOX);
+      await shotChanged(page, { section: INBOX });
       await noticeShow(page).click();
       await page.waitForTimeout(300);
     },
@@ -11594,6 +11634,31 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-screenshot-show-gone",
+    page: "shelf",
+  },
+  {
+    // The screenshot is archived before Show: the document still holds it, but the list doesn't, so A's details stay and the shelf says it is gone, once.
+    act: async (page) => {
+      await details(page, ENTRY_A);
+      await shotAdded(page);
+      await shotChanged(page, "archived");
+      await noticeShow(page).click();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const shown = await detailsShown(page);
+
+      const gone = await page
+        .locator("[data-sonner-toast]")
+        .filter({ hasText: "no longer on the shelf" })
+        .count();
+
+      return shown && gone === 1
+        ? null
+        : `Show on an archived screenshot ${shown ? "kept" : "closed"} A's details, and said it is gone ${gone} times, not once`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-screenshot-show-archived",
     page: "shelf",
   },
   {
