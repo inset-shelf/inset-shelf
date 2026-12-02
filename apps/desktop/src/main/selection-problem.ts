@@ -34,7 +34,7 @@ export const selectionProblem = (result: SelectionResult): string | null => {
   }
 
   if (result.kind === "unreadable") {
-    return "The clipboard holds something Inset can't read, so Inset left it alone and copied nothing. Copy something else, then try again.";
+    return "Inset can't read the clipboard. Copy something else, then try again.";
   }
 
   if (result.unchecked) {
