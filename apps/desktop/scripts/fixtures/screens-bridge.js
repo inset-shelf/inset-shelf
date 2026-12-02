@@ -669,6 +669,7 @@ if (page === "screenshot") {
       annotate: logged("annotate", nothing),
       copy: logged("copy", nothing),
       dismiss: logged("dismiss", nothing),
+      draft: logged("draft", nothing),
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
       hold: logged("hold", nothing),
