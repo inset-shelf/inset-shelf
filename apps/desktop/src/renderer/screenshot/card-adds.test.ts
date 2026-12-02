@@ -88,6 +88,21 @@ describe(cardAdds, () => {
     });
   });
 
+  it("reads Saved, and names the item it is saved in, once a write landed it there and only the composer's words keep the card", () => {
+    expect(
+      cardAdds({ save: { placed: onItem, state: "saved" }, target })
+    ).toStrictEqual({
+      line: { kind: "caption", lead: "in", name: target.label },
+      pill: {
+        add: `item:${target.id}`,
+        item: target.id,
+        label: "Saved",
+        name: "Saved in “Quote from the movers”",
+      },
+      sole: true,
+    });
+  });
+
   it("keeps Add to Shelf beside the line while a first Add to “…” saves", () => {
     expect(
       cardAdds({ save: { placed: null, state: "saving", to: "item" }, target })

@@ -193,6 +193,8 @@ interface Held<S extends Shot> {
   tried: ItemId | null;
   /** The write the last save waited for, until it ends: so long that save's own words stand, then the shelf's. */
   write: Promise<WriteResult> | null;
+  /** The words and section the composer holds now, as the card tells them with every change: only the card has them until an add takes them. */
+  draft: ShotCaption;
 }
 
 interface Unplaced {
@@ -318,6 +320,17 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
   };
 
   /**
+   * A write landed the screenshot on an item while the composer holds words.
+   * An attachment keeps no caption, and the card would go with the only copy
+   * of them: it stays, and says the screenshot is saved.
+   */
+  const wordsLeft = (now: Held<S>, on: Shown): boolean =>
+    on.at.to === "item" &&
+    (now.draft.note ?? "").trim() !== "" &&
+    now.saving === null &&
+    landed(on);
+
+  /**
    * A place an add made can still hold the screenshot without the user's
    * Undo. Asked while the shelf shows it nowhere: the user took it off, and
    * the shelf doesn't hold that for good yet.
@@ -408,6 +421,24 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     if (on !== null) {
       const { at, holder } = on;
 
+      if (wordsLeft(now, on)) {
+        // What failed before is over: off the item again, the card offers its adds as new.
+        now.failed = null;
+        cardItem = at.item;
+
+        return {
+          save: {
+            placed: {
+              id: at.item,
+              label: excerpt(cardLabel(holder)),
+              to: "item",
+            },
+            state: "saved",
+          },
+          target: null,
+        };
+      }
+
       const placed: ShotPlaced =
         at.to === "shelf"
           ? { to: "shelf" }
@@ -469,8 +500,9 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
 
   /**
    * The card as the shelf and the disk stand now: it goes once a write landed
-   * its screenshot, and else shows what `look` reads, with its time stopped
-   * while that is a save.
+   * its screenshot, unless its composer holds words that would go with it,
+   * and else shows what `look` reads, with its time stopped while that is a
+   * save.
    */
   const retarget = (): void => {
     const view = card.view();
@@ -483,7 +515,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     const on = shown(now);
 
     // Another write did the card's save: the card goes as after its own. While the card's own save runs, that save says how it went.
-    if (now.saving === null && on !== null && landed(on)) {
+    if (
+      now.saving === null &&
+      on !== null &&
+      landed(on) &&
+      !wordsLeft(now, on)
+    ) {
       held = null;
       card.hide();
       deps.saved(on.at.to, on.at.item);
@@ -649,6 +686,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return null;
       }
 
+      if (mine && wordsLeft(now, on)) {
+        retarget();
+
+        return null;
+      }
+
       if (held === now) {
         held = null;
         card.hide();
@@ -799,6 +842,16 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** The card's screenshot, while it is the newest. */
     current: (seq: number): S | null => current(seq)?.shot ?? null,
 
+    /** The composer's words and section as they stand now: the card tells them as they change, and goes once it holds none that a saved screenshot left behind. */
+    draft: (seq: number, caption: ShotCaption): void => {
+      const now = current(seq);
+
+      if (now !== null) {
+        now.draft = caption;
+        retarget();
+      }
+    },
+
     /** The card is done with its screenshot (copied, saved elsewhere, dismissed, or left for another window): it goes. */
     done: (shot: S, options?: { readonly returnFocus?: boolean }): void => {
       if (held?.shot === shot) {
@@ -812,6 +865,7 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     /** A new screenshot: the card shows it, and the last one is forgotten. */
     show: (shot: S): void => {
       const now: Held<S> = {
+        draft: {},
         failed: null,
         places: [],
         saving: null,
