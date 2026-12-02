@@ -136,6 +136,7 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updatePromptText,
 } from "./automatic-update-check";
+import { askInFront, boxDesk } from "./box-owner";
 import { nextStash, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 import { createCaptureWindow } from "./capture-window";
@@ -651,13 +652,12 @@ const exists = async (file: string): Promise<boolean> => {
 };
 
 /**
- * Shows the picture the clipboard gave for a Windows snip, over `parent`,
- * and asks whether it is the one just taken. Windows opens a box that has
- * no window of its own behind the app in front, where nobody sees it.
+ * Shows the picture the clipboard gave for a Windows snip and asks whether
+ * it is the one just taken, in a box that has the keyboard (`askInFront`).
  */
 const confirmSnip = async (
   png: Uint8Array,
-  parent: BrowserWindow
+  nudge: () => void
 ): Promise<boolean> => {
   const picture = nativeImage.createFromBuffer(Buffer.from(png));
 
@@ -667,17 +667,21 @@ const confirmSnip = async (
 
   const { width } = picture.getSize();
 
-  const { response } = await dialog.showMessageBox(parent, {
-    buttons: ["Save", "Discard"],
-    cancelId: 1,
-    defaultId: 0,
-    detail:
-      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
-    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
-    message: "Save this screenshot?",
-    noLink: true,
-    type: "question",
-  });
+  const { response } = await askInFront(
+    boxDesk(nudge),
+    async (owner) =>
+      await dialog.showMessageBox(owner, {
+        buttons: ["Save", "Discard"],
+        cancelId: 1,
+        defaultId: 0,
+        detail:
+          "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+        icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+        message: "Save this screenshot?",
+        noLink: true,
+        type: "question",
+      })
+  );
 
   return response === 0;
 };
@@ -1982,7 +1986,7 @@ const start = async (): Promise<void> => {
 
       const { png, problem } = await keepUndoubted(
         await takeScreenshots.take(),
-        async (doubted) => await confirmSnip(doubted, captureWindow.boxParent())
+        async (doubted) => await confirmSnip(doubted, keyMonitor.nudge)
       );
 
       const image =
