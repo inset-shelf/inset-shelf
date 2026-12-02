@@ -87,7 +87,7 @@ export interface ShotDrop {
   readonly onItem: (id: ItemId, png: Uint8Array) => Promise<ItemId | null>;
   /** Dropped on the shelf off any item: Add to Shelf, with the caption the composer holds as the drop lands. The row it already is keeps the caption it has. */
   readonly onShelf: (png: Uint8Array) => Promise<ItemId | null>;
-  /** The shelf shows the screenshot in a place an add made. */
+  /** The shelf shows the screenshot in a place an add made, and the disk holds it there. */
   readonly placed: () => boolean;
 }
 
@@ -818,7 +818,11 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
         return await toItem(dropped(), id, true, png);
       },
       onShelf: async (png) => await toShelf(dropped(), png, "drop"),
-      placed: () => shown(now) !== null,
+      placed: () => {
+        const on = shown(now);
+
+        return on !== null && landed(on);
+      },
     };
   };
 
