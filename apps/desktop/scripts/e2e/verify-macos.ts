@@ -2275,7 +2275,7 @@ const checkFinderDrop = async (): Promise<void> => {
   }
 
   // The drag starts where the trial's window showed its entries a moment ago, in the script that saw it in front.
-  input("drag", ...from.split(" "), ...row.split(" "));
+  input("drag-hold", ...from.split(" "), ...row.split(" "));
 
   const attached = await waitUntil(
     () =>
