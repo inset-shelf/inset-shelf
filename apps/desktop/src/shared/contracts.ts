@@ -831,6 +831,8 @@ export const drawingContract = defineContract({
     /** The open image's PNG, so the page can draw the marks into it without a cross-origin canvas. */
     getImage: invoke(z.void(), out<Uint8Array | null>()),
     getView: invoke(z.void(), out<DrawingView>()),
+    /** A menu opened, or the last one closed: main holds back the menu bar's keys meanwhile. */
+    menuOpen: send(z.boolean()),
     /** Whether the page has marks, so closing it asks before throwing them away. */
     setDirty: send(z.boolean()),
     save: invoke(

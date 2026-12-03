@@ -1090,6 +1090,8 @@ const start = async (): Promise<void> => {
     url: pageUrl("drawing"),
   });
 
+  menus.watch(drawing.webContents, drawing.dialogParent);
+
   // Set once the IPC servers exist; nothing can quit before then.
   let askPageToSettle: (seq: number) => void = ignore;
   // Set once the onboarding exists.
@@ -3319,6 +3321,9 @@ const start = async (): Promise<void> => {
       getImage: async () => await drawingSaves.image(),
       getTutorial: () => tutorial.view("drawing"),
       getView: () => drawing.view(),
+      menuOpen: (open) => {
+        menus.set(drawing.webContents, open);
+      },
       setDirty: (dirty) => {
         drawing.setDirty(dirty);
         drawingSaves.changed();

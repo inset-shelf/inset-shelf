@@ -654,6 +654,9 @@ if (page === "drawing") {
             }
           : resolved(null),
       getView: resolved(data.view),
+      menuOpen: (open) => {
+        globalThis.__menuOpen.push(open);
+      },
       on,
       // `holdSave`: the save waits until the scene calls `__releaseSave()`, then fails as a full disk, so the page stays open.
       save: (drawing) => {

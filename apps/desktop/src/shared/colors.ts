@@ -77,12 +77,13 @@ type Tagged = Pick<ShelfItem, "color" | "customColor">;
 export const tagOf = (item: Tagged): ItemColor | HexColor | null =>
   item.customColor ?? item.color;
 
-export const tagHex = (item: Tagged): string | null => {
-  const tag = tagOf(item);
-
+/** A colour tag as `#rrggbb`: a preset's own hex, or the custom colour itself. */
+export const hexOfTag = (tag: ItemColor | HexColor | null): string | null => {
   if (tag === null) {
     return null;
   }
 
   return isHexColor(tag) ? tag : COLOR_HEX[tag];
 };
+
+export const tagHex = (item: Tagged): string | null => hexOfTag(tagOf(item));

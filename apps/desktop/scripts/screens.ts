@@ -40,6 +40,7 @@ import {
   SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
+  VIEWER_MIN,
 } from "../src/shared/geometry.ts";
 import { archivedToday } from "./archive-times.ts";
 
@@ -1463,6 +1464,8 @@ interface Scene {
   readonly check?: (page: Page) => Promise<string | null>;
   /** The system asks for reduced motion. */
   readonly reducedMotion?: boolean;
+  /** The page's localStorage as it opens. */
+  readonly storage?: Readonly<Record<string, string>>;
 }
 
 const AppliedSchema = z.array(
@@ -1492,11 +1495,15 @@ const preview = (page: Page, n: number) =>
 const colorPicker = (page: Page) =>
   page.getByRole("dialog", { name: "Custom Colour" });
 
-/** A click on the shelf below the colour picker, which closes it as any click away does. */
+/** The colour picker inside an item's menu, in place of its entries. */
+const colorPage = (page: Page) =>
+  page.getByRole("group", { name: "Custom Colour" });
+
+/** A click on the shelf's left edge, clear of the colour picker and the menu it sits in, which closes it as any click away does. */
 const clickAwayFromPicker = async (page: Page): Promise<void> => {
   const size = page.viewportSize() ?? SIZES.shelf;
 
-  await page.mouse.click(size.width / 2, size.height - 30);
+  await page.mouse.click(6, size.height / 2);
 };
 
 const appliedOps = async (page: Page) => {
@@ -1526,12 +1533,12 @@ const openItemMenu = async (page: Page, n: number): Promise<void> => {
   await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
 };
 
-/** Opens an item's colour picker from its menu, the first's by default, and waits past the menu's fade, which hands focus back. */
+/** Opens the colour picker in an item's menu, the first's by default. */
 const openCustomColor = async (page: Page, n = 10): Promise<void> => {
   await openItemMenu(page, n);
   await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
-  await page.getByRole("dialog", { name: "Custom Colour" }).waitFor();
-  await page.waitForTimeout(400);
+  await colorPage(page).waitFor();
+  await page.waitForTimeout(200);
 };
 
 /** Selects an item as a click does, on its words. */
@@ -2032,6 +2039,124 @@ const pickInkForBox = async (page: Page): Promise<void> => {
 
 const hexField = (page: Page) =>
   page.getByRole("textbox", { name: "Hex colour" });
+
+const SAVED_COLORS_KEY = "inset-shelf.saved-colors";
+
+/** As many saved colours as fit: violet, teal, and a near-black that only its hairline shows on a dark background. */
+const SAVED_COLORS = {
+  [SAVED_COLORS_KEY]: JSON.stringify(["#7c3aed", "#0d9488", "#1e1b4b"]),
+};
+
+/** The item menu's swatches in order, where each sits, and whether the menu shows each whole. */
+const menuSwatches = async (page: Page) =>
+  await page.locator("[role=menu]").evaluate((menu) => {
+    const box = menu.getBoundingClientRect();
+
+    return Array.from(
+      menu.querySelectorAll("[data-slot=dropdown-menu-swatch-item]"),
+      (swatch) => {
+        const rect = swatch.getBoundingClientRect();
+
+        return {
+          label: swatch.ariaLabel,
+          whole: rect.left >= box.left && rect.right <= box.right,
+          width: rect.width,
+          y: rect.y,
+        };
+      }
+    );
+  });
+
+const PRESET_SWATCHES = [
+  "Red",
+  "Orange",
+  "Yellow",
+  "Green",
+  "Blue",
+  "Purple",
+  "Grey",
+];
+
+/**
+ * What's wrong with the item menu's swatches: they must run presets, saved,
+ * No Colour, then the picker, in rows of these sizes, each swatch whole.
+ */
+const swatchGridProblems = async (
+  page: Page,
+  saved: readonly string[],
+  rows: readonly number[]
+): Promise<string | null> => {
+  const swatches = await menuSwatches(page);
+  const labels = swatches.map((each) => each.label);
+
+  const tops = [...new Set(swatches.map((each) => Math.round(each.y)))];
+
+  const shown = tops.map(
+    (top) => swatches.filter((each) => Math.round(each.y) === top).length
+  );
+
+  const cut = swatches.filter((each) => !each.whole || each.width < 24);
+
+  const order = [
+    ...PRESET_SWATCHES,
+    ...saved.map((hex) => `Saved Colour ${hex}`),
+    "No Colour",
+    "Custom Colour…",
+  ];
+
+  if (!isDeepStrictEqual(labels, order)) {
+    return `the saved colours must sit between the presets and No Colour, showed ${JSON.stringify(labels)}`;
+  }
+
+  if (!isDeepStrictEqual(shown, rows)) {
+    return `the swatches must make rows of ${JSON.stringify(rows)}, made ${JSON.stringify(shown)}`;
+  }
+
+  return cut.length === 0
+    ? null
+    : `every swatch must show whole and 24px wide, not ${JSON.stringify(cut)}`;
+};
+
+const THREE_SAVED = ["#7C3AED", "#0D9488", "#1E1B4B"];
+
+/** The saved colours in the picker, by their labels. */
+const pickerSwatches = async (page: Page) =>
+  await attributes(
+    page,
+    "[aria-label='Saved Colours'] [aria-label^='Saved Colour']",
+    "aria-label"
+  );
+
+/** The saved colours as the toolbar shows them, by their labels. */
+const savedSwatches = async (page: Page) =>
+  await attributes(
+    page,
+    "[role=toolbar] [aria-label^='Saved Colour']",
+    "aria-label"
+  );
+
+/** The saved colours as the page stored them. */
+const storedColors = async (page: Page): Promise<readonly string[]> =>
+  z
+    .array(z.string())
+    .parse(
+      await page.evaluate(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(SAVED_COLORS_KEY)}) ?? "[]")`
+      )
+    );
+
+/** The toolbar keeps 8 px from either edge of the window, on one line. */
+const toolbarFits = async (page: Page): Promise<string | null> => {
+  const toolbar = await page.getByRole("toolbar").boundingBox();
+  const width = page.viewportSize()?.width ?? 0;
+
+  return toolbar !== null &&
+    toolbar.x >= 8 &&
+    toolbar.x + toolbar.width <= width - 8 &&
+    toolbar.height < 48
+    ? null
+    : `the toolbar must fit the window on one line, it spans ${JSON.stringify(toolbar)} in ${width}`;
+};
 
 /** The box's top edge, its ink, and whether it is the colour it was drawn in. */
 const boxInk = async (page: Page) => {
@@ -7095,7 +7220,7 @@ const STRESS_SCENES: readonly Scene[] = (
 ).map(stress);
 
 /** The drawing window at its smallest (src/shared/geometry.ts VIEWER_MIN). */
-const DRAWING_MIN = { height: 360, width: 600 } as const;
+const DRAWING_MIN = VIEWER_MIN;
 
 const DRAWING_STRESS_SCENES: readonly Scene[] = (
   [
@@ -7198,6 +7323,12 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
     {
       data: { view: { ...drawingView(MANY_PINS, true), quitting: true } },
       name: "stress-drawing-locked",
+    },
+    {
+      check: toolbarFits,
+      data: { view: BLANK_DRAWING },
+      name: "stress-drawing-saved-colors",
+      storage: SAVED_COLORS,
     },
   ] satisfies readonly StressScene[]
 ).map((scene) => stress({ ...scene, ...DRAWING_MIN, page: "drawing" }));
@@ -19109,9 +19240,16 @@ const SCENES: readonly Scene[] = [
     check: async (page) =>
       await firstProblem(page, [
         async (on) =>
-          (await on.getByRole("dialog", { name: "Custom Colour" }).isVisible())
+          (await colorPage(on).isVisible()) &&
+          (await on.getByRole("menuitem", { name: "Back" }).isVisible())
             ? null
-            : "the colour picker must stay open once the menu has gone",
+            : "the colour picker must show in the menu, with Back above it",
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Hex colour" })
+            .evaluate((field) => field === document.activeElement))
+            ? null
+            : "the hex field must take the keyboard when the picker shows",
         async (on) => {
           const hex = await on
             .getByRole("textbox", { name: "Hex colour" })
@@ -19136,6 +19274,9 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await openCustomColor(page);
+      // From the hex field back to the saturation area: Tab moves inside the picker.
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowDown");
@@ -19167,9 +19308,7 @@ const SCENES: readonly Scene[] = [
     check: async (page) => {
       const sent = await calls(page);
 
-      const closed = !(await page
-        .getByRole("dialog", { name: "Custom Colour" })
-        .isVisible());
+      const closed = !(await colorPage(page).isVisible());
 
       const onItem = await item(page, 10).evaluate((row) =>
         row.contains(document.activeElement)
@@ -19194,9 +19333,7 @@ const SCENES: readonly Scene[] = [
       const sent = await calls(page);
       const ops = sent.filter((each) => each.call === "apply");
 
-      const open = await page
-        .getByRole("dialog", { name: "Custom Colour" })
-        .isVisible();
+      const open = await colorPage(page).isVisible();
 
       return !open &&
         isDeepStrictEqual(
@@ -19218,7 +19355,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const ops = await appliedOps(page);
-      const open = await colorPicker(page).isVisible();
+      const open = await colorPage(page).isVisible();
 
       return !open && ops.length === 0
         ? null
@@ -19238,7 +19375,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const ops = await appliedOps(page);
-      const open = await colorPicker(page).isVisible();
+      const open = await colorPage(page).isVisible();
 
       const invalid = await page
         .getByRole("textbox", { name: "Hex colour" })
@@ -19262,7 +19399,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const ops = await appliedOps(page);
-      const open = await colorPicker(page).isVisible();
+      const open = await colorPage(page).isVisible();
 
       return !open && ops.length === 0
         ? null
@@ -19282,7 +19419,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const ops = await appliedOps(page);
-      const open = await colorPicker(page).isVisible();
+      const open = await colorPage(page).isVisible();
 
       return !open && ops.length === 0
         ? null
@@ -19303,7 +19440,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const size = page.viewportSize() ?? SIZES.shelf;
-      const popover = await colorPicker(page).boundingBox();
+      const popover = await colorPage(page).boundingBox();
       const row = await item(page, 12).boundingBox();
 
       const parts = {
@@ -19346,6 +19483,512 @@ const SCENES: readonly Scene[] = [
     name: "shelf-custom-color-small",
     page: "shelf",
     width: 340,
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => {
+      const row = await swatchGridProblems(page, THREE_SAVED, [6, 6]);
+
+      if (row !== null) {
+        return row;
+      }
+
+      await page
+        .getByRole("menuitem", { name: "Saved Colour #0D9488" })
+        .click();
+
+      const ops = await appliedOps(page);
+
+      return isDeepStrictEqual(
+        ops.map((each) => each.arg),
+        [{ color: "#0d9488", id: uuid(12), type: "setColor" }]
+      )
+        ? null
+        : `a saved colour must set the item's colour, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => await swatchGridProblems(page, THREE_SAVED, [6, 6]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors-narrow",
+    page: "shelf",
+    storage: SAVED_COLORS,
+    width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => await swatchGridProblems(page, ["#0D9488"], [5, 5]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-color-one",
+    page: "shelf",
+    storage: { [SAVED_COLORS_KEY]: JSON.stringify(["#0d9488"]) },
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => await swatchGridProblems(page, [], [9]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors-none",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const rainbow = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .locator("span")
+        .evaluate((swatch) => getComputedStyle(swatch).backgroundImage);
+
+      await page
+        .getByRole("menuitem", { name: "Saved Colour #EC4899" })
+        .click();
+
+      const ops = await appliedOps(page);
+
+      return (
+        [
+          rainbow.includes("conic-gradient")
+            ? null
+            : `with the item's colour saved, Custom Colour… must show its rainbow, not ${rainbow}`,
+          ops.length === 0
+            ? null
+            : `the item's own saved colour must change nothing, sent ${JSON.stringify(ops)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-color-current",
+    page: "shelf",
+    platforms: ["macos"],
+    storage: { [SAVED_COLORS_KEY]: JSON.stringify(["#ec4899"]) },
+  },
+  {
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await openCustomColor(page);
+      await page.keyboard.press(`${mod}+a`);
+      await page.keyboard.type("#bada55");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("5");
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Hex colour" });
+      const value = await field.inputValue();
+
+      const inField = await field.evaluate(
+        (each) => each === document.activeElement
+      );
+
+      const open = await colorPage(page).isVisible();
+      const before = await calls(page);
+
+      await page.keyboard.press("Enter");
+
+      const ops = await appliedOps(page);
+
+      return (
+        [
+          value === "#bada55" && inField && open
+            ? null
+            : `typing in the hex field must stay in it: value ${value}, focused ${inField}, picker shown ${open}`,
+          before.length === 0
+            ? null
+            : `keys typed in the picker must run no menu entry, sent ${JSON.stringify(before)}`,
+          isDeepStrictEqual(
+            ops.map((each) => each.arg),
+            [{ color: "#bada55", id: uuid(10), type: "setColor" }]
+          )
+            ? null
+            : `Return must set the typed colour, sent ${JSON.stringify(ops)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-keys",
+    page: "shelf",
+    // Ctrl+A on the Mac that renders the scenes moves the caret; it selects all only on Windows itself.
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      // ⌘A, ⌘C and ⌘Z as main answers them from the menu bar: commands to the shelf.
+      await page.evaluate(`(() => {
+        for (const kind of ["selectAll", "copy", "undo", "redo"]) {
+          globalThis.__emit("command", { kind });
+        }
+      })()`);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+
+      const value = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .inputValue();
+
+      const ops = await appliedOps(page);
+
+      return open && value === "#bada55" && ops.length === 0
+        ? null
+        : `the menu bar's edits in the colour field must leave the picker open and the item alone: open ${open}, value ${value}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-edits",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      for (const key of ["Shift+Tab", "Shift+Tab", "Shift+Tab", "Tab", "Tab"]) {
+        // oxlint-disable-next-line no-await-in-loop -- keys in order.
+        await page.keyboard.press(key);
+      }
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const ops = await appliedOps(page);
+
+      const inPage = await page.evaluate(
+        "document.activeElement?.closest('[data-color-page]') !== null"
+      );
+
+      return open && inPage === true && ops.length === 0
+        ? null
+        : `Tab and Shift+Tab must go round the picker's controls and choose nothing: open ${open}, focus in picker ${String(inPage)}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-tab",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+      await moreOn(page, 10).click();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const ops = await appliedOps(page);
+
+      return !open &&
+        isDeepStrictEqual(
+          ops.map((each) => each.arg),
+          [{ color: "#bada55", id: uuid(10), type: "setColor" }]
+        )
+        ? null
+        : `clicking ⋯ again must close the picker and keep its colour once: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      const more = await moreOn(page, 10).boundingBox();
+
+      const field = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .boundingBox();
+
+      if (more === null || field === null) {
+        throw new Error("no ⋯ or hex field to press between");
+      }
+
+      // Pressed on ⋯, let go over the picker: no click.
+      await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(field.x + 10, field.y + field.height / 2, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const sent = await appliedOps(page);
+
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+
+      const afterEscape = await appliedOps(page);
+
+      return open && sent.length === 0 && afterEscape.length === 0
+        ? null
+        : `a press on ⋯ dragged off it must neither close the picker nor keep its colour, and Escape must then cancel: open ${open}, sent ${JSON.stringify(sent)}, after Escape ${JSON.stringify(afterEscape)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener-dragged",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      const more = await moreOn(page, 10).boundingBox();
+
+      const field = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .boundingBox();
+
+      if (more === null || field === null) {
+        throw new Error("no ⋯ or hex field to press between");
+      }
+
+      await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(field.x + 10, field.y + field.height / 2, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      // The picker given up on: Back, then ⋯ to close the menu.
+      await page.getByRole("menuitem", { name: "Back" }).click();
+      await moreOn(page, 10).click();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const open = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .isVisible();
+
+      const ops = await appliedOps(page);
+
+      return !open && ops.length === 0
+        ? null
+        : `after a press dragged off ⋯ and Back, a click on ⋯ must close the menu and keep nothing: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener-abandoned",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      for (const key of ["Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        // oxlint-disable-next-line no-await-in-loop -- keys in order.
+        await page.keyboard.press(key);
+      }
+    },
+    check: async (page) => {
+      const onBack = await page.evaluate(
+        "document.activeElement?.hasAttribute('data-back') === true"
+      );
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+
+      const picker = await colorPage(page).isVisible();
+
+      const swatches = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .isVisible();
+
+      const ops = await appliedOps(page);
+
+      return onBack === true && !picker && swatches && ops.length === 0
+        ? null
+        : `Shift+Tab from the sliders must reach Back, and Return on it must show the swatches again and choose nothing: on Back ${String(onBack)}, picker ${picker}, swatches ${swatches}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-back-key",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+
+      const field = page.getByRole("textbox", { name: "Hex colour" });
+
+      await field.fill("#0d9488");
+      await field.fill("#0d94");
+      await page.getByRole("button", { name: "Saved Colour #0D9488" }).click();
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Hex colour" });
+      const value = await field.inputValue();
+      const invalid = await field.getAttribute("aria-invalid");
+
+      return value === "#0d9488" && invalid === "false"
+        ? null
+        : `a saved colour must put its whole hex back in the field, even over the same colour half deleted: value ${value}, aria-invalid ${invalid}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-saved-text",
+    page: "shelf",
+    platforms: ["macos"],
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("Tab");
+    },
+    check: async (page) => {
+      const onSwatch = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label')"
+      );
+
+      const swatchTold = await menuSignal(page);
+
+      await page.keyboard.press("Shift+Tab");
+
+      const fieldTold = await menuSignal(page);
+
+      return (
+        [
+          onSwatch === "Saved Colour #7C3AED"
+            ? null
+            : `Tab from the hex field must reach the first saved colour, reached ${String(onSwatch)}`,
+          // Held back, ⌘A on a swatch never reaches the shelf as Select All.
+          swatchTold === true && fieldTold === false
+            ? null
+            : `main must hold back its keys on a swatch and give them to the hex field, told ${String(swatchTold)} on the swatch and ${String(fieldTold)} in the field`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-swatch-keys",
+    page: "shelf",
+    platforms: ["macos"],
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#ea580c");
+      await page.getByRole("button", { name: "Save Colour" }).click();
+    },
+    check: async (page) => {
+      const stored = await storedColors(page);
+
+      const toggle = await page
+        .getByRole("button", { name: "Remove from Saved" })
+        .isVisible();
+
+      await page.keyboard.press("Enter");
+
+      const ops = await appliedOps(page);
+
+      await openItemMenu(page, 10);
+
+      const saved = await page
+        .getByRole("menuitem", { name: /^Saved Colour /u })
+        .evaluateAll((items) => items.map((each) => each.ariaLabel));
+
+      return (
+        [
+          isDeepStrictEqual(stored, ["#ea580c"]) && toggle
+            ? null
+            : `Save Colour must save the colour and turn into Remove from Saved, stored ${JSON.stringify(stored)}`,
+          isDeepStrictEqual(
+            ops.map((each) => each.arg),
+            [{ color: "#ea580c", id: uuid(12), type: "setColor" }]
+          )
+            ? null
+            : `Return after saving must still set the colour, sent ${JSON.stringify(ops)}`,
+          isDeepStrictEqual(saved, ["Saved Colour #EA580C"])
+            ? null
+            : `the next menu must show the saved colour, showed ${JSON.stringify(saved)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-save-color",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page, 12);
+      await page.getByRole("button", { name: "Save Colour" }).hover();
+      await page.getByRole("tooltip").waitFor();
+    },
+    check: async (page) => {
+      const tip = await page.getByRole("tooltip").textContent();
+      const open = await colorPage(page).isVisible();
+
+      return tip?.includes("Save Colour") === true && open
+        ? null
+        : `pointing at the bookmark in the menu must say what it does and leave the picker open, it said ${JSON.stringify(tip)}, open ${open}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    keepPointer: true,
+    name: "shelf-save-color-tooltip",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+      // The drawing window saves a colour: this window hears of it through storage.
+      await page.evaluate((key) => {
+        const value = JSON.stringify(["#0d9488"]);
+
+        localStorage.setItem(key, value);
+        window.dispatchEvent(
+          new StorageEvent("storage", { key, newValue: value })
+        );
+      }, SAVED_COLORS_KEY);
+    },
+    check: async (page) => {
+      const saved = await page
+        .getByRole("menuitem", { name: /^Saved Colour /u })
+        .evaluateAll((items) => items.map((each) => each.ariaLabel));
+
+      return isDeepStrictEqual(saved, ["Saved Colour #0D9488"])
+        ? null
+        : `a colour saved in another window must show in the open menu, showed ${JSON.stringify(saved)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors-other-window",
+    page: "shelf",
+    platforms: ["macos"],
   },
   {
     act: openAThenMenuOnB,
@@ -22153,20 +22796,21 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    check: async (page) => {
-      const toolbar = await page.getByRole("toolbar").boundingBox();
-      const width = page.viewportSize()?.width ?? 0;
-
-      return toolbar !== null &&
-        toolbar.x >= 8 &&
-        toolbar.x + toolbar.width <= width - 8
-        ? null
-        : `the toolbar must fit the smallest drawing window, it spans ${JSON.stringify(toolbar)} in ${width}`;
-    },
+    check: toolbarFits,
     data: { view: BLANK_DRAWING },
     name: "drawing-narrowest",
     page: "drawing",
+    storage: SAVED_COLORS,
     width: 680,
+  },
+  {
+    // Just wider than where the buttons draw smaller: the widest the toolbar gets for its window.
+    check: toolbarFits,
+    data: { view: BLANK_DRAWING },
+    name: "drawing-saved-colors-wide-buttons",
+    page: "drawing",
+    storage: SAVED_COLORS,
+    width: 721,
   },
   {
     act: async (page) => {
@@ -22222,6 +22866,8 @@ const SCENES: readonly Scene[] = [
         "aria-label"
       );
 
+      const saved = await savedSwatches(page);
+
       await page.getByRole("button", { exact: true, name: "Save" }).click();
 
       const { marks } = await takeKept(page);
@@ -22235,6 +22881,9 @@ const SCENES: readonly Scene[] = [
           isDeepStrictEqual(pressed, ["Select", "Custom Colour"])
             ? null
             : `the toolbar must press Custom Colour, it pressed ${JSON.stringify(pressed)}`,
+          saved.length === 0
+            ? null
+            : `choosing a colour must not save it unasked, saved ${JSON.stringify(saved)}`,
           z
             .tuple([
               z.object({
@@ -22253,6 +22902,249 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-custom-color-return",
     page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#EA580C");
+      await page.getByRole("button", { name: "Save Colour" }).click();
+    },
+    check: async (page) => {
+      const inPicker = await pickerSwatches(page);
+
+      const toggle = await page
+        .getByRole("button", { name: "Remove from Saved" })
+        .count();
+
+      await page.keyboard.press("Enter");
+
+      const swatches = await savedSwatches(page);
+      const stored = await storedColors(page);
+
+      const pressed = await attributes(
+        page,
+        "[role=toolbar] [aria-pressed=true]",
+        "aria-label"
+      );
+
+      return (
+        [
+          isDeepStrictEqual(inPicker, ["Saved Colour #EA580C"]) && toggle === 1
+            ? null
+            : `Save Colour must add the colour to the picker's saved colours and turn into Remove from Saved, showed ${JSON.stringify(inPicker)}`,
+          isDeepStrictEqual(swatches, ["Saved Colour #EA580C"]) &&
+          isDeepStrictEqual(stored, ["#ea580c"])
+            ? null
+            : `the saved colour must join the toolbar and storage, showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+          isDeepStrictEqual(pressed, ["Select", "Saved Colour #EA580C"])
+            ? null
+            : `Return must choose it and press its swatch, pressed ${JSON.stringify(pressed)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-save-color",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#ea580c");
+    },
+    check: async (page) => {
+      const save = page.getByRole("button", { name: "Save Colour" });
+      const disabled = await save.isDisabled();
+
+      const hint = await page
+        .getByText("Three colours are saved. Remove one to save another.")
+        .isVisible();
+
+      return disabled && hint
+        ? null
+        : `with three saved, Save Colour must be off and say why: disabled ${disabled}, hint ${hint}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-save-color-full",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await colorPicker(page)
+        .getByRole("button", { name: "Saved Colour #0D9488" })
+        .click();
+      await page.getByRole("button", { name: "Remove from Saved" }).hover();
+      await page.getByRole("tooltip").waitFor();
+    },
+    check: async (page) => {
+      const tip = await page.getByRole("tooltip").textContent();
+
+      return tip?.includes("Remove from Saved") === true
+        ? null
+        : `pointing at the bookmark must say what it does, it said ${JSON.stringify(tip)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: "drawing-save-color-tooltip",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await colorPicker(page)
+        .getByRole("button", { name: "Saved Colour #0D9488" })
+        .click();
+    },
+    check: async (page) => {
+      const field = await hexField(page).inputValue();
+
+      await page.getByRole("button", { name: "Remove from Saved" }).click();
+
+      const inPicker = await pickerSwatches(page);
+      const swatches = await savedSwatches(page);
+      const stored = await storedColors(page);
+      const open = await colorPicker(page).isVisible();
+
+      return (
+        [
+          field === "#0d9488"
+            ? null
+            : `a saved colour in the picker must move the picker to it, the field read ${field}`,
+          isDeepStrictEqual(inPicker, [
+            "Saved Colour #7C3AED",
+            "Saved Colour #1E1B4B",
+          ]) &&
+          isDeepStrictEqual(swatches, inPicker) &&
+          isDeepStrictEqual(stored, ["#7c3aed", "#1e1b4b"])
+            ? null
+            : `Remove from Saved must drop teal everywhere, picker ${JSON.stringify(inPicker)}, toolbar ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+          open ? null : "removing a saved colour must leave the picker open",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-unsave-color",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #0D9488" })
+        .click();
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 190, 210);
+
+      const pressed = await attributes(
+        page,
+        "[aria-pressed=true]",
+        "aria-label"
+      );
+
+      return near(edge.color, "#0d9488") &&
+        isDeepStrictEqual(pressed, ["Select", "Saved Colour #0D9488"])
+        ? null
+        : `a saved colour must restyle the selected box and be pressed, drew ${JSON.stringify(edge)}, pressed ${JSON.stringify(pressed)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-saved-colors",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #0D9488" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
+    },
+    check: async (page) => {
+      const heldWhileOpen = await page.locator("[data-handle]").count();
+
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).click();
+      await page.waitForTimeout(200);
+
+      const swatches = await savedSwatches(page);
+      const stored = await storedColors(page);
+      const held = await page.locator("[data-handle]").count();
+
+      return (
+        [
+          isDeepStrictEqual(swatches, [
+            "Saved Colour #7C3AED",
+            "Saved Colour #1E1B4B",
+          ]) && isDeepStrictEqual(stored, ["#7c3aed", "#1e1b4b"])
+            ? null
+            : `Remove from Saved must remove teal and keep the rest in place, showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+          heldWhileOpen > 0 && held > 0
+            ? null
+            : `the box must stay selected through the menu, ${heldWhileOpen} handles while open, ${held} after`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-saved-color-remove",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #0D9488" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
+      await page.keyboard.press("Delete");
+      await page.keyboard.press("Backspace");
+    },
+    check: async (page) => {
+      const told = await menuSignal(page);
+      const selected = await page.locator("[data-selected-mark]").count();
+
+      const open = await page
+        .getByRole("menuitem", { name: "Remove from Saved" })
+        .isVisible();
+
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+
+      const toldClosed = await menuSignal(page);
+
+      return (
+        [
+          toldClosed === false
+            ? null
+            : `main must hear the swatch menu closed, told ${String(toldClosed)}`,
+          selected === 1 && open
+            ? null
+            : `Delete and Backspace in the swatch menu must leave the selected box alone: ${selected} selected, menu open ${open}`,
+          told === true
+            ? null
+            : `main must hear the swatch menu is open, so it holds back Undo, told ${String(told)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-saved-color-menu-keys",
+    page: "drawing",
+    platforms: ["macos"],
+    storage: SAVED_COLORS,
   },
   {
     act: async (page) => {
@@ -22314,9 +23206,11 @@ const SCENES: readonly Scene[] = [
       const open = await colorPicker(page).isVisible();
       const { drawnInk, edge } = await boxInk(page);
 
-      return !open && drawnInk
+      const swatches = await savedSwatches(page);
+
+      return !open && drawnInk && swatches.length === 0
         ? null
-        : `Escape must close the picker and leave the box as it was: open ${open}, drew ${JSON.stringify(edge)}`;
+        : `Escape must close the picker and leave the box and the toolbar as they were: open ${open}, drew ${JSON.stringify(edge)}, saved ${JSON.stringify(swatches)}`;
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-custom-color-escape",
@@ -23575,6 +24469,12 @@ const shoot = async (
     `globalThis.__screens = ${JSON.stringify({ data: scene.data, page: scene.page })};`
   );
   await page.addInitScript({ path: BRIDGE });
+
+  if (scene.storage !== undefined) {
+    await page.addInitScript(
+      `for (const [key, value] of Object.entries(${JSON.stringify(scene.storage)})) localStorage.setItem(key, value);`
+    );
+  }
 
   if (STRICT_PAGES.has(scene.page)) {
     await page.addInitScript({ path: LAYOUT });
