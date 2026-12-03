@@ -22262,7 +22262,7 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600. Extra Bold thickens only the box, one ⌘Z step.
-  ...[1040, 600].map((width): Scene => ({
+  ...[1040, 960, 600].map((width): Scene => ({
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -22316,9 +22316,13 @@ const SCENES: readonly Scene[] = [
         toolbar.x + toolbar.width <= width - 8
           ? null
           : `the toolbar must fit the window: it spans ${JSON.stringify(toolbar)} in ${width}`,
-        overlaps(toolbar, zoom)
-          ? `the zoom buttons ${JSON.stringify(zoom)} cover the toolbar`
-          : null,
+        // Beside the toolbar, the zoom buttons keep clear of it; above it, they never meet.
+        toolbar !== null &&
+        zoom !== null &&
+        (zoom.y + zoom.height <= toolbar.y ||
+          zoom.x + zoom.width + 8 <= toolbar.x)
+          ? null
+          : `the zoom buttons ${JSON.stringify(zoom)} crowd the toolbar ${JSON.stringify(toolbar)}`,
         isDeepStrictEqual(shown, ["Stroke Width: Bold", "Text Size: Medium"])
           ? null
           : `a box and words selected showed ${JSON.stringify(shown)}`,
@@ -22343,7 +22347,7 @@ const SCENES: readonly Scene[] = [
     width,
   })),
   {
-    // Review: widening the window past 960 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    // Review: widening the window past 1000 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -22352,7 +22356,7 @@ const SCENES: readonly Scene[] = [
     check: async (page) => {
       await page.setViewportSize({
         height: page.viewportSize()?.height ?? 560,
-        width: 960,
+        width: 1000,
       });
       await page.waitForTimeout(200);
 
@@ -22375,10 +22379,10 @@ const SCENES: readonly Scene[] = [
       const problems = [
         zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
           ? null
-          : `at 960 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+          : `at 1000 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
         focusedOn === "Zoom In" && selected === 1
           ? null
-          : `crossing 960 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+          : `crossing 1000 left focus on ${String(focusedOn)} and ${selected} marks selected`,
         after > before ? null : `Return then zoomed ${before}% to ${after}%`,
       ].filter((problem) => problem !== null);
 
@@ -22387,7 +22391,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-zoom-crossing",
     page: "drawing",
-    width: 959,
+    width: 999,
   },
   {
     // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.
