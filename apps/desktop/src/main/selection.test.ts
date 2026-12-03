@@ -11,6 +11,7 @@ import { ConcealedClipboardError } from "./clipboard-privacy";
 import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { captureSelection } from "./selection";
 import type { ClipboardTurn, SelectionDeps } from "./selection";
+import { captureLine } from "./selection-problem";
 
 type Snapshot = readonly Record<string, Blob>[];
 
@@ -29,7 +30,8 @@ const fakeClipboard = (
   heldFor = 0,
   /**
    * Another app holds the clipboard from `from` to `to` ms after the capture
-   * starts: reads come back as one empty text, and writes do nothing.
+   * starts: reads come back as one empty text, or as nothing from an empty
+   * clipboard, and no write, clear or copy reaches it.
    */
   hold: { readonly from: number; readonly to: number } | null = null
 ) => {
@@ -39,6 +41,9 @@ const fakeClipboard = (
   let held = heldFor;
   let time = 0;
   let cleared = 0;
+  // The clipboard's change counter, and its value at each read.
+  let changes = 0;
+  const readAt = new WeakMap<Snapshot, number>();
   const restoredWith: Snapshot[] = [];
 
   const holding = (): boolean =>
@@ -47,33 +52,44 @@ const fakeClipboard = (
   const snapshot: Snapshot =
     initial === "" ? [] : [{ "text/plain": new Blob([initial]) }];
 
+  const listed = (wasHeld: boolean): Snapshot => {
+    // An empty clipboard reads as no formats, held or not, as in the Windows run.
+    if (content === "") {
+      return [];
+    }
+
+    if (wasHeld) {
+      return HELD_READ;
+    }
+
+    const item = { "text/plain": new Blob([content]) };
+
+    return [html === "" ? item : { ...item, "text/html": new Blob([html]) }];
+  };
+
   // A read takes a moment, and about 350 ms while another app holds the clipboard (measured on Windows).
   const readSnapshot = async (): Promise<Snapshot> => {
     const wasHeld = holding();
 
     time += wasHeld ? 350 : 5;
 
-    if (wasHeld) {
-      return await Promise.resolve(HELD_READ);
-    }
+    const seen = listed(wasHeld);
 
-    if (content === "") {
-      return [];
-    }
+    readAt.set(seen, changes);
 
-    const item = { "text/plain": new Blob([content]) };
-
-    return await Promise.resolve([
-      html === "" ? item : { ...item, "text/html": new Blob([html]) },
-    ]);
+    return await Promise.resolve(seen);
   };
 
   const hands: ClipboardTurn<Snapshot> = {
     clear: () => {
       cleared += 1;
-      content = "";
-      html = "";
-      source = "";
+
+      if (!holding()) {
+        changes += 1;
+        content = "";
+        html = "";
+        source = "";
+      }
 
       return true;
     },
@@ -90,6 +106,7 @@ const fakeClipboard = (
       held = Math.max(0, held - 1);
 
       if (!swallowed) {
+        changes += 1;
         content = (await saved[0]?.["text/plain"]?.text()) ?? "";
         html = "";
         source = "";
@@ -101,7 +118,8 @@ const fakeClipboard = (
 
   const deps: SelectionDeps<Snapshot> = {
     copy: () => {
-      if (copied !== null) {
+      if (copied !== null && !holding()) {
+        changes += 1;
         content = copied;
         html = copiedHtml;
         source = copiedSource;
@@ -116,7 +134,9 @@ const fakeClipboard = (
     dataless: datalessClipboard,
     holds: async (saved, current) => await sameClipboard(saved, current),
     front: async () => await Promise.resolve(1),
-    unchanged: async () => await Promise.resolve(true),
+    // A read a test made up was never counted: it stands as unchanged.
+    unchanged: async (saved) =>
+      await Promise.resolve((readAt.get(saved) ?? changes) === changes),
     now: () => time,
     readable: readableClipboard,
     readSelection: async () => {
@@ -146,6 +166,7 @@ const fakeClipboard = (
     hands,
     html: () => html,
     replace: (text: string, markup = "") => {
+      changes += 1;
       content = text;
       html = markup;
     },
@@ -816,6 +837,26 @@ otes.txt`,
       cleared: clip.cleared(),
       restored: clip.restoredWith.length,
     }).toStrictEqual({ cleared: 0, restored: 0 });
+  });
+
+  it("says the clipboard was busy when another app holds an empty one over the copy, which reads as empty and not as held", async () => {
+    // As in the Windows run: held for 3 s with nothing on it. Every read lists no formats, and neither the emptying nor the app's copy reaches it.
+    const clip = fakeClipboard("", "x", "", "", 0, { from: 0, to: 3000 });
+    const result = await captureSelection(clip.deps);
+
+    expect({ line: captureLine(result, false)?.line, result }).toStrictEqual({
+      line: "Another app was using the clipboard, so your selection wasn't copied. Try again.",
+      result: { kind: "busy", restored: true, unchecked: false },
+    });
+    expect(clip.restoredWith).toHaveLength(0);
+  });
+
+  it("says nothing was selected on an empty clipboard no app holds: emptying it moved its counter", async () => {
+    const clip = fakeClipboard("", null);
+
+    await expect(captureSelection(clip.deps)).resolves.toMatchObject({
+      kind: "none",
+    });
   });
 
   it("says the clipboard can't be read, not that another app holds it, when its formats have no data, on every Double Shift until it changes", async () => {
