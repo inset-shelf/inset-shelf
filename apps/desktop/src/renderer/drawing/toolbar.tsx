@@ -244,8 +244,26 @@ const SizePicker = ({
     setOpen(false);
   }
 
+  // Focus goes back to the button before the sizes go, so it never drops out of the drawing on the way and lets go of the selection.
+  const close = (): void => {
+    if (keyboard.current) {
+      trigger.current?.focus();
+    }
+
+    setOpen(false);
+  };
+
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover
+      onOpenChange={(next) => {
+        if (next) {
+          setOpen(true);
+        } else {
+          close();
+        }
+      }}
+      open={open}
+    >
       <Tip label="Size">
         <PopoverTrigger asChild>
           <Button
@@ -300,7 +318,7 @@ const SizePicker = ({
             key={each}
             onClick={() => {
               onSize(each);
-              setOpen(false);
+              close();
             }}
             onMouseDown={keepFocus}
             ref={each === (size ?? "m") ? current : undefined}

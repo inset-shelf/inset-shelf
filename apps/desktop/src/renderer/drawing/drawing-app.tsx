@@ -370,7 +370,7 @@ const Editor = ({
   // The custom colour picker has focus while it is open; the selection it colours stays.
   const pickingColor = useRef(false);
 
-  // Focus leaving the page and its toolbar, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
+  // Focus leaving the page, its toolbar and the size picker, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
@@ -380,25 +380,33 @@ const Editor = ({
       }
     };
 
+    // The size picker floats outside the area, and the selection it restyles stays.
+    const keeps = (node: EventTarget | null): boolean =>
+      node instanceof Element &&
+      (area?.contains(node) === true || node.closest(KEEPS_SELECTION) !== null);
+
+    // A control a lock disables under focus sends it nowhere, which is no leaving.
+    const disabled = (node: EventTarget | null): boolean =>
+      node instanceof Element && node.matches(":disabled");
+
     const onFocusOut = (event: FocusEvent): void => {
       const to = event.relatedTarget;
 
-      // The size picker floats outside the area, and the selection it restyles stays.
-      const kept =
-        to instanceof Element &&
-        (area?.contains(to) === true || to.closest(KEEPS_SELECTION) !== null);
-
-      if (!kept) {
+      if (
+        keeps(event.target) &&
+        !keeps(to) &&
+        !(to === null && disabled(event.target))
+      ) {
         letGo();
       }
     };
 
     window.addEventListener("blur", letGo);
-    area?.addEventListener("focusout", onFocusOut);
+    document.addEventListener("focusout", onFocusOut);
 
     return () => {
       window.removeEventListener("blur", letGo);
-      area?.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("focusout", onFocusOut);
     };
   }, [areaRef]);
   // Marks on a picture stand out in red; a blank page starts in ink.

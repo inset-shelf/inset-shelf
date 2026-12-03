@@ -22000,6 +22000,38 @@ const SCENES: readonly Scene[] = [
     name: "drawing-size-locked",
     page: "drawing",
   },
+  {
+    // Review: focus leaving the open sizes for something outside the page lets go of the selection, so ⌫ there removes nothing.
+    act: async (page) => {
+      await drawStroke(page, 160);
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("alert").waitFor();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 260], [440, 380]);
+      await tabTo(page, "Size: Medium");
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "Show full message" }).click();
+    },
+    check: async (page) => {
+      const selected = await page.locator("[data-selected-mark]").count();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(100);
+
+      const removed = (await dirtyReports(page)) - reports;
+
+      return selected === 0 && removed === 0
+        ? null
+        : `with focus on Show full message, ${selected} marks stayed selected and Delete made ${removed} changes`;
+    },
+    data: {
+      saveFails: `The drawing could not be saved because the disk is full: ${"The shelf kept its last copy. ".repeat(30)}`,
+      view: BLANK_DRAWING,
+    },
+    name: "drawing-size-focus-leaves",
+    page: "drawing",
+  },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
   ...[600, 680].map((width): Scene => ({
     act: async (page) => {
