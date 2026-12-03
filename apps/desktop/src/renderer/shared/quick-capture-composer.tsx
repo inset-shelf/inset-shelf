@@ -474,6 +474,15 @@ export const QuickCaptureComposer = ({
 }: QuickCaptureComposerProps) => {
   const field = useRef<MarkdownFieldHandle>(null);
   const hintId = useId();
+
+  // The `#` list sits at the caret, like an inline suggestion, and follows it as the query grows.
+  const caretAnchor = useRef({
+    getBoundingClientRect: (): DOMRect =>
+      field.current?.caretRect?.() ??
+      field.current?.element()?.getBoundingClientRect() ??
+      new DOMRect(),
+  });
+
   const panel = layout === "panel";
   // Menus open away from the window's edge: below the floating card, above the field at the shelf's foot.
   const side = panel ? "bottom" : "top";
@@ -609,71 +618,70 @@ export const QuickCaptureComposer = ({
       ) : null}
 
       <Popover modal={false} open={hash.open}>
-        <PopoverAnchor asChild>
-          <InputGroup
-            className="h-auto min-h-0 flex-1 flex-col items-stretch"
-            onClick={(event) => {
-              focusOnBlankClick(event.target, field);
+        <PopoverAnchor virtualRef={caretAnchor} />
+        <InputGroup
+          className="h-auto min-h-0 flex-1 flex-col items-stretch"
+          onClick={(event) => {
+            focusOnBlankClick(event.target, field);
+          }}
+        >
+          <AttachmentStrip
+            attachments={attachments}
+            onRemove={(id) => {
+              onRemoveAttachment?.(id);
+              field.current?.focus();
             }}
-          >
-            <AttachmentStrip
-              attachments={attachments}
-              onRemove={(id) => {
-                onRemoveAttachment?.(id);
-                field.current?.focus();
-              }}
-            />
-            {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
-            <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-              <InputGroupAddon align="inline-start-top">
-                <ComposerAddMenu
-                  actions={addActions}
-                  buttonProps={addButtonProps}
-                  field={field}
-                  onOpenChange={setAddMenuOpen}
-                  open={addMenuOpen}
-                  shortcuts={shortcuts}
-                  side={side}
-                />
-              </InputGroupAddon>
-              {chip}
-
-              <MarkdownField
-                ariaDescribedBy={panel ? hintId : undefined}
-                ariaLabel={ariaLabel}
-                autoFocus={autoFocus}
-                className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
-                controlSlot
-                headingRules={false}
-                keys={{
-                  // Inline, Backspace at the start of the note takes the section chip off.
-                  onBackspaceAtStart: chipShown
-                    ? () => {
-                        onNoteSectionChange(null);
-                      }
-                    : undefined,
-                  onEscape: (markdown) => {
-                    if (markdown.trim() === "") {
-                      onEscape();
-                    } else {
-                      onTextChange("");
-                    }
-                  },
-                  onLeaveUp,
-                  onSubmit: submit,
-                }}
-                onChange={(next) => {
-                  hash.onTextEdited(next);
-                  onTextChange(next);
-                }}
-                placeholder={placeholder}
-                ref={field}
-                value={text}
+          />
+          {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
+          <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
+            <InputGroupAddon align="inline-start-top">
+              <ComposerAddMenu
+                actions={addActions}
+                buttonProps={addButtonProps}
+                field={field}
+                onOpenChange={setAddMenuOpen}
+                open={addMenuOpen}
+                shortcuts={shortcuts}
+                side={side}
               />
-              <FieldEnd>{fieldEnd}</FieldEnd>
-            </div>
-          </InputGroup>
-        </PopoverAnchor>
+            </InputGroupAddon>
+            {chip}
+
+            <MarkdownField
+              ariaDescribedBy={panel ? hintId : undefined}
+              ariaLabel={ariaLabel}
+              autoFocus={autoFocus}
+              className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
+              controlSlot
+              headingRules={false}
+              keys={{
+                // Inline, Backspace at the start of the note takes the section chip off.
+                onBackspaceAtStart: chipShown
+                  ? () => {
+                      onNoteSectionChange(null);
+                    }
+                  : undefined,
+                onEscape: (markdown) => {
+                  if (markdown.trim() === "") {
+                    onEscape();
+                  } else {
+                    onTextChange("");
+                  }
+                },
+                onLeaveUp,
+                onSubmit: submit,
+              }}
+              onChange={(next) => {
+                hash.onTextEdited(next);
+                onTextChange(next);
+              }}
+              placeholder={placeholder}
+              ref={field}
+              value={text}
+            />
+            <FieldEnd>{fieldEnd}</FieldEnd>
+          </div>
+        </InputGroup>
         <HashSectionPopoverContent
           activeSectionId={ticked}
           highlight={hash.highlight}

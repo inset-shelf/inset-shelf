@@ -35,6 +35,8 @@ export interface MarkdownFieldHandle {
   readonly focus: () => void;
   /** The editable element, to tell whether it has focus. */
   readonly element: () => HTMLElement | null;
+  /** Where the caret is on screen, or null while the editor has no selection to measure. */
+  readonly caretRect?: () => DOMRect | null;
 }
 
 /**
@@ -327,6 +329,26 @@ export const MarkdownField = ({
   useImperativeHandle(
     ref,
     () => ({
+      caretRect: () => {
+        if (editor === null || editor === undefined || editor.isDestroyed) {
+          return null;
+        }
+
+        try {
+          const { bottom, left, right, top } = editor.view.coordsAtPos(
+            editor.state.selection.head
+          );
+
+          return new DOMRect(
+            left,
+            top,
+            Math.max(right - left, 1),
+            bottom - top
+          );
+        } catch {
+          return null;
+        }
+      },
       element: () => editor?.view.dom ?? null,
       focus: () => {
         editor?.commands.focus("end");
