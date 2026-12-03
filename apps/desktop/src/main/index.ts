@@ -1726,6 +1726,8 @@ const start = async (): Promise<void> => {
   let capturingSelection = false;
   // The banner the last Double Shift set: a later tap clears only that one.
   let selectionBannerSet: string | null = null;
+  // The line the last unread Double Shift showed in Quick Capture: a later tap that reads the selection takes it back.
+  let captureLineSaid: string | null = null;
 
   // Set once the shelf's IPC server exists; menus built before then only reach it later.
   let sendCommand: ((command: ShelfCommand) => void) | null = null;
@@ -2307,6 +2309,27 @@ const start = async (): Promise<void> => {
     return screenshotCard.isFocused();
   };
 
+  /** Quick Capture says why the selection wasn't read: in the page it shows, keeping what it holds, or opening empty. */
+  const sayInCapture = (said: ReturnType<typeof captureLine>): void => {
+    captureLineSaid = said?.line ?? null;
+
+    if (said?.shown === "inPlace") {
+      captureWindow.focus();
+      sendCaptureCommand?.({ kind: "say", line: said.line });
+      e2eLog("captureSaid", { line: said.line });
+    } else {
+      openCapture(null, said?.line);
+    }
+  };
+
+  /** A tap that read the selection: an open Quick Capture keeping its draft would still say the last tap's line, as if this one failed too. */
+  const takeBackCaptureLine = (): void => {
+    if (captureLineSaid !== null) {
+      sendCaptureCommand?.({ kind: "unsay", line: captureLineSaid });
+      captureLineSaid = null;
+    }
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
@@ -2402,13 +2425,7 @@ const start = async (): Promise<void> => {
         // Never a dead shortcut: Quick Capture says the selection wasn't read, opening empty or keeping what it holds.
         const said = captureLine(result, captureWindow.isVisible());
 
-        if (said?.shown === "inPlace") {
-          captureWindow.focus();
-          sendCaptureCommand?.({ kind: "say", line: said.line });
-          e2eLog("captureSaid", { line: said.line });
-        } else {
-          openCapture(null, said?.line);
-        }
+        sayInCapture(said);
 
         return;
       }
@@ -2416,6 +2433,8 @@ const start = async (): Promise<void> => {
       if (result.kind === "superseded") {
         return;
       }
+
+      takeBackCaptureLine();
 
       if (result.kind === "none") {
         // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.

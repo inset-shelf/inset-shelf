@@ -646,10 +646,17 @@ interface SayCommand {
   readonly line: string;
 }
 
+/** Takes back `line` once a later Double Shift read the selection; a line the page shows for another reason stays. */
+interface UnsayCommand {
+  readonly kind: "unsay";
+  readonly line: string;
+}
+
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
 export type CaptureCommand =
   | OpenShelfCommand
   | SayCommand
+  | UnsayCommand
   | StashDraftCommand
   | CaptureMenuCommand;
 
