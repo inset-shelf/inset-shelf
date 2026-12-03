@@ -226,18 +226,27 @@ describe("Quick Capture's line for a selection it couldn't read", () => {
   ] as const)(
     "says why inside Quick Capture as it opens, since a notice beside the pointer would sit under it: %o",
     (result) => {
-      expect(captureLine(result, false)).toBe(selectionProblem(result));
+      expect(captureLine(result, false)).toStrictEqual({
+        line: selectionProblem(result),
+        shown: "onOpen",
+      });
     }
   );
 
-  it("leaves it to the notice while Quick Capture is open, which keeps what it holds and comes forward", () => {
+  it("says why in the open Quick Capture's own line, under the draft it keeps: the notice sat under the window, cut off", () => {
     expect(
       captureLine({ kind: "busy", restored: true, unchecked: false }, true)
-    ).toBeNull();
+    ).toStrictEqual({
+      line: "Another app was using the clipboard, so your selection wasn't copied. Try again.",
+      shown: "inPlace",
+    });
   });
 
   it("is none for a selection that was read", () => {
-    expect(captureLine(NOT_PUT_BACK, false)).toBeNull();
+    expect([
+      captureLine(NOT_PUT_BACK, false),
+      captureLine(NOT_PUT_BACK, true),
+    ]).toStrictEqual([null, null]);
   });
 });
 

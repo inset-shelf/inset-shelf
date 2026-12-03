@@ -11734,6 +11734,10 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+/** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
+const CLIPBOARD_BUSY =
+  "Another app was using the clipboard, so your selection wasn't copied. Try again.";
+
 const SubmitSchema = z.object({ section: z.unknown(), text: z.string() });
 
 /** The first note Quick Capture handed to main to save, or null before one. */
@@ -19656,6 +19660,33 @@ const SCENES: readonly Scene[] = [
       }),
     },
     name: "capture-picture-steps",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // A Double Shift that couldn't read the clipboard, with Quick Capture open on a draft: main says why in the page it shows.
+      await page.keyboard.type("Ask Anna about the invoice");
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: CLIPBOARD_BUSY })})`
+      );
+    },
+    check: async (page) => {
+      const said = await page
+        .getByRole("alert")
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      const draft = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      return said === CLIPBOARD_BUSY &&
+        draft?.trim() === "Ask Anna about the invoice"
+        ? null
+        : `an open Quick Capture must say “${CLIPBOARD_BUSY}” in its own line and keep its draft (said ${JSON.stringify(said)}, draft ${JSON.stringify(draft)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-says-while-open",
     page: "capture",
   },
   {
