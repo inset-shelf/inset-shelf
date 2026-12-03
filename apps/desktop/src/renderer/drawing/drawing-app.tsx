@@ -354,8 +354,14 @@ const Editor = ({
   const pageRef = useRef<HTMLElement>(null);
   // The page and its toolbar: focus may move between them and keep the selection, so the toolbar restyles it from the keyboard too.
   const areaRef = useRef<HTMLDivElement>(null);
-  // The step a held arrow or size key last made, so its repeats change the selection within that step.
-  const heldStep = useRef<History | null>(null);
+
+  // The step a held arrow or size key last made, the key and what it changed, so its repeats change the same selection within that step.
+  const heldStep = useRef<{
+    readonly history: History;
+    readonly key: string;
+    readonly selection: Selection;
+  } | null>(null);
+
   // Removing a focused field can also blur it; its words must only be added once.
   const textOpen = useRef(false);
 
@@ -480,18 +486,31 @@ const Editor = ({
     }
   };
 
-  /** A held key's change: its repeats amend the step its first press made, so one Undo takes the whole hold back. */
-  const changeHeld = (next: readonly Mark[], held: boolean): void => {
+  /**
+   * A held key's change: its repeats amend the step its first press made,
+   * so one Undo takes the whole hold back. Another key, or another
+   * selection under it, starts a new step.
+   */
+  const changeHeld = (
+    next: readonly Mark[],
+    key: string,
+    held: boolean
+  ): void => {
     if (next === marks) {
       return;
     }
 
+    const step = heldStep.current;
+
     const after =
-      held && heldStep.current === history
+      held &&
+      step?.history === history &&
+      step.key === key &&
+      step.selection === selection
         ? amend(history, next)
         : commit(history, next);
 
-    heldStep.current = after;
+    heldStep.current = { history: after, key, selection };
     setHistory(after);
   };
 
@@ -854,6 +873,7 @@ const Editor = ({
 
       changeHeld(
         moveMarks(marks, selection, { x: dx * step, y: dy * step }, bounds),
+        `nudge ${dx} ${dy}`,
         held
       );
 
@@ -891,7 +911,7 @@ const Editor = ({
         return false;
       }
 
-      changeHeld(stepTextSize(marks, selection, key), held);
+      changeHeld(stepTextSize(marks, selection, key), key, held);
 
       return true;
     },

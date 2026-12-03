@@ -22132,6 +22132,54 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
     width: 959,
   },
+  {
+    // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.
+    act: async (page) => {
+      await typeText(page, 200, 160, "Alpha");
+      await typeText(page, 200, 360, "Beta");
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+
+      // The words' height, the one selected alone; the outline stands 6 px off them.
+      const heightOf = async (y: number): Promise<number> => {
+        await page.keyboard.press("Escape");
+        await clickCanvas(page, 210, y);
+
+        const box = await outline.boundingBox();
+
+        return (box?.height ?? 12) - 12;
+      };
+
+      const alpha = await heightOf(160);
+      const beta = await heightOf(360);
+
+      await heightOf(160);
+      await page.keyboard.down(mod);
+      await page.keyboard.down("Shift");
+      await page.keyboard.down("Period");
+      await clickCanvas(page, 210, 360);
+      await page.keyboard.down("Period");
+      await page.keyboard.up("Period");
+      await page.keyboard.up("Shift");
+      await page.keyboard.up(mod);
+      await page.keyboard.press(`${mod}+z`);
+
+      const ratios = [
+        (await heightOf(160)) / alpha,
+        (await heightOf(360)) / beta,
+      ].map((ratio) => Math.round(ratio * 100) / 100);
+
+      return Math.abs((ratios[0] ?? 0) - 1.1) < 0.03 &&
+        Math.abs((ratios[1] ?? 0) - 1) < 0.02
+        ? null
+        : `one Undo after holding ⌘⇧> on Alpha, then on Alpha and Beta, left them ${JSON.stringify(ratios)}× as tall, not [1.1, 1]`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-held-grow-selection",
+    page: "drawing",
+  },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
   ...[600, 680].map((width): Scene => ({
     act: async (page) => {
