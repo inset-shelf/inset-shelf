@@ -211,11 +211,13 @@ describe(createSequenceReader, () => {
 
   it("tells the helper to forget the changes it recorded once they went unasked for the record's time, counted from the latest ask", async () => {
     const sent: string[] = [];
+
     const helper = fakeHelper((asked) => {
       sent.push(asked);
 
       return asked === "changes" ? "41\t+" : "41";
     });
+
     const reader = createSequenceReader(COMMAND, helper.start, 200);
 
     await reader.changes();

@@ -130,7 +130,7 @@ const Privacy = () => (
         from it, and for a few seconds after, the app notes which program makes
         each change of the clipboard, never what was copied, to tell your snip
         from another copy. It keeps at most eight of these notes, in memory
-        only.
+        only, and forgets them when those few seconds end.
       </li>
       <li>
         <strong>Other apps’ chat files.</strong> Off by default. If you turn on
