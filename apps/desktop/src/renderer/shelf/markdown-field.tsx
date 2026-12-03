@@ -160,6 +160,11 @@ export const MarkdownField = ({
     enableInputRules: headingRules ? true : RULES_WITHOUT_HEADINGS,
     editorProps: {
       attributes: fieldAttributes(ariaLabel, className, controlSlot),
+      handleDOMEvents: {
+        // Files are the window's to add or attach. The editor would take their name or address as words and mark the drop handled, so the window would skip it.
+        drop: (_view, event) =>
+          event.dataTransfer?.types.includes("Files") === true,
+      },
       handleKeyDown: (_view, event) => {
         const { current } = editorRef;
 
