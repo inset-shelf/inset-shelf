@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { SetStateAction } from "react";
 
 import {
   AlertDialog,
@@ -544,8 +545,19 @@ const Editor = ({
     [setCamera]
   );
 
+  /**
+   * Moves the view, unless a gesture is held: the gesture maps the pointer
+   * through the view, so moved under it, what it holds would jump. Drag-pan
+   * is no gesture: it moves by the pointer's own steps, so it still pans.
+   */
+  const steer = (update: SetStateAction<Camera>): void => {
+    if (gesture === null) {
+      setCamera(update);
+    }
+  };
+
   const zoomBy = (factor: number): void => {
-    setCamera((now) => zoomAt(layout.base, now, middle, factor));
+    steer((now) => zoomAt(layout.base, now, middle, factor));
   };
 
   /** ⇧1: everything drawn, and the image, in the middle of the window; 100% when there is nothing. */
@@ -555,7 +567,7 @@ const Editor = ({
     const content =
       bounds === undefined ? drawn : boxUnion(drawn, { ...bounds, x: 0, y: 0 });
 
-    setCamera(
+    steer(
       content === null ? HOME : fitTo(layout.base, content, layout, FIT_PADDING)
     );
   };
@@ -855,7 +867,7 @@ const Editor = ({
       } else if (key === "zoomOut") {
         zoomBy(1 / ZOOM_STEP);
       } else if (key === "resetZoom") {
-        setCamera((now) => resetZoom(now, middle));
+        steer((now) => resetZoom(now, middle));
       } else {
         zoomToFit();
       }
@@ -902,7 +914,7 @@ const Editor = ({
             locked={locked}
             marks={shown}
             onAddPin={addPin}
-            onCamera={setCamera}
+            onCamera={steer}
             onCloseText={(keep, blurred) => {
               closeText(keep, blurred);
             }}
@@ -934,7 +946,7 @@ const Editor = ({
         <div className="absolute bottom-3 left-3 max-[960px]:bottom-15">
           <ZoomControl
             onReset={() => {
-              setCamera((now) => resetZoom(now, middle));
+              steer((now) => resetZoom(now, middle));
             }}
             onZoomIn={() => {
               zoomBy(ZOOM_STEP);

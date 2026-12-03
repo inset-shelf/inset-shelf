@@ -22184,6 +22184,69 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // A scroll or ⌘= while a handle is held leaves the view where it is, so the box grows only by the pointer's own move; let go, a scroll pans again.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (before === null || corner === null) {
+        return "the box just drawn must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 10, grab.y + 10, { steps: 2 });
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.keyboard.press(`${mod}+=`);
+      await page.waitForTimeout(100);
+      await page.mouse.move(grab.x + 11, grab.y + 10);
+      await page.mouse.up();
+
+      const held = await zoomShown(page);
+      const after = await outline.boundingBox();
+
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.waitForTimeout(100);
+
+      const panned = await outline.boundingBox();
+
+      return (
+        [
+          after !== null &&
+          held === 100 &&
+          Math.abs(after.width - before.width - 11) < 3 &&
+          Math.abs(after.height - before.height - 10) < 3
+            ? null
+            : `a scroll and ⌘= with the handle held must leave the view at 100% and grow the box only by the pointer's 11 × 10 px: it showed ${held}%, ${JSON.stringify({ after, before })}`,
+          after !== null &&
+          panned !== null &&
+          Math.abs(after.x - 200 - panned.x) < 2
+            ? null
+            : `let go, a scroll must pan the page again: the box went from ${JSON.stringify(after)} to ${JSON.stringify(panned)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-scroll-held",
+    page: "drawing",
+  },
+  {
     // As in Excalidraw, a pen stroke has a box's eight handles: a corner scales it, its stroke as wide as before.
     act: async (page) => {
       await drawStroke(page, 200);
