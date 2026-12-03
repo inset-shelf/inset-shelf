@@ -1250,22 +1250,26 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       )
     );
 
-    toast("Archived", {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          undoArchive([id], toastId);
+    toast(
+      <UndoLine said="Archived">
+        <Excerpt item={item} />
+      </UndoLine>,
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            undoArchive([id], toastId);
+          },
         },
-      },
-      description: <Excerpt item={item} />,
-      duration: UNDO_VISIBLE_MS,
-      id: toastId,
-      onAutoClose: () => {
-        setUndoStack((current) =>
-          current.filter((entry) => entry.toastId !== toastId)
-        );
-      },
-    });
+        duration: UNDO_VISIBLE_MS,
+        id: toastId,
+        onAutoClose: () => {
+          setUndoStack((current) =>
+            current.filter((entry) => entry.toastId !== toastId)
+          );
+        },
+      }
+    );
   };
 
   /** Archives several picked items at once with a single Undo toast. */

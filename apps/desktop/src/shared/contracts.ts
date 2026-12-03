@@ -886,6 +886,8 @@ export type OnboardingContract = typeof onboardingContract;
 
 export interface ArchiveView {
   readonly doc: ShelfDoc;
+  /** The code editors main knows, so a capture reads as code as it does on the shelf; absent, the registry's own. */
+  readonly editors?: readonly CodeEditor[];
   /** The user's home folder, so a file's folder is searched from "~"; absent where it is not known. */
   readonly home?: string;
   /** Initial search query pushed when opening Archive from a Shelf search hint. */
