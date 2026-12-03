@@ -15762,6 +15762,439 @@ const R12_MENU_SCENES: readonly Scene[] = [
   },
 ];
 
+/** Rows that are mostly empty space: short words alone, short words over a short source, and one line of words beside a picture. */
+const CARD_CLICK_ROWS = [
+  {
+    ...base(1500, 30),
+    html: null,
+    links: [],
+    text: "Call Marco",
+    via: "typed",
+  },
+  {
+    ...base(1501, 25),
+    context: {
+      app: "Safari",
+      appLink: null,
+      title: "Keys",
+      url: "https://example.com/keys",
+    },
+    html: null,
+    links: [],
+    text: "Ask for early keys",
+    via: "selection",
+  },
+  {
+    ...base(1502, 20),
+    attachments: [attachedImage(1, "Scratch on the desk")],
+    html: null,
+    links: [],
+    text: "Desk damage",
+    via: "typed",
+  },
+];
+
+const cardClickView = () => ({
+  ...shelfView(),
+  doc: { ...DOC, items: CARD_CLICK_ROWS },
+});
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A spot on a closed card where nothing of its own takes a click. */
+interface CardSpot {
+  readonly where: string;
+  /** Where it is on the page, read once the card is in view. */
+  readonly at: () => Promise<Point>;
+}
+
+/** What a point on a card lies on that is not its empty space: null when it is empty. */
+const notEmptyAt = async (card: Locator, at: Point): Promise<string | null> =>
+  z
+    .string()
+    .nullable()
+    .parse(
+      await card.evaluate((element, { x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+
+        if (hit === null || !element.contains(hit)) {
+          return "off the card";
+        }
+
+        const control = hit.closest("button, a, [role=checkbox]");
+
+        return control === null
+          ? null
+          : `on “${control.getAttribute("aria-label") ?? control.textContent}”`;
+      }, at)
+    );
+
+/** Clicks a spot on a closed card: null when the spot was empty space and the click opened the card, else what went wrong. */
+const opensAt = async (
+  page: Page,
+  card: Locator,
+  spot: CardSpot,
+  isOpen: () => Promise<boolean>
+): Promise<string | null> => {
+  await card.scrollIntoViewIfNeeded();
+
+  const at = await spot.at();
+  const taken = await notEmptyAt(card, at);
+
+  if (taken !== null) {
+    return `${spot.where} must be empty space to test a click on: it is ${taken}`;
+  }
+
+  if (await isOpen()) {
+    return `the card must be closed before the click on ${spot.where}`;
+  }
+
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(150);
+
+  return (await isOpen()) ? null : `a click on ${spot.where} opened nothing`;
+};
+
+/** The empty spots of cardClickView's rows, by row: beside short words, under them, between the words and the source, beside the source, in the padding and before a picture. */
+const rowSpots = (page: Page): readonly (readonly [number, CardSpot])[] => {
+  const words = (n: number) => item(page, n).locator("[data-row-words]");
+  const source = item(page, 1501).locator("[data-coach=item-source]");
+
+  return [
+    [
+      1500,
+      {
+        at: async () => {
+          const box = await boxOf(words(1500));
+
+          return { x: box.right + 6, y: middle(box) };
+        },
+        where: "the space right of a row's short words",
+      },
+    ],
+    [
+      1500,
+      {
+        at: async () => {
+          const card = await boxOf(item(page, 1500));
+
+          return { x: (card.left + card.right) / 2, y: card.bottom - 4 };
+        },
+        where: "the padding under a row's words",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [above, below] = await Promise.all([
+            boxOf(words(1501)),
+            boxOf(source),
+          ]);
+
+          return { x: above.left + 24, y: (above.bottom + below.top) / 2 };
+        },
+        where: "the gap between a row's words and its source",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [above, line] = await Promise.all([
+            boxOf(words(1501)),
+            boxOf(source),
+          ]);
+
+          return { x: above.right - 8, y: middle(line) };
+        },
+        where: "the space right of a row's source, on its second line",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [card, line] = await Promise.all([
+            boxOf(item(page, 1501)),
+            boxOf(source),
+          ]);
+
+          return { x: card.left + 7, y: middle(line) };
+        },
+        where: "the padding under a row's checkbox",
+      },
+    ],
+    [
+      1502,
+      {
+        at: async () => {
+          const [card, picture] = await Promise.all([
+            boxOf(item(page, 1502)),
+            boxOf(preview(page, 1502)),
+          ]);
+
+          return { x: picture.left - 6, y: middle(card) };
+        },
+        where: "the gap before a row's picture",
+      },
+    ],
+    [
+      1502,
+      {
+        at: async () => {
+          const [card, line] = await Promise.all([
+            boxOf(item(page, 1502)),
+            boxOf(words(1502)),
+          ]);
+
+          return { x: line.left + 24, y: card.bottom - 10 };
+        },
+        where: "the space under the one line of words beside a row's picture",
+      },
+    ],
+  ];
+};
+
+/** A click on one empty spot of a closed row opens it and puts the keyboard in it, as a click on its words does; then the row is closed again. */
+const rowOpensAt = async (
+  page: Page,
+  n: number,
+  spot: CardSpot
+): Promise<string | null> => {
+  const row = item(page, n);
+
+  const problem = await opensAt(
+    page,
+    row,
+    spot,
+    async () => (await selectedRow(page)) === uuid(n)
+  );
+
+  if (problem !== null) {
+    return problem;
+  }
+
+  if (
+    !(await row.evaluate((element) => element.contains(document.activeElement)))
+  ) {
+    return `a click on ${spot.where} opened the row and left the keyboard out of it`;
+  }
+
+  await clickEmptySpace(page);
+  await page.waitForTimeout(150);
+
+  return null;
+};
+
+/**
+ * The owner's report: a click on a closed row opened it only near its words.
+ * A plain click anywhere on the card opens it, and the checkbox, the picture
+ * and ⋯ keep their own click: the checkbox ticks and opens nothing, the
+ * picture opens its row and no picture, ⋯ opens the menu.
+ */
+const rowCardClickCheck = async (page: Page): Promise<string | null> => {
+  for (const [n, spot] of rowSpots(page)) {
+    // oxlint-disable-next-line no-await-in-loop -- one click after another, each on a closed list.
+    const problem = await rowOpensAt(page, n, spot);
+
+    if (problem !== null) {
+      return problem;
+    }
+  }
+
+  await item(page, 1500).getByRole("checkbox").click();
+  await page.waitForTimeout(150);
+
+  const ops = await applied(page);
+
+  const ticks = ops.filter(
+    (op) => op.type === "toggleDone" && op.id === uuid(1500)
+  );
+
+  if (ticks.length !== 1 || (await selectedRow(page)) !== null) {
+    return `a click on a closed row's checkbox must tick it once and open nothing: ${ticks.length} ticks, open row ${String(await selectedRow(page))}`;
+  }
+
+  const before = await callCount(page);
+
+  await preview(page, 1502).click();
+  await page.waitForTimeout(300);
+
+  const sent = await calls(page, before);
+  const pictures = sent.filter((each) => each.call === "openAttachment");
+
+  if ((await selectedRow(page)) !== uuid(1502) || pictures.length > 0) {
+    return `a click on a closed row's picture must open its row and no picture: open row ${String(await selectedRow(page))}, sent ${JSON.stringify(pictures)}`;
+  }
+
+  await clickEmptySpace(page);
+  await moreOn(page, 1501).click();
+  await page.waitForTimeout(PAST_FADE);
+
+  if ((await page.getByRole("menu").count()) === 0) {
+    return "a click on a closed row's ⋯ must open its menu";
+  }
+
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  return null;
+};
+
+const archiveOpen = async (page: Page, n: number): Promise<boolean> =>
+  (await archiveCard(page, n).locator("[data-archive-open]").count()) > 0;
+
+/** The empty spots of two closed Archive cards, by card: the From line, the padding and the gap before a picture. */
+const archiveSpots = (page: Page): readonly (readonly [number, CardSpot])[] => [
+  [
+    12,
+    {
+      at: async () => {
+        const line = await boxOf(
+          archiveCard(page, 12).locator("[data-archive-meta]")
+        );
+
+        return { x: (line.left + line.right) / 2, y: middle(line) };
+      },
+      where: "an archived card's From line",
+    },
+  ],
+  [
+    12,
+    {
+      at: async () => {
+        const card = await boxOf(archiveCard(page, 12));
+
+        return { x: (card.left + card.right) / 2, y: card.bottom - 4 };
+      },
+      where: "the padding under an archived card's From line",
+    },
+  ],
+  [
+    13,
+    {
+      at: async () => {
+        const [card, picture] = await Promise.all([
+          boxOf(archiveCard(page, 13)),
+          boxOf(archiveCard(page, 13).locator("[data-archive-preview]")),
+        ]);
+
+        return { x: picture.left - 6, y: middle(card) };
+      },
+      where: "the gap before an archived card's picture",
+    },
+  ],
+];
+
+/** A click on one empty spot of a closed Archive card opens it; a click on its words then closes it again. */
+const archiveOpensAt = async (
+  page: Page,
+  n: number,
+  spot: CardSpot
+): Promise<string | null> => {
+  const problem = await opensAt(
+    page,
+    archiveCard(page, n),
+    spot,
+    async () => await archiveOpen(page, n)
+  );
+
+  if (problem !== null) {
+    return problem;
+  }
+
+  await archiveCard(page, n)
+    .locator("[data-archive-toggle]")
+    .click({ position: { x: 8, y: 8 } });
+  await page.waitForTimeout(150);
+
+  return null;
+};
+
+/**
+ * The Archive's closed cards had the same dead space. A plain click anywhere
+ * on one opens it, and its picture, ⋯ and Restore keep their own click: the
+ * picture opens the card, ⋯ opens the menu and Restore restores, neither
+ * opening a card.
+ */
+const archiveCardClickCheck = async (page: Page): Promise<string | null> => {
+  for (const [n, spot] of archiveSpots(page)) {
+    // oxlint-disable-next-line no-await-in-loop -- one click after another, each on a closed card.
+    const problem = await archiveOpensAt(page, n, spot);
+
+    if (problem !== null) {
+      return problem;
+    }
+  }
+
+  const anyOpen = async (): Promise<number> =>
+    await page.locator("[data-archive-open]").count();
+
+  // Low on the picture: the card's Restore and ⋯, shown on hover, cover its top.
+  const picture = archiveCard(page, 13).locator("[data-archive-preview]");
+  const pictureBox = await picture.boundingBox();
+
+  if (pictureBox === null) {
+    return "the closed archived card's picture must show";
+  }
+
+  await picture.click({
+    position: { x: pictureBox.width / 2, y: pictureBox.height - 6 },
+  });
+  await page.waitForTimeout(150);
+
+  if (!(await archiveOpen(page, 13))) {
+    return "a click on a closed archived card's picture must open the card";
+  }
+
+  await archiveCard(page, 13)
+    .locator("[data-archive-toggle]")
+    .click({ position: { x: 8, y: 8 } });
+  await archiveCard(page, 12).locator("[data-archive-more]").click();
+  await page.waitForTimeout(PAST_FADE);
+
+  if ((await page.getByRole("menu").count()) === 0 || (await anyOpen()) > 0) {
+    return `a click on an archived card's ⋯ must open its menu and no card: ${await anyOpen()} open`;
+  }
+
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+  await archiveCard(page, 12).getByRole("button", { name: "Restore" }).click();
+  await page.waitForTimeout(150);
+
+  const asked = await calls(page);
+
+  const restored = asked.filter(
+    (each) =>
+      each.call === "apply" &&
+      JSON.stringify(each.arg) ===
+        JSON.stringify({ ids: [uuid(12)], type: "unarchive" })
+  );
+
+  return restored.length === 1 && (await anyOpen()) === 0
+    ? null
+    : `a click on an archived card's Restore must restore it once and open no card: ${restored.length} restores, ${await anyOpen()} open`;
+};
+
+const CARD_CLICK_SCENES: readonly Scene[] = [
+  {
+    check: rowCardClickCheck,
+    data: { view: cardClickView() },
+    name: "card-click-row",
+    page: "shelf",
+  },
+  {
+    check: archiveCardClickCheck,
+    data: { view: archiveView() },
+    name: "card-click-archive",
+    page: "archive",
+  },
+];
+
 const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
@@ -21424,6 +21857,7 @@ const SCENES: readonly Scene[] = [
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,
+  ...CARD_CLICK_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
