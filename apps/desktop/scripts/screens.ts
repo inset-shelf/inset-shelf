@@ -14999,6 +14999,319 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
   },
 ]);
 
+// Each attached file shows where it came from (release/r14): the folder of the tile picked in details' Source, and every tile's folder in its name and its tooltip.
+
+/** A folder outside home, as each system writes it: it shows as it is. */
+const OUTSIDE_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Volumes/Share/Scans",
+  windows: "D:\\Scans",
+};
+
+/** The three files' folders, as stored and as the shelf writes them, in the entry's order. */
+const threeFolders = (platform: Platform) => [
+  {
+    name: "keys.pdf",
+    shown: ORIGIN_SHOWN[platform].near,
+    stored: ORIGIN_FOLDERS[platform].near,
+  },
+  {
+    name: "quote-2026-114.pdf",
+    shown: ORIGIN_SHOWN[platform].far,
+    stored: ORIGIN_FOLDERS[platform].far,
+  },
+  {
+    name: "scan-0042.pdf",
+    shown: OUTSIDE_HOME[platform],
+    stored: OUTSIDE_HOME[platform],
+  },
+];
+
+/** Three files dropped together from three folders, then a picture pasted from the clipboard, which came from none. */
+const threeFoldersView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        {
+          ...base(1600, 10),
+          ...cameWith(""),
+          attachments: [
+            ...threeFolders(platform).map((file, index) =>
+              heldFile({
+                bytes: 2_480_000,
+                n: 1601 + index,
+                name: file.name,
+                origin: `${file.stored}${separator}${file.name}`,
+                stored: `${uuid(1601 + index)}.pdf`,
+              })
+            ),
+            heldPicture({ image: LOGIN, n: 1604, name: "Pasted image" }),
+          ],
+          via: "file",
+        },
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** The folder details' Source shows as its link, or null when it shows none. */
+const sourceFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const link = detailsSource(page).getByRole("button", {
+    exact: true,
+    name: ORIGIN_ACTION[platform],
+  });
+
+  return (await link.count()) === 0 ? null : await link.textContent();
+};
+
+/** What details' Source should show for each tile in turn: each file's folder, and none for the pasted picture. */
+const foldersByTile = (platform: Platform): readonly (string | null)[] => [
+  ...threeFolders(platform).map((file) => file.shown),
+  null,
+];
+
+/**
+ * A click on each tile in details, and the keyboard moving onto each with
+ * Tab, makes Source show that tile's folder, and the pasted picture's none.
+ * Each tile's name ends with its folder; the picture's names none.
+ */
+const sourceByTile = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const tiles = page.locator("[data-attachment-grid] [data-tile]");
+  const expected = foldersByTile(platform);
+
+  const labels = await tiles.evaluateAll((each) =>
+    each.map((tile) => tile.getAttribute("aria-label") ?? "")
+  );
+
+  const unnamed = labels.flatMap((label, index) => {
+    const folder = expected[index];
+
+    return (
+      folder === null || folder === undefined
+        ? label.includes(", from ")
+        : !label.endsWith(`, from ${folder}`)
+    )
+      ? [label]
+      : [];
+  });
+
+  if (labels.length !== expected.length || unnamed.length > 0) {
+    return `each tile's name must end with its folder, and the pasted picture's with none: ${JSON.stringify(labels)}`;
+  }
+
+  const clicked: (string | null)[] = [];
+
+  for (const index of expected.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- Source after that click.
+    clicked.push(await sourceFolder(page, platform));
+  }
+
+  if (!isDeepStrictEqual(clicked, expected)) {
+    return `a click on each tile must make Source show its folder, and the pasted picture's none: ${JSON.stringify(clicked)}`;
+  }
+
+  await tiles.first().focus();
+
+  const keyed: (string | null)[] = [await sourceFolder(page, platform)];
+
+  // Tab steps onto each tile, then its ×.
+  for (
+    let presses = 0;
+    keyed.length < expected.length && presses < 12;
+    presses += 1
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const onTile = await page.evaluate(
+      () =>
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.dataset.tile !== undefined
+    );
+
+    if (!onTile) {
+      continue;
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- Source after that Tab.
+    keyed.push(await sourceFolder(page, platform));
+  }
+
+  return isDeepStrictEqual(keyed, expected)
+    ? await noHomeShown(page, platform)
+    : `Tab onto each tile must make Source show its folder, and the pasted picture's none: ${JSON.stringify(keyed)}`;
+};
+
+/**
+ * Each tile in the open row names its folder under its name in its tooltip
+ * and at the end of its name; the pasted picture, shown large, names none.
+ * Keyboard on a tile leaves the row's line on the entry's folder, and the
+ * row keeps its height.
+ */
+const rowTileFolders = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const row = item(page, 1600);
+  const files = threeFolders(platform);
+
+  const tiles = await row
+    .locator("[data-attachment-strip] button[draggable]")
+    .evaluateAll((each) =>
+      each.map((tile) => ({
+        label: tile.getAttribute("aria-label") ?? "",
+        title: tile.getAttribute("title") ?? "",
+      }))
+    );
+
+  const named = files.map((file) => ({
+    label: `${file.name} · 2.5 MB, from ${file.shown}`,
+    title: `${file.name} · 2.5 MB\nFrom ${file.shown}`,
+  }));
+
+  if (!isDeepStrictEqual(tiles, named)) {
+    return `each tile in the open row must name its folder: ${JSON.stringify(tiles)}`;
+  }
+
+  const picture = openRowPicture(page, 1600);
+
+  const [pictureLabel, pictureTitle] = await Promise.all([
+    picture.getAttribute("aria-label"),
+    picture.getAttribute("title"),
+  ]);
+
+  if (
+    pictureLabel !== "Open: Pasted image" ||
+    pictureTitle !== "Click to open, or drag into another app"
+  ) {
+    return `the pasted picture came from no folder and must name none: ${JSON.stringify({ pictureLabel, pictureTitle })}`;
+  }
+
+  const [first] = files;
+  const before = await row.boundingBox();
+  const lines: boolean[] = [];
+
+  for (const index of files.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await row
+      .locator("[data-attachment-strip] button[draggable]")
+      .nth(index)
+      .focus();
+    // oxlint-disable-next-line no-await-in-loop -- the line while that tile has the keyboard.
+    lines.push((await originLine(row, first?.shown ?? "")) !== null);
+  }
+
+  const after = await row.boundingBox();
+
+  if (lines.includes(false)) {
+    return `the row's line must keep the entry's folder “${first?.shown}” while a tile has the keyboard`;
+  }
+
+  if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5) {
+    return `the row must keep its height while the keyboard moves over its tiles: ${before?.height} px, then ${after?.height} px`;
+  }
+
+  return await noHomeShown(page, platform);
+};
+
+/** The closed row's one line names the first file's folder, as #87 has it, and no other. */
+const closedRowFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const [first, ...rest] = threeFolders(platform);
+  const row = item(page, 1600);
+  const text = (await row.textContent()) ?? "";
+  const others = rest.filter((file) => text.includes(file.shown));
+
+  return text.includes(first?.shown ?? "") && others.length === 0
+    ? null
+    : `the closed row must name only the first file's folder “${first?.shown}”: ${JSON.stringify(text)}`;
+};
+
+const ATTACHMENT_SOURCE_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform) =>
+  (
+    [
+      ["narrow", NARROWEST],
+      ["normal", undefined],
+    ] as const
+  ).flatMap(([size, width]): Scene[] => [
+    {
+      check: async (page) => await closedRowFolder(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await select(page, 1600);
+      },
+      check: async (page) => await rowTileFolders(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-row-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1600);
+      },
+      check: async (page) => await sourceByTile(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-details-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+  ])
+);
+
+/** Details' Add to item menu reads as words alone, as its fields do: no entry shows an icon, Attach Files…, Paste Image and New Drawing… included. */
+const ADD_MENU_SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: "Add to item" }).click();
+      await page.getByRole("menuitem", { name: "Attach Files…" }).waitFor();
+    },
+    check: async (page) => {
+      const marked = await page
+        .getByRole("menuitem")
+        .evaluateAll((entries) =>
+          entries
+            .filter((entry) => entry.querySelector("svg") !== null)
+            .map((entry) => entry.textContent.trim())
+        );
+
+      return marked.length === 0
+        ? null
+        : `Add to item's entries must show no icon: ${marked.join(", ")}`;
+    },
+    data: { view: shelfView() },
+    name: "add-menu-no-icons",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 // Every entry is words plus attachments (release/r12/plan.md)
 
 /** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
@@ -21539,6 +21852,8 @@ const SCENES: readonly Scene[] = [
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
+  ...ATTACHMENT_SOURCE_SCENES,
+  ...ADD_MENU_SCENES,
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,
