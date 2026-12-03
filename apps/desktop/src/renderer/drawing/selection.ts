@@ -5,6 +5,7 @@
  * Every function returns new marks and leaves the old ones as they were, so
  * the editor can make each edit one step of the history.
  */
+import type { TextSizeKey } from "@shared/drawing-keys";
 import { SIZE_MAX } from "@shared/drawing-scene";
 
 import {
@@ -718,6 +719,48 @@ export const duplicateMarks = (
     marks: [...marks, ...copies],
     selection: new Set(copies.map((_, offset) => marks.length + offset)),
   };
+};
+
+/** How much ⌘⇧> grows text and ⌘⇧< shrinks it: 10%, by a factor one undoes the other. */
+export const TEXT_STEP = 1.1;
+
+/** A text size a step larger or smaller, kept within what a corner drag keeps: text already under MIN_TEXT_SIZE never grows by being shrunk. */
+export const steppedTextSize = (size: number, key: TextSizeKey): number =>
+  clamp(
+    key === "grow" ? size * TEXT_STEP : size / TEXT_STEP,
+    Math.min(MIN_TEXT_SIZE, size),
+    SIZE_MAX
+  );
+
+/**
+ * ⌘⇧> and ⌘⇧<: each selected text a step larger or smaller about its
+ * top-left, where its words start. The same marks come back when no text is
+ * selected or none can change, so no step is made.
+ */
+export const stepTextSize = (
+  marks: readonly Mark[],
+  selection: Selection,
+  key: TextSizeKey
+): readonly Mark[] => {
+  let changed = false;
+
+  const next = marks.map((mark, index) => {
+    if (!selection.has(index) || mark.kind !== "text") {
+      return mark;
+    }
+
+    const size = steppedTextSize(mark.size, key);
+
+    if (size === mark.size) {
+      return mark;
+    }
+
+    changed = true;
+
+    return { ...mark, size };
+  });
+
+  return changed ? next : marks;
 };
 
 /** What restyling sets: an ink, a stroke, or both. */

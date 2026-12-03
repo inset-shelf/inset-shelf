@@ -1,5 +1,5 @@
-import { pinKey, viewKey } from "@shared/drawing-keys";
-import type { ViewKey } from "@shared/drawing-keys";
+import { pinKey, textSizeKey, viewKey } from "@shared/drawing-keys";
+import type { TextSizeKey, ViewKey } from "@shared/drawing-keys";
 import { DRAWING_TOOL_KEYS } from "@shared/shortcuts";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
@@ -24,6 +24,8 @@ export interface DrawingKeyActions {
   readonly nudge: (dx: number, dy: number, held: boolean) => boolean;
   /** ⌘D: copies of what is selected. */
   readonly duplicate: () => void;
+  /** ⌘⇧> and ⌘⇧<: the words being typed, or the selected text, a step larger or smaller; held is true for a held key's repeats. False when there is no text to size. */
+  readonly textSize: (key: TextSizeKey, held: boolean) => boolean;
   /** ⌘+, ⌘-, ⌘0 and ⇧1. */
   readonly view: (key: ViewKey) => void;
   /** Space held down: a drag pans the page instead of drawing. */
@@ -133,17 +135,26 @@ const selectionKey = (
 
 /**
  * The history keys and ⌘D, the view keys and Space to pan, the selection
- * and pin keys, and a plain letter for each tool (P toggles the Pin tool). A text field keeps its own keys.
+ * and pin keys, and a plain letter for each tool (P toggles the Pin tool). A
+ * text field keeps its own keys, all but ⌘⇧> and ⌘⇧<.
  * The letter is read from the layout, so Z is found on QWERTZ keyboards too.
  */
 export const useDrawingKeys = (actions: DrawingKeyActions): void => {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      !actions.enabled ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      isTextField(event.target)
-    ) {
+    if (!actions.enabled || event.defaultPrevented || event.isComposing) {
+      return;
+    }
+
+    // Before a text field's own keys, so the words being typed can be sized too.
+    const size = textSizeKey(event, isMac);
+
+    if (size !== null && actions.textSize(size, event.repeat)) {
+      event.preventDefault();
+
+      return;
+    }
+
+    if (isTextField(event.target)) {
       return;
     }
 

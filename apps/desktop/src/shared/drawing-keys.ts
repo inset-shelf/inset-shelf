@@ -43,6 +43,41 @@ export const viewKey = (
   return press.shiftKey && press.code === "Digit1" ? "zoomToFit" : null;
 };
 
+export type TextSizeKey = "grow" | "shrink";
+
+/**
+ * ⌘⇧> grows the selected text and ⌘⇧< shrinks it, Ctrl+Shift elsewhere, as
+ * in Excalidraw. Where a layout types neither, the US keyboard's . and ,
+ * keys count by their place, and last the . and , a Mac may report with ⌘
+ * held. The place comes before those, so AZERTY, which types . with Shift
+ * on the US , key, still shrinks there.
+ */
+export const textSizeKey = (
+  press: DrawingKeyPress,
+  mac: boolean
+): TextSizeKey | null => {
+  const command = mac ? press.metaKey : press.ctrlKey;
+  const other = mac ? press.ctrlKey : press.metaKey;
+
+  if (!command || !press.shiftKey || press.altKey || other) {
+    return null;
+  }
+
+  if (press.key === ">" || press.code === "Period") {
+    return "grow";
+  }
+
+  if (press.key === "<" || press.code === "Comma") {
+    return "shrink";
+  }
+
+  if (press.key === ".") {
+    return "grow";
+  }
+
+  return press.key === "," ? "shrink" : null;
+};
+
 /**
  * 1–9 selects that pin, by its place among the pins. ⇧1 is never one: it
  * fits the view, also where 1 is typed with Shift (AZERTY), whose other

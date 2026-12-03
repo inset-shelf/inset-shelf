@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pinKey, viewKey } from "./drawing-keys";
+import { pinKey, textSizeKey, viewKey } from "./drawing-keys";
 import type { DrawingKeyPress } from "./drawing-keys";
 import { resolveShortcuts } from "./keybindings";
 import { DRAWING_TOOL_KEYS, shortcutSheet } from "./shortcuts";
@@ -95,5 +95,63 @@ describe(pinKey, () => {
       pinKey(press("2", "Digit2", { metaKey: true }), true),
       pinKey(press("0", "Digit0"), true),
     ]).toStrictEqual([0, 8, null, 1, null, null]);
+  });
+});
+
+describe(textSizeKey, () => {
+  const mac = { metaKey: true, shiftKey: true };
+
+  it("grows text on ⌘⇧> and shrinks it on ⌘⇧<, also as the . and , a Mac reports with ⌘", () => {
+    expect([
+      textSizeKey(press(">", "Period", mac), true),
+      textSizeKey(press("<", "Comma", mac), true),
+      textSizeKey(press(".", "Period", mac), true),
+      textSizeKey(press(",", "Comma", mac), true),
+    ]).toStrictEqual(["grow", "shrink", "grow", "shrink"]);
+  });
+
+  it("goes by the US keys' places where the layout types something else there (Swiss German)", () => {
+    expect([
+      textSizeKey(press(":", "Period", mac), true),
+      textSizeKey(press(";", "Comma", mac), true),
+      // Swiss German types > with Shift on the key beside the left Shift.
+      textSizeKey(press(">", "IntlBackslash", mac), true),
+    ]).toStrictEqual(["grow", "shrink", "grow"]);
+  });
+
+  it("still shrinks on AZERTY, which types . with Shift on the US , key and / on its . key", () => {
+    expect([
+      textSizeKey(press(".", "Comma", mac), true),
+      textSizeKey(press("/", "Period", mac), true),
+    ]).toStrictEqual(["shrink", "grow"]);
+  });
+
+  it("uses Ctrl+Shift on Windows, and needs Shift, so ⌘, stays Settings", () => {
+    expect([
+      textSizeKey(
+        press(">", "Period", { ctrlKey: true, shiftKey: true }),
+        false
+      ),
+      textSizeKey(press(">", "Period", mac), false),
+      textSizeKey(
+        press(">", "Period", { ctrlKey: true, shiftKey: true }),
+        true
+      ),
+      textSizeKey(press(",", "Comma", { metaKey: true }), true),
+      textSizeKey(press(">", "Period", { ...mac, altKey: true }), true),
+      textSizeKey(press(">", "Period", { shiftKey: true }), true),
+    ]).toStrictEqual(["grow", null, null, null, null, null]);
+  });
+
+  it("is never a view or pin key", () => {
+    const presses = [
+      press(">", "Period", mac),
+      press("<", "Comma", mac),
+      press(":", "Period", mac),
+    ];
+
+    expect(
+      presses.flatMap((key) => [viewKey(key, true), pinKey(key, true)])
+    ).toStrictEqual([null, null, null, null, null, null]);
   });
 });

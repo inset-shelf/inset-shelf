@@ -64,6 +64,8 @@ import {
   removeMarks,
   restyle,
   shownStyle,
+  steppedTextSize,
+  stepTextSize,
   withDraft,
   withText,
 } from "./selection";
@@ -359,8 +361,8 @@ const Editor = ({
   const pageRef = useRef<HTMLElement>(null);
   // The page and its toolbar: focus may move between them and keep the selection, so the toolbar restyles it from the keyboard too.
   const areaRef = useRef<HTMLDivElement>(null);
-  // The step a held arrow key last made, so its repeats move the selection within that step.
-  const nudged = useRef<History | null>(null);
+  // The step a held arrow or size key last made, so its repeats change the selection within that step.
+  const heldStep = useRef<History | null>(null);
   // Removing a focused field can also blur it; its words must only be added once.
   const textOpen = useRef(false);
 
@@ -470,6 +472,21 @@ const Editor = ({
     if (next !== marks) {
       setHistory(commit(history, next));
     }
+  };
+
+  /** A held key's change: its repeats amend the step its first press made, so one Undo takes the whole hold back. */
+  const changeHeld = (next: readonly Mark[], held: boolean): void => {
+    if (next === marks) {
+      return;
+    }
+
+    const after =
+      held && heldStep.current === history
+        ? amend(history, next)
+        : commit(history, next);
+
+    heldStep.current = after;
+    setHistory(after);
   };
 
   // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts.
@@ -819,25 +836,10 @@ const Editor = ({
         ? nudgeStep(1, image?.pixelsPerDip ?? EXPORT_SCALE)
         : 1;
 
-      const moved = moveMarks(
-        marks,
-        selection,
-        { x: dx * step, y: dy * step },
-        bounds
+      changeHeld(
+        moveMarks(marks, selection, { x: dx * step, y: dy * step }, bounds),
+        held
       );
-
-      if (moved === marks) {
-        return true;
-      }
-
-      // One Undo puts the selection back where the held key started it.
-      const next =
-        held && nudged.current === history
-          ? amend(history, moved)
-          : commit(history, moved);
-
-      nudged.current = next;
-      setHistory(next);
 
       return true;
     },
@@ -861,6 +863,21 @@ const Editor = ({
       if (at !== null) {
         select(new Set([at]));
       }
+    },
+    textSize: (key, held) => {
+      if (text !== null) {
+        setText({ ...text, size: steppedTextSize(text.size, key) });
+
+        return true;
+      }
+
+      if (![...selection].some((index) => marks[index]?.kind === "text")) {
+        return false;
+      }
+
+      changeHeld(stepTextSize(marks, selection, key), held);
+
+      return true;
     },
     undo: () => {
       historyStep("undo");

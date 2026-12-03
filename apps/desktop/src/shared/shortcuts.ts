@@ -191,6 +191,10 @@ export const shortcutSheet = (
         },
         { keys: [DRAWING_TOOL_KEYS.text], label: "Text" },
         {
+          keys: [k("Shift+CommandOrControl+<"), k("Shift+CommandOrControl+>")],
+          label: "Shrink, grow the selected text",
+        },
+        {
           keys: [mac ? "Space-drag" : "Space+drag", "Scroll"],
           label: "Move around the page",
         },

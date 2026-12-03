@@ -1,3 +1,4 @@
+import { SIZE_MAX } from "@shared/drawing-scene";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pinsOf } from "./pins";
@@ -19,6 +20,8 @@ import {
   resize,
   restyle,
   shownStyle,
+  stepTextSize,
+  TEXT_STEP,
   withText,
 } from "./selection";
 import type { Reach } from "./selection";
@@ -568,6 +571,61 @@ describe(shownStyle, () => {
   it("shows the next mark's style when only pins or nothing is selected", () => {
     expect(shownStyle([pin(1, 1)], new Set([0]), null, 1, next)).toBe(next);
     expect(shownStyle([box], NOTHING, null, 1, next)).toBe(next);
+  });
+});
+
+/** Each mark's text size, null for others. */
+const sizes = (marks: readonly Mark[]) =>
+  marks.map((mark) => (mark.kind === "text" ? mark.size : null));
+
+describe(stepTextSize, () => {
+  it("grows the selected text 10% about its top-left and leaves the rest", () => {
+    const other = { ...label, at: { x: 0, y: 200 } };
+    const grown = stepTextSize([label, box, other], new Set([0, 1]), "grow");
+
+    expect(grown).toStrictEqual([
+      { ...label, size: 20 * TEXT_STEP },
+      box,
+      other,
+    ]);
+  });
+
+  it("shrinks by as much as it grows, so one undoes the other", () => {
+    const grown = stepTextSize([label], new Set([0]), "grow");
+    const [back] = sizes(stepTextSize(grown, new Set([0]), "shrink"));
+
+    expect(back).toBeCloseTo(20, 9);
+  });
+
+  it("returns the same marks when no text is selected, so no step is made", () => {
+    const marks = [label, box];
+
+    expect([
+      stepTextSize(marks, new Set([1]), "grow"),
+      stepTextSize(marks, NOTHING, "shrink"),
+    ]).toStrictEqual([marks, marks]);
+    expect(stepTextSize(marks, new Set([1]), "grow")).toBe(marks);
+  });
+
+  it("stops at the sizes a corner drag keeps, with no step there", () => {
+    const smallest = [{ ...label, size: MIN_TEXT_SIZE }];
+    const largest = [{ ...label, size: SIZE_MAX }];
+    const nearSmallest = [{ ...label, size: MIN_TEXT_SIZE * 1.05 }];
+
+    expect(stepTextSize(smallest, new Set([0]), "shrink")).toBe(smallest);
+    expect(stepTextSize(largest, new Set([0]), "grow")).toBe(largest);
+    expect(
+      sizes(stepTextSize(nearSmallest, new Set([0]), "shrink"))
+    ).toStrictEqual([MIN_TEXT_SIZE]);
+  });
+
+  it("never grows text written zoomed in, under the least size, by shrinking it, and still grows it", () => {
+    const tiny = [{ ...label, size: 0.5 }];
+
+    expect(stepTextSize(tiny, new Set([0]), "shrink")).toBe(tiny);
+    expect(sizes(stepTextSize(tiny, new Set([0]), "grow"))).toStrictEqual([
+      0.5 * TEXT_STEP,
+    ]);
   });
 });
 
