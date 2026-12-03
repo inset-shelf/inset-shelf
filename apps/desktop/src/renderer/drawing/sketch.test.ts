@@ -139,6 +139,27 @@ describe(arrowhead, () => {
   it("is null for a zero-length arrow", () => {
     expect(arrowhead({ x: 4, y: 4 }, { x: 4, y: 4 }, 3)).toBeNull();
   });
+
+  it("scales with its arrow, so an arrow saved smaller keeps its shape", () => {
+    const factor = 0.05;
+
+    const scaled = (point: Point | undefined) =>
+      point === undefined
+        ? undefined
+        : { x: point.x * factor, y: point.y * factor };
+
+    const head = arrowhead({ x: 0, y: 0 }, { x: 100, y: 0 }, 3);
+
+    const small = arrowhead(
+      { x: 0, y: 0 },
+      { x: 100 * factor, y: 0 },
+      3 * factor
+    );
+
+    expect([small?.base, small?.left, small?.right].map(tenths)).toStrictEqual(
+      [head?.base, head?.left, head?.right].map(scaled).map(tenths)
+    );
+  });
 });
 
 describe(isVisible, () => {
@@ -195,13 +216,13 @@ describe(markBounds, () => {
         from: { x: 0, y: 0 },
         kind: "arrow",
         to: { x: 100, y: 0 },
-        width: 2,
+        width: 3,
       },
       measure
     );
 
-    expect(box?.y).toBeCloseTo(-7.2 - 1);
-    expect(box?.height).toBeCloseTo(14.4 + 2);
+    expect(box?.y).toBeCloseTo(-7.2 - 1.5);
+    expect(box?.height).toBeCloseTo(14.4 + 3);
   });
 
   it("measures text from its top-left corner", () => {
@@ -360,6 +381,47 @@ describe(exportFrame, () => {
         frame.pixelWidth * frame.pixelHeight <= EXPORT_MAX_AREA,
       room,
     ]).toStrictEqual([true, true, [true, true]]);
+  });
+
+  it("keeps a short arrow's shaft in a picture saved smaller, and in its scene file", () => {
+    const marks: Mark[] = [
+      ...farApart(900_000),
+      {
+        color: "ink",
+        from: { x: 0, y: 0 },
+        kind: "arrow",
+        to: { x: 100, y: 0 },
+        width: 3,
+      },
+    ];
+
+    const frame = exportFrame(marks, measure);
+    const saved = frame === null ? [] : framedMarks(marks, frame);
+
+    const drawn = saved.filter(
+      (mark): mark is StrokeMark => mark.kind !== "pin"
+    );
+
+    const arrow = parseSceneFile(
+      new TextEncoder().encode(sceneFileText(drawn))
+    )?.find((mark) => mark.kind === "arrow");
+
+    const head =
+      arrow?.kind === "arrow"
+        ? arrowhead(arrow.from, arrow.to, arrow.width)
+        : null;
+
+    // As drawn, the head is 12 of the arrow's 100 units: the shaft keeps the other 88.
+    const shaft =
+      arrow?.kind === "arrow" && head !== null
+        ? Math.hypot(head.base.x - arrow.from.x, head.base.y - arrow.from.y) /
+          Math.hypot(arrow.to.x - arrow.from.x, arrow.to.y - arrow.from.y)
+        : 0;
+
+    expect([
+      frame !== null && frame.scale < EXPORT_SCALE / 10,
+      shaft,
+    ]).toStrictEqual([true, expect.closeTo(0.88, 6)]);
   });
 
   it("leaves a picture saved at the export scale as it was, its corner the marks' origin", () => {

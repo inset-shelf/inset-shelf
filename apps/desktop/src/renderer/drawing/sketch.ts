@@ -198,7 +198,11 @@ export interface Arrowhead {
   readonly right: Point;
 }
 
-/** A head about four line widths long, never longer than the arrow itself; null for a zero-length arrow. */
+/**
+ * A head four line widths long, never longer than the arrow itself; null
+ * for a zero-length arrow. It is in proportion to the arrow alone, with no
+ * fixed size, so an arrow a capped save shrank keeps its shape.
+ */
 export const arrowhead = (
   from: Point,
   to: Point,
@@ -214,7 +218,7 @@ export const arrowhead = (
 
   const ux = dx / length;
   const uy = dy / length;
-  const headLength = Math.min(length, Math.max(12, width * 4));
+  const headLength = Math.min(length, width * 4);
   const halfWidth = headLength * 0.6;
   const base = { x: to.x - ux * headLength, y: to.y - uy * headLength };
 
