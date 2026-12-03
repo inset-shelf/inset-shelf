@@ -1251,7 +1251,7 @@ const start = async (): Promise<void> => {
     hasOtherVisibleWindow: () =>
       hasOtherVisibleWindow(captureContents ?? undefined),
     // Only Windows ties the keyboard to the last input.
-    nudge: isMac ? () => {} : keyMonitor.nudge,
+    nudge: isMac ? ignore : keyMonitor.nudge,
     preload: preloadPath("capture"),
     url: pageUrl("capture"),
   });
