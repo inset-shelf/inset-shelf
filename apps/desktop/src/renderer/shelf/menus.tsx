@@ -522,12 +522,17 @@ const MenuContent = ({
       onInteractOutside={(event) => {
         onInteractOutside?.(event);
 
+        // Focus leaving never chooses: it follows a press, even the one on ⋯ that waits for its click.
+        if (event.detail.originalEvent.type !== "pointerdown") {
+          return;
+        }
+
+        // A new press: one dragged off ⋯ before it never clicks.
+        stopWaitingForClick.current();
+
         const choice = picked();
 
-        if (
-          event.detail.originalEvent.type !== "pointerdown" ||
-          choice === null
-        ) {
+        if (choice === null) {
           return;
         }
 
@@ -538,8 +543,6 @@ const MenuContent = ({
         }
 
         // The menu's own button stays it, and its click closes the menu: the colour is kept then, and never for a press dragged off it.
-        stopWaitingForClick.current();
-
         const button =
           event.target instanceof Element
             ? (event.target.closest("button") ?? event.target)
@@ -555,6 +558,10 @@ const MenuContent = ({
         };
       }}
       onKeyDownCapture={onKeyDownCapture}
+      // A press in the menu means a press on ⋯ before it was let go of somewhere else, and never clicks it.
+      onPointerDownCapture={() => {
+        stopWaitingForClick.current();
+      }}
       {...props}
     >
       {page === null ? (

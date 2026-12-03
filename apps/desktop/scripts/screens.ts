@@ -19755,6 +19755,50 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      const more = await moreOn(page, 10).boundingBox();
+
+      const field = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .boundingBox();
+
+      if (more === null || field === null) {
+        throw new Error("no ⋯ or hex field to press between");
+      }
+
+      await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(field.x + 10, field.y + field.height / 2, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      // The picker given up on: Back, then ⋯ to close the menu.
+      await page.getByRole("menuitem", { name: "Back" }).click();
+      await moreOn(page, 10).click();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const open = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .isVisible();
+
+      const ops = await appliedOps(page);
+
+      return !open && ops.length === 0
+        ? null
+        : `after a press dragged off ⋯ and Back, a click on ⋯ must close the menu and keep nothing: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener-abandoned",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
       await openCustomColor(page);
       await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
 
