@@ -8,6 +8,7 @@ const LABELS = ["label 1", "label 2", "label 3"];
 const OWN_THEN_FILE = {
   labels: LABELS,
   pinned: 0,
+  selected: 0,
   tiles: [["own"], ["file", "remove file"]],
   withPins: [0],
 };
@@ -16,66 +17,102 @@ const OWN_THEN_FILE = {
 const PICTURE_BETWEEN = {
   labels: LABELS,
   pinned: 1,
+  selected: 1,
   tiles: [["own"], ["picture", "remove picture"], ["file", "remove file"]],
   withPins: [1],
 };
 
 /** The entry's own pinned picture, a pinned attached picture, then a file: the page shows one picture's labels at a time. */
 const TWO_PINNED = {
+  labelsOf: [
+    ["own label 1", "own label 2", "own label 3"],
+    ["picture label 1", "picture label 2"],
+  ],
   tiles: [["own"], ["picture", "remove picture"], ["file", "remove file"]],
   withPins: [0, 1],
 };
 
-const LABELS_OF = [
-  ["own label 1", "own label 2", "own label 3"],
-  ["picture label 1", "picture label 2"],
-];
+/** A file, a pinned picture, then a file and a picture with no pins: the tiles after the pinned picture take none of the labels for their own. */
+const PINNED_BEFORE_OTHERS = {
+  labelsOf: [[], ["board label 1", "board label 2"]],
+  tiles: [
+    ["keys", "remove keys"],
+    ["board", "remove board"],
+    ["quote", "remove quote"],
+    ["desk", "remove desk"],
+  ],
+  withPins: [1],
+};
+
+type Entry = typeof PINNED_BEFORE_OTHERS;
 
 interface Keyboard {
   readonly at: string;
-  /** Which tile's pin labels the page shows. */
-  readonly pinned: number | null;
+  /** The tile that last took the keyboard. */
+  readonly selected: number | null;
 }
 
-/** The keyboard on `stop`: a tile that takes it takes the pin labels for its own, as on the page. */
-const moved = ({ pinned }: Keyboard, stop: string): Keyboard => {
-  const tile = TWO_PINNED.tiles.findIndex((stops) => stops[0] === stop);
-
-  if (tile === -1) {
-    return { at: stop, pinned };
-  }
-
-  return { at: stop, pinned: TWO_PINNED.withPins.includes(tile) ? tile : null };
-};
-
-/** One Tab, or Shift+Tab, on that page. */
-const pressed = (keyboard: Keyboard, back: boolean): Keyboard => {
-  const { at, pinned } = keyboard;
-  const labels = pinned === null ? [] : (LABELS_OF[pinned] ?? []);
-  const page = [...TWO_PINNED.tiles.flat(), ...labels];
-  const target = tabTarget({ ...TWO_PINNED, labels, pinned }, at, back);
-
-  if (target === null) {
-    return moved(keyboard, page[page.indexOf(at) + (back ? -1 : 1)] ?? "out");
-  }
-
-  if ("stop" in target) {
-    return moved(keyboard, target.stop);
-  }
+/** The page with that tile selected: it shows the selected picture's pin labels, else the first pinned picture's. */
+const pageOf = (entry: Entry, selected: number | null) => {
+  const pinned =
+    selected !== null && entry.withPins.includes(selected)
+      ? selected
+      : (entry.withPins[0] ?? null);
 
   return {
-    at: LABELS_OF[target.labelsOf]?.at(target.end === "last" ? -1 : 0) ?? "out",
-    pinned: target.labelsOf,
+    labels: pinned === null ? [] : (entry.labelsOf[pinned] ?? []),
+    pinned,
+    selected,
+    tiles: entry.tiles,
+    withPins: entry.withPins,
   };
 };
 
-/** Every stop from `start` over `presses` of Tab, or of Shift+Tab. */
-const walk = (start: string, back: boolean, presses: number): string[] => {
-  let keyboard = moved({ at: start, pinned: null }, start);
+/** The keyboard on `stop`: a tile that takes it is selected, as on the page. */
+const moved = (entry: Entry, { selected }: Keyboard, stop: string) => {
+  const tile = entry.tiles.findIndex((stops) => stops[0] === stop);
+
+  return { at: stop, selected: tile === -1 ? selected : tile };
+};
+
+/** One Tab, or Shift+Tab, on that page; "out" once it leaves Attachments. */
+const pressed = (entry: Entry, keyboard: Keyboard, back: boolean): Keyboard => {
+  const stops = pageOf(entry, keyboard.selected);
+  const page = [...stops.tiles.flat(), ...stops.labels];
+  const target = tabTarget(stops, keyboard.at, back);
+
+  if (target === null) {
+    return moved(
+      entry,
+      keyboard,
+      page[page.indexOf(keyboard.at) + (back ? -1 : 1)] ?? "out"
+    );
+  }
+
+  if ("stop" in target) {
+    return moved(entry, keyboard, target.stop);
+  }
+
+  return {
+    at:
+      entry.labelsOf[target.labelsOf]?.at(target.end === "last" ? -1 : 0) ??
+      "out",
+    selected: target.labelsOf,
+  };
+};
+
+/** Every stop from `start` until the keyboard leaves Attachments, with Tab or with Shift+Tab. `selected` is the tile selected when it comes in from outside. */
+const walk = (
+  entry: Entry,
+  start: string,
+  back: boolean,
+  selected: number | null = null
+): string[] => {
+  let keyboard = moved(entry, { at: start, selected }, start);
   const stops = [keyboard.at];
 
-  for (let press = 0; press < presses; press += 1) {
-    keyboard = pressed(keyboard, back);
+  while (keyboard.at !== "out" && stops.length < 40) {
+    keyboard = pressed(entry, keyboard, back);
     stops.push(keyboard.at);
   }
 
@@ -134,6 +171,7 @@ describe(tabTarget, () => {
     const none = {
       labels: [],
       pinned: null,
+      selected: null,
       tiles: OWN_THEN_FILE.tiles,
       withPins: [],
     };
@@ -143,31 +181,33 @@ describe(tabTarget, () => {
     expect(tabTarget(OWN_THEN_FILE, "Add to item", true)).toBeNull();
   });
 
-  it("goes back from the tile after a picture's to the last of that picture's pin labels, which the page no longer shows", () => {
-    const onFile = { ...TWO_PINNED, labels: [], pinned: null };
-    const onPicture = { ...TWO_PINNED, labels: LABELS_OF[1] ?? [], pinned: 1 };
-
-    expect(tabTarget(onFile, "file", true)).toStrictEqual({
+  it("goes back from the tile after a picture's to the last of that picture's pin labels, which the page doesn't show", () => {
+    expect(tabTarget(pageOf(TWO_PINNED, 2), "file", true)).toStrictEqual({
       end: "last",
       labelsOf: 1,
     });
-    expect(tabTarget(onPicture, "picture", true)).toStrictEqual({
+    expect(tabTarget(pageOf(TWO_PINNED, 1), "picture", true)).toStrictEqual({
       end: "last",
       labelsOf: 0,
     });
   });
 
   it("goes from a picture's × to the first of its pin labels when the page shows another picture's", () => {
-    const onOwn = { ...TWO_PINNED, labels: LABELS_OF[0] ?? [], pinned: 0 };
+    expect(
+      tabTarget(pageOf(TWO_PINNED, 0), "remove picture", false)
+    ).toStrictEqual({ end: "first", labelsOf: 1 });
+  });
 
-    expect(tabTarget(onOwn, "remove picture", false)).toStrictEqual({
-      end: "first",
-      labelsOf: 1,
-    });
+  it("leaves Tab to the page around the labels of a picture that isn't the selected tile: they follow the last tile, and Add to item follows them", () => {
+    const onDesk = pageOf(PINNED_BEFORE_OTHERS, 3);
+
+    expect(tabTarget(onDesk, "remove desk", false)).toBeNull();
+    expect(tabTarget(onDesk, "board label 2", false)).toBeNull();
+    expect(tabTarget(onDesk, "board label 1", true)).toBeNull();
   });
 
   it("walks the same stops back with Shift+Tab that Tab walked forward", () => {
-    const forward = walk("own", false, 9);
+    const forward = walk(TWO_PINNED, "own", false);
 
     expect(forward).toStrictEqual([
       "own",
@@ -180,7 +220,38 @@ describe(tabTarget, () => {
       "picture label 2",
       "file",
       "remove file",
+      "own label 1",
+      "own label 2",
+      "own label 3",
+      "out",
     ]);
-    expect(walk("remove file", true, 9)).toStrictEqual(forward.toReversed());
+    expect(walk(TWO_PINNED, "own label 3", true, 2)).toStrictEqual([
+      ...forward.slice(0, -1).toReversed(),
+      "out",
+    ]);
+  });
+
+  it("leaves Attachments after the last tile and the labels under it, and comes back in the same way, when a pinned picture comes before tiles with no pins", () => {
+    const forward = walk(PINNED_BEFORE_OTHERS, "keys", false);
+
+    expect(forward).toStrictEqual([
+      "keys",
+      "remove keys",
+      "board",
+      "remove board",
+      "board label 1",
+      "board label 2",
+      "quote",
+      "remove quote",
+      "desk",
+      "remove desk",
+      "board label 1",
+      "board label 2",
+      "out",
+    ]);
+    expect(walk(PINNED_BEFORE_OTHERS, "board label 2", true, 3)).toStrictEqual([
+      ...forward.slice(0, -1).toReversed(),
+      "out",
+    ]);
   });
 });
