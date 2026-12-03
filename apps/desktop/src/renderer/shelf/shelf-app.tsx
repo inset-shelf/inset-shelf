@@ -325,8 +325,14 @@ const EDITS = new Set<ShelfCommand["kind"]>([
 ]);
 
 /** The keyboard is in the colour field an item's menu holds (menus.tsx). */
-const inMenuField = (): boolean =>
-  (document.activeElement?.closest("[data-color-page]") ?? null) !== null;
+const inMenuField = (): boolean => {
+  const active = document.activeElement;
+
+  return (
+    active instanceof HTMLInputElement &&
+    active.closest("[data-color-page]") !== null
+  );
+};
 
 const wordsToCopy = (): boolean => {
   const active = document.activeElement;

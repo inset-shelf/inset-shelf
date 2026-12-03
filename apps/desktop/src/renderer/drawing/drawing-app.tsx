@@ -20,6 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { onMenusOpen } from "@/lib/menu-keys";
 import { drawingBridge } from "@/shared/bridge";
 import { Clamp } from "@/shared/clamp";
 import { useLocalKeys } from "@/shared/keys";
@@ -74,6 +75,10 @@ import { Toolbar } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
+
+onMenusOpen((open) => {
+  api.menuOpen(open);
+});
 
 const tutorialSource = {
   load: async () => await api.getTutorial(),

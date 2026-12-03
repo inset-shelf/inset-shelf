@@ -141,6 +141,7 @@ export const ColorChooser = ({
             </Tooltip>
           </fieldset>
         }
+        invalid={draft.kind === "invalid"}
         onChange={(hex) => {
           onDraft(
             hex === null

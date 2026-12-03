@@ -41,6 +41,7 @@ function ContextMenuTrigger(
 function ContextMenuContent({
   className,
   collisionPadding = 6,
+  onKeyDown,
   onKeyDownCapture,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
@@ -50,6 +51,11 @@ function ContextMenuContent({
         data-slot="context-menu-content"
         collisionPadding={collisionPadding}
         className={cn(CONTENT, className)}
+        // The menu's keys are its own: Delete or a tool's letter never reaches the page behind it.
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          event.stopPropagation();
+        }}
         onKeyDownCapture={(event) => {
           onKeyDownCapture?.(event);
           answerMenuKey(event);

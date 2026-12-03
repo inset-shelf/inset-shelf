@@ -18,6 +18,7 @@ const isMac = process.platform === "darwin";
 
 export interface DrawingWindow {
   readonly webContents: WebContents;
+  readonly dialogParent: BrowserWindow;
   readonly load: () => Promise<void>;
   /**
    * Opens a blank canvas, or an item's picture to look at large and draw on, in
@@ -217,5 +218,6 @@ export const createDrawingWindow = (options: {
     },
     view: () => current,
     webContents: window.webContents,
+    dialogParent: window,
   };
 };

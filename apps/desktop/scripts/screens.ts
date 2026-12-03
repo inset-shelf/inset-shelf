@@ -19658,6 +19658,120 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      for (const key of ["Shift+Tab", "Shift+Tab", "Shift+Tab", "Tab", "Tab"]) {
+        // oxlint-disable-next-line no-await-in-loop -- keys in order.
+        await page.keyboard.press(key);
+      }
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const ops = await appliedOps(page);
+
+      const inPage = await page.evaluate(
+        "document.activeElement?.closest('[data-color-page]') !== null"
+      );
+
+      return open && inPage === true && ops.length === 0
+        ? null
+        : `Tab and Shift+Tab must go round the picker's controls and choose nothing: open ${open}, focus in picker ${String(inPage)}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-tab",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+      await moreOn(page, 10).click();
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const ops = await appliedOps(page);
+
+      return !open &&
+        isDeepStrictEqual(
+          ops.map((each) => each.arg),
+          [{ color: "#bada55", id: uuid(10), type: "setColor" }]
+        )
+        ? null
+        : `clicking ⋯ again must close the picker and keep its colour once: open ${open}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+
+      const field = page.getByRole("textbox", { name: "Hex colour" });
+
+      await field.fill("#0d9488");
+      await field.fill("#0d94");
+      await page.getByRole("button", { name: "Saved Colour #0D9488" }).click();
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Hex colour" });
+      const value = await field.inputValue();
+      const invalid = await field.getAttribute("aria-invalid");
+
+      return value === "#0d9488" && invalid === "false"
+        ? null
+        : `a saved colour must put its whole hex back in the field, even over the same colour half deleted: value ${value}, aria-invalid ${invalid}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-saved-text",
+    page: "shelf",
+    platforms: ["macos"],
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.keyboard.press("Tab");
+    },
+    check: async (page) => {
+      const onSwatch = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label')"
+      );
+
+      const swatchTold = await menuSignal(page);
+
+      await page.keyboard.press("Shift+Tab");
+
+      const fieldTold = await menuSignal(page);
+
+      return (
+        [
+          onSwatch === "Saved Colour #7C3AED"
+            ? null
+            : `Tab from the hex field must reach the first saved colour, reached ${String(onSwatch)}`,
+          // Held back, ⌘A on a swatch never reaches the shelf as Select All.
+          swatchTold === true && fieldTold === false
+            ? null
+            : `main must hold back its keys on a swatch and give them to the hex field, told ${String(swatchTold)} on the swatch and ${String(fieldTold)} in the field`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-swatch-keys",
+    page: "shelf",
+    platforms: ["macos"],
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
       await openCustomColor(page, 12);
       await page.getByRole("textbox", { name: "Hex colour" }).fill("#ea580c");
       await page.getByRole("button", { name: "Save Colour" }).click();
@@ -22785,6 +22899,52 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-saved-color-remove",
     page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #0D9488" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
+      await page.keyboard.press("Delete");
+      await page.keyboard.press("Backspace");
+    },
+    check: async (page) => {
+      const told = await menuSignal(page);
+      const selected = await page.locator("[data-selected-mark]").count();
+
+      const open = await page
+        .getByRole("menuitem", { name: "Remove from Saved" })
+        .isVisible();
+
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+
+      const toldClosed = await menuSignal(page);
+
+      return (
+        [
+          toldClosed === false
+            ? null
+            : `main must hear the swatch menu closed, told ${String(toldClosed)}`,
+          selected === 1 && open
+            ? null
+            : `Delete and Backspace in the swatch menu must leave the selected box alone: ${selected} selected, menu open ${open}`,
+          told === true
+            ? null
+            : `main must hear the swatch menu is open, so it holds back Undo, told ${String(told)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-saved-color-menu-keys",
+    page: "drawing",
+    platforms: ["macos"],
     storage: SAVED_COLORS,
   },
   {

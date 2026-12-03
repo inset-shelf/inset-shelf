@@ -199,6 +199,22 @@ const ColorRow = ({
  * controls, and ⌘V pastes. Return chooses, as does a click away; Escape
  * closes the menu without a colour.
  */
+/** The picker's own controls, in Tab order: the sliders, the hex field, the saved colours and the bookmark. */
+const TABBABLE = "input, button:not(:disabled), [tabindex='0']";
+
+/** Tab past the last control comes round to the first, and Shift+Tab the other way; the keyboard never leaves the picker. */
+const tabWithin = (pane: HTMLElement, event: KeyboardEvent): void => {
+  const controls = [...pane.querySelectorAll<HTMLElement>(TABBABLE)];
+  const first = controls.at(0);
+  const last = controls.at(-1);
+  const edge = event.shiftKey ? first : last;
+
+  if (edge !== undefined && event.target === edge) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+};
+
 const ColorPage = ({
   draft,
   entry,
@@ -211,11 +227,20 @@ const ColorPage = ({
   readonly onReturn: () => void;
 }) => {
   const pane = useRef<HTMLDivElement>(null);
+  // Main gives the hex field its edit keys only while it has the keyboard; on a swatch or a slider they stay held back.
+  const field = useRef<(() => void) | null>(null);
+
+  const letGoOfField = (): void => {
+    field.current?.();
+    field.current = null;
+  };
 
   useEffect(() => {
     pane.current?.querySelector("input")?.focus();
 
-    return holdFieldInMenu();
+    return () => {
+      field.current?.();
+    };
   }, []);
 
   return (
@@ -227,8 +252,24 @@ const ColorPage = ({
       data-color-page
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="group"
+      onBlur={(event) => {
+        if (event.target instanceof HTMLInputElement) {
+          letGoOfField();
+        }
+      }}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLInputElement) {
+          field.current ??= holdFieldInMenu();
+        }
+      }}
       onKeyDown={(event) => {
         event.stopPropagation();
+
+        if (event.key === "Tab" && pane.current !== null) {
+          tabWithin(pane.current, event);
+
+          return;
+        }
 
         if (choosesOnReturn(event)) {
           event.preventDefault();
@@ -377,8 +418,8 @@ const MenuContent = ({
   keys,
   onChoose,
   onClose,
-  onInteractOutside,
   onKey,
+  onPointerDownOutside,
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
@@ -463,11 +504,11 @@ const MenuContent = ({
       // The picker's saturation area gives way where the menu has little height.
       className={page?.kind === "color" ? "flex flex-col" : undefined}
       onCloseAutoFocus={keepFocus}
-      // A click away from the picker chooses its colour, as Return does; Escape never reaches here.
-      onInteractOutside={(event) => {
-        onInteractOutside?.(event);
+      // A press away from the picker chooses its colour, as Return does, the menu's own button too, whose click then closes it. Focus leaving never does, and Escape never reaches here.
+      onPointerDownOutside={(event) => {
+        onPointerDownOutside?.(event);
 
-        const choice = event.defaultPrevented ? null : picked();
+        const choice = picked();
 
         if (choice !== null) {
           onChoose(choice);

@@ -12,19 +12,22 @@ const HEX = /^#?[\da-f]{6}$/iu;
 function ColorPicker({
   className,
   fieldEnd,
+  invalid,
   onChange,
   value,
   ...props
 }: Omit<React.ComponentProps<"div">, "onChange"> & {
   value: string;
+  /** The field holds text that isn't a colour; once this is false again, the field shows `value`. */
+  invalid: boolean;
   onChange: (hex: string | null) => void;
   fieldEnd?: React.ReactNode;
 }) {
   const [text, setText] = React.useState(value);
   const [shown, setShown] = React.useState(value);
 
-  // A colour set from outside (the drawing's ink after a theme change) replaces the field's text.
-  if (value !== shown) {
+  // A colour set from outside (the drawing's ink after a theme change, a saved colour) replaces the field's text, even the same colour over text that isn't one.
+  if (value !== shown || (!invalid && !HEX.test(text))) {
     setShown(value);
     setText(value);
   }
