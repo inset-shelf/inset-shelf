@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { CODE_EDITORS } from "./code-editors";
+import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
+import { resolveShortcuts } from "./keybindings";
 import {
   isAppChord,
   itemMenu,
   menuChoiceForKey,
   pickedMenu,
+  pressesAccelerator,
   sectionMenu,
   shelfMenu,
+  shelfMenuKeys,
 } from "./menus";
 import type { MenuEntry, MenuKeyPress } from "./menus";
-import { emptyShelf, ItemIdSchema, SectionIdSchema, NO_META } from "./shelf";
-import type { ImageItem, ShelfDoc } from "./shelf";
+import { AttachmentIdSchema, emptyShelf, SectionIdSchema } from "./shelf";
+import type { ShelfDoc, ShelfItem } from "./shelf";
 
 const uuid = (n: number) =>
   `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
@@ -24,20 +29,13 @@ const labels = (entries: readonly MenuEntry[]): string[] =>
 const doc: ShelfDoc = {
   ...emptyShelf(INBOX),
   items: [
-    {
-      ...NO_META,
-      color: null,
-      context: null,
+    textEntry({
       createdAt: "2026-10-22T10:00:00.000Z",
       done: true,
-      id: ItemIdSchema.parse(uuid(10)),
-      html: null,
-      kind: "text",
-      links: [],
+      id: uuid(10),
       sectionId: INBOX,
       text: "done here",
-      via: "typed",
-    },
+    }),
   ],
   sections: [
     { id: INBOX, name: "Inbox" },
@@ -45,64 +43,66 @@ const doc: ShelfDoc = {
   ],
 };
 
-const image: ImageItem = {
-  ...NO_META,
+const image = pictureEntry({
   color: "blue",
-  context: null,
   createdAt: "2026-10-22T10:00:00.000Z",
-  done: false,
-  id: ItemIdSchema.parse(uuid(11)),
+  id: uuid(11),
   image: {
     file: `${uuid(50)}.png`,
     heightPx: 300,
     pixelsPerDip: 1,
     widthPx: 480,
   },
-  kind: "image",
-  note: "",
-  pins: [],
   sectionId: INBOX,
-  source: null,
-  title: null,
   via: "area",
-};
+});
+
+/** The entry ⌘O runs in an item's menu. */
+const openOf = (item: ShelfItem) =>
+  itemMenu(item, { ...doc, items: [item] }).find(
+    (entry) =>
+      entry.kind === "choice" && entry.accelerator === "CommandOrControl+O"
+  );
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Archive and Settings, without listing the sections", () => {
+  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "New Section",
-      "New Window Link…",
       "---",
       "Archive",
       "---",
       "Settings",
-      "Keyboard Shortcuts",
+      "Help",
     ]);
   });
 
-  it("holds Float on Top, the tutorial and Help where there is no menu bar", () => {
+  it("holds Float on Top and the tutorial too where there is no menu bar", () => {
     const entries = shelfMenu({ floatOnTop: true });
 
     expect(labels(entries)).toStrictEqual([
       "New Section",
-      "New Window Link…",
       "---",
       "Archive",
       "---",
       "Float on Top",
       "---",
       "Settings",
-      "Keyboard Shortcuts",
       "Getting Started",
       "Show Me Around",
       "What’s New",
       "Changelog",
-      "Inset Shelf Help",
+      "Help",
     ]);
-    expect(entries[5]).toMatchObject({
+    expect(entries[4]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
+  });
+
+  it("opens the docs from Help on every system", () => {
+    for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
+      expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+    }
   });
 });
 
@@ -150,6 +150,41 @@ describe(sectionMenu, () => {
   });
 });
 
+/** What the menu of a ChatGPT item offers to open on Windows, by what the item kept and whether chats are looked up. */
+const chatGptOpenEntry = (
+  chatLookups: boolean,
+  context: {
+    readonly title: string | null;
+    readonly url?: string;
+    readonly appLink?: string;
+  }
+) => {
+  const [item] = doc.items;
+
+  if (item === undefined) {
+    throw new Error("missing item");
+  }
+
+  return itemMenu(
+    {
+      ...item,
+      context: {
+        app: "ChatGPT",
+        appLink: context.appLink ?? null,
+        code: null,
+        title: context.title,
+        url: context.url ?? null,
+      },
+    },
+    doc,
+    false,
+    "row",
+    resolveShortcuts({}, false),
+    CODE_EDITORS,
+    chatLookups
+  ).find((each) => each.kind === "choice" && each.choice.kind === "openSource");
+};
+
 describe(itemMenu, () => {
   it("names the actions for the item's kind and state", () => {
     const [item] = doc.items;
@@ -179,15 +214,16 @@ describe(itemMenu, () => {
     });
   });
 
-  it("lets an image be opened and shows its colour in the swatch row", () => {
+  it("lets an image be opened, copies it with its picture listed, and shows its colour in the swatch row", () => {
     const entries = itemMenu(image, { ...doc, items: [image] });
 
-    expect(labels(entries).slice(0, 5)).toStrictEqual([
+    expect(labels(entries).slice(0, 6)).toStrictEqual([
       "Copy",
+      "Copy with Details",
       "---",
       "Details",
       "Annotate",
-      "Edit Caption",
+      "Edit",
     ]);
     expect(entries.find((entry) => entry.kind === "colors")).toStrictEqual({
       current: "blue",
@@ -197,19 +233,116 @@ describe(itemMenu, () => {
     });
   });
 
+  describe("⌘O", () => {
+    const shot = {
+      addedAt: "2026-10-22T10:00:00.000Z",
+      id: AttachmentIdSchema.parse(uuid(62)),
+      image: {
+        file: `${uuid(63)}.png`,
+        heightPx: 300,
+        pixelsPerDip: 1,
+        widthPx: 480,
+      },
+      kind: "image" as const,
+      name: "Screenshot",
+      pins: [],
+    };
+
+    const note = textEntry({
+      attachments: [shot],
+      createdAt: "2026-10-22T10:00:00.000Z",
+      id: uuid(12),
+      sectionId: INBOX,
+      text: "see the banner",
+    });
+
+    it("annotates the picture a typed note holds when the note came from nowhere", () => {
+      expect(openOf(note)).toMatchObject({
+        choice: { id: note.id, kind: "open" },
+        label: "Annotate",
+      });
+    });
+
+    it("opens where a note came from before annotating its picture", () => {
+      const fromPage = {
+        ...note,
+        context: {
+          app: "Safari",
+          appLink: null,
+          code: null,
+          title: "Status",
+          url: "https://status.example.com/",
+        },
+      };
+
+      expect(openOf(fromPage)).toMatchObject({
+        choice: { id: note.id, kind: "openSource" },
+        label: "Open Page",
+      });
+    });
+
+    it("annotates a picture that came with a page it was taken on", () => {
+      const fromPage = {
+        ...image,
+        context: {
+          app: "Safari",
+          appLink: null,
+          code: null,
+          title: "Status",
+          url: "https://status.example.com/",
+        },
+      };
+
+      expect(openOf(fromPage)).toMatchObject({
+        choice: { id: image.id, kind: "open" },
+        label: "Annotate",
+      });
+    });
+
+    it("annotates a picture attached to a file", () => {
+      const file = fileEntry({ attachments: [shot], id: uuid(13) });
+
+      expect(openOf(file)).toMatchObject({
+        choice: { id: file.id, kind: "open" },
+        label: "Annotate",
+      });
+    });
+
+    it("does nothing for a note with no picture and no source", () => {
+      const [item] = doc.items;
+
+      if (item === undefined) {
+        throw new Error("missing item");
+      }
+
+      expect(openOf(item)).toBeUndefined();
+    });
+  });
+
+  it("says Edit for every kind of entry, never Edit Caption", () => {
+    for (const item of [image, fileEntry({ id: uuid(14) }), ...doc.items]) {
+      const shown = labels(itemMenu(item, { ...doc, items: [item] }));
+
+      expect(shown).toContain("Edit");
+      expect(shown).not.toContain("Edit Caption");
+    }
+  });
+
   it("offers Copy Source only for an item that knows where it came from", () => {
-    const sourced: ImageItem = {
+    const sourced = {
       ...image,
       context: {
         app: "IntelliJ IDEA",
         appLink: null,
+        code: null,
         title: "PaymentReconciliationService.java – backend",
         url: null,
       },
     };
 
-    expect(labels(itemMenu(sourced, doc)).slice(0, 3)).toStrictEqual([
+    expect(labels(itemMenu(sourced, doc)).slice(0, 4)).toStrictEqual([
       "Copy",
+      "Copy with Details",
       "Copy Source",
       "---",
     ]);
@@ -246,23 +379,78 @@ describe(itemMenu, () => {
       steps: [{ done: false, id: uuid(70), text: "Reply" }],
     };
 
+    const withAttachment = {
+      ...item,
+      attachments: [
+        {
+          addedAt: "2026-10-22T10:00:00.000Z",
+          file: { bytes: 3, name: "Quote.pdf", stored: `${uuid(61)}.pdf` },
+          id: AttachmentIdSchema.parse(uuid(60)),
+          kind: "file" as const,
+        },
+      ],
+    };
+
     expect(labels(itemMenu(item, doc))).not.toContain("Copy with Details");
     expect(labels(itemMenu(withSteps, doc)).slice(0, 2)).toStrictEqual([
       "Copy",
       "Copy with Details",
     ]);
+    expect(labels(itemMenu(withAttachment, doc)).slice(0, 2)).toStrictEqual([
+      "Copy",
+      "Copy with Details",
+    ]);
+  });
+
+  it("offers Copy with Details for a code capture with nothing more, which it copies under its file, and not for prose from the same editor", () => {
+    const [item] = doc.items;
+
+    if (item === undefined) {
+      throw new Error("missing item");
+    }
+
+    const from = (file: string) => ({
+      ...item,
+      context: {
+        app: "Code",
+        appLink: null,
+        code: {
+          file: `/Users/anna/p/${file}`,
+          line: null,
+          root: "/Users/anna/p",
+        },
+        title: `${file} — p`,
+        url: null,
+      },
+      via: "selection" as const,
+    });
+
+    expect(
+      (["row", "details"] as const).map((place) =>
+        labels(itemMenu(from("recall.ts"), doc, true, place)).slice(0, 2)
+      )
+    ).toStrictEqual([
+      ["Copy", "Copy with Details"],
+      ["Copy", "Copy with Details"],
+    ]);
+    expect(labels(itemMenu(from("README.md"), doc))).not.toContain(
+      "Copy with Details"
+    );
   });
 
   it("opens a text item where it came from: its desktop app, else its page", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
     const from = (app: string, url: string | null) =>
       itemMenu(
-        { ...item, context: { app, appLink: null, title: "Chat", url } },
+        {
+          ...item,
+          context: { app, appLink: null, code: null, title: "Chat", url },
+        },
         doc
       ).find(
         (entry) => entry.kind === "choice" && entry.choice.kind === "openSource"
@@ -278,10 +466,47 @@ describe(itemMenu, () => {
     expect(from("Zen", null)).toBeUndefined();
   });
 
+  describe("a ChatGPT item kept without a link, elsewhere than macOS", () => {
+    const THREAD = "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07";
+
+    it("offers ChatGPT, found by the item's title, while chat lookups are on", () => {
+      expect(chatGptOpenEntry(true, { title: "Chat" })).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open in ChatGPT",
+      });
+      expect(chatGptOpenEntry(true, { title: null })).toBeUndefined();
+    });
+
+    it("offers nothing to open while chat lookups are off, when its title finds no thread", () => {
+      expect(chatGptOpenEntry(false, { title: "Chat" })).toBeUndefined();
+    });
+
+    it("offers its saved page while chat lookups are off", () => {
+      expect(
+        chatGptOpenEntry(false, {
+          title: "Chat",
+          url: "https://chatgpt.com/c/chat",
+        })
+      ).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open Page",
+      });
+    });
+
+    it("offers ChatGPT at its own link while chat lookups are off", () => {
+      expect(
+        chatGptOpenEntry(false, { appLink: THREAD, title: "Chat" })
+      ).toMatchObject({
+        accelerator: "CommandOrControl+O",
+        label: "Open in ChatGPT",
+      });
+    });
+  });
+
   it("offers a desktop app elsewhere than macOS only with a link to open at", () => {
     const [item] = doc.items;
 
-    if (item?.kind !== "text") {
+    if (item === undefined) {
       throw new Error("missing item");
     }
 
@@ -291,7 +516,7 @@ describe(itemMenu, () => {
       appLink: string | null = null
     ) =>
       itemMenu(
-        { ...item, context: { app, appLink, title: "Chat", url } },
+        { ...item, context: { app, appLink, code: null, title: "Chat", url } },
         doc,
         false
       ).find(
@@ -315,6 +540,81 @@ describe(itemMenu, () => {
         "t3code://threads/local/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b01"
       )
     ).toMatchObject({ label: "Open in T3 Code" });
+  });
+
+  it("offers to open a code item's file in its editor, and nothing new for an item from the same editor without one", () => {
+    const [item] = doc.items;
+
+    if (item === undefined) {
+      throw new Error("missing item");
+    }
+
+    const code = {
+      file: "/Users/anna/p/recall.ts",
+      line: null,
+      root: "/Users/anna/p",
+    };
+
+    const from = (place: typeof code | null) =>
+      itemMenu(
+        {
+          ...item,
+          context: {
+            app: "Code",
+            appLink: null,
+            code: place,
+            title: "recall.ts — p",
+            url: null,
+          },
+        },
+        doc
+      );
+
+    expect(
+      from(code).find(
+        (entry) => entry.kind === "choice" && entry.choice.kind === "openSource"
+      )
+    ).toMatchObject({
+      accelerator: "CommandOrControl+O",
+      label: "Open in Code",
+    });
+    expect(
+      labels(from(code)).filter((label) => label !== "Open in Code")
+    ).toStrictEqual(labels(from(null)));
+    expect(labels(from(null))).not.toContain("Open in Code");
+  });
+
+  it("says a code file is shown in its folder when no address opens it, and offers nothing for an app it does not know", () => {
+    const [item] = doc.items;
+
+    if (item === undefined) {
+      throw new Error("missing item");
+    }
+
+    const open = (app: string, file: string) =>
+      itemMenu(
+        {
+          ...item,
+          context: {
+            app,
+            appLink: null,
+            code: { file, line: null, root: null },
+            title: "a.ts — p",
+            url: null,
+          },
+        },
+        doc
+      ).find(
+        (entry) => entry.kind === "choice" && entry.choice.kind === "openSource"
+      );
+
+    expect(open("Code", "/Users/anna/p/a:12.ts")).toMatchObject({
+      label: "Show in Finder",
+    });
+    expect(open("Code", "/Users/anna/p/all.code-workspace")).toMatchObject({
+      label: "Show in Finder",
+    });
+    expect(open("Zed", "/Users/anna/p/a.ts")).toBeUndefined();
   });
 });
 
@@ -355,7 +655,7 @@ const press = (
 });
 
 describe(menuChoiceForKey, () => {
-  const described: ImageItem = { ...image, description: "Three problems" };
+  const described: ShelfItem = { ...image, description: "Three problems" };
   const shelf = { ...doc, items: [...doc.items, described] };
   const menu = itemMenu(described, shelf);
   const { id } = described;
@@ -437,7 +737,7 @@ describe(menuChoiceForKey, () => {
   });
 
   it("ignores a key its menu doesn't show", () => {
-    const plain = { ...image, id: ItemIdSchema.parse(uuid(12)) };
+    const plain = textEntry({ id: uuid(12), sectionId: INBOX });
 
     expect(
       menuChoiceForKey(
@@ -470,6 +770,129 @@ describe(menuChoiceForKey, () => {
         true
       )
     ).toStrictEqual({ ids: [doc.items[0]?.id, image.id], kind: "copyList" });
+  });
+});
+
+describe("the keys the shelf's menu answers unseen", () => {
+  it("answers the user's own keys for both, and neither once they removed it", () => {
+    const keys = shelfMenuKeys({
+      ...resolveShortcuts({}, true),
+      newWindowLink: "Alt+CommandOrControl+L",
+      shortcuts: null,
+    });
+
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { altKey: true, metaKey: true }),
+        true,
+        keys
+      )
+    ).toStrictEqual({ kind: "newWindowLink" });
+    expect(
+      menuChoiceForKey(
+        shelfMenu(),
+        press("l", { metaKey: true, shiftKey: true }),
+        true,
+        keys
+      )
+    ).toBeNull();
+    expect(
+      menuChoiceForKey(shelfMenu(), press("/", { metaKey: true }), true, keys)
+    ).toBeNull();
+  });
+
+  it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
+    for (const [mac, modifier, entries] of [
+      [true, { metaKey: true }, shelfMenu()],
+      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+    ] as const) {
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("l", { ...modifier, shiftKey: true }),
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "newWindowLink" });
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("/", modifier),
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "shortcuts" });
+    }
+  });
+
+  it("shows Keyboard Shortcuts for a / that needs Shift, as Ctrl+Shift+7 types it on a German layout", () => {
+    for (const [mac, modifier, entries] of [
+      [true, { metaKey: true }, shelfMenu()],
+      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+    ] as const) {
+      expect(
+        menuChoiceForKey(
+          entries,
+          { ...press("/", { ...modifier, shiftKey: true }), code: "Digit7" },
+          mac,
+          shelfMenuKeys(resolveShortcuts({}, mac))
+        )
+      ).toStrictEqual({ kind: "shortcuts" });
+    }
+  });
+});
+
+describe(pressesAccelerator, () => {
+  it("takes punctuation typed with Shift for its key without Shift, and still needs Shift where the key shows it", () => {
+    const german = {
+      ...press("/", { metaKey: true, shiftKey: true }),
+      code: "Digit7",
+    };
+
+    const question = {
+      ...press("?", { metaKey: true, shiftKey: true }),
+      code: "Slash",
+    };
+
+    const slash = { ...press("/", { metaKey: true }), code: "Slash" };
+
+    expect(pressesAccelerator(german, "CommandOrControl+/", true)).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "Shift+CommandOrControl+/", true)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(question, "CommandOrControl+/", true)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(slash, "Shift+CommandOrControl+/", true)
+    ).toBeFalsy();
+  });
+
+  it("takes + typed with Shift for a saved Plus key, as Windows records Ctrl+Plus and its menu answers it", () => {
+    const shifted = {
+      ...press("+", { ctrlKey: true, shiftKey: true }),
+      code: "Equal",
+    };
+
+    const keypad = { ...press("+", { ctrlKey: true }), code: "NumpadAdd" };
+    const equal = { ...press("=", { ctrlKey: true }), code: "Equal" };
+
+    expect(
+      pressesAccelerator(shifted, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(equal, "CommandOrControl+Plus", false)
+    ).toBeFalsy();
+    expect(
+      pressesAccelerator(shifted, "Shift+CommandOrControl+Plus", false)
+    ).toBeTruthy();
+    expect(
+      pressesAccelerator(keypad, "Shift+CommandOrControl+Plus", false)
+    ).toBeFalsy();
   });
 });
 

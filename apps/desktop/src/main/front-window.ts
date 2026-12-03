@@ -1,6 +1,7 @@
 import path from "node:path";
 
-import { rect } from "@shared/geometry";
+import { CODE_EDITORS, codeEditor, codePlace } from "@shared/code-editors";
+import { rect, workAreaOf } from "@shared/geometry";
 import type { Rect } from "@shared/geometry";
 import {
   APP_NAME_MAX,
@@ -10,7 +11,6 @@ import {
 } from "@shared/shelf";
 import type { ItemContext } from "@shared/shelf";
 import { desktopLink, isAppLink, t3Thread, webUrl } from "@shared/web-source";
-import { withoutAppName } from "@shared/window-title";
 import { app, screen, systemPreferences } from "electron";
 import type { Rectangle } from "electron";
 import { activeWindow } from "get-windows";
@@ -18,9 +18,13 @@ import { activeWindow } from "get-windows";
 import { gatedLookups } from "./chat-lookups";
 import type { ChatLookups } from "./chat-lookups";
 import { chatGptThreadLink } from "./codex-threads";
-import { readWebAreas } from "./page-address";
-import type { WebArea } from "./page-address";
+import { E2E_EDITORS } from "./e2e-log";
+import { NO_WINDOW, readFocusedWindow } from "./page-address";
+import type { FocusedWindow, WebArea } from "./page-address";
 import { t3ThreadTitle } from "./t3-threads";
+import { isTaskbarWindow } from "./taskbar-window";
+import type { FrontKind } from "./tray-menu";
+import { documentPath } from "./window-origin";
 
 /** The id of the window in front, to tell whether focus moved; null when it can't be read. */
 export const frontWindowId = async (): Promise<number | null> => {
@@ -38,6 +42,7 @@ export const frontWindowId = async (): Promise<number | null> => {
 };
 
 export interface FrontWindow {
+  /** Null for a window on no display, as a minimized one in front on Windows: there is nothing to dock beside. */
   readonly bounds: Rect<"screen"> | null;
   readonly context: ItemContext | null;
   /** One of Inset's own windows is in front, so there is nothing new to dock to. */
@@ -66,6 +71,43 @@ const isWindowsShell = (title: string, owner: string): boolean =>
   process.platform === "win32" &&
   path.win32.basename(owner).toLowerCase() === "explorer.exe" &&
   (title === "Program Manager" || title.trim() === "");
+
+/**
+ * Windows: what has the focus, the taskbar or the hidden icons' flyout
+ * (opened from it) or any other window, a File Explorer folder included;
+ * null where nothing is in front or this isn't Windows.
+ */
+export const frontKind = async (): Promise<FrontKind | null> => {
+  if (process.platform !== "win32") {
+    return null;
+  }
+
+  try {
+    const front = await activeWindow();
+
+    if (front === undefined) {
+      return null;
+    }
+
+    const { height, width, x, y } = toDip(front.bounds);
+
+    const shell = isTaskbarWindow(
+      {
+        bounds: rect<"screen">(x, y, width, height),
+        ownerPath: front.owner.path,
+        title: front.title,
+      },
+      screen.getAllDisplays().map(({ bounds, workArea }) => ({
+        bounds,
+        workArea,
+      }))
+    );
+
+    return shell ? "shell" : "other";
+  } catch {
+    return null;
+  }
+};
 
 /** Only web pages and pages opened from a file are kept as links. */
 const pageUrl = (url: string | undefined): string | null => {
@@ -134,25 +176,31 @@ const sourceContext = async (
       ? await lookups.chatGptLink(title)
       : null);
 
-  return fitted({ app: window.app, appLink: openable(found), title, url });
+  return fitted({ ...window, appLink: openable(found), title, url });
 };
 
-/** The pages a window shows: its web areas, read with `pid`, and the page the copied text came from. */
-const pageAreas = async (
+/** What a window shows: its document and web areas, read with `pid`, and the page the copied text came from. */
+const shownBy = async (
   pid: number | null,
   copiedFrom: Promise<string | null> | undefined
-): Promise<readonly WebArea[]> => {
-  const [tree, copied] = await Promise.all([
-    pid === null ? [] : readWebAreas(pid),
+): Promise<FocusedWindow> => {
+  const [read, copied] = await Promise.all([
+    pid === null ? NO_WINDOW : readFocusedWindow(pid),
     copiedFrom ?? null,
   ]);
 
-  return copied === null ? tree : [...tree, { title: "", url: copied }];
+  return copied === null
+    ? read
+    : { ...read, areas: [...read.areas, { title: "", url: copied }] };
 };
+
+/** The editors main knows: the registry, and the desktop test's stand-in under its log. */
+export const EDITORS = [...CODE_EDITORS, ...E2E_EDITORS];
 
 /**
  * The window in front, read before Inset takes focus: its bounds for docking,
- * and the app, window title and browser page as an item's source. It asks
+ * and the app, window title and browser page as an item's source, with the
+ * file a code editor shows on macOS. It asks
  * only for what is already granted, so it never prompts: the title needs
  * Screen Recording, the page address needs Accessibility. Chrome, Safari and
  * their kin also need the user's one-time consent to Automation; with
@@ -164,6 +212,11 @@ const pageAreas = async (
 export const frontWindow = async (
   options: {
     readonly page?: boolean;
+    /**
+     * False reads only the app, title and bounds: no Apple Event, so never a
+     * consent prompt. Recall's cheap read, src/main/front-watch.ts.
+     */
+    readonly address?: boolean;
     /** The page the copied selection came from, known once the copy is read. */
     readonly copiedFrom?: Promise<string | null>;
     /** The user allowed reading other apps' chat files (T3 Code, ChatGPT) for titles and links; off when left out. */
@@ -175,7 +228,7 @@ export const frontWindow = async (
       !isMac || systemPreferences.isTrustedAccessibilityClient(false);
 
     const front = await activeWindow({
-      accessibilityPermission: trusted,
+      accessibilityPermission: trusted && options.address !== false,
       screenRecordingPermission:
         !isMac ||
         systemPreferences.getMediaAccessStatus("screen") === "granted",
@@ -194,32 +247,50 @@ export const frontWindow = async (
     }
 
     const { height, width, x, y } = toDip(front.bounds);
+    const bounds = rect<"screen">(x, y, width, height);
+
+    const onDisplay =
+      workAreaOf(
+        bounds,
+        screen.getAllDisplays().map(({ workArea }) => workArea)
+      ) !== null;
 
     const owner = orNull(front.owner.name);
 
-    const areas =
+    const shown =
       options.page === true
-        ? await pageAreas(
+        ? await shownBy(
             isMac && trusted ? front.owner.processId : null,
             options.copiedFrom
           )
         : null;
 
+    // As the window has it: the shelf cleans a title where it shows or compares it, src/shared/window-title.ts.
+    const title = orNull(front.title);
+
+    const document =
+      shown === null || shown.document === null
+        ? null
+        : documentPath(shown.document);
+
     const context = await sourceContext(
       {
         app: owner,
-        title: orNull(isMac ? front.title : withoutAppName(front.title, owner)),
+        code: codePlace(codeEditor(owner, EDITORS), document, title, owner),
+        title,
         url: "url" in front ? pageUrl(front.url) : null,
       },
-      areas,
+      shown?.areas ?? null,
       gatedLookups(options.chatLookups === true, {
-        chatGptLink: chatGptThreadLink,
+        // A caption read at capture: only Windows adds ChatGPT's name to it.
+        chatGptLink: async (caption) =>
+          await chatGptThreadLink(caption, process.platform === "win32"),
         t3Title: t3ThreadTitle,
       })
     );
 
     return {
-      bounds: width > 0 && height > 0 ? rect(x, y, width, height) : null,
+      bounds: onDisplay ? bounds : null,
       context,
       own: false,
     };

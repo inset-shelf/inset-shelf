@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { settingsBridge } from "@/shared/bridge";
+import { useLocalKeys } from "@/shared/keys";
 import { isMac, isWindows } from "@/shared/platform";
 import { usePushedView } from "@/shared/use-pushed-view";
 import { WindowHeader, WindowTitle } from "@/shared/window-header";
@@ -165,6 +166,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const tipsId = useId();
   const chatId = useId();
   const channelId = useId();
+  const recallId = useId();
   const { settings } = view;
   const header = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -299,6 +301,21 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
               />
             </Row>
           </Group>
+          <Group title="Recall">
+            <Row
+              label="Show items from the window in front"
+              labelFor={recallId}
+              note={`A small pill when you return to a window, page or repo that open items came from.${isMac ? " Needs Screen Recording or Accessibility." : ""}`}
+            >
+              <Switch
+                checked={settings.recall}
+                id={recallId}
+                onCheckedChange={(checked) => {
+                  api.update({ recall: checked });
+                }}
+              />
+            </Row>
+          </Group>
           {isMac ? (
             <Group title="Permissions">
               {PERMISSIONS.map(({ label, note, pane }) => (
@@ -395,8 +412,15 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   );
 };
 
+const close = (): void => {
+  api.close();
+};
+
 export const SettingsApp = () => {
   const view = usePushedView<SettingsView | null>(load, subscribe, null);
+
+  // Esc closes the window as its × does; an open menu in it closes first.
+  useLocalKeys({ onEscape: close });
 
   return view === null ? null : <SettingsForm view={view} />;
 };

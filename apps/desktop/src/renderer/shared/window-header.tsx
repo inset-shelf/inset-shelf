@@ -24,12 +24,15 @@ export const WindowHeader = ({
   </header>
 );
 
-/** The window's name: centred like a Mac window's, at the left as a Windows title is. */
+/**
+ * The window's name, cut to one line: centred like a Mac window's, clear of
+ * the traffic lights at both ends, or at the left as a Windows title is.
+ */
 export const WindowTitle = ({ children }: { readonly children: ReactNode }) => (
   <h1
     className={cn(
-      "pointer-events-none text-sm font-medium",
-      isMac ? "absolute inset-x-0 text-center" : "mr-auto min-w-0 truncate"
+      "pointer-events-none min-w-0 truncate text-sm leading-tight font-medium",
+      isMac ? "absolute inset-x-20 text-center" : "mr-auto"
     )}
   >
     {children}

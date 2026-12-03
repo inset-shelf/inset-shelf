@@ -1,14 +1,15 @@
 import { cn } from "@inset/ui/lib/utils";
 import type {
   AddMenuShortcuts,
-  AttachResult,
+  ComposerAttachResult,
   ComposerAttachment,
   DetailField,
   NoteResult,
   NoteSection,
   SectionSummary,
+  ShelfHere,
 } from "@shared/contracts";
-import { ATTACHMENTS_MAX } from "@shared/contracts";
+import { ATTACHMENTS_MAX } from "@shared/shelf";
 import type { ItemId, SectionId } from "@shared/shelf";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
@@ -19,8 +20,10 @@ import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { coach } from "@/tutorial/anchors";
 
+import { HereNoteChip, noteHere } from "./from-here";
 import type { MarkdownFieldHandle } from "./markdown-field";
 import type { AddActions } from "./menus";
+import { mergeDraft } from "./merge-draft";
 import { settleNote } from "./settle-note";
 import type { NoteState } from "./settle-note";
 import { keysText, useShortcuts } from "./use-shortcuts";
@@ -28,7 +31,7 @@ import { keysText, useShortcuts } from "./use-shortcuts";
 const api = shelfBridge();
 
 /** The picture, or why there is none; a page that lost main meanwhile says so too. */
-const shootIntoField = async (): Promise<AttachResult> => {
+const shootIntoField = async (): Promise<ComposerAttachResult> => {
   try {
     return await api.takeScreenshot();
   } catch {
@@ -70,17 +73,19 @@ export interface ComposerHandle extends MarkdownFieldHandle {
   readonly addField: (field: DetailField) => void;
   /** Take Screenshot's keys while the field has focus: the picture waits beside the note. */
   readonly takeScreenshot: () => void;
+  /** A draft handed over to go after what the field holds (Quick Capture's Open Shelf). */
+  readonly addDraft: (text: string) => void;
 }
 
 export interface ComposerProps {
   readonly sectionName: string;
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
-  /** Held by the shelf as Markdown, so it can clear the field once a note is added. */
-  readonly text: string;
-  readonly onTextChange: (text: string) => void;
-  /** A note with words alone, for the section new items go to. */
-  readonly onSubmit: (text: string) => void;
+  /**
+   * A note with words alone, for the section new items go to. `here`: the opening the from-here
+   * chip showed for, so the note goes with that window.
+   */
+  readonly onSubmit: (text: string, here: number | undefined) => void;
   /**
    * A note saved by main, with details, pictures or its own section. `revealed`: the shelf shows it;
    * otherwise it went to another section and the shelf stays where it is.
@@ -105,6 +110,9 @@ export interface ComposerProps {
   >;
   /** Kept mounted while details show, so a half-typed note survives. */
   readonly hidden?: boolean;
+  /** The window the shelf opened beside; its chip shows while the list is `filtering` to its items. */
+  readonly here: ShelfHere | null | undefined;
+  readonly filtering: boolean;
 }
 
 /**
@@ -112,27 +120,39 @@ export interface ComposerProps {
  * Capture, inline. Return adds the note, ⇧↩ adds a line, and "#" picks the
  * section this note goes to, shown as a chip at the start of the field.
  * The "+" attaches files, takes a screenshot that waits beside the note, and
- * adds a Description, Next Steps or a Due date to save with it.
+ * adds a Description, Next Steps or a Due date to save with it. The note
+ * being typed is the composer's own: a keystroke renders the field, never
+ * the list above it.
  */
 export const Composer = ({
   activeSectionId,
   addActions,
+  filtering,
+  here,
   hidden = false,
   onEscape,
   onLeaveUp,
   onProblem,
   onSaved,
   onSubmit,
-  onTextChange,
   ref,
   sectionName,
   sections,
-  text,
 }: ComposerProps) => {
   const field = useRef<MarkdownFieldHandle>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const keys = useShortcuts();
   const fields = useComposerDetails();
+  // Markdown, so the field can be cleared once a note is added.
+  const [text, setText] = useState("");
+  // The opening whose chip × took off; the list showing everything again brings it back.
+  const [dismissed, setDismissed] = useState<number | null>(null);
+
+  if (!filtering && dismissed !== null) {
+    setDismissed(null);
+  }
+
+  const from = noteHere(here, filtering, dismissed);
 
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
     []
@@ -198,6 +218,9 @@ export const Composer = ({
   };
 
   useImperativeHandle(ref, () => ({
+    addDraft: (incoming) => {
+      setText((current) => mergeDraft(current, incoming));
+    },
     addField,
     element: () => field.current?.element() ?? null,
     focus: () => {
@@ -212,7 +235,7 @@ export const Composer = ({
     const settled = settleNote(sent, live.current);
 
     if (settled.text !== null) {
-      onTextChange(settled.text);
+      setText(settled.text);
     }
 
     if (settled.clearDetails) {
@@ -233,8 +256,8 @@ export const Composer = ({
   const submit = (markdown: string): void => {
     // Words alone go the quick way, as ever; details, pictures or a section of its own need main.
     if (!fields.filled && attachments.length === 0 && noteSection === null) {
-      onSubmit(markdown);
-      onTextChange("");
+      onSubmit(markdown, from?.seq);
+      setText("");
 
       return;
     }
@@ -258,6 +281,7 @@ export const Composer = ({
       const result = await saveNote({
         ...fields.details,
         attachments: sent.attachments,
+        here: from?.seq,
         reveal,
         section: noteSection,
         text: markdown,
@@ -321,6 +345,17 @@ export const Composer = ({
         ariaLabel={`New note in ${noteSectionLabel(sections, noteSection, sectionName)}`}
         attachments={attachments}
         editorClassName="max-h-32 overflow-y-auto"
+        fieldEnd={
+          from === null ? null : (
+            <HereNoteChip
+              here={from}
+              onRemove={() => {
+                setDismissed(from.seq);
+                field.current?.focus();
+              }}
+            />
+          )
+        }
         fieldRef={field}
         defaultSectionId={activeSectionId}
         layout="inline"
@@ -343,7 +378,7 @@ export const Composer = ({
           );
         }}
         onSubmit={submit}
-        onTextChange={onTextChange}
+        onTextChange={setText}
         placeholder={
           attachments.length > 0
             ? "Add a note or press ↩ to save…"

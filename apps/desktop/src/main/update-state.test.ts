@@ -183,7 +183,7 @@ describe(updateTransition, () => {
       message: "code signature invalid",
     });
     expect(updateNotice(downloaded, failed)).toBe(
-      "Couldn’t install the update: code signature invalid"
+      "Couldn’t install the update: code signature invalid."
     );
   });
 
@@ -349,8 +349,26 @@ describe(updateNotice, () => {
       "Version 0.1.901 is available. Choose Download Update in the menu."
     );
     expect(updateNotice(checking, { kind: "error", message: "offline" })).toBe(
-      "Couldn’t check for updates: offline"
+      "Couldn’t check for updates: offline."
     );
+  });
+
+  it("ends a failed check's notice with one full stop", () => {
+    expect(
+      updateNotice(checking, {
+        kind: "error",
+        message:
+          "this copy came from a zip. Install it with the Setup file to get updates",
+      })
+    ).toBe(
+      "Couldn’t check for updates: this copy came from a zip. Install it with the Setup file to get updates."
+    );
+    expect(
+      updateNotice(checking, {
+        kind: "error",
+        message: "Code signature did not match.",
+      })
+    ).toBe("Couldn’t check for updates: Code signature did not match.");
   });
 
   it("reports a failed download", () => {
@@ -359,7 +377,7 @@ describe(updateNotice, () => {
         { kind: "downloading", percent: 5, version: "0.1.901" },
         { kind: "error", message: "offline" }
       )
-    ).toBe("Couldn’t download the update: offline");
+    ).toBe("Couldn’t download the update: offline.");
   });
 
   it("stays quiet about steps that need no answer", () => {

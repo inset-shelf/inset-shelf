@@ -46,8 +46,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures before one Save; the first picture takes the note as its caption. You can also add a caption and section on the screenshot preview."
-          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures before one Save; the first picture takes the note as its caption. You can also add a caption and section on the screenshot preview.",
+          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures first. One Save makes one item holding your note and every picture. You can also add a caption and section on the screenshot preview."
+          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures first. One Save makes one item holding your note and every picture. You can also add a caption and section on the screenshot preview.",
         title: "Screenshots and files",
       },
       {

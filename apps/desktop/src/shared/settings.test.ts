@@ -24,6 +24,13 @@ describe(readSettings, () => {
     expect(readSettings("{ broken")).toStrictEqual(DEFAULT_SETTINGS);
   });
 
+  it("turns recall on for settings saved before it existed, and keeps it off once turned off", () => {
+    expect(
+      readSettings(JSON.stringify({ markDoneOnCopy: true })).recall
+    ).toBeTruthy();
+    expect(readSettings(JSON.stringify({ recall: false })).recall).toBeFalsy();
+  });
+
   it("leaves chat lookups and screenshot cards off for a new install", () => {
     expect(readSettings(null)).toMatchObject({
       chatLookups: false,
@@ -44,6 +51,7 @@ describe(readSettings, () => {
       chatLookups: false,
       iconIn: "dock",
       markDoneOnCopy: true,
+      recall: true,
       screenshotCards: true,
       shortcuts: {},
       updateChannel: null,

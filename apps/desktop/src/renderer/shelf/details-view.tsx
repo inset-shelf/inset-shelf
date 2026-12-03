@@ -1,46 +1,55 @@
+import type { File01Icon } from "@hugeicons/core-free-icons";
 import {
   AppWindowIcon,
+  ArrowDown02Icon,
   ArrowLeft01Icon,
+  Attachment01Icon,
+  ArrowUp02Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
   Cancel01Icon,
   CheckListIcon,
-  File01Icon,
+  Folder01Icon,
   Location01Icon,
   MoreHorizontalIcon,
-  PaintBrush01Icon,
   PlusSignIcon,
-  StickyNote01Icon,
   TextAlignLeftIcon,
-  TextIcon,
+  Unlink03Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button, buttonVariants } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { isCodeCapture } from "@shared/code-editors";
 import type { DetailField, ShelfView } from "@shared/contracts";
 import { dateText, dueChipText } from "@shared/due";
-import { insetUrl } from "@shared/inset-url";
+import {
+  attachmentName,
+  entryName,
+  firstPicture,
+  hasWords,
+} from "@shared/entry";
+import { showFileAction } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
   sourceLines,
   STEP_TEXT_MAX,
-  TEXT_MAX,
-  TITLE_MAX,
   withPinLabel,
 } from "@shared/shelf";
 import type {
-  FileItem,
-  ImageItem,
+  Attachment,
+  AttachmentId,
+  Pin,
   ShelfItem,
   ShelfOp,
   Step,
-  TextItem,
   WindowRef,
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { appName, windowName } from "@shared/window-title";
+import { use, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -50,29 +59,47 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { IN_PLACE, Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { PinGlyph, PinMarker } from "@/shared/pin-marker";
+import { TOOLTIP_MAX, Truncated, tooltipText, useCut } from "@/shared/clamp";
+import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
 
-import { LinkList, SourceLine } from "./item-card";
+import {
+  AttachmentCount,
+  AttachmentGrid,
+  AttachMenuItems,
+  labelledPicture,
+  selectedAttachment,
+  sourceFile,
+} from "./attachment-strip";
+import type { AttachmentAdders, AttachmentHandlers } from "./attachment-strip";
+import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import {
   dueLabel,
   DueMenu,
   dueTone,
   reopenLabel,
-  windowName,
   WindowThumb,
 } from "./item-meta";
-import { TextEditor } from "./item-row";
+import {
+  addWordsLabel,
+  HomeFolder,
+  LinkList,
+  SourceLine,
+  TextEditor,
+} from "./item-row";
+import { KnownEditors } from "./known-editors";
 import { Markdown } from "./markdown";
+import type { ScreenPoint } from "./markdown-field";
 import type { MenuAnchor } from "./menus";
+import { REACH, STAND_IN } from "./row-look";
+import { tabTarget } from "./tile-tab";
 import { keysText, useShortcuts } from "./use-shortcuts";
 
 /** What ⌘Z in details can bring back. */
@@ -81,8 +108,15 @@ export type DetailsUndo =
   | { readonly kind: "window"; readonly windowId: WindowRef["id"] }
   | {
       readonly kind: "pinLabel";
+      /** The picture whose pin it is. */
+      readonly attachmentId: AttachmentId;
       readonly index: number;
       readonly label: string;
+    }
+  | {
+      readonly kind: "attachment";
+      readonly attachmentId: AttachmentId;
+      readonly name: string;
     };
 
 /** A field to open, from the Add menu or a field shortcut; seq makes each request new. */
@@ -102,7 +136,7 @@ export interface DetailsProps {
   readonly now: Date;
   readonly request: FieldRequest | null;
   readonly stepsReset: StepsReset | null;
-  /** The main text (or the note) is being edited: Return. */
+  /** The words are being edited: Return. */
   readonly editing: boolean;
   readonly onBack: () => void;
   readonly onApply: (op: ShelfOp) => void;
@@ -112,25 +146,24 @@ export interface DetailsProps {
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
   readonly onOpenLink: (url?: string) => void;
+  /** Show in Finder or File Explorer: one of the entry's files, at the path it was added from. */
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
   /** All the item's windows when none is given. */
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
-  readonly onOpenImage: () => void;
-  /** The image in the drawing window with the Pin tool picked. */
-  readonly onOpenPins: () => void;
+  /** One of the entry's attachments opened: a picture in the drawing window, `pinMode` with the Pin tool picked, and a file in its app. */
+  readonly onOpenAttachment: (
+    attachmentId: AttachmentId,
+    pinMode: boolean
+  ) => void;
   readonly onMenu: (anchor: MenuAnchor) => void;
   readonly onHide: () => void;
   /** A failed save's banner, under the header. */
   readonly banner: ReactNode;
   /** The last Discard changes: when it is this item's, every field shows what is saved again. */
   readonly discarded: ShelfView["discarded"];
+  readonly attachments: AttachmentHandlers & AttachmentAdders;
 }
-
-const newStep = (): Step => ({
-  done: false,
-  id: crypto.randomUUID(),
-  text: "",
-});
 
 const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 
@@ -146,71 +179,115 @@ const isUndoKey = (event: KeyboardEvent): boolean =>
 /** The card surface the list's items sit on, so details read as the same material. */
 const SURFACE = "border-foreground/10 bg-background/60 rounded-lg border";
 
+/**
+ * The cue on the words at the top of details, in the box their editor takes
+ * (row-look.ts EDITING): their card takes the click and the keyboard, so
+ * the cue answers the card's hover and focus (textarea.tsx EDIT_CUE).
+ */
+const WORDS_CUE = `${REACH} inset-ring-foreground/20 group-hover/words:bg-foreground/5 group-focus-visible/words:bg-foreground/5 transition group-hover/words:inset-ring group-focus-visible/words:inset-ring`;
+
+/** The ring of a part of details that has the keyboard without typing in it. */
+const RING =
+  "focus-visible:ring-ring/50 rounded-lg outline-none focus-visible:ring-3";
+
+/**
+ * A field's place, its card or its row: where the keyboard waits once Return
+ * or Esc leaves the field's text, on the place's stop. Return there types in
+ * the field again, and a second Esc goes back to the list.
+ */
+const place = {
+  className:
+    "has-[[data-place-stop]:focus-visible]:ring-ring/50 rounded-lg has-[[data-place-stop]:focus-visible]:ring-3",
+  "data-field-place": "",
+  onKeyDown: (event: KeyboardEvent<HTMLElement>): void => {
+    if (
+      event.key === "Enter" &&
+      event.target instanceof Element &&
+      event.target.matches("[data-place-stop]")
+    ) {
+      event.preventDefault();
+      event.currentTarget.querySelector("textarea")?.focus();
+    }
+  },
+} as const;
+
+/**
+ * The place's last stop, after its field and buttons, so Tab goes on past
+ * them; the place draws its ring. A screen reader names it for its field, and
+ * pressing it types in the field again.
+ */
+const PlaceStop = ({ field }: { readonly field: string }) => (
+  <button
+    aria-label={`Edit ${field}`}
+    className="sr-only"
+    data-place-stop
+    onClick={(event) => {
+      event.currentTarget
+        .closest("[data-field-place]")
+        ?.querySelector("textarea")
+        ?.focus();
+    }}
+    tabIndex={-1}
+    type="button"
+  />
+);
+
+const leaveField = (field: HTMLElement): void => {
+  field
+    .closest("[data-field-place]")
+    ?.querySelector<HTMLElement>("[data-place-stop]")
+    // The field was just on screen; its stop at the place's end mustn't scroll a long one away.
+    ?.focus({ preventScroll: true });
+};
+
+/** One typed-in field on its card, its words in line with the item's own at the top of details. */
+const FieldBox = ({
+  children,
+  field,
+}: {
+  readonly children: ReactNode;
+  readonly field: string;
+}) => (
+  <div {...place} className={cn(SURFACE, place.className, "p-1.5")}>
+    {children}
+    <PlaceStop field={field} />
+  </div>
+);
+
+/** What a part of details takes to put its stops in a Tab order of its caller's. */
+interface TabKeys {
+  readonly ref: RefObject<HTMLElement | null>;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
 /** A labelled part of details; the label is small and quiet, like a section name in the list. */
 const Field = ({
   action,
   children,
   icon,
   label,
+  tab,
 }: {
   readonly label: string;
   readonly icon: typeof File01Icon;
   readonly children: ReactNode;
   readonly action?: ReactNode;
+  readonly tab?: TabKeys;
 }) => (
-  <section aria-label={label} className="flex flex-col gap-1.5">
+  <section {...tab} aria-label={label} className="flex flex-col gap-1.5">
     <div className="flex h-6 items-center gap-1.5">
       <HugeiconsIcon
         className="text-muted-foreground shrink-0"
         icon={icon}
         size={13}
       />
-      <h3 className="text-muted-foreground flex-1 text-xs font-medium">
-        {label}
+      <h3 className="text-muted-foreground min-w-0 flex-1 text-xs font-medium">
+        <Truncated className="block" text={label} />
       </h3>
       {action}
     </div>
     {children}
   </section>
-);
-
-const percent = (value: number, total: number): string =>
-  `${(value / total) * 100}%`;
-
-/** The image, large, with its numbered pins; a double-click opens it to annotate. */
-const ImagePreview = ({
-  item,
-  onOpenImage,
-}: {
-  readonly item: ImageItem;
-  readonly onOpenImage: () => void;
-}) => (
-  <button
-    aria-label="Annotate this image"
-    className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative block w-full overflow-hidden rounded-lg outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:ring-1 after:ring-inset focus-visible:ring-3"
-    onClick={onOpenImage}
-    title="Annotate and place pins"
-    type="button"
-  >
-    <img
-      alt={item.title ?? item.note}
-      className="block h-auto w-full"
-      draggable={false}
-      height={item.image.heightPx}
-      src={insetUrl.attachment(item.image.file)}
-      width={item.image.widthPx}
-    />
-    {item.pins.map((pin, index) => (
-      <PinMarker
-        height={20}
-        // oxlint-disable-next-line react/no-array-index-key -- a pin's place is its number.
-        key={index}
-        left={percent(pin.x, item.image.widthPx)}
-        number={index + 1}
-        top={percent(pin.y, item.image.heightPx)}
-      />
-    ))}
-  </button>
 );
 
 /**
@@ -226,7 +303,6 @@ const AutoText = ({
   onEdited,
   onSave,
   placeholder,
-  rows = 2,
   value,
 }: {
   readonly value: string;
@@ -238,7 +314,6 @@ const AutoText = ({
   /** Focus left after the text changed: what it held when focus came in. */
   readonly onEdited?: (before: string) => void;
   readonly autoFocus?: boolean;
-  readonly rows?: number;
 }) => {
   const [text, setText] = useState(value);
   const [saved, setSaved] = useState(value);
@@ -260,7 +335,7 @@ const AutoText = ({
     }
   }, [autoFocus]);
 
-  // Return ends a one-line field; Escape leaves any field, so the next Escape goes back.
+  // Return ends a one-line field; Escape leaves any field for its place, so the next Escape goes back.
   const onKeyDown = (
     event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>
   ): void => {
@@ -270,7 +345,7 @@ const AutoText = ({
     ) {
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.blur();
+      leaveField(event.currentTarget);
     }
   };
 
@@ -285,8 +360,13 @@ const AutoText = ({
       }
     },
     onChange: (event: { readonly target: { readonly value: string } }) => {
-      setText(event.target.value);
-      onSave(event.target.value);
+      // A one-line text stays one line, even when a pasted text has breaks.
+      const typed = multiline
+        ? event.target.value
+        : event.target.value.replaceAll(/\s*\n\s*/gu, " ");
+
+      setText(typed);
+      onSave(typed);
     },
     onFocus: () => {
       before.current = text;
@@ -298,7 +378,8 @@ const AutoText = ({
     value: text,
   };
 
-  return multiline ? <Textarea {...props} rows={rows} /> : <Input {...props} />;
+  // Read as text until typed in. A one-line text wraps as it grows, so a long pin label shows whole.
+  return <Textarea {...props} variant="inPlace" />;
 };
 
 /**
@@ -308,6 +389,8 @@ const AutoText = ({
  */
 const StepsEditor = ({
   focusSeq,
+  goesWhenLeft,
+  newStep,
   onChange,
   onRemoved,
   onUndo,
@@ -316,11 +399,62 @@ const StepsEditor = ({
   readonly steps: readonly Step[];
   /** Changes when the last step should take focus. */
   readonly focusSeq: number;
+  /** The step goes once focus leaves its row for good: not to its own checkbox or ×, nor only out of the window. */
+  readonly goesWhenLeft: (step: Step) => boolean;
+  readonly newStep: () => Step;
   readonly onChange: (steps: readonly Step[]) => void;
   readonly onRemoved: (step: Step, index: number) => void;
   readonly onUndo: () => boolean;
 }) => {
   const refs = useRef(new Map<string, HTMLTextAreaElement>());
+  // Rows a press took focus from: they go once the press is done, so what was pressed is still under the pointer when it is released.
+  const pressing = useRef(false);
+  const leftDuringPress = useRef<{ id: string; row: Element }[]>([]);
+
+  // The step as it is now: words typed in during the press keep it.
+  const leave = useEffectEvent((id: string) => {
+    const step = steps.find((other) => other.id === id);
+
+    if (step !== undefined && goesWhenLeft(step)) {
+      onChange(steps.filter((other) => other.id !== id));
+    }
+  });
+
+  useEffect(() => {
+    const down = (): void => {
+      pressing.current = true;
+    };
+
+    const up = (): void => {
+      const left = leftDuringPress.current;
+
+      pressing.current = false;
+      leftDuringPress.current = [];
+
+      if (left.length > 0) {
+        // The click comes after the release, so the rows go after it.
+        setTimeout(() => {
+          // A row the keyboard went back to during the press stays.
+          for (const { id, row } of left) {
+            if (!row.contains(document.activeElement)) {
+              leave(id);
+            }
+          }
+        }, 0);
+      }
+    };
+
+    document.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+
   // The step to focus once the next render has it on screen.
   const focusTarget = useRef<string | null>(null);
   // data-step-removed marks a removal not yet followed by typing: ⌘Z in a step
@@ -424,19 +558,56 @@ const StepsEditor = ({
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.blur();
+
+      // A step that goes as it is left hands the keyboard to Add step, which made it; any other waits on its row.
+      if (goesWhenLeft(step)) {
+        event.currentTarget
+          .closest("section")
+          ?.querySelector<HTMLElement>("[data-add-step]")
+          ?.focus();
+      } else {
+        leaveField(event.currentTarget);
+      }
     }
   };
 
   // The circle, the words and the × each sit in a box one line tall (h-7), so they share a centre line, typed in or not.
   return (
-    <ul className={cn(SURFACE, "flex flex-col px-2 py-1.5")} ref={listRef}>
+    <ul
+      className={cn(SURFACE, "flex flex-col px-2 py-1.5 empty:hidden")}
+      ref={listRef}
+    >
       {steps.map((step, index) => (
-        <li className="group/step flex items-start gap-2" key={step.id}>
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the row only hears focus leave it, and Return on it types in its step again; its checkbox, words and × take the other keys.
+        <li
+          {...place}
+          className={cn(place.className, "group/step flex items-start gap-2")}
+          key={step.id}
+          onBlur={(event) => {
+            if (
+              goesWhenLeft(step) &&
+              document.hasFocus() &&
+              !(
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              )
+            ) {
+              if (pressing.current) {
+                leftDuringPress.current.push({
+                  id: step.id,
+                  row: event.currentTarget,
+                });
+              } else {
+                onChange(steps.filter((other) => other.id !== step.id));
+              }
+            }
+          }}
+        >
           <span className="flex h-7 shrink-0 items-center">
+            {/* Named by its words, as in the open row, and checked or not says the rest; a step not typed yet goes by its number. */}
             <Checkbox
               aria-label={
-                step.done ? "Mark step as not done" : "Mark step as done"
+                step.text.trim() === "" ? `Step ${index + 1}` : step.text
               }
               checked={step.done}
               onCheckedChange={() => {
@@ -450,10 +621,10 @@ const StepsEditor = ({
               }}
             />
           </span>
-          <textarea
+          <Textarea
             aria-label={`Step ${index + 1}`}
             className={cn(
-              "placeholder:text-muted-foreground focus-visible:ring-ring/50 focus-visible:bg-foreground/[0.04] field-sizing-content min-h-7 min-w-0 flex-1 resize-none rounded-md bg-transparent px-1.5 py-1 text-sm leading-5 outline-none focus-visible:ring-3",
+              "min-w-0 flex-1",
               step.done && "text-muted-foreground line-through"
             )}
             maxLength={STEP_TEXT_MAX}
@@ -479,6 +650,7 @@ const StepsEditor = ({
               }
             }}
             value={step.text}
+            variant="inPlace"
           />
           <span className="flex h-7 shrink-0 items-center opacity-0 transition-opacity group-focus-within/step:opacity-100 group-hover/step:opacity-100">
             <Button
@@ -492,6 +664,7 @@ const StepsEditor = ({
               <HugeiconsIcon icon={Cancel01Icon} />
             </Button>
           </span>
+          <PlaceStop field={`Step ${index + 1}`} />
         </li>
       ))}
     </ul>
@@ -514,13 +687,16 @@ const windowWhere = (window: WindowRef): string => {
     return window.document.split(/[/\\]/u).at(-1) ?? window.document;
   }
 
-  return window.app ?? "";
+  return appName(window.app) ?? "";
 };
 
 const windowPlace = (window: WindowRef): string =>
-  [window.app ?? "", windowWhere(window)]
+  [appName(window.app) ?? "", windowWhere(window)]
     .filter((part, at, all) => part !== "" && all.indexOf(part) === at)
     .join(" · ");
+
+/** One line, as a window's description reads: a pasted text's breaks become spaces. */
+const oneLine = (text: string): string => text.replaceAll(/\s*\n\s*/gu, " ");
 
 /**
  * A window's description as words, or a quiet + Description when it has
@@ -542,7 +718,7 @@ const WindowDescription = ({
   // Return and Esc hand focus back to the words; a click elsewhere keeps it where it went.
   const refocus = useRef(false);
   const shown = useRef<HTMLButtonElement>(null);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (editing) {
@@ -553,23 +729,33 @@ const WindowDescription = ({
     }
   }, [editing]);
 
-  const line = "-mx-1.5 min-h-6 rounded-md px-1.5 text-sm";
-
   if (editing) {
     return (
-      <input
+      <Textarea
         aria-label={`Description of ${name}`}
-        className={cn(
-          line,
-          "placeholder:text-muted-foreground focus-visible:ring-ring/50 bg-foreground/[0.04] h-6 min-w-0 outline-none focus-visible:ring-3"
-        )}
         defaultValue={value}
         maxLength={DESCRIPTION_MAX}
         onBlur={() => {
           setEditing(false);
         }}
         onChange={(event) => {
-          onSave(event.target.value);
+          // Text dropped in, which onPaste doesn't see, goes to one line here.
+          const typed = oneLine(event.target.value);
+
+          if (typed !== event.target.value) {
+            event.target.value = typed;
+          }
+
+          onSave(typed);
+        }}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData("text/plain");
+
+          if (pasted.includes("\n")) {
+            event.preventDefault();
+            // oxlint-disable-next-line typescript/no-deprecated -- insertText is the browser's own edit, so the caret ends after it and Undo takes it back.
+            document.execCommand("insertText", false, oneLine(pasted));
+          }
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) {
@@ -593,6 +779,7 @@ const WindowDescription = ({
         }}
         placeholder="What this window shows"
         ref={field}
+        variant="inPlace"
       />
     );
   }
@@ -605,7 +792,7 @@ const WindowDescription = ({
   return value === "" ? (
     <Button
       aria-label={`Add a description of ${name}`}
-      className="-ml-1.5 self-start"
+      className="self-start"
       onClick={edit}
       ref={shown}
       size="xs"
@@ -617,10 +804,10 @@ const WindowDescription = ({
   ) : (
     <button
       aria-label={`${value}. Edit the description of ${name}`}
+      // The field's own look, so a click turns the words into it without a move.
       className={cn(
-        line,
-        // Focus tints the words as hover does; a ring would read as the field again.
-        "hover:bg-muted focus-visible:bg-muted dark:hover:bg-muted/50 dark:focus-visible:bg-muted/50 self-start text-left break-words outline-none"
+        IN_PLACE,
+        "text-left break-words whitespace-pre-wrap outline-none focus-visible:outline-hidden"
       )}
       onClick={edit}
       ref={shown}
@@ -660,8 +847,8 @@ const WindowRow = ({
   };
 
   return (
-    <li className="flex flex-col gap-1.5">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <li className="group/window relative flex flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2.5 px-1.5 pt-1.5">
         <button
           aria-label={`${reopen}: ${name}`}
           className="focus-visible:ring-ring/50 shrink-0 rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
@@ -670,12 +857,20 @@ const WindowRow = ({
         >
           <WindowThumb className="h-9 w-14" window={window} />
         </button>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <p className="truncate text-sm leading-tight font-medium">{name}</p>
-          <p className="text-muted-foreground truncate text-xs">
-            {windowPlace(window)}
-          </p>
+        {/* The name ends where the actions begin. */}
+        <div className="flex min-w-0 flex-1 flex-col pr-17">
+          <Truncated
+            className="text-sm leading-tight font-medium"
+            text={name}
+          />
+          <Truncated
+            className="text-muted-foreground text-xs"
+            text={windowPlace(window)}
+          />
         </div>
+      </div>
+      {/* Quiet at rest, so they are seen without competing with the name, yet at 3:1 or more; full on hover, or while the keyboard or a menu is on them. */}
+      <div className="absolute top-1.5 right-1.5 flex h-9 items-center gap-0.5 opacity-55 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -706,6 +901,7 @@ const WindowRow = ({
                 move(index - 1);
               }}
             >
+              <HugeiconsIcon icon={ArrowUp02Icon} />
               Move Up
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -714,6 +910,7 @@ const WindowRow = ({
                 move(index + 1);
               }}
             >
+              <HugeiconsIcon icon={ArrowDown02Icon} />
               Move Down
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -728,12 +925,14 @@ const WindowRow = ({
               }}
               variant="destructive"
             >
+              <HugeiconsIcon icon={Unlink03Icon} />
               Remove
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="flex min-w-0 flex-col pl-16.5">
+      {/* At the card's own inset, as a field on its own card is: its words line up with the picture. */}
+      <div className="flex min-w-0 flex-col">
         <WindowDescription
           name={name}
           onSave={(description) => {
@@ -751,269 +950,408 @@ const WindowRow = ({
   );
 };
 
-/** The pins, right under the image they mark, each with an optional label: "1 · label". */
+/** The pins, right under the image they mark, each with an optional label typed in place: "1 · label". A double-click on the picture's tile moves them. */
 const PinLabels = ({
-  item,
-  onApply,
-  onOpenPins,
-  onUndoable,
+  label,
+  onEdited,
+  onSave,
+  pins,
+  tab,
 }: {
-  readonly item: ImageItem;
-  readonly onApply: (op: ShelfOp) => void;
-  readonly onOpenPins: () => void;
-  readonly onUndoable: (undo: DetailsUndo) => void;
+  readonly pins: readonly Pin[];
+  readonly label: string;
+  readonly onSave: (pins: Pin[]) => void;
+  /** A label typed in, with what it said before, for ⌘Z. */
+  readonly onEdited: (index: number, label: string) => void;
+  readonly tab: TabKeys;
 }) => (
-  <Field
-    action={
-      <Button onClick={onOpenPins} size="xs" variant="quiet">
-        <HugeiconsIcon data-icon="inline-start" icon={PaintBrush01Icon} />
-        Move pins
-      </Button>
-    }
-    icon={Location01Icon}
-    label="Pins"
-  >
+  <Field icon={Location01Icon} label={label} tab={tab}>
     <ol className={cn(SURFACE, "flex flex-col gap-1 p-1.5")}>
-      {item.pins.map((pin, index) => (
+      {pins.map((pin, index) => (
         // A pin has no id: its number and place name it, so a label field never shows another pin's text after a removal.
+        // The pin sits beside a label's first line (h-7, a one-line field's height), however many lines it wraps to.
         <li
-          className="flex items-center gap-2"
+          {...place}
+          className={cn(place.className, "flex items-start gap-2")}
           key={`${index}:${pin.x}:${pin.y}`}
         >
-          <PinGlyph height={18} number={index + 1} />
+          <span className="flex h-7 shrink-0 items-center">
+            <PinGlyph height={18} number={index + 1} />
+          </span>
           <AutoText
             label={`Label for pin ${index + 1}`}
             max={PIN_LABEL_MAX}
             multiline={false}
-            onEdited={(label) => {
-              onUndoable({ index, kind: "pinLabel", label });
+            onEdited={(before) => {
+              onEdited(index, before);
             }}
-            onSave={(label) => {
-              onApply({
-                id: item.id,
-                pins: withPinLabel(item.pins, index, label),
-                type: "setPins",
-              });
+            onSave={(text) => {
+              onSave(withPinLabel(pins, index, text));
             }}
             placeholder={`What pin ${index + 1} marks`}
             value={pin.label ?? ""}
           />
+          <PlaceStop field={`label for pin ${index + 1}`} />
         </li>
       ))}
     </ol>
   </Field>
 );
 
-const FileLine = ({ item }: { readonly item: FileItem }) => (
-  <p
-    className={cn(
-      SURFACE,
-      "flex min-w-0 items-center gap-2 px-3 py-2.5 text-sm"
-    )}
-  >
-    <HugeiconsIcon
-      className="text-muted-foreground shrink-0"
-      icon={File01Icon}
-      size={16}
-    />
-    <span className="truncate">{item.file.name}</span>
-  </p>
-);
+/** What Tab stops at inside a part of details; a field's place stop is one Tab passes over. */
+const tabStopsIn = (part: Element | null): HTMLElement[] =>
+  part === null
+    ? []
+    : [
+        ...part.querySelectorAll<HTMLElement>(
+          'button:not([tabindex="-1"]), textarea'
+        ),
+      ];
 
-type ContentProps = Pick<
+/** Where Tab starts from: after Return or Esc in a label its place stop has the keyboard, and Tab goes on from the label itself. */
+const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
+  back || !target.matches("[data-place-stop]")
+    ? target
+    : (target
+        .closest("[data-field-place]")
+        ?.querySelector<HTMLElement>("textarea") ?? target);
+
+/**
+ * Everything attached to the entry, and under it the pin labels of a
+ * picture: the selected one, else the first with pins (attachment-strip.tsx
+ * labelledPicture), to name in place. Tab goes from a picture's tile to its
+ * labels, then on to the next tile, and from the last tile through the
+ * labels under it to what follows; Shift+Tab goes back the same way
+ * (tile-tab.ts).
+ */
+const AttachmentsField = ({
+  attachments: handlers,
+  item,
+  onApply,
+  onOpenAttachment,
+  onPick,
+  onUndoable,
+  selected,
+}: Pick<
+  DetailsProps,
+  "attachments" | "item" | "onApply" | "onOpenAttachment" | "onUndoable"
+> & {
+  readonly selected: Attachment | null;
+  readonly onPick: (attachment: Attachment) => void;
+}) => {
+  const grid = useRef<HTMLElement>(null);
+  const labels = useRef<HTMLElement>(null);
+  const home = use(HomeFolder);
+
+  if (item.attachments.length === 0) {
+    return null;
+  }
+
+  const pinned = labelledPicture(item, selected);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (
+      event.key !== "Tab" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !(event.target instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    const next = tabTarget(
+      {
+        labels: tabStopsIn(labels.current),
+        pinned: pinned === null ? null : item.attachments.indexOf(pinned),
+        selected: selected === null ? null : item.attachments.indexOf(selected),
+        tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
+          tabStopsIn
+        ),
+        withPins: item.attachments.flatMap((attachment, index) =>
+          attachment.kind === "image" && attachment.pins.length > 0
+            ? [index]
+            : []
+        ),
+      },
+      tabsFrom(event.target, event.shiftKey),
+      event.shiftKey
+    );
+
+    if (next === null) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if ("stop" in next) {
+      next.stop.focus();
+
+      return;
+    }
+
+    const hidden = item.attachments[next.labelsOf];
+
+    if (hidden !== undefined) {
+      // The labels have to be on the page before one of them can take the keyboard.
+      flushSync(() => {
+        onPick(hidden);
+      });
+      tabStopsIn(labels.current)
+        .at(next.end === "last" ? -1 : 0)
+        ?.focus();
+    }
+  };
+
+  return (
+    <>
+      <Field
+        action={<AttachmentCount count={item.attachments.length} />}
+        icon={Attachment01Icon}
+        label="Attachments"
+        tab={{ onKeyDown, ref: grid }}
+      >
+        <AttachmentGrid
+          active={selected?.id ?? null}
+          handlers={{
+            dragOut: handlers.dragOut,
+            open: (attachment) => {
+              onOpenAttachment(attachment.id, false);
+            },
+            remove: (attachment) => {
+              onApply({
+                attachmentId: attachment.id,
+                id: item.id,
+                type: "removeAttachment",
+              });
+              onUndoable({
+                attachmentId: attachment.id,
+                kind: "attachment",
+                name: attachmentName(attachment),
+              });
+            },
+          }}
+          home={home}
+          item={item}
+          onPick={onPick}
+        />
+      </Field>
+      {pinned === null ? null : (
+        <PinLabels
+          label={`Pins on ${attachmentName(pinned)}`}
+          onEdited={(index, label) => {
+            onUndoable({
+              attachmentId: pinned.id,
+              index,
+              kind: "pinLabel",
+              label,
+            });
+          }}
+          onSave={(next) => {
+            onApply({
+              attachmentId: pinned.id,
+              id: item.id,
+              pins: next,
+              type: "setAttachmentPins",
+            });
+          }}
+          pins={pinned.pins}
+          tab={{ onKeyDown, ref: labels }}
+        />
+      )}
+    </>
+  );
+};
+
+/** The entry's words at the top: shown as in the list, edited in place with Return; with none, its name, dimmed, stands in their place. */
+const Content = ({
+  editing,
+  item,
+  onApply,
+  onEdit,
+  onHide,
+  onOpenLink,
+  onStopEditing,
+}: Pick<
   DetailsProps,
   | "editing"
   | "item"
   | "onApply"
   | "onEdit"
-  | "onOpenImage"
-  | "onOpenPins"
+  | "onHide"
   | "onOpenLink"
   | "onStopEditing"
-  | "onUndoable"
->;
+>) => {
+  const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
+  const said = hasWords(item);
+  const code = isCodeCapture(item, use(KnownEditors));
 
-/** A text item is its text: shown as in the list, edited in place with Return. */
-const TextContent = ({
-  editing,
-  item,
-  onApply,
-  onEdit,
-  onOpenLink,
-  onStopEditing,
-}: Omit<ContentProps, "item" | "onOpenImage" | "onOpenPins" | "onUndoable"> & {
-  readonly item: TextItem;
-}) =>
-  editing ? (
-    <TextEditor
-      item={item}
-      onDone={onStopEditing}
-      onSave={(text) => {
-        onApply({ id: item.id, text, type: "editText" });
+  if (editing) {
+    return (
+      // The same card as the words read in, so starting an edit moves nothing.
+      <div className={cn(SURFACE, "px-3 py-2.5")}>
+        <TextEditor
+          caretAt={caretAt}
+          item={item}
+          onDone={onStopEditing}
+          onHide={onHide}
+          onSave={(text) => {
+            onApply({ id: item.id, text, type: "editText" });
+          }}
+        />
+      </div>
+    );
+  }
+
+  return said ? (
+    // A click on the words edits them there, as in the open row; a link still opens. Return and Esc in the editor hand the keyboard back here, where Return edits again (use-shelf-keys.ts).
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Edit in the item menu (Return) edits from the keyboard; the click only says where the caret goes.
+    <div
+      className={cn(SURFACE, RING, "group/words cursor-text px-3 py-2.5")}
+      data-row-keys
+      tabIndex={-1}
+      onClick={(event) => {
+        const point = editPoint(wordsClick(event));
+
+        if (point !== null) {
+          setCaretAt(point);
+          onEdit();
+        }
       }}
-    />
-  ) : (
-    <div className={cn(SURFACE, "px-3 py-2.5")} onDoubleClick={onEdit}>
+    >
       <Markdown
-        className="text-sm leading-snug break-words"
+        className={cn("text-sm leading-snug break-words", WORDS_CUE)}
+        code={code}
         interactive
         onOpenLink={onOpenLink}
         text={item.text}
       />
     </div>
-  );
-
-/** The item's own content at the top: its words, or its image or file with title, pins and note. */
-const Content = (props: ContentProps) => {
-  const { editing, item, onApply, onOpenImage } = props;
-
-  if (item.kind === "text") {
-    return (
-      <TextContent
-        editing={editing}
-        item={item}
-        onApply={onApply}
-        onEdit={props.onEdit}
-        onOpenLink={props.onOpenLink}
-        onStopEditing={props.onStopEditing}
-      />
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      {item.kind === "image" ? (
-        <ImagePreview item={item} onOpenImage={onOpenImage} />
-      ) : (
-        <FileLine item={item} />
+  ) : (
+    <button
+      aria-label={addWordsLabel(item)}
+      className={cn(
+        SURFACE,
+        RING,
+        STAND_IN,
+        "group/words w-full cursor-text px-3 py-2.5 text-left text-sm leading-snug break-words"
       )}
-      <Field icon={TextIcon} label="Title">
-        <AutoText
-          label="Title"
-          max={TITLE_MAX}
-          multiline={false}
-          onSave={(title) => {
-            onApply({ id: item.id, title, type: "setTitle" });
-          }}
-          placeholder="Shown as the main line"
-          value={item.title ?? ""}
-        />
-      </Field>
-      <Field
-        action={
-          <span className="text-muted-foreground/80 text-xs">
-            {item.kind === "image"
-              ? "Copied with the image"
-              : "Copied with the file"}
-          </span>
-        }
-        icon={StickyNote01Icon}
-        label="Caption"
-      >
-        <AutoText
-          autoFocus={editing}
-          key={editing ? "editing" : "note"}
-          label={
-            item.kind === "image"
-              ? "Caption, copied with the image"
-              : "Caption, copied with the file"
-          }
-          max={TEXT_MAX}
-          multiline
-          onSave={(note) => {
-            onApply({ id: item.id, note, type: "editNote" });
-          }}
-          placeholder="A line to paste along with it"
-          rows={1}
-          value={item.note}
-        />
-      </Field>
-      {item.kind === "image" && item.pins.length > 0 ? (
-        <PinLabels
-          item={item}
-          onApply={onApply}
-          onOpenPins={props.onOpenPins}
-          onUndoable={props.onUndoable}
-        />
-      ) : null}
-    </div>
+      data-row-keys
+      onClick={() => {
+        setCaretAt(null);
+        onEdit();
+      }}
+      tabIndex={-1}
+      type="button"
+    >
+      <span className={cn("block", WORDS_CUE)}>{entryName(item)}</span>
+    </button>
   );
 };
 
-const FIELD_LABEL: Readonly<Record<DetailField, string>> = {
-  description: "Description",
-  due: "Due",
-  steps: "Next steps",
-};
+interface FieldSpec {
+  readonly field: DetailField;
+  readonly label: string;
+  readonly holds: (item: ShelfItem) => boolean;
+}
 
-const FIELDS: readonly DetailField[] = ["description", "steps", "due"];
+/** The fields that show once they hold something, in the order details show them and Add to item offers them; until then Add to item offers each. */
+const FIELDS: readonly FieldSpec[] = [
+  {
+    field: "description",
+    holds: (item) => item.description !== "",
+    label: "Description",
+  },
+  {
+    field: "steps",
+    holds: (item) => item.steps.length > 0,
+    label: "Next steps",
+  },
+  {
+    field: "due",
+    holds: (item) => item.due !== null,
+    label: "Due",
+  },
+];
 
 /**
- * The one Add menu, under the fields it adds to, so details read top to
- * bottom: the item, its fields, then Add for the next one.
+ * The one Add menu, after the last part it adds to (Attachments), so
+ * details read top to bottom: the item, its fields, then Add to item for the
+ * next one. A dashed card as wide as the fields, so it reads as the item's,
+ * not as part of the field above it.
  */
 const AddMenu = ({
   addable,
+  attachments,
   item,
   onAdd,
   onLinkWindow,
-  onOpenPins,
-}: Pick<DetailsProps, "item" | "onLinkWindow" | "onOpenPins"> & {
-  readonly addable: readonly DetailField[];
+  onOpenAttachment,
+}: Pick<
+  DetailsProps,
+  "attachments" | "item" | "onLinkWindow" | "onOpenAttachment"
+> & {
+  readonly addable: readonly FieldSpec[];
   readonly onAdd: (field: DetailField) => void;
 }) => {
   // The field picked in Add, opened once the menu has closed, so focus goes to it and not back to Add.
   const chosen = useRef<DetailField | null>(null);
+  const picture = firstPicture(item);
   const keys = useShortcuts();
 
   return (
-    <div className="-mt-2">
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label="Add a field"
-            size="xs"
-            variant="quiet"
-            {...coach("details-add")}
-          >
-            <HugeiconsIcon data-icon="inline-start" icon={PlusSignIcon} />
-            Add
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="min-w-52"
-          onCloseAutoFocus={(event) => {
-            const field = chosen.current;
-
-            if (field !== null) {
-              event.preventDefault();
-              chosen.current = null;
-              onAdd(field);
-            }
-          }}
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          className="w-full justify-start"
+          size="sm"
+          variant="dashed"
+          {...coach("details-add")}
         >
-          {addable.map((field) => (
-            <DropdownMenuItem
-              key={field}
-              onSelect={() => {
-                chosen.current = field;
-              }}
-              shortcut={keys[field] ?? undefined}
-            >
-              {FIELD_LABEL[field]}
-            </DropdownMenuItem>
-          ))}
-          {addable.length > 0 ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuItem onSelect={onLinkWindow}>
-            Link Window…
+          <HugeiconsIcon data-icon="inline-start" icon={PlusSignIcon} />
+          Add to item
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="min-w-52"
+        onCloseAutoFocus={(event) => {
+          const field = chosen.current;
+
+          if (field !== null) {
+            event.preventDefault();
+            chosen.current = null;
+            onAdd(field);
+          }
+        }}
+      >
+        {addable.map((spec) => (
+          <DropdownMenuItem
+            key={spec.field}
+            onSelect={() => {
+              chosen.current = spec.field;
+            }}
+            shortcut={keys[spec.field] ?? undefined}
+          >
+            {spec.label}
           </DropdownMenuItem>
-          {item.kind === "image" ? (
-            <DropdownMenuItem onSelect={onOpenPins}>Add Pins…</DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        ))}
+        {addable.length > 0 ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem onSelect={onLinkWindow}>
+          Link Window…
+        </DropdownMenuItem>
+        {picture === null ? null : (
+          <DropdownMenuItem
+            onSelect={() => {
+              onOpenAttachment(picture.id, true);
+            }}
+          >
+            Add Pins…
+          </DropdownMenuItem>
+        )}
+        <AttachMenuItems adders={attachments} count={item.attachments.length} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -1175,26 +1513,79 @@ const DueField = ({
 const addedText = (item: ShelfItem): string => {
   const created = new Date(item.createdAt);
 
-  const from =
-    item.kind === "text" && item.via === "selection"
-      ? " · from a selection"
-      : "";
+  const from = item.via === "selection" ? " · from a selection" : "";
 
   return `Added ${dateText(created, new Date())}, ${TIME.format(created)}${from}`;
 };
 
-/** Where the item came from and the links copied with it, the source whole (title, app, address); nothing when there are neither. */
+/**
+ * A file's path, or the folder it came from, from home as "~", as a link
+ * that shows the file in Finder or File Explorer. On one line it loses its
+ * start, never its end, and its tooltip then gives it whole.
+ */
+const FolderLink = ({
+  folder,
+  onShow,
+}: {
+  readonly folder: string;
+  readonly onShow: () => void;
+}) => {
+  const action = showFileAction(isMac);
+  const words = useRef<HTMLSpanElement>(null);
+  const cut = useCut(words);
+  const id = useId();
+
+  return (
+    <button
+      aria-describedby={id}
+      aria-label={action}
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs outline-none focus-visible:ring-3"
+      onClick={onShow}
+      title={
+        cut
+          ? `${tooltipText(folder, TOOLTIP_MAX - action.length - 1)}\n${action}`
+          : action
+      }
+      type="button"
+    >
+      <HugeiconsIcon className="shrink-0" icon={Folder01Icon} size={12} />
+      {/* Right to left, the line overflows at its start; the folder inside still reads left to right. */}
+      <span className="truncate text-left" dir="rtl" id={id} ref={words}>
+        <bdi dir="ltr">{folder}</bdi>
+      </span>
+    </button>
+  );
+};
+
+/** Where the item came from (the selected tile's file by its path, which shows it in Finder, else the folder an entry added as files came from), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
+  onShowFile,
+  selected,
 }: {
   readonly item: ShelfItem;
+  readonly selected: Attachment | null;
   readonly onOpenLink: (url?: string) => void;
-}) =>
-  item.context === null &&
-  (item.kind !== "text" || item.links.length === 0) ? null : (
+  readonly onShowFile: (attachmentId: AttachmentId) => void;
+}) => {
+  const file = sourceFile(item, selected, use(HomeFolder));
+
+  return item.context === null &&
+    file === null &&
+    item.links.length === 0 ? null : (
     <Field icon={ArrowUpRight01Icon} label="Source">
       <div className="flex flex-col gap-1">
+        {file === null ? null : (
+          <div className="flex min-w-0">
+            <FolderLink
+              folder={file.shown}
+              onShow={() => {
+                onShowFile(file.attachmentId);
+              }}
+            />
+          </div>
+        )}
         {item.context === null ? null : (
           <div className="flex min-w-0">
             <SourceLine
@@ -1218,12 +1609,17 @@ const SourceField = ({
             ))}
           </ul>
         )}
-        {item.kind === "text" && item.links.length > 0 ? (
-          <LinkList links={item.links} onOpenLink={onOpenLink} />
+        {item.links.length > 0 ? (
+          <LinkList
+            links={item.links}
+            onOpenLink={onOpenLink}
+            sourceUrl={item.context?.url ?? null}
+          />
         ) : null}
       </div>
     </Field>
   );
+};
 
 /** The item's linked windows, each to reopen, describe, move or remove; Reopen all when there are several. */
 const WindowsField = ({
@@ -1252,7 +1648,7 @@ const WindowsField = ({
     icon={AppWindowIcon}
     label="Linked windows"
   >
-    <ul className={cn(SURFACE, "flex flex-col gap-2.5 p-2")}>
+    <ul className={cn(SURFACE, "flex flex-col gap-2 p-1.5")}>
       {item.windows.map((window, index) => (
         <WindowRow
           index={index}
@@ -1274,12 +1670,15 @@ const WindowsField = ({
 
 /**
  * Level 2: everything about one item, for deliberate editing, as a view
- * pushed over the list. Empty fields take no room; Add, under the fields
- * (or ⌘D, ⇧⌘S, ⇧⌘D), brings them in. Every edit saves as it is made.
+ * pushed over the list. Empty fields take no room; Add to item, under the
+ * fields (or ⌘D, ⇧⌘S, ⇧⌘D), brings them in. Every edit saves as it is made.
  */
 export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
+  // Fields opened from Add or typed in: one stays when its words are cleared, until details close.
   const [added, setAdded] = useState<ReadonlySet<DetailField>>(new Set());
+  // The tile last given the keyboard or a click; until then, and once it goes, the first picture with pins (selectedAttachment).
+  const [pickedId, setPickedId] = useState<AttachmentId | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [stepsFocus, setStepsFocus] = useState(0);
   const [dueOpen, setDueOpen] = useState(false);
@@ -1308,19 +1707,46 @@ export const DetailsView = (props: DetailsProps) => {
     setDueOpen(false);
   }
 
-  const shown: Readonly<Record<DetailField, boolean>> = {
-    description: item.description !== "" || added.has("description"),
-    due: item.due !== null || added.has("due"),
-    steps: steps.length > 0 || added.has("steps"),
+  const current = { ...item, steps: [...steps] };
+
+  const shown = new Set<DetailField>(
+    FIELDS.flatMap((spec) =>
+      spec.holds(current) || added.has(spec.field) ? [spec.field] : []
+    )
+  );
+
+  const selected = selectedAttachment(item, pickedId);
+
+  const keep = (field: DetailField): void => {
+    setAdded((fields) =>
+      fields.has(field) ? fields : new Set([...fields, field])
+    );
+  };
+
+  // Steps added here and never typed in: only these go when left blank, so Add step stays the one way to add one. A step that held words stays once cleared, and ⌘Z in it brings them back.
+  const untyped = useRef(new Set<string>());
+
+  const newStep = (): Step => {
+    const step = { done: false, id: crypto.randomUUID(), text: "" };
+
+    untyped.current.add(step.id);
+
+    return step;
   };
 
   const saveSteps = (next: readonly Step[]): void => {
+    for (const step of next) {
+      if (step.text.trim() !== "") {
+        untyped.current.delete(step.id);
+      }
+    }
+
     setSteps(next);
     props.onApply({ id: item.id, steps: [...next], type: "setSteps" });
   };
 
   const open = (field: DetailField): void => {
-    setAdded((current) => new Set([...current, field]));
+    keep(field);
 
     if (field === "description") {
       setDescriptionFocus((seq) => seq + 1);
@@ -1403,33 +1829,34 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onApply={props.onApply}
           onEdit={props.onEdit}
-          onOpenImage={props.onOpenImage}
+          onHide={props.onHide}
           onOpenLink={props.onOpenLink}
-          onOpenPins={props.onOpenPins}
           onStopEditing={props.onStopEditing}
-          onUndoable={props.onUndoable}
         />
-        {shown.description ? (
+        {shown.has("description") ? (
           <Field icon={TextAlignLeftIcon} label="Description">
-            <AutoText
-              autoFocus={descriptionFocus > 0}
-              key={descriptionFocus}
-              label="Description"
-              max={DESCRIPTION_MAX}
-              multiline
-              onSave={(description) => {
-                props.onApply({
-                  description,
-                  id: item.id,
-                  type: "setDescription",
-                });
-              }}
-              placeholder="Add a description"
-              value={item.description}
-            />
+            <FieldBox field="Description">
+              <AutoText
+                autoFocus={descriptionFocus > 0}
+                key={descriptionFocus}
+                label="Description"
+                max={DESCRIPTION_MAX}
+                multiline
+                onSave={(description) => {
+                  keep("description");
+                  props.onApply({
+                    description,
+                    id: item.id,
+                    type: "setDescription",
+                  });
+                }}
+                placeholder="Add a description"
+                value={item.description}
+              />
+            </FieldBox>
           </Field>
         ) : null}
-        {shown.steps ? (
+        {shown.has("steps") ? (
           <Field
             action={
               <span className="text-muted-foreground text-xs tabular-nums">
@@ -1441,7 +1868,11 @@ export const DetailsView = (props: DetailsProps) => {
           >
             <StepsEditor
               focusSeq={stepsFocus}
+              newStep={newStep}
               onChange={saveSteps}
+              goesWhenLeft={(step) =>
+                step.text.trim() === "" && untyped.current.has(step.id)
+              }
               onRemoved={(step, index) => {
                 props.onUndoable({ index, kind: "step", step });
               }}
@@ -1450,6 +1881,7 @@ export const DetailsView = (props: DetailsProps) => {
             />
             <div>
               <Button
+                data-add-step
                 onClick={() => {
                   saveSteps([...steps, newStep()]);
                   setStepsFocus((seq) => seq + 1);
@@ -1463,7 +1895,7 @@ export const DetailsView = (props: DetailsProps) => {
             </div>
           </Field>
         ) : null}
-        {shown.due ? (
+        {shown.has("due") ? (
           <DueField
             item={item}
             now={now}
@@ -1472,13 +1904,6 @@ export const DetailsView = (props: DetailsProps) => {
             open={dueOpen}
           />
         ) : null}
-        <AddMenu
-          addable={FIELDS.filter((field) => !shown[field])}
-          item={item}
-          onAdd={open}
-          onLinkWindow={props.onLinkWindow}
-          onOpenPins={props.onOpenPins}
-        />
         {item.windows.length === 0 ? null : (
           <WindowsField
             item={item}
@@ -1487,9 +1912,33 @@ export const DetailsView = (props: DetailsProps) => {
             onUndoable={props.onUndoable}
           />
         )}
-        <SourceField item={item} onOpenLink={props.onOpenLink} />
+        <AttachmentsField
+          attachments={props.attachments}
+          item={item}
+          onApply={props.onApply}
+          onOpenAttachment={props.onOpenAttachment}
+          onPick={(attachment) => {
+            setPickedId(attachment.id);
+          }}
+          onUndoable={props.onUndoable}
+          selected={selected}
+        />
+        <AddMenu
+          addable={FIELDS.filter((spec) => !shown.has(spec.field))}
+          attachments={props.attachments}
+          item={item}
+          onAdd={open}
+          onLinkWindow={props.onLinkWindow}
+          onOpenAttachment={props.onOpenAttachment}
+        />
+        <SourceField
+          item={item}
+          onOpenLink={props.onOpenLink}
+          onShowFile={props.onShowFile}
+          selected={selected}
+        />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
-        <footer className="text-muted-foreground/80 mt-auto pt-2 text-xs">
+        <footer className="text-muted-foreground mt-auto pt-2 text-xs">
           {addedText(item)}
         </footer>
       </div>

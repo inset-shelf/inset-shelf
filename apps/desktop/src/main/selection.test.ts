@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { ClipboardChangedError } from "./clipboard-changed";
 import { readableClipboard, sameClipboard } from "./clipboard-match";
 import { ConcealedClipboardError } from "./clipboard-privacy";
 import { UnverifiedClipboardError } from "./clipboard-unverified";
 import { captureSelection } from "./selection";
-import type { SelectionDeps } from "./selection";
+import type { ClipboardTurn, SelectionDeps } from "./selection";
 
 type Snapshot = readonly Record<string, Blob>[];
 
@@ -60,13 +61,38 @@ const fakeClipboard = (
     ]);
   };
 
-  const deps: SelectionDeps<Snapshot> = {
+  const hands: ClipboardTurn<Snapshot> = {
     clear: () => {
       cleared += 1;
       content = "";
       html = "";
       source = "";
+
+      return true;
     },
+    superseded: () => false,
+    restore: async (saved) => {
+      restoredWith.push(saved);
+      // The write is decided as it starts; it takes a moment.
+      time += 2;
+
+      const swallowed =
+        held > 0 ||
+        (hold !== null && time - 2 >= hold.from && time - 2 < hold.to);
+
+      held = Math.max(0, held - 1);
+
+      if (!swallowed) {
+        content = (await saved[0]?.["text/plain"]?.text()) ?? "";
+        html = "";
+        source = "";
+      }
+
+      return true;
+    },
+  };
+
+  const deps: SelectionDeps<Snapshot> = {
     copy: () => {
       if (copied !== null) {
         content = copied;
@@ -75,6 +101,8 @@ const fakeClipboard = (
       }
     },
     content: async (read) => ({
+      cut: false,
+      files: [],
       html: (await read[0]?.["text/html"]?.text()) ?? "",
       text: (await read[0]?.["text/plain"]?.text()) ?? "",
     }),
@@ -90,29 +118,13 @@ const fakeClipboard = (
 
       return await Promise.resolve(
         wasHeld
-          ? { html: "", source: "", text: "" }
-          : { html, source, text: content }
+          ? { files: [], html: "", source: "", text: "" }
+          : { files: [], html, source, text: content }
       );
-    },
-    restore: async (saved) => {
-      restoredWith.push(saved);
-      // The write is decided as it starts; it takes a moment.
-      time += 2;
-
-      if (held > 0) {
-        held -= 1;
-      } else if (
-        !(hold !== null && time - 2 >= hold.from && time - 2 < hold.to)
-      ) {
-        content = initial;
-        html = "";
-        source = "";
-      }
-
-      await Promise.resolve();
     },
     same: sameClipboard,
     snapshot: readSnapshot,
+    turn: async (capture) => await capture(hands),
     wait: async (ms) => {
       time += ms;
       await Promise.resolve();
@@ -123,6 +135,7 @@ const fakeClipboard = (
     cleared: () => cleared,
     content: () => content,
     deps,
+    hands,
     html: () => html,
     replace: (text: string, markup = "") => {
       content = text;
@@ -131,6 +144,58 @@ const fakeClipboard = (
     restoredWith,
     snapshot,
   };
+};
+
+/** The files the clipboard lists, as the fake's snapshots carry them. */
+const FILES = "x-test/files";
+
+/** The app copies these files, and Finder their names as text too; the clipboard holds "earlier" again once put back. */
+const withFiles = (paths: readonly string[], names: string | null) => {
+  const clip = fakeClipboard("earlier", names);
+  let files: readonly string[] = [];
+
+  const deps: SelectionDeps<Snapshot> = {
+    ...clip.deps,
+    content: async (read) => ({
+      ...(await clip.deps.content(read)),
+      files: z
+        .array(z.string())
+        .parse(JSON.parse((await read[0]?.[FILES]?.text()) ?? "[]")),
+    }),
+    copy: () => {
+      clip.deps.copy();
+      files = paths;
+    },
+    readSelection: async () => ({
+      ...(await clip.deps.readSelection()),
+      files,
+    }),
+    snapshot: async () => {
+      const read = await clip.deps.snapshot();
+
+      return files.length === 0
+        ? read
+        : [{ ...read[0], [FILES]: new Blob([JSON.stringify(files)]) }];
+    },
+    turn: async (capture) =>
+      await capture({
+        ...clip.hands,
+        clear: () => {
+          files = [];
+
+          return clip.hands.clear();
+        },
+        restore: async (saved) => {
+          const put = await clip.hands.restore(saved);
+
+          files = [];
+
+          return put;
+        },
+      }),
+  };
+
+  return { clip, deps, files: () => files };
 };
 
 describe(captureSelection, () => {
@@ -158,6 +223,58 @@ describe(captureSelection, () => {
       unchecked: false,
     });
     expect(clip.content()).toBe("earlier");
+  });
+
+  describe("with files selected in Explorer or Finder", () => {
+    it("returns the files Explorer copied, and puts the clipboard back", async () => {
+      const { clip, deps, files } = withFiles(
+        [
+          String.raw`C:	empchart-sample.png`,
+          String.raw`C:	emp
+otes.txt`,
+        ],
+        null
+      );
+
+      await expect(captureSelection(deps)).resolves.toStrictEqual({
+        kind: "files",
+        paths: [
+          String.raw`C:	empchart-sample.png`,
+          String.raw`C:	emp
+otes.txt`,
+        ],
+        restored: true,
+        unchecked: false,
+      });
+      expect(clip.content()).toBe("earlier");
+      expect(files()).toStrictEqual([]);
+    });
+
+    it("takes the files over the names Finder copies beside them", async () => {
+      const { deps } = withFiles(
+        ["/Users/me/chart-sample.png"],
+        "chart-sample.png"
+      );
+
+      await expect(captureSelection(deps)).resolves.toMatchObject({
+        kind: "files",
+        paths: ["/Users/me/chart-sample.png"],
+      });
+    });
+
+    it("doesn't wait for text that a copy of files never brings", async () => {
+      const { clip, deps } = withFiles(
+        [
+          String.raw`C:	emp
+otes.txt`,
+        ],
+        null
+      );
+
+      await captureSelection(deps);
+
+      expect(clip.deps.now()).toBeLessThan(200);
+    });
   });
 
   it("keeps the HTML copied with the selection, read before the clipboard goes back", async () => {
@@ -265,6 +382,34 @@ describe(captureSelection, () => {
       expect(clip.restoredWith).toHaveLength(0);
       expect(clip.content()).toBe(text);
       expect(clip.html()).toBe(markup);
+    }
+  );
+
+  it.each(["text/html", "text/plain"])(
+    "reads again, not a newer copy, when a hold cut the read after a held one short: %s empty",
+    async (emptied) => {
+      const clip = fakeClipboard("earlier", "x", "<b>x</b>");
+      let snapshots = 0;
+
+      await expect(
+        captureSelection({
+          ...clip.deps,
+          snapshot: async () => {
+            snapshots += 1;
+
+            const read = await clip.deps.snapshot();
+
+            if (snapshots === 2) {
+              return HELD_READ;
+            }
+
+            return snapshots === 3
+              ? read.map((item) => ({ ...item, [emptied]: new Blob([]) }))
+              : read;
+          },
+        })
+      ).resolves.toMatchObject({ restored: true, text: "x" });
+      expect(clip.content()).toBe("earlier");
     }
   );
 
@@ -389,7 +534,7 @@ describe(captureSelection, () => {
     expect(clip.content()).toBe("new user copy");
   });
 
-  it("still attempts restoration if the captured clipboard cannot be snapshotted", async () => {
+  it("leaves the clipboard alone when the captured clipboard can't be read again, rather than writing over what it may hold", async () => {
     const clip = fakeClipboard("earlier", "x", "", "", 1);
     let snapshots = 0;
 
@@ -404,8 +549,9 @@ describe(captureSelection, () => {
             : await Promise.reject(new Error("clipboard unavailable"));
         },
       })
-    ).resolves.toMatchObject({ restored: false });
-    expect(clip.restoredWith).toHaveLength(1);
+    ).resolves.toMatchObject({ restored: false, unchecked: false });
+    expect(clip.restoredWith).toHaveLength(0);
+    expect(clip.content()).toBe("x");
   });
 
   it("waits out another app's hold during the put back, instead of taking its empty read for a newer copy", async () => {
@@ -681,11 +827,50 @@ describe(captureSelection, () => {
     await expect(
       captureSelection({
         ...clip.deps,
-        restore: async () => {
-          await Promise.reject(new Error("busy"));
-        },
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.reject(new Error("busy")),
+          }),
       })
     ).resolves.toMatchObject({ restored: false });
+  });
+
+  it("puts back what the clipboard held when its turn at it came, so a copy that landed while it waited for that turn is not lost", async () => {
+    const clip = fakeClipboard("earlier", "x");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        turn: async (capture) => {
+          clip.replace("copied meanwhile");
+
+          return await capture(clip.hands);
+        },
+      })
+    ).resolves.toMatchObject({ restored: true, text: "x" });
+    expect(clip.content()).toBe("copied meanwhile");
+  });
+
+  it("leaves a copy the app made during the capture alone: the put back that stood back for it is not tried again", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let tried = 0;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => {
+              tried += 1;
+
+              return await Promise.resolve(false);
+            },
+          }),
+      })
+    ).resolves.toMatchObject({ restored: false, text: "x", unchecked: false });
+    expect(tried).toBe(1);
   });
 });
 
@@ -744,9 +929,34 @@ describe("captureSelection with a private clipboard", () => {
         ...clip.deps,
         readSelection: async () =>
           await Promise.reject(new ConcealedClipboardError()),
-        restore: async () => {
-          await Promise.reject(new Error("busy"));
-        },
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.reject(new Error("busy")),
+          }),
+      })
+    ).resolves.toStrictEqual({
+      kind: "concealed",
+      restored: false,
+      unchecked: false,
+      which: "selection",
+    });
+  });
+
+  it("still says the private selection may be on the clipboard when words copied in Inset meanwhile keep it from being put back", async () => {
+    const clip = fakeClipboard("earlier", "hunter2");
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        readSelection: async () =>
+          await Promise.reject(new ConcealedClipboardError()),
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.resolve(false),
+            superseded: () => true,
+          }),
       })
     ).resolves.toStrictEqual({
       kind: "concealed",
@@ -766,9 +976,11 @@ describe("captureSelection with a private clipboard", () => {
         readSelection: async () =>
           await Promise.reject(new ConcealedClipboardError()),
         // The write is dropped without an error: the private selection is still there.
-        restore: async () => {
-          await Promise.resolve();
-        },
+        turn: async (capture) =>
+          await capture({
+            ...clip.hands,
+            restore: async () => await Promise.resolve(true),
+          }),
         snapshot: async () => {
           snapshots += 1;
 
@@ -885,6 +1097,31 @@ describe("captureSelection when focus moves", () => {
           fronts += 1;
 
           return await Promise.resolve(fronts === 1 ? 1 : 2);
+        },
+      })
+    ).resolves.toStrictEqual({
+      kind: "moved",
+      restored: true,
+      unchecked: false,
+    });
+    expect(clip.cleared()).toBe(0);
+    expect(clip.content()).toBe("earlier");
+  });
+
+  it("copies nothing when another window came to the front while the capture waited for its turn at the clipboard", async () => {
+    const clip = fakeClipboard("earlier", "x");
+    let focus = 1;
+
+    await expect(
+      captureSelection({
+        ...clip.deps,
+        front: async () => await Promise.resolve(focus),
+        // A copy of the shelf's is still landing: the user switches windows before the turn comes.
+        turn: async (capture) => {
+          await Promise.resolve();
+          focus = 2;
+
+          return await capture(clip.hands);
         },
       })
     ).resolves.toStrictEqual({

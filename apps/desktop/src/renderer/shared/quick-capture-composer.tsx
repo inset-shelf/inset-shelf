@@ -94,6 +94,8 @@ export interface QuickCaptureComposerProps {
   readonly addButtonProps?: Record<string, string>;
   /** Under the note: its Description, Next Steps and Due. */
   readonly children?: ReactNode;
+  /** Shown at the end of the field's line, such as the shelf's from-here chip. */
+  readonly fieldEnd?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -421,6 +423,18 @@ const focusOnBlankClick = (
   }
 };
 
+/** What shows at the end of the field's line, when there is something. */
+const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <InputGroupAddon
+      align="inline-end"
+      aria-live="polite"
+      className="ml-2 max-w-1/2 min-w-0 self-start pt-1"
+    >
+      {children}
+    </InputGroupAddon>
+  );
+
 /**
  * The note composer of Quick Capture ("panel") and of the shelf's foot ("inline"): the "+" menu,
  * the Markdown field, pictures waiting beside the note, and "#" to choose this note's section.
@@ -433,6 +447,7 @@ export const QuickCaptureComposer = ({
   autoFocus = false,
   canSubmitEmpty: canSubmitEmptyProp = false,
   children,
+  fieldEnd,
   className,
   defaultSectionId,
   editorClassName,
@@ -654,6 +669,7 @@ export const QuickCaptureComposer = ({
                 ref={field}
                 value={text}
               />
+              <FieldEnd>{fieldEnd}</FieldEnd>
             </div>
           </InputGroup>
         </PopoverAnchor>

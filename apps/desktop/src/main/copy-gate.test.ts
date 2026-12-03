@@ -37,7 +37,7 @@ const gateWith = () => {
   return { clipboard, gate, written };
 };
 
-describe("restore", () => {
+describe("the selection turn's put back", () => {
   it("puts a private clipboard back with its marks, as one item, never as plain text", async () => {
     const { gate, written } = gateWith();
 
@@ -48,7 +48,7 @@ describe("restore", () => {
       "text/plain": new Blob(["hunter2"]),
     };
 
-    await gate.restore([saved]);
+    await gate.selectionTurn(async (turn) => await turn.restore([saved]));
 
     expect(written).toHaveLength(1);
     expect(written[0]).toHaveLength(1);
@@ -65,12 +65,15 @@ describe("restore", () => {
 
     const history = rawFormat("CanIncludeInClipboardHistory");
 
-    await gate.restore([
-      {
-        [history]: new Blob([new Uint8Array(4)]),
-        "text/plain": new Blob(["secret"]),
-      },
-    ]);
+    await gate.selectionTurn(
+      async (turn) =>
+        await turn.restore([
+          {
+            [history]: new Blob([new Uint8Array(4)]),
+            "text/plain": new Blob(["secret"]),
+          },
+        ])
+    );
 
     expect(Object.keys(written[0]?.[0] ?? {})).toContain(history);
   });
@@ -78,7 +81,7 @@ describe("restore", () => {
   it("clears an empty clipboard instead of writing it", async () => {
     const { clipboard, gate, written } = gateWith();
 
-    await gate.restore([{}]);
+    await gate.selectionTurn(async (turn) => await turn.restore([{}]));
 
     expect(clipboard.clear).toHaveBeenCalledOnce();
     expect(written).toHaveLength(0);

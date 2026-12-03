@@ -2,6 +2,7 @@ import {
   dockShelf,
   rect,
   SHELF_MIN_HEIGHT_DIP,
+  SHELF_MIN_WIDTH_DIP,
   WINDOWS_FRAME_INSET_DIP,
 } from "@shared/geometry";
 import type { Rect } from "@shared/geometry";
@@ -11,8 +12,6 @@ import type { Rectangle, WebContents } from "electron";
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
 import { harden, secureWebPreferences } from "./window-security";
-
-const MIN_WIDTH = 300;
 
 const isMac = process.platform === "darwin";
 
@@ -36,6 +35,8 @@ export interface ShelfWindow {
   readonly hide: () => void;
   readonly onShown: (listener: (bounds: Rectangle) => void) => void;
   readonly onHidden: (listener: () => void) => void;
+  /** The shelf lost the keyboard, to another window or by hiding. */
+  readonly onBlur: (listener: () => void) => void;
   /** Gives the shelf the keyboard: when another Inset window closes over it, or a screenshot is added to it. */
   readonly focus: () => void;
   /** The window a file dialog belongs to, so it opens above the shelf. */
@@ -89,7 +90,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     hasShadow: true,
     maximizable: false,
     minHeight: SHELF_MIN_HEIGHT_DIP,
-    minWidth: MIN_WIDTH,
+    minWidth: SHELF_MIN_WIDTH_DIP,
     minimizable: false,
     show: false,
     skipTaskbar: true,
@@ -160,6 +161,9 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     isVisible: () => !window.isDestroyed() && window.isVisible(),
     load: async () => {
       await window.loadURL(options.url);
+    },
+    onBlur: (listener) => {
+      window.on("blur", listener);
     },
     onHidden: (listener) => {
       onHidden = listener;
