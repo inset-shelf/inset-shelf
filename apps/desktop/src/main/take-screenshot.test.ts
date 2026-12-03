@@ -74,7 +74,7 @@ interface Listener {
 /**
  * A Windows clipboard that `changes` change as the clock passes them, at
  * count 5 before the first; `pictures` are the counts that hold a picture
- * read as a snip's.
+ * read as a snip's, readable only while the clipboard holds that count.
  */
 const windowsClipboard = (
   changes: readonly Change[],
@@ -82,6 +82,7 @@ const windowsClipboard = (
   { lag = 0, listening = true }: Listener = {}
 ): ScreenshotTakerSeams => {
   const { now, wait } = clock();
+  const seq = (): number => changes.findLast(([at]) => at <= now())?.[1] ?? 5;
 
   return seams({
     clipboard: {
@@ -91,9 +92,10 @@ const windowsClipboard = (
               at + lag <= now() ? [{ at, owner, seq }] : []
             )
           : null,
-        seq: changes.findLast(([at]) => at <= now())?.[1] ?? 5,
+        seq: seq(),
       }),
-      readPng: (at) => (pictures.includes(at) ? PNG : null),
+      readPng: (asked) =>
+        pictures.includes(asked) && asked === seq() ? PNG : null,
     },
     now,
     platform: "win32",
@@ -287,6 +289,21 @@ describe(createScreenshotTaker, () => {
   it("doubts no snip looked at before the listener has its change recorded: the next look has it", async () => {
     await expect(
       takeResult(windowsClipboard([[490, 6, SNIPPING_TOOL]], [6], { lag: 20 }))
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts no snip read before its change was recorded, though a text copy replaced it before the next look", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [200, 6, SNIPPING_TOOL],
+            [430, 7, NOTEPAD],
+          ],
+          [6],
+          { lag: 80 }
+        )
+      )
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
   });
 
