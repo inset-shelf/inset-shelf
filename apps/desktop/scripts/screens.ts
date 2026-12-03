@@ -8703,7 +8703,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-click",
     },
     {
-      // One click on an attached picture's tile in the open row opens it large; a file's tile opens nothing.
+      // One click on a tile in the open row selects it and opens nothing; a double-click opens it, a picture large and a file in its app.
       act: async (page) => {
         await select(page, 908);
       },
@@ -8712,18 +8712,26 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const file = stripTile(page, 908, "after.pdf");
         const pictureTitle = (await picture.getAttribute("title")) ?? "";
         const fileTitle = (await file.getAttribute("title")) ?? "";
+        const hint = "\nDouble-click to open, or drag into another app";
 
-        if (
-          !pictureTitle.endsWith("\nClick to open, or drag into another app") ||
-          fileTitle.includes("Click")
-        ) {
-          return `only the picture's tile must say a click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
+        if (!pictureTitle.endsWith(hint) || !fileTitle.endsWith(hint)) {
+          return `each tile must say a double-click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
         }
 
         const before = await callCount(page);
 
         await picture.click();
         await file.click();
+        await page.waitForTimeout(100);
+
+        const clicked = await opensSince(page, before);
+
+        if (clicked.length > 0) {
+          return `one click on the open row's picture tile, then its file tile, sent ${JSON.stringify(clicked)}`;
+        }
+
+        await picture.dblclick();
+        await file.dblclick();
         await page.waitForTimeout(100);
 
         const opened = await opensSince(page, before);
@@ -8733,9 +8741,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
             arg: { attachmentId: uuid(943), id: uuid(908), pinMode: false },
             call: "openAttachment",
           },
+          {
+            arg: { attachmentId: uuid(944), id: uuid(908), pinMode: false },
+            call: "openAttachment",
+          },
         ])
           ? null
-          : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
+          : `a double-click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
       },
       data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-click",
@@ -9253,12 +9265,18 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       },
       check: async (page) => {
         const before = await callCount(page);
+        const tiles = page.locator("[data-attachment-grid] [data-tile]");
 
-        await page
-          .locator("[data-attachment-grid] [data-tile]")
-          .first()
-          .click();
-        await page.locator("[data-attachment-grid] [data-tile]").nth(1).click();
+        await tiles.first().click();
+        await tiles.nth(1).click();
+
+        const clicked = await opensSince(page, before);
+
+        if (clicked.length > 0) {
+          return `one click on the picture, then the file, opened ${JSON.stringify(clicked)}`;
+        }
+
+        await tiles.first().dblclick();
 
         const sent = await calls(page, before);
         const opened = sent.filter((each) => each.call === "openAttachment");
@@ -9271,7 +9289,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
               pinMode: false,
             })
           ? null
-          : `a click on the picture, then the file, sent ${JSON.stringify(sent)}`;
+          : `a double-click on the picture sent ${JSON.stringify(sent)}`;
       },
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-details-open",
@@ -14255,7 +14273,10 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       const before = await callCount(page);
 
-      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+      await page
+        .locator("[data-attachment-grid] [data-tile]")
+        .first()
+        .dblclick();
 
       const sent = await calls(page, before);
       const opened = sent.filter((each) => each.call === "openAttachment");
@@ -14269,7 +14290,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         })
       ) {
         problems.push(
-          `a click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
+          `a double-click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
         );
       }
 
@@ -14382,17 +14403,15 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       await own.focus();
 
-      const forward = await tabStops(page, "Tab", 10);
+      const forward = await tabStops(page, "Tab", 8);
 
       const order = [
         "Remove Screenshot",
-        "Move pins",
         "Label for pin 1",
         "Label for pin 2",
         "Label for pin 3",
         "Checkout",
         "Remove Checkout",
-        "Move pins",
         "Label for pin 1",
         "receipt.pdf",
       ];
@@ -14403,17 +14422,15 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         );
       }
 
-      const back = await tabStops(page, "Shift+Tab", 10);
+      const back = await tabStops(page, "Shift+Tab", 8);
 
       const reversed = [
         "Label for pin 1",
-        "Move pins",
         "Remove Checkout",
         "Checkout",
         "Label for pin 3",
         "Label for pin 2",
         "Label for pin 1",
-        "Move pins",
         "Remove Screenshot",
         "Screenshot",
       ];
@@ -14438,7 +14455,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       if (
         !isDeepStrictEqual(attached, [
           "Remove Checkout",
-          "Move pins",
+          "Label for pin 1",
           "Remove Checkout",
         ])
       ) {
@@ -15044,6 +15061,771 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
   },
 ]);
 
+// Each attached file shows where it came from (release/r14): the folder of the tile picked in details' Source, and every tile's folder in its name and its tooltip.
+
+/** A folder outside home, as each system writes it: it shows as it is. */
+const OUTSIDE_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Volumes/Share/Scans",
+  windows: "D:\\Scans",
+};
+
+/** The three files' folders, as stored and as the shelf writes them, in the entry's order. */
+const threeFolders = (platform: Platform) => [
+  {
+    name: "keys.pdf",
+    shown: ORIGIN_SHOWN[platform].near,
+    stored: ORIGIN_FOLDERS[platform].near,
+  },
+  {
+    name: "quote-2026-114.pdf",
+    shown: ORIGIN_SHOWN[platform].far,
+    stored: ORIGIN_FOLDERS[platform].far,
+  },
+  {
+    name: "scan-0042.pdf",
+    shown: OUTSIDE_HOME[platform],
+    stored: OUTSIDE_HOME[platform],
+  },
+];
+
+/** Three files dropped together from three folders, then a picture pasted from the clipboard, which came from none. */
+const threeFoldersView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        {
+          ...base(1600, 10),
+          ...cameWith(""),
+          attachments: [
+            ...threeFolders(platform).map((file, index) =>
+              heldFile({
+                bytes: 2_480_000,
+                n: 1601 + index,
+                name: file.name,
+                origin: `${file.stored}${separator}${file.name}`,
+                stored: `${uuid(1601 + index)}.pdf`,
+              })
+            ),
+            heldPicture({ image: LOGIN, n: 1604, name: "Pasted image" }),
+          ],
+          via: "file",
+        },
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** The folder details' Source shows as its link, or null when it shows none. */
+const sourceFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const link = detailsSource(page).getByRole("button", {
+    exact: true,
+    name: ORIGIN_ACTION[platform],
+  });
+
+  return (await link.count()) === 0 ? null : await link.textContent();
+};
+
+/** What details' Source should show for each tile in turn: each file by its path, and for the pasted picture, which came from none, the entry's folder, as with no tile selected. */
+const foldersByTile = (platform: Platform): readonly (string | null)[] => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const files = threeFolders(platform);
+
+  return [
+    ...files.map((file) => `${file.shown}${separator}${file.name}`),
+    files[0]?.shown ?? null,
+  ];
+};
+
+/**
+ * A click on each tile in details, and the keyboard moving onto each with
+ * Tab, makes Source name that tile's file by its path; the pasted picture
+ * came from none, so Source is the entry's. Each tile's name ends with its
+ * folder; the picture's names none.
+ */
+const sourceByTile = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const tiles = page.locator("[data-attachment-grid] [data-tile]");
+  const expected = foldersByTile(platform);
+
+  const labels = await tiles.evaluateAll((each) =>
+    each.map((tile) => tile.getAttribute("aria-label") ?? "")
+  );
+
+  // A tile names its folder; Source names the file by its path.
+  const tileFolders = [
+    ...threeFolders(platform).map((file) => file.shown),
+    null,
+  ];
+
+  const unnamed = labels.flatMap((label, index) => {
+    const folder = tileFolders[index];
+
+    return (
+      folder === null || folder === undefined
+        ? label.includes(", from ")
+        : !label.endsWith(`, from ${folder}`)
+    )
+      ? [label]
+      : [];
+  });
+
+  if (labels.length !== expected.length || unnamed.length > 0) {
+    return `each tile's name must end with its folder, and the pasted picture's with none: ${JSON.stringify(labels)}`;
+  }
+
+  const clicked: (string | null)[] = [];
+
+  for (const index of expected.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- Source after that click.
+    clicked.push(await sourceFolder(page, platform));
+  }
+
+  if (!isDeepStrictEqual(clicked, expected)) {
+    return `a click on each tile must make Source name its file, and the entry's folder for the pasted picture: ${JSON.stringify(clicked)}`;
+  }
+
+  await tiles.first().focus();
+
+  const keyed: (string | null)[] = [await sourceFolder(page, platform)];
+
+  // Tab steps onto each tile, then its ×.
+  for (
+    let presses = 0;
+    keyed.length < expected.length && presses < 12;
+    presses += 1
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const onTile = await page.evaluate(
+      () =>
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.dataset.tile !== undefined
+    );
+
+    if (!onTile) {
+      continue;
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- Source after that Tab.
+    keyed.push(await sourceFolder(page, platform));
+  }
+
+  return isDeepStrictEqual(keyed, expected)
+    ? await noHomeShown(page, platform)
+    : `Tab onto each tile must make Source name its file, and the entry's folder for the pasted picture: ${JSON.stringify(keyed)}`;
+};
+
+/**
+ * Each tile in the open row names its folder under its name in its tooltip
+ * and at the end of its name; the pasted picture, shown large, names none.
+ * Keyboard on a tile leaves the row's line on the entry's folder, and the
+ * row keeps its height.
+ */
+const rowTileFolders = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const row = item(page, 1600);
+  const files = threeFolders(platform);
+
+  const tiles = await row
+    .locator("[data-attachment-strip] button[draggable]")
+    .evaluateAll((each) =>
+      each.map((tile) => ({
+        label: tile.getAttribute("aria-label") ?? "",
+        title: tile.getAttribute("title") ?? "",
+      }))
+    );
+
+  const named = files.map((file) => ({
+    label: `${file.name} · 2.5 MB, from ${file.shown}`,
+    title: `${file.name} · 2.5 MB\nFrom ${file.shown}\nDouble-click to open, or drag into another app`,
+  }));
+
+  if (!isDeepStrictEqual(tiles, named)) {
+    return `each tile in the open row must name its folder: ${JSON.stringify(tiles)}`;
+  }
+
+  const picture = openRowPicture(page, 1600);
+
+  const [pictureLabel, pictureTitle] = await Promise.all([
+    picture.getAttribute("aria-label"),
+    picture.getAttribute("title"),
+  ]);
+
+  if (
+    pictureLabel !== "Open: Pasted image" ||
+    pictureTitle !== "Click to open, or drag into another app"
+  ) {
+    return `the pasted picture came from no folder and must name none: ${JSON.stringify({ pictureLabel, pictureTitle })}`;
+  }
+
+  const [first] = files;
+  const before = await row.boundingBox();
+  const lines: boolean[] = [];
+
+  for (const index of files.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await row
+      .locator("[data-attachment-strip] button[draggable]")
+      .nth(index)
+      .focus();
+    // oxlint-disable-next-line no-await-in-loop -- the line while that tile has the keyboard.
+    lines.push((await originLine(row, first?.shown ?? "")) !== null);
+  }
+
+  const after = await row.boundingBox();
+
+  if (lines.includes(false)) {
+    return `the row's line must keep the entry's folder “${first?.shown}” while a tile has the keyboard`;
+  }
+
+  if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5) {
+    return `the row must keep its height while the keyboard moves over its tiles: ${before?.height} px, then ${after?.height} px`;
+  }
+
+  return await noHomeShown(page, platform);
+};
+
+/** The closed row's one line names the first file's folder, as #87 has it, and no other. */
+const closedRowFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const [first, ...rest] = threeFolders(platform);
+  const row = item(page, 1600);
+  const text = (await row.textContent()) ?? "";
+  const others = rest.filter((file) => text.includes(file.shown));
+
+  return text.includes(first?.shown ?? "") && others.length === 0
+    ? null
+    : `the closed row must name only the first file's folder “${first?.shown}”: ${JSON.stringify(text)}`;
+};
+
+const ATTACHMENT_SOURCE_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform) =>
+  (
+    [
+      ["narrow", NARROWEST],
+      ["normal", undefined],
+    ] as const
+  ).flatMap(([size, width]): Scene[] => [
+    {
+      check: async (page) => await closedRowFolder(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await select(page, 1600);
+      },
+      check: async (page) => await rowTileFolders(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-row-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1600);
+      },
+      check: async (page) => await sourceByTile(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-details-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+  ])
+);
+
+// A tile selects on one click and opens on two; the selected one is outlined, Source and the pin labels name it, and pins are named in details (release/r14).
+
+/** Two files from two folders and two pictures, the first with pins, as an entry with words holds them; and a note with one file, closed. */
+const tilesView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const folders = ORIGIN_FOLDERS[platform];
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        {
+          ...base(1700, 10),
+          attachments: [
+            heldFile({
+              bytes: 2_480_000,
+              n: 1701,
+              name: "keys.pdf",
+              origin: `${folders.near}${separator}keys.pdf`,
+              stored: `${uuid(1701)}.pdf`,
+            }),
+            heldPicture({
+              image: LOGIN,
+              n: 1702,
+              name: "Board",
+              pins: [
+                { x: 240, y: 160 },
+                { label: "Exit", x: 600, y: 400 },
+              ],
+            }),
+            heldFile({
+              bytes: 2_480_000,
+              n: 1703,
+              name: "quote-2026-114.pdf",
+              origin: `${folders.far}${separator}quote-2026-114.pdf`,
+              stored: `${uuid(1703)}.pdf`,
+            }),
+            heldPicture({ image: LOGIN, n: 1704, name: "Desk" }),
+          ],
+          captured: null,
+          html: null,
+          links: [],
+          text: "Handover packet for the new office",
+          via: "typed",
+        },
+        {
+          ...base(1710, 20),
+          attachments: [
+            heldFile({
+              bytes: 2_480_000,
+              n: 1711,
+              name: "floor-plan.pdf",
+              origin: `${folders.near}${separator}floor-plan.pdf`,
+              stored: `${uuid(1711)}.pdf`,
+            }),
+          ],
+          captured: null,
+          html: null,
+          links: [],
+          text: "Check the floor plan",
+          via: "typed",
+        },
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** What the page asked to open since `from`, each as it was asked. */
+const openedArgs = async (page: Page, from: number) => {
+  const opened = await opensSince(page, from);
+
+  return opened.map((each) => each.arg);
+};
+
+/** Which tiles say they are selected, and which draw a ring around themselves. */
+const tileMarks = async (tiles: Locator) =>
+  await tiles.evaluateAll((each) =>
+    each.map((tile) => ({
+      ring: getComputedStyle(tile).boxShadow !== "none",
+      selected: tile.getAttribute("aria-current") === "true",
+    }))
+  );
+
+/** Only the tile at `index` is selected and outlined; null for none. */
+const onlyMarked = (count: number, index: number | null) =>
+  Array.from({ length: count }, (_, at) => ({
+    ring: at === index,
+    selected: at === index,
+  }));
+
+/** Nothing on the page offers to move pins: the drawing window places them, on a double-click. */
+const noMovePins = async (page: Page): Promise<string | null> =>
+  (await page.getByText("Move pins").count()) === 0
+    ? null
+    : "details still offer Move pins";
+
+/**
+ * Details of an entry with two files and two pictures. With no tile picked,
+ * the picture with pins is selected for you, outlined, and its labels are
+ * named in place, with nothing opened. A click on each tile outlines it
+ * alone, opens nothing, and Source names it: a file by its path, a picture
+ * from no folder not at all. A double-click opens a tile, and Return the
+ * one the keyboard is on. Add Pins… stays in Add to item.
+ */
+const tilesInDetails = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const problems: string[] = [];
+  const start = await callCount(page);
+  const tiles = page.locator("[data-attachment-grid] [data-tile]");
+  const separator = platform === "macos" ? "/" : "\\";
+  const shownAt = ORIGIN_SHOWN[platform];
+
+  const atStart = await tileMarks(tiles);
+
+  if (!isDeepStrictEqual(atStart, onlyMarked(4, 1))) {
+    problems.push(
+      `with no tile picked, the picture with pins must be selected and outlined alone: ${JSON.stringify(atStart)}`
+    );
+  }
+
+  const labels = page.getByRole("region", {
+    exact: true,
+    name: "Pins on Board",
+  });
+
+  const label = labels.getByRole("textbox", { name: "Label for pin 1" });
+
+  if ((await label.count()) === 1) {
+    await label.click();
+    await label.fill("Front door");
+    await label.press("Enter");
+    await page.waitForTimeout(300);
+
+    const ops = await applied(page);
+
+    const named = ops.some(
+      (op) =>
+        op.type === "setAttachmentPins" &&
+        JSON.stringify(op).includes("Front door")
+    );
+
+    if (!named) {
+      problems.push("a label typed under the tiles saved no pin label");
+    }
+  } else {
+    problems.push(
+      "the pin labels of the one picture with pins must show, titled for it, with no tile picked"
+    );
+  }
+
+  const expected = [
+    `${shownAt.near}${separator}keys.pdf`,
+    null,
+    `${shownAt.far}${separator}quote-2026-114.pdf`,
+    null,
+  ];
+
+  for (const [index, source] of expected.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- the page after that click.
+    await page.waitForTimeout(100);
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const [marks, shown] = await Promise.all([
+      tileMarks(tiles),
+      sourceFolder(page, platform),
+    ]);
+
+    if (!isDeepStrictEqual(marks, onlyMarked(4, index))) {
+      problems.push(
+        `a click on tile ${index + 1} must select and outline it alone: ${JSON.stringify(marks)}`
+      );
+    }
+
+    if (shown !== source) {
+      problems.push(
+        `with tile ${index + 1} selected, Source must name ${JSON.stringify(source)}, not ${JSON.stringify(shown)}`
+      );
+    }
+  }
+
+  const clicked = await opensSince(page, start);
+
+  if (clicked.length > 0) {
+    problems.push(`one click on a tile opened ${JSON.stringify(clicked)}`);
+  }
+
+  if ((await labels.count()) !== 1) {
+    problems.push(
+      "the one picture's pin labels must stay while another tile is selected"
+    );
+  }
+
+  const beforeDouble = await callCount(page);
+
+  for (const index of expected.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await tiles.nth(index).dblclick();
+  }
+
+  await page.waitForTimeout(100);
+
+  const ids = [1701, 1702, 1703, 1704];
+
+  const opened = await openedArgs(page, beforeDouble);
+
+  const wanted = ids.map((n) => ({
+    attachmentId: uuid(n),
+    id: uuid(1700),
+    pinMode: false,
+  }));
+
+  if (!isDeepStrictEqual(opened, wanted)) {
+    problems.push(
+      `a double-click on each tile must open it once: ${JSON.stringify(opened)}`
+    );
+  }
+
+  const beforeKey = await callCount(page);
+
+  await tiles.first().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+
+  const keyed = await openedArgs(page, beforeKey);
+
+  if (!isDeepStrictEqual(keyed, wanted.slice(0, 1))) {
+    problems.push(
+      `Return on the file's tile must open it: ${JSON.stringify(keyed)}`
+    );
+  }
+
+  const moves = await noMovePins(page);
+
+  if (moves !== null) {
+    problems.push(moves);
+  }
+
+  await page.getByRole("button", { name: "Add to item" }).click();
+
+  const addPins = await page
+    .getByRole("menuitem", { exact: true, name: "Add Pins…" })
+    .waitFor({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+
+  await page.keyboard.press("Escape");
+
+  if (!addPins) {
+    problems.push("Add to item must still offer Add Pins…");
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/**
+ * The open row's tiles: the first picture shows large, so its two files and
+ * the second picture are tiles. A click on each outlines it alone and opens
+ * nothing; a double-click opens it once and edits no words.
+ */
+const tilesInRow = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+  const row = item(page, 1700);
+  const tiles = row.locator("[data-attachment-strip] button[draggable]");
+  const start = await callCount(page);
+  const count = await tiles.count();
+
+  if (count !== 3) {
+    problems.push(`the open row must show three tiles, not ${count}`);
+  }
+
+  for (const index of Array.from({ length: count }, (_, at) => at)) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- the row after that click.
+    const marks = await tileMarks(tiles);
+
+    if (!isDeepStrictEqual(marks, onlyMarked(count, index))) {
+      problems.push(
+        `a click on the row's tile ${index + 1} must select and outline it alone: ${JSON.stringify(marks)}`
+      );
+    }
+  }
+
+  const clicked = await opensSince(page, start);
+
+  if (clicked.length > 0) {
+    problems.push(
+      `one click on a row's tile opened ${JSON.stringify(clicked)}`
+    );
+  }
+
+  const beforeDouble = await callCount(page);
+
+  for (const index of Array.from({ length: count }, (_, at) => at)) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await tiles.nth(index).dblclick();
+  }
+
+  await page.waitForTimeout(300);
+
+  const opened = await openedArgs(page, beforeDouble);
+
+  const wanted = [1701, 1703, 1704].map((n) => ({
+    attachmentId: uuid(n),
+    id: uuid(1700),
+    pinMode: false,
+  }));
+
+  if (!isDeepStrictEqual(opened, wanted)) {
+    problems.push(
+      `a double-click on each of the row's tiles must open it once: ${JSON.stringify(opened)}`
+    );
+  }
+
+  if ((await row.locator('textarea, [contenteditable="true"]').count()) > 0) {
+    problems.push("a double-click on a row's tile started an edit");
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** A double-click on a closed row's file opens that file once, as one on its picture opens the picture. */
+const closedFileOpens = async (page: Page): Promise<string | null> => {
+  const before = await callCount(page);
+  const at = await boxOf(preview(page, 1710));
+
+  await page.mouse.dblclick((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+  await page.waitForTimeout(300);
+
+  const opened = await openedArgs(page, before);
+
+  return isDeepStrictEqual(opened, [
+    { attachmentId: uuid(1711), id: uuid(1710), pinMode: false },
+  ])
+    ? null
+    : `a double-click on the closed row's file must open it once: ${JSON.stringify(opened)}`;
+};
+
+/** The stops Tab makes from the first tile to Add to item: each tile and its ×, the pinned picture's labels after its own tile, and the same labels, which stay under the tiles, after the last. */
+const TILE_TAB_STOPS = [
+  "keys.pdf",
+  "Remove keys.pdf",
+  "Board",
+  "Remove Board",
+  "Label for pin 1",
+  "Label for pin 2",
+  "quote-2026-114.pdf",
+  "Remove quote-2026-114.pdf",
+  "Desk",
+  "Remove Desk",
+  "Label for pin 1",
+  "Label for pin 2",
+  "Add to item",
+];
+
+/**
+ * Tab from the first tile goes through every tile, on from the last one
+ * through the pin labels under the tiles, and out to Add to item; Shift+Tab
+ * from there comes back through the same stops. The labels are the second
+ * tile's, and the tiles after it have no pins.
+ */
+const tabsThroughTiles = async (page: Page): Promise<string | null> => {
+  const [start, ...order] = TILE_TAB_STOPS;
+
+  await page.locator("[data-attachment-grid] [data-tile]").first().focus();
+
+  const forward = await tabStops(page, "Tab", order.length);
+
+  if (!isDeepStrictEqual(forward, order)) {
+    return `Tab from the first tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`;
+  }
+
+  const back = await tabStops(page, "Shift+Tab", order.length);
+  const before = [start, ...order.slice(0, -1)];
+  const reversed = before.map((_, at) => before.at(-1 - at));
+
+  return isDeepStrictEqual(back, reversed)
+    ? null
+    : `Shift+Tab from Add to item went back through ${JSON.stringify(back)}, not ${JSON.stringify(reversed)}`;
+};
+
+const TILE_SELECTION_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform) =>
+  (
+    [
+      ["narrow", NARROWEST],
+      ["normal", undefined],
+    ] as const
+  ).flatMap(([size, width]): Scene[] => [
+    {
+      act: async (page) => {
+        await details(page, 1700);
+      },
+      check: async (page) => await tilesInDetails(page, platform),
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-details-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await select(page, 1700);
+      },
+      check: tilesInRow,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-row-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      check: closedFileOpens,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1700);
+      },
+      check: tabsThroughTiles,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-details-tab-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+  ])
+);
+
+/** Details' Add to item menu reads as words alone, as its fields do: no entry shows an icon, Attach Files…, Paste Image and New Drawing… included. */
+const ADD_MENU_SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: "Add to item" }).click();
+      await page.getByRole("menuitem", { name: "Attach Files…" }).waitFor();
+    },
+    check: async (page) => {
+      const marked = await page
+        .getByRole("menuitem")
+        .evaluateAll((entries) =>
+          entries
+            .filter((entry) => entry.querySelector("svg") !== null)
+            .map((entry) => entry.textContent.trim())
+        );
+
+      return marked.length === 0
+        ? null
+        : `Add to item's entries must show no icon: ${marked.join(", ")}`;
+    },
+    data: { view: shelfView() },
+    name: "add-menu-no-icons",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 // Every entry is words plus attachments (release/r12/plan.md)
 
 /** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
@@ -15336,15 +16118,17 @@ const r12NoteFile = (platform: Platform) => {
 };
 
 const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
-  macos: "~/Projects/Handover",
-  windows: "~\\Projects\\Handover",
+  macos: "~/Projects/Handover/keys.pdf",
+  windows: "~\\Projects\\Handover\\keys.pdf",
 };
 
 const R12_DETAILS_SCENES: readonly Scene[] = [
   ...(["macos", "windows"] as const).map((platform): Scene => ({
-    // A note's attached file shows the folder it came from in Source, as the link that shows it, which asks main by its ids.
+    // A note's attached file, once its tile is picked, shows where it came from in Source, as the link that shows it, which asks main by its ids.
     act: async (page) => {
       await details(page, 1310);
+      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+      await page.waitForTimeout(150);
     },
     check: async (page) => {
       const shown = (await page.locator("body").textContent()) ?? "";
@@ -22158,6 +22942,9 @@ const SCENES: readonly Scene[] = [
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
+  ...ATTACHMENT_SOURCE_SCENES,
+  ...ADD_MENU_SCENES,
+  ...TILE_SELECTION_SCENES,
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,

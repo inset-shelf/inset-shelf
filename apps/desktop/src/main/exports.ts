@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmdirSync,
   rmSync,
@@ -138,6 +140,19 @@ export const createDragStaging = (tempDir: string) => {
 
 const ignore = (): void => undefined;
 
+/** Removes a folder with nothing in it. One that holds a file stays: the user saved it beside a copy. */
+const removeEmpty = (folder: string): void => {
+  try {
+    rmdirSync(folder);
+  } catch (error) {
+    const code = FsErrorSchema.safeParse(error).data?.code;
+
+    if (code !== "ENOTEMPTY" && code !== "ENOENT") {
+      throw error;
+    }
+  }
+};
+
 /** A folder that can't be removed now, a file in it still open in another app, goes with a later copy. */
 const removeFolder = async (folder: string): Promise<void> => {
   await rm(folder, { force: true, recursive: true }).catch(ignore);
@@ -259,15 +274,112 @@ export const createShotStaging = (tempDir: string) => {
     /** Removes a copy, and its folder once nothing else is in it. */
     remove: (file: string): void => {
       rmSync(file, { force: true });
+      removeEmpty(path.dirname(file));
+    },
+  };
+};
 
-      try {
-        rmdirSync(path.dirname(file));
-      } catch (error) {
-        // A file the user saved beside the copy keeps the folder.
-        if (FsErrorSchema.safeParse(error).data?.code !== "ENOTEMPTY") {
-          throw error;
+const OPENED = "Inset Shelf Opened";
+
+/** Ends the name of the note beside an opening's folder that says which file in it the shelf wrote. */
+const RECORD = ".name";
+
+type RemoveFile = (file: string) => void;
+
+const removeFile: RemoveFile = (file) => {
+  rmSync(file, { force: true });
+};
+
+const namesIn = (folder: string): string[] => {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * What can't be removed now stays for a later cleanup, at its entry's
+ * removal, at quit or at the next start: Windows keeps a file another app
+ * has open, and neither quitting nor starting waits for that app.
+ */
+const attempt = (remove: () => void): void => {
+  try {
+    remove();
+  } catch {
+    // The copy keeps its note, which a later cleanup reads.
+  }
+};
+
+/** Removes the copy a note names and its folder once nothing else is in it, then the note. */
+const removeCopy = (record: string, remove: RemoveFile): void => {
+  const folder = record.slice(0, -RECORD.length);
+  const file = containedPath(folder, readFileSync(record, "utf-8"));
+
+  if (file !== null) {
+    remove(file);
+  }
+
+  removeEmpty(folder);
+  rmSync(record, { force: true });
+};
+
+const clearEntry = (folder: string, remove: RemoveFile): void => {
+  for (const name of namesIn(folder)) {
+    if (name.endsWith(RECORD)) {
+      attempt(() => {
+        removeCopy(path.join(folder, name), remove);
+      });
+    }
+  }
+
+  attempt(() => {
+    removeEmpty(folder);
+  });
+};
+
+/**
+ * A double click opens an attached file from a named copy here, apart from
+ * the dragged copies, which are swept as a whole: the app a copy opens in
+ * can save a document of the user's beside it, and that stays. Each opening
+ * has a folder of its own under its entry's, so a second writes over no
+ * copy an app holds open. A note beside the folder names the one file in it
+ * the shelf wrote, so a later start still knows it from the user's.
+ * `remove` takes a file off the disk: a test's refuses one, as Windows does.
+ */
+export const createOpenedStaging = (
+  tempDir: string,
+  remove: RemoveFile = removeFile
+) => {
+  const root = path.join(tempDir, OPENED);
+
+  return {
+    /** True for a file in an opening's folder, the shelf's copy or one saved beside it, however its path is spelled. */
+    contains: within(tempDir, OPENED),
+    /** One entry's copies, or with no entry every copy, an earlier session's too. */
+    clear: (id?: string): void => {
+      for (const name of id === undefined ? namesIn(root) : [id]) {
+        const entry = containedPath(root, name);
+
+        if (entry !== null) {
+          clearEntry(entry, remove);
         }
       }
+    },
+    copy: (id: string, name: string, from: string): string => {
+      const entry = containedPath(root, id);
+      const folder = entry === null ? null : path.join(entry, randomUUID());
+      const file = folder === null ? null : containedPath(folder, name);
+
+      if (folder === null || file === null) {
+        throw new Error("An opened file's name leaves the staging folder.");
+      }
+
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(`${folder}${RECORD}`, name);
+      copyFileSync(from, file);
+
+      return file;
     },
   };
 };

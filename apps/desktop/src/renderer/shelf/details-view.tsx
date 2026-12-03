@@ -12,7 +12,6 @@ import {
   Folder01Icon,
   Location01Icon,
   MoreHorizontalIcon,
-  PaintBrush01Icon,
   PlusSignIcon,
   TextAlignLeftIcon,
   Unlink03Icon,
@@ -29,7 +28,7 @@ import {
   firstPicture,
   hasWords,
 } from "@shared/entry";
-import { showFileAction, shownFolder } from "@shared/file-origin";
+import { showFileAction } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
@@ -75,7 +74,9 @@ import {
   AttachmentCount,
   AttachmentGrid,
   AttachMenuItems,
-  pickedAttachment,
+  labelledPicture,
+  selectedAttachment,
+  sourceFile,
 } from "./attachment-strip";
 import type { AttachmentAdders, AttachmentHandlers } from "./attachment-strip";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
@@ -150,7 +151,7 @@ export interface DetailsProps {
   /** All the item's windows when none is given. */
   readonly onReopenWindow: (window?: WindowRef) => void;
   readonly onLinkWindow: () => void;
-  /** One of the entry's pictures in the drawing window; `pinMode` with the Pin tool picked. */
+  /** One of the entry's attachments opened: a picture in the drawing window, `pinMode` with the Pin tool picked, and a file in its app. */
   readonly onOpenAttachment: (
     attachmentId: AttachmentId,
     pinMode: boolean
@@ -949,11 +950,10 @@ const WindowRow = ({
   );
 };
 
-/** The pins, right under the image they mark, each with an optional label: "1 · label". */
+/** The pins, right under the image they mark, each with an optional label typed in place: "1 · label". A double-click on the picture's tile moves them. */
 const PinLabels = ({
   label,
   onEdited,
-  onOpenPins,
   onSave,
   pins,
   tab,
@@ -963,20 +963,9 @@ const PinLabels = ({
   readonly onSave: (pins: Pin[]) => void;
   /** A label typed in, with what it said before, for ⌘Z. */
   readonly onEdited: (index: number, label: string) => void;
-  readonly onOpenPins: () => void;
   readonly tab: TabKeys;
 }) => (
-  <Field
-    action={
-      <Button onClick={onOpenPins} size="xs" variant="quiet">
-        <HugeiconsIcon data-icon="inline-start" icon={PaintBrush01Icon} />
-        Move pins
-      </Button>
-    }
-    icon={Location01Icon}
-    label={label}
-    tab={tab}
-  >
+  <Field icon={Location01Icon} label={label} tab={tab}>
     <ol className={cn(SURFACE, "flex flex-col gap-1 p-1.5")}>
       {pins.map((pin, index) => (
         // A pin has no id: its number and place name it, so a label field never shows another pin's text after a removal.
@@ -1028,10 +1017,11 @@ const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
         ?.querySelector<HTMLElement>("textarea") ?? target);
 
 /**
- * Everything attached to the entry, and under it the pin labels of the
- * picked picture: the first tile until another has the keyboard or a click.
- * Tab goes from a picture's tile to its labels, then on to the next tile,
- * and Shift+Tab back the same way
+ * Everything attached to the entry, and under it the pin labels of a
+ * picture: the selected one, else the first with pins (attachment-strip.tsx
+ * labelledPicture), to name in place. Tab goes from a picture's tile to its
+ * labels, then on to the next tile, and from the last tile through the
+ * labels under it to what follows; Shift+Tab goes back the same way
  * (tile-tab.ts).
  */
 const AttachmentsField = ({
@@ -1041,23 +1031,23 @@ const AttachmentsField = ({
   onOpenAttachment,
   onPick,
   onUndoable,
-  picked,
+  selected,
 }: Pick<
   DetailsProps,
   "attachments" | "item" | "onApply" | "onOpenAttachment" | "onUndoable"
 > & {
-  readonly picked: Attachment | null;
+  readonly selected: Attachment | null;
   readonly onPick: (attachment: Attachment) => void;
 }) => {
   const grid = useRef<HTMLElement>(null);
   const labels = useRef<HTMLElement>(null);
+  const home = use(HomeFolder);
 
-  if (picked === null) {
+  if (item.attachments.length === 0) {
     return null;
   }
 
-  const pinned =
-    picked.kind === "image" && picked.pins.length > 0 ? picked : null;
+  const pinned = labelledPicture(item, selected);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (
@@ -1074,6 +1064,7 @@ const AttachmentsField = ({
       {
         labels: tabStopsIn(labels.current),
         pinned: pinned === null ? null : item.attachments.indexOf(pinned),
+        selected: selected === null ? null : item.attachments.indexOf(selected),
         tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
           tabStopsIn
         ),
@@ -1121,7 +1112,7 @@ const AttachmentsField = ({
         tab={{ onKeyDown, ref: grid }}
       >
         <AttachmentGrid
-          active={pinned?.id ?? null}
+          active={selected?.id ?? null}
           handlers={{
             dragOut: handlers.dragOut,
             open: (attachment) => {
@@ -1140,6 +1131,7 @@ const AttachmentsField = ({
               });
             },
           }}
+          home={home}
           item={item}
           onPick={onPick}
         />
@@ -1154,9 +1146,6 @@ const AttachmentsField = ({
               kind: "pinLabel",
               label,
             });
-          }}
-          onOpenPins={() => {
-            onOpenAttachment(pinned.id, true);
           }}
           onSave={(next) => {
             onApply({
@@ -1530,18 +1519,17 @@ const addedText = (item: ShelfItem): string => {
 };
 
 /**
- * The folder a file came from, from home as "~", as a link that shows the
- * file in Finder or File Explorer. On one line it loses its start, never its
- * end, and its tooltip then gives it whole.
+ * A file's path, or the folder it came from, from home as "~", as a link
+ * that shows the file in Finder or File Explorer. On one line it loses its
+ * start, never its end, and its tooltip then gives it whole.
  */
 const FolderLink = ({
+  folder,
   onShow,
-  origin,
 }: {
-  readonly origin: string;
+  readonly folder: string;
   readonly onShow: () => void;
 }) => {
-  const folder = shownFolder(origin, use(HomeFolder));
   const action = showFileAction(isMac);
   const words = useRef<HTMLSpanElement>(null);
   const cut = useCut(words);
@@ -1569,32 +1557,32 @@ const FolderLink = ({
   );
 };
 
-/** Where the item came from (for the picked attachment, its folder, which shows it in Finder), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
+/** Where the item came from (the selected tile's file by its path, which shows it in Finder, else the folder an entry added as files came from), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
   onShowFile,
-  picked,
+  selected,
 }: {
   readonly item: ShelfItem;
-  readonly picked: Attachment | null;
+  readonly selected: Attachment | null;
   readonly onOpenLink: (url?: string) => void;
   readonly onShowFile: (attachmentId: AttachmentId) => void;
 }) => {
-  const origin = picked?.origin;
+  const file = sourceFile(item, selected, use(HomeFolder));
 
   return item.context === null &&
-    origin === undefined &&
+    file === null &&
     item.links.length === 0 ? null : (
     <Field icon={ArrowUpRight01Icon} label="Source">
       <div className="flex flex-col gap-1">
-        {origin === undefined || picked === null ? null : (
+        {file === null ? null : (
           <div className="flex min-w-0">
             <FolderLink
+              folder={file.shown}
               onShow={() => {
-                onShowFile(picked.id);
+                onShowFile(file.attachmentId);
               }}
-              origin={origin}
             />
           </div>
         )}
@@ -1689,7 +1677,7 @@ export const DetailsView = (props: DetailsProps) => {
   const { item, now, request } = props;
   // Fields opened from Add or typed in: one stays when its words are cleared, until details close.
   const [added, setAdded] = useState<ReadonlySet<DetailField>>(new Set());
-  // The tile last given the keyboard or a click; until then, and once it goes, the first.
+  // The tile last given the keyboard or a click; until then, and once it goes, the first picture with pins (selectedAttachment).
   const [pickedId, setPickedId] = useState<AttachmentId | null>(null);
   const [descriptionFocus, setDescriptionFocus] = useState(0);
   const [stepsFocus, setStepsFocus] = useState(0);
@@ -1727,7 +1715,7 @@ export const DetailsView = (props: DetailsProps) => {
     )
   );
 
-  const picked = pickedAttachment(item, pickedId);
+  const selected = selectedAttachment(item, pickedId);
 
   const keep = (field: DetailField): void => {
     setAdded((fields) =>
@@ -1933,7 +1921,7 @@ export const DetailsView = (props: DetailsProps) => {
             setPickedId(attachment.id);
           }}
           onUndoable={props.onUndoable}
-          picked={picked}
+          selected={selected}
         />
         <AddMenu
           addable={FIELDS.filter((spec) => !shown.has(spec.field))}
@@ -1947,7 +1935,7 @@ export const DetailsView = (props: DetailsProps) => {
           item={item}
           onOpenLink={props.onOpenLink}
           onShowFile={props.onShowFile}
-          picked={picked}
+          selected={selected}
         />
         {/* When it was added: a quiet footer at the foot of details, not a field. */}
         <footer className="text-muted-foreground mt-auto pt-2 text-xs">

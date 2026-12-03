@@ -66,7 +66,7 @@ export interface AttachmentDeps {
   readonly deleteAttachment: (file: string) => Promise<void>;
   /** A copy the shelf staged for a drag out: dropped back, it is already on the shelf. */
   readonly isStaged: (file: string) => boolean;
-  /** A copy the shelf staged for the clipboard: pasted into an entry it is added, with no place it came from, since a later copy removes it. */
+  /** A copy the shelf staged for the clipboard or opened a file from: added to an entry, it has no place it came from, since the shelf removes it. */
   readonly isCopied: (file: string) => boolean;
   readonly item: (id: ItemId) => ShelfItem | undefined;
   /** Applies an operation; the entry it made, if any. */
