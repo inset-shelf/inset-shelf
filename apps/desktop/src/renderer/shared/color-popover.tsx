@@ -1,4 +1,7 @@
-import { Add01Icon, MinusSignIcon } from "@hugeicons/core-free-icons";
+import {
+  BookmarkAdd01Icon,
+  BookmarkRemove01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -10,6 +13,11 @@ import { useRef, useState } from "react";
 
 import { ColorPicker } from "@/components/ui/color-picker";
 import { Popover, PopoverContent } from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 import { SAVED_COLORS_MAX, useSavedColors } from "./saved-colors";
 
@@ -47,9 +55,9 @@ export const choosesOnReturn = (event: KeyboardEvent): boolean =>
 
 /**
  * The picker, with the saved colours beside its hex field. A saved colour
- * moves the picker to it; + saves the colour shown, and − lets a saved one
- * go. Both hand the keyboard back to the hex field, so the next Return
- * chooses.
+ * moves the picker to it; the bookmark saves the colour shown, or lets a
+ * saved one go. Both hand the keyboard back to the hex field, so the next
+ * Return chooses.
  */
 export const ColorChooser = ({
   draft,
@@ -64,6 +72,7 @@ export const ColorChooser = ({
   const shown = draft.kind === "untouched" ? initial : draft.hex;
   const isSaved = saved.includes(shown);
   const full = !isSaved && saved.length >= SAVED_COLORS_MAX;
+  const label = isSaved ? "Remove from Saved" : "Save Colour";
   const pane = useRef<HTMLDivElement>(null);
 
   const toField = (): void => {
@@ -79,45 +88,57 @@ export const ColorChooser = ({
             className="m-0 flex min-w-0 shrink-0 items-center border-0 p-0"
           >
             {saved.map((color) => (
-              <button
-                aria-label={`Saved Colour ${color.toUpperCase()}`}
-                aria-pressed={color === shown}
-                className="group/swatch focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
-                key={color}
-                onClick={() => {
-                  onDraft({ hex: color, kind: "valid" });
-                  toField();
-                }}
-                title={color.toUpperCase()}
-                type="button"
-              >
-                <span
-                  className={cn(
-                    "ring-offset-popover group-aria-pressed/swatch:ring-foreground/40 size-4 rounded-full bg-(--swatch) group-aria-pressed/swatch:ring-2 group-aria-pressed/swatch:ring-offset-1",
-                    HAIRLINE
-                  )}
-                  style={{ "--swatch": color }}
-                />
-              </button>
+              <Tooltip key={color}>
+                <TooltipTrigger asChild>
+                  <button
+                    aria-label={`Saved Colour ${color.toUpperCase()}`}
+                    aria-pressed={color === shown}
+                    className="group/swatch focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
+                    onClick={() => {
+                      onDraft({ hex: color, kind: "valid" });
+                      toField();
+                    }}
+                    type="button"
+                  >
+                    <span
+                      className={cn(
+                        "ring-offset-popover group-aria-pressed/swatch:ring-foreground/40 size-4 rounded-full bg-(--swatch) group-aria-pressed/swatch:ring-2 group-aria-pressed/swatch:ring-offset-1",
+                        HAIRLINE
+                      )}
+                      style={{ "--swatch": color }}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Saved Colour {color.toUpperCase()}
+                </TooltipContent>
+              </Tooltip>
             ))}
-            <Button
-              aria-label={isSaved ? "Remove from Saved" : "Save Colour"}
-              disabled={full || draft.kind === "invalid"}
-              onClick={() => {
-                if (isSaved) {
-                  unsave(shown);
-                } else {
-                  save(shown);
-                }
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={label}
+                  disabled={full || draft.kind === "invalid"}
+                  onClick={() => {
+                    if (isSaved) {
+                      unsave(shown);
+                    } else {
+                      save(shown);
+                    }
 
-                toField();
-              }}
-              size="icon-xs"
-              title={isSaved ? "Remove from Saved" : "Save Colour"}
-              variant="ghost"
-            >
-              <HugeiconsIcon icon={isSaved ? MinusSignIcon : Add01Icon} />
-            </Button>
+                    toField();
+                  }}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <HugeiconsIcon
+                    className="size-3.5"
+                    icon={isSaved ? BookmarkRemove01Icon : BookmarkAdd01Icon}
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">{label}</TooltipContent>
+            </Tooltip>
           </fieldset>
         }
         onChange={(hex) => {

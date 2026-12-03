@@ -19630,6 +19630,25 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await openCustomColor(page, 12);
+      await page.getByRole("button", { name: "Save Colour" }).hover();
+      await page.getByRole("tooltip").waitFor();
+    },
+    check: async (page) => {
+      const tip = await page.getByRole("tooltip").textContent();
+      const open = await colorPage(page).isVisible();
+
+      return tip?.includes("Save Colour") === true && open
+        ? null
+        : `pointing at the bookmark in the menu must say what it does and leave the picker open, it said ${JSON.stringify(tip)}, open ${open}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    keepPointer: true,
+    name: "shelf-save-color-tooltip",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
       await openItemMenu(page, 12);
       // The drawing window saves a colour: this window hears of it through storage.
       await page.evaluate((key) => {
@@ -22561,6 +22580,28 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-save-color-full",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await colorPicker(page)
+        .getByRole("button", { name: "Saved Colour #0D9488" })
+        .click();
+      await page.getByRole("button", { name: "Remove from Saved" }).hover();
+      await page.getByRole("tooltip").waitFor();
+    },
+    check: async (page) => {
+      const tip = await page.getByRole("tooltip").textContent();
+
+      return tip?.includes("Remove from Saved") === true
+        ? null
+        : `pointing at the bookmark must say what it does, it said ${JSON.stringify(tip)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: "drawing-save-color-tooltip",
     page: "drawing",
     storage: SAVED_COLORS,
   },
