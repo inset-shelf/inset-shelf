@@ -50,6 +50,12 @@ export const createCaptureWindow = (options: {
   readonly preload: string;
   readonly url: string;
   readonly hasOtherVisibleWindow: () => boolean;
+  /**
+   * Sends an input of Inset's own. Windows gives the keyboard only to the
+   * program whose input was last, and after Double Shift that can be the
+   * user's Shift: when the clipboard can't be read, no copy is sent.
+   */
+  readonly nudge: () => void;
 }): CaptureWindow => {
   let current: CaptureView | null = null;
   let closable = false;
@@ -157,6 +163,8 @@ export const createCaptureWindow = (options: {
         return;
       }
 
+      options.nudge();
+
       if (isMac) {
         app.show();
       }
@@ -194,6 +202,7 @@ export const createCaptureWindow = (options: {
       const placed = captureWindowBounds(lastHeight, toRect(workArea));
 
       window.setBounds(placed);
+      options.nudge();
 
       if (isMac) {
         app.show();

@@ -1245,10 +1245,13 @@ const start = async (): Promise<void> => {
   menus.watch(screenshotCard.webContents, screenshotCard.dialogParent);
 
   let captureContents: WebContents | null = null;
+  const keyMonitor = createKeyMonitor();
 
   const captureWindow = createCaptureWindow({
     hasOtherVisibleWindow: () =>
       hasOtherVisibleWindow(captureContents ?? undefined),
+    // Only Windows ties the keyboard to the last input.
+    nudge: isMac ? () => {} : keyMonitor.nudge,
     preload: preloadPath("capture"),
     url: pageUrl("capture"),
   });
@@ -1672,8 +1675,6 @@ const start = async (): Promise<void> => {
 
     return notice;
   };
-
-  const keyMonitor = createKeyMonitor();
 
   let capturingSelection = false;
 
