@@ -49,6 +49,8 @@ export interface E2eDetails {
   readonly busy?: boolean;
   /** The clipboard's formats had no data, so the selection wasn't copied. */
   readonly unreadable?: boolean;
+  /** The line Quick Capture opened with, such as why the selection wasn't read. */
+  readonly line?: string;
   /** Another app still held the clipboard when time ran out: whether it was put back couldn't be read. */
   readonly unchecked?: boolean;
   readonly count?: number;

@@ -64,6 +64,27 @@ export const selectionUnread = (
 > => result.kind === "busy" || result.kind === "unreadable";
 
 /**
+ * Quick Capture's own line for a selection it couldn't read, as it opens:
+ * a notice beside the pointer would sit under it. None while Quick Capture
+ * is open: it keeps what it holds and comes forward, and the notice says why.
+ */
+export const captureLine = (
+  result: SelectionResult,
+  captureOpen: boolean
+): string | null =>
+  selectionUnread(result) && !captureOpen ? selectionProblem(result) : null;
+
+/**
+ * The shelf's banner after a Double Shift: the problem while the shelf shows
+ * it. A hidden shelf gets none, as a notice or Quick Capture says it, so no
+ * banner from an earlier tap is waiting when the shelf opens.
+ */
+export const selectionBanner = (
+  result: SelectionResult,
+  shelfVisible: boolean
+): string | null => (shelfVisible ? selectionProblem(result) : null);
+
+/**
  * The notice that carries the clipboard problem to the user where they are.
  * The shelf's banner shows it only while the shelf is open; a hidden shelf
  * would keep it out of sight behind the capture's own notice (`shown`). Sent

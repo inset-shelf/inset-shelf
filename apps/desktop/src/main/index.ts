@@ -214,6 +214,8 @@ import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
 import {
+  captureLine,
+  selectionBanner,
   selectionProblem,
   selectionUnread,
   warningToUser,
@@ -1755,7 +1757,7 @@ const start = async (): Promise<void> => {
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
-    e2eLog("captureShown");
+    e2eLog("captureShown", { line: error });
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
@@ -2131,9 +2133,9 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      if (problem !== null) {
-        controller.setStatus({ problem });
-      }
+      controller.setStatus({
+        problem: selectionBanner(result, shelf.isVisible()),
+      });
 
       /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
       const warn = (shown: AddedNotice | null): void => {
@@ -2145,9 +2147,16 @@ const start = async (): Promise<void> => {
       };
 
       if (selectionUnread(result)) {
-        // Never a dead shortcut: Quick Capture opens empty, and the notice says the selection wasn't read.
-        warn(null);
-        openCapture(null);
+        // Never a dead shortcut: Quick Capture opens empty and says the selection wasn't read.
+        const line = captureLine(result, captureWindow.isVisible());
+
+        if (line === null) {
+          // Sent after the capture comes forward, the notice shows above it.
+          captureWindow.focus();
+          warn(null);
+        } else {
+          openCapture(null, line);
+        }
 
         return;
       }
