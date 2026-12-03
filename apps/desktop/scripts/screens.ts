@@ -2036,16 +2036,20 @@ const pickInkForBox = async (page: Page): Promise<void> => {
 const hexField = (page: Page) =>
   page.getByRole("textbox", { name: "Hex colour" });
 
-const SAVED_INKS_KEY = "inset-shelf.saved-inks";
+const SAVED_COLORS_KEY = "inset-shelf.saved-colors";
 
-/** A full toolbar of saved colours: violet, teal, and a near-black that only its hairline shows on a dark toolbar. */
-const SAVED_INKS = {
-  [SAVED_INKS_KEY]: JSON.stringify([
-    { color: "#7c3aed", used: 1 },
-    { color: "#0d9488", used: 2 },
-    { color: "#1e1b4b", used: 3 },
-  ]),
+/** As many saved colours as fit: violet, teal, and a near-black that only its hairline shows on a dark background. */
+const SAVED_COLORS = {
+  [SAVED_COLORS_KEY]: JSON.stringify(["#7c3aed", "#0d9488", "#1e1b4b"]),
 };
+
+/** The saved colours in the picker, by their labels. */
+const pickerSwatches = async (page: Page) =>
+  await attributes(
+    page,
+    "[aria-label='Saved Colours'] [aria-label^='Saved Colour']",
+    "aria-label"
+  );
 
 /** The saved colours as the toolbar shows them, by their labels. */
 const savedSwatches = async (page: Page) =>
@@ -2056,12 +2060,12 @@ const savedSwatches = async (page: Page) =>
   );
 
 /** The saved colours as the page stored them. */
-const storedInks = async (page: Page): Promise<readonly string[]> =>
+const storedColors = async (page: Page): Promise<readonly string[]> =>
   z
     .array(z.string())
     .parse(
       await page.evaluate(
-        `JSON.parse(localStorage.getItem(${JSON.stringify(SAVED_INKS_KEY)}) ?? "[]").map((ink) => ink.color)`
+        `JSON.parse(localStorage.getItem(${JSON.stringify(SAVED_COLORS_KEY)}) ?? "[]")`
       )
     );
 
@@ -7248,7 +7252,7 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
       check: toolbarFits,
       data: { view: BLANK_DRAWING },
       name: "stress-drawing-saved-colors",
-      storage: SAVED_INKS,
+      storage: SAVED_COLORS,
     },
   ] satisfies readonly StressScene[]
 ).map((scene) => stress({ ...scene, ...DRAWING_MIN, page: "drawing" }));
@@ -22132,7 +22136,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-narrowest",
     page: "drawing",
-    storage: SAVED_INKS,
+    storage: SAVED_COLORS,
     width: 680,
   },
   {
@@ -22141,7 +22145,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-saved-colors-wide-buttons",
     page: "drawing",
-    storage: SAVED_INKS,
+    storage: SAVED_COLORS,
     width: 721,
   },
   {
@@ -22198,6 +22202,8 @@ const SCENES: readonly Scene[] = [
         "aria-label"
       );
 
+      const saved = await savedSwatches(page);
+
       await page.getByRole("button", { exact: true, name: "Save" }).click();
 
       const { marks } = await takeKept(page);
@@ -22208,9 +22214,12 @@ const SCENES: readonly Scene[] = [
           near(edge.color, "#7c3aed")
             ? null
             : `Return must restyle the selected box in the colour, it drew ${JSON.stringify(edge)}`,
-          isDeepStrictEqual(pressed, ["Select", "Saved Colour #7C3AED"])
+          isDeepStrictEqual(pressed, ["Select", "Custom Colour"])
             ? null
-            : `the toolbar must keep the colour and press it, it pressed ${JSON.stringify(pressed)}`,
+            : `the toolbar must press Custom Colour, it pressed ${JSON.stringify(pressed)}`,
+          saved.length === 0
+            ? null
+            : `choosing a colour must not save it unasked, saved ${JSON.stringify(saved)}`,
           z
             .tuple([
               z.object({
@@ -22233,35 +22242,110 @@ const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
       await pickInkForBox(page);
-      await hexField(page).fill("#ea580c");
-      await page.keyboard.press("Enter");
+      await hexField(page).fill("#EA580C");
+      await page.getByRole("button", { name: "Save Colour" }).click();
     },
     check: async (page) => {
+      const inPicker = await pickerSwatches(page);
+
+      const toggle = await page
+        .getByRole("button", { name: "Remove from Saved" })
+        .count();
+
+      await page.keyboard.press("Enter");
+
       const swatches = await savedSwatches(page);
-      const stored = await storedInks(page);
+      const stored = await storedColors(page);
 
-      const want = [
-        "Saved Colour #7C3AED",
-        "Saved Colour #1E1B4B",
-        "Saved Colour #EA580C",
-      ];
+      const pressed = await attributes(
+        page,
+        "[role=toolbar] [aria-pressed=true]",
+        "aria-label"
+      );
 
-      return isDeepStrictEqual(swatches, want) &&
-        isDeepStrictEqual(stored, ["#7c3aed", "#1e1b4b", "#ea580c"])
-        ? null
-        : `a fourth colour must replace the one used longest ago (teal) and go last, beside the picker; showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`;
+      return (
+        [
+          isDeepStrictEqual(inPicker, ["Saved Colour #EA580C"]) && toggle === 1
+            ? null
+            : `Save Colour must add the colour to the picker's saved colours and turn into Remove from Saved, showed ${JSON.stringify(inPicker)}`,
+          isDeepStrictEqual(swatches, ["Saved Colour #EA580C"]) &&
+          isDeepStrictEqual(stored, ["#ea580c"])
+            ? null
+            : `the saved colour must join the toolbar and storage, showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+          isDeepStrictEqual(pressed, ["Select", "Saved Colour #EA580C"])
+            ? null
+            : `Return must choose it and press its swatch, pressed ${JSON.stringify(pressed)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
     },
     data: { view: BLANK_DRAWING },
-    name: "drawing-saved-colors-full",
+    name: "drawing-save-color",
     page: "drawing",
-    // Teal was used longest ago, though violet was kept first.
-    storage: {
-      [SAVED_INKS_KEY]: JSON.stringify([
-        { color: "#7c3aed", used: 3 },
-        { color: "#0d9488", used: 1 },
-        { color: "#1e1b4b", used: 2 },
-      ]),
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await hexField(page).fill("#ea580c");
     },
+    check: async (page) => {
+      const save = page.getByRole("button", { name: "Save Colour" });
+      const disabled = await save.isDisabled();
+
+      const hint = await page
+        .getByText("Three colours are saved. Remove one to save another.")
+        .isVisible();
+
+      return disabled && hint
+        ? null
+        : `with three saved, Save Colour must be off and say why: disabled ${disabled}, hint ${hint}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-save-color-full",
+    page: "drawing",
+    storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await pickInkForBox(page);
+      await colorPicker(page)
+        .getByRole("button", { name: "Saved Colour #0D9488" })
+        .click();
+    },
+    check: async (page) => {
+      const field = await hexField(page).inputValue();
+
+      await page.getByRole("button", { name: "Remove from Saved" }).click();
+
+      const inPicker = await pickerSwatches(page);
+      const swatches = await savedSwatches(page);
+      const stored = await storedColors(page);
+      const open = await colorPicker(page).isVisible();
+
+      return (
+        [
+          field === "#0d9488"
+            ? null
+            : `a saved colour in the picker must move the picker to it, the field read ${field}`,
+          isDeepStrictEqual(inPicker, [
+            "Saved Colour #7C3AED",
+            "Saved Colour #1E1B4B",
+          ]) &&
+          isDeepStrictEqual(swatches, inPicker) &&
+          isDeepStrictEqual(stored, ["#7c3aed", "#1e1b4b"])
+            ? null
+            : `Remove from Saved must drop teal everywhere, picker ${JSON.stringify(inPicker)}, toolbar ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+          open ? null : "removing a saved colour must leave the picker open",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-unsave-color",
+    page: "drawing",
+    storage: SAVED_COLORS,
   },
   {
     act: async (page) => {
@@ -22288,7 +22372,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-saved-colors",
     page: "drawing",
-    storage: SAVED_INKS,
+    storage: SAVED_COLORS,
   },
   {
     act: async (page) => {
@@ -22297,18 +22381,16 @@ const SCENES: readonly Scene[] = [
       await page
         .getByRole("button", { exact: true, name: "Saved Colour #0D9488" })
         .click({ button: "right" });
-      await page
-        .getByRole("menuitem", { name: "Remove from Toolbar" })
-        .waitFor();
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
     },
     check: async (page) => {
       const heldWhileOpen = await page.locator("[data-handle]").count();
 
-      await page.getByRole("menuitem", { name: "Remove from Toolbar" }).click();
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).click();
       await page.waitForTimeout(200);
 
       const swatches = await savedSwatches(page);
-      const stored = await storedInks(page);
+      const stored = await storedColors(page);
       const held = await page.locator("[data-handle]").count();
 
       return (
@@ -22318,7 +22400,7 @@ const SCENES: readonly Scene[] = [
             "Saved Colour #1E1B4B",
           ]) && isDeepStrictEqual(stored, ["#7c3aed", "#1e1b4b"])
             ? null
-            : `Remove from Toolbar must remove teal and keep the rest in place, showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
+            : `Remove from Saved must remove teal and keep the rest in place, showed ${JSON.stringify(swatches)}, stored ${JSON.stringify(stored)}`,
           heldWhileOpen > 0 && held > 0
             ? null
             : `the box must stay selected through the menu, ${heldWhileOpen} handles while open, ${held} after`,
@@ -22330,7 +22412,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-saved-color-remove",
     page: "drawing",
-    storage: SAVED_INKS,
+    storage: SAVED_COLORS,
   },
   {
     act: async (page) => {

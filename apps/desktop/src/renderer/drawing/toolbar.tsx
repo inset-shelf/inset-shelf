@@ -35,7 +35,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ANY_COLOR, ColorPopover } from "@/shared/color-popover";
+import { ANY_COLOR, ColorPopover, HAIRLINE } from "@/shared/color-popover";
+import { useSavedColors } from "@/shared/saved-colors";
+import type { SavedColors } from "@/shared/saved-colors";
 import { coach } from "@/tutorial/anchors";
 
 import { inkColor } from "./render";
@@ -88,9 +90,6 @@ export interface ToolbarProps {
   readonly locked: boolean;
   readonly onTool: (tool: Tool) => void;
   readonly onColor: (color: Ink) => void;
-  /** Custom colours kept in the toolbar, between the inks and the picker. */
-  readonly saved: readonly HexColor[];
-  readonly onDropSaved: (color: HexColor) => void;
   /** The custom colour picker or a saved colour's menu opens; the picker reports what it chose through `onColor`. */
   readonly onOverlayOpen: () => void;
   /** The picker or menu has closed, whether or not it chose anything. */
@@ -136,15 +135,12 @@ const SWATCH_BUTTON = "w-6";
 const SWATCH =
   "ring-offset-background group-aria-pressed/button:ring-foreground/40 size-4 rounded-full group-aria-pressed/button:ring-2 group-aria-pressed/button:ring-offset-1";
 
-/** A custom colour has no theme to follow, so a hairline keeps one near the toolbar's own colour visible. */
-const HAIRLINE = "inset-ring-foreground/15 inset-ring";
-
 type OverlayProps = Pick<
   ToolbarProps,
   "locked" | "onOverlayOpen" | "onOverlayClose"
 >;
 
-/** A custom colour kept in the toolbar; its right-click menu removes it. */
+/** A saved colour, kept in the toolbar; its right-click menu removes it from the saved colours. */
 const SavedInk = ({
   color,
   locked,
@@ -199,14 +195,14 @@ const SavedInk = ({
             onDrop(color);
           }}
         >
-          Remove from Toolbar
+          Remove from Saved
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
 };
 
-/** The last swatch: any colour, from a picker above it. It shows the colour when the ink is one the toolbar doesn't keep. */
+/** The last swatch: any colour, from a picker above it, where colours are saved. It shows the colour when the ink is one that isn't saved. */
 const CustomInk = ({
   color,
   dark,
@@ -216,7 +212,9 @@ const CustomInk = ({
   onOverlayOpen,
   saved,
 }: OverlayProps &
-  Pick<ToolbarProps, "color" | "dark" | "onColor" | "saved">) => {
+  Pick<ToolbarProps, "color" | "dark" | "onColor"> & {
+    readonly saved: SavedColors;
+  }) => {
   const [open, setOpen] = useState(false);
 
   const custom: HexColor | null =
@@ -283,7 +281,6 @@ export const Toolbar = ({
   onClear,
   onColor,
   onCopyAndSave,
-  onDropSaved,
   onOverlayClose,
   onOverlayOpen,
   onRedo,
@@ -291,147 +288,150 @@ export const Toolbar = ({
   onStroke,
   onTool,
   onUndo,
-  saved,
   stroke,
   tool,
-}: ToolbarProps) => (
-  <div
-    aria-label="Drawing tools"
-    // In a window near its smallest (600 wide) the buttons draw smaller, so every tool still fits on one line.
-    className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150 max-[720px]:gap-0 max-[720px]:[&>[data-swatch]]:w-5.5 max-[720px]:[&>button]:size-6.5"
-    role="toolbar"
-  >
-    {TOOLS.map((each) => (
-      <Tip key={each} keys={TOOL_KEYS[each]} label={TOOL_LABEL[each]}>
+}: ToolbarProps) => {
+  const { saved, unsave } = useSavedColors();
+
+  return (
+    <div
+      aria-label="Drawing tools"
+      // In a window near its smallest (600 wide) the buttons draw smaller, so every tool still fits on one line.
+      className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150 max-[720px]:gap-0 max-[720px]:[&>[data-swatch]]:w-5.5 max-[720px]:[&>button]:size-6.5"
+      role="toolbar"
+    >
+      {TOOLS.map((each) => (
+        <Tip key={each} keys={TOOL_KEYS[each]} label={TOOL_LABEL[each]}>
+          <Button
+            aria-label={TOOL_LABEL[each]}
+            {...(each === "pin" ? coach("pin-tool") : {})}
+            disabled={locked}
+            aria-pressed={each === tool}
+            onClick={() => {
+              onTool(each);
+            }}
+            size="icon-sm"
+            variant={each === tool ? "secondary" : "ghost"}
+          >
+            <HugeiconsIcon icon={TOOL_ICON[each]} />
+          </Button>
+        </Tip>
+      ))}
+      <Divider />
+      {COLORS.map((each) => (
+        <Tip key={each} label={COLOR_LABEL[each]}>
+          <Button
+            aria-label={COLOR_LABEL[each]}
+            className={SWATCH_BUTTON}
+            data-swatch
+            disabled={locked}
+            aria-pressed={each === color}
+            onClick={() => {
+              onColor(each);
+            }}
+            onMouseDown={keepFocus}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <span
+              className={cn(SWATCH, "bg-(--swatch)")}
+              style={{ "--swatch": inkColor(each, dark) }}
+            />
+          </Button>
+        </Tip>
+      ))}
+      {saved.map((each) => (
+        <SavedInk
+          color={each}
+          key={each}
+          locked={locked}
+          onColor={onColor}
+          onDrop={unsave}
+          onOverlayClose={onOverlayClose}
+          onOverlayOpen={onOverlayOpen}
+          pressed={each === color}
+        />
+      ))}
+      <CustomInk
+        color={color}
+        dark={dark}
+        locked={locked}
+        onColor={onColor}
+        onOverlayClose={onOverlayClose}
+        onOverlayOpen={onOverlayOpen}
+        saved={saved}
+      />
+      <Tip label="Thick stroke">
         <Button
-          aria-label={TOOL_LABEL[each]}
-          {...(each === "pin" ? coach("pin-tool") : {})}
+          aria-label="Thick stroke"
           disabled={locked}
-          aria-pressed={each === tool}
+          aria-pressed={stroke === "thick"}
           onClick={() => {
-            onTool(each);
-          }}
-          size="icon-sm"
-          variant={each === tool ? "secondary" : "ghost"}
-        >
-          <HugeiconsIcon icon={TOOL_ICON[each]} />
-        </Button>
-      </Tip>
-    ))}
-    <Divider />
-    {COLORS.map((each) => (
-      <Tip key={each} label={COLOR_LABEL[each]}>
-        <Button
-          aria-label={COLOR_LABEL[each]}
-          className={SWATCH_BUTTON}
-          data-swatch
-          disabled={locked}
-          aria-pressed={each === color}
-          onClick={() => {
-            onColor(each);
+            onStroke(stroke === "thick" ? "thin" : "thick");
           }}
           onMouseDown={keepFocus}
           size="icon-sm"
           variant="ghost"
         >
-          <span
-            className={cn(SWATCH, "bg-(--swatch)")}
-            style={{ "--swatch": inkColor(each, dark) }}
-          />
+          <span className="bg-foreground h-0.5 w-4 rounded-full group-aria-pressed/button:h-1.5" />
         </Button>
       </Tip>
-    ))}
-    {saved.map((each) => (
-      <SavedInk
-        color={each}
-        key={each}
-        locked={locked}
-        onColor={onColor}
-        onDrop={onDropSaved}
-        onOverlayClose={onOverlayClose}
-        onOverlayOpen={onOverlayOpen}
-        pressed={each === color}
-      />
-    ))}
-    <CustomInk
-      color={color}
-      dark={dark}
-      locked={locked}
-      onColor={onColor}
-      onOverlayClose={onOverlayClose}
-      onOverlayOpen={onOverlayOpen}
-      saved={saved}
-    />
-    <Tip label="Thick stroke">
-      <Button
-        aria-label="Thick stroke"
-        disabled={locked}
-        aria-pressed={stroke === "thick"}
-        onClick={() => {
-          onStroke(stroke === "thick" ? "thin" : "thick");
-        }}
-        onMouseDown={keepFocus}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <span className="bg-foreground h-0.5 w-4 rounded-full group-aria-pressed/button:h-1.5" />
-      </Button>
-    </Tip>
-    <Divider />
-    <Tip keys={UNDO_KEYS} label="Undo">
-      <Button
-        aria-label="Undo"
-        disabled={locked || !canUndo}
-        onClick={onUndo}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Undo02Icon} />
-      </Button>
-    </Tip>
-    <Tip keys={REDO_KEYS} label="Redo">
-      <Button
-        aria-label="Redo"
-        disabled={locked || !canRedo}
-        onClick={onRedo}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Redo02Icon} />
-      </Button>
-    </Tip>
-    <Tip label="Clear">
-      <Button
-        aria-label="Clear"
-        disabled={locked || !canClear}
-        onClick={onClear}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Delete02Icon} />
-      </Button>
-    </Tip>
-    <Divider />
-    <Tip label="Copy and Save">
-      <Button
-        aria-label="Copy and Save"
-        disabled={locked || !canSave}
-        onClick={onCopyAndSave}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Copy01Icon} />
-      </Button>
-    </Tip>
-    <Tip keys={SAVE_KEYS} label="Save">
-      <Button
-        aria-label="Save"
-        disabled={locked || !canSave}
-        onClick={onSave}
-        size="icon-sm"
-      >
-        <HugeiconsIcon icon={Tick02Icon} />
-      </Button>
-    </Tip>
-  </div>
-);
+      <Divider />
+      <Tip keys={UNDO_KEYS} label="Undo">
+        <Button
+          aria-label="Undo"
+          disabled={locked || !canUndo}
+          onClick={onUndo}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <HugeiconsIcon icon={Undo02Icon} />
+        </Button>
+      </Tip>
+      <Tip keys={REDO_KEYS} label="Redo">
+        <Button
+          aria-label="Redo"
+          disabled={locked || !canRedo}
+          onClick={onRedo}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <HugeiconsIcon icon={Redo02Icon} />
+        </Button>
+      </Tip>
+      <Tip label="Clear">
+        <Button
+          aria-label="Clear"
+          disabled={locked || !canClear}
+          onClick={onClear}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <HugeiconsIcon icon={Delete02Icon} />
+        </Button>
+      </Tip>
+      <Divider />
+      <Tip label="Copy and Save">
+        <Button
+          aria-label="Copy and Save"
+          disabled={locked || !canSave}
+          onClick={onCopyAndSave}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <HugeiconsIcon icon={Copy01Icon} />
+        </Button>
+      </Tip>
+      <Tip keys={SAVE_KEYS} label="Save">
+        <Button
+          aria-label="Save"
+          disabled={locked || !canSave}
+          onClick={onSave}
+          size="icon-sm"
+        >
+          <HugeiconsIcon icon={Tick02Icon} />
+        </Button>
+      </Tip>
+    </div>
+  );
+};
