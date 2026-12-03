@@ -33,6 +33,10 @@ export const selectionProblem = (result: SelectionResult): string | null => {
     return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
   }
 
+  if (result.kind === "unreadable") {
+    return "Inset can't read the clipboard. Copy something else, then try again.";
+  }
+
   if (result.unchecked) {
     return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
   }
@@ -47,6 +51,60 @@ export const selectionProblem = (result: SelectionResult): string | null => {
     ? "Another app was using the clipboard, so your selection wasn't copied. Try again."
     : null;
 };
+
+/**
+ * Whether the selection couldn't be read off the clipboard. Double Shift then opens Quick Capture empty, as
+ * for no selection, and says why: a shortcut that did nothing would look dead.
+ */
+export const selectionUnread = (
+  result: SelectionResult
+): result is Extract<
+  SelectionResult,
+  { readonly kind: "busy" | "unreadable" }
+> => result.kind === "busy" || result.kind === "unreadable";
+
+/**
+ * Quick Capture's own line for a selection it couldn't read: a notice beside
+ * the pointer sits under the window, on Windows even when sent after it came
+ * forward. It opens empty with the line (`onOpen`). One already open comes
+ * forward and shows the line in the page it has (`inPlace`): opening again
+ * would start the page over, and lose its draft.
+ */
+export const captureLine = (
+  result: SelectionResult,
+  captureOpen: boolean
+): {
+  readonly line: string;
+  readonly shown: "inPlace" | "onOpen";
+} | null => {
+  const line = selectionUnread(result) ? selectionProblem(result) : null;
+
+  return line === null
+    ? null
+    : { line, shown: captureOpen ? "inPlace" : "onOpen" };
+};
+
+/**
+ * The shelf's banner after a Double Shift: the problem while the shelf shows
+ * it. A hidden shelf gets none, as a notice or Quick Capture says it, so no
+ * banner from an earlier tap is waiting when the shelf opens.
+ */
+export const selectionBanner = (
+  result: SelectionResult,
+  shelfVisible: boolean
+): string | null => (shelfVisible ? selectionProblem(result) : null);
+
+/**
+ * The banner a Double Shift leaves: its own problem, else the banner that
+ * shows (`current`), cleared only when it is the one an earlier tap set
+ * (`earlier`). A banner from elsewhere, as the one about a recovered shelf
+ * or a screenshot that couldn't be saved, stays until the user closes it.
+ */
+export const bannerAfter = (
+  own: string | null,
+  current: string | null,
+  earlier: string | null
+): string | null => own ?? (current === earlier ? null : current);
 
 /**
  * The notice that carries the clipboard problem to the user where they are.

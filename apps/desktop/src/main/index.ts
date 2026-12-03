@@ -149,6 +149,7 @@ import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
+  datalessClipboard,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
@@ -220,7 +221,14 @@ import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
-import { selectionProblem, warningToUser } from "./selection-problem";
+import {
+  bannerAfter,
+  captureLine,
+  selectionBanner,
+  selectionProblem,
+  selectionUnread,
+  warningToUser,
+} from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
@@ -309,6 +317,7 @@ const selectionEvent = (result: SelectionResult) => ({
   restored: result.restored,
   text: result.kind === "text" ? result.text : "",
   unchecked: result.unchecked,
+  unreadable: result.kind === "unreadable",
 });
 
 /** Double Shift needs Accessibility on macOS only. */
@@ -1282,10 +1291,13 @@ const start = async (): Promise<void> => {
   menus.watch(screenshotCard.webContents, screenshotCard.dialogParent);
 
   let captureContents: WebContents | null = null;
+  const keyMonitor = createKeyMonitor();
 
   const captureWindow = createCaptureWindow({
     hasOtherVisibleWindow: () =>
       hasOtherVisibleWindow(captureContents ?? undefined),
+    // Only Windows ties the keyboard to the last input.
+    nudge: isMac ? ignore : keyMonitor.nudge,
     preload: preloadPath("capture"),
     url: pageUrl("capture"),
   });
@@ -1711,9 +1723,11 @@ const start = async (): Promise<void> => {
     return notice;
   };
 
-  const keyMonitor = createKeyMonitor();
-
   let capturingSelection = false;
+  // The banner the last Double Shift set: a later tap clears only that one.
+  let selectionBannerSet: string | null = null;
+  // The line the last unread Double Shift showed in Quick Capture: a later tap that reads the selection takes it back.
+  let captureLineSaid: string | null = null;
 
   // Set once the shelf's IPC server exists; menus built before then only reach it later.
   let sendCommand: ((command: ShelfCommand) => void) | null = null;
@@ -1797,7 +1811,7 @@ const start = async (): Promise<void> => {
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
-    e2eLog("captureShown");
+    e2eLog("captureShown", { line: error });
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
@@ -2295,6 +2309,27 @@ const start = async (): Promise<void> => {
     return screenshotCard.isFocused();
   };
 
+  /** Quick Capture says why the selection wasn't read: in the page it shows, keeping what it holds, or opening empty. */
+  const sayInCapture = (said: ReturnType<typeof captureLine>): void => {
+    captureLineSaid = said?.line ?? null;
+
+    if (said?.shown === "inPlace") {
+      captureWindow.focus();
+      sendCaptureCommand?.({ kind: "say", line: said.line });
+      e2eLog("captureSaid", { line: said.line });
+    } else {
+      openCapture(null, said?.line);
+    }
+  };
+
+  /** A tap that read the selection: an open Quick Capture keeping its draft would still say the last tap's line, as if this one failed too. */
+  const takeBackCaptureLine = (): void => {
+    if (captureLineSaid !== null) {
+      sendCaptureCommand?.({ kind: "unsay", line: captureLineSaid });
+      captureLineSaid = null;
+    }
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
@@ -2314,6 +2349,7 @@ const start = async (): Promise<void> => {
       const capture = captureSelection({
         copy: keyMonitor.copy,
         content: clipboardContent,
+        dataless: datalessClipboard,
         front: frontWindowId,
         unchanged: stillHolds,
         holds: holdsAgainIn,
@@ -2349,23 +2385,31 @@ const start = async (): Promise<void> => {
 
       const problem = selectionProblem(result);
 
-      if (
+      // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
+      const toldByNotice =
         result.kind === "concealed" ||
         result.kind === "unverified" ||
-        result.kind === "moved"
-      ) {
-        // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
-        controller.setStatus({ problem: null });
+        result.kind === "moved";
 
+      const ownBanner = toldByNotice
+        ? null
+        : selectionBanner(result, shelf.isVisible());
+
+      controller.setStatus({
+        problem: bannerAfter(
+          ownBanner,
+          controller.view().status.problem,
+          selectionBannerSet
+        ),
+      });
+      selectionBannerSet = ownBanner;
+
+      if (toldByNotice) {
         if (problem !== null) {
           notify(problem, "failed");
         }
 
         return;
-      }
-
-      if (problem !== null) {
-        controller.setStatus({ problem });
       }
 
       /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
@@ -2377,9 +2421,20 @@ const start = async (): Promise<void> => {
         }
       };
 
-      if (result.kind === "busy" || result.kind === "superseded") {
+      if (selectionUnread(result)) {
+        // Never a dead shortcut: Quick Capture says the selection wasn't read, opening empty or keeping what it holds.
+        const said = captureLine(result, captureWindow.isVisible());
+
+        sayInCapture(said);
+
         return;
       }
+
+      if (result.kind === "superseded") {
+        return;
+      }
+
+      takeBackCaptureLine();
 
       if (result.kind === "none") {
         // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.

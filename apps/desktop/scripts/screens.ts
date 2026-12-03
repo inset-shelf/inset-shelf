@@ -11793,6 +11793,10 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+/** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
+const CLIPBOARD_BUSY =
+  "Another app was using the clipboard, so your selection wasn't copied. Try again.";
+
 const SubmitSchema = z.object({ section: z.unknown(), text: z.string() });
 
 /** The first note Quick Capture handed to main to save, or null before one. */
@@ -19715,6 +19719,78 @@ const SCENES: readonly Scene[] = [
       }),
     },
     name: "capture-picture-steps",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // A Double Shift that couldn't read the clipboard, with Quick Capture open on a draft: main says why in the page it shows.
+      await page.keyboard.type("Ask Anna about the invoice");
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: CLIPBOARD_BUSY })})`
+      );
+    },
+    check: async (page) => {
+      const said = await page
+        .getByRole("alert")
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      const draft = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      return said === CLIPBOARD_BUSY &&
+        draft?.trim() === "Ask Anna about the invoice"
+        ? null
+        : `an open Quick Capture must say “${CLIPBOARD_BUSY}” in its own line and keep its draft (said ${JSON.stringify(said)}, draft ${JSON.stringify(draft)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-says-while-open",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // A busy Double Shift said why in the open Quick Capture; the retry worked, so main takes that line back. Another line stays.
+      await page.keyboard.type("Ask Anna about the invoice");
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: CLIPBOARD_BUSY })})`
+      );
+      await page.getByRole("alert").waitFor();
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "unsay", line: CLIPBOARD_BUSY })})`
+      );
+    },
+    check: async (page) => {
+      const cleared = await page
+        .getByRole("alert")
+        .waitFor({ state: "detached", timeout: 2000 })
+        .then(() => true)
+        .catch(() => false);
+
+      const draft = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: "Something else went wrong." })})`
+      );
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "unsay", line: CLIPBOARD_BUSY })})`
+      );
+
+      const other = await page
+        .getByRole("alert")
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      return cleared &&
+        draft?.trim() === "Ask Anna about the invoice" &&
+        other === "Something else went wrong."
+        ? null
+        : `a retry that worked must take back only its own line and keep the draft (cleared ${cleared}, draft ${JSON.stringify(draft)}, other line ${JSON.stringify(other)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-unsays-after-retry",
     page: "capture",
   },
   {

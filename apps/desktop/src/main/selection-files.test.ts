@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   clipboardContent,
+  datalessClipboard,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
@@ -91,6 +92,7 @@ const clipboard = (options: {
     copy: () => {
       items = options.copied;
     },
+    dataless: datalessClipboard,
     front: async () => await Promise.resolve(1),
     holds: holdsAgainIn,
     now: () => time,
