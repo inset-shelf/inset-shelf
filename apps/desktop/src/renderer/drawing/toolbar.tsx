@@ -295,6 +295,8 @@ const SizePicker = ({
           <Button
             aria-pressed={each === size}
             className="justify-start"
+            // Disabled as the lock comes, though the sizes are still closing: Space let go on one then picks nothing.
+            disabled={locked}
             key={each}
             onClick={() => {
               onSize(each);

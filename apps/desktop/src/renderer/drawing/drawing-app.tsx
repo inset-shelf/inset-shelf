@@ -669,8 +669,20 @@ const Editor = ({
     return after;
   };
 
-  /** An ink or a size picked: the words being typed or the selection take it, and so does the next mark. */
+  /** An ink or a size picked: the words being typed or the selection take it, and so does the next mark. Nothing while the marks are locked. */
   const applyStyle = (style: Style): void => {
+    if (locked) {
+      return;
+    }
+
+    if (style.color !== undefined) {
+      setColor(style.color);
+    }
+
+    if (style.size !== undefined) {
+      setSize(style.size);
+    }
+
     if (text === null) {
       change(restyle(marks, selection, style, scale));
     } else {
@@ -999,7 +1011,6 @@ const Editor = ({
               setSelection(NOTHING);
             }}
             onColor={(next) => {
-              setColor(next);
               applyStyle({ color: next });
             }}
             onCopyAndSave={() => {
@@ -1019,7 +1030,6 @@ const Editor = ({
               void save(false, toSave);
             }}
             onSize={(next) => {
-              setSize(next);
               applyStyle({ size: next });
             }}
             onTool={pickTool}

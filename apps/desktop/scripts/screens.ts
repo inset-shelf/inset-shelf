@@ -21958,6 +21958,48 @@ const SCENES: readonly Scene[] = [
     name: "drawing-size-text",
     page: "drawing",
   },
+  {
+    // Review: Space let go on Extra Large as a quit locks the page changes nothing, though the sizes are still closing.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await tabTo(page, "Size: Medium");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+    },
+    check: async (page) => {
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.down("Space");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...BLANK_DRAWING, quitting: true })})`
+      );
+      await page.waitForTimeout(20);
+      await page.keyboard.up("Space");
+      await page.waitForTimeout(200);
+
+      const after = {
+        box: await outline.boundingBox(),
+        reports: await dirtyReports(page),
+        shown: await page
+          .getByRole("button", { name: /^Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      return isDeepStrictEqual(after, {
+        box: before,
+        reports,
+        shown: "Size: Medium",
+      })
+        ? null
+        : `Space let go on Extra Large once a quit locked the page left ${JSON.stringify(after)}, from ${JSON.stringify({ before, reports })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-locked",
+    page: "drawing",
+  },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
   ...[600, 680].map((width): Scene => ({
     act: async (page) => {
