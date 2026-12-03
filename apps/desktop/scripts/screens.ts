@@ -15692,7 +15692,8 @@ const tabsThroughTiles = async (page: Page): Promise<string | null> => {
   }
 
   const back = await tabStops(page, "Shift+Tab", order.length);
-  const reversed = [start, ...order.slice(0, -1)].toReversed();
+  const before = [start, ...order.slice(0, -1)];
+  const reversed = before.map((_, at) => before.at(-1 - at));
 
   return isDeepStrictEqual(back, reversed)
     ? null
