@@ -1225,17 +1225,16 @@ const previewFace = (
     return {
       face: <TileFace face={attachment} large={false} />,
       label,
-      onDoubleClick:
-        attachment.kind === "image"
-          ? () => {
-              handlers.attachments.open(attachment);
-            }
-          : undefined,
+      onDoubleClick: () => {
+        handlers.attachments.open(attachment);
+      },
       onDragStart: dragOut(() => {
         handlers.attachments.dragOut(attachment);
       }),
       tab: false,
-      title: tooltipText(label),
+      title: tooltipText(
+        `${label}\nDouble-click to open, or drag into another app`
+      ),
     };
   }
 
@@ -1535,14 +1534,15 @@ const RowView = (props: RowViewProps) => {
           event.stopPropagation();
         }
       }}
-      // A double-click on a link or on the row's picture opens it, and edits nothing.
+      // A double-click on a link, the row's picture or a tile opens it, and edits nothing.
       onDoubleClickCapture={(event) => {
         if (
           selected &&
           !editing &&
           !(
             event.target instanceof Element &&
-            event.target.closest("a, [data-row-picture]") !== null
+            event.target.closest("a, [data-row-picture], [data-row-tile]") !==
+              null
           )
         ) {
           props.onEdit();

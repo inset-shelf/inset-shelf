@@ -1,10 +1,11 @@
 import {
+  entry,
   fileEntry,
   pictureAttachment,
   pictureEntry,
   textEntry,
 } from "@shared/fixtures/entries";
-import type { ShelfItem } from "@shared/shelf";
+import type { AttachmentId, ShelfItem } from "@shared/shelf";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,7 +17,9 @@ import {
   AttachmentGrid,
   AttachmentStrip,
   attachmentFolder,
-  pickedAttachment,
+  labelledPicture,
+  selectedAttachment,
+  sourceFile,
 } from "./attachment-strip";
 
 const uuid = (n: number): string =>
@@ -32,13 +35,17 @@ const attachedFile = (n: number) => ({
 const ignore = (): void => {};
 
 /** Details' tiles for an entry, as the page gets them. */
-const grid = (item: ShelfItem, home: string | null = null): string =>
+const grid = (
+  item: ShelfItem,
+  home: string | null = null,
+  active: AttachmentId | null = null
+): string =>
   renderToStaticMarkup(
     createElement(
       TooltipProvider,
       null,
       createElement(AttachmentGrid, {
-        active: null,
+        active,
         handlers: { dragOut: ignore, open: ignore, remove: ignore },
         home,
         item,
@@ -129,36 +136,177 @@ describe(AttachmentGrid, () => {
   });
 });
 
-describe(pickedAttachment, () => {
-  it("is the tile picked, else the first, so a removed one hands over to it", () => {
-    const item = pictureEntry({ attachments: [attachedFile(1)] });
-    const [own, file] = item.attachments;
+/** Two files from two folders, a pasted picture with pins and one without, in that order. */
+const twoFilesTwoPictures = (pinned: number[] = [2]): ShelfItem =>
+  textEntry({
+    attachments: [
+      { ...attachedFile(1), origin: "/Users/anna/Projects/Handover/1.pdf" },
+      { ...attachedFile(2), origin: "/Users/anna/Documents/Offers/2.pdf" },
+      pictureAttachment({
+        id: uuid(403),
+        name: "Board",
+        pins: pinned.includes(2) ? [{ x: 1, y: 1 }] : [],
+      }),
+      pictureAttachment({
+        id: uuid(404),
+        name: "Desk",
+        pins: pinned.includes(3) ? [{ x: 2, y: 2 }] : [],
+      }),
+    ],
+  });
 
-    expect([
-      pickedAttachment(item, file?.id ?? null),
-      pickedAttachment(item, null),
-      pickedAttachment(pictureEntry(), file?.id ?? null)?.id,
-      pickedAttachment(textEntry(), null),
-    ]).toStrictEqual([file, own, pictureEntry().attachments[0]?.id, null]);
+const idAt = (item: ShelfItem, index: number) =>
+  item.attachments[index]?.id ?? null;
+
+describe(selectedAttachment, () => {
+  it("is the tile picked, else the first picture with pins, else none", () => {
+    const item = twoFilesTwoPictures();
+
+    expect(
+      [idAt(item, 1), idAt(item, 3), null].map(
+        (picked) => selectedAttachment(item, picked)?.id ?? null
+      )
+    ).toStrictEqual([idAt(item, 1), idAt(item, 3), idAt(item, 2)]);
+    expect(selectedAttachment(twoFilesTwoPictures([]), null)).toBeNull();
+  });
+
+  it("hands a picked tile that was removed over as if none was picked", () => {
+    const item = twoFilesTwoPictures();
+
+    const removed = pictureAttachment({ id: uuid(499) }).id;
+
+    expect(selectedAttachment(item, removed)?.id).toBe(idAt(item, 2));
+    expect(selectedAttachment(textEntry(), removed)).toBeNull();
+  });
+});
+
+describe(labelledPicture, () => {
+  it("is an entry's one picture with pins, whichever tile is selected or none", () => {
+    const item = twoFilesTwoPictures();
+
+    expect(
+      [idAt(item, 0), idAt(item, 2), idAt(item, 3), null].map(
+        (picked) =>
+          labelledPicture(item, selectedAttachment(item, picked))?.id ?? null
+      )
+    ).toStrictEqual([
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+    ]);
+  });
+
+  it("follows the selected picture among several with pins, and is the first while a file or nothing is selected", () => {
+    const item = twoFilesTwoPictures([2, 3]);
+
+    expect(
+      [idAt(item, 3), idAt(item, 2), idAt(item, 0), null].map(
+        (picked) =>
+          labelledPicture(item, selectedAttachment(item, picked))?.id ?? null
+      )
+    ).toStrictEqual([
+      idAt(item, 3),
+      idAt(item, 2),
+      idAt(item, 2),
+      idAt(item, 2),
+    ]);
+  });
+
+  it("is none when no picture has pins", () => {
+    const item = twoFilesTwoPictures([]);
+
+    expect(
+      labelledPicture(item, selectedAttachment(item, idAt(item, 2)))
+    ).toBeNull();
+  });
+});
+
+/** What Source names with this tile picked in details. */
+const named = (item: ShelfItem, picked: AttachmentId | null) =>
+  sourceFile(item, selectedAttachment(item, picked), HOME);
+
+describe(sourceFile, () => {
+  it("names the selected file by its own path, from home", () => {
+    const item = twoFilesTwoPictures([]);
+
+    expect(
+      [idAt(item, 0), idAt(item, 1)].map((picked) => named(item, picked))
+    ).toStrictEqual([
+      { attachmentId: idAt(item, 0), shown: "~/Projects/Handover/1.pdf" },
+      { attachmentId: idAt(item, 1), shown: "~/Documents/Offers/2.pdf" },
+    ]);
+  });
+
+  it("names a file outside home by its whole path", () => {
+    const item = fromThreeFolders();
+
+    expect(named(item, idAt(item, 2))).toStrictEqual({
+      attachmentId: idAt(item, 2),
+      shown: "/Volumes/Share/Scans/3.pdf",
+    });
+  });
+
+  it("is the entry's with no tile selected, or one that came from no folder: none for typed words", () => {
+    const item = twoFilesTwoPictures([]);
+
+    expect([named(item, null), named(item, idAt(item, 2))]).toStrictEqual([
+      null,
+      null,
+    ]);
+  });
+
+  it("is the folder an entry added as files came from, as its row says, until one of its tiles is selected", () => {
+    const item = entry({
+      attachments: [
+        { ...attachedFile(1), origin: "/Users/anna/Projects/Handover/1.pdf" },
+        pictureAttachment({ id: uuid(403) }),
+      ],
+      text: "",
+      via: "file",
+    });
+
+    expect([named(item, null), named(item, idAt(item, 1))]).toStrictEqual([
+      { attachmentId: idAt(item, 0), shown: "~/Projects/Handover" },
+      { attachmentId: idAt(item, 0), shown: "~/Projects/Handover" },
+    ]);
+    expect(named(item, idAt(item, 0))).toStrictEqual({
+      attachmentId: idAt(item, 0),
+      shown: "~/Projects/Handover/1.pdf",
+    });
+  });
+});
+
+/** Which of the tiles in `html` say they are the selected one. */
+const current = (html: string) =>
+  [...html.matchAll(/<button[^>]*draggable[^>]*>/gu)].map(
+    ([tag]) => attribute(tag, "aria-current") === "true"
+  );
+
+describe("a selected tile", () => {
+  it("is the current one of details' tiles, a file as a picture", () => {
+    const item = twoFilesTwoPictures();
+
+    expect(
+      [idAt(item, 1), idAt(item, 2)].map((active) =>
+        current(grid(item, HOME, active))
+      )
+    ).toStrictEqual([
+      [false, true, false, false],
+      [false, false, true, false],
+    ]);
   });
 });
 
 describe(attachmentFolder, () => {
-  it("is the folder of the tile picked in details, from home, and none for a pasted picture", () => {
-    const item = fromThreeFolders();
-
+  it("is the folder a tile came from, from home, and none for a pasted picture", () => {
     expect(
-      [...item.attachments.map((each) => each.id), null].map((picked) => {
-        const tile = pickedAttachment(item, picked);
-
-        return tile === null ? null : attachmentFolder(tile, HOME);
-      })
+      fromThreeFolders().attachments.map((tile) => attachmentFolder(tile, HOME))
     ).toStrictEqual([
       "~/Projects/Handover",
       "~/Documents/Offers",
       "/Volumes/Share/Scans",
       null,
-      "~/Projects/Handover",
     ]);
   });
 });
@@ -179,20 +327,23 @@ describe("a tile's folder", () => {
     expect(tiles(strip(fromThreeFolders().attachments, HOME))).toStrictEqual([
       {
         label: "File 1.pdf · 3 bytes, from ~/Projects/Handover",
-        title: "File 1.pdf · 3 bytes\nFrom ~/Projects/Handover",
+        title:
+          "File 1.pdf · 3 bytes\nFrom ~/Projects/Handover\nDouble-click to open, or drag into another app",
       },
       {
         label: "File 2.pdf · 3 bytes, from ~/Documents/Offers",
-        title: "File 2.pdf · 3 bytes\nFrom ~/Documents/Offers",
+        title:
+          "File 2.pdf · 3 bytes\nFrom ~/Documents/Offers\nDouble-click to open, or drag into another app",
       },
       {
         label: "File 3.pdf · 3 bytes, from /Volumes/Share/Scans",
-        title: "File 3.pdf · 3 bytes\nFrom /Volumes/Share/Scans",
+        title:
+          "File 3.pdf · 3 bytes\nFrom /Volumes/Share/Scans\nDouble-click to open, or drag into another app",
       },
       {
         label: "Pasted image · Picture",
         title:
-          "Pasted image · Picture\nClick to open, or drag into another app",
+          "Pasted image · Picture\nDouble-click to open, or drag into another app",
       },
     ]);
   });

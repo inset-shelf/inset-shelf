@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   createClipboardStaging,
   createDragStaging,
+  createOpenedStaging,
   createShotStaging,
 } from "./exports";
 
@@ -116,6 +117,180 @@ describe(createShotStaging, () => {
       copy: true,
       filtered: false,
     });
+  });
+});
+
+/** A temporary folder with a file the shelf holds, to open copies of. */
+const shelfFile = () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "inset-staging-"));
+  const stored = path.join(temp, "stored.pdf");
+
+  writeFileSync(stored, "offer");
+
+  return { stored, temp };
+};
+
+describe(createOpenedStaging, () => {
+  it("removes an entry's opened copy with its folder when the entry goes, and keeps another entry's", () => {
+    const { stored, temp } = shelfFile();
+    const opened = createOpenedStaging(temp);
+    const gone = opened.copy("item-1", "Offer.pdf", stored);
+    const kept = opened.copy("item-2", "Offer.pdf", stored);
+
+    opened.clear("item-1");
+    expect({
+      gone: existsSync(path.dirname(gone)),
+      kept: readFileSync(kept, "utf-8"),
+      names: [path.basename(gone), path.basename(kept)],
+    }).toStrictEqual({
+      gone: false,
+      kept: "offer",
+      names: ["Offer.pdf", "Offer.pdf"],
+    });
+  });
+
+  it.each([
+    ["the entry's removal", "removal"],
+    ["quitting", "quit"],
+    ["the next start, after a session that never quit", "start"],
+  ] as const)(
+    "keeps a document another app saved beside an opened copy through %s, and removes the copy",
+    (_when, when) => {
+      const { stored, temp } = shelfFile();
+      const opened = createOpenedStaging(temp);
+      const copy = opened.copy("item-1", "Offer.pdf", stored);
+      // Preview's Save As puts the user's document beside the copy it opened.
+      const theirs = path.join(path.dirname(copy), "Offer signed.pdf");
+
+      writeFileSync(theirs, "signed");
+
+      if (when === "removal") {
+        opened.clear("item-1");
+      } else if (when === "quit") {
+        opened.clear();
+      } else {
+        createOpenedStaging(temp).clear();
+      }
+
+      // The next start and the quit after it leave the document too.
+      createOpenedStaging(temp).clear();
+      createOpenedStaging(temp).clear();
+      expect({
+        copy: existsSync(copy),
+        theirs: readFileSync(theirs, "utf-8"),
+      }).toStrictEqual({ copy: false, theirs: "signed" });
+    }
+  );
+
+  it("opens a file twice as two copies, so the second writes over none an app holds open", () => {
+    const { stored, temp } = shelfFile();
+    const opened = createOpenedStaging(temp);
+    const first = opened.copy("item-1", "Offer.pdf", stored);
+
+    writeFileSync(first, "edited");
+
+    const second = opened.copy("item-1", "Offer.pdf", stored);
+
+    expect({
+      first: readFileSync(first, "utf-8"),
+      second: readFileSync(second, "utf-8"),
+    }).toStrictEqual({ first: "edited", second: "offer" });
+  });
+
+  it("keeps its copies out of the shelf's drag staging, which is swept whole, and is no dragged copy", () => {
+    const { stored, temp } = shelfFile();
+    const opened = createOpenedStaging(temp);
+    const drags = createDragStaging(temp);
+    const copy = opened.copy("item-1", "Offer.pdf", stored);
+
+    drags.write("item-1", "Offer.png", PNG);
+    drags.clear("item-1");
+    drags.clear();
+    expect({
+      copy: existsSync(copy),
+      dragged: drags.contains(copy),
+      opened: opened.contains(copy),
+      stored: opened.contains(stored),
+    }).toStrictEqual({
+      copy: true,
+      dragged: false,
+      opened: true,
+      stored: false,
+    });
+  });
+
+  it.each(["EBUSY", "EPERM"])(
+    "leaves a copy an app holds open (%s) at the entry's removal, at quit and at the next start, throwing nothing, and removes it once the app lets go",
+    (code) => {
+      const { stored, temp } = shelfFile();
+      const held = new Set<string>();
+
+      /** Windows refuses to remove a file an app has open without sharing its deletion. */
+      const remove = (file: string): void => {
+        if (held.has(file)) {
+          throw Object.assign(new Error(`${code}: unlink '${file}'`), { code });
+        }
+
+        rmSync(file, { force: true });
+      };
+
+      const opened = createOpenedStaging(temp, remove);
+      const locked = opened.copy("item-1", "Offer.docx", stored);
+      const free = opened.copy("item-1", "Notes.txt", stored);
+      const other = opened.copy("item-2", "Plan.pdf", stored);
+
+      held.add(locked);
+
+      const threw = [
+        () => {
+          opened.clear("item-1");
+        },
+        () => {
+          opened.clear();
+        },
+        () => {
+          createOpenedStaging(temp, remove).clear();
+        },
+      ].map((cleanup) => {
+        try {
+          cleanup();
+
+          return null;
+        } catch (error) {
+          return String(error);
+        }
+      });
+
+      const whileHeld = existsSync(locked);
+
+      held.clear();
+      createOpenedStaging(temp, remove).clear();
+      expect({
+        free: existsSync(free),
+        locked: existsSync(path.dirname(path.dirname(locked))),
+        other: existsSync(other),
+        threw,
+        whileHeld,
+      }).toStrictEqual({
+        free: false,
+        locked: false,
+        other: false,
+        threw: [null, null, null],
+        whileHeld: true,
+      });
+    }
+  );
+
+  it("refuses a name that leaves its folder", () => {
+    const { stored, temp } = shelfFile();
+
+    expect(() =>
+      createOpenedStaging(temp).copy(
+        "item-1",
+        path.join("..", "..", "Offer.pdf"),
+        stored
+      )
+    ).toThrow("leaves the staging folder");
   });
 });
 
