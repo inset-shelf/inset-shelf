@@ -61,16 +61,19 @@ type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
 
 const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
 
-/**
- * One row, a column per swatch. The saved colours widen the menu; where the
- * window is too narrow for that, the columns narrow instead of cutting
- * swatches off.
- */
-const SWATCH_ROW =
-  "grid grid-cols-[repeat(var(--swatches),minmax(0,1fr))] place-items-center px-1 py-0.5";
+const SWATCH_GRID =
+  "grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] place-items-center gap-y-1 px-1 py-0.5";
 
-/** A swatch keeps its size unless its column is narrower. */
-const SWATCH = "max-w-full";
+/**
+ * The presets, No Colour and the picker fill one row. Saved colours would
+ * make it wider than the menu, so the swatches split into two rows instead,
+ * as even as they go.
+ */
+const swatchColumns = (saved: number): number => {
+  const swatches = COLORS.length + saved + 2;
+
+  return saved === 0 ? swatches : Math.ceil(swatches / 2);
+};
 
 /** The colour an item's menu sets: none when it is the item's own already, so choosing it again changes nothing. */
 const colorChoice = (
@@ -82,7 +85,7 @@ const colorChoice = (
     : { color, id: entry.id, kind: "setColor" };
 
 /**
- * The colours as one row of swatches, without a heading: the presets, the
+ * The colours as swatches, without a heading: the presets, the
  * saved colours, No Colour, and last the one that opens the picker, which
  * shows the item's colour when it is one that isn't saved. The item's own is
  * ringed.
@@ -109,12 +112,11 @@ const ColorRow = ({
     // The swatches speak for themselves; the label is for assistive technology.
     <DropdownMenuGroup
       aria-label={entry.label}
-      className={SWATCH_ROW}
-      style={{ "--swatches": COLORS.length + saved.length + 2 }}
+      className={SWATCH_GRID}
+      style={{ "--columns": swatchColumns(saved.length) }}
     >
       {COLORS.map((color) => (
         <DropdownMenuSwatchItem
-          className={SWATCH}
           aria-label={COLOR_NAMES[color]}
           key={color}
           onSelect={() => {
@@ -133,7 +135,6 @@ const ColorRow = ({
       ))}
       {saved.map((color) => (
         <DropdownMenuSwatchItem
-          className={SWATCH}
           aria-label={`Saved Colour ${color.toUpperCase()}`}
           key={color}
           onSelect={() => {
@@ -156,7 +157,6 @@ const ColorRow = ({
         </DropdownMenuSwatchItem>
       ))}
       <DropdownMenuSwatchItem
-        className={SWATCH}
         aria-label="No Colour"
         onSelect={() => {
           onChoose({ color: null, id: entry.id, kind: "setColor" });
@@ -171,7 +171,6 @@ const ColorRow = ({
         />
       </DropdownMenuSwatchItem>
       <DropdownMenuSwatchItem
-        className={SWATCH}
         aria-label="Custom Colour…"
         onSelect={(event) => {
           // The menu stays open and shows the picker instead.

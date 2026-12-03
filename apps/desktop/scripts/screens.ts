@@ -2067,8 +2067,7 @@ const menuSwatches = async (page: Page) =>
     );
   });
 
-/** The item menu's swatches, in the order the menu shows them. */
-const ROW_WITH_SAVED = [
+const PRESET_SWATCHES = [
   "Red",
   "Orange",
   "Yellow",
@@ -2076,32 +2075,49 @@ const ROW_WITH_SAVED = [
   "Blue",
   "Purple",
   "Grey",
-  "Saved Colour #7C3AED",
-  "Saved Colour #0D9488",
-  "Saved Colour #1E1B4B",
-  "No Colour",
-  "Custom Colour…",
 ];
 
-/** What's wrong with the swatch row, as seen on a window this wide. */
-const swatchRowProblems = async (page: Page): Promise<string | null> => {
+/**
+ * What's wrong with the item menu's swatches: they must run presets, saved,
+ * No Colour, then the picker, in rows of these sizes, each swatch whole.
+ */
+const swatchGridProblems = async (
+  page: Page,
+  saved: readonly string[],
+  rows: readonly number[]
+): Promise<string | null> => {
   const swatches = await menuSwatches(page);
   const labels = swatches.map((each) => each.label);
-  const rows = new Set(swatches.map((each) => Math.round(each.y)));
-  const cut = swatches.filter((each) => !each.whole || each.width < 20);
 
-  if (!isDeepStrictEqual(labels, ROW_WITH_SAVED)) {
+  const tops = [...new Set(swatches.map((each) => Math.round(each.y)))];
+
+  const shown = tops.map(
+    (top) => swatches.filter((each) => Math.round(each.y) === top).length
+  );
+
+  const cut = swatches.filter((each) => !each.whole || each.width < 24);
+
+  const order = [
+    ...PRESET_SWATCHES,
+    ...saved.map((hex) => `Saved Colour ${hex}`),
+    "No Colour",
+    "Custom Colour…",
+  ];
+
+  if (!isDeepStrictEqual(labels, order)) {
     return `the saved colours must sit between the presets and No Colour, showed ${JSON.stringify(labels)}`;
   }
 
-  if (rows.size !== 1) {
-    return `the swatches must make one row, made ${rows.size}`;
+  if (!isDeepStrictEqual(shown, rows)) {
+    return `the swatches must make rows of ${JSON.stringify(rows)}, made ${JSON.stringify(shown)}`;
   }
 
   return cut.length === 0
     ? null
-    : `every swatch must show whole and at least 20px wide, not ${JSON.stringify(cut)}`;
+    : `every swatch must show whole and 24px wide, not ${JSON.stringify(cut)}`;
 };
+
+const THREE_SAVED = ["#7C3AED", "#0D9488", "#1E1B4B"];
 
 /** The saved colours in the picker, by their labels. */
 const pickerSwatches = async (page: Page) =>
@@ -19469,7 +19485,7 @@ const SCENES: readonly Scene[] = [
       await openItemMenu(page, 12);
     },
     check: async (page) => {
-      const row = await swatchRowProblems(page);
+      const row = await swatchGridProblems(page, THREE_SAVED, [6, 6]);
 
       if (row !== null) {
         return row;
@@ -19498,12 +19514,31 @@ const SCENES: readonly Scene[] = [
     act: async (page) => {
       await openItemMenu(page, 12);
     },
-    check: swatchRowProblems,
+    check: async (page) => await swatchGridProblems(page, THREE_SAVED, [6, 6]),
     data: { view: shelfView(CUSTOM_COLOR_DOC) },
     name: "shelf-saved-colors-narrow",
     page: "shelf",
     storage: SAVED_COLORS,
     width: SHELF_MIN_WIDTH_DIP,
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => await swatchGridProblems(page, ["#0D9488"], [5, 5]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-color-one",
+    page: "shelf",
+    storage: { [SAVED_COLORS_KEY]: JSON.stringify(["#0d9488"]) },
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: async (page) => await swatchGridProblems(page, [], [9]),
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors-none",
+    page: "shelf",
   },
   {
     act: async (page) => {
