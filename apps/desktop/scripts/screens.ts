@@ -19750,6 +19750,51 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      // A busy Double Shift said why in the open Quick Capture; the retry worked, so main takes that line back. Another line stays.
+      await page.keyboard.type("Ask Anna about the invoice");
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: CLIPBOARD_BUSY })})`
+      );
+      await page.getByRole("alert").waitFor();
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "unsay", line: CLIPBOARD_BUSY })})`
+      );
+    },
+    check: async (page) => {
+      const cleared = await page
+        .getByRole("alert")
+        .waitFor({ state: "detached", timeout: 2000 })
+        .then(() => true)
+        .catch(() => false);
+
+      const draft = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "say", line: "Something else went wrong." })})`
+      );
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "unsay", line: CLIPBOARD_BUSY })})`
+      );
+
+      const other = await page
+        .getByRole("alert")
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      return cleared &&
+        draft?.trim() === "Ask Anna about the invoice" &&
+        other === "Something else went wrong."
+        ? null
+        : `a retry that worked must take back only its own line and keep the draft (cleared ${cleared}, draft ${JSON.stringify(draft)}, other line ${JSON.stringify(other)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-unsays-after-retry",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
       // "#" then a few letters: ↩ picks the section for this note, and the next ↩ saves.
       await page.keyboard.type("Call Rieder #Lat");
       await page.getByRole("button", { name: /^Later/u }).waitFor();
