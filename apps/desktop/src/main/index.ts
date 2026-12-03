@@ -140,6 +140,7 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updatePromptText,
 } from "./automatic-update-check";
+import { askInFront, boxDesk } from "./box-owner";
 import { nextStash, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 import { createCaptureWindow } from "./capture-window";
@@ -249,8 +250,7 @@ import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
-import { screenshotTaker } from "./take-screenshot";
-import type { ScreenshotResult } from "./take-screenshot";
+import { keepUndoubted, screenshotTaker } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -660,8 +660,14 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
-/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
-const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+/**
+ * Shows the picture the clipboard gave for a Windows snip and asks whether
+ * it is the one just taken, in a box that has the keyboard (`askInFront`).
+ */
+const confirmSnip = async (
+  png: Uint8Array,
+  nudge: () => void
+): Promise<boolean> => {
   const picture = nativeImage.createFromBuffer(Buffer.from(png));
 
   if (picture.isEmpty()) {
@@ -670,30 +676,24 @@ const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
 
   const { width } = picture.getSize();
 
-  const { response } = await dialog.showMessageBox({
-    buttons: ["Save", "Discard"],
-    cancelId: 1,
-    defaultId: 0,
-    detail:
-      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
-    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
-    message: "Save this screenshot?",
-    noLink: true,
-    type: "question",
-  });
+  const { response } = await askInFront(
+    boxDesk(nudge),
+    async (owner) =>
+      await dialog.showMessageBox(owner, {
+        buttons: ["Save", "Discard"],
+        cancelId: 1,
+        defaultId: 0,
+        detail:
+          "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+        icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+        message: "Save this screenshot?",
+        noLink: true,
+        type: "question",
+      })
+  );
 
   return response === 0;
 };
-
-/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
-const keepConfirmed = async (
-  taken: ScreenshotResult
-): Promise<ScreenshotResult> =>
-  taken.png !== null &&
-  process.platform === "win32" &&
-  !(await confirmSnip(taken.png))
-    ? { png: null, problem: "" }
-    : taken;
 
 /** A picture to wait beside a note, with a thumbnail small enough to send to the page. */
 const pendingShot = (
@@ -1922,7 +1922,7 @@ const start = async (): Promise<void> => {
     return id;
   };
 
-  const takeScreenshots = screenshotTaker(clipboardSequence.read);
+  const takeScreenshots = screenshotTaker(clipboardSequence);
   let screenshotInFlight = false;
 
   /** The draft is never lost: it waits in the stash, and comes back now unless a capture is already open. */
@@ -1977,8 +1977,9 @@ const start = async (): Promise<void> => {
       captureWindow.hide({ returnFocus: false });
       shelf.hide();
 
-      const { png, problem } = await keepConfirmed(
-        await takeScreenshots.take()
+      const { png, problem } = await keepUndoubted(
+        await takeScreenshots.take(),
+        async (doubted) => await confirmSnip(doubted, keyMonitor.nudge)
       );
 
       const image =
@@ -2660,10 +2661,10 @@ const start = async (): Promise<void> => {
   /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
   const stageAttachment = (
     id: ItemId,
-    attachment: Attachment,
-    name: string
+    attachment: Attachment
   ): { readonly file: string; readonly icon: NativeImage | null } | null => {
     const folder = path.join(id, attachment.id);
+    const name = attachedFileName(attachment, staging.room(folder));
 
     if (attachment.kind === "file") {
       const stored = store.attachmentPath(attachment.file.stored);
@@ -2732,6 +2733,7 @@ const start = async (): Promise<void> => {
     },
     staging: {
       open: clipboardStaging.open,
+      room: clipboardStaging.room,
       settle: clipboardStaging.settle,
       stage: async (folder, attachment, name) => {
         if (attachment.kind === "file") {
@@ -3469,10 +3471,7 @@ const start = async (): Promise<void> => {
     let staged: ReturnType<typeof stageAttachment> = null;
 
     try {
-      staged =
-        attachment === null
-          ? null
-          : stageAttachment(id, attachment, attachedFileName(attachment));
+      staged = attachment === null ? null : stageAttachment(id, attachment);
     } catch (error) {
       console.warn("Could not stage the dragged file.", error);
     }
