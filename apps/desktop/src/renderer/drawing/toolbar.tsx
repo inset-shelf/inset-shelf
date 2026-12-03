@@ -39,8 +39,9 @@ import { ANY_COLOR, ColorPopover } from "@/shared/color-popover";
 import { coach } from "@/tutorial/anchors";
 
 import { inkColor } from "./render";
-import { COLORS, SIZES, TOOLS } from "./sketch";
-import type { Color, Ink, Size, Tool } from "./sketch";
+import type { Shown } from "./selection";
+import { COLORS, SIZES, STROKES, TOOLS } from "./sketch";
+import type { Color, Ink, Size, Stroke, Tool } from "./sketch";
 import {
   REDO_KEYS,
   RESET_ZOOM_KEYS,
@@ -88,7 +89,7 @@ const SIZE_LABEL: Readonly<Record<Size, string>> = {
   xl: "Extra Large",
 };
 
-/** What the size button shows, as in Excalidraw. */
+/** What the text size button shows, as in Excalidraw. */
 const SIZE_LETTERS: Readonly<Record<Size, string>> = {
   l: "L",
   m: "M",
@@ -96,11 +97,52 @@ const SIZE_LETTERS: Readonly<Record<Size, string>> = {
   xl: "XL",
 };
 
+const STROKE_LABEL: Readonly<Record<Stroke, string>> = {
+  bold: "Bold",
+  extra: "Extra Bold",
+  thin: "Thin",
+};
+
+/** Each stroke as a line of its thickness, 1 : 2 : 4 as on the page. */
+const STROKE_LINE: Readonly<Record<Stroke, string>> = {
+  bold: "h-0.5",
+  extra: "h-1",
+  thin: "h-px",
+};
+
+const StrokeLine = ({ stroke }: { readonly stroke: Stroke | null }) => (
+  <span
+    aria-hidden
+    className={cn(
+      "w-4 rounded-full",
+      // No stroke when the selection mixes them, or one is in between: an empty line.
+      stroke === null
+        ? "border-foreground/40 h-0.5 border border-dashed"
+        : ["bg-foreground", STROKE_LINE[stroke]]
+    )}
+  />
+);
+
+const STROKE_LINES: Readonly<Record<Stroke, ReactNode>> = {
+  bold: <StrokeLine stroke="bold" />,
+  extra: <StrokeLine stroke="extra" />,
+  thin: <StrokeLine stroke="thin" />,
+};
+
+/** The text size as a letter at the weight and colour of the line icons beside it; a dash when there is none. */
+const SizeLetters = ({ size }: { readonly size: Size | null }) => (
+  <span aria-hidden className="text-sm leading-none font-light">
+    {size === null ? "–" : SIZE_LETTERS[size]}
+  </span>
+);
+
 export interface ToolbarProps {
   readonly tool: Tool;
-  /** The ink and size shown: the selection's, or the next mark's; null when the selection mixes them, or a size is in between. */
+  /** The ink shown: the selection's, or the next mark's; null when the selection mixes them. */
   readonly color: Ink | null;
-  readonly size: Size | null;
+  /** The stroke width and text size pickers, each hidden when null. */
+  readonly stroke: Shown<Stroke> | null;
+  readonly size: Shown<Size> | null;
   readonly dark: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -115,6 +157,7 @@ export interface ToolbarProps {
   readonly onPickColor: () => void;
   /** The custom colour picker has closed, whether or not it chose a colour. */
   readonly onPickedColor: () => void;
+  readonly onStroke: (stroke: Stroke) => void;
   readonly onSize: (size: Size) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -151,7 +194,7 @@ const Divider = () => (
   <div aria-hidden className="bg-border mx-1 h-5 w-px max-[720px]:mx-0.5" />
 );
 
-/** Inks and sizes restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
+/** Inks, strokes and sizes restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
 const keepFocus = (event: MouseEvent): void => {
   event.preventDefault();
 };
@@ -222,20 +265,44 @@ const CustomInk = ({
 /** Where focus may go and keep the selection though it is outside the page and its toolbar. */
 export const KEEPS_SELECTION = "[data-keeps-selection]";
 
-/** The toolbar's pickers, the size and the custom colour: keys there, the menu bar's too, are the picker's own. */
+/** The toolbar's pickers, the stroke, the text size and the custom colour: keys there, the menu bar's too, are the picker's own. */
 export const PICKER = '[data-slot="popover-content"]';
 
+interface PresetPickerProps<T extends string> {
+  /** The button's name and tip, and the picker's. */
+  readonly label: string;
+  readonly presets: readonly T[];
+  readonly names: Readonly<Record<T, string>>;
+  /** The one shown; null when the marks it restyles differ, or one is in between. */
+  readonly value: T | null;
+  /** Where focus goes in the picker opened from the keyboard when none is shown. */
+  readonly fallback: T;
+  readonly locked: boolean;
+  readonly onPick: (value: T) => void;
+  /** What the button shows for the value. */
+  readonly face: ReactNode;
+  /** Each preset as the picker shows it, in a row: a line for each stroke. Without them, a list of their names. */
+  readonly faces?: Readonly<Record<T, ReactNode>>;
+}
+
 /**
- * The size button: it shows the size, and opens the four sizes above it. A
- * click leaves focus where it was, so the words being typed or the selection
- * take the size picked; opened from the keyboard, focus moves to the size
- * shown and goes back to the button when it closes.
+ * A toolbar button that shows a preset and opens the presets above it: the
+ * stroke width and the text size. A click leaves focus where it was, so the
+ * words being typed or the selection take the preset picked; opened from
+ * the keyboard, focus moves to the preset shown and goes back to the button
+ * when it closes.
  */
-const SizePicker = ({
+const PresetPicker = <T extends string>({
+  face,
+  fallback,
+  label,
+  faces,
   locked,
-  onSize,
-  size,
-}: Pick<ToolbarProps, "locked" | "onSize" | "size">) => {
+  names,
+  onPick,
+  presets,
+  value,
+}: PresetPickerProps<T>) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const current = useRef<HTMLButtonElement>(null);
@@ -247,7 +314,7 @@ const SizePicker = ({
     setOpen(false);
   }
 
-  // Focus goes back to the button before the sizes go, so it never drops out of the drawing on the way and lets go of the selection.
+  // Focus goes back to the button before the presets go, so it never drops out of the drawing on the way and lets go of the selection.
   const close = (): void => {
     if (keyboard.current) {
       trigger.current?.focus();
@@ -267,26 +334,24 @@ const SizePicker = ({
       }}
       open={open}
     >
-      <Tip label="Size">
+      <Tip label={label}>
         <PopoverTrigger asChild>
           <Button
-            // No size when the selection mixes them, or one is in between.
-            aria-label={size === null ? "Size" : `Size: ${SIZE_LABEL[size]}`}
+            // No preset when the marks mix them, or one is in between.
+            aria-label={value === null ? label : `${label}: ${names[value]}`}
             disabled={locked}
             onMouseDown={keepFocus}
             ref={trigger}
             size="icon-sm"
             variant="ghost"
           >
-            <span className="text-xs">
-              {size === null ? "–" : SIZE_LETTERS[size]}
-            </span>
+            {face}
           </Button>
         </PopoverTrigger>
       </Tip>
       <PopoverContent
-        aria-label="Size"
-        className="gap-0.5 p-1"
+        aria-label={label}
+        className={cn("gap-0.5 p-1", faces !== undefined && "flex-row")}
         data-keeps-selection
         onCloseAutoFocus={(event) => {
           if (!keyboard.current) {
@@ -312,23 +377,24 @@ const SizePicker = ({
         side="top"
         size="fit"
       >
-        {SIZES.map((each) => (
+        {presets.map((each) => (
           <Button
-            aria-pressed={each === size}
-            className="justify-start"
-            // Disabled as the lock comes, though the sizes are still closing: Space let go on one then picks nothing.
+            aria-label={names[each]}
+            aria-pressed={each === value}
+            className={faces === undefined ? "justify-start" : undefined}
+            // Disabled as the lock comes, though the presets are still closing: Space let go on one then picks nothing.
             disabled={locked}
             key={each}
             onClick={() => {
-              onSize(each);
+              onPick(each);
               close();
             }}
             onMouseDown={keepFocus}
-            ref={each === (size ?? "m") ? current : undefined}
-            size="sm"
-            variant={each === size ? "secondary" : "ghost"}
+            ref={each === (value ?? fallback) ? current : undefined}
+            size={faces === undefined ? "sm" : "icon-sm"}
+            variant={each === value ? "secondary" : "ghost"}
           >
-            {SIZE_LABEL[each]}
+            {faces === undefined ? names[each] : faces[each]}
           </Button>
         ))}
       </PopoverContent>
@@ -336,7 +402,7 @@ const SizePicker = ({
   );
 };
 
-/** The floating pill under the page: tools, inks, size, history, and saving to the shelf. */
+/** The floating pill under the page: tools, inks, stroke and text size, history, and saving to the shelf. */
 export const Toolbar = ({
   canClear,
   canRedo,
@@ -353,9 +419,11 @@ export const Toolbar = ({
   onRedo,
   onSave,
   onSize,
+  onStroke,
   onTool,
   onUndo,
   size,
+  stroke,
   tool,
 }: ToolbarProps) => (
   <div
@@ -410,7 +478,32 @@ export const Toolbar = ({
       onPickColor={onPickColor}
       onPickedColor={onPickedColor}
     />
-    <SizePicker locked={locked} onSize={onSize} size={size} />
+    {/* The stroke width for lines, pen strokes and shapes, the text size for text: both for a mix. */}
+    {stroke === null ? null : (
+      <PresetPicker
+        face={<StrokeLine stroke={stroke.value} />}
+        fallback="bold"
+        label="Stroke Width"
+        locked={locked}
+        names={STROKE_LABEL}
+        onPick={onStroke}
+        faces={STROKE_LINES}
+        presets={STROKES}
+        value={stroke.value}
+      />
+    )}
+    {size === null ? null : (
+      <PresetPicker
+        face={<SizeLetters size={size.value} />}
+        fallback="m"
+        label="Text Size"
+        locked={locked}
+        names={SIZE_LABEL}
+        onPick={onSize}
+        presets={SIZES}
+        value={size.value}
+      />
+    )}
     <Divider />
     <Tip keys={UNDO_KEYS} label="Undo">
       <Button

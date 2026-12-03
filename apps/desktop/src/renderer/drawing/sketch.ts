@@ -23,7 +23,12 @@ export type Color = (typeof COLORS)[number];
 /** What a mark is drawn in: a preset ink, which follows the theme, or any colour, which doesn't. */
 export type Ink = Color | HexColor;
 
-/** The sizes the toolbar offers, smallest first, as in Excalidraw. */
+/** The stroke widths the toolbar offers for lines, pen strokes and shapes, thinnest first, as in Excalidraw. */
+export const STROKES = ["thin", "bold", "extra"] as const;
+
+export type Stroke = (typeof STROKES)[number];
+
+/** The text sizes the toolbar offers, smallest first, as in Excalidraw. */
 export const SIZES = ["s", "m", "l", "xl"] as const;
 
 export type Size = (typeof SIZES)[number];
@@ -79,12 +84,11 @@ export const TOOLS = [
 
 export type Tool = (typeof TOOLS)[number];
 
-/** A line's, pen stroke's or shape's width at each size, in screen pixels at the base view. */
-export const STROKE_WIDTH: Readonly<Record<Size, number>> = {
-  l: 5,
-  m: 3,
-  s: 2,
-  xl: 8,
+/** A line's, pen stroke's or shape's width at each stroke, in screen pixels at the base view: Excalidraw's 1 : 2 : 4. */
+export const STROKE_WIDTH: Readonly<Record<Stroke, number>> = {
+  bold: 3,
+  extra: 6,
+  thin: 1.5,
 };
 
 /** Text's font size at each size, in screen pixels at the base view. */

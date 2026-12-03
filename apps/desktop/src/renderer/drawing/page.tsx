@@ -57,7 +57,16 @@ import {
   toDrawing,
   toPage,
 } from "./sketch";
-import type { Bounds, Ink, Mark, PageView, Point, Size, Tool } from "./sketch";
+import type {
+  Bounds,
+  Ink,
+  Mark,
+  PageView,
+  Point,
+  Size,
+  Stroke,
+  Tool,
+} from "./sketch";
 
 /** An image under the page, in DIP; the marks are drawn over it, in its coordinates. */
 export interface PageImage {
@@ -73,8 +82,9 @@ export interface PageProps {
   /** What is selected as it shows: a marquee's picks are in it. */
   readonly selection: Selection;
   readonly tool: Tool;
-  /** The ink and size the next mark gets. */
+  /** The ink, stroke width and text size the next mark gets. */
   readonly color: Ink;
+  readonly stroke: Stroke;
   readonly size: Size;
   readonly dark: boolean;
   readonly image: PageImage | null;
@@ -555,6 +565,7 @@ export const Page = ({
   pointerRef,
   selection,
   size,
+  stroke,
   text,
   tool,
 }: PageProps) => {
@@ -945,7 +956,7 @@ export const Page = ({
       if (startsHere(at)) {
         begin(event, {
           kind: "draw",
-          mark: startDrag(tool, at, color, STROKE_WIDTH[size] / base.scale),
+          mark: startDrag(tool, at, color, STROKE_WIDTH[stroke] / base.scale),
           scale: view.scale,
         });
       }

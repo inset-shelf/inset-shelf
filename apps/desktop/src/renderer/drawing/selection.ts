@@ -15,6 +15,7 @@ import {
   SIZES,
   sketchBounds,
   STROKE_WIDTH,
+  STROKES,
   TEXT_SIZE,
 } from "./sketch";
 import type {
@@ -27,7 +28,9 @@ import type {
   Point,
   SegmentMark,
   Size,
+  Stroke,
   TextMark,
+  Tool,
 } from "./sketch";
 
 /** The marks picked, by their place among the marks; pins included. */
@@ -764,17 +767,19 @@ export const stepTextSize = (
   return changed ? next : marks;
 };
 
-/** What restyling sets: an ink, a size, or both. */
+/** What restyling sets: an ink, a stroke width for lines and shapes, a size for text, or several. */
 export interface Style {
   readonly color?: Ink;
+  readonly stroke?: Stroke;
   readonly size?: Size;
 }
 
 /**
- * The selected marks in another ink or size. Widths and text sizes are in
- * drawing units, so `scale` (screen pixels per unit) makes them the size a
- * new mark gets. Pins keep their own look. The same marks come back when
- * nothing changes, so a click on the current ink makes no step.
+ * The selected marks in another ink, stroke or size: a stroke restyles only
+ * lines, pen strokes and shapes, a size only text. Widths and text sizes
+ * are in drawing units, so `scale` (screen pixels per unit) makes them the
+ * size a new mark gets. Pins keep their own look. The same marks come back
+ * when nothing changes, so a click on the current ink makes no step.
  */
 export const restyle = (
   marks: readonly Mark[],
@@ -805,9 +810,9 @@ export const restyle = (
             ...mark,
             color,
             width:
-              style.size === undefined
+              style.stroke === undefined
                 ? mark.width
-                : STROKE_WIDTH[style.size] / scale,
+                : STROKE_WIDTH[style.stroke] / scale,
           };
 
     const same =
@@ -831,38 +836,50 @@ export const restyle = (
 };
 
 /**
- * How far a mark's width or text size may be from a size's and still be it:
- * 1%, for rounding, well inside the 10% a step key makes.
+ * How far a mark's width or text size may be from a preset's and still be
+ * it: 1%, for rounding, well inside the 10% a step key makes.
  */
-const SIZE_MATCH = 0.01;
+const PRESET_MATCH = 0.01;
 
-/** The size a mark was drawn or restyled in, at `scale`; null when it is in between, as after a corner drag or a step key. */
-const sizeOf = (
-  mark: Exclude<Mark, { kind: "pin" }>,
-  scale: number
-): Size | null => {
-  const [shown, sizes] =
-    mark.kind === "text"
-      ? [mark.size * scale, TEXT_SIZE]
-      : [mark.width * scale, STROKE_WIDTH];
+/** The preset a width or text size, in screen pixels at the base view, was drawn or restyled in; null when it is in between, as after a corner drag or a step key. */
+const presetOf = <T extends string>(
+  shown: number,
+  presets: readonly T[],
+  pixels: Readonly<Record<T, number>>
+): T | null =>
+  presets.find(
+    (each) => Math.abs(shown - pixels[each]) <= pixels[each] * PRESET_MATCH
+  ) ?? null;
 
-  return (
-    SIZES.find(
-      (each) => Math.abs(shown - sizes[each]) <= sizes[each] * SIZE_MATCH
-    ) ?? null
-  );
-};
-
-/** What the toolbar shows for marks. */
-export interface ShownStyle {
-  /** The ink they share; null when they differ. */
-  readonly color: Ink | null;
-  /** The size they share; null when they differ or any is in between. */
-  readonly size: Size | null;
+/** A picker the toolbar shows, and the preset it shows as chosen. */
+export interface Shown<T> {
+  /** The preset every mark it restyles is in; null when they differ or any is in between. */
+  readonly value: T | null;
 }
 
-/** The ink and size the marks share, for the toolbar to show; null when there are none to show. */
-export const sharedStyle = (
+/** The one preset all of `presets` share, or none; no picker when there are no marks it restyles. */
+const sharedPreset = <T>(presets: readonly (T | null)[]): Shown<T> | null => {
+  if (presets.length === 0) {
+    return null;
+  }
+
+  const [first = null] = presets;
+
+  return { value: presets.every((each) => each === first) ? first : null };
+};
+
+/** What the toolbar shows: the ink, and the stroke and text size pickers, each null when it is hidden. */
+export interface ShownStyle {
+  /** The ink the marks share; null when they differ. */
+  readonly color: Ink | null;
+  /** The stroke width picker, for lines, pen strokes and shapes. */
+  readonly stroke: Shown<Stroke> | null;
+  /** The text size picker, for text. */
+  readonly size: Shown<Size> | null;
+}
+
+/** The ink and presets the marks share, with a picker for each kind among them; null when there are none to show. */
+const sharedStyle = (
   marks: readonly Mark[],
   scale: number
 ): ShownStyle | null => {
@@ -877,11 +894,29 @@ export const sharedStyle = (
     color: styled.every((mark) => mark.color === first.color)
       ? first.color
       : null,
-    size: styled.every((mark) => sizeOf(mark, scale) === sizeOf(first, scale))
-      ? sizeOf(first, scale)
-      : null,
+    size: sharedPreset(
+      styled.flatMap((mark) =>
+        mark.kind === "text"
+          ? [presetOf(mark.size * scale, SIZES, TEXT_SIZE)]
+          : []
+      )
+    ),
+    stroke: sharedPreset(
+      styled.flatMap((mark) =>
+        mark.kind === "text"
+          ? []
+          : [presetOf(mark.width * scale, STROKES, STROKE_WIDTH)]
+      )
+    ),
   };
 };
+
+/** The ink, stroke and text size the next mark gets. */
+export interface NextStyle {
+  readonly color: Ink;
+  readonly stroke: Stroke;
+  readonly size: Size;
+}
 
 // Text
 
@@ -915,20 +950,33 @@ export const draftEdit = (draft: TextDraft): TextEdit => {
   return { index: draft.index, mark: isVisible(mark) ? mark : null };
 };
 
-/** The ink and size the toolbar shows: those of the words being typed, or of what is selected, or else the next mark's. */
+/**
+ * What the toolbar shows: the words being typed, or else what is selected,
+ * with a stroke picker when it holds a line or shape and a text size picker
+ * when it holds text, both for a mix. With neither, the next mark's, for
+ * the tool: the text size for Text, the stroke width for every other tool,
+ * Select and Pin too, so the toolbar keeps one picker and never shifts.
+ */
 export const shownStyle = (
   marks: readonly Mark[],
   selection: Selection,
   text: TextDraft | null,
   scale: number,
-  next: { readonly color: Ink; readonly size: Size }
+  tool: Tool,
+  next: NextStyle
 ): ShownStyle => {
   const styled =
     text === null
       ? marks.filter((_, index) => selection.has(index))
       : [draftMark(text)];
 
-  return sharedStyle(styled, scale) ?? next;
+  return (
+    sharedStyle(styled, scale) ?? {
+      color: next.color,
+      size: tool === "text" ? { value: next.size } : null,
+      stroke: tool === "text" ? null : { value: next.stroke },
+    }
+  );
 };
 
 /** The marks with the words in: added, put in place of the edited mark, or, left blank, the edited mark taken out. */

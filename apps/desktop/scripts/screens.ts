@@ -1916,6 +1916,29 @@ const inkDown = async (
   return { color: inked[0] ?? [], run: inked.length / ratio };
 };
 
+/** How many CSS pixels of ink a column of the canvas holds between `top` and `bottom`, its edges' antialiasing counted by their cover: a line's thickness. */
+const inkCover = async (
+  page: Page,
+  x: number,
+  top: number,
+  bottom: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const top = Math.round(${top} * ratio);
+        const data = canvas.getContext("2d").getImageData(Math.round(${x} * ratio), top, 1, Math.round(${bottom} * ratio) - top).data;
+        let cover = 0;
+        for (let index = 3; index < data.length; index += 4) {
+          cover += data[index] / 255;
+        }
+        return cover / ratio;
+      })()`
+    )
+  );
+
 const near = (color: readonly number[], hex: string): boolean =>
   [1, 3, 5].every(
     (start, index) =>
@@ -1931,6 +1954,10 @@ const attributes = async (page: Page, selector: string, name: string) =>
       (nodes, attribute) => nodes.map((node) => node.getAttribute(attribute)),
       name
     );
+
+/** The drawing toolbar's stroke width and text size buttons, whichever show. */
+const PRESET_BUTTONS =
+  '[role="toolbar"][aria-label="Drawing tools"] > button:is([aria-label^="Stroke Width"], [aria-label^="Text Size"])';
 
 const isDark = async (page: Page): Promise<boolean> =>
   (await page.evaluate(
@@ -21732,15 +21759,14 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Round 13: Tab from a selected box to an ink and the size keeps it selected, so Return and Space restyle it. Space opens the sizes on the one shown, Tab goes to the next ones, and Return picks one and goes back to the size button.
+    // Round 13: Tab from a selected box to an ink and the stroke width keeps it selected, so Return and Space restyle it. Space opens the strokes on the one shown, Tab goes to the next one, and Return picks it and goes back to the stroke button.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await tabTo(page, "Red");
       await page.keyboard.press("Enter");
-      await tabTo(page, "Size: Medium");
+      await tabTo(page, "Stroke Width: Bold");
       await page.keyboard.press("Space");
-      await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
     },
@@ -21767,12 +21793,12 @@ const SCENES: readonly Scene[] = [
         isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        focusedOn === "Size: Extra Large"
+        focusedOn === "Stroke Width: Extra Bold"
           ? null
-          : `after picking Extra Large, focus was on ${String(focusedOn)}, not the size button showing it`,
-        near(edge.color, red) && edge.run >= 6
+          : `after picking Extra Bold, focus was on ${String(focusedOn)}, not the stroke button showing it`,
+        near(edge.color, red) && edge.run >= 5
           ? null
-          : `Return on Red and on Extra Large drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
+          : `Return on Red and on Extra Bold drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
       ].filter((problem) => problem !== null);
 
       return problems.length === 0 ? null : problems.join("; ");
@@ -21782,16 +21808,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Feedback round 13: picking an ink and a size with a box selected restyles it, one ⌘Z step each.
+    // Feedback round 13: picking an ink and a stroke width with a box selected restyles it, one ⌘Z step each.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await page.getByRole("button", { exact: true, name: "Red" }).click();
       await page
-        .getByRole("button", { exact: true, name: "Size: Medium" })
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
         .click();
       await page
-        .getByRole("button", { exact: true, name: "Extra Large" })
+        .getByRole("button", { exact: true, name: "Extra Bold" })
         .click();
     },
     check: async (page) => {
@@ -21808,8 +21834,12 @@ const SCENES: readonly Scene[] = [
       const thick = await inkDown(page, 320, 190, 210);
 
       const shown = await page
-        .getByRole("button", { name: /^Size\b/u })
+        .getByRole("button", { name: /^Stroke Width\b/u })
         .getAttribute("aria-label");
+
+      const textSize = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
 
       await page.keyboard.press(`${mod}+z`);
 
@@ -21823,10 +21853,10 @@ const SCENES: readonly Scene[] = [
         isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        shown === "Size: Extra Large"
+        shown === "Stroke Width: Extra Bold" && textSize === 0
           ? null
-          : `the size button showed ${String(shown)} for the restyled box`,
-        near(thick.color, red) && thick.run >= 6
+          : `the stroke button showed ${String(shown)} for the restyled box, with ${textSize} text size buttons`,
+        near(thick.color, red) && thick.run >= 5
           ? null
           : `the restyled box drew ${JSON.stringify(thick)}, not a thick ${red} edge`,
         near(thin.color, red) && thin.run <= 3
@@ -21844,21 +21874,25 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // The size button opens S, M, L and XL above it. Extra Large grows the selected text, one ⌘Z step, and new words start in it; Small picked while they are typed leaves the field open and shrinks them, and ⌘⇧> grows them a step, to no size of the four.
+    // With text selected, the text size button, and no stroke button, opens S, M, L and XL above it. Extra Large grows the selected text, one ⌘Z step, and new words start in it; Small picked while they are typed leaves the field open and shrinks them, and ⌘⇧> grows them a step, to no size of the four.
     act: async (page) => {
       await typeText(page, 300, 260, "Grow me");
       await page
-        .getByRole("button", { exact: true, name: "Size: Medium" })
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
         .click();
     },
     check: async (page) => {
       const mod = await commandKey(page);
       const outline = page.locator("[data-selected-mark]");
       const field = page.getByRole("textbox", { exact: true, name: "Text" });
-      const sizeButton = page.getByRole("button", { name: /^Size\b/u });
+      const sizeButton = page.getByRole("button", { name: /^Text Size\b/u });
+
+      const strokeButtons = await page
+        .getByRole("button", { name: /^Stroke Width\b/u })
+        .count();
 
       const pressed = await page
-        .getByRole("dialog", { name: "Size" })
+        .getByRole("dialog", { name: "Text Size" })
         .locator("[aria-pressed=true]")
         .allTextContents();
 
@@ -21923,14 +21957,14 @@ const SCENES: readonly Scene[] = [
 
       const escaped = {
         field: await field.count(),
-        sizes: await page.getByRole("dialog", { name: "Size" }).count(),
+        sizes: await page.getByRole("dialog", { name: "Text Size" }).count(),
       };
 
       const problems = [
-        isDeepStrictEqual(pressed, ["Medium"])
+        isDeepStrictEqual(pressed, ["Medium"]) && strokeButtons === 0
           ? null
-          : `the open sizes pressed ${JSON.stringify(pressed)}, not Medium`,
-        Math.abs(ratio(grown) - 1.8) < 0.1 && shown === "Size: Extra Large"
+          : `the open sizes pressed ${JSON.stringify(pressed)}, not Medium, beside ${strokeButtons} stroke buttons`,
+        Math.abs(ratio(grown) - 1.8) < 0.1 && shown === "Text Size: Extra Large"
           ? null
           : `Extra Large made the text ${ratio(grown).toFixed(2)}× as tall, not 1.8×, and the button showed ${String(shown)}`,
         Math.abs(ratio(undone) - 1) < 0.02
@@ -21944,7 +21978,7 @@ const SCENES: readonly Scene[] = [
           ? null
           : `Small picked while typing left ${JSON.stringify(picked)}, from ${typed}px, not 16px from 36px`,
         Math.abs(stepped.size / picked.size - 1.1) < 0.02 &&
-        stepped.shown === "Size"
+        stepped.shown === "Text Size"
           ? null
           : `⌘⇧> while typing left ${JSON.stringify(stepped)}, from ${picked.size}px`,
         isDeepStrictEqual(escaped, { field: 1, sizes: 0 })
@@ -21962,7 +21996,7 @@ const SCENES: readonly Scene[] = [
     // Review: Space let go on Extra Large as a quit locks the page changes nothing, though the sizes are still closing.
     act: async (page) => {
       await typeText(page, 300, 260, "Grow me");
-      await tabTo(page, "Size: Medium");
+      await tabTo(page, "Text Size: Medium");
       await page.keyboard.press("Space");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
@@ -21984,14 +22018,14 @@ const SCENES: readonly Scene[] = [
         box: await outline.boundingBox(),
         reports: await dirtyReports(page),
         shown: await page
-          .getByRole("button", { name: /^Size\b/u })
+          .getByRole("button", { name: /^Text Size\b/u })
           .getAttribute("aria-label"),
       };
 
       return isDeepStrictEqual(after, {
         box: before,
         reports,
-        shown: "Size: Medium",
+        shown: "Text Size: Medium",
       })
         ? null
         : `Space let go on Extra Large once a quit locked the page left ${JSON.stringify(after)}, from ${JSON.stringify({ before, reports })}`;
@@ -22001,14 +22035,14 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Review: focus leaving the open sizes for something outside the page lets go of the selection, so ⌫ there removes nothing.
+    // Review: focus leaving the open strokes for something outside the page lets go of the selection, so ⌫ there removes nothing.
     act: async (page) => {
       await drawStroke(page, 160);
       await page.getByRole("button", { exact: true, name: "Save" }).click();
       await page.getByRole("alert").waitFor();
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 260], [440, 380]);
-      await tabTo(page, "Size: Medium");
+      await tabTo(page, "Stroke Width: Bold");
       await page.keyboard.press("Space");
       await page.getByRole("button", { name: "Show full message" }).click();
     },
@@ -22033,11 +22067,11 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Review: the menu bar's Duplicate and Undo leave the marks alone while focus is in the open sizes, as their keys do.
+    // Review: the menu bar's Duplicate and Undo leave the marks alone while focus is in the open strokes, as their keys do.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
-      await tabTo(page, "Size: Medium");
+      await tabTo(page, "Stroke Width: Bold");
       await page.keyboard.press("Space");
     },
     check: async (page) => {
@@ -22054,10 +22088,10 @@ const SCENES: readonly Scene[] = [
         };
       };
 
-      const sizes = {
+      const strokes = {
         ...(await menuEdits()),
         focused: await page.evaluate(
-          "document.activeElement?.textContent ?? null"
+          "document.activeElement?.getAttribute('aria-label') ?? null"
         ),
       };
 
@@ -22071,9 +22105,9 @@ const SCENES: readonly Scene[] = [
       const colour = await menuEdits();
 
       const problems = [
-        isDeepStrictEqual(sizes, { changes: 0, focused: "Medium", selected: 1 })
+        isDeepStrictEqual(strokes, { changes: 0, focused: "Bold", selected: 1 })
           ? null
-          : `the menu's Duplicate and Undo with focus on Medium left ${JSON.stringify(sizes)}`,
+          : `the menu's Duplicate and Undo with focus on Bold left ${JSON.stringify(strokes)}`,
         isDeepStrictEqual(colour, { changes: 0, selected: 1 })
           ? null
           : `the menu's Duplicate and Undo with the custom colour open left ${JSON.stringify(colour)}`,
@@ -22085,6 +22119,229 @@ const SCENES: readonly Scene[] = [
     name: "drawing-size-menu-edit",
     page: "drawing",
   },
+  {
+    // Owner: lines and shapes take Excalidraw's three stroke widths, shown as lines, apart from the text sizes. A selected box shows only the stroke button; Thin restyles it and the next box, and with nothing selected the toolbar shows the text size for Text and the stroke width for every other tool.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+    },
+    check: async (page) => {
+      const strokes = page.getByRole("dialog", { name: "Stroke Width" });
+
+      const offered = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] button',
+        "aria-label"
+      );
+
+      const pressed = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] [aria-pressed=true]',
+        "aria-label"
+      );
+
+      const textSizes = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
+
+      await strokes.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.waitForTimeout(100);
+
+      const thin = await inkCover(page, 320, 190, 210);
+
+      // A click off the box lets go of it: the toolbar shows the next mark's, for each tool.
+      await clickCanvas(page, 800, 600);
+
+      const pickers = async (key: string) => {
+        await page.keyboard.press(key);
+
+        return await attributes(page, PRESET_BUTTONS, "aria-label");
+      };
+
+      const byTool = {
+        pen: await pickers("x"),
+        pin: await pickers("p"),
+        select: await pickers("v"),
+        text: await pickers("t"),
+      };
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+
+      const next = await inkCover(page, 640, 190, 210);
+
+      const problems = [
+        isDeepStrictEqual(offered, ["Thin", "Bold", "Extra Bold"]) &&
+        isDeepStrictEqual(pressed, ["Bold"]) &&
+        textSizes === 0
+          ? null
+          : `a selected box offered ${JSON.stringify(offered)}, pressed ${JSON.stringify(pressed)}, beside ${textSizes} text size buttons`,
+        Math.abs(thin - 1.5) < 0.3
+          ? null
+          : `Thin left the box's edge ${thin.toFixed(2)} px, not 1.5`,
+        isDeepStrictEqual(byTool, {
+          pen: ["Stroke Width: Thin"],
+          pin: ["Stroke Width: Thin"],
+          select: ["Stroke Width: Thin"],
+          text: ["Text Size: Medium"],
+        })
+          ? null
+          : `with nothing selected the toolbar showed ${JSON.stringify(byTool)}`,
+        Math.abs(next - 1.5) < 0.3
+          ? null
+          : `the next box drew a ${next.toFixed(2)} px edge, not Thin`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-stroke-picker",
+    page: "drawing",
+  },
+  {
+    // A thin box and a bold one, and words a step key grew, selected together: neither button shows a preset, and neither picker presses one.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Thin" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Bold" }).click();
+      await typeText(page, 220, 420, "In between");
+      await page.keyboard.press(`${mod}+Shift+Period`);
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [800, 520]);
+    },
+    check: async (page) => {
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const pressedIn = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        const pressed = await attributes(
+          page,
+          `[role="dialog"][aria-label="${name}"] [aria-pressed=true]`,
+          "aria-label"
+        );
+
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(150);
+
+        return pressed;
+      };
+
+      const pressed = {
+        size: await pressedIn("Text Size"),
+        stroke: await pressedIn("Stroke Width"),
+      };
+
+      const problems = [
+        isDeepStrictEqual(shown, ["Stroke Width", "Text Size"])
+          ? null
+          : `marks in between showed ${JSON.stringify(shown)}`,
+        isDeepStrictEqual(pressed, { size: [], stroke: [] })
+          ? null
+          : `the pickers pressed ${JSON.stringify(pressed)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-in-between",
+    page: "drawing",
+  },
+  // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600. Extra Bold thickens only the box, one ⌘Z step.
+  ...[1040, 600].map((width): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      // The words' own outline, after the box's.
+      const outline = page.locator("[data-selected-mark]").last();
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Bold" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const thick = await inkDown(page, 320, 190, 210);
+      const after = await outline.boundingBox();
+
+      const restyled = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const undone = await inkDown(page, 320, 190, 210);
+
+      // The words keep their size.
+      const grew =
+        before === null || after === null
+          ? Number.NaN
+          : after.height - before.height;
+
+      const problems = [
+        toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8
+          ? null
+          : `the toolbar must fit the window: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        overlaps(toolbar, zoom)
+          ? `the zoom buttons ${JSON.stringify(zoom)} cover the toolbar`
+          : null,
+        isDeepStrictEqual(shown, ["Stroke Width: Bold", "Text Size: Medium"])
+          ? null
+          : `a box and words selected showed ${JSON.stringify(shown)}`,
+        thick.run >= 5 &&
+        isDeepStrictEqual(restyled, [
+          "Stroke Width: Extra Bold",
+          "Text Size: Medium",
+        ]) &&
+        Math.abs(grew) < 0.5
+          ? null
+          : `Extra Bold drew the box ${JSON.stringify(thick)}, showed ${JSON.stringify(restyled)}, and grew the outline ${grew} px`,
+        undone.run > 0 && undone.run <= 3
+          ? null
+          : `one ⌘Z left the box ${JSON.stringify(undone)}, not Bold`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: `drawing-mixed-pickers-${width}`,
+    page: "drawing",
+    width,
+  })),
   {
     // Review: widening the window past 960 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
     act: async (page) => {

@@ -87,7 +87,16 @@ import {
   toDrawing,
   undo,
 } from "./sketch";
-import type { Ink, History, Mark, PinMark, Point, Size, Tool } from "./sketch";
+import type {
+  Ink,
+  History,
+  Mark,
+  PinMark,
+  Point,
+  Size,
+  Stroke,
+  Tool,
+} from "./sketch";
 import { KEEPS_SELECTION, PICKER, Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
@@ -377,7 +386,7 @@ const Editor = ({
   // The custom colour picker has focus while it is open; the selection it colours stays.
   const pickingColor = useRef(false);
 
-  // Focus leaving the page, its toolbar and the size picker, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
+  // Focus leaving the page, its toolbar and its pickers, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
@@ -387,7 +396,7 @@ const Editor = ({
       }
     };
 
-    // The size picker floats outside the area, and the selection it restyles stays.
+    // The stroke and text size pickers float outside the area, and the selection they restyle stays.
     const keeps = (node: EventTarget | null): boolean =>
       node instanceof Element &&
       (area?.contains(node) === true || node.closest(KEEPS_SELECTION) !== null);
@@ -418,6 +427,7 @@ const Editor = ({
   }, [areaRef]);
   // Marks on a picture stand out in red; a blank page starts in ink.
   const [color, setColor] = useState<Ink>(image === null ? "ink" : "red");
+  const [stroke, setStroke] = useState<Stroke>("bold");
   const [size, setSize] = useState<Size>("m");
 
   // The page's size and base view (the image's fit, or 100%), as the page last measured them.
@@ -697,7 +707,7 @@ const Editor = ({
     return after;
   };
 
-  /** An ink or a size picked: the words being typed or the selection take it, and so does the next mark. Nothing while the marks are locked. */
+  /** An ink, stroke or text size picked: the words being typed or the selection take it, and so does the next mark of its kind. Nothing while the marks are locked. */
   const applyStyle = (style: Style): void => {
     if (locked) {
       return;
@@ -705,6 +715,10 @@ const Editor = ({
 
     if (style.color !== undefined) {
       setColor(style.color);
+    }
+
+    if (style.stroke !== undefined) {
+      setStroke(style.stroke);
     }
 
     if (style.size !== undefined) {
@@ -723,9 +737,10 @@ const Editor = ({
     }
   };
 
-  const style = shownStyle(shown, shownSelection, text, scale, {
+  const style = shownStyle(shown, shownSelection, text, scale, tool, {
     color,
     size,
+    stroke,
   });
 
   const duplicate = (): void => {
@@ -991,6 +1006,7 @@ const Editor = ({
             pointerRef={pointerRef}
             selection={shownSelection}
             size={size}
+            stroke={stroke}
             text={text}
             tool={tool}
           />
@@ -1059,11 +1075,15 @@ const Editor = ({
             onSize={(next) => {
               applyStyle({ size: next });
             }}
+            onStroke={(next) => {
+              applyStyle({ stroke: next });
+            }}
             onTool={pickTool}
             onUndo={() => {
               historyStep("undo");
             }}
             size={style.size}
+            stroke={style.stroke}
             tool={tool}
           />
         </div>

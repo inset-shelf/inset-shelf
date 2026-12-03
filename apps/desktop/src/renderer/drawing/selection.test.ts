@@ -536,63 +536,116 @@ describe(duplicateMarks, () => {
 });
 
 describe(restyle, () => {
-  it("gives the selection the ink and the size a new mark would get at this scale", () => {
+  it("gives the selection the ink, and the stroke or size a new mark would get at this scale", () => {
     const restyled = restyle(
       [box, label, pin(1, 1), line],
       new Set([0, 1, 2]),
-      { color: "red", size: "xl" },
+      { color: "red", size: "xl", stroke: "extra" },
       2
     );
 
     expect(restyled).toStrictEqual([
-      { ...box, color: "red", width: 4 },
+      { ...box, color: "red", width: 3 },
       { ...label, color: "red", size: 18 },
       pin(1, 1),
       line,
     ]);
   });
 
+  it("restyles only lines and shapes with a stroke, and only text with a size", () => {
+    const marks = [box, label, scribble];
+
+    expect(
+      restyle(marks, new Set([0, 1, 2]), { stroke: "thin" }, 1)
+    ).toStrictEqual([
+      { ...box, width: 1.5 },
+      label,
+      { ...scribble, width: 1.5 },
+    ]);
+    expect(restyle(marks, new Set([0, 1, 2]), { size: "s" }, 1)).toStrictEqual([
+      box,
+      { ...label, size: 16 },
+      scribble,
+    ]);
+  });
+
   it("returns the same marks when nothing changes, so no step is made", () => {
-    const marks = [line];
+    const marks = [line, label];
 
     expect(restyle(marks, new Set([0]), { color: "red" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0, 1]), { stroke: "bold" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0, 1]), { size: "m" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0]), { size: "xl" }, 1)).toBe(marks);
   });
 });
 
 describe(shownStyle, () => {
-  const next = { color: "orange", size: "m" } as const;
+  const next = { color: "orange", size: "l", stroke: "thin" } as const;
+
+  /** What the toolbar shows with every one of the marks selected, under Select. */
+  const shownFor = (marks: readonly Mark[], scale = 1) =>
+    shownStyle(marks, new Set(marks.keys()), null, scale, "select", next);
 
   it("shows what the selection shares, and nothing where it differs", () => {
     expect(
-      shownStyle([box, line], new Set([0, 1]), null, 1, next)
-    ).toStrictEqual({ color: null, size: "m" });
+      shownStyle([box, line], new Set([0, 1]), null, 1, "select", next)
+    ).toStrictEqual({ color: null, size: null, stroke: { value: "bold" } });
   });
 
-  it("shows a size for lines and text drawn in it, at the scale they were drawn at", () => {
+  it("shows the stroke picker for lines and shapes, the text size picker for text, and both for a mix", () => {
+    expect(
+      [[box], [label], [box, label, pin(1, 1)]].map((marks) => {
+        const { size, stroke } = shownFor(marks);
+
+        return [stroke, size];
+      })
+    ).toStrictEqual([
+      [{ value: "bold" }, null],
+      [null, { value: "m" }],
+      [{ value: "bold" }, { value: "m" }],
+    ]);
+  });
+
+  it("shows a preset for lines and text drawn in it, at the scale they were drawn at", () => {
     const large = [
-      { ...box, width: 2.5 },
+      { ...box, width: 3 },
       { ...label, size: 14 },
     ];
 
     expect([
-      shownStyle(large, new Set([0, 1]), null, 2, next).size,
-      shownStyle([{ ...label, size: 36 }], new Set([0]), null, 1, next).size,
-      shownStyle([box, { ...label, size: 16 }], new Set([0, 1]), null, 1, next)
-        .size,
-    ]).toStrictEqual(["l", "xl", null]);
+      shownFor(large, 2).stroke,
+      shownFor(large, 2).size,
+      shownFor([{ ...label, size: 36 }]).size,
+      shownFor([{ ...box, width: 1.5 }]).stroke,
+      shownFor([box, { ...label, size: 16 }, { ...label, size: 20 }]).size,
+    ]).toStrictEqual([
+      { value: "extra" },
+      { value: "l" },
+      { value: "xl" },
+      { value: "thin" },
+      { value: null },
+    ]);
   });
 
-  it("shows no size for marks in between, as after a corner drag or a step key", () => {
+  it("shows no preset for marks in between, as after a corner drag, a step key or the sizes before strokes", () => {
     const stepped = stepTextSize([label], new Set([0]), "grow");
 
     expect([
-      shownStyle(stepped, new Set([0]), null, 1, next).size,
-      shownStyle([{ ...box, width: 4 }], new Set([0]), null, 1, next).size,
-      shownStyle([{ ...box, width: 3.02 }], new Set([0]), null, 1, next).size,
-    ]).toStrictEqual([null, null, "m"]);
+      shownFor(stepped).size,
+      shownFor([{ ...box, width: 4 }]).stroke,
+      shownFor([{ ...box, width: 3.02 }]).stroke,
+      ...[2, 5, 8].map((width) => shownFor([{ ...box, width }]).stroke),
+    ]).toStrictEqual([
+      { value: null },
+      { value: null },
+      { value: "bold" },
+      { value: null },
+      { value: null },
+      { value: null },
+    ]);
   });
 
-  it("shows the size of the words being typed", () => {
+  it("shows only the size of the words being typed, over the selection", () => {
     const draft = {
       at: { x: 0, y: 0 },
       color: "ink",
@@ -601,12 +654,29 @@ describe(shownStyle, () => {
       value: "",
     } as const;
 
-    expect(shownStyle([box], new Set([0]), draft, 1, next).size).toBe("l");
+    expect(
+      shownStyle([box], new Set([0]), draft, 1, "select", next)
+    ).toStrictEqual({ color: "ink", size: { value: "l" }, stroke: null });
   });
 
-  it("shows the next mark's style when only pins or nothing is selected", () => {
-    expect(shownStyle([pin(1, 1)], new Set([0]), null, 1, next)).toBe(next);
-    expect(shownStyle([box], NOTHING, null, 1, next)).toBe(next);
+  it("shows the next mark's style for the tool when only pins or nothing is selected", () => {
+    const strokes = {
+      color: "orange",
+      size: null,
+      stroke: { value: "thin" },
+    };
+
+    expect([
+      shownStyle([pin(1, 1)], new Set([0]), null, 1, "pin", next),
+      shownStyle([box], NOTHING, null, 1, "select", next),
+      shownStyle([box], NOTHING, null, 1, "pen", next),
+      shownStyle([pin(1, 1)], new Set([0]), null, 1, "text", next),
+    ]).toStrictEqual([
+      strokes,
+      strokes,
+      strokes,
+      { color: "orange", size: { value: "l" }, stroke: null },
+    ]);
   });
 });
 
