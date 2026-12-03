@@ -10,7 +10,6 @@ import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
 import { SECTION_NAME_MAX } from "@shared/shelf";
 import type { SectionId } from "@shared/shelf";
-import { keyText } from "@shared/shortcut";
 import { useId, useState } from "react";
 import type { KeyboardEvent } from "react";
 
@@ -20,7 +19,6 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/components/ui/popover";
-import { isMac } from "@/shared/platform";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
 import {
@@ -31,7 +29,7 @@ import {
 
 interface PickerProps {
   readonly sections: readonly SectionSummary[];
-  readonly activeSectionId: SectionId;
+  readonly activeSectionId: SectionId | null;
   readonly onSelectSection: (id: SectionId) => void;
   readonly onCreateSection?: (name: string) => void;
   readonly onDone: () => void;
@@ -123,7 +121,7 @@ const PickerBody = ({
         id={listId}
         role="listbox"
       >
-        {rows.map(({ index, section }, position) => (
+        {rows.map(({ section }, position) => (
           <div
             aria-selected={position === current}
             className={cn(
@@ -148,11 +146,6 @@ const PickerBody = ({
               ) : null}
             </span>
             <span className="min-w-0 flex-1 truncate">{section.name}</span>
-            {index < 9 ? (
-              <span className="text-muted-foreground text-xs">
-                {keyText(`CommandOrControl+${index + 1}`, isMac)}
-              </span>
-            ) : null}
           </div>
         ))}
         {create ? (
@@ -209,11 +202,18 @@ export const SectionPicker = ({
       <Button
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={`Section: ${activeSectionName}`}
+        aria-label={`Section for this note: ${activeSectionName}`}
         className="max-w-44"
         data-section-trigger=""
         onClick={() => {
           onOpenChange(!open);
+        }}
+        onKeyDown={(event) => {
+          // ↓ opens the list as ↩ does, as on any list button.
+          if (event.key === "ArrowDown" && !open) {
+            event.preventDefault();
+            onOpenChange(true);
+          }
         }}
         size="xs"
         type="button"

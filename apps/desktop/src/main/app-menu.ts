@@ -15,7 +15,6 @@ export const HELP_URL = `${SITE_URL}/docs`;
 export const PRIVACY_URL = `${SITE_URL}/privacy`;
 
 /** Sections past the ninth have no shortcut. */
-const NUMBERED_SECTIONS = 9;
 
 export interface AppMenuState {
   readonly doc: ShelfDoc;
@@ -120,9 +119,7 @@ const sectionItems = (
   state: AppMenuState,
   actions: AppMenuActions
 ): MenuItemConstructorOptions[] =>
-  state.doc.sections.map((section, index) => ({
-    accelerator:
-      index < NUMBERED_SECTIONS ? `CommandOrControl+${index + 1}` : undefined,
+  state.doc.sections.map((section) => ({
     checked: section.id === state.doc.activeSectionId,
     click: () => {
       actions.selectSection(section.id);

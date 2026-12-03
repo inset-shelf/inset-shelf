@@ -1934,7 +1934,23 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "field": {
-        detailsFor(command.field);
+        // In the note field, the field joins the note being written; elsewhere it opens on the item.
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.addField(command.field);
+        } else {
+          detailsFor(command.field);
+        }
+
+        break;
+      }
+
+      case "takeScreenshot": {
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.takeScreenshot();
+        } else {
+          api.saveScreenshot();
+        }
+
         break;
       }
 
@@ -2523,6 +2539,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />
       <Composer
+        activeSectionId={doc.activeSectionId}
         addActions={{
           attachFiles: () => {
             api.attachFiles();
@@ -2537,7 +2554,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         filtering={parseSearch(query).here}
         here={view.here}
         hidden={inDetails}
-        sectionNames={doc.sections.map((section) => section.name)}
         onEscape={() => {
           hideShelf();
         }}
@@ -2549,6 +2565,30 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             selectItem(last);
           }
         }}
+        onProblem={(message) => {
+          toast.error(message, { duration: NOTICE_MS });
+        }}
+        onSaved={({ itemId, revealed, sectionId, sectionName: savedIn }) => {
+          if (revealed) {
+            setOpen(sectionId, true);
+
+            return;
+          }
+
+          // Filed in another section: the shelf stays where it is, and the notice offers the way there.
+          toast.success(`Saved to ${savedIn}`, {
+            action: {
+              label: "Show",
+              onClick: () => {
+                setOpen(sectionId, true);
+                requestAnimationFrame(() => {
+                  selectItem(itemId);
+                });
+              },
+            },
+            duration: UNDO_VISIBLE_MS,
+          });
+        }}
         onSubmit={(text, here) => {
           // A note lands in the section new items go to, which opens to show it.
           setOpen(doc.activeSectionId, true);
@@ -2556,6 +2596,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         }}
         ref={composerRef}
         sectionName={sectionName}
+        sections={doc.sections}
       />
     </div>
   );

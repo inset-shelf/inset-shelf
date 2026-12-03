@@ -60,8 +60,7 @@ describe(shortcutSheet, () => {
     expect(group?.rows.map((row) => row.label)).toStrictEqual([
       "Save",
       "New line",
-      "Choose a section",
-      "Choose a section by number",
+      "Choose this note’s section",
       "Attach files",
       "Take a screenshot",
       "Add a description",
