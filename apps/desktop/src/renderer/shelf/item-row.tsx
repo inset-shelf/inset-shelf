@@ -24,13 +24,9 @@ import type { NotSavedItem } from "@shared/contracts";
 import {
   attachmentName,
   cameAsPicture,
-  ENTRY_KIND,
   entryName,
-  firstPicture,
   hasWords,
 } from "@shared/entry";
-import type { KindPart } from "@shared/entry";
-import { fileSizeText, whenText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import type {
   AttachedImage,
@@ -75,12 +71,14 @@ import { coach } from "@/tutorial/anchors";
 
 import {
   AttachmentStrip,
+  attachmentFolder,
   attachmentLabel,
   opensOrDragsOut,
   TileFace,
 } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
+import { cardClick, opensCard } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { liveEdits } from "./drafts";
@@ -97,6 +95,7 @@ import type { RowActions } from "./row-actions";
 import {
   contextMenuAt,
   DONE,
+  EDITABLE,
   EDITING,
   focusRowOrSearch,
   focusRowOrSearchLater,
@@ -105,12 +104,12 @@ import {
 } from "./row-look";
 import {
   checkedSteps,
-  kindLine,
   linksOf,
   ROW_CAPS,
   rowParts,
+  rowSource,
 } from "./row-parts";
-import type { RowLinks, RowOpen, RowPreview } from "./row-parts";
+import type { RowLinks, RowOpen, RowPreview, RowSource } from "./row-parts";
 import { secondClickOpens } from "./second-click";
 import { DROP_LOOK } from "./use-attach-drop";
 import type { RowDropLook, RowDropProps } from "./use-attach-drop";
@@ -447,7 +446,7 @@ export const BadgeLine = ({
   reach,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
   readonly reach: boolean;
 }) => {
   const words = children !== null && children !== undefined;
@@ -553,68 +552,6 @@ interface RowViewProps extends RowHandlers {
 
 const percent = (value: number, total: number): string =>
   `${(value / total) * 100}%`;
-
-/** What the foot says after the time, by how the entry came: from a selection, a file's size, or what kind of picture and the display it was taken on. Empty for a typed note. */
-const metaRest = (item: ShelfItem): string => {
-  const { via } = item;
-
-  if (via === "typed") {
-    return "";
-  }
-
-  if (via === "selection") {
-    return "from a selection";
-  }
-
-  if (via === "file") {
-    const [first] = item.attachments;
-
-    if (first === undefined) {
-      return "";
-    }
-
-    return first.kind === "file" ? fileSizeText(first.file.bytes) : "Picture";
-  }
-
-  const display = firstPicture(item)?.display;
-
-  return display === undefined
-    ? ENTRY_KIND[via]
-    : `${ENTRY_KIND[via]} · ${display}`;
-};
-
-const metaText = (item: ShelfItem): string => {
-  const when = whenText(item.createdAt);
-  const rest = metaRest(item);
-
-  return rest === "" ? when : `${when} · ${rest}`;
-};
-
-/**
- * The foot's words beside badges, where room is short: the time always
- * shows, and what follows it shows when it has room for a word or two and
- * not at all when it would be cut to a letter. The whole line is the time's
- * tooltip then.
- */
-const FootWords = ({ item }: { readonly item: ShelfItem }) => {
-  const rest = metaRest(item);
-
-  return (
-    <span
-      className="text-muted-foreground flex h-4 min-w-0 flex-1 flex-wrap gap-x-1 overflow-hidden text-xs"
-      data-foot-words
-    >
-      <Truncated
-        className="min-w-0"
-        text={whenText(item.createdAt)}
-        tooltip={metaText(item)}
-      />
-      {rest === "" ? null : (
-        <Truncated className="min-w-16 flex-1" text={`· ${rest}`} />
-      )}
-    </span>
-  );
-};
 
 /** The accessible name of an entry's name where it stands in for words, which a click starts. */
 export const addWordsLabel = (item: ShelfItem): string =>
@@ -748,7 +685,9 @@ export const TextEditor = ({
   );
 };
 
-/** The open row's first picture, whole and with its pins: a click opens it large, and it drags out as a file. */
+const CLICK_TO_OPEN = "Click to open, or drag into another app";
+
+/** The open row's first picture, whole and with its pins: a click opens it large, and it drags out as a file. Its tooltip names the folder it came from. */
 const LeadPicture = ({
   onContextMenu,
   onDragAttachment,
@@ -763,10 +702,13 @@ const LeadPicture = ({
 >) => {
   const name = attachmentName(picture);
   const { image } = picture;
+  const folder = attachmentFolder(picture, use(HomeFolder));
 
   return (
     <button
-      aria-label={`Open: ${name}`}
+      aria-label={
+        folder === null ? `Open: ${name}` : `Open: ${name}, from ${folder}`
+      }
       // As wide as the picture shows (12rem tall at most), so its pins stay on what they mark.
       className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative my-1 block w-fit max-w-full shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing"
       draggable
@@ -782,7 +724,9 @@ const LeadPicture = ({
         })
       )}
       onContextMenu={contextMenuAt(onContextMenu)}
-      title="Click to open, or drag into another app"
+      title={tooltipText(
+        folder === null ? CLICK_TO_OPEN : `From ${folder}\n${CLICK_TO_OPEN}`
+      )}
       type="button"
     >
       <img
@@ -888,61 +832,74 @@ const TextBody = ({
     );
   }
 
+  // What takes the click and the keyboard holds the cut words, so the cue it draws is the box their editor takes (row-look.ts EDITING), around the lines that show.
   const shown = named ? (
-    <Clamp className={WORDS} lines={ROW_CAPS.name} what="the name">
-      <button
-        aria-label={addWordsLabel(item)}
-        className={cn(
-          STAND_IN,
-          item.done && "line-through",
-          "focus-visible:ring-ring/50 block w-full cursor-text rounded-sm text-left outline-none focus-visible:ring-3"
-        )}
-        data-row-keys
-        data-row-words
-        onClick={() => {
-          setCaretAt(null);
-          onEdit();
-        }}
-        tabIndex={-1}
-        type="button"
-      >
-        {entryName(item)}
-      </button>
+    <Clamp
+      renderFrame={(name) => (
+        <button
+          aria-label={addWordsLabel(item)}
+          className={cn(
+            WORDS,
+            STAND_IN,
+            item.done && "line-through",
+            EDITABLE,
+            "block text-left outline-none"
+          )}
+          data-row-keys
+          data-row-words
+          onClick={() => {
+            setCaretAt(null);
+            onEdit();
+          }}
+          tabIndex={-1}
+          type="button"
+        >
+          {name}
+        </button>
+      )}
+      lines={ROW_CAPS.name}
+      what="the name"
+    >
+      {entryName(item)}
     </Clamp>
   ) : (
     // Ten lines at most until Show more; an edit shows all of it. Code is cut in its own lines, inside its block.
     <Clamp
-      className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : WORDS}
+      className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : undefined}
+      renderFrame={(note) => (
+        // Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work.
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes.
+        <div
+          className={cn(WORDS, EDITABLE, "outline-none")}
+          data-row-keys
+          data-row-note
+          onClick={(event) => {
+            const point = editPoint(wordsClick(event));
+
+            if (point !== null) {
+              setCaretAt(point);
+              onEdit();
+            }
+          }}
+          tabIndex={-1}
+        >
+          {note}
+        </div>
+      )}
       lines={ROW_CAPS.words}
       what="the text"
     >
-      {/* Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work. */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes. */}
-      <div
-        className={cn("cursor-text rounded-sm outline-none", code && "pb-1.5")}
-        data-row-keys
-        data-row-note
-        onClick={(event) => {
-          const point = editPoint(wordsClick(event));
-
-          if (point !== null) {
-            setCaretAt(point);
-            onEdit();
-          }
-        }}
-        tabIndex={-1}
-      >
-        {code ? (
-          <code>{text}</code>
-        ) : (
-          <Markdown
-            className={words}
-            interactive
-            onOpenLink={onOpenLink}
-            text={text}
-          />
-        )}
-      </div>
+      {code ? (
+        // Space under the lines belongs inside the cut (clamp.tsx CUT_LINES).
+        <code className="block pb-1.5">{text}</code>
+      ) : (
+        <Markdown
+          className={words}
+          interactive
+          onOpenLink={onOpenLink}
+          text={text}
+        />
+      )}
     </Clamp>
   );
 
@@ -979,82 +936,45 @@ const TextBody = ({
   );
 };
 
-/**
- * What an item without a source is, on its second line. A part that
- * doesn't fit whole after the first goes out of sight, and the whole line
- * is the tooltip; a search marks only the parts it looks at.
- */
-const KindWords = ({ parts }: { readonly parts: readonly KindPart[] }) => {
-  const whole = parts.map((part) => part.text).join(" · ");
-
-  return (
-    <span className="text-muted-foreground flex h-4 min-w-0 flex-1 flex-wrap gap-x-1 overflow-hidden text-xs">
-      {parts.map((part, index) => (
-        <span
-          className={cn("flex min-w-0", index > 0 && "min-w-16 flex-1")}
-          data-no-highlight={part.searched ? undefined : ""}
-          key={part.text}
-        >
-          {part.cut === "start" ? (
-            <>
-              {/* Kept out of the folder, which loses its start when cut. */}
-              {index > 0 ? (
-                <span className="shrink-0 pe-1" data-no-highlight="">
-                  ·
-                </span>
-              ) : null}
-              <Truncated
-                className="min-w-0"
-                from="start"
-                text={part.text}
-                tooltip={whole}
-              />
-            </>
-          ) : (
-            <Truncated
-              className="min-w-0"
-              text={index === 0 ? part.text : `· ${part.text}`}
-              tooltip={whole}
-            />
-          )}
-        </span>
-      ))}
+/** Where an item came from: its page, app or code file, else the folder a file came from, which loses its start when it doesn't fit, so its nearest folders show. */
+const SourceWords = ({
+  onOpenLink,
+  source,
+}: {
+  readonly source: NonNullable<RowSource>;
+  readonly onOpenLink: () => void;
+}) =>
+  source.kind === "context" ? (
+    <SourceLine context={source.context} onOpenLink={onOpenLink} />
+  ) : (
+    <span className="text-muted-foreground flex min-w-0 text-xs">
+      <Truncated className="min-w-0" from="start" text={source.folder} />
     </span>
   );
-};
 
 /**
- * The line under an item: where it came from on the left, else, on a closed
- * row, what it is; its metadata badges on the right. An open row without a
- * source has its badges on its foot, which says what it is.
+ * The line under an item: where it came from on the left, its metadata
+ * badges on the right. A row with neither has no line. An open row without
+ * a source has its badges on its foot.
  */
 export const SourceRow = ({
   badges,
-  context,
-  kind,
   onOpenLink,
   reach,
+  source,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly context: ItemContext | null;
-  /** What the line says without a source: what the item is (row-parts.ts kindLine). Null on the open row, whose foot says it. */
-  readonly kind: readonly KindPart[] | null;
+  readonly source: RowSource;
   readonly onOpenLink: () => void;
   /** The badges run on under ⋯; not where a picture takes the row's end. */
   readonly reach: boolean;
-}) => {
-  const kindWords = kind === null ? null : <KindWords parts={kind} />;
-
-  return (
-    <BadgeLine badges={badges} reach={reach}>
-      {context === null ? (
-        kindWords
-      ) : (
-        <SourceLine context={context} onOpenLink={onOpenLink} />
-      )}
-    </BadgeLine>
-  );
-};
+}) => (
+  <BadgeLine badges={badges} reach={reach}>
+    {source === null ? null : (
+      <SourceWords onOpenLink={onOpenLink} source={source} />
+    )}
+  </BadgeLine>
+);
 
 /** A quiet line under a list that says how much more details hold, and opens them. */
 const MoreLine = ({
@@ -1238,8 +1158,14 @@ const MoreButton = ({
   </span>
 );
 
-/** How much of a closed row's end its picture takes, narrower in a shelf dragged under 330 px; set on the row, so the words leave it that room. */
-export const PREVIEW_ROOM = "[--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
+/**
+ * How much of a closed row's end its picture takes, narrower in a shelf
+ * dragged under 330 px; set on the row, so the words leave it that room. The
+ * row is at least 64 px tall, so a picture beside one line of words stays
+ * readable.
+ */
+export const PREVIEW_ROOM =
+  "min-h-16 [--preview:4.5rem] max-[330px]:[--preview:3.5rem]";
 
 /** A closed row's picture: it fills the row's trailing end (PREVIEW_ROOM), a field's inset inside the card's edges. */
 export const PREVIEW_FRAME =
@@ -1313,17 +1239,16 @@ const previewFace = (
     return {
       face: <TileFace face={attachment} large={false} />,
       label,
-      onDoubleClick:
-        attachment.kind === "image"
-          ? () => {
-              handlers.attachments.open(attachment);
-            }
-          : undefined,
+      onDoubleClick: () => {
+        handlers.attachments.open(attachment);
+      },
       onDragStart: dragOut(() => {
         handlers.attachments.dragOut(attachment);
       }),
       tab: false,
-      title: tooltipText(label),
+      title: tooltipText(
+        `${label}\nDouble-click to open, or drag into another app`
+      ),
     };
   }
 
@@ -1475,32 +1400,21 @@ const TrailingPreview = ({
 };
 
 /**
- * The open row's foot: when and how it was captured, and Details (→). A row
- * without a source has its badges here too, before Details, under the rules
- * of every badge line: the words give way, and the Due chip always shows.
+ * The open row's foot: Details (→). A row without a source has its badges
+ * here too, before Details, under the rules of every badge line: the Due
+ * chip always shows.
  */
 const OpenFooter = ({
   badges,
-  item,
   onShowDetails,
 }: {
   readonly badges: readonly ReactNode[];
-  readonly item: ShelfItem;
   readonly onShowDetails: () => void;
 }) => (
   // Reaches under the ⋯ column, as the badges do, and past the button's own inset, so the › ends where the Due chip does.
   <div className="-mr-9 flex min-h-6 items-center gap-2">
     <div className="min-w-0 flex-1">
-      <BadgeLine badges={badges} reach={false}>
-        {badges.length === 0 ? (
-          <Truncated
-            className="text-muted-foreground min-w-0 flex-1 text-xs"
-            text={metaText(item)}
-          />
-        ) : (
-          <FootWords item={item} />
-        )}
-      </BadgeLine>
+      <BadgeLine badges={badges} reach={false} />
     </div>
     <Button
       aria-label="Show details"
@@ -1609,7 +1523,7 @@ const RowView = (props: RowViewProps) => {
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
-      // A modified click picks instead of opening; caught before the card's own buttons see it.
+      // A modified click picks instead of opening; caught before the card's own buttons see it. A plain one anywhere on a closed card opens it, as on its words, which take the keyboard first so that it stays in the row.
       onClickCapture={(event) => {
         const toggle = isMac ? event.metaKey : event.ctrlKey;
 
@@ -1617,6 +1531,11 @@ const RowView = (props: RowViewProps) => {
           event.preventDefault();
           event.stopPropagation();
           props.onPick(event.shiftKey ? "range" : "toggle");
+        } else if (opensCard(cardClick(event, !selected && !editing))) {
+          event.currentTarget
+            .querySelector<HTMLElement>("[data-row-words]")
+            ?.focus({ preventScroll: true });
+          props.onSelect();
         }
       }}
       // A text field inside keeps ordinary text dragging.
@@ -1629,14 +1548,15 @@ const RowView = (props: RowViewProps) => {
           event.stopPropagation();
         }
       }}
-      // A double-click on a link or on the row's picture opens it, and edits nothing.
+      // A double-click on a link, the row's picture or a tile opens it, and edits nothing.
       onDoubleClickCapture={(event) => {
         if (
           selected &&
           !editing &&
           !(
             event.target instanceof Element &&
-            event.target.closest("a, [data-row-picture]") !== null
+            event.target.closest("a, [data-row-picture], [data-row-tile]") !==
+              null
           )
         ) {
           props.onEdit();
@@ -1676,6 +1596,7 @@ const RowView = (props: RowViewProps) => {
         <AttachmentStrip
           attachments={parts.tiles}
           handlers={props.attachments}
+          home={home}
           onMore={props.onShowDetails}
           onSelect={props.onSelect}
           strip={parts.strip}
@@ -1693,12 +1614,11 @@ const RowView = (props: RowViewProps) => {
         )}
         <SourceRow
           badges={parts.badgesOn === "source" ? badges : []}
-          context={item.context}
-          kind={selected ? null : kindLine(item, props.now, home)}
           onOpenLink={() => {
             props.onOpenLink();
           }}
           reach={preview === null}
+          source={rowSource(item, home)}
         />
         {props.notSaved === undefined ? null : (
           <NotSavedLine
@@ -1712,7 +1632,6 @@ const RowView = (props: RowViewProps) => {
         {selected ? (
           <OpenFooter
             badges={parts.badgesOn === "foot" ? badges : []}
-            item={item}
             onShowDetails={props.onShowDetails}
           />
         ) : null}

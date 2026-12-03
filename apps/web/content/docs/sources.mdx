@@ -3,7 +3,7 @@ title: Sources and reopening
 description: Open an item's source and find items from the window you're using.
 ---
 
-The line under an item shows its source when the shelf could read it. Click the line to open the page or app again when there's a destination. Use `⌘O` to reopen a source or open a picture for drawing.
+The line under an item shows only its source: the page, app, window or code file it came from, or the folder a file was added from. An item with no source has no second line. When it was added is in **Details**. Click the line to open the page or app again when there's a destination. Use `⌘O` to reopen a source or open a picture for drawing.
 
 ## How items are named
 
@@ -16,7 +16,8 @@ The line under an item shows its source when the shelf could read it. Click the 
 - A saved app link can reopen a ChatGPT or T3 Code thread, a Claude chat or project, or a Notion page in its desktop app.
 - On macOS, supported desktop apps come to the front if the shelf has no app link. This includes Figma, Slack, and Linear.
 - If the shelf has a page address for another source, it opens that page.
-- To find an attached file, open **Details** and select its tile. If **Source** shows a folder, click the folder or focus it and press `Return` to show the file in Finder or File Explorer.
+- To find an attached file, open **Details** and click its tile, or `Tab` to it. **Source** shows that file's path. Click the path, or focus it and press `Return`, to show the file in Finder or File Explorer. Until you select a tile, **Source** is the item's own: the folder its files were added from, or the page or app it came from. A pasted, captured or drawn picture came from no folder, so selecting it leaves **Source** as the item's.
+- Each file's tile also names its folder. Point at a tile in the open row or in **Details** to see it under the file's name. Screen readers read it after the name.
 
 On Windows, a selection can get its page address from the copy made by Chrome, Edge, Firefox, or an app built on Chromium. A desktop app needs a link to the chat, thread, or page to reopen it.
 

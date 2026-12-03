@@ -251,9 +251,10 @@ const attachmentMethods = {
   /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
   newDrawingFor: send(ItemIdSchema),
   /**
-   * Opens one of an item's pictures in the drawing window, to look at or
-   * draw on; `pinMode` with the Pin tool. `row`: the entry's own picture,
-   * opened from its row, so a save brings the row into view.
+   * Opens one of an item's attachments: a picture in the drawing window, to
+   * look at or draw on, `pinMode` with the Pin tool; a file in its app, from
+   * a named copy. `row`: the entry's own picture, opened from its row, so a
+   * save brings the row into view.
    */
   openAttachment: send(
     z.object({
@@ -713,7 +714,7 @@ export interface DrawingOpened {
    * saved picture.
    */
   readonly marks: readonly DrawingMark[];
-  /** Opened from details to place or move pins: the Pin tool is picked at once. */
+  /** Opened from Add Pins… in details: the Pin tool is picked at once. */
   readonly pinMode: boolean;
 }
 
@@ -886,6 +887,8 @@ export type OnboardingContract = typeof onboardingContract;
 
 export interface ArchiveView {
   readonly doc: ShelfDoc;
+  /** The code editors main knows, so a capture reads as code as it does on the shelf; absent, the registry's own. */
+  readonly editors?: readonly CodeEditor[];
   /** The user's home folder, so a file's folder is searched from "~"; absent where it is not known. */
   readonly home?: string;
   /** Initial search query pushed when opening Archive from a Shelf search hint. */

@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { TileFace, attachmentLabel } from "@/shelf/attachment-strip";
+import { cardClick, opensCard } from "@/shelf/card-click";
 import {
   AttachmentList,
   CARD,
@@ -38,9 +39,10 @@ import {
   WindowFace,
   windowLabel,
 } from "@/shelf/item-row";
+import { KnownEditors } from "@/shelf/known-editors";
 import { CODE_BLOCK, Markdown } from "@/shelf/markdown";
 import { DONE, WORDS } from "@/shelf/row-look";
-import { kindLine, rowParts } from "@/shelf/row-parts";
+import { rowParts, rowSource } from "@/shelf/row-parts";
 import type { RowPreview } from "@/shelf/row-parts";
 
 const ARCHIVE_TIME = new Intl.DateTimeFormat(undefined, {
@@ -136,7 +138,7 @@ const Words = ({
   readonly open: boolean;
   readonly onOpenLink: (url?: string) => void;
 }) => {
-  const code = isCodeCapture(item);
+  const code = isCodeCapture(item, use(KnownEditors));
 
   if (!hasWords(item)) {
     return (
@@ -284,6 +286,12 @@ export const ArchiveCard = ({
           : "border-foreground/10 hover:border-foreground/20 focus-within:border-foreground/20"
       )}
       data-archive-item={item.id}
+      // A click anywhere on a closed card opens it, as on its words.
+      onClickCapture={(event) => {
+        if (opensCard(cardClick(event, !open))) {
+          onToggle();
+        }
+      }}
       // A right-click anywhere on the card, its buttons too, opens its menu at the pointer.
       onContextMenuCapture={(event) => {
         event.preventDefault();
@@ -320,12 +328,11 @@ export const ArchiveCard = ({
         ) : null}
         <SourceRow
           badges={[]}
-          context={item.context}
-          kind={kindLine(item, now, home)}
           onOpenLink={() => {
             onOpenLink();
           }}
           reach={false}
+          source={rowSource(item, home)}
         />
         <BadgeLine
           badges={

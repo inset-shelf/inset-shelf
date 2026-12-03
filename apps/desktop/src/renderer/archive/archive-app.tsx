@@ -7,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { CODE_EDITORS } from "@shared/code-editors";
 import type { ArchiveCommand, ArchiveView } from "@shared/contracts";
 import { entryName } from "@shared/entry";
 import {
@@ -58,7 +59,9 @@ import { WindowHeader, WindowTitle } from "@/shared/window-header";
 import { ConfirmDialog } from "@/shelf/confirm-dialog";
 import type { ConfirmRequest } from "@/shelf/confirm-dialog";
 import { HomeFolder } from "@/shelf/item-row";
+import { KnownEditors } from "@/shelf/known-editors";
 import { NoMatches } from "@/shelf/search-bar";
+import { Excerpt, UndoLine } from "@/shelf/toast-parts";
 import { inTextContext, isTextField } from "@/shelf/use-shelf-keys";
 
 import { ArchiveCard } from "./archive-card";
@@ -409,23 +412,28 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
     item: ShelfItem | undefined
   ): void => {
     pushUndo(entry);
-    toast(message, {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          runUndo(entry);
+    toast(
+      item === undefined ? (
+        message
+      ) : (
+        <UndoLine said={message}>
+          <Excerpt item={item} />
+        </UndoLine>
+      ),
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            runUndo(entry);
+          },
         },
-      },
-      description:
-        item === undefined ? undefined : (
-          <span className="line-clamp-1 break-words">{entryName(item)}</span>
-        ),
-      duration: UNDO_VISIBLE_MS,
-      id: entry.toastId,
-      onAutoClose: () => {
-        dropUndo(entry.toastId);
-      },
-    });
+        duration: UNDO_VISIBLE_MS,
+        id: entry.toastId,
+        onAutoClose: () => {
+          dropUndo(entry.toastId);
+        },
+      }
+    );
   };
 
   const restore = (id: ItemId): void => {
@@ -772,5 +780,9 @@ const ArchiveWindow = ({ view }: { readonly view: ArchiveView }) => {
 export const ArchiveApp = () => {
   const view = usePushedView<ArchiveView | null>(load, subscribe, null);
 
-  return view === null ? null : <ArchiveWindow view={view} />;
+  return view === null ? null : (
+    <KnownEditors value={view.editors ?? CODE_EDITORS}>
+      <ArchiveWindow view={view} />
+    </KnownEditors>
+  );
 };

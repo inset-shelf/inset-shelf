@@ -1,13 +1,19 @@
 import { firstPicture } from "@shared/entry";
-import { fileEntry, pictureEntry, textEntry } from "@shared/fixtures/entries";
+import {
+  entry,
+  fileEntry,
+  pictureAttachment,
+  pictureEntry,
+  textEntry,
+} from "@shared/fixtures/entries";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   checkedSteps,
-  kindLine,
   linksOf,
   ROW_CAPS,
   rowParts,
+  rowSource,
   rowSteps,
   WINDOW_STRIP,
   windowsThatFit,
@@ -278,46 +284,35 @@ describe(rowParts, () => {
     expect(rowParts(fileEntry({ due: "2026-11-01" }), true).badgesOn).toBe(
       "foot"
     );
+    expect(
+      rowParts(
+        fileEntry({ due: "2026-11-01", origin: "/Users/someone/plan.pdf" }),
+        true
+      ).badgesOn
+    ).toBe("source");
   });
 });
 
-describe(kindLine, () => {
-  const now = new Date("2026-11-05T12:00:00.000Z");
+describe(rowSource, () => {
+  const context = {
+    app: "Safari",
+    appLink: null,
+    code: null,
+    title: "Key handover",
+    url: "https://example.com/keys",
+  };
 
-  /** The line as it shows, the parts a search marks in brackets. */
-  const shown = (item: Parameters<typeof kindLine>[0]): string =>
-    kindLine(item, now, null)
-      .map((part) => (part.searched ? `[${part.text}]` : part.text))
-      .join(" · ");
-
-  it("says what an item without a source is: a note, a linked window's app, a file's size, a picture's kind and display, marking only what a search looks at", () => {
-    expect([
-      shown(textEntry()),
-      shown(textEntry({ via: "selection" })),
-      shown(textEntry({ windows: [windowRef(1), windowRef(2)] })),
-      shown(
-        fileEntry({
-          file: {
-            bytes: 2_480_000,
-            name: "plan.pdf",
-            stored: `${uuid(60)}.pdf`,
-          },
-        })
-      ),
-      shown(fileEntry({ title: "Floor plan" })),
-      shown(pictureEntry({ source: "Built-in Display", title: "Login" })),
-      shown(pictureEntry({ note: "The button", via: "drawing" })),
-      shown(pictureEntry({ source: "Studio Display" })),
-    ]).toStrictEqual([
-      "Note",
-      "Selection",
-      "[Safari]",
-      "2.5 MB",
-      "[plan.pdf] · 10 bytes",
-      "Screenshot · [Built-in Display]",
-      "Drawing",
-      "[Studio Display]",
-    ]);
+  it("names where an entry was captured, whatever kind of entry it is", () => {
+    expect(
+      [
+        textEntry({ context }),
+        textEntry({ context, via: "selection" }),
+        pictureEntry({ context, source: "Built-in Display" }),
+        fileEntry({ context, origin: "/Users/someone/plan.pdf" }),
+      ].map((item) => rowSource(item, "/Users/someone"))
+    ).toStrictEqual(
+      Array.from({ length: 4 }, () => ({ context, kind: "context" }))
+    );
   });
 
   it.each([
@@ -332,38 +327,44 @@ describe(kindLine, () => {
       "~\\Documents",
     ],
   ])(
-    "says the folder %s came from, from home, before its size, and a search marks it",
+    "names the folder %s came from, from home, for a file or a picture added from one",
     (origin, home, folder) => {
-      const line = (item: Parameters<typeof kindLine>[0]) =>
-        kindLine(item, now, home)
-          .map((part) => (part.searched ? `[${part.text}]` : part.text))
-          .join(" · ");
-
       expect([
-        line(fileEntry({ origin })),
-        line(fileEntry({ origin, title: "Floor plan" })),
-      ]).toStrictEqual([
-        `[${folder}] · 10 bytes`,
-        `[plan.pdf] · [${folder}] · 10 bytes`,
-      ]);
+        rowSource(fileEntry({ origin }), home),
+        rowSource(fileEntry({ origin, title: "Floor plan" }), home),
+        rowSource(
+          entry({
+            attachments: [pictureAttachment({ origin })],
+            text: "",
+            via: "file",
+          }),
+          home
+        ),
+      ]).toStrictEqual(
+        Array.from({ length: 3 }, () => ({ folder, kind: "folder" }))
+      );
     }
   );
 
-  it("cuts only a folder at its start, so its nearest folders show", () => {
+  it("names nothing for an entry with no source: never its kind, its time, its size, its display, a linked window or a context that names nothing", () => {
     expect(
-      kindLine(
-        fileEntry({
-          origin: "/Users/someone/Projects/plan.pdf",
-          title: "Plan",
+      [
+        textEntry(),
+        textEntry({ via: "selection" }),
+        textEntry({ windows: [windowRef(1), windowRef(2)] }),
+        fileEntry(),
+        fileEntry({ title: "Floor plan" }),
+        pictureEntry({ source: "Built-in Display", title: "Login" }),
+        pictureEntry({ source: "Studio Display" }),
+        pictureEntry({ note: "The button", via: "drawing" }),
+        pictureEntry({ via: "paste" }),
+        pictureEntry({ via: "area" }),
+        pictureEntry({ via: "pin" }),
+        textEntry({
+          context: { app: null, appLink: null, title: null, url: null },
         }),
-        now,
-        "/Users/someone"
-      ).map((part) => part.cut ?? "end")
-    ).toStrictEqual(["end", "start", "end"]);
-  });
-
-  it("gives an untitled picture with no display the time it was added, as its first line already says its kind", () => {
-    expect(shown(pictureEntry({ via: "paste" }))).not.toBe("Pasted image");
+      ].map((item) => rowSource(item, "/Users/someone"))
+    ).toStrictEqual(Array.from({ length: 12 }, () => null));
   });
 });
 

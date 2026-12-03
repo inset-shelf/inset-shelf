@@ -1,15 +1,13 @@
 import {
-  Attachment01Icon,
   Cancel01Icon,
-  ClipboardIcon,
   File01Icon,
   ImageNotFound01Icon,
-  PaintBrush01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import { attachmentIn, attachmentName, hasWords } from "@shared/entry";
+import { shownFolder, shownPath } from "@shared/file-origin";
 import { fileSizeText } from "@shared/format";
 import { insetUrl } from "@shared/inset-url";
 import { ATTACHMENTS_MAX } from "@shared/shelf";
@@ -41,8 +39,8 @@ import type { RowList } from "./row-parts";
 
 /** What a tile does besides being looked at; one object, so a row and details pass one prop. */
 export interface AttachmentHandlers {
-  /** Opens an attached picture in the drawing window; `pins` with the Pin tool. */
-  readonly open: (attachment: AttachedImage, pins?: boolean) => void;
+  /** Opens an attachment: a picture in the drawing window, `pins` with the Pin tool, and a file in its app. */
+  readonly open: (attachment: Attachment, pins?: boolean) => void;
   /** A system drag of the one file: a picture with its pins drawn in, a file as itself. */
   readonly dragOut: (attachment: Attachment) => void;
 }
@@ -74,6 +72,40 @@ export const attachmentLabel = (attachment: Attachment): string => {
   const what = attachment.scene?.base === null ? "Drawing" : "Picture";
 
   return withPins(`${name} · ${what}`, attachment.pins.length);
+};
+
+/** The folder an attachment was added from, from home as "~"; null for a picture captured, pasted or drawn here. */
+export const attachmentFolder = (
+  attachment: Attachment,
+  home: string | null
+): string | null =>
+  attachment.origin === undefined ? null : shownFolder(attachment.origin, home);
+
+/** A tile's name for assistive technology: what it is, then the folder it came from. */
+const tileLabel = (attachment: Attachment, home: string | null): string => {
+  const folder = attachmentFolder(attachment, home);
+  const label = attachmentLabel(attachment);
+
+  return folder === null ? label : `${label}, from ${folder}`;
+};
+
+/** A tile's tooltip: its whole name, the folder it came from, then what a click does. */
+const tileTip = (
+  attachment: Attachment,
+  home: string | null,
+  click: string | null
+): string => {
+  const folder = attachmentFolder(attachment, home);
+
+  return tooltipText(
+    [
+      attachmentLabel(attachment),
+      folder === null ? null : `From ${folder}`,
+      click,
+    ]
+      .filter((line) => line !== null)
+      .join("\n")
+  );
 };
 
 /** What a tile draws: a picture, or a file by its name. */
@@ -244,28 +276,75 @@ export const opensOrDragsOut = (
   },
 });
 
+/** What a tile says it does, under its name. */
+const TILE_HINT = "Double-click to open, or drag into another app";
+
+/**
+ * A tile: a click selects it, a double-click opens it, and it drags out as a
+ * file. Return and Space click without a press (detail 0) and open it; a
+ * press that became a drag never opens.
+ */
+const selectsOrOpens = ({
+  dragStart,
+  open,
+  select,
+}: {
+  readonly select: () => void;
+  readonly open: () => void;
+  readonly dragStart: (event: DragEvent) => void;
+}) => ({
+  ...opensOrDragsOut(open, dragStart),
+  onClick: (event: MouseEvent) => {
+    if (event.detail === 0) {
+      open();
+    } else if (!draggedOut.has(event.currentTarget)) {
+      select();
+    }
+  },
+  onDoubleClick: (event: MouseEvent) => {
+    if (!draggedOut.has(event.currentTarget)) {
+      open();
+    }
+  },
+});
+
+/** The ring of the selected tile, a picture's or a file's alike. */
+const SELECTED = "aria-[current=true]:ring-primary aria-[current=true]:ring-2";
+
 /**
  * A row's first attachments as small tiles, and "+N" for the rest, which
- * opens details. A picture's tile opens it large on a click, as in details,
- * and a file's selects the row; each drags out as a file. A tile answers
- * the row's keys and is no stop of its own for Tab, as the row's picture.
- * A right-click opens the item's menu, as anywhere on the card.
+ * opens details. A click on a tile selects it, and the row; a double-click
+ * opens it, a picture large and a file in its app. Each drags out as a file.
+ * A tile answers the row's keys and is no stop of its own for Tab, as the
+ * row's picture. A right-click opens the item's menu, as anywhere on the
+ * card. Its tooltip names the folder it came from; the row's line keeps the
+ * entry's.
  */
-export const AttachmentStrip = ({
-  attachments,
-  handlers,
-  onMore,
-  onSelect,
-  strip,
-}: {
+interface StripProps {
   readonly attachments: readonly Attachment[];
+  readonly home: string | null;
   /** Null for an item without attachments: the row shows nothing for them. */
   readonly strip: RowList | null;
   readonly handlers: AttachmentHandlers;
   readonly onSelect: () => void;
   readonly onMore: () => void;
-}) =>
-  strip === null ? null : (
+}
+
+export const AttachmentStrip = ({ strip, ...props }: StripProps) =>
+  strip === null ? null : <OpenStrip {...props} strip={strip} />;
+
+/** The strip of an open row, which holds the selected tile until the row closes. */
+const OpenStrip = ({
+  attachments,
+  handlers,
+  home,
+  onMore,
+  onSelect,
+  strip,
+}: Omit<StripProps, "strip"> & { readonly strip: RowList }) => {
+  const [selected, setSelected] = useState<AttachmentId | null>(null);
+
+  return (
     <ul
       aria-label="Attachments"
       className="flex min-w-0 items-center gap-1.5"
@@ -274,27 +353,29 @@ export const AttachmentStrip = ({
       {attachments.slice(0, strip.shown).map((attachment) => (
         <li className="shrink-0" key={attachment.id}>
           <button
-            aria-label={attachmentLabel(attachment)}
-            className="focus-visible:ring-ring/50 block cursor-grab rounded-md outline-none focus-visible:ring-3 active:cursor-grabbing"
+            aria-current={attachment.id === selected ? "true" : undefined}
+            aria-label={tileLabel(attachment, home)}
+            className={cn(
+              "focus-visible:ring-ring/50 block cursor-grab rounded-md outline-none focus-visible:ring-3 active:cursor-grabbing",
+              SELECTED
+            )}
             data-row-keys
+            data-row-tile
             draggable
-            {...opensOrDragsOut(
-              attachment.kind === "image"
-                ? () => {
-                    onSelect();
-                    handlers.open(attachment);
-                  }
-                : onSelect,
-              dragOutOf(() => {
+            {...selectsOrOpens({
+              dragStart: dragOutOf(() => {
                 handlers.dragOut(attachment);
-              })
-            )}
+              }),
+              open: () => {
+                handlers.open(attachment);
+              },
+              select: () => {
+                setSelected(attachment.id);
+                onSelect();
+              },
+            })}
             tabIndex={-1}
-            title={tooltipText(
-              attachment.kind === "image"
-                ? `${attachmentLabel(attachment)}\nClick to open, or drag into another app`
-                : attachmentLabel(attachment)
-            )}
+            title={tileTip(attachment, home, TILE_HINT)}
             type="button"
           >
             <AttachmentTile face={attachment} />
@@ -319,6 +400,7 @@ export const AttachmentStrip = ({
       )}
     </ul>
   );
+};
 
 /** The tile the app is moving the keyboard to itself: its name stays closed, since the user didn't go there. */
 const movedByApp = new WeakSet<HTMLElement>();
@@ -344,33 +426,84 @@ const focusAfterRemoval = (tile: HTMLElement): void => {
 const removable = (item: ShelfItem): boolean =>
   hasWords(item) || item.attachments.length > 1;
 
-/** The tile picked in details, else the first: a picked tile that was removed hands over to it. */
-export const pickedAttachment = (
+/** The entry's pictures with pins, in its order. */
+const pinnedPictures = (item: ShelfItem): AttachedImage[] =>
+  item.attachments.filter(
+    (attachment): attachment is AttachedImage =>
+      attachment.kind === "image" && attachment.pins.length > 0
+  );
+
+/** The tile selected in details: the one picked, else the first picture with pins, so its labels show; none while nothing is picked and no picture has pins. A picked tile that was removed counts as none picked. */
+export const selectedAttachment = (
   item: ShelfItem,
   picked: AttachmentId | null
 ): Attachment | null =>
   (picked === null ? null : attachmentIn(item, picked)) ??
-  item.attachments[0] ??
+  pinnedPictures(item)[0] ??
   null;
 
+/** The picture whose pin labels details show: the selected one when it has pins, else the entry's first with pins. */
+export const labelledPicture = (
+  item: ShelfItem,
+  selected: Attachment | null
+): AttachedImage | null =>
+  selected?.kind === "image" && selected.pins.length > 0
+    ? selected
+    : (pinnedPictures(item)[0] ?? null);
+
+/** What Source names on disk, and the attachment that shows it in Finder or File Explorer. */
+export interface SourceFile {
+  readonly attachmentId: AttachmentId;
+  /** A path from home as "~": the selected file's own, or the folder of an entry added as files. */
+  readonly shown: string;
+}
+
 /**
- * Everything attached to an entry, as larger tiles that wrap. A picture
- * opens on a click; a file only drags out. ⌫ or the ×, which shows on hover
- * or once the keyboard is on the tile, removes one the entry can do without.
+ * The file Source names: the selected tile's, by its own path, when it came
+ * from one; else the entry's, the folder an entry added as files came from,
+ * as its row's line says (row-parts.ts rowSource); null for neither.
+ */
+export const sourceFile = (
+  item: ShelfItem,
+  selected: Attachment | null,
+  home: string | null
+): SourceFile | null => {
+  if (selected?.origin !== undefined) {
+    return {
+      attachmentId: selected.id,
+      shown: shownPath(selected.origin, home),
+    };
+  }
+
+  const [first] = item.attachments;
+
+  return item.via !== "file" || first?.origin === undefined
+    ? null
+    : { attachmentId: first.id, shown: shownFolder(first.origin, home) };
+};
+
+/**
+ * Everything attached to an entry, as larger tiles that wrap. A click or the
+ * keyboard selects a tile; a double-click or Return opens it, a picture in
+ * the drawing window and a file in its app; each drags out as a file. ⌫ or
+ * the ×, which shows on hover or once the keyboard is on the tile, removes
+ * one the entry can do without.
  */
 export const AttachmentGrid = ({
   active,
   handlers,
+  home,
   item,
   onPick,
 }: {
   readonly item: ShelfItem;
-  /** The tile whose pin labels show under the tiles, marked as picked. */
+  readonly home: string | null;
+  /** The selected tile, outlined. */
   readonly active: AttachmentId | null;
   /** A tile got the keyboard or a click. */
   readonly onPick: (attachment: Attachment) => void;
   readonly handlers: {
-    readonly open: (attachment: AttachedImage) => void;
+    readonly open: (attachment: Attachment) => void;
     readonly dragOut: (attachment: Attachment) => void;
     readonly remove: (attachment: Attachment) => void;
   };
@@ -378,7 +511,6 @@ export const AttachmentGrid = ({
   // Each tile keeps a 4 px margin inside its button, where its remove badge sits on the corner.
   <ul className="-m-1 flex flex-wrap" data-attachment-grid>
     {item.attachments.map((attachment) => {
-      const label = attachmentLabel(attachment);
       const canRemove = removable(item);
 
       const remove = (event: KeyboardEvent | MouseEvent): void => {
@@ -393,26 +525,25 @@ export const AttachmentGrid = ({
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                aria-label={label}
+                aria-current={attachment.id === active ? "true" : undefined}
+                aria-label={tileLabel(attachment, home)}
                 className={cn(
-                  "focus-visible:ring-ring/50 block rounded-lg p-1 outline-none focus-visible:ring-3",
-                  attachment.id === active && "ring-primary ring-2",
-                  attachment.kind === "image"
-                    ? "cursor-pointer hover:opacity-85"
-                    : "cursor-grab active:cursor-grabbing"
+                  "focus-visible:ring-ring/50 block cursor-pointer rounded-lg p-1 outline-none hover:opacity-85 focus-visible:ring-3",
+                  SELECTED
                 )}
                 data-tile
                 draggable
-                {...opensOrDragsOut(
-                  () => {
-                    if (attachment.kind === "image") {
-                      handlers.open(attachment);
-                    }
-                  },
-                  dragOutOf(() => {
+                {...selectsOrOpens({
+                  dragStart: dragOutOf(() => {
                     handlers.dragOut(attachment);
-                  })
-                )}
+                  }),
+                  open: () => {
+                    handlers.open(attachment);
+                  },
+                  select: () => {
+                    onPick(attachment);
+                  },
+                })}
                 onFocus={(event) => {
                   onPick(attachment);
 
@@ -442,11 +573,7 @@ export const AttachmentGrid = ({
             >
               {/* A long word wraps rather than run past the window. */}
               <span className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-line">
-                {tooltipText(
-                  attachment.kind === "image"
-                    ? `${label}\nClick to open`
-                    : label
-                )}
+                {tileTip(attachment, home, "Double-click to open")}
               </span>
             </TooltipContent>
           </Tooltip>
@@ -500,7 +627,6 @@ export const AttachMenuItems = ({
           adders.attachFiles();
         }}
       >
-        <HugeiconsIcon icon={Attachment01Icon} />
         Attach Files…
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -510,7 +636,6 @@ export const AttachMenuItems = ({
         }}
         shortcut="CommandOrControl+V"
       >
-        <HugeiconsIcon icon={ClipboardIcon} />
         Paste Image
       </DropdownMenuItem>
       <DropdownMenuItem
@@ -519,7 +644,6 @@ export const AttachMenuItems = ({
           adders.newDrawing();
         }}
       >
-        <HugeiconsIcon icon={PaintBrush01Icon} />
         New Drawing…
       </DropdownMenuItem>
     </>
