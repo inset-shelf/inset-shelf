@@ -284,6 +284,12 @@ const OPENED = "Inset Shelf Opened";
 /** Ends the name of the note beside an opening's folder that says which file in it the shelf wrote. */
 const RECORD = ".name";
 
+type RemoveFile = (file: string) => void;
+
+const removeFile: RemoveFile = (file) => {
+  rmSync(file, { force: true });
+};
+
 const namesIn = (folder: string): string[] => {
   try {
     return readdirSync(folder);
@@ -292,27 +298,44 @@ const namesIn = (folder: string): string[] => {
   }
 };
 
+/**
+ * What can't be removed now stays for a later cleanup, at its entry's
+ * removal, at quit or at the next start: Windows keeps a file another app
+ * has open, and neither quitting nor starting waits for that app.
+ */
+const attempt = (remove: () => void): void => {
+  try {
+    remove();
+  } catch {
+    // The copy keeps its note, which a later cleanup reads.
+  }
+};
+
 /** Removes the copy a note names and its folder once nothing else is in it, then the note. */
-const removeCopy = (record: string): void => {
+const removeCopy = (record: string, remove: RemoveFile): void => {
   const folder = record.slice(0, -RECORD.length);
   const file = containedPath(folder, readFileSync(record, "utf-8"));
 
   if (file !== null) {
-    rmSync(file, { force: true });
+    remove(file);
   }
 
   removeEmpty(folder);
   rmSync(record, { force: true });
 };
 
-const clearEntry = (folder: string): void => {
+const clearEntry = (folder: string, remove: RemoveFile): void => {
   for (const name of namesIn(folder)) {
     if (name.endsWith(RECORD)) {
-      removeCopy(path.join(folder, name));
+      attempt(() => {
+        removeCopy(path.join(folder, name), remove);
+      });
     }
   }
 
-  removeEmpty(folder);
+  attempt(() => {
+    removeEmpty(folder);
+  });
 };
 
 /**
@@ -322,8 +345,12 @@ const clearEntry = (folder: string): void => {
  * has a folder of its own under its entry's, so a second writes over no
  * copy an app holds open. A note beside the folder names the one file in it
  * the shelf wrote, so a later start still knows it from the user's.
+ * `remove` takes a file off the disk: a test's refuses one, as Windows does.
  */
-export const createOpenedStaging = (tempDir: string) => {
+export const createOpenedStaging = (
+  tempDir: string,
+  remove: RemoveFile = removeFile
+) => {
   const root = path.join(tempDir, OPENED);
 
   return {
@@ -335,7 +362,7 @@ export const createOpenedStaging = (tempDir: string) => {
         const entry = containedPath(root, name);
 
         if (entry !== null) {
-          clearEntry(entry);
+          clearEntry(entry, remove);
         }
       }
     },
