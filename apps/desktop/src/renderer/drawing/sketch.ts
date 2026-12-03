@@ -484,3 +484,13 @@ export const toPage = (view: PageView, point: Point): Point => ({
   x: view.origin.x + point.x * view.scale,
   y: view.origin.y + point.y * view.scale,
 });
+
+/** Whether a point of the drawing is on an image of this size, its edges included: only there does a new mark, words or a pin start. */
+export const isOnImage = (
+  image: { readonly width: number; readonly height: number },
+  point: Point
+): boolean =>
+  point.x >= 0 &&
+  point.x <= image.width &&
+  point.y >= 0 &&
+  point.y <= image.height;

@@ -74,6 +74,7 @@ import {
   clearMarks,
   commit,
   EXPORT_SCALE,
+  isOnImage,
   PLAIN_VIEW,
   redo,
   boxUnion,
@@ -775,16 +776,14 @@ const Editor = ({
       if (bounds === undefined) {
         addPin(toDrawing(view, pointer ?? middle));
       } else {
-        // On the image, under the pointer or in its middle.
-        const at =
-          pointer === null
-            ? { x: bounds.width / 2, y: bounds.height / 2 }
-            : toDrawing(view, pointer);
+        // Under the pointer when it is on the image; in the image's middle when it is off it or off the page.
+        const at = pointer === null ? null : toDrawing(view, pointer);
 
-        addPin({
-          x: Math.min(Math.max(at.x, 0), bounds.width),
-          y: Math.min(Math.max(at.y, 0), bounds.height),
-        });
+        addPin(
+          at !== null && isOnImage(bounds, at)
+            ? at
+            : { x: bounds.width / 2, y: bounds.height / 2 }
+        );
       }
     },
     duplicate,

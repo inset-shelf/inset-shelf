@@ -22116,6 +22116,74 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // A click off the screenshot adds nothing: panned out of view, Pin, Pen and Text on the empty page leave the marks as they were, and ⇧P there drops its pin in the screenshot's middle.
+    act: async (page) => {
+      await keepSavedMarks(page);
+
+      const at = await onCanvas(page, 400, 300);
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(4000 * ratio, 0);
+      await page.waitForTimeout(100);
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const canvas = await page.locator("canvas").first().boundingBox();
+
+      if (image === null || canvas === null || overlaps(image, canvas)) {
+        return `the screenshot must be out of view for this check: it spans ${JSON.stringify(image)} over the page's ${JSON.stringify(canvas)}`;
+      }
+
+      await page.keyboard.press("p");
+      await clickCanvas(page, 400, 300);
+      await page.keyboard.press("x");
+      await dragCanvas(page, [300, 200], [500, 320]);
+      // The pointer is still off the screenshot, where the drag ended.
+      await page.keyboard.press("Shift+P");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 600, 240);
+
+      const fields = await page
+        .getByRole("textbox", { exact: true, name: "Text" })
+        .count();
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      const expected = {
+        marks: KEPT,
+        pins: [
+          ...LOGIN_PINS.map(({ x, y }) => ({ x, y })),
+          // The screenshot's middle, in its pixels.
+          { x: LOGIN.widthPx / 2, y: LOGIN.heightPx / 2 },
+        ],
+        width: LOGIN.widthPx,
+      };
+
+      return (
+        [
+          fields === 0
+            ? null
+            : "a click with Text off the screenshot must not open a field",
+          isDeepStrictEqual(kept, expected)
+            ? null
+            : `Save kept ${JSON.stringify(kept)}, not the marks as they were and one pin in the screenshot's middle`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: {
+      pictureBytes: true,
+      view: drawingView(LOGIN_PINS, false, KEPT),
+    },
+    name: "drawing-annotate-off-image",
+    page: "drawing",
+  },
+  {
     // As in Excalidraw, a pen stroke has a box's eight handles: a corner scales it, its stroke as wide as before.
     act: async (page) => {
       await drawStroke(page, 200);

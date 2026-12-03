@@ -46,6 +46,7 @@ import type {
 } from "./selection";
 import {
   fontFor,
+  isOnImage,
   markBounds,
   PLAIN_VIEW,
   STROKE_WIDTH,
@@ -606,7 +607,11 @@ export const Page = ({
     };
   };
 
-  /** Where a new mark, words or a pin go for a point, and how far a drag takes what it holds: on an image, kept on the image. */
+  /** On an image, only a point on it starts a new mark, words or a pin; a click off it adds nothing. */
+  const startsHere = (point: Point): boolean =>
+    image === null || isOnImage(image, point);
+
+  /** How far a drag takes what it holds: on an image, kept on the image. */
   const onImage = (point: Point): Point =>
     image === null
       ? point
@@ -757,8 +762,8 @@ export const Page = ({
         size: mark.size,
         value: mark.text,
       });
-    } else if (hit === null) {
-      openNewText(onImage(at));
+    } else if (hit === null && startsHere(at)) {
+      openNewText(at);
     }
   };
 
@@ -795,7 +800,7 @@ export const Page = ({
     }
   };
 
-  /** Pin mode: a click on a pin's head grabs it, anywhere else places the next pin. */
+  /** Pin mode: a click on a pin's head grabs it, anywhere else on the image (or a blank page) places the next pin. */
   const pinPointerDown = (
     event: PointerEvent<HTMLCanvasElement>,
     at: Point
@@ -804,7 +809,9 @@ export const Page = ({
     const index = hit === null ? null : pinMarkIndex(marks, hit);
 
     if (index === null) {
-      onAddPin(onImage(at));
+      if (startsHere(at)) {
+        onAddPin(at);
+      }
     } else {
       onSelect(new Set([index]));
       begin(event, {
@@ -937,16 +944,13 @@ export const Page = ({
         document.activeElement.blur();
       }
 
-      begin(event, {
-        kind: "draw",
-        mark: startDrag(
-          tool,
-          onImage(at),
-          color,
-          STROKE_WIDTH[stroke] / base.scale
-        ),
-        scale: view.scale,
-      });
+      if (startsHere(at)) {
+        begin(event, {
+          kind: "draw",
+          mark: startDrag(tool, at, color, STROKE_WIDTH[stroke] / base.scale),
+          scale: view.scale,
+        });
+      }
     }
   };
 
