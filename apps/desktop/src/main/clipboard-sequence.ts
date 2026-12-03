@@ -3,15 +3,15 @@ import { once } from "node:events";
 import path from "node:path";
 
 import type { ClipboardSequence } from "./clipboard-privacy";
-import type { ClipboardLog, RecordedChange } from "./screenshot-clipboard";
+import type { ClipboardChange, ClipboardLog } from "./screenshot-clipboard";
 
 /**
  * The clipboard's change counter, which Electron doesn't expose: NSPasteboard's changeCount on macOS, the
  * clipboard sequence number (GetClipboardSequenceNumber) on Windows. One system helper (osascript,
  * Windows PowerShell) stays running and answers each newline on its input with the counter on a line of
  * its own. On Windows a line that says "changes" is answered with the counter and, after tabs, the
- * clipboard's latest changes as the helper's listener recorded them: each one's counter, when it came,
- * and the full path of the program that owned the clipboard then, or nothing where Windows names none.
+ * clipboard's latest changes as the helper's listener recorded them: each one's counter and the full
+ * path of the program that owned the clipboard then, or nothing where Windows names none.
  * It reads only the counter and that path, never what the clipboard holds.
  */
 
@@ -39,12 +39,13 @@ for (;;) {
  * Windows: user32's GetClipboardSequenceNumber, answered for each line read.
  * A window that is never shown hears each change of the clipboard as Windows
  * tells of it (WM_CLIPBOARDUPDATE), on a thread of its own, and records the
- * counter, the helper's clock and the owner's path then: a look now and then
- * would miss a change, or name one change's owner for another. It records
- * only from a "changes" line until 5 seconds after the last one, keeps the
- * latest 8 changes, and forgets them once no line asked for that long. An
- * owner is the change's only while the counter stands: one read as the
- * clipboard changed again is left unnamed. If the listener can't be compiled
+ * counter and the owner's path then: a look now and then would miss a
+ * change, or name one change's owner for another. It records only from a
+ * "changes" line until 5 seconds after the last one, keeps the latest 8
+ * changes, and forgets them once no line asked for that long. A change is
+ * recorded only when the counter reads the same before and after its owner:
+ * an owner read as the clipboard changed again may be the next change's,
+ * whose own record follows. If the listener can't be compiled
  * or started, the counter is compiled alone and "changes" is answered with
  * no record. Windows PowerShell compiles the C#, so it keeps to C# 5.
  */
@@ -141,11 +142,10 @@ namespace InsetShelf
 
             uint seq = GetClipboardSequenceNumber();
             string owner = OwnerPath();
-            long at = Clock.ElapsedMilliseconds;
 
             if (GetClipboardSequenceNumber() != seq)
             {
-                owner = "";
+                return;
             }
 
             lock (Gate)
@@ -156,8 +156,7 @@ namespace InsetShelf
                 }
 
                 last = seq;
-                Changes.Enqueue(seq.ToString(CultureInfo.InvariantCulture) + "\\t"
-                    + at.ToString(CultureInfo.InvariantCulture) + "\\t" + owner);
+                Changes.Enqueue(seq.ToString(CultureInfo.InvariantCulture) + "\\t" + owner);
 
                 while (Changes.Count > KEPT)
                 {
@@ -395,33 +394,24 @@ interface Answer {
   readonly fields: readonly string[];
 }
 
-/** The changes in the helper's answer, a counter, a time and an owner each; null when nothing listens or they can't be read. */
+/** The changes in the helper's answer, a counter and an owner each; null when nothing listens or they can't be read. */
 const recordedChanges = ([state, ...fields]: readonly string[]):
-  | readonly RecordedChange[]
+  | readonly ClipboardChange[]
   | null => {
-  if (state !== LISTENING || fields.length % 3 !== 0) {
+  if (state !== LISTENING || fields.length % 2 !== 0) {
     return null;
   }
 
-  const changes: RecordedChange[] = [];
+  const changes: ClipboardChange[] = [];
 
-  for (let index = 0; index < fields.length; index += 3) {
-    const [seq = "", at = "", owner = ""] = fields.slice(index, index + 3);
+  for (let index = 0; index < fields.length; index += 2) {
+    const [seq = "", owner = ""] = fields.slice(index, index + 2);
 
-    if (
-      seq === "" ||
-      at === "" ||
-      !Number.isSafeInteger(Number(seq)) ||
-      !Number.isSafeInteger(Number(at))
-    ) {
+    if (seq === "" || !Number.isSafeInteger(Number(seq))) {
       return null;
     }
 
-    changes.push({
-      at: Number(at),
-      owner: owner === "" ? null : owner,
-      seq: Number(seq),
-    });
+    changes.push({ owner: owner === "" ? null : owner, seq: Number(seq) });
   }
 
   return changes;

@@ -58,9 +58,9 @@ export interface ScreenshotResult {
   readonly problem: string;
   /**
    * The picture may be no snip of the user's: Windows hands a snip over by
-   * the clipboard and tells of no cancel, and the record of the clipboard's
-   * changes does not show this one to be Snipping Tool's (`changeMaker`), so
-   * it could be another program's copy, made after a snip the user cancelled.
+   * the clipboard and tells of no cancel, and the record of the change that
+   * brought it does not name Snipping Tool (`changeMaker`), so it could be
+   * another program's copy, made after a snip the user cancelled.
    */
   readonly doubted: boolean;
 }
@@ -142,7 +142,7 @@ export const createScreenshotTaker = (
       const current = await seams.clipboard.changes();
 
       if (current !== null && current.seq !== seen) {
-        const maker = changeMaker(current, before.seq);
+        const maker = changeMaker(current, current.seq);
 
         if (maker === "unrecorded" && awaited !== current.seq) {
           awaited = current.seq;
