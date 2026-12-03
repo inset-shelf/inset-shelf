@@ -2047,6 +2047,62 @@ const SAVED_COLORS = {
   [SAVED_COLORS_KEY]: JSON.stringify(["#7c3aed", "#0d9488", "#1e1b4b"]),
 };
 
+/** The item menu's swatches in order, where each sits, and whether the menu shows each whole. */
+const menuSwatches = async (page: Page) =>
+  await page.locator("[role=menu]").evaluate((menu) => {
+    const box = menu.getBoundingClientRect();
+
+    return Array.from(
+      menu.querySelectorAll("[data-slot=dropdown-menu-swatch-item]"),
+      (swatch) => {
+        const rect = swatch.getBoundingClientRect();
+
+        return {
+          label: swatch.ariaLabel,
+          whole: rect.left >= box.left && rect.right <= box.right,
+          width: rect.width,
+          y: rect.y,
+        };
+      }
+    );
+  });
+
+/** The item menu's swatches, in the order the menu shows them. */
+const ROW_WITH_SAVED = [
+  "Red",
+  "Orange",
+  "Yellow",
+  "Green",
+  "Blue",
+  "Purple",
+  "Grey",
+  "Saved Colour #7C3AED",
+  "Saved Colour #0D9488",
+  "Saved Colour #1E1B4B",
+  "No Colour",
+  "Custom Colour…",
+];
+
+/** What's wrong with the swatch row, as seen on a window this wide. */
+const swatchRowProblems = async (page: Page): Promise<string | null> => {
+  const swatches = await menuSwatches(page);
+  const labels = swatches.map((each) => each.label);
+  const rows = new Set(swatches.map((each) => Math.round(each.y)));
+  const cut = swatches.filter((each) => !each.whole || each.width < 20);
+
+  if (!isDeepStrictEqual(labels, ROW_WITH_SAVED)) {
+    return `the saved colours must sit between the presets and No Colour, showed ${JSON.stringify(labels)}`;
+  }
+
+  if (rows.size !== 1) {
+    return `the swatches must make one row, made ${rows.size}`;
+  }
+
+  return cut.length === 0
+    ? null
+    : `every swatch must show whole and at least 20px wide, not ${JSON.stringify(cut)}`;
+};
+
 /** The saved colours in the picker, by their labels. */
 const pickerSwatches = async (page: Page) =>
   await attributes(
@@ -19413,36 +19469,10 @@ const SCENES: readonly Scene[] = [
       await openItemMenu(page, 12);
     },
     check: async (page) => {
-      const saved = await page
-        .getByRole("group", { name: "Saved Colours" })
-        .getByRole("menuitem")
-        .evaluateAll((items) => items.map((each) => each.ariaLabel));
+      const row = await swatchRowProblems(page);
 
-      const red = await page
-        .getByRole("menuitem", { exact: true, name: "Red" })
-        .boundingBox();
-
-      const first = await page
-        .getByRole("menuitem", { name: "Saved Colour #7C3AED" })
-        .boundingBox();
-
-      if (
-        !isDeepStrictEqual(saved, [
-          "Saved Colour #7C3AED",
-          "Saved Colour #0D9488",
-          "Saved Colour #1E1B4B",
-        ])
-      ) {
-        return `the menu must show the saved colours in a row of their own, showed ${JSON.stringify(saved)}`;
-      }
-
-      if (
-        red === null ||
-        first === null ||
-        Math.abs(red.x - first.x) > 0.5 ||
-        first.y <= red.y
-      ) {
-        return `the first saved colour must sit under the first preset, at ${JSON.stringify(first)} under ${JSON.stringify(red)}`;
+      if (row !== null) {
+        return row;
       }
 
       await page
@@ -19463,6 +19493,17 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
     storage: SAVED_COLORS,
+  },
+  {
+    act: async (page) => {
+      await openItemMenu(page, 12);
+    },
+    check: swatchRowProblems,
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-saved-colors-narrow",
+    page: "shelf",
+    storage: SAVED_COLORS,
+    width: SHELF_MIN_WIDTH_DIP,
   },
   {
     act: async (page) => {
@@ -19600,8 +19641,7 @@ const SCENES: readonly Scene[] = [
       await openItemMenu(page, 10);
 
       const saved = await page
-        .getByRole("group", { name: "Saved Colours" })
-        .getByRole("menuitem")
+        .getByRole("menuitem", { name: /^Saved Colour /u })
         .evaluateAll((items) => items.map((each) => each.ariaLabel));
 
       return (
@@ -19662,8 +19702,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const saved = await page
-        .getByRole("group", { name: "Saved Colours" })
-        .getByRole("menuitem")
+        .getByRole("menuitem", { name: /^Saved Colour /u })
         .evaluateAll((items) => items.map((each) => each.ariaLabel));
 
       return isDeepStrictEqual(saved, ["Saved Colour #0D9488"])

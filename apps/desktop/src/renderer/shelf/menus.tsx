@@ -61,8 +61,16 @@ type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
 
 const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
 
-/** Both rows of swatches share columns, so a saved colour sits under a preset. */
-const SWATCH_ROW = "grid grid-cols-9 place-items-center px-1 py-0.5";
+/**
+ * One row, a column per swatch. The saved colours widen the menu; where the
+ * window is too narrow for that, the columns narrow instead of cutting
+ * swatches off.
+ */
+const SWATCH_ROW =
+  "grid grid-cols-[repeat(var(--swatches),minmax(0,1fr))] place-items-center px-1 py-0.5";
+
+/** A swatch keeps its size unless its column is narrower. */
+const SWATCH = "max-w-full";
 
 /** The colour an item's menu sets: none when it is the item's own already, so choosing it again changes nothing. */
 const colorChoice = (
@@ -74,9 +82,10 @@ const colorChoice = (
     : { color, id: entry.id, kind: "setColor" };
 
 /**
- * The colours as one row of swatches, without a heading; the item's own is
- * ringed. The last opens the picker, and shows the item's colour when it is
- * one that isn't saved. The saved colours make a second row under it.
+ * The colours as one row of swatches, without a heading: the presets, the
+ * saved colours, No Colour, and last the one that opens the picker, which
+ * shows the item's colour when it is one that isn't saved. The item's own is
+ * ringed.
  */
 const ColorRow = ({
   entry,
@@ -97,89 +106,91 @@ const ColorRow = ({
       : null;
 
   return (
-    <>
-      {/* The swatches speak for themselves; the label is for assistive technology. */}
-      <DropdownMenuGroup aria-label={entry.label} className={SWATCH_ROW}>
-        {COLORS.map((color) => (
-          <DropdownMenuSwatchItem
-            aria-label={COLOR_NAMES[color]}
-            key={color}
-            onSelect={() => {
-              onChoose({ color, id: entry.id, kind: "setColor" });
-            }}
-            title={COLOR_NAMES[color]}
-          >
-            <span
-              className={cn(
-                "size-3.5 rounded-full bg-(--swatch)",
-                entry.current === color && RING
-              )}
-              style={{ "--swatch": COLOR_HEX[color] }}
-            />
-          </DropdownMenuSwatchItem>
-        ))}
+    // The swatches speak for themselves; the label is for assistive technology.
+    <DropdownMenuGroup
+      aria-label={entry.label}
+      className={SWATCH_ROW}
+      style={{ "--swatches": COLORS.length + saved.length + 2 }}
+    >
+      {COLORS.map((color) => (
         <DropdownMenuSwatchItem
-          aria-label="No Colour"
+          className={SWATCH}
+          aria-label={COLOR_NAMES[color]}
+          key={color}
           onSelect={() => {
-            onChoose({ color: null, id: entry.id, kind: "setColor" });
+            onChoose({ color, id: entry.id, kind: "setColor" });
           }}
-          title="No Colour"
+          title={COLOR_NAMES[color]}
         >
           <span
             className={cn(
-              "border-muted-foreground size-3.5 rounded-full border border-dashed",
-              entry.current === null && RING
+              "size-3.5 rounded-full bg-(--swatch)",
+              entry.current === color && RING
             )}
+            style={{ "--swatch": COLOR_HEX[color] }}
           />
         </DropdownMenuSwatchItem>
+      ))}
+      {saved.map((color) => (
         <DropdownMenuSwatchItem
-          aria-label="Custom Colour…"
-          onSelect={(event) => {
-            // The menu stays open and shows the picker instead.
-            event.preventDefault();
-            onPickColor(entry);
+          className={SWATCH}
+          aria-label={`Saved Colour ${color.toUpperCase()}`}
+          key={color}
+          onSelect={() => {
+            const choice = colorChoice(entry, color);
+
+            if (choice !== null) {
+              onChoose(choice);
+            }
           }}
-          title="Custom Colour…"
+          title={color.toUpperCase()}
         >
           <span
             className={cn(
-              "size-3.5 rounded-full",
-              custom === null
-                ? "bg-(image:--swatch)"
-                : cn("bg-(--swatch)", HAIRLINE, RING)
+              "size-3.5 rounded-full bg-(--swatch)",
+              HAIRLINE,
+              entry.current === color && RING
             )}
-            style={{ "--swatch": custom ?? ANY_COLOR }}
+            style={{ "--swatch": color }}
           />
         </DropdownMenuSwatchItem>
-      </DropdownMenuGroup>
-      {saved.length === 0 ? null : (
-        <DropdownMenuGroup aria-label="Saved Colours" className={SWATCH_ROW}>
-          {saved.map((color) => (
-            <DropdownMenuSwatchItem
-              aria-label={`Saved Colour ${color.toUpperCase()}`}
-              key={color}
-              onSelect={() => {
-                const choice = colorChoice(entry, color);
-
-                if (choice !== null) {
-                  onChoose(choice);
-                }
-              }}
-              title={color.toUpperCase()}
-            >
-              <span
-                className={cn(
-                  "size-3.5 rounded-full bg-(--swatch)",
-                  HAIRLINE,
-                  entry.current === color && RING
-                )}
-                style={{ "--swatch": color }}
-              />
-            </DropdownMenuSwatchItem>
-          ))}
-        </DropdownMenuGroup>
-      )}
-    </>
+      ))}
+      <DropdownMenuSwatchItem
+        className={SWATCH}
+        aria-label="No Colour"
+        onSelect={() => {
+          onChoose({ color: null, id: entry.id, kind: "setColor" });
+        }}
+        title="No Colour"
+      >
+        <span
+          className={cn(
+            "border-muted-foreground size-3.5 rounded-full border border-dashed",
+            entry.current === null && RING
+          )}
+        />
+      </DropdownMenuSwatchItem>
+      <DropdownMenuSwatchItem
+        className={SWATCH}
+        aria-label="Custom Colour…"
+        onSelect={(event) => {
+          // The menu stays open and shows the picker instead.
+          event.preventDefault();
+          onPickColor(entry);
+        }}
+        title="Custom Colour…"
+      >
+        <span
+          className={cn(
+            "size-3.5 rounded-full",
+            custom === null
+              ? "bg-(image:--swatch)"
+              : cn("bg-(--swatch)", HAIRLINE, RING)
+          )}
+          style={{ "--swatch": custom ?? ANY_COLOR }}
+        />
+      </DropdownMenuSwatchItem>
+    </DropdownMenuGroup>
   );
 };
 
