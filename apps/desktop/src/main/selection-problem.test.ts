@@ -5,6 +5,7 @@ import type { PillEvent, PillState } from "../shared/pill";
 import { addedNotice } from "./added-file";
 import type { SelectionResult } from "./selection";
 import {
+  bannerAfter,
   captureLine,
   selectionBanner,
   selectionProblem,
@@ -259,5 +260,26 @@ describe("the shelf's banner after a Double Shift", () => {
 
   it("is cleared by a capture that went well", () => {
     expect(selectionBanner(PUT_BACK, true)).toBeNull();
+  });
+});
+
+describe("the banner a Double Shift leaves", () => {
+  const RECOVERED =
+    "Your old shelf couldn't be read. A copy was kept in Inset Shelf's folder.";
+
+  const OURS =
+    "Inset can't read the clipboard. Copy something else, then try again.";
+
+  it("is its own problem when it has one", () => {
+    expect(bannerAfter(OURS, RECOVERED, null)).toBe(OURS);
+  });
+
+  it("keeps a banner Double Shift didn't set, as the one about a recovered shelf", () => {
+    expect(bannerAfter(null, RECOVERED, null)).toBe(RECOVERED);
+    expect(bannerAfter(null, RECOVERED, OURS)).toBe(RECOVERED);
+  });
+
+  it("clears the banner an earlier Double Shift set", () => {
+    expect(bannerAfter(null, OURS, OURS)).toBeNull();
   });
 });
