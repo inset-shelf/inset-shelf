@@ -285,6 +285,7 @@ namespace InsetShelf
 while ($null -ne ($asked = [Console]::In.ReadLine())) {
   if ($recorded -and $asked -eq '${FORGET}') {
     try { $clipboard::Forget() } catch { }
+    $log = $null
   }
   # 0 means the counter couldn't be read (no clipboard access): unknown, never a counter to compare.
   $sequence = $clipboard::GetClipboardSequenceNumber()
