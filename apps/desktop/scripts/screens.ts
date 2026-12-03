@@ -8215,6 +8215,32 @@ const dropFilesOn = async (page: Page, selector: string): Promise<void> => {
   }, selector);
 };
 
+/** Drops a PDF in the middle of an element with its name as text, as Finder or File Explorer can bring a file: a field that takes text sees words it could type. */
+const dropNamedFileOn = async (page: Page, selector: string): Promise<void> => {
+  await page.evaluate((target) => {
+    const element = document.querySelector(target);
+    const box = element?.getBoundingClientRect();
+    const files = new DataTransfer();
+
+    files.items.add(
+      new File(["%PDF"], "offer.pdf", { type: "application/pdf" })
+    );
+    files.setData("text/plain", "offer.pdf");
+
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      element?.dispatchEvent(
+        new DragEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: (box?.left ?? 0) + (box?.width ?? 0) / 2,
+          clientY: (box?.top ?? 0) + (box?.height ?? 0) / 2,
+          dataTransfer: files,
+        })
+      );
+    }
+  }, selector);
+};
+
 /** Details' Add menu, opened once the last one has gone, and one of its entries chosen. */
 const chooseInAdd = async (page: Page, name: RegExp): Promise<void> => {
   await page.getByRole("menu").waitFor({ state: "detached" });
@@ -8975,6 +9001,39 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       },
       data: { filePaths: true, view: ROW_ATTACH_VIEW },
       name: "attach-row-drop-real",
+    },
+    {
+      // Files dropped on the note field make an item, as a drop on the list does, and the note being typed keeps only its own words.
+      check: async (page) => {
+        const field = composerField(page);
+
+        await field.click();
+        await page.keyboard.type("Call the movers");
+        await dropNamedFileOn(page, '[aria-label^="New note in"]');
+        await page.waitForTimeout(100);
+
+        const all = await calls(page);
+
+        const sent = all.filter(
+          (each) => each.call === "addFilesTo" || each.call === "addFiles"
+        );
+
+        const typed = (await field.textContent()) ?? "";
+
+        if (
+          !isDeepStrictEqual(sent, [
+            { arg: ["/Users/anna/Desktop/offer.pdf"], call: "addFiles" },
+          ])
+        ) {
+          return `a drop on the note field must make an item: ${JSON.stringify(sent)}`;
+        }
+
+        return typed.trim() === "Call the movers"
+          ? null
+          : `the drop changed the note being typed: ${JSON.stringify(typed)}`;
+      },
+      data: { filePaths: true, view: ROW_ATTACH_VIEW },
+      name: "attach-note-field-drop",
     },
     {
       // Undo on a drop takes off what that drop attached, and nothing attached after it.
