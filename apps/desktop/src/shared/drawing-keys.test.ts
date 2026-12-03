@@ -126,6 +126,18 @@ describe(textSizeKey, () => {
     ]).toStrictEqual(["shrink", "grow"]);
   });
 
+  it("leaves a letter on the US keys' places alone (Dvorak types V and W there)", () => {
+    expect([
+      textSizeKey(press("V", "Period", mac), true),
+      textSizeKey(press("W", "Comma", mac), true),
+      textSizeKey(press("v", "Period", mac), true),
+      textSizeKey(
+        press("V", "Period", { ctrlKey: true, shiftKey: true }),
+        false
+      ),
+    ]).toStrictEqual([null, null, null, null]);
+  });
+
   it("uses Ctrl+Shift on Windows, and needs Shift, so ⌘, stays Settings", () => {
     expect([
       textSizeKey(

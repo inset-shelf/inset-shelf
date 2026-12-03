@@ -50,7 +50,8 @@ export type TextSizeKey = "grow" | "shrink";
  * in Excalidraw. Where a layout types neither, the US keyboard's . and ,
  * keys count by their place, and last the . and , a Mac may report with ⌘
  * held. The place comes before those, so AZERTY, which types . with Shift
- * on the US , key, still shrinks there.
+ * on the US , key, still shrinks there. A letter there is never one: Dvorak
+ * types V and W on those keys.
  */
 export const textSizeKey = (
   press: DrawingKeyPress,
@@ -63,11 +64,13 @@ export const textSizeKey = (
     return null;
   }
 
-  if (press.key === ">" || press.code === "Period") {
+  const byPlace = !/^\p{L}$/u.test(press.key);
+
+  if (press.key === ">" || (byPlace && press.code === "Period")) {
     return "grow";
   }
 
-  if (press.key === "<" || press.code === "Comma") {
+  if (press.key === "<" || (byPlace && press.code === "Comma")) {
     return "shrink";
   }
 
