@@ -160,7 +160,7 @@ describe(tabTarget, () => {
   });
 
   it("leaves Tab to the page when the labels are the last tile's, where they already follow it", () => {
-    const last = { ...PICTURE_BETWEEN, pinned: 2, withPins: [2] };
+    const last = { ...PICTURE_BETWEEN, pinned: 2, selected: 2, withPins: [2] };
 
     expect(tabTarget(last, "remove file", false)).toBeNull();
     expect(tabTarget(last, "label 1", true)).toBeNull();

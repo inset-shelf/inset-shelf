@@ -1013,7 +1013,8 @@ const tabsFrom = (target: HTMLElement, back: boolean): HTMLElement =>
  * Everything attached to the entry, and under it the pin labels of a
  * picture: the selected one, else the first with pins (attachment-strip.tsx
  * labelledPicture), to name in place. Tab goes from a picture's tile to its
- * labels, then on to the next tile, and Shift+Tab back the same way
+ * labels, then on to the next tile, and from the last tile through the
+ * labels under it to what follows; Shift+Tab goes back the same way
  * (tile-tab.ts).
  */
 const AttachmentsField = ({
@@ -1056,6 +1057,7 @@ const AttachmentsField = ({
       {
         labels: tabStopsIn(labels.current),
         pinned: pinned === null ? null : item.attachments.indexOf(pinned),
+        selected: selected === null ? null : item.attachments.indexOf(selected),
         tiles: [...(grid.current?.querySelectorAll("li") ?? [])].map(
           tabStopsIn
         ),
