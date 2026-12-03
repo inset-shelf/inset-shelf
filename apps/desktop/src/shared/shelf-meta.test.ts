@@ -19,7 +19,6 @@ import {
   itemDetailsText,
   itemsAsList,
   itemTextWithLink,
-  parseComposer,
   SectionIdSchema,
   WindowIdSchema,
 } from "./shelf";
@@ -607,19 +606,6 @@ describe("copying", () => {
     expect(itemDetailsText(item, HOME)).toBe(
       "ship the recall fix\n\nWindows:\n- app.ts - demo-proj\n- explore-notes.txt\nFrom: Notepad · explore-notes.txt"
     );
-  });
-});
-
-describe("the # section composer", () => {
-  it("reads the escaped heading the composer now writes as a section", () => {
-    expect(parseComposer("\\# Prompts")).toStrictEqual({
-      kind: "section",
-      name: "Prompts",
-    });
-    expect(parseComposer("# Prompts")).toStrictEqual({
-      kind: "section",
-      name: "Prompts",
-    });
   });
 });
 

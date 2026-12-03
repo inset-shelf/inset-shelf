@@ -28,16 +28,26 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       },
       {
         kind: "feature",
-        text: mac
-          ? "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press ⌘S (or ⌘1–9) to switch sections."
-          : "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press Ctrl+S (or Ctrl+1–9) to switch sections.",
+        text: "Type # in any note field to pick or create the section for that note, or click the section button in Quick Capture. The pick is for this note only, and a # you don’t pick stays in your text.",
         title: "Save straight to a section",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Fewer keys to remember: ⌘1–9 and the “# Name” command no longer switch sections. Click a section’s dot to choose where new items go, or type # to file one note elsewhere."
+          : "Fewer keys to remember: Ctrl+1–9 and the “# Name” command no longer switch sections. Click a section’s dot to choose where new items go, or type # to file one note elsewhere.",
+        title: "Simpler sections",
+      },
+      {
+        kind: "improvement",
+        text: "The note field at the foot of the shelf now works like Quick Capture: its + takes a screenshot and adds a description, next steps or a due date, and # picks the section for that note.",
+        title: "One note field everywhere",
       },
       {
         kind: "feature",
         text: mac
-          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview."
-          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview.",
+          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures first. One Save makes one item holding your note and every picture. You can also add a caption and section on the screenshot preview."
+          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Screenshots and pasted images wait beside your note, so you can add words, details or more pictures first. One Save makes one item holding your note and every picture. You can also add a caption and section on the screenshot preview.",
         title: "Screenshots and files",
       },
       {

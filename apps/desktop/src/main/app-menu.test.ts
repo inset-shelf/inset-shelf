@@ -111,16 +111,14 @@ describe(appMenuTemplate, () => {
     ]);
   });
 
-  it("lists the sections with numbered shortcuts and checks the current one", () => {
+  it("lists the sections, without shortcuts, and checks the current one", () => {
     expect(submenu(appMenuTemplate(state, actions), "View")).toMatchObject([
       {
-        accelerator: "CommandOrControl+1",
         checked: true,
         label: "Inbox",
         type: "radio",
       },
       {
-        accelerator: "CommandOrControl+2",
         checked: false,
         label: "Later",
         type: "radio",
@@ -131,6 +129,11 @@ describe(appMenuTemplate, () => {
         label: "Archive",
       },
     ]);
+    expect(
+      submenu(appMenuTemplate(state, actions), "View")
+        .slice(0, 2)
+        .map((item) => item.accelerator)
+    ).toStrictEqual([undefined, undefined]);
   });
 
   it("offers Set Up Permissions… after Settings… on macOS only", () => {

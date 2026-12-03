@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { codeEditor, titleParts } from "./code-editors";
 import type { ShelfHere } from "./contracts";
-import { activeItems, archivedItems, parseComposer } from "./shelf";
+import { activeItems, archivedItems, TEXT_MAX } from "./shelf";
 import type {
   ItemContext,
   ItemGroup,
@@ -342,21 +342,19 @@ export const openingAt = (
  * A composer request as main carries it out: a note typed under this
  * opening's from-here chip gets the window's source, as a Double Shift
  * capture from it would. A request from an earlier opening, or with the chip
- * taken off, is a plain note; "# Name" still makes a section.
+ * taken off, is a plain note.
  */
 export const typedNote = (
   op: Extract<ShelfOp, { readonly type: "compose" }>,
   opening: Opening | null
 ): ShelfOp | MainOp => {
-  const entry = parseComposer(op.text);
+  const text = op.text.trim();
 
-  return opening !== null &&
-    op.here === opening.here.seq &&
-    entry.kind === "note"
+  return opening !== null && op.here === opening.here.seq && text !== ""
     ? {
         context: opening.context,
         html: null,
-        text: entry.text,
+        text: text.slice(0, TEXT_MAX),
         type: "addText",
         via: "typed",
       }
