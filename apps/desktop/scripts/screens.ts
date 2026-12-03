@@ -15657,6 +15657,48 @@ const closedFileOpens = async (page: Page): Promise<string | null> => {
     : `a double-click on the closed row's file must open it once: ${JSON.stringify(opened)}`;
 };
 
+/** The stops Tab makes from the first tile to Add to item: each tile and its ×, the pinned picture's labels after its own tile, and the same labels, which stay under the tiles, after the last. */
+const TILE_TAB_STOPS = [
+  "keys.pdf",
+  "Remove keys.pdf",
+  "Board",
+  "Remove Board",
+  "Label for pin 1",
+  "Label for pin 2",
+  "quote-2026-114.pdf",
+  "Remove quote-2026-114.pdf",
+  "Desk",
+  "Remove Desk",
+  "Label for pin 1",
+  "Label for pin 2",
+  "Add to item",
+];
+
+/**
+ * Tab from the first tile goes through every tile, on from the last one
+ * through the pin labels under the tiles, and out to Add to item; Shift+Tab
+ * from there comes back through the same stops. The labels are the second
+ * tile's, and the tiles after it have no pins.
+ */
+const tabsThroughTiles = async (page: Page): Promise<string | null> => {
+  const [start, ...order] = TILE_TAB_STOPS;
+
+  await page.locator("[data-attachment-grid] [data-tile]").first().focus();
+
+  const forward = await tabStops(page, "Tab", order.length);
+
+  if (!isDeepStrictEqual(forward, order)) {
+    return `Tab from the first tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`;
+  }
+
+  const back = await tabStops(page, "Shift+Tab", order.length);
+  const reversed = [start, ...order.slice(0, -1)].toReversed();
+
+  return isDeepStrictEqual(back, reversed)
+    ? null
+    : `Shift+Tab from Add to item went back through ${JSON.stringify(back)}, not ${JSON.stringify(reversed)}`;
+};
+
 const TILE_SELECTION_SCENES: readonly Scene[] = (
   ["macos", "windows"] as const
 ).flatMap((platform) =>
@@ -15692,6 +15734,17 @@ const TILE_SELECTION_SCENES: readonly Scene[] = (
       check: closedFileOpens,
       data: { view: tilesView(platform) },
       name: `attachment-tiles-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1700);
+      },
+      check: tabsThroughTiles,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-details-tab-${size}-${platform}`,
       page: "shelf",
       platforms: [platform],
       width,
