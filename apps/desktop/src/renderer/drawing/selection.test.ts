@@ -536,17 +536,17 @@ describe(duplicateMarks, () => {
 });
 
 describe(restyle, () => {
-  it("gives the selection the ink and the stroke a new mark would get at this scale", () => {
+  it("gives the selection the ink and the size a new mark would get at this scale", () => {
     const restyled = restyle(
       [box, label, pin(1, 1), line],
       new Set([0, 1, 2]),
-      { color: "red", stroke: "thick" },
+      { color: "red", size: "xl" },
       2
     );
 
     expect(restyled).toStrictEqual([
-      { ...box, color: "red", width: 3.5 },
-      { ...label, color: "red", size: 15 },
+      { ...box, color: "red", width: 4 },
+      { ...label, color: "red", size: 18 },
       pin(1, 1),
       line,
     ]);
@@ -560,12 +560,48 @@ describe(restyle, () => {
 });
 
 describe(shownStyle, () => {
-  const next = { color: "orange", stroke: "thin" } as const;
+  const next = { color: "orange", size: "m" } as const;
 
   it("shows what the selection shares, and nothing where it differs", () => {
     expect(
       shownStyle([box, line], new Set([0, 1]), null, 1, next)
-    ).toStrictEqual({ color: null, stroke: "thin" });
+    ).toStrictEqual({ color: null, size: "m" });
+  });
+
+  it("shows a size for lines and text drawn in it, at the scale they were drawn at", () => {
+    const large = [
+      { ...box, width: 2.5 },
+      { ...label, size: 14 },
+    ];
+
+    expect([
+      shownStyle(large, new Set([0, 1]), null, 2, next).size,
+      shownStyle([{ ...label, size: 36 }], new Set([0]), null, 1, next).size,
+      shownStyle([box, { ...label, size: 16 }], new Set([0, 1]), null, 1, next)
+        .size,
+    ]).toStrictEqual(["l", "xl", null]);
+  });
+
+  it("shows no size for marks in between, as after a corner drag or a step key", () => {
+    const stepped = stepTextSize([label], new Set([0]), "grow");
+
+    expect([
+      shownStyle(stepped, new Set([0]), null, 1, next).size,
+      shownStyle([{ ...box, width: 4 }], new Set([0]), null, 1, next).size,
+      shownStyle([{ ...box, width: 3.02 }], new Set([0]), null, 1, next).size,
+    ]).toStrictEqual([null, null, "m"]);
+  });
+
+  it("shows the size of the words being typed", () => {
+    const draft = {
+      at: { x: 0, y: 0 },
+      color: "ink",
+      index: null,
+      size: 28,
+      value: "",
+    } as const;
+
+    expect(shownStyle([box], new Set([0]), draft, 1, next).size).toBe("l");
   });
 
   it("shows the next mark's style when only pins or nothing is selected", () => {

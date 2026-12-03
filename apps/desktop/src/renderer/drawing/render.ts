@@ -268,7 +268,7 @@ export const loadFonts = async (marks: readonly Mark[]): Promise<void> => {
   }
 
   const [latin] = await Promise.all([
-    document.fonts.load(fontFor(TEXT_SIZE.thin), "Aa"),
+    document.fonts.load(fontFor(TEXT_SIZE.m), "Aa"),
     ...texts.map(
       async (mark) => await document.fonts.load(fontFor(mark.size), mark.text)
     ),

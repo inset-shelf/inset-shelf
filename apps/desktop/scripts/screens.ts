@@ -21732,14 +21732,17 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Round 13: Tab from a selected box to an ink and the stroke keeps it selected, so Return and Space restyle it.
+    // Round 13: Tab from a selected box to an ink and the size keeps it selected, so Return and Space restyle it. Space opens the sizes on the one shown, Tab goes to the next ones, and Return picks one and goes back to the size button.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await tabTo(page, "Red");
       await page.keyboard.press("Enter");
-      await tabTo(page, "Thick stroke");
+      await tabTo(page, "Size: Medium");
       await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
     },
     check: async (page) => {
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
@@ -21753,16 +21756,23 @@ const SCENES: readonly Scene[] = [
 
       const edge = await inkDown(page, 320, 190, 210);
 
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
       const problems = [
         selected === 1
           ? null
           : `${selected} marks stayed selected with focus in the toolbar`,
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
+        focusedOn === "Size: Extra Large"
+          ? null
+          : `after picking Extra Large, focus was on ${String(focusedOn)}, not the size button showing it`,
         near(edge.color, red) && edge.run >= 6
           ? null
-          : `Return on Red and Space on the stroke drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
+          : `Return on Red and on Extra Large drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
       ].filter((problem) => problem !== null);
 
       return problems.length === 0 ? null : problems.join("; ");
@@ -21772,13 +21782,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Feedback round 13: picking an ink and the thick stroke with a box selected restyles it, one ⌘Z step each.
+    // Feedback round 13: picking an ink and a size with a box selected restyles it, one ⌘Z step each.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await page.getByRole("button", { exact: true, name: "Red" }).click();
       await page
-        .getByRole("button", { exact: true, name: "Thick stroke" })
+        .getByRole("button", { exact: true, name: "Size: Medium" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Large" })
         .click();
     },
     check: async (page) => {
@@ -21794,6 +21807,10 @@ const SCENES: readonly Scene[] = [
 
       const thick = await inkDown(page, 320, 190, 210);
 
+      const shown = await page
+        .getByRole("button", { name: /^Size\b/u })
+        .getAttribute("aria-label");
+
       await page.keyboard.press(`${mod}+z`);
 
       const thin = await inkDown(page, 320, 190, 210);
@@ -21803,9 +21820,12 @@ const SCENES: readonly Scene[] = [
       const before = await inkDown(page, 320, 190, 210);
 
       const problems = [
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
+        shown === "Size: Extra Large"
+          ? null
+          : `the size button showed ${String(shown)} for the restyled box`,
         near(thick.color, red) && thick.run >= 6
           ? null
           : `the restyled box drew ${JSON.stringify(thick)}, not a thick ${red} edge`,
@@ -21821,6 +21841,121 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-restyle",
+    page: "drawing",
+  },
+  {
+    // The size button opens S, M, L and XL above it. Extra Large grows the selected text, one ⌘Z step, and new words start in it; Small picked while they are typed leaves the field open and shrinks them, and ⌘⇧> grows them a step, to no size of the four.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await page
+        .getByRole("button", { exact: true, name: "Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizeButton = page.getByRole("button", { name: /^Size\b/u });
+
+      const pressed = await page
+        .getByRole("dialog", { name: "Size" })
+        .locator("[aria-pressed=true]")
+        .allTextContents();
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Extra Large" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const grown = await outline.boundingBox();
+      const shown = await sizeButton.getAttribute("aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+      // Undo lets go of the selection; a click on the words selects them again.
+      await clickCanvas(page, 310, 260);
+
+      const undone = await outline.boundingBox();
+
+      // The words' own height: the outline stands 6 px off them on every side.
+      const ratio = (box: Box): number =>
+        before === null || box === null
+          ? 0
+          : (box.height - 12) / (before.height - 12);
+
+      const fontSize = async (): Promise<number> =>
+        await field.evaluate((node) =>
+          Number(getComputedStyle(node).fontSize.replace("px", ""))
+        );
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typing");
+
+      const typed = await fontSize();
+
+      await sizeButton.click();
+      await page.getByRole("button", { exact: true, name: "Small" }).click();
+      await page.waitForTimeout(100);
+
+      const picked = {
+        focused: await field.evaluate(
+          (node) => node === document.activeElement
+        ),
+        open: await field.count(),
+        size: await fontSize(),
+        value: await field.inputValue(),
+      };
+
+      await page.keyboard.press(`${mod}+Shift+Period`);
+
+      const stepped = {
+        shown: await sizeButton.getAttribute("aria-label"),
+        size: await fontSize(),
+      };
+
+      // Esc closes only the sizes: the words stay open.
+      await sizeButton.click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+
+      const escaped = {
+        field: await field.count(),
+        sizes: await page.getByRole("dialog", { name: "Size" }).count(),
+      };
+
+      const problems = [
+        isDeepStrictEqual(pressed, ["Medium"])
+          ? null
+          : `the open sizes pressed ${JSON.stringify(pressed)}, not Medium`,
+        Math.abs(ratio(grown) - 1.8) < 0.1 && shown === "Size: Extra Large"
+          ? null
+          : `Extra Large made the text ${ratio(grown).toFixed(2)}× as tall, not 1.8×, and the button showed ${String(shown)}`,
+        Math.abs(ratio(undone) - 1) < 0.02
+          ? null
+          : `one ⌘Z left the text ${ratio(undone).toFixed(2)}× as tall as it was`,
+        Math.abs(typed - 36) < 0.5 &&
+        picked.open === 1 &&
+        picked.focused &&
+        picked.value === "Typing" &&
+        Math.abs(picked.size - 16) < 0.5
+          ? null
+          : `Small picked while typing left ${JSON.stringify(picked)}, from ${typed}px, not 16px from 36px`,
+        Math.abs(stepped.size / picked.size - 1.1) < 0.02 &&
+        stepped.shown === "Size"
+          ? null
+          : `⌘⇧> while typing left ${JSON.stringify(stepped)}, from ${picked.size}px`,
+        isDeepStrictEqual(escaped, { field: 1, sizes: 0 })
+          ? null
+          : `Esc with the sizes open over typed words left ${JSON.stringify(escaped)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-text",
     page: "drawing",
   },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.

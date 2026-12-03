@@ -12,6 +12,7 @@ import {
   arrowhead,
   isVisible,
   markBounds,
+  SIZES,
   sketchBounds,
   STROKE_WIDTH,
   TEXT_SIZE,
@@ -25,7 +26,7 @@ import type {
   PinMark,
   Point,
   SegmentMark,
-  Stroke,
+  Size,
   TextMark,
 } from "./sketch";
 
@@ -763,14 +764,14 @@ export const stepTextSize = (
   return changed ? next : marks;
 };
 
-/** What restyling sets: an ink, a stroke, or both. */
+/** What restyling sets: an ink, a size, or both. */
 export interface Style {
   readonly color?: Ink;
-  readonly stroke?: Stroke;
+  readonly size?: Size;
 }
 
 /**
- * The selected marks in another ink or stroke. Widths and text sizes are in
+ * The selected marks in another ink or size. Widths and text sizes are in
  * drawing units, so `scale` (screen pixels per unit) makes them the size a
  * new mark gets. Pins keep their own look. The same marks come back when
  * nothing changes, so a click on the current ink makes no step.
@@ -796,17 +797,17 @@ export const restyle = (
             ...mark,
             color,
             size:
-              style.stroke === undefined
+              style.size === undefined
                 ? mark.size
-                : TEXT_SIZE[style.stroke] / scale,
+                : TEXT_SIZE[style.size] / scale,
           }
         : {
             ...mark,
             color,
             width:
-              style.stroke === undefined
+              style.size === undefined
                 ? mark.width
-                : STROKE_WIDTH[style.stroke] / scale,
+                : STROKE_WIDTH[style.size] / scale,
           };
 
     const same =
@@ -829,24 +830,42 @@ export const restyle = (
   return changed ? next : marks;
 };
 
-/** Thick or thin, as a mark shows at `scale`: nearer the thick width or size than the thin one. */
-const strokeOf = (
+/**
+ * How far a mark's width or text size may be from a size's and still be it:
+ * 1%, for rounding, well inside the 10% a step key makes.
+ */
+const SIZE_MATCH = 0.01;
+
+/** The size a mark was drawn or restyled in, at `scale`; null when it is in between, as after a corner drag or a step key. */
+const sizeOf = (
   mark: Exclude<Mark, { kind: "pin" }>,
   scale: number
-): Stroke => {
+): Size | null => {
   const [shown, sizes] =
     mark.kind === "text"
       ? [mark.size * scale, TEXT_SIZE]
       : [mark.width * scale, STROKE_WIDTH];
 
-  return shown * 2 > sizes.thick + sizes.thin ? "thick" : "thin";
+  return (
+    SIZES.find(
+      (each) => Math.abs(shown - sizes[each]) <= sizes[each] * SIZE_MATCH
+    ) ?? null
+  );
 };
 
-/** The ink and stroke the marks share, for the toolbar to show; null where they differ, or when there are none to show. */
+/** What the toolbar shows for marks. */
+export interface ShownStyle {
+  /** The ink they share; null when they differ. */
+  readonly color: Ink | null;
+  /** The size they share; null when they differ or any is in between. */
+  readonly size: Size | null;
+}
+
+/** The ink and size the marks share, for the toolbar to show; null when there are none to show. */
 export const sharedStyle = (
   marks: readonly Mark[],
   scale: number
-): { readonly color: Ink | null; readonly stroke: Stroke | null } | null => {
+): ShownStyle | null => {
   const styled = marks.filter((mark) => mark.kind !== "pin");
   const [first] = styled;
 
@@ -858,10 +877,8 @@ export const sharedStyle = (
     color: styled.every((mark) => mark.color === first.color)
       ? first.color
       : null,
-    stroke: styled.every(
-      (mark) => strokeOf(mark, scale) === strokeOf(first, scale)
-    )
-      ? strokeOf(first, scale)
+    size: styled.every((mark) => sizeOf(mark, scale) === sizeOf(first, scale))
+      ? sizeOf(first, scale)
       : null,
   };
 };
@@ -898,14 +915,14 @@ export const draftEdit = (draft: TextDraft): TextEdit => {
   return { index: draft.index, mark: isVisible(mark) ? mark : null };
 };
 
-/** The ink and stroke the toolbar shows: those of the words being typed, or of what is selected, or else the next mark's. */
+/** The ink and size the toolbar shows: those of the words being typed, or of what is selected, or else the next mark's. */
 export const shownStyle = (
   marks: readonly Mark[],
   selection: Selection,
   text: TextDraft | null,
   scale: number,
-  next: { readonly color: Ink; readonly stroke: Stroke }
-): { readonly color: Ink | null; readonly stroke: Stroke | null } => {
+  next: { readonly color: Ink; readonly size: Size }
+): ShownStyle => {
   const styled =
     text === null
       ? marks.filter((_, index) => selection.has(index))

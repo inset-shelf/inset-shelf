@@ -21,11 +21,15 @@ import { cn } from "@inset/ui/lib/utils";
 import { isHexColor } from "@shared/colors";
 import { HexColorSchema } from "@shared/shelf";
 import type { HexColor } from "@shared/shelf";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
-import { PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -35,8 +39,8 @@ import { ANY_COLOR, ColorPopover } from "@/shared/color-popover";
 import { coach } from "@/tutorial/anchors";
 
 import { inkColor } from "./render";
-import { COLORS, TOOLS } from "./sketch";
-import type { Color, Ink, Stroke, Tool } from "./sketch";
+import { COLORS, SIZES, TOOLS } from "./sketch";
+import type { Color, Ink, Size, Tool } from "./sketch";
 import {
   REDO_KEYS,
   RESET_ZOOM_KEYS,
@@ -77,11 +81,26 @@ const COLOR_LABEL: Readonly<Record<Color, string>> = {
   red: "Red",
 };
 
+const SIZE_LABEL: Readonly<Record<Size, string>> = {
+  l: "Large",
+  m: "Medium",
+  s: "Small",
+  xl: "Extra Large",
+};
+
+/** What the size button shows, as in Excalidraw. */
+const SIZE_LETTERS: Readonly<Record<Size, string>> = {
+  l: "L",
+  m: "M",
+  s: "S",
+  xl: "XL",
+};
+
 export interface ToolbarProps {
   readonly tool: Tool;
-  /** The ink and stroke shown: the selection's, or the next mark's; null when the selection mixes them. */
+  /** The ink and size shown: the selection's, or the next mark's; null when the selection mixes them, or a size is in between. */
   readonly color: Ink | null;
-  readonly stroke: Stroke | null;
+  readonly size: Size | null;
   readonly dark: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -96,7 +115,7 @@ export interface ToolbarProps {
   readonly onPickColor: () => void;
   /** The custom colour picker has closed, whether or not it chose a colour. */
   readonly onPickedColor: () => void;
-  readonly onStroke: (stroke: Stroke) => void;
+  readonly onSize: (size: Size) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
   readonly onClear: () => void;
@@ -132,7 +151,7 @@ const Divider = () => (
   <div aria-hidden className="bg-border mx-1 h-5 w-px max-[720px]:mx-0.5" />
 );
 
-/** Inks and the stroke restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
+/** Inks and sizes restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
 const keepFocus = (event: MouseEvent): void => {
   event.preventDefault();
 };
@@ -200,7 +219,101 @@ const CustomInk = ({
   );
 };
 
-/** The floating pill under the page: tools, inks, stroke, history, and saving to the shelf. */
+/** Where focus may go and keep the selection though it is outside the page and its toolbar. */
+export const KEEPS_SELECTION = "[data-keeps-selection]";
+
+/**
+ * The size button: it shows the size, and opens the four sizes above it. A
+ * click leaves focus where it was, so the words being typed or the selection
+ * take the size picked; opened from the keyboard, focus moves to the size
+ * shown and goes back to the button when it closes.
+ */
+const SizePicker = ({
+  locked,
+  onSize,
+  size,
+}: Pick<ToolbarProps, "locked" | "onSize" | "size">) => {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
+  // Opened from the keyboard, so focus is in the picker and goes back to the button.
+  const keyboard = useRef(false);
+
+  // A save or quit locks the marks: the picker closes, as the button disables.
+  if (locked && open) {
+    setOpen(false);
+  }
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <Tip label="Size">
+        <PopoverTrigger asChild>
+          <Button
+            // No size when the selection mixes them, or one is in between.
+            aria-label={size === null ? "Size" : `Size: ${SIZE_LABEL[size]}`}
+            disabled={locked}
+            onMouseDown={keepFocus}
+            ref={trigger}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <span className="text-xs">
+              {size === null ? "–" : SIZE_LETTERS[size]}
+            </span>
+          </Button>
+        </PopoverTrigger>
+      </Tip>
+      <PopoverContent
+        aria-label="Size"
+        className="gap-0.5 p-1"
+        data-keeps-selection
+        onCloseAutoFocus={(event) => {
+          if (!keyboard.current) {
+            event.preventDefault();
+          }
+        }}
+        // Keys in the picker are its own, never the window's shortcuts.
+        onKeyDown={(event) => {
+          event.stopPropagation();
+        }}
+        onEscapeKeyDown={(event) => {
+          // Only the picker closes: open words stay open.
+          event.stopPropagation();
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          keyboard.current = document.activeElement === trigger.current;
+
+          if (keyboard.current) {
+            current.current?.focus();
+          }
+        }}
+        side="top"
+        size="fit"
+      >
+        {SIZES.map((each) => (
+          <Button
+            aria-pressed={each === size}
+            className="justify-start"
+            key={each}
+            onClick={() => {
+              onSize(each);
+              setOpen(false);
+            }}
+            onMouseDown={keepFocus}
+            ref={each === (size ?? "m") ? current : undefined}
+            size="sm"
+            variant={each === size ? "secondary" : "ghost"}
+          >
+            {SIZE_LABEL[each]}
+          </Button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+/** The floating pill under the page: tools, inks, size, history, and saving to the shelf. */
 export const Toolbar = ({
   canClear,
   canRedo,
@@ -216,10 +329,10 @@ export const Toolbar = ({
   onPickedColor,
   onRedo,
   onSave,
-  onStroke,
+  onSize,
   onTool,
   onUndo,
-  stroke,
+  size,
   tool,
 }: ToolbarProps) => (
   <div
@@ -274,21 +387,7 @@ export const Toolbar = ({
       onPickColor={onPickColor}
       onPickedColor={onPickedColor}
     />
-    <Tip label="Thick stroke">
-      <Button
-        aria-label="Thick stroke"
-        disabled={locked}
-        aria-pressed={stroke === "thick"}
-        onClick={() => {
-          onStroke(stroke === "thick" ? "thin" : "thick");
-        }}
-        onMouseDown={keepFocus}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <span className="bg-foreground h-0.5 w-4 rounded-full group-aria-pressed/button:h-1.5" />
-      </Button>
-    </Tip>
+    <SizePicker locked={locked} onSize={onSize} size={size} />
     <Divider />
     <Tip keys={UNDO_KEYS} label="Undo">
       <Button

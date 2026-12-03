@@ -86,16 +86,8 @@ import {
   toDrawing,
   undo,
 } from "./sketch";
-import type {
-  Ink,
-  History,
-  Mark,
-  PinMark,
-  Point,
-  Stroke,
-  Tool,
-} from "./sketch";
-import { Toolbar, ZoomControl } from "./toolbar";
+import type { Ink, History, Mark, PinMark, Point, Size, Tool } from "./sketch";
+import { KEEPS_SELECTION, Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
@@ -391,7 +383,12 @@ const Editor = ({
     const onFocusOut = (event: FocusEvent): void => {
       const to = event.relatedTarget;
 
-      if (!(to instanceof Node && area?.contains(to) === true)) {
+      // The size picker floats outside the area, and the selection it restyles stays.
+      const kept =
+        to instanceof Element &&
+        (area?.contains(to) === true || to.closest(KEEPS_SELECTION) !== null);
+
+      if (!kept) {
         letGo();
       }
     };
@@ -406,7 +403,7 @@ const Editor = ({
   }, [areaRef]);
   // Marks on a picture stand out in red; a blank page starts in ink.
   const [color, setColor] = useState<Ink>(image === null ? "ink" : "red");
-  const [stroke, setStroke] = useState<Stroke>("thin");
+  const [size, setSize] = useState<Size>("m");
 
   // The page's size and base view (the image's fit, or 100%), as the page last measured them.
   const [layout, setLayout] = useState<Layout>(() => ({
@@ -672,7 +669,7 @@ const Editor = ({
     return after;
   };
 
-  /** An ink or a stroke picked: the words being typed or the selection take it, and so does the next mark. */
+  /** An ink or a size picked: the words being typed or the selection take it, and so does the next mark. */
   const applyStyle = (style: Style): void => {
     if (text === null) {
       change(restyle(marks, selection, style, scale));
@@ -681,16 +678,14 @@ const Editor = ({
         ...text,
         color: style.color ?? text.color,
         size:
-          style.stroke === undefined
-            ? text.size
-            : TEXT_SIZE[style.stroke] / scale,
+          style.size === undefined ? text.size : TEXT_SIZE[style.size] / scale,
       });
     }
   };
 
   const style = shownStyle(shown, shownSelection, text, scale, {
     color,
-    stroke,
+    size,
   });
 
   const duplicate = (): void => {
@@ -970,7 +965,7 @@ const Editor = ({
             }}
             pointerRef={pointerRef}
             selection={shownSelection}
-            stroke={stroke}
+            size={size}
             text={text}
             tool={tool}
           />
@@ -1023,15 +1018,15 @@ const Editor = ({
             onSave={() => {
               void save(false, toSave);
             }}
-            onStroke={(next) => {
-              setStroke(next);
-              applyStyle({ stroke: next });
+            onSize={(next) => {
+              setSize(next);
+              applyStyle({ size: next });
             }}
             onTool={pickTool}
             onUndo={() => {
               historyStep("undo");
             }}
-            stroke={style.stroke}
+            size={style.size}
             tool={tool}
           />
         </div>

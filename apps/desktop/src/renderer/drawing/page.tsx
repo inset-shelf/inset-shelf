@@ -49,6 +49,7 @@ import {
   isOnImage,
   markBounds,
   PLAIN_VIEW,
+  SIZES,
   STROKE_WIDTH,
   TEXT_FONT,
   TEXT_LEADING,
@@ -56,15 +57,7 @@ import {
   toDrawing,
   toPage,
 } from "./sketch";
-import type {
-  Bounds,
-  Ink,
-  Mark,
-  PageView,
-  Point,
-  Stroke,
-  Tool,
-} from "./sketch";
+import type { Bounds, Ink, Mark, PageView, Point, Size, Tool } from "./sketch";
 
 /** An image under the page, in DIP; the marks are drawn over it, in its coordinates. */
 export interface PageImage {
@@ -80,9 +73,9 @@ export interface PageProps {
   /** What is selected as it shows: a marquee's picks are in it. */
   readonly selection: Selection;
   readonly tool: Tool;
-  /** The ink and stroke the next mark gets. */
+  /** The ink and size the next mark gets. */
   readonly color: Ink;
-  readonly stroke: Stroke;
+  readonly size: Size;
   readonly dark: boolean;
   readonly image: PageImage | null;
   /** Its save or a quit is under way: clicks, drags and typing change nothing (Round 8). */
@@ -216,10 +209,12 @@ const useFontsLoaded = (): number => {
     };
 
     const load = async (): Promise<void> => {
-      await Promise.all([
-        document.fonts.load(fontFor(TEXT_SIZE.thin), "Aa"),
-        document.fonts.load(fontFor(TEXT_SIZE.thick), "Aa"),
-      ]);
+      await Promise.all(
+        SIZES.map(
+          async (each) =>
+            await document.fonts.load(fontFor(TEXT_SIZE[each]), "Aa")
+        )
+      );
       more();
     };
 
@@ -559,18 +554,20 @@ export const Page = ({
   onTypeText,
   pointerRef,
   selection,
-  stroke,
+  size,
   text,
   tool,
 }: PageProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const size = useCanvasSize(canvasRef);
+  const canvasSize = useCanvasSize(canvasRef);
   const fontsLoaded = useFontsLoaded();
   // On a selection, where the cursor shows a move or a resize; null elsewhere.
   const [hover, setHover] = useState<string | null>(null);
 
   const placed =
-    image === null || size === null ? null : viewerImageRect(size, image);
+    image === null || canvasSize === null
+      ? null
+      : viewerImageRect(canvasSize, image);
 
   const base: PageView =
     placed === null
@@ -582,17 +579,17 @@ export const Page = ({
 
   // Before paint, so a resize never shows a frame of the old camera over the new fit.
   useLayoutEffect(() => {
-    if (size !== null) {
+    if (canvasSize !== null) {
       onLayout({
         base: {
           origin: { x: base.origin.x, y: base.origin.y },
           scale: base.scale,
         },
-        height: size.height,
-        width: size.width,
+        height: canvasSize.height,
+        width: canvasSize.width,
       });
     }
-  }, [onLayout, base.origin.x, base.origin.y, base.scale, size]);
+  }, [onLayout, base.origin.x, base.origin.y, base.scale, canvasSize]);
 
   /** A pointer position as a point of the drawing, within what a saved drawing can hold: what it picks, moves and resizes. */
   const drawingPoint = (
@@ -634,21 +631,22 @@ export const Page = ({
       canvas === null ||
       context === null ||
       context === undefined ||
-      size === null ||
+      canvasSize === null ||
       fontsLoaded === 0
     ) {
       return;
     }
 
-    if (canvas.width !== size.pixelWidth) {
-      canvas.width = size.pixelWidth;
+    if (canvas.width !== canvasSize.pixelWidth) {
+      canvas.width = canvasSize.pixelWidth;
     }
 
-    if (canvas.height !== size.pixelHeight) {
-      canvas.height = size.pixelHeight;
+    if (canvas.height !== canvasSize.pixelHeight) {
+      canvas.height = canvasSize.pixelHeight;
     }
 
-    const deviceScale = size.width > 0 ? size.pixelWidth / size.width : 1;
+    const deviceScale =
+      canvasSize.width > 0 ? canvasSize.pixelWidth / canvasSize.width : 1;
 
     renderSketch(context, painted, deviceScale * view.scale, {
       origin: {
@@ -661,7 +659,7 @@ export const Page = ({
     dark,
     fontsLoaded,
     painted,
-    size,
+    canvasSize,
     view.origin.x,
     view.origin.y,
     view.scale,
@@ -735,10 +733,10 @@ export const Page = ({
       ? null
       : handleAt(singleMark, at, gripsAt(view), measureText);
 
-  /** Opens a field for new words, centred on the click, in the size a thin or thick stroke gives text. */
+  /** Opens a field for new words, centred on the click, in the text size of the size picked. */
   const openNewText = (at: Point): void => {
     // Sizes are in the drawing's units, so text looks the same size however large the image shows; zoomed, it is as large as at the fit.
-    const textSize = TEXT_SIZE[stroke] / base.scale;
+    const textSize = TEXT_SIZE[size] / base.scale;
 
     onOpenText({
       at: { x: at.x, y: at.y - (textSize * TEXT_LEADING) / 2 },
@@ -947,7 +945,7 @@ export const Page = ({
       if (startsHere(at)) {
         begin(event, {
           kind: "draw",
-          mark: startDrag(tool, at, color, STROKE_WIDTH[stroke] / base.scale),
+          mark: startDrag(tool, at, color, STROKE_WIDTH[size] / base.scale),
           scale: view.scale,
         });
       }

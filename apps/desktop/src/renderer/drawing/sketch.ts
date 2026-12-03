@@ -23,7 +23,10 @@ export type Color = (typeof COLORS)[number];
 /** What a mark is drawn in: a preset ink, which follows the theme, or any colour, which doesn't. */
 export type Ink = Color | HexColor;
 
-export type Stroke = "thin" | "thick";
+/** The sizes the toolbar offers, smallest first, as in Excalidraw. */
+export const SIZES = ["s", "m", "l", "xl"] as const;
+
+export type Size = (typeof SIZES)[number];
 
 export interface PenMark {
   readonly kind: "pen";
@@ -76,14 +79,20 @@ export const TOOLS = [
 
 export type Tool = (typeof TOOLS)[number];
 
-export const STROKE_WIDTH: Readonly<Record<Stroke, number>> = {
-  thick: 7,
-  thin: 3,
+/** A line's, pen stroke's or shape's width at each size, in screen pixels at the base view. */
+export const STROKE_WIDTH: Readonly<Record<Size, number>> = {
+  l: 5,
+  m: 3,
+  s: 2,
+  xl: 8,
 };
 
-export const TEXT_SIZE: Readonly<Record<Stroke, number>> = {
-  thick: 30,
-  thin: 20,
+/** Text's font size at each size, in screen pixels at the base view. */
+export const TEXT_SIZE: Readonly<Record<Size, number>> = {
+  l: 28,
+  m: 20,
+  s: 16,
+  xl: 36,
 };
 
 /** Line height as a multiple of the font size, shared by the canvas and the text field. */
