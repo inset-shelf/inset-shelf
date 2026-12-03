@@ -1,8 +1,9 @@
-import { firstPicture, leadAttachment, SECOND_LINE } from "@shared/entry";
-import type { KindPart } from "@shared/entry";
+import { firstPicture, leadAttachment } from "@shared/entry";
+import { shownFolder } from "@shared/file-origin";
 import type {
   AttachedImage,
   Attachment,
+  ItemContext,
   ShelfItem,
   Step,
   WindowRef,
@@ -67,9 +68,9 @@ export interface RowParts {
   readonly badges: readonly RowBadge[];
   /**
    * Where the badges sit. A closed row carries them on its second line,
-   * which says where the item came from, or what it is. An open row without
-   * a source has no line for them but its foot, so they sit there, before
-   * Details, and take no line of their own.
+   * which says where the item came from. An open row without a source has
+   * no line for them but its foot, so they sit there, before Details, and
+   * take no line of their own.
    */
   readonly badgesOn: "source" | "foot";
   /** Null while the row is closed. */
@@ -192,8 +193,24 @@ const badgesOf = (item: ShelfItem, open: boolean): readonly RowBadge[] => {
   return badges.slice(0, MAX_BADGES);
 };
 
+/** The folder a file entry was added from, as the system wrote it. */
+const originOf = (item: ShelfItem): string | null =>
+  item.via === "file" ? (item.attachments[0]?.origin ?? null) : null;
+
+/** The context an entry was captured in, unless it names nothing to show. */
+const contextOf = (item: ShelfItem): ItemContext | null => {
+  const { context } = item;
+
+  return context === null ||
+    (context.app ?? context.title ?? context.url ?? context.code) === null
+    ? null
+    : context;
+};
+
 const badgesOn = (item: ShelfItem, open: boolean): RowParts["badgesOn"] =>
-  !open || item.context !== null ? "source" : "foot";
+  !open || contextOf(item) !== null || originOf(item) !== null
+    ? "source"
+    : "foot";
 
 const previewOf = (item: ShelfItem): RowPreview | null => {
   const attachment = leadAttachment(item);
@@ -213,12 +230,27 @@ const previewOf = (item: ShelfItem): RowPreview | null => {
     : null;
 };
 
-/** What a row's second line says when the entry has no source, by how it came (entry.ts SECOND_LINE). */
-export const kindLine = (
-  item: ShelfItem,
-  now: Date,
-  home: string | null
-): readonly KindPart[] => SECOND_LINE[item.via](item, now, home);
+/** Where a row's second line says its entry came from; null gives the row no second line. */
+export type RowSource =
+  | { readonly kind: "context"; readonly context: ItemContext }
+  /** From home as "~" (file-origin.ts shownFolder). */
+  | { readonly kind: "folder"; readonly folder: string }
+  | null;
+
+/** The app, site or code file an entry was captured from, else the folder a file was added from. */
+export const rowSource = (item: ShelfItem, home: string | null): RowSource => {
+  const context = contextOf(item);
+
+  if (context !== null) {
+    return { context, kind: "context" };
+  }
+
+  const origin = originOf(item);
+
+  return origin === null
+    ? null
+    : { folder: shownFolder(origin, home), kind: "folder" };
+};
 
 const stepList = (
   steps: readonly Step[],
