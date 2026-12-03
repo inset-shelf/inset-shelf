@@ -219,6 +219,68 @@ describe(createOpenedStaging, () => {
     });
   });
 
+  it.each(["EBUSY", "EPERM"])(
+    "leaves a copy an app holds open (%s) at the entry's removal, at quit and at the next start, throwing nothing, and removes it once the app lets go",
+    (code) => {
+      const { stored, temp } = shelfFile();
+      const held = new Set<string>();
+
+      /** Windows refuses to remove a file an app has open without sharing its deletion. */
+      const remove = (file: string): void => {
+        if (held.has(file)) {
+          throw Object.assign(new Error(`${code}: unlink '${file}'`), { code });
+        }
+
+        rmSync(file, { force: true });
+      };
+
+      const opened = createOpenedStaging(temp, remove);
+      const locked = opened.copy("item-1", "Offer.docx", stored);
+      const free = opened.copy("item-1", "Notes.txt", stored);
+      const other = opened.copy("item-2", "Plan.pdf", stored);
+
+      held.add(locked);
+
+      const threw = [
+        () => {
+          opened.clear("item-1");
+        },
+        () => {
+          opened.clear();
+        },
+        () => {
+          createOpenedStaging(temp, remove).clear();
+        },
+      ].map((cleanup) => {
+        try {
+          cleanup();
+
+          return null;
+        } catch (error) {
+          return String(error);
+        }
+      });
+
+      const whileHeld = existsSync(locked);
+
+      held.clear();
+      createOpenedStaging(temp, remove).clear();
+      expect({
+        free: existsSync(free),
+        locked: existsSync(path.dirname(path.dirname(locked))),
+        other: existsSync(other),
+        threw,
+        whileHeld,
+      }).toStrictEqual({
+        free: false,
+        locked: false,
+        other: false,
+        threw: [null, null, null],
+        whileHeld: true,
+      });
+    }
+  );
+
   it("refuses a name that leaves its folder", () => {
     const { stored, temp } = shelfFile();
 
