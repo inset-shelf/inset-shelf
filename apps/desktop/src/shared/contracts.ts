@@ -640,9 +640,16 @@ interface StashDraftCommand {
   readonly request: number;
 }
 
+/** A line for the open page to show under what it holds, as why Double Shift read no selection. */
+interface SayCommand {
+  readonly kind: "say";
+  readonly line: string;
+}
+
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
 export type CaptureCommand =
   | OpenShelfCommand
+  | SayCommand
   | StashDraftCommand
   | CaptureMenuCommand;
 

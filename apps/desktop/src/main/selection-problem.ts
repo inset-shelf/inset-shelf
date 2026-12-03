@@ -64,15 +64,25 @@ export const selectionUnread = (
 > => result.kind === "busy" || result.kind === "unreadable";
 
 /**
- * Quick Capture's own line for a selection it couldn't read, as it opens:
- * a notice beside the pointer would sit under it. None while Quick Capture
- * is open: it keeps what it holds and comes forward, and the notice says why.
+ * Quick Capture's own line for a selection it couldn't read: a notice beside
+ * the pointer sits under the window, on Windows even when sent after it came
+ * forward. It opens empty with the line (`onOpen`). One already open comes
+ * forward and shows the line in the page it has (`inPlace`): opening again
+ * would start the page over, and lose its draft.
  */
 export const captureLine = (
   result: SelectionResult,
   captureOpen: boolean
-): string | null =>
-  selectionUnread(result) && !captureOpen ? selectionProblem(result) : null;
+): {
+  readonly line: string;
+  readonly shown: "inPlace" | "onOpen";
+} | null => {
+  const line = selectionUnread(result) ? selectionProblem(result) : null;
+
+  return line === null
+    ? null
+    : { line, shown: captureOpen ? "inPlace" : "onOpen" };
+};
 
 /**
  * The shelf's banner after a Double Shift: the problem while the shelf shows

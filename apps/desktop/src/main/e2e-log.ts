@@ -12,6 +12,8 @@ export type E2eEvent =
   | "doubleTap"
   /** Quick Capture opened, on a selection or empty. */
   | "captureShown"
+  /** Quick Capture, already open, came forward and showed `line` in its page. */
+  | "captureSaid"
   | "selection"
   | "itemAdded"
   | "drawingShown"
@@ -49,7 +51,7 @@ export interface E2eDetails {
   readonly busy?: boolean;
   /** The clipboard's formats had no data, so the selection wasn't copied. */
   readonly unreadable?: boolean;
-  /** The line Quick Capture opened with, such as why the selection wasn't read. */
+  /** The line Quick Capture opened with or showed while open, such as why the selection wasn't read. */
   readonly line?: string;
   /** Another app still held the clipboard when time ran out: whether it was put back couldn't be read. */
   readonly unchecked?: boolean;

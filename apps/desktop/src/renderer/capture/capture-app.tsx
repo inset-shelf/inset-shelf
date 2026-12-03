@@ -143,9 +143,15 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       return;
     }
 
+    if (command.kind === "say") {
+      setError(command.line);
+
+      return;
+    }
+
     // A Record, so a new kind fails typecheck until it is handled here.
     const handlers: Record<
-      Exclude<CaptureCommand["kind"], "stashDraft">,
+      Exclude<CaptureCommand["kind"], "say" | "stashDraft">,
       () => void
     > = {
       attachFiles: () => {

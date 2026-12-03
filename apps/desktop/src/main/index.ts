@@ -2399,15 +2399,15 @@ const start = async (): Promise<void> => {
       };
 
       if (selectionUnread(result)) {
-        // Never a dead shortcut: Quick Capture opens empty and says the selection wasn't read.
-        const line = captureLine(result, captureWindow.isVisible());
+        // Never a dead shortcut: Quick Capture says the selection wasn't read, opening empty or keeping what it holds.
+        const said = captureLine(result, captureWindow.isVisible());
 
-        if (line === null) {
-          // Sent after the capture comes forward, the notice shows above it.
+        if (said?.shown === "inPlace") {
           captureWindow.focus();
-          warn(null);
+          sendCaptureCommand?.({ kind: "say", line: said.line });
+          e2eLog("captureSaid", { line: said.line });
         } else {
-          openCapture(null, line);
+          openCapture(null, said?.line);
         }
 
         return;
