@@ -5,6 +5,8 @@ import type { PillEvent, PillState } from "../shared/pill";
 import { addedNotice } from "./added-file";
 import type { SelectionResult } from "./selection";
 import {
+  captureLine,
+  selectionBanner,
   selectionProblem,
   selectionUnread,
   warningToUser,
@@ -213,5 +215,49 @@ describe("a Double Shift whose selection couldn't be read", () => {
     ];
 
     expect(others.filter(selectionUnread)).toStrictEqual([]);
+  });
+});
+
+describe("Quick Capture's line for a selection it couldn't read", () => {
+  it.each([
+    { kind: "busy", restored: true, unchecked: false },
+    { kind: "unreadable", restored: true, unchecked: false },
+  ] as const)(
+    "says why inside Quick Capture as it opens, since a notice beside the pointer would sit under it: %o",
+    (result) => {
+      expect(captureLine(result, false)).toBe(selectionProblem(result));
+    }
+  );
+
+  it("leaves it to the notice while Quick Capture is open, which keeps what it holds and comes forward", () => {
+    expect(
+      captureLine({ kind: "busy", restored: true, unchecked: false }, true)
+    ).toBeNull();
+  });
+
+  it("is none for a selection that was read", () => {
+    expect(captureLine(NOT_PUT_BACK, false)).toBeNull();
+  });
+});
+
+describe("the shelf's banner after a Double Shift", () => {
+  it("says the problem while the shelf is open", () => {
+    expect(selectionBanner(NOT_PUT_BACK, true)).toBe(
+      selectionProblem(NOT_PUT_BACK)
+    );
+  });
+
+  it.each([
+    NOT_PUT_BACK,
+    { kind: "busy", restored: true, unchecked: false },
+  ] as const)(
+    "is cleared while the shelf is hidden, where a notice or Quick Capture says it, so none is waiting when the shelf opens: %o",
+    (result) => {
+      expect(selectionBanner(result, false)).toBeNull();
+    }
+  );
+
+  it("is cleared by a capture that went well", () => {
+    expect(selectionBanner(PUT_BACK, true)).toBeNull();
   });
 });
