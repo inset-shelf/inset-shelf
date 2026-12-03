@@ -56,7 +56,7 @@ jobs:
           node-version-file: .node-version
           cache: true
       - name: Run agent
-        uses: pullfrog/pullfrog@6c7f71f5f3883690dbf2d5a88663da12f4cc4712 # v0.1.149
+        uses: pullfrog/pullfrog@00ef3986c7a9f5e09f94345df46d2e7856cfff68 # v0.1.153
         with:
           # Blank uses the model set in the Pullfrog console.
           model: ${{ inputs.model }}

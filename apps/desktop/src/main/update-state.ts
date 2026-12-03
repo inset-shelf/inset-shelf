@@ -182,6 +182,12 @@ export const updateMenuItem = (state: UpdateState): UpdateMenuItem => {
   }
 };
 
+/** A message that ends as a sentence does, with one full stop. */
+const sentence = (message: string): string =>
+  /[.!?…]$/u.test(message.trimEnd())
+    ? message.trimEnd()
+    : `${message.trimEnd()}.`;
+
 /** What to tell the user once, when a step changes: the answer to a check, or a finished download. */
 export const updateNotice = (
   previous: UpdateState,
@@ -192,11 +198,11 @@ export const updateNotice = (
   }
 
   if (previous.kind === "downloading" && next.kind === "error") {
-    return `Couldn’t download the update: ${next.message}`;
+    return `Couldn’t download the update: ${sentence(next.message)}`;
   }
 
   if (previous.kind === "ready" && next.kind === "error") {
-    return `Couldn’t install the update: ${next.message}`;
+    return `Couldn’t install the update: ${sentence(next.message)}`;
   }
 
   if (previous.kind !== "checking") {
@@ -213,7 +219,7 @@ export const updateNotice = (
     }
 
     case "error": {
-      return `Couldn’t check for updates: ${next.message}`;
+      return `Couldn’t check for updates: ${sentence(next.message)}`;
     }
 
     case "idle":

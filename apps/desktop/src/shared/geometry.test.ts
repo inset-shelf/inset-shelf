@@ -4,8 +4,11 @@ import {
   CAPTURE_SHADOW_PAD_DIP,
   CAPTURE_WIDTH_DIP,
   captureWindowBounds,
+  dockedBeside,
   dockShelf,
   noticeBesidePointer,
+  noticeInWindowCorner,
+  placeShotCard,
   pt,
   rect,
   SCREENSHOT_CARD_WIDTH_DIP,
@@ -21,18 +24,26 @@ import {
   viewerImageRect,
   viewerWindowSize,
   WINDOWS_FRAME_INSET_DIP,
+  workAreaOf,
 } from "./geometry";
+import type { Rect } from "./geometry";
+
+const within = (inner: Rect<"screen">, outer: Rect<"screen">): boolean =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
 
 describe(dockShelf, () => {
   const work = rect<"screen">(0, 25, 1440, 850);
 
-  it("docks beside the right edge of the window, at its top and height", () => {
+  it("docks beside the right edge of the window, centred on its height, 620 tall", () => {
     expect(dockShelf(rect<"screen">(100, 100, 800, 600), work)).toStrictEqual(
-      rect(908, 100, 340, 600)
+      rect(908, 90, 340, 620)
     );
   });
 
-  it("centres a shelf at most 620 tall on a taller window", () => {
+  it("centres the shelf on a taller window", () => {
     expect(dockShelf(rect<"screen">(100, 25, 800, 850), work)).toStrictEqual(
       rect(908, 140, 340, 620)
     );
@@ -40,11 +51,11 @@ describe(dockShelf, () => {
 
   it("docks to the left when there is no room on the right", () => {
     expect(dockShelf(rect<"screen">(500, 100, 900, 600), work)).toStrictEqual(
-      rect(152, 100, 340, 600)
+      rect(152, 90, 340, 620)
     );
   });
 
-  it("sits inside the right edge of a window that fills the screen, centred, at most 620 tall", () => {
+  it("sits inside the right edge of a window that fills the screen, centred, 620 tall", () => {
     expect(dockShelf(rect<"screen">(0, 25, 1440, 850), work)).toStrictEqual(
       rect(1092, 140, 340, 620)
     );
@@ -79,7 +90,7 @@ describe(dockShelf, () => {
           desktop,
           WINDOWS_FRAME_INSET_DIP
         )
-      ).toStrictEqual(rect(659, 100, 340, 593));
+      ).toStrictEqual(rect(659, 87, 340, 620));
     });
 
     it("sits inside a maximized window, whose bounds overhang the screen", () => {
@@ -93,14 +104,214 @@ describe(dockShelf, () => {
     });
   });
 
-  it("keeps a short window's shelf tall enough and on screen", () => {
+  it("keeps a short window's shelf at the one height, on screen", () => {
     expect(dockShelf(rect<"screen">(100, 700, 400, 120), work)).toStrictEqual(
-      rect(508, 515, 340, 360)
+      rect(508, 255, 340, 620)
     );
   });
 
   it("opens at the right without a window, centred on the screen's height", () => {
-    expect(dockShelf(null, work)).toStrictEqual(rect(1092, 170, 340, 560));
+    expect(dockShelf(null, work)).toStrictEqual(rect(1092, 140, 340, 620));
+  });
+
+  it("docks beside a window half off the left edge", () => {
+    expect(dockShelf(rect<"screen">(-400, 100, 800, 600), work)).toStrictEqual(
+      rect(408, 90, 340, 620)
+    );
+  });
+
+  it("docks beside a window on a display left of the main one", () => {
+    expect(
+      dockShelf(
+        rect<"screen">(-1800, 100, 800, 600),
+        rect<"screen">(-1920, 0, 1920, 1040)
+      )
+    ).toStrictEqual(rect(-992, 90, 340, 620));
+  });
+
+  it.each([
+    [
+      "a minimized Windows window, parked off every display",
+      rect<"screen">(-32_000, -32_000, 160, 28),
+    ],
+    ["a window left of the work area", rect<"screen">(-2000, 100, 800, 600)],
+    ["a window right of the work area", rect<"screen">(33_000, 100, 800, 600)],
+    ["a window above the work area", rect<"screen">(100, -5000, 800, 600)],
+    ["a window below the work area", rect<"screen">(100, 5000, 800, 600)],
+  ])("stays inside the work area beside %s", (_name, target) => {
+    const desktop = rect<"screen">(0, 0, 1920, 1032);
+
+    expect(
+      within(dockShelf(target, desktop, WINDOWS_FRAME_INSET_DIP), desktop)
+    ).toBeTruthy();
+    expect(within(dockShelf(target, work), work)).toBeTruthy();
+  });
+
+  it("opens at one height however it was opened", () => {
+    const heights = [
+      null,
+      rect<"screen">(100, 100, 800, 600),
+      rect<"screen">(100, 25, 800, 850),
+      rect<"screen">(300, 200, 500, 420),
+      rect<"screen">(0, 25, 1440, 850),
+    ].map((target) => dockShelf(target, work).height);
+
+    expect(new Set(heights)).toStrictEqual(new Set([620]));
+  });
+});
+
+describe(dockedBeside, () => {
+  const work = rect<"screen">(0, 25, 1440, 850);
+  const target = rect<"screen">(100, 100, 800, 600);
+
+  it("accepts the shelf centred on the window, 620 tall", () => {
+    expect(dockedBeside(rect(908, 90, 340, 620), target, work)).toBeTruthy();
+  });
+
+  it("rejects a shelf lower than the centre when the centre fits the screen", () => {
+    expect(dockedBeside(rect(908, 500, 340, 620), target, work)).toBeFalsy();
+  });
+
+  it("rejects a shelf higher than the centre", () => {
+    expect(dockedBeside(rect(908, 30, 340, 620), target, work)).toBeFalsy();
+  });
+
+  it("accepts the shelf held at the top edge of the work area when the centre would leave it", () => {
+    expect(
+      dockedBeside(
+        rect(908, 25, 340, 620),
+        rect<"screen">(100, 25, 800, 300),
+        work
+      )
+    ).toBeTruthy();
+  });
+
+  it("accepts the shelf held at the bottom edge of the work area", () => {
+    expect(
+      dockedBeside(
+        rect(908, 255, 340, 620),
+        rect<"screen">(100, 700, 800, 175),
+        work
+      )
+    ).toBeTruthy();
+  });
+
+  it("takes the shelf's height from the work area on a screen too short for 620", () => {
+    const short = rect<"screen">(0, 25, 1280, 575);
+
+    expect(
+      dockedBeside(
+        rect(908, 25, 340, 559),
+        rect<"screen">(100, 100, 800, 400),
+        short
+      )
+    ).toBeTruthy();
+    expect(
+      dockedBeside(
+        rect(908, 25, 340, 620),
+        rect<"screen">(100, 100, 800, 400),
+        short
+      )
+    ).toBeFalsy();
+  });
+
+  it("rejects a shelf that isn't beside the window", () => {
+    expect(dockedBeside(rect(950, 90, 340, 620), target, work)).toBeFalsy();
+  });
+});
+
+describe(workAreaOf, () => {
+  const main = rect<"screen">(0, 0, 1920, 1032);
+  const left = rect<"screen">(-1920, 0, 1920, 1080);
+
+  it("is none for a minimized Windows window, parked off every display", () => {
+    expect(
+      workAreaOf(rect(-32_000, -32_000, 160, 28), [main, left])
+    ).toBeNull();
+  });
+
+  it("is none for a window that only touches a display's edge", () => {
+    expect(workAreaOf(rect(1920, 100, 800, 600), [main])).toBeNull();
+  });
+
+  it("is none for a window without a size", () => {
+    expect(workAreaOf(rect(100, 100, 0, 0), [main])).toBeNull();
+  });
+
+  it("is the display a window half off its left edge shows on", () => {
+    expect(workAreaOf(rect(-400, 100, 800, 600), [main])).toStrictEqual(main);
+  });
+
+  it("is the display left of the main one for a window there", () => {
+    expect(workAreaOf(rect(-1800, 100, 800, 600), [main, left])).toStrictEqual(
+      left
+    );
+  });
+
+  it("is the display that holds most of a window across two", () => {
+    expect(workAreaOf(rect(-600, 100, 800, 600), [main, left])).toStrictEqual(
+      left
+    );
+    expect(workAreaOf(rect(-200, 100, 800, 600), [main, left])).toStrictEqual(
+      main
+    );
+  });
+
+  it("is the display a maximized window fills, though its border overhangs the next", () => {
+    expect(workAreaOf(rect(-8, -8, 1936, 1048), [left, main])).toStrictEqual(
+      main
+    );
+  });
+});
+
+describe(placeShotCard, () => {
+  // The card's window, composer included, is 626 wide and 216 tall for a card 200 tall.
+  const card = 200;
+  const main = rect<"screen">(0, 0, 1920, 1032);
+  const left = rect<"screen">(-1920, 0, 1920, 1080);
+
+  it("sits left of the shelf, its bottom on the shelf's", () => {
+    expect(
+      placeShotCard(card, rect(1101, 127, 340, 620), [main], main)
+    ).toStrictEqual(rect(463, 531, 626, 216));
+  });
+
+  it("sits right of a shelf with no room on its left", () => {
+    expect(
+      placeShotCard(card, rect(0, 127, 340, 620), [main], main)
+    ).toStrictEqual(rect(352, 531, 626, 216));
+  });
+
+  it("sits beside a shelf on a display left of the main one", () => {
+    expect(
+      placeShotCard(card, rect(-992, 90, 340, 620), [main, left], main)
+    ).toStrictEqual(rect(-1630, 494, 626, 216));
+  });
+
+  it("sits in the bottom right corner under the pointer without a shelf", () => {
+    expect(placeShotCard(card, null, [main, left], left)).toStrictEqual(
+      rect(-638, 852, 626, 216)
+    );
+  });
+
+  it("sits under the pointer when the shelf is off every display", () => {
+    expect(
+      placeShotCard(card, rect(-31_983, 206, 340, 620), [main, left], main)
+    ).toStrictEqual(rect(1282, 804, 626, 216));
+  });
+
+  it.each([
+    ["flush with the right edge", rect<"screen">(260, 100, 340, 620)],
+    ["flush with the left edge", rect<"screen">(0, 100, 340, 620)],
+    ["partly off the right edge", rect<"screen">(400, 100, 340, 620)],
+    ["partly below the bottom edge", rect<"screen">(260, 400, 340, 620)],
+    ["partly above the top edge", rect<"screen">(260, -500, 340, 620)],
+  ])("stays on a narrow display beside a shelf %s", (_name, shelf) => {
+    const narrow = rect<"screen">(0, 0, 600, 800);
+
+    expect(
+      within(placeShotCard(card, shelf, [narrow], narrow), narrow)
+    ).toBeTruthy();
   });
 });
 
@@ -168,6 +379,29 @@ describe(viewerWindowSize, () => {
       height: 929,
       width: 1728,
     });
+  });
+});
+
+describe(noticeInWindowCorner, () => {
+  const workArea = rect<"screen">(0, 25, 1440, 875);
+  const pill = size<"screen">(260, 44);
+
+  it("sits 12 in from the window's bottom-right corner", () => {
+    expect(
+      noticeInWindowCorner(rect(100, 100, 800, 600), pill, workArea)
+    ).toStrictEqual(rect(628, 644, 260, 44));
+  });
+
+  it("stays inside the work area when the window reaches past it", () => {
+    expect(
+      noticeInWindowCorner(rect(900, 500, 800, 600), pill, workArea)
+    ).toStrictEqual(rect(1180, 856, 260, 44));
+  });
+
+  it("takes the work area's corner without a window", () => {
+    expect(noticeInWindowCorner(null, pill, workArea)).toStrictEqual(
+      rect(1168, 844, 260, 44)
+    );
   });
 });
 

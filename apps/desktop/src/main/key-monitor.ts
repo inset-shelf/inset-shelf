@@ -4,7 +4,12 @@ import { INITIAL_TAP_STATES, stepTaps } from "@shared/double-tap";
 import type { TapModifier } from "@shared/double-tap";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 
+/** Input seen anywhere, by kind only: a pointer button let go, a key held with Cmd, Ctrl or Alt, or another key. */
+export type InputKind = "pointer" | "chord" | "key";
+
 export interface KeyMonitor {
+  /** Recall's watcher (src/main/front-watch.ts): no key code is passed on or kept. */
+  readonly onActivity: (listener: (kind: InputKind) => void) => void;
   /** The double taps to answer, by modifier; the rest are ignored. */
   readonly setTaps: (taps: ReadonlyMap<TapModifier, () => void> | null) => void;
   readonly start: () => boolean;
@@ -44,6 +49,7 @@ export const createKeyMonitor = (): KeyMonitor => {
   let running = false;
   let taps: ReadonlyMap<TapModifier, () => void> | null = null;
   const held = new Set<number>();
+  let onActivity: (kind: InputKind) => void = ignore;
 
   // The synthetic copy is seen by the hook as other keys, which only resets the detectors.
   const handle = (type: "down" | "up") => (event: { keycode: number }) => {
@@ -68,8 +74,19 @@ export const createKeyMonitor = (): KeyMonitor => {
 
   uIOhook.on("keydown", handle("down"));
   uIOhook.on("keyup", handle("up"));
+  uIOhook.on("keydown", (event) => {
+    onActivity(
+      event.metaKey || event.ctrlKey || event.altKey ? "chord" : "key"
+    );
+  });
+  uIOhook.on("mouseup", () => {
+    onActivity("pointer");
+  });
 
   return {
+    onActivity: (listener) => {
+      onActivity = listener;
+    },
     copy: () => {
       // Windows' other copy shortcut: Ctrl+C would stop a program running in a terminal.
       if (process.platform === "darwin") {

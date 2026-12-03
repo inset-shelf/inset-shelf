@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
   allowDevAppLinks,
+  chatGptTitleToFind,
   desktopApp,
   desktopLink,
   isAppLink,
   isPageAddress,
   linksInHtml,
+  sourceApp,
   sourceLabel,
   t3Thread,
   webUrl,
@@ -120,6 +122,38 @@ describe(sourceLabel, () => {
     });
   });
 
+  // Read from this PC's windows (Windows 11, 2026-11-27); finding 8 of the hands-on test.
+  it("names a Notepad file by Notepad and the file, without .exe, Notepad's name or its unsaved mark", () => {
+    const notepad = { label: "Notepad · explore-notes.txt", service: null };
+
+    expect(
+      page(null, "explore-notes.txt - Notepad", "Notepad.exe")
+    ).toStrictEqual(notepad);
+    expect(
+      page(null, "*explore-notes.txt - Notepad", "Notepad.exe")
+    ).toStrictEqual(notepad);
+    expect(page(null, "explore-notes.txt", "Notepad")).toStrictEqual(notepad);
+  });
+
+  it("names an Edge page by its site and title, without Edge's profile or other tabs", () => {
+    const edge = { label: "example.com · Example Domain", service: null };
+
+    expect(
+      page(
+        "https://example.com/",
+        "Example Domain - Profile 1 - Microsoft\u200B Edge",
+        "Microsoft Edge"
+      )
+    ).toStrictEqual(edge);
+    expect(
+      page(
+        "https://example.com/",
+        "Example Domain and 1 more page - Profile 1 - Microsoft\u200B Edge",
+        "Microsoft Edge"
+      )
+    ).toStrictEqual(edge);
+  });
+
   it("reads a Windows browser's title without the browser's name", () => {
     expect(
       page(
@@ -189,6 +223,80 @@ describe(desktopApp, () => {
     expect(desktopApp("Claude")).toBe("Claude");
     expect(desktopApp("Zen")).toBeNull();
     expect(desktopApp(null)).toBeNull();
+  });
+});
+
+describe(chatGptTitleToFind, () => {
+  const chat = {
+    app: "ChatGPT",
+    appLink: null,
+    code: null,
+    title: "Plan",
+    url: null,
+  };
+
+  it("finds a ChatGPT thread by its title on Windows when the item kept no link to it", () => {
+    expect(chatGptTitleToFind(chat, false, true)).toBe("Plan");
+  });
+
+  it("finds no thread by its title while chat lookups are off, when no thread is looked up", () => {
+    expect(chatGptTitleToFind(chat, false, false)).toBeNull();
+  });
+
+  it("leaves an item with its own link, a Mac's item and another app's to openingApp", () => {
+    expect(
+      chatGptTitleToFind(
+        {
+          ...chat,
+          appLink: "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07",
+        },
+        false,
+        true
+      )
+    ).toBeNull();
+    expect(chatGptTitleToFind(chat, true, true)).toBeNull();
+    expect(
+      chatGptTitleToFind({ ...chat, app: "Notepad" }, false, true)
+    ).toBeNull();
+    expect(
+      chatGptTitleToFind({ ...chat, title: null }, false, true)
+    ).toBeNull();
+    expect(chatGptTitleToFind(null, false, true)).toBeNull();
+  });
+});
+
+describe(sourceApp, () => {
+  const chat = {
+    app: "ChatGPT",
+    appLink: null,
+    code: null,
+    title: "Plan",
+    url: null,
+  };
+
+  const linked = {
+    ...chat,
+    appLink: "codex://threads/3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b07",
+  };
+
+  it("offers ChatGPT on Windows for an item its title alone finds, while chat lookups are on", () => {
+    expect(sourceApp(chat, false, true)).toBe("ChatGPT");
+  });
+
+  it("offers no app on Windows for an item its title alone would find, while chat lookups are off", () => {
+    expect(sourceApp(chat, false, false)).toBeNull();
+    expect(
+      sourceApp({ ...chat, url: "https://chatgpt.com/c/plan" }, false, false)
+    ).toBeNull();
+  });
+
+  it("still offers ChatGPT for an item with its own link to its thread, whatever chat lookups are", () => {
+    expect(sourceApp(linked, false, false)).toBe("ChatGPT");
+    expect(sourceApp(linked, false, true)).toBe("ChatGPT");
+  });
+
+  it("offers ChatGPT on a Mac, which brings the app forward by name", () => {
+    expect(sourceApp(chat, true, false)).toBe("ChatGPT");
   });
 });
 
@@ -342,5 +450,116 @@ describe("labels for desktop apps", () => {
       label: "Claude · Computing signals from DOM queries",
       service: "claude",
     });
+  });
+});
+
+describe("labels for code editors", () => {
+  const file =
+    "/Users/anna/Developer/inset-shelf/apps/desktop/src/shared/recall.ts";
+
+  const root = "/Users/anna/Developer/inset-shelf";
+  const title = "recall.ts — inset-shelf";
+
+  it("names the file at its line and the project, with a code mark and the path from home", () => {
+    expect(
+      sourceLabel(
+        { app: "Code", code: { file, line: 147, root }, title, url: null },
+        "/Users/anna"
+      )
+    ).toStrictEqual({
+      code: {
+        path: "~/Developer/inset-shelf/apps/desktop/src/shared/recall.ts",
+      },
+      label: "recall.ts:147 · inset-shelf",
+      service: null,
+    });
+  });
+
+  it("names the file alone when no line is stored", () => {
+    expect(
+      sourceLabel(
+        { app: "Code", code: { file, line: null, root }, title, url: null },
+        "/Users/anna"
+      ).label
+    ).toBe("recall.ts · inset-shelf");
+  });
+
+  it("names the project as the title does when the file is in no folder of that name", () => {
+    expect(
+      sourceLabel(
+        {
+          app: "Code",
+          code: { file, line: null, root: null },
+          title: "recall.ts — inset (Workspace)",
+          url: null,
+        },
+        "/Users/anna"
+      ).label
+    ).toBe("recall.ts · inset (Workspace)");
+  });
+
+  it("never shows the whole path when the home folder is not known", () => {
+    const label = sourceLabel({
+      app: "Code",
+      code: { file, line: 147, root },
+      title,
+      url: null,
+    });
+
+    expect(label.code?.path).toBe("apps/desktop/src/shared/recall.ts");
+    expect(JSON.stringify(label)).not.toContain("/Users/anna");
+  });
+
+  it.each([
+    ["Code", "● recall.ts — inset-shelf"],
+    ["Cursor", "recall.ts — inset-shelf"],
+    // Windows: no code place is read there, the title is all there is.
+    ["Visual Studio Code", "recall.ts - inset-shelf - Visual Studio Code"],
+  ])(
+    "tidies the title of %s without a code place into the file and the project",
+    (app, raw) => {
+      expect(
+        sourceLabel({ app, code: null, title: raw, url: null })
+      ).toStrictEqual({
+        code: { path: null },
+        label: "recall.ts · inset-shelf",
+        service: null,
+      });
+    }
+  );
+
+  it.each([
+    // A dash with spaces is legal in a file's name, and Windows splits on the same dash.
+    [
+      "Visual Studio Code",
+      "Design - notes.md - inset-shelf - Visual Studio Code",
+      "Visual Studio Code · Design - notes.md - inset-shelf",
+    ],
+    // A profile after the project: three parts, and the title alone can't say which two count.
+    ["Cursor", "a.ts — proj — Work", "Cursor · a.ts — proj — Work"],
+  ])(
+    "keeps the whole title of %s when it holds more parts than a file and a project",
+    (app, raw, label) => {
+      expect(
+        sourceLabel({ app, code: null, title: raw, url: null })
+      ).toStrictEqual({ label, service: null });
+    }
+  );
+
+  it("takes no project from a title with more parts, for a file whose folder the title doesn't name", () => {
+    expect(
+      sourceLabel({
+        app: "Code",
+        code: { file: "/work/x/Design - notes.md", line: null, root: null },
+        title: "Design - notes.md — a — b",
+        url: null,
+      }).label
+    ).toBe("Design - notes.md");
+  });
+
+  it("keeps the app and the title when the title names no file and project", () => {
+    expect(
+      sourceLabel({ app: "Code", title: "Welcome", url: null })
+    ).toStrictEqual({ label: "Code · Welcome", service: null });
   });
 });

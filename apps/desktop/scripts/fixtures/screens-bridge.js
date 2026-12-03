@@ -61,6 +61,35 @@ globalThis.__emit = (name, payload) => {
 
 globalThis.__applied = [];
 
+// `menuKeys`: macOS's menu bar, which Electron hands every key down a page leaves unhandled
+// (WebContents::PlatformHandleKeyboardEvent). Each is a plain key of the real menu (src/main/app-menu.ts)
+// that types a character, with the command main sends the shelf for it. Checked once the page's own
+// listeners have had the key.
+if (data?.menuKeys !== undefined) {
+  window.addEventListener("keydown", (event) => {
+    const entry = data.menuKeys.find(
+      (each) =>
+        each.key === event.key &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+    );
+
+    if (entry === undefined || event.isComposing) {
+      return;
+    }
+
+    setTimeout(() => {
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      globalThis.__calls.push({ arg: entry.command, call: "menuKey" });
+      globalThis.__emit("command", entry.command);
+    }, 0);
+  });
+}
+
 /** Every operation and copy the shelf asked main for, in order: `{ call: "copy", arg: id }`. */
 globalThis.__calls = [];
 
@@ -74,17 +103,32 @@ const logged = (call, answer) => (arg) => {
 const resolved = (value) => () => Promise.resolve(value);
 const ok = resolved({ ok: true });
 
-/** `copyFails`: main refuses every copy with this message, as when the shelf can't be saved, and offers Retry. */
-const copied =
+const refused =
   data?.copyFails === undefined
     ? ok
     : resolved({ message: data.copyFails, ok: false, retrySave: true });
 
+/**
+ * `copyFails`: main refuses every copy with this message, as when the shelf
+ * can't be saved, and offers Retry. `copySuperseded`: main answers every copy
+ * as one a newer copy took the place of.
+ */
+const copied =
+  data?.copySuperseded === true
+    ? resolved({ ok: false, superseded: true })
+    : refused;
+
 /** Each count of unsent text edits the page told main, in order. */
 globalThis.__drafts = [];
 
+/** How many times the shelf asked main to hide it. */
+globalThis.__hides = 0;
+
 /** Each time the page told main a menu opened (true) or the last one closed (false). */
 globalThis.__menuOpen = [];
+
+/** Every notice the shelf page told main it put on screen, in order. */
+globalThis.__noticesShown = [];
 
 const nothing = Function.prototype;
 
@@ -96,9 +140,61 @@ const updateItem = (doc, id, change) => ({
   items: doc.items.map((item) => (item.id === id ? change(item) : item)),
 });
 
+// Attachments removed in details, so ⌘Z can put each back where it was, as main remembers them.
+const removedAttachments = new Map();
+
+const attachmentKey = (op) => `${op.id}/${op.attachmentId}`;
+
+/** Whether an entry says anything in words. */
+const hasWords = (item) => item.text.trim() !== "";
+
+/** An item's attachments after a removal or a restore, as src/shared/shelf.ts and the controller change them. */
+const changeAttachments = (doc, op) =>
+  updateItem(doc, op.id, (item) => {
+    const list = item.attachments ?? [];
+
+    if (op.type === "removeAttachment") {
+      const index = list.findIndex((entry) => entry.id === op.attachmentId);
+
+      // An entry with no words keeps the last thing it holds.
+      if (index === -1 || (!hasWords(item) && list.length === 1)) {
+        return item;
+      }
+
+      removedAttachments.set(attachmentKey(op), {
+        attachment: list[index],
+        index,
+      });
+
+      return { ...item, attachments: list.filter((_, at) => at !== index) };
+    }
+
+    const removed = removedAttachments.get(attachmentKey(op));
+
+    if (removed === undefined) {
+      return item;
+    }
+
+    removedAttachments.delete(attachmentKey(op));
+
+    return {
+      ...item,
+      attachments: list.toSpliced(
+        Math.min(removed.index, list.length),
+        0,
+        removed.attachment
+      ),
+    };
+  });
+
 /** The operations scenes perform, as src/shared/shelf.ts applies them. */
 const applyOp = (doc, op) => {
   switch (op.type) {
+    case "removeAttachment":
+    case "restoreAttachment": {
+      return changeAttachments(doc, op);
+    }
+
     case "toggleDone": {
       return updateItem(doc, op.id, (item) => ({ ...item, done: !item.done }));
     }
@@ -128,16 +224,26 @@ const applyOp = (doc, op) => {
       return updateItem(doc, op.id, (item) => ({ ...item, steps: op.steps }));
     }
 
-    case "setPins": {
-      return updateItem(doc, op.id, (item) => ({ ...item, pins: op.pins }));
+    case "setAttachmentPins": {
+      return updateItem(doc, op.id, (item) => ({
+        ...item,
+        attachments: (item.attachments ?? []).map((entry) =>
+          entry.id === op.attachmentId ? { ...entry, pins: op.pins } : entry
+        ),
+      }));
     }
 
     case "editText": {
-      return updateItem(doc, op.id, (item) => ({ ...item, text: op.text }));
-    }
+      return updateItem(doc, op.id, (item) => {
+        if (op.text.trim() !== "") {
+          return { ...item, text: op.text };
+        }
 
-    case "editNote": {
-      return updateItem(doc, op.id, (item) => ({ ...item, note: op.note }));
+        // Words that say nothing are none on an entry that holds an attachment, and change nothing on one that holds nothing else.
+        return (item.attachments ?? []).length === 0
+          ? item
+          : { ...item, text: "" };
+      });
     }
 
     case "describeWindow": {
@@ -162,11 +268,23 @@ const applyOp = (doc, op) => {
       return { ...doc, items: doc.items.filter((item) => item.id !== op.id) };
     }
 
-    case "setTitle": {
-      return updateItem(doc, op.id, (item) => ({
-        ...item,
-        title: op.title.trim() === "" ? null : op.title.trim(),
-      }));
+    case "archive": {
+      const archivedAt = new Date().toISOString();
+
+      return {
+        ...doc,
+        items: doc.items.map((item) =>
+          op.ids.includes(item.id) && item.archivedAt === undefined
+            ? {
+                ...item,
+                archivedAt,
+                archivedFrom:
+                  doc.sections.find((section) => section.id === item.sectionId)
+                    ?.name ?? "Inbox",
+              }
+            : item
+        ),
+      };
     }
 
     default: {
@@ -177,6 +295,8 @@ const applyOp = (doc, op) => {
 
 if (page === "shelf") {
   let view = { discarded: null, notSaved: [], ...data.view };
+  // How many files were dropped on items so far, for each one's own id.
+  let dropped = 0;
 
   // What the disk holds: Discard changes puts an item back as it is here.
   const savedDoc = data.savedDoc ?? data.view.doc;
@@ -204,9 +324,21 @@ if (page === "shelf") {
       : [...view.notSaved, { id: op.id, undo: known ? "discard" : "delete" }];
   };
 
-  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC.
-  const echo = (next) => {
-    if (data.echo === "later") {
+  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
+  const held = [];
+
+  globalThis.__releaseViews = () => {
+    for (const next of held.splice(0)) {
+      globalThis.__emit("view", next);
+    }
+  };
+
+  const echo = (shown) => {
+    const next = data.ipc === true ? structuredClone(shown) : shown;
+
+    if (data.echo === "held") {
+      held.push(next);
+    } else if (data.echo === "later") {
       setTimeout(() => {
         globalThis.__emit("view", next);
       }, 250);
@@ -299,6 +431,10 @@ if (page === "shelf") {
         globalThis.__drafts.push(count);
       },
       settled: logged("settled", nothing),
+      // Counted apart, so scenes that compare what the page asked for stay exact.
+      hide: () => {
+        globalThis.__hides += 1;
+      },
       copy: logged("copy", copied),
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),
@@ -312,8 +448,13 @@ if (page === "shelf") {
       menuOpen: (open) => {
         globalThis.__menuOpen.push(open);
       },
+      // A report for the trial log, kept apart, so scenes that compare what the page asked for stay exact.
+      noticeShown: (notice) => {
+        globalThis.__noticesShown.push(notice);
+      },
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
+      openHelp: logged("openHelp", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {
@@ -333,12 +474,87 @@ if (page === "shelf") {
         return Promise.resolve({ ok: true });
       }),
       on,
-      openImage: logged("openImage", nothing),
-      openLink: logged("openLink", nothing),
+      // `openNotice`: main answers the open with this notice, as when a code item's file is gone.
+      openLink: logged("openLink", () => {
+        if (data?.openNotice !== undefined) {
+          globalThis.__emit("notice", data.openNotice);
+        }
+      }),
+      showAttachmentFile: logged("showAttachmentFile", nothing),
+      // Attachments: each call logged; files dropped on an item land on it, and the answer names them, as main's does when all of it fits.
+      addFilesTo: logged("addFilesTo", ({ id, paths }) => {
+        const added = paths.map((file) => {
+          dropped += 1;
+
+          return {
+            addedAt: "2026-11-25T14:15:00.000Z",
+            file: {
+              bytes: 4,
+              name: file.split("/").at(-1),
+              stored: `dropped-${dropped}.bin`,
+            },
+            id: `00000000-0000-4000-8000-${String(700_000 + dropped).padStart(12, "0")}`,
+            kind: "file",
+          };
+        });
+
+        view = {
+          ...view,
+          doc: updateItem(view.doc, id, (item) => ({
+            ...item,
+            attachments: [...(item.attachments ?? []), ...added],
+          })),
+        };
+        echo(view);
+
+        return Promise.resolve({
+          attached: added.map((attachment) => attachment.id),
+          message: null,
+        });
+      }),
+      newDrawingFor: logged("newDrawingFor", nothing),
+      openAttachment: logged("openAttachment", nothing),
+      pasteImageTo: logged(
+        "pasteImageTo",
+        resolved({ attached: [], message: null })
+      ),
+      // A picture pasted in the list, as a new item; main's notice says how it went.
+      pasteImage: logged("pasteImage", nothing),
+      // Files dropped or pasted on the shelf, as new items.
+      addFiles: logged("addFiles", nothing),
+      pickFilesFor: logged("pickFilesFor", nothing),
+      startAttachmentDrag: logged("startAttachmentDrag", nothing),
     },
     nothing
   );
-  globalThis.insetFiles = { add: () => Promise.resolve(null) };
+
+  // A scene's `filePaths` gives dropped files a path, as Finder's have; otherwise they have none, as a picture copied from a page.
+  // The page hands File objects to the preload, which sends their paths to main's addFiles or addFilesTo, logged as main gets them.
+  const pathsOf = (files) =>
+    data.filePaths === true
+      ? [...files].map((file) => `/Users/anna/Desktop/${file.name}`)
+      : [];
+
+  globalThis.insetFiles = {
+    add: async (files) => {
+      const paths = pathsOf(files);
+
+      if (paths.length === 0) {
+        return null;
+      }
+
+      await globalThis.insetShelf.addFiles(paths);
+
+      return { count: paths.length, ok: true };
+    },
+    addTo: async (id, files) => {
+      const paths = pathsOf(files);
+
+      return paths.length === 0
+        ? null
+        : await globalThis.insetShelf.addFilesTo({ id, paths });
+    },
+  };
 }
 
 if (page === "changelog") {
@@ -406,6 +622,7 @@ if (page === "settings") {
   // A change is saved and pushed back, as main does.
   globalThis.insetSettings = withFallback(
     {
+      close: logged("close", nothing),
       getView: () => Promise.resolve(view),
       on,
       openPane: logged("openPane", nothing),
@@ -447,6 +664,11 @@ if (page === "drawing") {
           call: "save",
         });
 
+        // `saveFails`: main refuses every save with this message.
+        if (data.saveFails !== undefined) {
+          return Promise.resolve({ message: data.saveFails, ok: false });
+        }
+
         if (data.holdSave !== true) {
           return ok();
         }
@@ -462,6 +684,19 @@ if (page === "drawing") {
       setDirty: (dirty) => {
         globalThis.__dirty.push(dirty);
       },
+    },
+    nothing
+  );
+}
+
+if (page === "toast") {
+  globalThis.insetToast = withFallback(
+    {
+      getView: resolved(data.view),
+      hover: nothing,
+      on,
+      open: logged("open", nothing),
+      dismiss: logged("dismiss", nothing),
     },
     nothing
   );
@@ -486,15 +721,25 @@ if (page === "capture") {
 }
 
 if (page === "screenshot") {
+  /** Each time the card told main the pointer or the keyboard is on it (true) or has left (false). */
+  globalThis.__hover = [];
   globalThis.insetScreenshot = withFallback(
     {
+      addToItem: logged("addToItem", nothing),
       addToShelf: logged("addToShelf", nothing),
       annotate: logged("annotate", nothing),
       copy: logged("copy", nothing),
       dismiss: logged("dismiss", nothing),
+      draft: logged("draft", nothing),
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
+      hold: logged("hold", nothing),
+      hover: (held) => {
+        globalThis.__hover.push(held);
+      },
       on,
+      saveToDownloads: logged("saveToDownloads", nothing),
+      startDrag: logged("startDrag", nothing),
       selectSection: logged("selectSection", nothing),
       tutorial: logged("tutorial", nothing),
     },

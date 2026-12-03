@@ -1,6 +1,14 @@
 import type { NotSavedItem, ShelfStatus, ShelfView } from "@shared/contracts";
-import { applyOp, attachmentsOf, isArchived, UNDO_MAX } from "@shared/shelf";
+import {
+  applyOp,
+  attachmentFiles,
+  isArchived,
+  storedFilesOf,
+  UNDO_MAX,
+  windowFiles,
+} from "@shared/shelf";
 import type {
+  Attachment,
   ItemId,
   MainOp,
   OpEnv,
@@ -47,15 +55,25 @@ export type CopyState =
   | { readonly kind: "pending" }
   | { readonly kind: "failed"; readonly message: string };
 
+/** How the shelf shows the item main brings into view. */
+export type FocusHow = Omit<NonNullable<ShelfView["focus"]>, "id" | "seq">;
+
 export interface ShelfController {
   readonly view: () => ShelfView;
   /** Returns the id of an item the operation added. */
   readonly apply: (op: ShelfOp | MainOp) => ItemId | null;
   readonly item: (id: ItemId) => ShelfItem | undefined;
-  /** Selects an item in the shelf; `edit` opens its text for typing. */
-  readonly focus: (id: ItemId, edit?: boolean) => void;
+  /** Selects an item in the shelf; `edit` opens its text for typing and `keepDetails` leaves open details as they are. */
+  readonly focus: (id: ItemId, how?: FocusHow) => void;
   readonly setStatus: (patch: Partial<ShelfStatus>) => void;
   readonly subscribe: (listener: () => void) => () => void;
+  /**
+   * Tells `listener` each time a write starts on the disk's way and each
+   * time one ends, landed or not: `stored` can read differently once one
+   * ends. `subscribe` hears none of it, so a save
+   * never repaints the shelf.
+   */
+  readonly onWrite: (listener: () => void) => () => void;
   /** The shelf as it is now, with the revision that names it. Documents are never changed in place. */
   readonly snapshot: () => Revision;
   /**
@@ -80,17 +98,23 @@ export interface ShelfController {
   readonly discard: (id: ItemId) => boolean;
   /** A window removed in details that can still come back. */
   readonly removedWindow: (id: WindowId) => WindowRef | undefined;
+  /** The item as the disk holds it; undefined for one no write has landed yet. */
+  readonly stored: (id: ItemId) => ShelfItem | undefined;
+  /**
+   * Every version of the item that can be on the disk, or back on the shelf,
+   * without the user's Undo: the disk's, the one a write on its way holds,
+   * and the one Discard changes puts back while the shelf shows the item.
+   */
+  readonly comesBack: (id: ItemId) => readonly ShelfItem[];
 }
 
 /** Typing saves after a pause; everything else at once. */
-const TYPED: ReadonlySet<string> = new Set([
+const TYPED: ReadonlySet<string> = new Set<(ShelfOp | MainOp)["type"]>([
   "editText",
-  "editNote",
-  "setTitle",
   "setDescription",
   "setSteps",
   "describeWindow",
-  "setPins",
+  "setAttachmentPins",
 ]);
 
 const isEdit = (op: ShelfOp | MainOp): boolean => TYPED.has(op.type);
@@ -104,6 +128,37 @@ interface RemovedWindow {
 
 /** Windows removed in details that can still come back; their pictures stay until the shelf is next opened. */
 const REMOVED_WINDOWS_MAX = 20;
+
+/** An attachment taken off an item, kept so details can put it back with ⌘Z. */
+interface RemovedAttachment {
+  readonly itemId: ItemId;
+  readonly attachment: Attachment;
+  readonly index: number;
+}
+
+/** Attachments removed in details that can still come back; their files stay until the shelf is next opened. */
+const REMOVED_ATTACHMENTS_MAX = 20;
+
+/** A removal a restore puts back. */
+type Restoring =
+  | { readonly kind: "window"; readonly removed: RemovedWindow }
+  | { readonly kind: "attachment"; readonly removed: RemovedAttachment };
+
+/** The op that puts a removed window or attachment back where it was. */
+const putBack = (restoring: Restoring): MainOp =>
+  restoring.kind === "window"
+    ? {
+        id: restoring.removed.itemId,
+        index: restoring.removed.index,
+        type: "insertWindow",
+        window: restoring.removed.window,
+      }
+    : {
+        attachment: restoring.removed.attachment,
+        id: restoring.removed.itemId,
+        index: restoring.removed.index,
+        type: "insertAttachment",
+      };
 
 const byId = (doc: ShelfDoc): ReadonlyMap<ItemId, ShelfItem> =>
   new Map(doc.items.map((item) => [item.id, item]));
@@ -139,14 +194,15 @@ export const createShelfController = (
   let cancelTimer: (() => void) | null = null;
   let toDelete: ShelfItem[] = [];
   let removedWindows: readonly RemovedWindow[] = [];
+  let removedAttachments: readonly RemovedAttachment[] = [];
   let inFlight: Promise<void> = Promise.resolve();
   // Counts the changes; `saved` is the last one the disk holds.
   let version = 0;
   let saved = 0;
   // A save is on its way that hasn't read the document yet.
   let queued = false;
-  // The revision the write now on the disk's way holds, if one is.
-  let writing: number | null = null;
+  // The shelf the write now on the disk's way holds, if one is.
+  let writing: Revision | null = null;
   // Items a failed write held a change to. They stay failed, edited or not, until a write holding them succeeds or Discard changes.
   let failed: ReadonlySet<ItemId> = new Set();
   let discarded: ShelfView["discarded"] = null;
@@ -160,16 +216,21 @@ export const createShelfController = (
     { readonly item: ShelfItem; readonly version: number }
   > = new Map();
 
-  // A captured selection's formatting while its words are edited: it comes back with the captured words (Escape after typing).
-  let formatted: ReadonlyMap<
-    ItemId,
-    { readonly text: string; readonly html: string }
-  > = new Map();
-
   const listeners = new Set<() => void>();
 
   const emit = (): void => {
     for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const writeListeners = new Set<() => void>();
+
+  /** A write starts on the disk's way, or the one on it ended (null) and the disk is as it left it. Only who watches writes hears it. */
+  const setWriting = (next: Revision | null): void => {
+    writing = next;
+
+    for (const listener of writeListeners) {
       listener();
     }
   };
@@ -234,13 +295,13 @@ export const createShelfController = (
       changes.every(([id, epoch]) => epochOf(id) === epoch);
 
     toDelete = [];
-    writing = snapshotVersion;
+    setWriting({ doc: snapshot, rev: snapshotVersion });
 
     const result = await deps.save(snapshot, current);
 
     // Dropped before it replaced the file, or failed once Discard had made it stale: the disk holds what it held before it, and its failure is no longer anyone's.
     if (!result.ok && ("dropped" in result || !current())) {
-      writing = null;
+      setWriting(null);
 
       return stale(deletable);
     }
@@ -248,7 +309,12 @@ export const createShelfController = (
     // Discarded while the file was being replaced: the file from before it goes back.
     const restored = result.ok && !current() && (await deps.restore());
 
-    writing = null;
+    if (result.ok && !restored) {
+      saved = Math.max(saved, snapshotVersion);
+      onDisk = snapshot;
+    }
+
+    setWriting(null);
 
     if (restored) {
       return stale(deletable);
@@ -265,8 +331,6 @@ export const createShelfController = (
       return false;
     }
 
-    saved = Math.max(saved, snapshotVersion);
-    onDisk = snapshot;
     // An item edited again since this write began stays failed until a write holds its latest version.
     const written = byId(snapshot);
 
@@ -283,18 +347,23 @@ export const createShelfController = (
       setStatus({ saveError: null });
     }
 
-    // A file the saved shelf, the shown shelf or a Discard's saved version still names stays: Discard changes can bring back an image's old picture while this write was on its way.
-    const used = new Set(
-      [
+    // A file the saved shelf, the shown shelf, a Discard's saved version or anything Undo can still bring back (a deleted item, a removed attachment or window) names stays: Discard changes can bring back an image's old picture while this write was on its way.
+    const used = new Set([
+      ...[
         ...snapshot.items,
         ...doc.items,
         ...[...kept.values()].map((e) => e.item),
-      ].flatMap(attachmentsOf)
-    );
+        ...pending.map((removed) => removed.item),
+      ].flatMap(storedFilesOf),
+      ...removedAttachments.flatMap((removed) =>
+        attachmentFiles(removed.attachment)
+      ),
+      ...removedWindows.flatMap((removed) => windowFiles(removed.window)),
+    ]);
 
     await Promise.all(
       deletable
-        .flatMap(attachmentsOf)
+        .flatMap(storedFilesOf)
         .filter((file) => !used.has(file))
         .map(deps.deleteAttachment)
     );
@@ -348,41 +417,54 @@ export const createShelfController = (
     return true;
   };
 
-  /** An edit of a captured selection's words clears its formatting; going back to the captured words brings it back. */
-  const keepFormatting = (
-    id: ItemId,
-    text: string,
-    before: ShelfDoc
-  ): ShelfDoc => {
-    const was = before.items.find((item) => item.id === id);
+  /** The latest removal remembered of the window or attachment a restore asks for. */
+  const restoring = (op: ShelfOp | MainOp): Restoring | null => {
+    if (op.type === "restoreWindow") {
+      const removed = removedWindows.findLast(
+        (candidate) =>
+          candidate.itemId === op.id && candidate.window.id === op.windowId
+      );
 
-    if (was?.kind === "text" && was.html !== null && !formatted.has(id)) {
-      formatted = new Map([
-        ...formatted,
-        [id, { html: was.html, text: was.text }],
-      ]);
+      return removed === undefined ? null : { kind: "window", removed };
     }
 
-    const captured = formatted.get(id);
+    if (op.type === "restoreAttachment") {
+      const removed = removedAttachments.findLast(
+        (candidate) =>
+          candidate.itemId === op.id &&
+          candidate.attachment.id === op.attachmentId
+      );
 
-    if (captured?.text !== text) {
-      return doc;
+      return removed === undefined ? null : { kind: "attachment", removed };
     }
 
-    return {
-      ...doc,
-      items: doc.items.map((item) =>
-        item.id === id && item.kind === "text"
-          ? { ...item, html: captured.html }
-          : item
-      ),
-    };
+    return null;
   };
 
-  /** removeWindow remembers the window; restoreWindow puts it back where it was. */
-  const windowOp = (op: ShelfOp | MainOp): ShelfOp | MainOp | null => {
+  /**
+   * Remembers what a removal took from `before`, once the shelf shows it
+   * gone, and forgets a removal once it is back: a removal that was refused,
+   * or a restore that put nothing back, leaves the list as it was.
+   */
+  const remember = (
+    op: ShelfOp | MainOp,
+    before: ShelfDoc,
+    restored: Restoring | null
+  ): void => {
+    if (restored?.kind === "window") {
+      removedWindows = removedWindows.filter(
+        (candidate) => candidate !== restored.removed
+      );
+    }
+
+    if (restored?.kind === "attachment") {
+      removedAttachments = removedAttachments.filter(
+        (candidate) => candidate !== restored.removed
+      );
+    }
+
     if (op.type === "removeWindow") {
-      const item = doc.items.find((candidate) => candidate.id === op.id);
+      const item = before.items.find((candidate) => candidate.id === op.id);
 
       const index =
         item?.windows.findIndex((window) => window.id === op.windowId) ?? -1;
@@ -395,38 +477,30 @@ export const createShelfController = (
           { index, itemId: op.id, window },
         ].slice(-REMOVED_WINDOWS_MAX);
       }
-
-      return op;
     }
 
-    if (op.type !== "restoreWindow") {
-      return op;
+    if (op.type === "removeAttachment") {
+      const item = before.items.find((candidate) => candidate.id === op.id);
+
+      const index =
+        item?.attachments.findIndex(
+          (attachment) => attachment.id === op.attachmentId
+        ) ?? -1;
+
+      const attachment = item?.attachments[index];
+
+      if (attachment !== undefined) {
+        removedAttachments = [
+          ...removedAttachments,
+          { attachment, index, itemId: op.id },
+        ].slice(-REMOVED_ATTACHMENTS_MAX);
+      }
     }
-
-    const removed = removedWindows.find(
-      (candidate) =>
-        candidate.itemId === op.id && candidate.window.id === op.windowId
-    );
-
-    if (removed === undefined) {
-      return null;
-    }
-
-    removedWindows = removedWindows.filter(
-      (candidate) => candidate !== removed
-    );
-
-    return {
-      id: removed.itemId,
-      index: removed.index,
-      type: "insertWindow",
-      window: removed.window,
-    };
   };
 
   const persisted = async (rev: number): Promise<WriteResult> => {
     // A typed edit waiting for its pause, or a change a failed save left unwritten.
-    if (saved < rev && !queued && (writing ?? 0) < rev) {
+    if (saved < rev && !queued && (writing?.rev ?? 0) < rev) {
       saveNow();
     }
 
@@ -480,13 +554,9 @@ export const createShelfController = (
 
   return {
     apply: (requested) => {
-      const op = windowOp(requested);
-
-      if (op === null) {
-        return null;
-      }
-
-      const before = doc;
+      // Only main remembers what was removed, so a restore asks for it here; with nothing remembered, the restore changes nothing.
+      const back = restoring(requested);
+      const op = back === null ? requested : putBack(back);
       const result = applyOp(doc, op, deps.env, pending);
 
       const pendingArchived =
@@ -498,11 +568,8 @@ export const createShelfController = (
         return null;
       }
 
+      remember(op, doc, back);
       ({ doc } = result);
-
-      if (op.type === "editText") {
-        doc = keepFormatting(op.id, op.text, before);
-      }
 
       version += 1;
       toDelete = [
@@ -532,6 +599,16 @@ export const createShelfController = (
       emit();
 
       return result.addedId;
+    },
+    comesBack: (id) => {
+      const versionIn = (from: ShelfDoc | undefined) =>
+        from?.items.find((item) => item.id === id);
+
+      return [
+        versionIn(onDisk),
+        versionIn(writing?.doc),
+        versionIn(doc) === undefined ? undefined : kept.get(id)?.item,
+      ].filter((item) => item !== undefined);
     },
     copyState: (ids, from) => {
       const stored = byId(onDisk);
@@ -579,6 +656,9 @@ export const createShelfController = (
       removedWindows = removedWindows.filter(
         (removed) => removed.itemId !== id
       );
+      removedAttachments = removedAttachments.filter(
+        (removed) => removed.itemId !== id
+      );
 
       // Nothing is written to undo a save: a write on its way is dropped, or the file from before it renamed back.
       settleIfClean();
@@ -588,15 +668,23 @@ export const createShelfController = (
     },
     discards: (ids) => ids.reduce((sum, id) => sum + epochOf(id), 0),
     flush: async () => await persisted(version),
-    focus: (id, edit = false) => {
+    focus: (id, how = {}) => {
       focusSeq += 1;
-      focus = edit ? { edit, id, seq: focusSeq } : { id, seq: focusSeq };
+      focus = { ...how, id, seq: focusSeq };
       emit();
     },
     item: (id) => doc.items.find((item) => item.id === id),
+    onWrite: (listener) => {
+      writeListeners.add(listener);
+
+      return () => {
+        writeListeners.delete(listener);
+      };
+    },
     persisted,
     setStatus,
     snapshot: () => ({ doc, rev: version }),
+    stored: (id) => onDisk.items.find((item) => item.id === id),
     subscribe: (listener) => {
       listeners.add(listener);
 

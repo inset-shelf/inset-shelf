@@ -5,6 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
+import type { CodeEditor } from "@shared/code-editors";
 import { COLOR_HEX, isHexColor } from "@shared/colors";
 import type { ShortcutMap } from "@shared/keybindings";
 import {
@@ -13,12 +14,18 @@ import {
   menuChoiceForKey,
   pickedMenu,
   sectionMenu,
+  shelfMenuKeys,
   shelfMenu,
 } from "@shared/menus";
-import type { ItemMenuPlace, MenuChoice, MenuEntry } from "@shared/menus";
+import type {
+  ItemMenuPlace,
+  MenuChoice,
+  MenuEntry,
+  MenuKey,
+} from "@shared/menus";
 import { COLORS } from "@shared/shelf";
 import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
-import { useState } from "react";
+import { use, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 import {
@@ -34,6 +41,8 @@ import {
 import { ANY_COLOR } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
 
+import { ChatLookups } from "./chat-lookups";
+import { KnownEditors } from "./known-editors";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -165,7 +174,18 @@ const Entries = ({
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
-            <span className="truncate">{entry.label}</span>
+            {/* A section to move to may be too long to show whole. */}
+            <span
+              className="truncate"
+              title={
+                entry.choice.kind === "moveTo" ||
+                entry.choice.kind === "moveMany"
+                  ? entry.label
+                  : undefined
+              }
+            >
+              {entry.label}
+            </span>
             {entry.checked === true ? (
               <HugeiconsIcon className="ml-auto" icon={Tick02Icon} />
             ) : null}
@@ -186,17 +206,20 @@ const keepFocus = (event: Event): void => {
 
 /**
  * A menu's content, showing one group's entries in place when it is opened.
- * With `onKey`, the keys its entries show run them for the menu's item from
- * any page of the menu, "Move to" included, whichever entry is highlighted.
- * Return and Space choose the highlighted entry, on either page.
+ * With `onKey`, the keys its entries show, and its unseen `keys`, run them
+ * for the menu's item from any page of the menu, "Move to" included,
+ * whichever entry is highlighted. Return and Space choose the highlighted
+ * entry, on either page.
  */
 const MenuContent = ({
   entries,
+  keys,
   onChoose,
   onKey,
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
+  readonly keys?: readonly MenuKey[];
   readonly onChoose: (choice: MenuChoice) => void;
   readonly onKey?: (choice: MenuChoice) => void;
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) => {
@@ -238,7 +261,9 @@ const MenuContent = ({
     }
 
     const choice =
-      onKey === undefined ? null : menuChoiceForKey(entries, event, isMac);
+      onKey === undefined
+        ? null
+        : menuChoiceForKey(entries, event, isMac, keys);
 
     if (choice !== null) {
       event.preventDefault();
@@ -313,7 +338,9 @@ const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
-  keys: ShortcutMap
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[],
+  chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
     return shelfMenu(windowMenu(floatOnTop), keys);
@@ -337,7 +364,7 @@ const entriesFor = (
 
   return item === undefined
     ? null
-    : itemMenu(item, doc, isMac, target.place, keys);
+    : itemMenu(item, doc, isMac, target.place, keys, editors, chatLookups);
 };
 
 /**
@@ -350,6 +377,7 @@ const entriesFor = (
 export const PointerMenu = ({
   doc,
   floatOnTop,
+  isOpener,
   menu,
   onChoose,
   onClose,
@@ -358,15 +386,21 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
+  readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
   readonly onClose: () => void;
   /** The menu has left the page, by Escape, a click elsewhere or a choice. */
   readonly onClosed: () => void;
 }) => {
   const keys = useShortcuts();
+  const editors = use(KnownEditors);
+  const chatLookups = use(ChatLookups);
 
   const entries =
-    menu === null ? null : entriesFor(menu.target, doc, floatOnTop, keys);
+    menu === null
+      ? null
+      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -399,6 +433,7 @@ export const PointerMenu = ({
         <MenuContent
           align={menu?.align ?? "start"}
           entries={entries}
+          keys={menu?.target.kind === "shelf" ? shelfMenuKeys(keys) : undefined}
           // A new target starts on the first page of its menu.
           key={
             menu === null
@@ -409,6 +444,18 @@ export const PointerMenu = ({
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             onClosed();
+          }}
+          // Both the press and the focus it gives the button would close the menu.
+          onInteractOutside={(event) => {
+            const { target } = event;
+
+            if (
+              isOpener(
+                target instanceof Element ? target.closest("button") : null
+              )
+            ) {
+              event.preventDefault();
+            }
           }}
           onKey={onKey}
           // A quick right-click lets go over the menu while it slides in under the pointer; that never chooses an entry.
@@ -439,14 +486,20 @@ export const ShelfMenu = ({
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
+  const [open, setOpen] = useState(false);
 
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
         entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
+        onKey={(choice) => {
+          setOpen(false);
+          onChoose(choice);
+        }}
       />
     </DropdownMenu>
   );

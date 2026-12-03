@@ -1,7 +1,7 @@
 import { InboxIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { bindingText } from "@shared/keybindings";
-import { shortcutLabels } from "@shared/shortcut";
+import { keyText, shortcutLabels } from "@shared/shortcut";
 
 import {
   Empty,
@@ -30,6 +30,10 @@ export const EmptyShelf = () => {
       ? []
       : [{ keys: bindingText(capture, isMac), text: "Save selected text" }]),
     ...(shot === null ? [] : [{ keys: shot, text: "Take a screenshot" }]),
+    {
+      keys: keyText("CommandOrControl+V", isMac),
+      text: "Drop or paste a file",
+    },
   ];
 
   return (

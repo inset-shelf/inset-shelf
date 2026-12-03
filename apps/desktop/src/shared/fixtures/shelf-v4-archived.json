@@ -1,0 +1,120 @@
+{
+  "activeSectionId": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e01",
+  "items": [
+    {
+      "attachments": [],
+      "captured": null,
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-24T08:30:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "html": null,
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e11",
+      "kind": "text",
+      "links": [],
+      "sectionId": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e01",
+      "steps": [],
+      "text": "Call the movers back",
+      "via": "typed",
+      "windows": []
+    },
+    {
+      "archivedAt": "2026-11-26T16:05:00.000Z",
+      "archivedFrom": "Work",
+      "attachments": [],
+      "captured": null,
+      "color": "red",
+      "context": null,
+      "createdAt": "2026-11-23T14:00:00.000Z",
+      "customColor": "#e53e3e",
+      "description": "",
+      "done": true,
+      "due": null,
+      "html": null,
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e12",
+      "kind": "text",
+      "links": [],
+      "sectionId": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e02",
+      "steps": [],
+      "text": "Send the signed lease",
+      "via": "typed",
+      "windows": []
+    },
+    {
+      "archivedAt": "2026-11-27T09:00:00.000Z",
+      "archivedFrom": "Inbox",
+      "attachments": [
+        {
+          "addedAt": "2026-11-22T11:20:00.000Z",
+          "file": {
+            "bytes": 2048,
+            "name": "Error log.txt",
+            "stored": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e53.txt"
+          },
+          "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e61",
+          "kind": "file"
+        }
+      ],
+      "color": "blue",
+      "context": null,
+      "createdAt": "2026-11-22T11:12:13.000Z",
+      "customColor": "#3182ce",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e13",
+      "image": {
+        "file": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e51.png",
+        "heightPx": 900,
+        "pixelsPerDip": 2,
+        "widthPx": 1440
+      },
+      "kind": "image",
+      "note": "The red banner overlaps the field",
+      "pins": [],
+      "sectionId": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e01",
+      "source": "Built-in Retina Display",
+      "steps": [],
+      "title": "Login error",
+      "via": "screenshot",
+      "windows": []
+    },
+    {
+      "archivedAt": "2026-11-25T17:45:00.000Z",
+      "archivedFrom": "Old project",
+      "archivedSectionGone": true,
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-21T10:00:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "file": {
+        "bytes": 48213,
+        "name": "Floor plan.pdf",
+        "stored": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e52.pdf"
+      },
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e14",
+      "kind": "file",
+      "note": "",
+      "sectionId": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e01",
+      "steps": [],
+      "title": null,
+      "windows": []
+    }
+  ],
+  "schemaVersion": 4,
+  "sections": [
+    {
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e01",
+      "name": "Inbox"
+    },
+    {
+      "id": "7c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e02",
+      "name": "Work"
+    }
+  ]
+}

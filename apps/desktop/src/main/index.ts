@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { access, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import {
   detailOps,
@@ -9,6 +10,7 @@ import {
   mergeDescription,
 } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
+import type { CodePlace } from "@shared/code-place";
 import {
   archiveContract,
   captureContract,
@@ -23,6 +25,8 @@ import {
 } from "@shared/contracts";
 import type {
   ActionResult,
+  AttachResult,
+  CopyResult,
   AddMenuShortcuts,
   CaptureCommand,
   CaptureDraft,
@@ -35,8 +39,10 @@ import type {
   PickerView,
   SectionSummary,
   ShelfCommand,
+  ShotSaveTo,
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
+import { attachmentIn, ENTRY_KIND } from "@shared/entry";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import {
@@ -59,6 +65,7 @@ import type { OnboardingView } from "@shared/onboarding";
 import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView } from "@shared/settings";
 import {
+  AttachmentIdSchema,
   archivedItems,
   isArchived,
   ItemIdSchema,
@@ -70,20 +77,28 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  AttachedFile,
+  AttachedImage,
+  Attachment,
+  AttachmentId,
   ItemContext,
   ItemId,
-  MainOp,
+  Picture,
+  Pin,
   SectionId,
+  ShelfImage,
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
 import {
   allowDevAppLinks,
+  chatGptTitleToFind,
   desktopLink,
   isAppLink,
   isPageAddress,
   openingApp,
 } from "@shared/web-source";
+import { windowName } from "@shared/window-title";
 import {
   app,
   BrowserWindow,
@@ -96,6 +111,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   shell,
   systemPreferences,
@@ -108,9 +124,12 @@ import type {
   WebContents,
 } from "electron";
 
-import { ADDED_FILE_MAX_BYTES, classifyAddedFile } from "./added-file";
+import { addedNotice, noticeText } from "./added-file";
+import type { AddedNotice } from "./added-file";
 import { appMenuTemplate, HELP_URL, PRIVACY_URL } from "./app-menu";
 import { createArchiveWindow } from "./archive-window";
+import { attachResult, createAttachments, PASTED_NAME } from "./attachments";
+import type { AttachOutcome, DecodedImage } from "./attachments";
 import {
   createAutomaticUpdateCheck,
   createHeldUpdateOffer,
@@ -132,17 +151,29 @@ import {
 } from "./clipboard-match";
 import { readUnconcealed } from "./clipboard-privacy";
 import { createSequenceReader, sequenceCommand } from "./clipboard-sequence";
+import { lineInFile } from "./code-line";
 import { chatGptThreadLink } from "./codex-threads";
+import { contained } from "./contained";
+import { createContextRecall } from "./context-recall";
+import { COPIED_FILE_TYPES, copiedFilePaths } from "./copied-files";
 import { createCopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
 import type { ClipboardContents } from "./copy-gate";
 import { copySource } from "./copy-source";
-import { createDrawingSaves } from "./drawing-save";
+import { createDrawingSaves, sameTarget } from "./drawing-save";
+import type { DrawingTarget } from "./drawing-save";
 import { createDrawingWindow } from "./drawing-window";
 import { e2eEnv, e2eLog } from "./e2e-log";
-import { exportFileName } from "./export-name";
-import { createDragStaging, exportImage } from "./exports";
-import { frontWindow, frontWindowId } from "./front-window";
+import { attachedFileName } from "./export-name";
+import {
+  createClipboardStaging,
+  createDragStaging,
+  createOpenedStaging,
+  createShotStaging,
+  exportImage,
+} from "./exports";
+import type { FrontRead } from "./front-watch";
+import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
@@ -151,8 +182,11 @@ import {
   createMenuOpenTracker,
   holdMenuBarKeys,
 } from "./menu-open";
+import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
+import { fileIsThere, openCode } from "./open-code";
+import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
 import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
@@ -164,6 +198,7 @@ import {
 } from "./permissions/system";
 import { createPickerWindow } from "./picker-window";
 import { handleInsetProtocol, registerInsetScheme } from "./protocol";
+import { quietDisk } from "./quiet-disk";
 import {
   createQuitHold,
   drawingMarks,
@@ -171,14 +206,20 @@ import {
   nativeDialog,
   withinWait,
 } from "./quit-hold";
-import { causeText, FsErrorSchema } from "./save-error";
+import { errorMessage, reportSaveError } from "./save-error";
+import { savedNotice } from "./saved-notice";
+import { createShotSaves } from "./screenshot-saves";
+import type { Shot, ShotCaption } from "./screenshot-saves";
 import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
+import { selectionProblem, warningToUser } from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
+import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
+import { createShelfHere } from "./shelf-here";
 import {
   osMajor,
   SHELF_PERMISSIONS,
@@ -199,13 +240,16 @@ import {
   shelfTasks,
 } from "./shelf-tutorial";
 import { createShelfWindow } from "./shelf-window";
+import { createShotDrop } from "./shot-drop";
+import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
 import { screenshotTaker } from "./take-screenshot";
 import type { ScreenshotResult } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
-import type { TrayAction } from "./tray-menu";
+import { followFocus, iconClick } from "./tray-menu";
+import type { ShelfLeft, TrayAction } from "./tray-menu";
 import { createTutorialStore } from "./tutorial/store";
 import { createTutorial } from "./tutorial/tutorial";
 import { releasesBetween } from "./tutorial/versions";
@@ -250,6 +294,15 @@ const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
 };
 
+/** What the trials' log hears of a Double Shift's copy. */
+const selectionEvent = (result: SelectionResult) => ({
+  busy: result.kind === "busy",
+  count: result.kind === "files" ? result.paths.length : 0,
+  restored: result.restored,
+  text: result.kind === "text" ? result.text : "",
+  unchecked: result.unchecked,
+});
+
 /** Double Shift needs Accessibility on macOS only. */
 const keyPermission = (running: boolean, trusted: boolean): Permission => {
   if (!isMac) {
@@ -262,13 +315,6 @@ const keyPermission = (running: boolean, trusted: boolean): Permission => {
 const logRejected = (channel: string, reason: string): void => {
   console.warn(`Rejected IPC on ${channel}: ${reason}`);
 };
-
-/** A common disk problem reads as its sentence (Round 7); anything else in its own words. */
-const errorMessage = (cause: unknown): string =>
-  causeText(
-    FsErrorSchema.safeParse(cause).data?.code ?? null,
-    cause instanceof Error ? cause.message : "Unknown error"
-  );
 
 const trayIconPath = (): string => {
   const base = app.isPackaged
@@ -287,53 +333,10 @@ const trayIconPath = (): string => {
   );
 };
 
-/** What Double Shift tells the user when the clipboard didn't go as planned, or null. */
-const selectionProblem = (result: SelectionResult): string | null => {
-  if (result.kind === "unverified") {
-    if (result.which === "original") {
-      return "Inset couldn't check the clipboard for passwords, so it left it alone and copied nothing. Try again in a moment.";
-    }
-
-    return result.restored
-      ? "Inset couldn't check that selection for passwords, so it wasn’t captured."
-      : "Inset couldn't check that selection for passwords, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the selection.";
-  }
-
-  if (result.kind === "concealed") {
-    if (result.which === "original") {
-      return "The clipboard holds something marked private, such as a password, so Inset left it alone and copied nothing. Try again once it has cleared.";
-    }
-
-    return result.restored
-      ? "That selection is marked private, such as a password, so it wasn’t captured."
-      : "That selection is marked private, such as a password, so it wasn’t captured. The clipboard couldn’t be put back, so it may still hold the private selection.";
-  }
-
-  if (result.kind === "moved") {
-    return "You switched to another window before Inset could copy the selection, so it copied nothing. Try again.";
-  }
-
-  if (result.unchecked) {
-    return "Another app kept the clipboard busy, so Inset couldn't check it was put back after copying your selection.";
-  }
-
-  if (!result.restored) {
-    return result.kind === "busy"
-      ? "Another app kept the clipboard busy, so your selection wasn't copied and the clipboard couldn't be put back."
-      : "The clipboard could not be put back after copying your selection.";
-  }
-
-  return result.kind === "busy"
-    ? "Another app was using the clipboard, so your selection wasn't copied. Try again."
-    : null;
-};
-
-const excerpt = (text: string): string => {
+const excerpt = (text: string, max = TOAST_EXCERPT): string => {
   const line = text.replaceAll(/\s+/gu, " ").trim();
 
-  return line.length > TOAST_EXCERPT
-    ? `${line.slice(0, TOAST_EXCERPT - 1)}…`
-    : line;
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 
 /** Electron reads an empty clipboard (or one it can't open) as one item with no formats: that is nothing to keep. */
@@ -371,6 +374,64 @@ const snapshotClipboard = async (): Promise<readonly ClipboardContents[]> => {
   return read.contents;
 };
 
+/** A picture as PNG with its size; null when it is empty, as an unreadable one is. */
+const decoded = (image: NativeImage): DecodedImage | null => {
+  if (image.isEmpty()) {
+    return null;
+  }
+
+  const { height, width } = image.getSize();
+
+  return { heightPx: height, png: image.toPNG(), widthPx: width };
+};
+
+/**
+ * The picture on the clipboard as PNG, else the path of a file copied in Finder or Explorer; null for
+ * neither. One read checked for the private marks: a clipboard marked private, or one that changed while
+ * it was read, gives nothing.
+ */
+const readClipboardUpload = async (): Promise<
+  | { readonly kind: "png"; readonly png: Uint8Array }
+  | { readonly kind: "file"; readonly path: string }
+  | null
+> => {
+  const read = await readUnconcealed(
+    readClipboard,
+    clipboardSequence.read
+  ).catch(() => null);
+
+  if (read === null) {
+    return null;
+  }
+
+  const picture = read.contents
+    .map((entry) => entry["image/png"])
+    .find((value) => value instanceof Blob);
+
+  if (picture instanceof Blob) {
+    return { kind: "png", png: new Uint8Array(await picture.arrayBuffer()) };
+  }
+
+  for (const entry of read.contents) {
+    const type = COPIED_FILE_TYPES.find((known) => known in entry);
+    const blob = type === undefined ? undefined : entry[type];
+
+    if (blob instanceof Blob) {
+      // oxlint-disable-next-line no-await-in-loop -- the first item holding a file.
+      const text = await blob.text();
+      const [url = ""] = text.split(/\r?\n/u);
+
+      try {
+        return { kind: "file", path: fileURLToPath(url.trim()) };
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  return null;
+};
+
 /** Whether the clipboard still holds `snapshot`: its change counter hasn't moved since it was read. */
 const stillHolds = async (
   snapshot: readonly ClipboardContents[]
@@ -385,22 +446,23 @@ const readSelection = async (): Promise<CopiedSelection> => {
   const read = await readUnconcealed(readClipboard, clipboardSequence.read);
 
   if (read === null) {
-    return { html: "", source: "", text: "" };
+    return { files: [], html: "", source: "", text: "" };
   }
 
   const { contents } = read;
 
   const { html, text } = await clipboardContent(contents);
 
-  const source = await copySource(
-    contents.map((entry) => ({
-      getType: async (type: string) =>
-        await Promise.resolve(entry[type] ?? new Blob([])),
-      types: Object.keys(entry),
-    }))
-  ).catch(() => "");
+  const entries = contents.map((entry) => ({
+    getType: async (type: string) =>
+      await Promise.resolve(entry[type] ?? new Blob([])),
+    types: Object.keys(entry),
+  }));
 
-  return { html, source, text };
+  const source = await copySource(entries).catch(() => "");
+  const files = await copiedFilePaths(entries).catch(() => []);
+
+  return { files, html, source, text };
 };
 
 /** Opens the chat or page an item came from in its desktop app, else (macOS only) just brings the app forward. */
@@ -413,7 +475,8 @@ const openInApp = async (
 
   // Reads ChatGPT's session index in ~/.codex only when the user allowed chat lookups.
   const lookups = gatedLookups(chatLookups, {
-    chatGptLink: chatGptThreadLink,
+    // The title is a saved one, not a caption: an older build's names the thread as it is.
+    chatGptLink: async (title) => await chatGptThreadLink(title, false),
     t3Title: t3ThreadTitle,
   });
 
@@ -434,9 +497,9 @@ const openInApp = async (
   }
 };
 
-/** The note a new window link starts as: the windows' titles, which the user can then edit. */
+/** The note a new window link starts as: the windows' names, as details shows them, which the user can then edit. */
 const linkText = (windows: readonly WindowRef[]): string =>
-  windows.map((window) => window.title ?? window.app ?? "Window").join(" · ");
+  windows.map(windowName).join(" · ");
 
 /** Pages with a menu open, which then take every key themselves (src/renderer/lib/menu-keys.ts). */
 const menus = createMenuOpenTracker<WebContents>();
@@ -502,10 +565,6 @@ const itemAddresses = (
 
   const page = item.context?.url ?? null;
 
-  if (item.kind !== "text") {
-    return page === null ? [] : [page];
-  }
-
   const written =
     asked !== undefined && item.text.includes(asked) ? [asked] : [];
 
@@ -519,6 +578,15 @@ const itemAddresses = (
 const pad = (value: number): string => String(value).padStart(2, "0");
 
 /** Named like the system names its own: "Screenshot 2026-10-23 at 21.03.46.png" on macOS, "Screenshot 2026-10-23 210346.png" on Windows. */
+/** The newest screenshot on its card, with what dragging it out needs. */
+interface CardShot extends Shot {
+  /** The name the system saved the screenshot under, else Screenshot.png: the card's drag hands out a PNG named after it. A Windows snip can get its file after its card. */
+  name: string;
+  readonly image: NativeImage;
+  /** Names its picture for the card's page, and for no other. */
+  readonly token: string;
+}
+
 const screenshotFileName = (when: Date): string => {
   const day = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`;
   const time = [when.getHours(), when.getMinutes(), when.getSeconds()].map(pad);
@@ -527,6 +595,9 @@ const screenshotFileName = (when: Date): string => {
     ? `Screenshot ${day} at ${time.join(".")}.png`
     : `Screenshot ${day} ${time.join("")}.png`;
 };
+
+/** What an attached screenshot is called: as the system names a screenshot's file now, without its extension. */
+const shotName = (): string => path.parse(screenshotFileName(new Date())).name;
 
 /** A path in the folder that no file has yet: " 2", " 3"… before the extension when the name is taken. */
 const freePath = async (folder: string, name: string): Promise<string> => {
@@ -555,6 +626,20 @@ const setTimer = (run: () => void, ms: number): (() => void) => {
   return () => {
     clearTimeout(timer);
   };
+};
+
+/** The window in front as a watch reads it, null when it is Inset's own or none; with `address`, its page too. */
+const probeFront = async (
+  address: boolean,
+  chatLookups: boolean
+): Promise<FrontRead | null> => {
+  const front = await frontWindow(
+    address ? { chatLookups, page: true } : { address: false, chatLookups }
+  );
+
+  return front.own || front.context === null
+    ? null
+    : { bounds: front.bounds, source: front.context };
 };
 
 const exists = async (file: string): Promise<boolean> => {
@@ -641,11 +726,10 @@ const start = async (): Promise<void> => {
     (await exists(path.join(dataDir, "shelf.json"))) ||
     (await exists(path.join(dataDir, "settings.json")));
 
+  const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
+
   const store = await openShelfStore(dataDir, {
-    fs:
-      e2eEnv("INSET_FAIL_NEXT_WRITE") === "1"
-        ? failNextWrite(nodeStoreFs)
-        : nodeStoreFs,
+    fs: failWrite > 0 ? failNextWrite(nodeStoreFs, failWrite) : nodeStoreFs,
     newSectionId: () => SectionIdSchema.parse(randomUUID()),
     now: () => new Date(),
   });
@@ -775,8 +859,18 @@ const start = async (): Promise<void> => {
   await tutorial.load();
 
   const staging = createDragStaging(app.getPath("temp"));
+  const clipboardStaging = createClipboardStaging(app.getPath("temp"));
+  const shotStaging = createShotStaging(app.getPath("temp"));
+  const opened = createOpenedStaging(app.getPath("temp"));
+
+  /** An entry that goes takes its dragged and its opened copies with it. */
+  const clearCopies = (id: ItemId): void => {
+    staging.clear(id);
+    opened.clear(id);
+  };
 
   staging.clear();
+  opened.clear();
 
   let tray: ShelfTray | null = null;
 
@@ -856,6 +950,38 @@ const start = async (): Promise<void> => {
   // The window the shelf last docked to, kept for when Inset itself is in front.
   let lastTarget: Rect<"screen"> | null = null;
 
+  // The window the recall pill showing now was shown for, so a click on it opens the shelf there.
+  let recalledFrom: ItemContext | null = null;
+  // Set once the shelf's IPC server exists.
+  let emitShelfView: () => void = ignore;
+
+  const shelfHere = createShelfHere({
+    changed: () => {
+      emitShelfView();
+    },
+    doc: () => controller.view().doc,
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    probe: async (address) =>
+      await probeFront(address, settings.current().chatLookups),
+    setTimer,
+    visible: () => shelf.isVisible(),
+  });
+
+  const home = app.getPath("home");
+
+  /** What the shelf's page is shown: the shelf, what is from the window beside it, the home folder paths show from, the editors whose items open, and whether a chat is looked up by its title. */
+  const pageView = () => {
+    const view = controller.view();
+
+    return {
+      ...view,
+      chatLookups: settings.current().chatLookups,
+      editors: EDITORS,
+      here: shelfHere.here(),
+      home,
+    };
+  };
+
   /**
    * Docks to the window in front, read before the shelf takes any focus.
    * After a capture or a drawing, Inset's own window is in front: the shelf
@@ -868,6 +994,9 @@ const start = async (): Promise<void> => {
 
     // From the notification area, the window in front is a part of the taskbar.
     if (options.dock === false) {
+      // No window to be from: the last opening's window must not name a note typed now.
+      shelfHere.opened(null);
+      emitShelfView();
       shelf.show(null);
 
       if (offersUpdate) {
@@ -877,7 +1006,12 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    const front = await frontWindow();
+    const front = await frontWindow({
+      chatLookups: settings.current().chatLookups,
+    });
+
+    shelfHere.opened(front.own ? null : front.context);
+    emitShelfView();
 
     if (front.bounds !== null) {
       lastTarget = front.bounds;
@@ -929,7 +1063,31 @@ const start = async (): Promise<void> => {
   });
 
   const toast = createToastWindow({
+    openShelf: (item) => {
+      void (async () => {
+        await showShelf();
+
+        if (item !== null) {
+          controller.focus(item);
+        }
+      })();
+    },
+    // The click made the pill, or nothing, the window in front: the shelf opens at the place the pill was shown for.
+    openRecall: ({ ids, label, window }) => {
+      shelfHere.recalled(recalledFrom, { ids, label });
+      emitShelfView();
+
+      if (window !== null) {
+        lastTarget = window;
+      }
+
+      shelf.show(lastTarget);
+    },
     preload: preloadPath("toast"),
+    recallEnded: (place, how) => {
+      // oxlint-disable-next-line no-use-before-define -- recall watches input, so it is made with the key monitor.
+      recall.ended(place, how);
+    },
     url: pageUrl("toast"),
   });
 
@@ -1000,6 +1158,37 @@ const start = async (): Promise<void> => {
     );
   };
 
+  /**
+   * Says where something was saved while the shelf is hidden, once the disk
+   * holds it; says why not when it doesn't. A click on it opens the shelf at
+   * that item.
+   */
+  const noticeSaved = (
+    sectionId: SectionId | undefined,
+    item: ItemId | null
+  ): void => {
+    const saved = savedNotice({
+      item,
+      title: `Saved to ${sectionNameFor(sectionId)}`,
+      written: withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      ),
+    });
+
+    void (async () => {
+      const notice = await saved;
+
+      e2eLog("noticeSent", {
+        text: notice.title,
+        tone: notice.tone,
+        via: "toast",
+      });
+
+      toast.send(notice);
+    })();
+  };
+
   let screenshotContents: WebContents | null = null;
 
   const archiveWindow = createArchiveWindow({
@@ -1043,6 +1232,8 @@ const start = async (): Promise<void> => {
 
   const archiveView = (): ArchiveView => ({
     doc: controller.view().doc,
+    editors: EDITORS,
+    home,
     initialQuery: archiveQuery,
   });
 
@@ -1068,59 +1259,329 @@ const start = async (): Promise<void> => {
   captureContents = captureWindow.webContents;
   menus.watch(captureWindow.webContents, captureWindow.dialogParent);
 
-  // The newest screenshot, held in memory for its card: the file may be moved or deleted meanwhile.
-  let shot: {
-    readonly seq: number;
-    readonly token: string;
-    readonly image: NativeImage;
-    readonly png: Uint8Array;
-    readonly file: string | null;
-  } | null = null;
+  // Set once the shelf's IPC server exists; a toast in the shelf, or the native one while it is hidden. `show`: the item the shelf's toast offers to show from open details.
+  let notify: (message: string, tone?: NoticeTone, show?: ItemId) => void = (
+    message,
+    tone = "done"
+  ) => {
+    e2eLog("noticeSent", { text: message, tone, via: "toast" });
+    toast.send({ title: message, tone, type: "notified" });
+  };
 
-  let shotSeq = 0;
+  /** Where main may look for a code item's file with no chance of a system prompt (src/main/quiet-disk.ts). */
+  const codeDisk = quietDisk({ home });
 
-  // Until when a screenshot taken from Quick Capture is still being saved: its file, on Windows, is no card.
-  let cardsHeldUntil = 0;
+  /** Opens a code item's file in the editor it came from (src/main/open-code.ts), at the line its words are on now. */
+  const openCodeItem = async (
+    name: string | null,
+    place: CodePlace,
+    text: string | null
+  ): Promise<void> => {
+    await openCode(name, place, text, EDITORS, {
+      bringForward: async (address) => {
+        const editor = await app.getApplicationInfoForProtocol(address);
 
-  const screenshots = createScreenshotWatcher((image, file) => {
-    if (
-      !settings.current().screenshotCards ||
-      Date.now() < cardsHeldUntil ||
-      screenshotCard.isCaptioned()
-    ) {
+        openAppAt(editor.path);
+      },
+      fileIsThere: async (file) => await fileIsThere(file, codeDisk),
+      lineOf: async (file, captured) =>
+        await lineInFile(file, captured, codeDisk),
+      notify: (message) => {
+        notify(message, "failed");
+      },
+      onNetwork: async (file) => isMac && (await onNetworkMount(file)),
+      open: async (address) => {
+        await shell.openExternal(address);
+      },
+      registered: (address) =>
+        app.getApplicationNameForProtocol(address) !== "",
+      reveal: (file) => {
+        shell.showItemInFolder(file);
+      },
+    });
+  };
+
+  /**
+   * Opens where an item came from, or a link in it. Run only through
+   * `contained`: a step here may throw or reject.
+   */
+  const openSource = async (id: ItemId, url?: string): Promise<void> => {
+    const item = controller.item(id);
+    const context = item?.context ?? null;
+
+    // An item from a code editor opens its file there again, by an address only main builds.
+    if (url === undefined && context !== null && context.code !== null) {
+      await openCodeItem(context.app, context.code, item?.text ?? null);
+
       return;
     }
 
-    shotSeq += 1;
-    shot = {
-      file,
+    const fromApp = openingApp(context, isMac, EDITORS);
+
+    // With chat lookups off no thread is looked up: the item's page opens below, when it has one.
+    const threadTitle =
+      url === undefined
+        ? chatGptTitleToFind(
+            context,
+            isMac,
+            settings.current().chatLookups,
+            EDITORS
+          )
+        : null;
+
+    if (threadTitle !== null) {
+      await openThreadByTitle(threadTitle, context?.url ?? null, {
+        // Strict, as for a caption: a title that names two threads opens neither. ChatGPT's session index is read only when the user allowed chat lookups.
+        find: async (title) =>
+          await gatedLookups(settings.current().chatLookups, {
+            chatGptLink: async (caption) =>
+              await chatGptThreadLink(caption, true),
+            t3Title: t3ThreadTitle,
+          }).chatGptLink(title),
+        open: async (address) => {
+          await shell.openExternal(address);
+        },
+        registered: (address) =>
+          isAppLink(address) &&
+          app.getApplicationNameForProtocol(address) !== "",
+      });
+
+      return;
+    }
+
+    // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
+    if (url === undefined && fromApp !== null) {
+      await openInApp(fromApp, context, settings.current().chatLookups);
+
+      return;
+    }
+
+    // Only the item's own page or a link in it opens, and only as a web page (http or https).
+    const target =
+      url === undefined
+        ? (context?.url ?? null)
+        : itemAddresses(item, url).find((known) => known === url);
+
+    if (target !== undefined && target !== null && isPageAddress(target)) {
+      await shell.openExternal(target);
+    }
+  };
+
+  // Pictures and files attached to an item after capture (attachments.ts).
+  const attachments = createAttachments({
+    apply: (op) => controller.apply(op),
+    clipboard: async () => {
+      const upload = await readClipboardUpload();
+
+      if (upload?.kind !== "png") {
+        return upload;
+      }
+
+      const image = decoded(
+        nativeImage.createFromBuffer(Buffer.from(upload.png))
+      );
+
+      return image === null ? null : { image, kind: "image" };
+    },
+    copyAttachment: store.copyAttachment,
+    decodeImage: (bytes) =>
+      decoded(nativeImage.createFromBuffer(Buffer.from(bytes))),
+    deleteAttachment: store.deleteAttachment,
+    isCopied: (file) =>
+      clipboardStaging.contains(file) || opened.contains(file),
+    isStaged: staging.contains,
+    item: controller.item,
+    newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),
+    now: () => new Date(),
+    readImage: (file) => decoded(nativeImage.createFromPath(file)),
+    stat: async (file) => {
+      const info = await stat(file);
+
+      return { isFile: info.isFile(), size: info.size };
+    },
+    writeAttachment: async (png) => await store.writeAttachment(png),
+  });
+
+  /** Makes the card's screenshot an entry with the composer's words, in its section or the one new entries go to, its picture named "Screenshot"; the trials' log and the tutorial's screenshot step hear of it. */
+  const addShotItem = (image: ShelfImage, caption: ShotCaption) => {
+    const attachment: AttachedImage = {
+      addedAt: new Date().toISOString(),
+      id: AttachmentIdSchema.parse(randomUUID()),
       image,
-      png: image.toPNG(),
-      seq: shotSeq,
-      token: randomUUID().replaceAll("-", ""),
+      kind: "image",
+      name: ENTRY_KIND.screenshot,
+      pins: [],
     };
 
-    const { height, width } = image.getSize();
+    const id = controller.apply({
+      attachments: [attachment],
+      context: null,
+      sectionId: caption.sectionId,
+      text: caption.note,
+      type: "addAttached",
+      via: "screenshot",
+    });
 
-    screenshotCard.show(
-      {
-        ...captureSections(),
-        heightPx: height,
-        imageUrl: insetUrl.shot(shot.token),
-        seq: shotSeq,
-        shortcuts: addMenuShortcuts(),
-        widthPx: width,
-      },
-      shelf.bounds()
+    if (id === null) {
+      return null;
+    }
+
+    e2eLog("itemAdded", { attachments: 1, itemId: id, via: "screenshot" });
+    tutorial.complete(SHELF_TASK_IDS.screenshot);
+
+    return { attachment: attachment.id, item: id };
+  };
+
+  /** The screenshot attached to an item, named as the system names a screenshot. */
+  const attachShotTo = (image: ShelfImage, id: ItemId) =>
+    attachResult(
+      attachments.attachTo(id, [{ image, kind: "image", name: shotName() }])
     );
-    e2eLog("screenshotShown");
-  }, clipboardSequence.read);
+
+  /** The section an item is in, as a notice names it. */
+  const sectionName = (id: ItemId): string => {
+    const { doc } = controller.view();
+    const sectionId = controller.item(id)?.sectionId ?? doc.activeSectionId;
+
+    return (
+      doc.sections.find((section) => section.id === sectionId)?.name ??
+      "the shelf"
+    );
+  };
+
+  /**
+   * The card's screenshot is saved to `to`: a notice says where it is, by
+   * the section's name or the item's words, and offers to show a new item
+   * from open details. A drop on an item also ends the tutorial's
+   * screenshot step here; Add to Shelf ended it when its row was made.
+   */
+  const shotAdded = (to: ShotSaveTo, id: ItemId): void => {
+    if (to === "shelf") {
+      notify(`Added to ${sectionName(id)}`, "done", id);
+
+      return;
+    }
+
+    const item = controller.item(id);
+
+    tutorial.complete(SHELF_TASK_IDS.screenshot);
+    notify(
+      item === undefined
+        ? "Added to the item"
+        : `Added to “${excerpt(itemText(item))}”`
+    );
+  };
+
+  /** The card's own add saved its screenshot: the visible shelf shows a new row, or keeps open details, and a notice says where it is. */
+  const shotLanded = (to: ShotSaveTo, id: ItemId): void => {
+    if (to === "shelf" && shelf.isVisible()) {
+      controller.focus(id, { keepDetails: true });
+    }
+
+    shotAdded(to, id);
+  };
+
+  const shotSaves = createShotSaves<CardShot>({
+    addItem: addShotItem,
+    apply: (op) => {
+      controller.apply(op);
+    },
+    attach: attachShotTo,
+    card: {
+      hide: screenshotCard.hide,
+      holdForSave: screenshotCard.holdForSave,
+      isVisible: screenshotCard.isVisible,
+      show: (view) => {
+        screenshotCard.show(
+          { ...view, ...captureSections(), shortcuts: addMenuShortcuts() },
+          shelf.bounds()
+        );
+      },
+      update: screenshotCard.update,
+      view: screenshotCard.view,
+    },
+    doc: () => controller.snapshot().doc,
+    dropPicture: (file) => {
+      void store.deleteAttachment(file);
+    },
+    imageUrl: (current) => insetUrl.shot(current.token),
+    item: controller.item,
+    notify: (message, tone) => {
+      notify(message, tone);
+    },
+    comesBack: controller.comesBack,
+    onWrite: controller.onWrite,
+    persisted: async () =>
+      await controller.persisted(controller.snapshot().rev),
+    refusal: (id) => {
+      const state = controller.copyState([id], controller.snapshot().doc);
+
+      return state.kind === "failed" ? state.message : null;
+    },
+    saved: shotAdded,
+    scale: () =>
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).scaleFactor,
+    setTimer,
+    stored: controller.stored,
+    writePicture: async (png) => await store.writeAttachment(png),
+  });
+
+  let shotSeq = 0;
+
+  // Until when a screenshot taken from Quick Capture is still being saved: its snip, on Windows, is no card.
+  let cardsHeldUntil = 0;
+
+  const screenshots = createScreenshotWatcher({
+    onSaved: (image, file) => {
+      const shot = shotSaves.shot();
+
+      // The card stays as it is, with whatever the user did with it; only a drag out of it is named anew.
+      if (shot?.image === image) {
+        shot.name = path.basename(file);
+      }
+    },
+    onScreenshot: (image, file) => {
+      if (
+        !settings.current().screenshotCards ||
+        Date.now() < cardsHeldUntil ||
+        screenshotCard.isCaptioned()
+      ) {
+        return;
+      }
+
+      shotSeq += 1;
+
+      const { height, width } = image.getSize();
+
+      shotSaves.show({
+        heightPx: height,
+        image,
+        name: file === null ? "Screenshot.png" : path.basename(file),
+        png: image.toPNG(),
+        seq: shotSeq,
+        token: randomUUID().replaceAll("-", ""),
+        widthPx: width,
+      });
+
+      const bounds = screenshotCard.bounds();
+
+      e2eLog("screenshotShown", {
+        bounds,
+        workArea: screen.getDisplayMatching(bounds).workArea,
+      });
+    },
+    sequence: clipboardSequence.read,
+  });
 
   handleInsetProtocol({
     // Only images are shown in the shelf; other attached files are never served to a page.
     attachmentFile: (file) =>
       file.endsWith(".png") ? store.attachmentPath(file) : null,
-    shot: (token) => (shot !== null && shot.token === token ? shot.png : null),
+    shot: (token) => {
+      const shot = shotSaves.shot();
+
+      return shot !== null && shot.token === token ? shot.png : null;
+    },
     rendererRoot: rendererRoot(),
   });
 
@@ -1137,12 +1598,83 @@ const start = async (): Promise<void> => {
     toItem: (data) => new ClipboardItem(data),
   });
 
-  // Set once the shelf's IPC server exists; a toast in the shelf, or the native one while it is hidden.
-  let notify: (message: string, tone?: NoticeTone) => void = (
-    message,
-    tone = "done"
-  ) => {
-    toast.show(message, tone);
+  /**
+   * Says how adding went, as Double Shift does: once the disk holds what was
+   * added, and naming each file that couldn't be added and why.
+   */
+  const noticeAdded = async (
+    added: number,
+    tried: number,
+    problems: readonly string[],
+    noun: "file" | "picture" = "file"
+  ): Promise<AddedNotice> => {
+    if (added > 0) {
+      const written = await withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      );
+
+      if (!written.ok) {
+        notify(written.message, "failed");
+
+        return { headline: written.message, reasons: [], tone: "failed" };
+      }
+    }
+
+    const notice = addedNotice(added, tried, problems, noun);
+
+    notify(noticeText(notice), notice.tone);
+
+    return notice;
+  };
+
+  /**
+   * Adds files in the order given, as entries of up to 12 each; the last
+   * entry made is shown, and a notice says how it went. Fails, naming each
+   * file that couldn't be added, when any couldn't. `added` counts the files
+   * the shelf took, and `notice` is what the user was told, null when there
+   * was nothing to add.
+   */
+  const addFiles = async (
+    paths: readonly string[]
+  ): Promise<
+    ActionResult & {
+      readonly added: number;
+      readonly notice: AddedNotice | null;
+    }
+  > => {
+    const { added, entries, problems, tried } =
+      await attachments.newEntries(paths);
+
+    const last = entries.at(-1);
+
+    if (last !== undefined) {
+      e2eLog("itemAdded", {
+        attachments: controller.item(last)?.attachments.length ?? 0,
+        itemId: last,
+        via: "added",
+      });
+      controller.focus(last);
+    }
+
+    const notice = tried > 0 ? await noticeAdded(added, tried, problems) : null;
+
+    return problems.length === 0
+      ? { added, notice, ok: true }
+      : { added, message: problems.join(" "), notice, ok: false };
+  };
+
+  /** Files selected in Explorer or Finder are saved as dropping them on the shelf would; resolves to the notice the user was told. */
+  const saveSelectedFiles = async (
+    paths: readonly string[]
+  ): Promise<AddedNotice | null> => {
+    const { added, notice } = await addFiles(paths);
+
+    if (added > 0) {
+      tutorial.complete(SHELF_TASK_IDS.doubleShift);
+    }
+
+    return notice;
   };
 
   const keyMonitor = createKeyMonitor();
@@ -1312,7 +1844,7 @@ const start = async (): Promise<void> => {
     pendingCapture = null;
   };
 
-  /** Saves a picture as an image item: pasted into Quick Capture, or taken from it. */
+  /** Saves a picture as an entry that holds it, with the note as its words: pasted into Quick Capture, or taken from it. */
   const saveImageItem = async ({
     image,
     note,
@@ -1328,18 +1860,25 @@ const start = async (): Promise<void> => {
     const file = await store.writeAttachment(image.toPNG());
 
     const id = controller.apply({
+      attachments: [
+        {
+          addedAt: new Date().toISOString(),
+          id: AttachmentIdSchema.parse(randomUUID()),
+          image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
+          kind: "image",
+          name: via === "paste" ? PASTED_NAME : ENTRY_KIND.screenshot,
+          pins: [],
+        },
+      ],
       context: null,
-      image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
-      note,
-      pins: [],
       sectionId,
-      source: null,
-      type: "addImage",
+      text: note,
+      type: "addAttached",
       via,
     });
 
     if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via });
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via });
     }
 
     return id;
@@ -1395,7 +1934,7 @@ const start = async (): Promise<void> => {
     const message =
       "Screenshots need Screen Recording access. Allow Inset Shelf in System Settings, then reopen the app.";
 
-    toast.show(message, "failed");
+    toast.send({ title: message, tone: "failed", type: "notified" });
 
     return { message, ok: false };
   };
@@ -1470,7 +2009,7 @@ const start = async (): Promise<void> => {
             await showShelf();
             controller.focus(saved);
           } else {
-            toast.show(`Saved to ${sectionNameFor(sectionId)}`, "done", saved);
+            noticeSaved(sectionId, saved);
           }
         } catch (error) {
           // The picture is saved; only showing it failed.
@@ -1495,7 +2034,7 @@ const start = async (): Promise<void> => {
         reopenAfterShot(from.stash, message);
       } else if (message !== "") {
         // Nothing on screen to carry it: the shortcut alone started this.
-        toast.show(message, "failed");
+        toast.send({ title: message, tone: "failed", type: "notified" });
       }
 
       return { message, ok: false };
@@ -1505,28 +2044,29 @@ const start = async (): Promise<void> => {
     }
   };
 
-  const onDoubleTap = async (): Promise<void> => {
-    e2eLog("doubleTap");
-
-    if (capturingSelection) {
-      return;
-    }
-
+  /** Double Shift over one of Inset's own windows: Quick Capture or the shelf hides, the screenshot card ignores it. True when it was. */
+  const tapOverOwnWindow = (): boolean => {
     if (captureWindow.isFocused()) {
       pendingCapture = null;
       captureWindow.hide({ returnFocus: true });
 
-      return;
-    }
-
-    if (screenshotCard.isFocused()) {
-      return;
+      return true;
     }
 
     // Inside the shelf, double Shift only hides it: copying would capture Inset's own text.
     if (shelf.isFocused()) {
       shelf.hide();
 
+      return true;
+    }
+
+    return screenshotCard.isFocused();
+  };
+
+  const onDoubleTap = async (): Promise<void> => {
+    e2eLog("doubleTap");
+
+    if (capturingSelection || tapOverOwnWindow()) {
       return;
     }
 
@@ -1540,20 +2080,17 @@ const start = async (): Promise<void> => {
 
     try {
       const capture = captureSelection({
-        clear: () => {
-          gate.clearForSelection();
-        },
         copy: keyMonitor.copy,
         content: clipboardContent,
         front: frontWindowId,
         unchanged: stillHolds,
         holds: holdsAgainIn,
         readSelection,
-        restore: gate.restore,
         snapshot: snapshotClipboard,
         now: () => performance.now(),
         readable: readableClipboard,
         same: sameClipboard,
+        turn: gate.selectionTurn,
         wait: delay,
       });
 
@@ -1576,12 +2113,7 @@ const start = async (): Promise<void> => {
 
       const result = await capture;
 
-      e2eLog("selection", {
-        busy: result.kind === "busy",
-        restored: result.restored,
-        text: result.kind === "text" ? result.text : "",
-        unchecked: result.unchecked,
-      });
+      e2eLog("selection", selectionEvent(result));
 
       const problem = selectionProblem(result);
 
@@ -1604,15 +2136,35 @@ const start = async (): Promise<void> => {
         controller.setStatus({ problem });
       }
 
-      if (result.kind === "busy") {
+      /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
+      const warn = (shown: AddedNotice | null): void => {
+        const warning = warningToUser(result, shelf.isVisible(), shown);
+
+        if (warning !== null) {
+          notify(warning.message, warning.tone);
+        }
+      };
+
+      if (result.kind === "busy" || result.kind === "superseded") {
         return;
       }
 
       if (result.kind === "none") {
+        // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
+        warn(null);
         openCapture(null);
 
         return;
       }
+
+      if (result.kind === "files") {
+        warn(await saveSelectedFiles(result.paths));
+
+        return;
+      }
+
+      // Quick Capture saves it later: with the shelf hidden, a clipboard problem is told now, not left in the banner.
+      warn(null);
 
       const { context } = await front;
 
@@ -1743,6 +2295,47 @@ const start = async (): Promise<void> => {
     return { ok: true };
   };
 
+  // Context recall: the front window, read after a click or shortcut settles, and a pill when open items came from it.
+  const recall = createContextRecall({
+    // Any Inset window showing, the pill included, or a capture running.
+    busy: () =>
+      capturingSelection ||
+      BrowserWindow.getAllWindows().some((window) => window.isVisible()),
+    doc: () => controller.view().doc,
+    // Without Screen Recording or Accessibility nothing in front can be read.
+    enabled: () =>
+      settings.current().recall &&
+      (process.platform !== "darwin" ||
+        systemPreferences.getMediaAccessStatus("screen") === "granted" ||
+        systemPreferences.isTrustedAccessibilityClient(false)),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    now: () => Date.now(),
+    probe: async (address) =>
+      await probeFront(address, settings.current().chatLookups),
+    setTimer,
+    show: ({ source, ...recalled }) => {
+      const before = toast.view()?.seq;
+
+      toast.send({ ...recalled, type: "recalled" });
+
+      if (toast.view()?.seq !== before) {
+        recalledFrom = source;
+        e2eLog("recallShown", { count: recalled.ids.length });
+      }
+    },
+  });
+
+  keyMonitor.onActivity((kind) => {
+    // Typing hides a recall pill.
+    if (kind !== "pointer") {
+      toast.send({ type: "keyDown" });
+    }
+
+    recall.activity(kind);
+    shelfHere.activity(kind);
+  });
+  recall.sync();
+
   let keysRunning = false;
 
   /** Double Shift starts once Accessibility is granted. */
@@ -1759,145 +2352,61 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Reads one added file into an operation, or says why it can't be added. */
-  const prepareFile = async (
-    filePath: string
-  ): Promise<MainOp | { readonly problem: string }> => {
-    const added = classifyAddedFile(filePath);
+  /** A picture pasted or dropped in without a file (copied from a page) becomes an entry that holds it. */
+  const pasteImage = async (bytes: Uint8Array): Promise<void> => {
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes));
 
-    try {
-      const info = await stat(filePath);
-
-      if (!info.isFile()) {
-        return { problem: `${added.name} is a folder, not a file.` };
-      }
-
-      if (info.size > ADDED_FILE_MAX_BYTES) {
-        return { problem: `${added.name} is larger than 200 MB.` };
-      }
-
-      const image =
-        added.kind === "image" ? nativeImage.createFromPath(filePath) : null;
-
-      if (image !== null && !image.isEmpty()) {
-        const { height, width } = image.getSize();
-
-        return {
-          context: null,
-          image: {
-            file: await store.writeAttachment(image.toPNG()),
-            heightPx: height,
-            pixelsPerDip: 1,
-            widthPx: width,
-          },
-          pins: [],
-          source: null,
-          type: "addImage",
-          via: "paste",
-        };
-      }
-
-      return {
-        context: null,
-        file: {
-          bytes: info.size,
-          name: added.name,
-          stored: await store.copyAttachment(filePath, added.extension),
-        },
-        type: "addFile",
-      };
-    } catch {
-      return { problem: `${added.name} couldn’t be read.` };
-    }
-  };
-
-  /** Adds files in the order given and reports the last added item alongside the result. */
-  const addFilePaths = async (
-    paths: readonly string[]
-  ): Promise<{
-    readonly lastId: ItemId | null;
-    readonly result: ActionResult;
-  }> => {
-    // A file dragged out of the shelf and dropped back in is already there.
-    const outside = paths.filter(
-      (filePath) => isLocalAbsolutePath(filePath) && !staging.contains(filePath)
-    );
-
-    const prepared = await Promise.all(outside.map(prepareFile));
-    let lastId: ItemId | null = null;
-
-    for (const op of prepared) {
-      if (!("problem" in op)) {
-        lastId = controller.apply(op) ?? lastId;
-      }
-    }
-
-    if (lastId !== null) {
-      e2eLog("itemAdded", { itemId: lastId, kind: "file", via: "added" });
-    }
-
-    const problems = prepared.flatMap((op) =>
-      "problem" in op ? [op.problem] : []
-    );
-
-    return {
-      lastId,
-      result:
-        problems.length === 0
-          ? { ok: true }
-          : { message: problems.join(" "), ok: false },
-    };
-  };
-
-  /** Adds files in the order given; the last one added is shown. */
-  const addFiles = async (paths: readonly string[]): Promise<ActionResult> => {
-    const { lastId, result } = await addFilePaths(paths);
-
-    if (lastId !== null) {
-      controller.focus(lastId);
-    }
-
-    return result;
-  };
-
-  /** Drags an image (with its pin drawn in) or a file out of a window as a named file. */
-  const dragOut = async (id: ItemId, contents: WebContents): Promise<void> => {
-    const item = controller.item(id);
-
-    if (item?.kind === "file") {
-      const stored = store.attachmentPath(item.file.stored);
-
-      if (stored !== null) {
-        try {
-          const file = staging.copy(id, item.file.name, stored);
-
-          contents.startDrag({
-            file,
-            icon: await app.getFileIcon(file, { size: "normal" }),
-          });
-        } catch (error) {
-          console.warn("Could not stage the dragged file.", error);
-        }
-      }
+    if (image.isEmpty()) {
+      await noticeAdded(0, 1, [
+        "The pasted data is not an image Inset can read.",
+      ]);
 
       return;
     }
 
-    const file =
-      item?.kind === "image" ? store.attachmentPath(item.image.file) : null;
+    const { height, width } = image.getSize();
 
-    const exported =
-      item?.kind === "image" && file !== null ? exportImage(item, file) : null;
+    const written = await reportSaveError(async () => ({
+      file: await store.writeAttachment(image.toPNG()),
+      ok: true as const,
+    }));
 
-    if (item?.kind === "image" && exported !== null) {
-      contents.startDrag({
-        file: staging.write(id, exportFileName(item.note), exported.png),
-        icon: exported.image.resize({ width: 128 }),
-      });
+    if (!written.ok) {
+      notify(written.message, "failed");
+
+      return;
     }
+
+    const id = controller.apply({
+      attachments: [
+        {
+          addedAt: new Date().toISOString(),
+          id: AttachmentIdSchema.parse(randomUUID()),
+          image: {
+            file: written.file,
+            heightPx: height,
+            pixelsPerDip: 1,
+            widthPx: width,
+          },
+          kind: "image",
+          name: PASTED_NAME,
+          pins: [],
+        },
+      ],
+      context: null,
+      type: "addAttached",
+      via: "paste",
+    });
+
+    if (id !== null) {
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via: "paste" });
+      controller.focus(id);
+    }
+
+    await noticeAdded(id === null ? 0 : 1, 1, [], "picture");
   };
 
-  /** True when files were chosen, false on a cancel. */
+  /** True when files were chosen, false on a cancel. The added files' notice says how it went. */
   const pickFiles = async (): Promise<boolean> => {
     const openOptions: OpenDialogOptions = {
       properties: ["openFile", "multiSelections"],
@@ -1912,40 +2421,51 @@ const start = async (): Promise<void> => {
       return false;
     }
 
-    const { lastId, result } = await addFilePaths(picked.filePaths);
-
-    if (lastId !== null && shelf.isVisible()) {
-      controller.focus(lastId);
-    }
-
-    if (result.ok) {
-      const count = picked.filePaths.length;
-      const message = count === 1 ? "Added 1 file" : `Added ${count} files`;
-
-      if (shelf.isVisible()) {
-        notify(message);
-      } else {
-        toast.show(message, "done", lastId ?? undefined);
-      }
-    } else if (shelf.isVisible()) {
-      controller.setStatus({ problem: result.message });
-    } else {
-      toast.show(result.message, "failed");
-    }
+    await addFiles(picked.filePaths);
 
     return true;
   };
 
+  /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
+  const stageAttachment = (
+    id: ItemId,
+    attachment: Attachment,
+    name: string
+  ): { readonly file: string; readonly icon: NativeImage | null } | null => {
+    const folder = path.join(id, attachment.id);
+
+    if (attachment.kind === "file") {
+      const stored = store.attachmentPath(attachment.file.stored);
+
+      return stored === null
+        ? null
+        : { file: staging.copy(folder, name, stored), icon: null };
+    }
+
+    const file = store.attachmentPath(attachment.image.file);
+    const exported = file === null ? null : exportImage(attachment, file);
+
+    return exported === null
+      ? null
+      : {
+          file: staging.write(folder, name, exported.png),
+          icon: exported.image.resize({ width: 128 }),
+        };
+  };
+
   const copies = createCopyCommands({
-    exportImage: (item) => {
-      const file = store.attachmentPath(item.image.file);
-      const exported = file === null ? null : exportImage(item, file);
+    exportImage: (picture, longSideMax) => {
+      const file = store.attachmentPath(picture.image.file);
+
+      const exported =
+        file === null ? null : exportImage(picture, file, longSideMax);
 
       return exported === null
         ? null
         : { png: exported.png, widthPx: exported.image.getSize().width };
     },
     gate,
+    home,
     mac: isMac,
     onCopied: (ids, kind) => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
@@ -1972,23 +2492,32 @@ const start = async (): Promise<void> => {
         "copied",
         first === undefined
           ? { kind: "list" }
-          : { itemId: first.id, kind: first.kind }
+          : {
+              attachments: first.attachments.length,
+              itemId: first.id,
+              via: first.via,
+            }
       );
     },
-    stageFile: (item) => {
-      const stored = store.attachmentPath(item.file.stored);
+    staging: {
+      open: clipboardStaging.open,
+      settle: clipboardStaging.settle,
+      stage: async (folder, attachment, name) => {
+        if (attachment.kind === "file") {
+          const stored = store.attachmentPath(attachment.file.stored);
 
-      if (stored === null) {
-        return null;
-      }
+          return stored === null
+            ? null
+            : await clipboardStaging.copy(folder, name, stored);
+        }
 
-      try {
-        return staging.copy(item.id, item.file.name, stored);
-      } catch (error) {
-        console.warn("Could not stage the file to copy.", error);
+        const file = store.attachmentPath(attachment.image.file);
+        const exported = file === null ? null : exportImage(attachment, file);
 
-        return null;
-      }
+        return exported === null
+          ? null
+          : await clipboardStaging.write(folder, name, exported.png);
+      },
     },
   });
 
@@ -2105,8 +2634,12 @@ const start = async (): Promise<void> => {
         await showShelf();
 
         if (id !== null) {
-          e2eLog("itemAdded", { itemId: id, kind: "text", via: "windowLink" });
-          controller.focus(id, true);
+          e2eLog("itemAdded", {
+            attachments: 0,
+            itemId: id,
+            via: "windowLink",
+          });
+          controller.focus(id, { edit: true });
         }
       } else {
         controller.apply({
@@ -2174,18 +2707,23 @@ const start = async (): Promise<void> => {
   };
 
   /**
-   * Shows the shelf with the saved image; when Copy and Save could not copy,
-   * it says why there. `saving`: a new drawing copied before it reached the
-   * disk, which says so if it never does.
+   * Shows the shelf with the saved image, where it is when it shows already;
+   * when Copy and Save could not copy, it says why there, and nothing for a
+   * copy a newer one took the place of. `saving`: a new drawing copied before
+   * it reached the disk, which says so if it never does.
    */
   const showSaved = async (
-    copied: ActionResult | null,
+    copied: CopyResult | null,
     saving: Promise<WriteResult> | null = null
   ): Promise<void> => {
-    await showShelf();
+    if (!focusShelf()) {
+      await showShelf();
+    }
 
     if (copied !== null && !copied.ok) {
-      notify(copied.message, "failed");
+      if (!("superseded" in copied)) {
+        notify(copied.message, "failed");
+      }
 
       return;
     }
@@ -2199,8 +2737,7 @@ const start = async (): Promise<void> => {
 
   const drawingSaves = createDrawingSaves({
     added: (id, via) => {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via });
-      controller.focus(id);
+      e2eLog("itemAdded", { attachments: 1, itemId: id, via });
     },
     clearStaging: (id) => {
       staging.clear(id);
@@ -2224,6 +2761,21 @@ const start = async (): Promise<void> => {
     ended: () => {
       drawing.saveEnded();
     },
+    focus: (id) => {
+      controller.focus(id);
+    },
+    // The shelf hidden, Save shows it at the item as after any Annotate.
+    shotSaved: (id) => {
+      if (shelf.isVisible()) {
+        shotLanded("shelf", id);
+      } else {
+        controller.focus(id);
+      }
+    },
+    // Nothing shows the shelf then: as after Add to Shelf, the notice is the native one while it is hidden.
+    shotClosed: (id) => {
+      shotLanded("shelf", id);
+    },
     readFile: async (file) => {
       try {
         return new Uint8Array(await readFile(file));
@@ -2235,6 +2787,12 @@ const start = async (): Promise<void> => {
       void showSaved(copied, saving);
     },
     store,
+    // A new drawing attached to an item.
+    newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),
+    notify: (message) => {
+      notify(message);
+    },
+    now: () => new Date(),
   });
 
   /**
@@ -2329,6 +2887,9 @@ const start = async (): Promise<void> => {
     screenshots.stop();
     clipboardSequence.stop();
     staging.clear();
+    opened.clear();
+    // oxlint-disable-next-line no-use-before-define -- the app quits only after the card's drags are wired.
+    shotDrop.sweep();
     globalShortcut.unregisterAll();
     app.exit(0);
   };
@@ -2508,17 +3069,17 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    drawingSaves.open(null);
+    drawingSaves.open({ kind: "new" });
     drawing.open({ image: null, marks: [], pinMode: false });
   };
 
   /** Annotate on the picture the window already shows only brings it forward; other unsaved marks keep the window. True when the window is taken. */
-  const drawingTaken = (id: ItemId): boolean => {
+  const drawingTaken = (target: DrawingTarget): boolean => {
     if (!drawing.isDirty()) {
       return false;
     }
 
-    if (drawingSaves.target() === id) {
+    if (sameTarget(drawingSaves.target(), target)) {
       drawing.bringForward();
     } else {
       keepDrawing();
@@ -2527,35 +3088,50 @@ const start = async (): Promise<void> => {
     return true;
   };
 
-  /** Opens an image item to draw on, with the marks a save kept beside it to edit again. */
-  const openImage = async (id: ItemId, pinMode = false): Promise<void> => {
-    const before = controller.item(id);
+  /** An item's picture as the shelf holds it now. */
+  const pictureAt = (
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>
+  ): { readonly picture: Picture; readonly pins: readonly Pin[] } | null => {
+    const attachment = attachmentIn(
+      controller.item(target.id),
+      target.attachmentId
+    );
 
-    if (before?.kind !== "image" || drawingTaken(id)) {
-      return;
+    return attachment?.kind === "image"
+      ? { picture: attachment, pins: attachment.pins }
+      : null;
+  };
+
+  /** Opens an item's picture to draw on, with the marks a save kept beside it to edit again. False when the window stays as it was. */
+  const openPicture = async (
+    target: Extract<DrawingTarget, { readonly kind: "attachment" }>,
+    pinMode = false
+  ): Promise<boolean> => {
+    const before = pictureAt(target);
+
+    if (before === null || drawingTaken(target)) {
+      return false;
     }
 
-    const opening = await drawingSaves.opening(before);
-    const item = controller.item(id);
+    const opening = await drawingSaves.opening(before.picture);
+    const now = pictureAt(target);
 
-    // Anything can happen while the marks are read: the window and the item are checked again, as they are now.
-    if (item?.kind !== "image" || drawingTaken(id)) {
-      return;
+    // Anything can happen while the marks are read: the window and the picture are checked again, as they are now.
+    if (now === null || drawingTaken(target)) {
+      return false;
     }
 
     if (
-      item.image.file !== before.image.file ||
-      item.scene?.file !== before.scene?.file
+      now.picture.image.file !== before.picture.image.file ||
+      now.picture.scene?.file !== before.picture.scene?.file
     ) {
-      await openImage(id, pinMode);
-
-      return;
+      return await openPicture(target, pinMode);
     }
 
     const { picture } = opening;
 
-    drawingSaves.open({ id, opening });
-    e2eLog("drawingShown", { itemId: id });
+    drawingSaves.open(target, opening);
+    e2eLog("drawingShown", { itemId: target.id });
     drawing.open({
       image:
         picture === null
@@ -2566,9 +3142,262 @@ const start = async (): Promise<void> => {
               url: insetUrl.attachment(picture.file),
               widthPx: picture.widthPx,
             },
-      marks: openedMarks(opening.marks, item.pins, item.image.pixelsPerDip),
+      marks: openedMarks(
+        opening.marks,
+        now.pins,
+        now.picture.image.pixelsPerDip
+      ),
       pinMode,
     });
+
+    return true;
+  };
+
+  /** Opens an attached file in the app the system gives its kind, from a named copy in a place of its own (exports.ts createOpenedStaging): the shelf's own stays as it was added. */
+  const openAttachedFile = async (
+    id: ItemId,
+    attachment: AttachedFile
+  ): Promise<void> => {
+    const { name } = attachment.file;
+
+    const failed = (): void => {
+      notify(`Couldn’t open ${name}`, "failed");
+    };
+
+    await contained(async () => {
+      const stored = store.attachmentPath(attachment.file.stored);
+
+      const copy =
+        stored === null
+          ? null
+          : opened.copy(id, attachedFileName(attachment), stored);
+
+      // openPath says what went wrong in its answer, and throws nothing.
+      if (copy === null || (await shell.openPath(copy)) !== "") {
+        failed();
+      }
+    }, failed);
+  };
+
+  // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
+
+  /** What attaching did, once the disk holds what landed: a failed write is said with the rest. */
+  const attachedOnDisk = async (
+    outcome: AttachOutcome
+  ): Promise<AttachResult> => {
+    const result = attachResult(outcome);
+
+    if (result.attached.length === 0) {
+      return result;
+    }
+
+    const written = await withinWait(
+      controller.persisted(controller.snapshot().rev),
+      setTimer
+    );
+
+    return written.ok
+      ? result
+      : {
+          ...result,
+          message: [result.message, written.message]
+            .filter((each) => each !== null)
+            .join(" "),
+        };
+  };
+
+  /** Says what attaching to an item did: how many landed, or why not. */
+  const noticeAttached = async (
+    id: ItemId,
+    outcome: AttachOutcome
+  ): Promise<void> => {
+    const { attached, message } = await attachedOnDisk(outcome);
+
+    if (message !== null) {
+      notify(message, "failed");
+
+      return;
+    }
+
+    const item = controller.item(id);
+
+    if (attached.length > 0 && item !== undefined) {
+      const count =
+        attached.length === 1 ? "1 file" : `${attached.length} files`;
+
+      notify(`Attached ${count} to “${excerpt(itemText(item))}”`);
+    }
+  };
+
+  /** Drags one of an item's pictures or files out as a named file. */
+  const dragAttachmentOut = async (
+    id: ItemId,
+    attachmentId: AttachmentId
+  ): Promise<void> => {
+    const attachment = attachmentIn(controller.item(id), attachmentId);
+    let staged: ReturnType<typeof stageAttachment> = null;
+
+    try {
+      staged =
+        attachment === null
+          ? null
+          : stageAttachment(id, attachment, attachedFileName(attachment));
+    } catch (error) {
+      console.warn("Could not stage the dragged file.", error);
+    }
+
+    if (staged !== null) {
+      shelf.webContents.startDrag({
+        file: staged.file,
+        icon:
+          staged.icon ??
+          (await app.getFileIcon(staged.file, { size: "normal" })),
+      });
+    }
+  };
+
+  // The card's own file dropped back on the shelf goes through the card's add, so a screenshot keeps one place.
+  const shotDrop = createShotDrop({
+    addFiles,
+    added: shotLanded,
+    attachFiles: async (id, paths) =>
+      await attachedOnDisk(await attachments.attachFilesTo(id, paths)),
+    dragFailed: (why) => {
+      notify(`The screenshot couldn’t be dragged: ${why}`, "failed");
+    },
+    dropFailed: (why) => {
+      console.warn(`A drop on the shelf failed: ${why}`);
+      notify(`The drop couldn’t be finished: ${why}`, "failed");
+    },
+    dropped: (to) => {
+      e2eLog("shotDropped", { to });
+    },
+    saves: shotSaves,
+    stage: (shot, folder, name) => shotStaging.write(folder, name, shot.png),
+    unstage: (file) => {
+      try {
+        shotStaging.remove(file);
+      } catch (error) {
+        // Windows keeps a file another app has open: the router keeps its record, and the sweep at quit tries again.
+        console.warn(
+          `A dragged screenshot's copy couldn't be removed: ${errorMessage(error)}`
+        );
+      }
+    },
+  });
+
+  const attachmentHandlers = {
+    newDrawingFor: (id: ItemId): void => {
+      if (drawing.isDirty()) {
+        keepDrawing();
+
+        return;
+      }
+
+      if (controller.item(id) !== undefined) {
+        drawingSaves.open({ id, kind: "newAttachment" });
+        drawing.open({ image: null, marks: [], pinMode: false });
+      }
+    },
+    openAttachment: ({
+      attachmentId,
+      id,
+      pinMode,
+      row,
+    }: {
+      readonly attachmentId: AttachmentId;
+      readonly id: ItemId;
+      readonly pinMode: boolean;
+      readonly row?: true | undefined;
+    }): void => {
+      const attachment = attachmentIn(controller.item(id), attachmentId);
+
+      if (attachment?.kind === "file") {
+        void openAttachedFile(id, attachment);
+
+        return;
+      }
+
+      void openPicture(
+        row === true
+          ? { attachmentId, id, kind: "attachment", row }
+          : { attachmentId, id, kind: "attachment" },
+        pinMode
+      );
+    },
+    showAttachmentFile: ({
+      attachmentId,
+      id,
+    }: {
+      readonly attachmentId: AttachmentId;
+      readonly id: ItemId;
+    }): void => {
+      void contained(
+        async () => {
+          const origin = attachmentIn(
+            controller.item(id),
+            attachmentId
+          )?.origin;
+
+          if (origin === undefined) {
+            return;
+          }
+
+          await showFile(origin, {
+            foundAt,
+            notify: (message) => {
+              notify(message, "failed");
+            },
+            openFolder: async (folder) => await shell.openPath(folder),
+            reveal: (file) => {
+              shell.showItemInFolder(file);
+            },
+          });
+        },
+        () => {
+          notify("Couldn’t show this file in its folder", "failed");
+        }
+      );
+    },
+    addFilesTo: async ({
+      id,
+      paths,
+    }: {
+      readonly id: ItemId;
+      readonly paths: readonly string[];
+    }): Promise<AttachResult> => await shotDrop.onItem(id, paths),
+    pasteImageTo: async ({
+      bytes,
+      id,
+    }: {
+      readonly bytes: Uint8Array | null;
+      readonly id: ItemId;
+    }): Promise<AttachResult> =>
+      await attachedOnDisk(await attachments.pasteImageTo(id, bytes)),
+    pickFilesFor: (id: ItemId): void => {
+      void (async () => {
+        const picked = await dialog.showOpenDialog(shelf.dialogParent, {
+          properties: ["openFile", "multiSelections"],
+          title: "Attach Files",
+        });
+
+        if (!picked.canceled && picked.filePaths.length > 0) {
+          await noticeAttached(
+            id,
+            await attachments.attachFilesTo(id, picked.filePaths)
+          );
+        }
+      })();
+    },
+    startAttachmentDrag: ({
+      attachmentId,
+      id,
+    }: {
+      readonly attachmentId: AttachmentId;
+      readonly id: ItemId;
+    }): void => {
+      void dragAttachmentOut(id, attachmentId);
+    },
   };
 
   const openItemLink = ({
@@ -2578,29 +3407,14 @@ const start = async (): Promise<void> => {
     readonly id: ItemId;
     readonly url?: string;
   }): void => {
-    const item = controller.item(id);
-    const fromApp = openingApp(item?.context ?? null, isMac);
-
-    // An item from a desktop app (ChatGPT, Claude…) opens there again, at its chat or page when the app has a link for it.
-    if (url === undefined && fromApp !== null) {
-      void openInApp(
-        fromApp,
-        item?.context ?? null,
-        settings.current().chatLookups
-      );
-
-      return;
-    }
-
-    // Only the item's own page or a link in it opens, and only as a web page (http or https).
-    const target =
-      url === undefined
-        ? (item?.context?.url ?? null)
-        : itemAddresses(item, url).find((known) => known === url);
-
-    if (target !== undefined && target !== null && isPageAddress(target)) {
-      void shell.openExternal(target);
-    }
+    void contained(
+      async () => {
+        await openSource(id, url);
+      },
+      () => {
+        notify("Couldn’t open where this item came from", "failed");
+      }
+    );
   };
 
   const reopenItemWindows = ({
@@ -2647,11 +3461,11 @@ const start = async (): Promise<void> => {
         controller.apply(op);
 
         if (op.type === "remove") {
-          staging.clear(op.id);
+          clearCopies(op.id);
         }
 
         for (const id of emptied) {
-          staging.clear(id);
+          clearCopies(id);
         }
       },
       close: () => {
@@ -2689,16 +3503,17 @@ const start = async (): Promise<void> => {
   const shelfServer = serveContract(
     shelfContract,
     {
-      addFiles: async (paths) => await addFiles(paths),
+      ...attachmentHandlers,
+      addFiles: shotDrop.onShelf,
       apply: (op) => {
-        controller.apply(op);
+        controller.apply(op.type === "compose" ? shelfHere.typed(op) : op);
 
         if (op.type === "toggleDone" && controller.item(op.id)?.done === true) {
           tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
         }
 
         if (op.type === "remove") {
-          staging.clear(op.id);
+          clearCopies(op.id);
         }
       },
       attachFiles: () => {
@@ -2727,7 +3542,7 @@ const start = async (): Promise<void> => {
       drafts: pageSettle.setDrafts,
       settled: pageSettle.answered,
       getTutorial: () => tutorial.view(HOME_PAGE),
-      getView: () => controller.view(),
+      getView: () => pageView(),
       gettingStarted: () => {
         tutorial.showChecklist();
       },
@@ -2736,6 +3551,9 @@ const start = async (): Promise<void> => {
       },
       menuOpen: (open) => {
         menus.set(shelf.webContents, open);
+      },
+      noticeShown: ({ message, tone }) => {
+        e2eLog("noticeShown", { text: message, tone, via: "shelf" });
       },
       getShortcuts: shortcutsView,
       recordingShortcut: (on) => {
@@ -2761,12 +3579,6 @@ const start = async (): Promise<void> => {
       },
       newDrawing,
       openHelp,
-      openImage: (id) => {
-        void openImage(id);
-      },
-      openPins: (id) => {
-        void openImage(id, true);
-      },
       setUpDoubleShift: () => {
         // oxlint-disable-next-line no-use-before-define -- the onboarding is made once the quit path it reopens through exists.
         onboarding.open("accessibility");
@@ -2778,34 +3590,8 @@ const start = async (): Promise<void> => {
       openSettings: () => {
         settingsWindow.open();
       },
-      pasteImage: async (bytes) => {
-        const image = nativeImage.createFromBuffer(Buffer.from(bytes));
-
-        if (image.isEmpty()) {
-          return {
-            message: "The pasted data is not an image Inset can read.",
-            ok: false,
-          };
-        }
-
-        const { height, width } = image.getSize();
-        const file = await store.writeAttachment(image.toPNG());
-
-        const id = controller.apply({
-          image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
-          pins: [],
-          source: null,
-          type: "addImage",
-          via: "paste",
-          context: null,
-        });
-
-        if (id !== null) {
-          e2eLog("itemAdded", { itemId: id, kind: "image", via: "paste" });
-          controller.focus(id);
-        }
-
-        return { ok: true };
+      pasteImage: (bytes) => {
+        void pasteImage(bytes);
       },
       setFloatOnTop,
       showMeAround: () => {
@@ -2816,9 +3602,6 @@ const start = async (): Promise<void> => {
       },
       openChangelog: () => {
         changelogWindow.open();
-      },
-      startDrag: (id) => {
-        void dragOut(id, shelf.webContents);
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -2843,112 +3626,95 @@ const start = async (): Promise<void> => {
     drawingServer.emit("confirmClose", drawingSaves.kept());
   });
 
-  /** The card's screenshot, when it is still the newest; null for an older card's request. */
-  const currentShot = (seq: number) =>
-    shot !== null && shot.seq === seq ? shot : null;
+  drawing.onHidden(drawingSaves.hidden);
 
-  /** Saves the card's screenshot to the shelf, in the requested or active section, and puts the card away. */
-  const addShot = async (options: {
-    readonly note?: string;
-    readonly returnFocus: boolean;
-    readonly sectionId?: SectionId;
-    readonly seq: number;
-  }): Promise<ItemId | null> => {
-    const current = currentShot(options.seq);
+  /** The card is done with its screenshot because the user went on from it in another window: it goes without taking the keyboard back. */
+  const leaveShot = (seq: number): boolean => {
+    const current = shotSaves.current(seq);
 
     if (current === null) {
-      return null;
+      return false;
     }
 
-    shot = null;
-    screenshotCard.hide({ returnFocus: options.returnFocus });
+    shotSaves.done(current, { returnFocus: false });
 
-    const { height, width } = current.image.getSize();
+    return true;
+  };
 
-    const { scaleFactor } = screen.getDisplayNearestPoint(
-      screen.getCursorScreenPoint()
-    );
+  /** The card and its screenshot go, by a menu choice made while the card has the keyboard. */
+  const closeShot = (returnFocus: boolean): void => {
+    const current = shotSaves.shot();
 
-    const id = controller.apply({
-      context: null,
-      image: {
-        file: await store.writeAttachment(current.png),
-        heightPx: height,
-        pixelsPerDip: scaleFactor,
-        widthPx: width,
-      },
-      note: options.note,
-      pins: [],
-      sectionId: options.sectionId,
-      source: null,
-      type: "addImage",
-      via: "screenshot",
-    });
-
-    if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "image", via: "screenshot" });
-      tutorial.complete(SHELF_TASK_IDS.screenshot);
+    if (current === null) {
+      screenshotCard.hide({ returnFocus });
+    } else {
+      shotSaves.done(current, { returnFocus });
     }
-
-    return id;
   };
 
   const screenshotServer = serveContract(
     screenshotContract,
     {
+      addToItem: ({ id: named, seq }) => {
+        void (async () => {
+          const id = await shotSaves.addToItem(seq, named);
+
+          if (id !== null) {
+            shotLanded("item", id);
+          }
+        })();
+      },
       addToShelf: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await addShot({
-            note,
-            returnFocus: !shelf.isVisible(),
-            sectionId,
-            seq,
-          });
+          const placed = await shotSaves.addToShelf(seq, { note, sectionId });
 
-          if (id === null) {
-            return;
+          if (placed !== null) {
+            shotLanded("shelf", placed.item);
           }
-
-          if (shelf.isVisible()) {
-            controller.focus(id);
-          }
-
-          notify(`Saved to ${sectionNameFor(sectionId)}`);
         })();
       },
       annotate: ({ note, sectionId, seq }) => {
         void (async () => {
-          const id = await addShot({
-            note,
-            returnFocus: false,
-            sectionId,
-            seq,
-          });
+          const placed = await shotSaves.addToShelf(seq, { note, sectionId });
 
-          if (id === null) {
+          // Not saved: the card says why and offers Retry.
+          if (placed === null) {
             return;
           }
+
+          const { item: id } = placed;
 
           // An open drawing keeps its marks; the screenshot is only saved then.
           if (drawing.isVisible()) {
-            notify(`Saved to ${sectionNameFor(sectionId)}`);
+            shotAdded("shelf", id);
 
             return;
           }
 
-          controller.focus(id);
-          await openImage(id);
+          controller.focus(id, { keepDetails: true });
+
+          // Unsaved marks that took the window meanwhile keep it; the screenshot is only saved then.
+          if (
+            !(await openPicture({
+              attachmentId: placed.attachment,
+              id,
+              kind: "attachment",
+              row: true,
+              screenshot: true,
+            })) &&
+            controller.item(id) !== undefined
+          ) {
+            shotAdded("shelf", id);
+          }
         })();
       },
       attachFiles: (seq) => {
-        if (currentShot(seq) !== null) {
-          shot = null;
-          screenshotCard.hide({ returnFocus: false });
+        if (leaveShot(seq)) {
           void pickFiles();
         }
       },
       copy: (seq) => {
-        const current = currentShot(seq);
+        const current = shotSaves.current(seq);
 
         if (current === null) {
           return;
@@ -2958,30 +3724,32 @@ const start = async (): Promise<void> => {
           const copied = await copies.copyScreenshot(current.png);
 
           if (!copied.ok) {
-            // The card stays, so the screenshot isn't lost.
-            notify(copied.message, "failed");
+            // The card stays, so the screenshot isn't lost. A copy a newer one took the place of says nothing.
+            if (!("superseded" in copied)) {
+              notify(copied.message, "failed");
+            }
 
             return;
           }
 
-          if (shot === current) {
-            shot = null;
-            screenshotCard.hide({ returnFocus: true });
-          }
-
+          shotSaves.done(current);
           notify("Copied screenshot");
         })();
       },
       dismiss: (seq) => {
-        if (currentShot(seq) !== null) {
-          shot = null;
-          screenshotCard.hide({ returnFocus: true });
+        const current = shotSaves.current(seq);
+
+        if (current !== null) {
+          shotSaves.done(current);
         }
+      },
+      draft: ({ note, sectionId, seq }) => {
+        shotSaves.draft(seq, { note, sectionId });
       },
       getTutorial: () => tutorial.view("screenshot"),
       getView: () => screenshotCard.view(),
       hold: (seq) => {
-        if (currentShot(seq) !== null) {
+        if (shotSaves.current(seq) !== null) {
           screenshotCard.hold();
         }
       },
@@ -2990,23 +3758,17 @@ const start = async (): Promise<void> => {
         menus.set(screenshotCard.webContents, open);
       },
       newDrawing: (seq) => {
-        if (currentShot(seq) !== null) {
-          shot = null;
-          screenshotCard.hide({ returnFocus: false });
+        if (leaveShot(seq)) {
           newDrawing();
         }
       },
       newWindowLink: (seq) => {
-        if (currentShot(seq) !== null) {
-          shot = null;
-          screenshotCard.hide({ returnFocus: false });
+        if (leaveShot(seq)) {
           openPicker(null);
         }
       },
       openShelf: (seq) => {
-        if (currentShot(seq) !== null) {
-          shot = null;
-          screenshotCard.hide({ returnFocus: false });
+        if (leaveShot(seq)) {
           void showShelf();
         }
       },
@@ -3014,14 +3776,13 @@ const start = async (): Promise<void> => {
         tutorial.act("screenshot", action);
       },
       saveToDownloads: (seq) => {
-        const current = currentShot(seq);
+        const current = shotSaves.current(seq);
 
         if (current === null) {
           return;
         }
 
-        shot = null;
-        screenshotCard.hide({ returnFocus: true });
+        shotSaves.done(current);
         void (async () => {
           try {
             await writeFile(
@@ -3042,20 +3803,17 @@ const start = async (): Promise<void> => {
       selectSection: (id) => {
         controller.apply({ id, type: "selectSection" });
       },
-      startDrag: (seq) => {
-        const current = currentShot(seq);
+      startDrag: ({ note, sectionId, seq }) => {
+        // A copy of the drag's own: dropped back on the shelf, it goes the card's way, with the composer's caption.
+        const drag = shotDrop.drag(seq, { note, sectionId });
 
-        if (current === null) {
+        if (drag === null) {
           return;
         }
 
-        const file =
-          current.file ??
-          staging.write(`screenshot-${seq}`, "Screenshot.png", current.png);
-
         screenshotCard.webContents.startDrag({
-          file,
-          icon: current.image.resize({ width: 128 }),
+          file: drag.file,
+          icon: drag.shot.image.resize({ width: 128 }),
         });
       },
       captioned: (on) => {
@@ -3075,11 +3833,32 @@ const start = async (): Promise<void> => {
 
   screenshotCard.onView((view) => {
     screenshotServer.emit("view", view);
-
-    if (view === null) {
-      shot = null;
-    }
   });
+
+  /**
+   * The saved notice for a selection Quick Capture kept, once the disk holds
+   * it; it says why not when the disk doesn't hold it.
+   */
+  const noticeCaptured = (id: ItemId, title: string): void => {
+    void (async () => {
+      const written = await withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      );
+
+      if (!written.ok) {
+        toast.send({
+          title: written.message,
+          tone: "failed",
+          type: "notified",
+        });
+
+        return;
+      }
+
+      toast.send({ item: id, title, tone: "done", type: "notified" });
+    })();
+  };
 
   const submitCapture = ({
     description,
@@ -3134,19 +3913,15 @@ const start = async (): Promise<void> => {
       tutorial.complete(SHELF_TASK_IDS.doubleShift);
 
       if (id !== null) {
-        e2eLog("itemAdded", { itemId: id, kind: "text", via: "selection" });
+        e2eLog("itemAdded", { attachments: 0, itemId: id, via: "selection" });
       }
 
       if (shelf.isVisible()) {
         if (id !== null) {
           controller.focus(id);
         }
-      } else {
-        toast.show(
-          `Saved to ${sectionNameFor(sectionId)}`,
-          "done",
-          id ?? undefined
-        );
+      } else if (id !== null) {
+        noticeCaptured(id, `Saved to ${sectionNameFor(sectionId)}`);
       }
 
       return { ok: true };
@@ -3179,7 +3954,7 @@ const start = async (): Promise<void> => {
     captureWindow.hide({ returnFocus: true });
 
     if (id !== null) {
-      e2eLog("itemAdded", { itemId: id, kind: "text", via: "typed" });
+      e2eLog("itemAdded", { attachments: 0, itemId: id, via: "typed" });
     }
 
     if (shelf.isVisible()) {
@@ -3187,11 +3962,7 @@ const start = async (): Promise<void> => {
         controller.focus(id);
       }
     } else {
-      toast.show(
-        `Saved to ${sectionNameFor(sectionId)}`,
-        "done",
-        id ?? undefined
-      );
+      noticeSaved(sectionId, id);
     }
 
     return { ok: true };
@@ -3209,28 +3980,8 @@ const start = async (): Promise<void> => {
   const captureServer = serveContract(
     captureContract,
     {
-      addFiles: async (paths) => {
-        const { lastId, result } = await addFilePaths(paths);
-
-        if (result.ok) {
-          // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file.
-          if (shelf.isVisible()) {
-            if (lastId !== null) {
-              controller.focus(lastId);
-            }
-          } else {
-            const count = paths.length;
-
-            toast.show(
-              count === 1 ? "Added 1 file" : `Added ${count} files`,
-              "done",
-              lastId ?? undefined
-            );
-          }
-        }
-
-        return result;
-      },
+      // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file. The card's own file goes the card's way, so a screenshot keeps one place.
+      addFiles: shotDrop.onShelf,
       attachFiles: ({ draft, seq }) => {
         if (pendingCapture?.seq !== seq) {
           return;
@@ -3348,11 +4099,7 @@ const start = async (): Promise<void> => {
             controller.focus(id);
           }
         } else {
-          toast.show(
-            `Saved to ${sectionNameFor(sectionId)}`,
-            "done",
-            id ?? undefined
-          );
+          noticeSaved(sectionId, id);
         }
 
         return { ok: true };
@@ -3421,22 +4168,13 @@ const start = async (): Promise<void> => {
     {
       getView: () => toast.view(),
       hover: (on) => {
-        toast.hover(on);
+        toast.send({ on, type: "hover" });
       },
       open: (seq) => {
-        const taken = toast.take(seq);
-
-        if (taken === null) {
-          return;
-        }
-
-        void (async () => {
-          await showShelf();
-
-          if (taken.item !== null) {
-            controller.focus(taken.item);
-          }
-        })();
+        toast.send({ seq, type: "opened" });
+      },
+      dismiss: (seq) => {
+        toast.send({ seq, type: "dismissed" });
       },
     },
     {
@@ -3524,11 +4262,23 @@ const start = async (): Promise<void> => {
     shelfServer.emit("settle", seq);
   };
 
-  notify = (message, tone = "done") => {
-    if (shelf.isVisible()) {
-      shelfServer.emit("notice", { message, tone });
+  emitShelfView = () => {
+    shelfServer.emit("view", pageView());
+  };
+
+  notify = (message, given, show) => {
+    const tone = given ?? "done";
+    const via = shelf.isVisible() ? "shelf" : "toast";
+
+    e2eLog("noticeSent", { text: message, tone, via });
+
+    if (via === "shelf") {
+      shelfServer.emit(
+        "notice",
+        show === undefined ? { message, tone } : { message, show, tone }
+      );
     } else {
-      toast.show(message, tone);
+      toast.send({ title: message, tone, type: "notified" });
     }
   };
 
@@ -3603,8 +4353,7 @@ const start = async (): Promise<void> => {
                 endCapture();
                 captureWindow.hide({ returnFocus: true });
               } else if (screenshotCard.isFocused()) {
-                shot = null;
-                screenshotCard.hide({ returnFocus: true });
+                closeShot(true);
               } else if (drawing.isFocused()) {
                 drawing.requestClose();
               } else if (onboardingWindow.isFocused()) {
@@ -3712,8 +4461,7 @@ const start = async (): Promise<void> => {
               }
 
               if (screenshotCard.isFocused()) {
-                shot = null;
-                screenshotCard.hide({ returnFocus: false });
+                closeShot(false);
               }
 
               void pickFiles();
@@ -3886,7 +4634,8 @@ const start = async (): Promise<void> => {
     updateRestChanged();
   });
   controller.subscribe(() => {
-    shelfServer.emit("view", controller.view());
+    shelfServer.emit("view", pageView());
+    shotSaves.retarget();
     refreshFloatingViews();
     archiveServer.emit("view", archiveView());
     refreshTray();
@@ -3906,8 +4655,12 @@ const start = async (): Promise<void> => {
     toastServer.emit("view", view);
   });
   shelf.onShown((bounds) => {
-    toast.hide();
-    e2eLog("shelfShown", { bounds });
+    shelfServer.emit("shown", null);
+    toast.send({ type: "shelfShown" });
+    e2eLog("shelfShown", {
+      bounds,
+      workArea: screen.getDisplayMatching(bounds).workArea,
+    });
     refreshTray();
   });
   shelf.onHidden(() => {
@@ -3916,6 +4669,61 @@ const start = async (): Promise<void> => {
     e2eLog("shelfHidden");
     refreshTray();
   });
+
+  // How the shelf last lost the keyboard: the click on the notification-area icon takes it before it arrives.
+  let shelfLeft: ShelfLeft | null = null;
+
+  shelf.onBlur(() => {
+    shelfHere.left();
+
+    const at = performance.now();
+
+    // The shell has it until a window of the user's is seen with it: the press on the icon is the focus going to the taskbar.
+    shelfLeft = { at, toShell: true };
+    void followFocus({
+      at,
+      away: () => shelfLeft?.at === at && !shelf.isFocused(),
+      leftOther: () => {
+        shelfLeft = { at, toShell: false };
+      },
+      now: () => performance.now(),
+      probe: frontKind,
+      wait: delay,
+    });
+  });
+
+  /** A left click on the Windows icon: shows the shelf, brings it forward, or hides it when it was in front. */
+  const clickIcon = (): void => {
+    const action = iconClick({
+      focused: shelf.isFocused(),
+      left: shelfLeft,
+      now: performance.now(),
+      visible: shelf.isVisible(),
+    });
+
+    e2eLog("trayClicked", { kind: action });
+
+    switch (action) {
+      case "hide": {
+        shelf.hide();
+        break;
+      }
+
+      case "focus": {
+        shelf.focus();
+        break;
+      }
+
+      case "show": {
+        void showShelf({ dock: isMac });
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+  };
 
   const run = (action: TrayAction): void => {
     switch (action) {
@@ -4009,6 +4817,7 @@ const start = async (): Promise<void> => {
       tray = createTray({
         iconPath: trayIconPath,
         model: () => ({
+          mac: isMac,
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
           keys: {
@@ -4022,6 +4831,7 @@ const start = async (): Promise<void> => {
           update: updater.state(),
           version: app.getVersion(),
         }),
+        click: clickIcon,
         run,
       });
     } else if (!wantsTray && tray !== null) {
@@ -4054,6 +4864,7 @@ const start = async (): Promise<void> => {
   const settingsServer = serveContract(
     settingsContract,
     {
+      close: settingsWindow.close,
       fitHeight: settingsWindow.fitHeight,
       getView: settingsView,
       openPane: (pane) => {
@@ -4083,8 +4894,6 @@ const start = async (): Promise<void> => {
         settingsServer.emit("view", settingsView());
       },
       update: (change) => {
-        const before = settings.current().iconIn;
-
         const channelChanges =
           effectiveUpdateChannel(
             { ...settings.current(), ...change },
@@ -4104,34 +4913,39 @@ const start = async (): Promise<void> => {
           heldOffer.clear();
         }
 
-        void (async () => {
-          try {
-            await settings.update(change);
-          } catch (error) {
-            console.warn(`Settings not saved: ${errorMessage(error)}`);
-          }
+        void updateSettings(change, {
+          current: settings.current,
+          follow: () => {
+            if (settings.current().screenshotCards) {
+              startScreenshots();
+            } else {
+              screenshots.stop();
+              screenshotCard.hide();
+            }
 
-          if (settings.current().screenshotCards) {
-            startScreenshots();
-          } else {
-            screenshots.stop();
-            screenshotCard.hide();
-          }
+            recall.sync();
+            // What an item offers to open follows chat lookups, in a shelf that is open too.
+            emitShelfView();
 
-          if (settings.current().iconIn !== before) {
-            placeIcon(settings.current().iconIn);
-            // Turning into an accessory can send the app's windows away.
-            settingsWindow.open();
-          }
-
-          // The user just chose this channel, so look for its newest version now.
-          if (channelChanges && updater.state().kind === "idle") {
-            automaticCheck.begin("now", { quiet: false });
-            updater.check();
-          }
-
-          settingsServer.emit("view", settingsView());
-        })();
+            // The user just chose this channel, so look for its newest version now.
+            if (channelChanges && updater.state().kind === "idle") {
+              automaticCheck.begin("now", { quiet: false });
+              updater.check();
+            }
+          },
+          placeIcon,
+          save: async (next) => {
+            try {
+              await settings.update(next);
+            } catch (error) {
+              console.warn(`Settings not saved: ${errorMessage(error)}`);
+            }
+          },
+          showView: () => {
+            settingsServer.emit("view", settingsView());
+          },
+          window: settingsWindow,
+        });
       },
     },
     {

@@ -1,10 +1,6 @@
+import { textEntry } from "@shared/fixtures/entries";
 import { resolveShortcuts } from "@shared/keybindings";
-import {
-  emptyShelf,
-  ItemIdSchema,
-  SectionIdSchema,
-  NO_META,
-} from "@shared/shelf";
+import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { ShelfDoc } from "@shared/shelf";
 import type { MenuItem } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -204,20 +200,13 @@ describe(appMenuTemplate, () => {
       clearItem({
         ...doc,
         items: [
-          {
-            ...NO_META,
-            color: null,
-            context: null,
+          textEntry({
             createdAt: "2026-10-22T10:00:00.000Z",
             done: true,
-            id: ItemIdSchema.parse(uuid(10)),
-            html: null,
-            kind: "text",
-            links: [],
+            id: uuid(10),
             sectionId: INBOX,
             text: "x",
-            via: "typed",
-          },
+          }),
         ],
       })
     ).toMatchObject({ enabled: true });
@@ -280,7 +269,7 @@ describe(appMenuTemplate, () => {
   });
 
   it("lists the item shortcuts, leaving plain keys to the page", () => {
-    const items = submenu(appMenuTemplate(state, actions), "Item");
+    const items = submenu(appMenuTemplate(state, actions, false), "Item");
 
     expect(items[0]).toMatchObject({
       accelerator: "CommandOrControl+O",
@@ -291,6 +280,35 @@ describe(appMenuTemplate, () => {
       accelerator: "Space",
       registerAccelerator: false,
     });
+  });
+
+  it("keeps Check Off in the macOS Item menu, without Space", () => {
+    const items = submenu(appMenuTemplate(state, actions), "Item");
+    const checkOff = items.find((item) => item.label === "Check Off");
+
+    expect(checkOff).toBeDefined();
+    expect(checkOff?.accelerator).toBeUndefined();
+    expect(items[0]).toMatchObject({ accelerator: "CommandOrControl+O" });
+  });
+
+  // On macOS every key a page leaves unhandled goes to the menu bar, and registerAccelerator is ignored there: a plain key would act instead of typing.
+  it("claims no key on macOS that a field types or edits with", () => {
+    const accelerators = (
+      items: ReturnType<typeof appMenuTemplate>
+    ): string[] =>
+      items.flatMap((item) => [
+        ...(item.accelerator === undefined ? [] : [item.accelerator]),
+        ...(Array.isArray(item.submenu) ? accelerators(item.submenu) : []),
+      ]);
+
+    expect(
+      accelerators(appMenuTemplate(state, actions)).filter(
+        (accelerator) =>
+          !/\b(?:Command|Cmd|Control|Ctrl|CommandOrControl|CmdOrCtrl)\+/u.test(
+            accelerator
+          )
+      )
+    ).toStrictEqual([]);
   });
 
   it("runs Check Off when chosen, but not for a Space the page let through", () => {

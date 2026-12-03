@@ -1,21 +1,16 @@
 import {
   ArchiveArrowUpIcon,
-  File01Icon,
   MoreHorizontalIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { isCodeCapture } from "@shared/code-editors";
 import { tagHex } from "@shared/colors";
-import { itemText } from "@shared/shelf";
-import type {
-  FileItem,
-  ImageItem,
-  ShelfItem,
-  TextItem,
-  WindowRef,
-} from "@shared/shelf";
+import { entryName, hasWords } from "@shared/entry";
+import type { ShelfItem, WindowRef } from "@shared/shelf";
+import { use } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
 import {
@@ -23,28 +18,37 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { TileFace, attachmentLabel } from "@/shelf/attachment-strip";
+import { cardClick, opensCard } from "@/shelf/card-click";
 import {
-  BadgeLine,
+  AttachmentList,
   CARD,
   Expansion,
-  KIND_LABEL,
-  LinkList,
-  PICTURE_FRAME,
   PinnedImage,
-  SourceRow,
-  TagStripe,
 } from "@/shelf/item-card";
 import { Badge, metaBadges } from "@/shelf/item-meta";
-import { Markdown } from "@/shelf/markdown";
+import {
+  BadgeLine,
+  HomeFolder,
+  LinkList,
+  PICTURE_CHIP,
+  PREVIEW_FRAME,
+  PREVIEW_ROOM,
+  SourceRow,
+  TagStripe,
+  WindowFace,
+  windowLabel,
+} from "@/shelf/item-row";
+import { KnownEditors } from "@/shelf/known-editors";
+import { CODE_BLOCK, Markdown } from "@/shelf/markdown";
+import { DONE, WORDS } from "@/shelf/row-look";
+import { rowParts, rowSource } from "@/shelf/row-parts";
+import type { RowPreview } from "@/shelf/row-parts";
 
 const ARCHIVE_TIME = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",
 });
-
-/** What an item is called: its words, or its title when it has one. */
-export const cardName = (item: ShelfItem): string =>
-  item.kind === "text" ? item.text : (item.title ?? itemText(item));
 
 /** Where the pointer or the ⋯ button opens a card's menu. */
 export interface MenuPoint {
@@ -121,137 +125,106 @@ const ActionsRoom = () => (
   <span aria-hidden="true" className="float-right h-6 w-14" />
 );
 
-const TextBody = ({
+/**
+ * An entry's words, two lines while the card is closed and whole once it is
+ * open. An entry without words shows its name dimmed in their place.
+ */
+const Words = ({
   item,
   onOpenLink,
   open,
 }: {
-  readonly item: TextItem;
+  readonly item: ShelfItem;
   readonly open: boolean;
   readonly onOpenLink: (url?: string) => void;
-}) =>
-  open ? (
-    <>
-      <ActionsRoom />
-      <Markdown
-        className="text-sm leading-snug break-words"
-        interactive
-        onOpenLink={onOpenLink}
-        text={item.text}
-      />
-      {item.links.length > 0 ? (
-        <LinkList links={item.links} onOpenLink={onOpenLink} />
-      ) : null}
-    </>
-  ) : (
-    <Markdown
-      className="line-clamp-2 text-sm leading-snug break-words"
-      interactive={false}
-      onOpenLink={onOpenLink}
-      text={item.text}
-    />
-  );
-
-/** A thumbnail beside its caption, or open, the picture at full width with its title and note. */
-const ImageBody = ({
-  item,
-  open,
-}: {
-  readonly item: ImageItem;
-  readonly open: boolean;
 }) => {
-  if (!open) {
+  const code = isCodeCapture(item, use(KnownEditors));
+
+  if (!hasWords(item)) {
     return (
-      <span className="flex gap-2.5 text-sm leading-snug break-words">
-        <span className={cn(PICTURE_FRAME, "w-24")}>
-          <PinnedImage compact item={item} />
-        </span>
-        {item.title === null ? (
-          <span
-            className={cn(
-              "line-clamp-2 min-w-0",
-              item.note === "" && "text-muted-foreground"
-            )}
-          >
-            {item.note === "" ? KIND_LABEL[item.via] : item.note}
-          </span>
-        ) : (
-          <span className="flex min-w-0 flex-col">
-            <span className="line-clamp-2 font-medium">{item.title}</span>
-            {item.note === "" ? null : (
-              <span className="text-muted-foreground line-clamp-1">
-                {item.note}
-              </span>
-            )}
-          </span>
+      <span
+        className={cn(
+          "text-muted-foreground block break-words",
+          !open && "line-clamp-2"
         )}
+      >
+        {entryName(item)}
       </span>
     );
   }
 
-  return (
-    <span className="flex flex-col gap-2.5 text-sm leading-snug break-words">
-      <span className={cn(PICTURE_FRAME, "w-full")}>
-        <PinnedImage compact={false} item={item} />
-      </span>
-      {item.title === null ? null : (
-        <span className="font-medium">{item.title}</span>
-      )}
-      {item.note === "" ? null : (
-        <span
-          className={cn(
-            "whitespace-pre-wrap",
-            item.title !== null && "text-muted-foreground"
-          )}
-        >
-          {item.note}
-        </span>
-      )}
-    </span>
+  if (!open) {
+    return (
+      <Markdown
+        className="line-clamp-2"
+        code={code}
+        interactive={false}
+        onOpenLink={onOpenLink}
+        text={item.text}
+      />
+    );
+  }
+
+  return code ? (
+    <div className={cn(CODE_BLOCK, "py-1.5")}>
+      <code>{item.text}</code>
+    </div>
+  ) : (
+    <Markdown interactive onOpenLink={onOpenLink} text={item.text} />
   );
 };
 
-const FileBody = ({
+/**
+ * A closed card's picture at its trailing end, as the shelf's closed row
+ * shows it (row-parts.ts RowPreview): a click opens the card. It names what
+ * the entry holds, so the rest of its attachments are there to hover too.
+ */
+const Preview = ({
   item,
-  open,
+  onToggle,
+  preview,
 }: {
-  readonly item: FileItem;
-  readonly open: boolean;
-}) => (
-  <span className="flex min-w-0 flex-col gap-2 text-sm leading-snug break-words">
-    {item.title === null ? null : (
-      <span className={cn("font-medium", !open && "line-clamp-2")}>
-        {open ? <ActionsRoom /> : null}
-        {item.title}
-      </span>
-    )}
-    <span
-      className={cn(
-        "flex min-w-0 items-center gap-2",
-        // Without a title the name is the first line, and stops short of Restore and ⋯.
-        open && item.title === null && "pr-14"
-      )}
+  readonly item: ShelfItem;
+  readonly preview: RowPreview;
+  readonly onToggle: () => void;
+}) => {
+  const label =
+    preview.kind === "attachment"
+      ? attachmentLabel(preview.attachment)
+      : windowLabel(preview.window);
+
+  return (
+    <button
+      aria-label={label}
+      className={PREVIEW_FRAME}
+      data-archive-preview
+      onClick={onToggle}
+      tabIndex={-1}
+      title={
+        preview.kind === "attachment"
+          ? item.attachments.map(attachmentLabel).join("\n")
+          : label
+      }
+      type="button"
     >
-      <HugeiconsIcon
-        className="text-muted-foreground shrink-0"
-        icon={File01Icon}
-        size={16}
-      />
-      <span className="truncate">{item.file.name}</span>
-    </span>
-    {item.note === "" ? null : (
-      <span
-        className={cn(
-          "whitespace-pre-wrap",
-          item.title !== null && "text-muted-foreground",
-          !open && "line-clamp-2"
-        )}
-      >
-        {item.note}
-      </span>
-    )}
-  </span>
-);
+      {preview.kind === "attachment" ? (
+        <TileFace face={preview.attachment} large={false} />
+      ) : (
+        <WindowFace window={preview.window} />
+      )}
+      {preview.more === 0 ? null : (
+        <span
+          className={cn(
+            PICTURE_CHIP,
+            "absolute right-0.5 bottom-0.5 px-1 text-xs font-medium tabular-nums"
+          )}
+        >
+          +{preview.more}
+        </span>
+      )}
+    </button>
+  );
+};
 
 /** The card's own line: the section it came from and when it was archived. */
 const metaLine = (item: ShelfItem, sectionName: string): string => {
@@ -263,9 +236,11 @@ const metaLine = (item: ShelfItem, sectionName: string): string => {
 };
 
 /**
- * An archived item as the shelf shows it, to read and restore: its colour
- * stripe, its words or picture, where it came from and its badges. A click
- * opens it whole; nothing on it can be edited or checked off, so a done item
+ * An archived entry in the shelf's row look, to read and restore: its colour
+ * stripe, its words, its picture at the end, where it came from or what it
+ * is, and its badges. A click opens it whole, with its picture large, its
+ * other attachments, its description, steps, linked windows and links.
+ * Nothing on it can be edited, ticked, opened or removed, so a done entry
  * says so with a badge instead of the shelf's checkbox. Restore and ⋯ float
  * over its top corner on hover and focus, as the shelf shows its ⋯, and stay
  * while it is open.
@@ -293,111 +268,143 @@ export const ArchiveCard = ({
   readonly onMenu: (point: MenuPoint) => void;
   readonly onOpenLink: (url?: string) => void;
   readonly onReopenWindow: (window: WindowRef) => void;
-}) => (
-  <li
-    className={cn(
-      CARD,
-      // The stripe sits inside the left edge, so the words keep the same 12 px from it as from the other edges.
-      "block p-3",
-      tagHex(item) !== null && "pl-3.75",
-      open
-        ? "border-primary"
-        : "border-foreground/10 hover:border-foreground/20 focus-within:border-foreground/20"
-    )}
-    data-archive-item={item.id}
-    // A right-click anywhere on the card, its buttons too, opens its menu at the pointer.
-    onContextMenuCapture={(event) => {
-      event.preventDefault();
-      onMenu({ align: "start", x: event.clientX, y: event.clientY });
-    }}
-  >
-    <TagStripe item={item} />
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Toggle
-        className={cn(item.done && "text-muted-foreground line-through")}
-        onToggle={onToggle}
-        open={open}
-      >
-        {item.kind === "text" ? (
-          <TextBody item={item} onOpenLink={onOpenLink} open={open} />
-        ) : null}
-        {item.kind === "image" ? <ImageBody item={item} open={open} /> : null}
-        {item.kind === "file" ? <FileBody item={item} open={open} /> : null}
-      </Toggle>
-      {open ? (
-        <Expansion
-          item={item}
-          onReopenWindow={onReopenWindow}
-          onToggleStep={null}
-        />
-      ) : null}
-      <SourceRow
-        badges={[]}
-        context={item.context}
-        onOpenLink={() => {
-          onOpenLink();
-        }}
-      />
-      <BadgeLine
-        badges={
-          item.done
-            ? [
-                <Badge icon={Tick02Icon} key="done" label="Done">
-                  Done
-                </Badge>,
-                ...metaBadges(item, now, open),
-              ]
-            : metaBadges(item, now, open)
-        }
-        reach={false}
-      >
-        <p
-          className="text-muted-foreground min-w-0 flex-1 truncate text-xs"
-          data-archive-meta
-        >
-          {metaLine(item, sectionName)}
-        </p>
-      </BadgeLine>
-    </div>
-    <div
-      className={cn(
-        "bg-background ring-foreground/10 absolute top-2 right-2 flex gap-0.5 rounded-md p-0.5 shadow-xs ring-1",
-        open || copied
-          ? "opacity-100"
-          : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-      )}
-    >
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            aria-label="Restore"
-            onClick={onRestore}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <HugeiconsIcon icon={ArchiveArrowUpIcon} />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Restore</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            aria-label={copied ? "Copied" : "More"}
-            data-archive-more
-            onClick={(event) => {
-              const box = event.currentTarget.getBoundingClientRect();
+}) => {
+  const parts = rowParts(item, open);
+  const { preview } = parts;
+  const home = use(HomeFolder);
+  const badges = metaBadges(item, now, open);
 
-              onMenu({ align: "end", x: box.right, y: box.bottom });
-            }}
-            size="icon-xs"
-            variant="ghost"
+  return (
+    <li
+      className={cn(
+        CARD,
+        // The stripe sits inside the left edge, so the words keep the same 12 px from it as from the other edges.
+        tagHex(item) !== null && "pl-3.75",
+        preview !== null && PREVIEW_ROOM,
+        open
+          ? "border-primary"
+          : "border-foreground/10 hover:border-foreground/20 focus-within:border-foreground/20"
+      )}
+      data-archive-item={item.id}
+      // A click anywhere on a closed card opens it, as on its words.
+      onClickCapture={(event) => {
+        if (opensCard(cardClick(event, !open))) {
+          onToggle();
+        }
+      }}
+      // A right-click anywhere on the card, its buttons too, opens its menu at the pointer.
+      onContextMenuCapture={(event) => {
+        event.preventDefault();
+        onMenu({ align: "start", x: event.clientX, y: event.clientY });
+      }}
+    >
+      <TagStripe item={item} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <Toggle
+          className={cn(WORDS, item.done && DONE)}
+          onToggle={onToggle}
+          open={open}
+        >
+          {open ? <ActionsRoom /> : null}
+          <Words item={item} onOpenLink={onOpenLink} open={open} />
+          {parts.picture === null ? null : (
+            <PinnedImage picture={parts.picture} />
+          )}
+          <AttachmentList attachments={parts.tiles} />
+        </Toggle>
+        {open ? (
+          <Expansion
+            item={item}
+            onReopenWindow={onReopenWindow}
+            picture={parts.picture}
+          />
+        ) : null}
+        {open && item.links.length > 0 ? (
+          <LinkList
+            links={item.links}
+            onOpenLink={onOpenLink}
+            sourceUrl={item.context?.url ?? null}
+          />
+        ) : null}
+        <SourceRow
+          badges={[]}
+          onOpenLink={() => {
+            onOpenLink();
+          }}
+          reach={false}
+          source={rowSource(item, home)}
+        />
+        <BadgeLine
+          badges={
+            item.done
+              ? [
+                  <Badge icon={Tick02Icon} key="done" label="Done">
+                    Done
+                  </Badge>,
+                  ...badges,
+                ]
+              : badges
+          }
+          reach={false}
+        >
+          <p
+            className="text-muted-foreground min-w-0 flex-1 truncate text-xs"
+            data-archive-meta
           >
-            <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{copied ? "Copied" : "More"}</TooltipContent>
-      </Tooltip>
-    </div>
-  </li>
-);
+            {metaLine(item, sectionName)}
+          </p>
+        </BadgeLine>
+      </div>
+      {preview === null ? null : (
+        <>
+          {/* The words keep clear of the picture at the card's end. */}
+          <span
+            aria-hidden="true"
+            className="w-[calc(var(--preview)-0.75rem)] shrink-0"
+          />
+          <Preview item={item} onToggle={onToggle} preview={preview} />
+        </>
+      )}
+      <div
+        className={cn(
+          "bg-background ring-foreground/10 absolute top-2 right-2 flex gap-0.5 rounded-md p-0.5 shadow-xs ring-1",
+          open || copied
+            ? "opacity-100"
+            : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        )}
+      >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              aria-label="Restore"
+              onClick={onRestore}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <HugeiconsIcon icon={ArchiveArrowUpIcon} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Restore</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              aria-label={copied ? "Copied" : "More"}
+              data-archive-more
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+
+                onMenu({ align: "end", x: box.right, y: box.bottom });
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <HugeiconsIcon icon={copied ? Tick02Icon : MoreHorizontalIcon} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{copied ? "Copied" : "More"}</TooltipContent>
+        </Tooltip>
+      </div>
+    </li>
+  );
+};

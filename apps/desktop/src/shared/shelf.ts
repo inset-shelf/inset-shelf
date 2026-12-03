@@ -1,8 +1,21 @@
 import { z } from "zod";
 
+import { codeLanguage, isCodeCapture } from "./code-editors";
+import {
+  atLine,
+  CodePlaceSchema,
+  fileName as codeFileName,
+  PATH_MAX,
+  pathInProject,
+  textMark,
+} from "./code-place";
 import { COLOR_HEX, isHexColor, nearestHue } from "./colors";
 import { dateText, isoDay, isValidDay, matchesDue, parseSearch } from "./due";
+import { attachmentName, entryName, firstPicture, hasWords } from "./entry";
+import { OriginSchema, shownFolder } from "./file-origin";
 import { safeFileName } from "./local-path";
+import { copiedCode, copiedWords, fencedCode, noteTree } from "./shown-note";
+import type { Copied } from "./shown-note";
 import {
   isAppLink,
   isPageAddress,
@@ -10,7 +23,9 @@ import {
   LINK_URL_MAX,
   LINKS_MAX,
   linksInHtml,
+  sourceLabel,
 } from "./web-source";
+import { appName, shownTitle, windowName } from "./window-title";
 
 const LOWER_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -29,7 +44,8 @@ const SCENE_FILE =
 /** The composer writes a typed "# " as "\\# " (it no longer turns it into a heading), so both read as a section. */
 const SECTION_HEADING = /^\\?#\s+(?<name>\S.*)$/u;
 
-export const TEXT_MAX = 20_000;
+/** Room for a caption (20,000), a newline and a title (300): shelves before version 5 kept them apart, and they merge into the words. */
+export const TEXT_MAX = 20_301;
 export const SECTION_NAME_MAX = 60;
 export const DEFAULT_SECTION_NAME = "Inbox";
 
@@ -48,9 +64,6 @@ export const AttachmentFileSchema = z.string().regex(ATTACHMENT_FILE);
 
 const Pixel = z.number().int().min(0).max(100_000);
 const Extent = z.number().int().min(1).max(100_000);
-
-/** The single pin of shelves before version 3, which now becomes the first of `pins`. */
-const LegacyPinSchema = z.object({ x: Pixel, y: Pixel });
 
 export const PIN_LABEL_MAX = 120;
 export const PINS_MAX = 99;
@@ -97,7 +110,6 @@ export const DrawingSceneSchema = z.object({
 
 export type DrawingScene = z.output<typeof DrawingSceneSchema>;
 
-export const TITLE_MAX = 300;
 export const DESCRIPTION_MAX = 20_000;
 export const STEP_TEXT_MAX = 500;
 export const STEPS_MAX = 100;
@@ -135,7 +147,6 @@ export const WindowIdSchema = z.string().regex(LOWER_UUID).brand<"WindowId">();
 
 export const WINDOW_TITLE_MAX = 500;
 export const APP_NAME_MAX = 200;
-export const PATH_MAX = 4096;
 export const PAGE_URL_MAX = 2000;
 
 /** Text the system reported, cut to what the saved shelf keeps, ending in "…" when cut. */
@@ -177,27 +188,12 @@ export const WindowRefSchema = z.object({
 
 export type WindowRef = z.output<typeof WindowRefSchema>;
 
-/** What every item can hold besides its content: all optional, all empty by default. */
-const MetaFields = {
+/** What every item could hold besides its content in version 3. */
+const MetaFieldsV3 = {
   description: z.string().max(DESCRIPTION_MAX),
   due: DueSchema.nullable(),
   steps: StepsSchema,
   windows: z.array(WindowRefSchema).max(WINDOWS_MAX),
-};
-
-export interface ItemMeta {
-  readonly description: string;
-  readonly due: string | null;
-  // Mutable like the schema's output, so an item can be built from it.
-  readonly steps: Step[];
-  readonly windows: WindowRef[];
-}
-
-export const NO_META: Readonly<ItemMeta> = {
-  description: "",
-  due: null,
-  steps: [],
-  windows: [],
 };
 
 const ItemBaseV1 = {
@@ -220,6 +216,8 @@ export const ContextSchema = z.object({
     .nullable()
     .transform((link) => (link !== null && isAppLink(link) ? link : null))
     .default(null),
+  /** The file and project a code editor showed (src/shared/code-editors.ts). One that reads odd is left out: it never costs the item or the shelf. */
+  code: CodePlaceSchema.nullable().default(null).catch(null),
   title: z.string().max(WINDOW_TITLE_MAX).nullable(),
   // Items saved with a file: page address (older versions) still load; only the address is dropped, because pages open in the browser as http(s) alone.
   url: z
@@ -279,46 +277,34 @@ export const LinkSchema = z.object({
   url: z.url({ protocol: /^https?$/u }).max(LINK_URL_MAX),
 });
 
-const TextFields = {
-  /**
-   * The selection as the app copied it, put back next to the text when the
-   * item is copied so links and formatting paste too. Never shown; dropped
-   * once the text is edited.
-   */
-  html: z.string().max(HTML_MAX).nullable().default(null),
-  kind: z.literal("text"),
-  /** The web links in a copied selection, which the item lists when it is open. */
-  links: z.array(LinkSchema).max(LINKS_MAX).default([]),
-  text: z.string().min(1).max(TEXT_MAX),
-  via: z.enum(["typed", "selection"]),
-};
+/** How an entry came to the shelf. */
+export const ViaSchema = z.enum([
+  "typed",
+  "selection",
+  "file",
+  "screenshot",
+  "paste",
+  "drawing",
+  "area",
+  "pin",
+]);
 
-/** An image as shelves before version 3 kept it: one pin at most. */
-const ImageFieldsV2 = {
-  image: ImageSchema,
-  kind: z.literal("image"),
-  note: z.string().max(TEXT_MAX),
-  /** Relative to the image; null when the area was dragged without a pin. */
-  pin: LegacyPinSchema.nullable(),
-  /** The display an area or pin was captured on. */
-  source: z.string().max(200).nullable(),
-  via: z.enum(["area", "pin", "paste", "drawing", "screenshot"]),
-};
+export type Via = z.output<typeof ViaSchema>;
 
-const ImageFields = {
+/** A picture with its pins and the marks kept beside it. */
+const PictureFields = {
   image: ImageSchema,
-  kind: z.literal("image"),
-  note: z.string().max(TEXT_MAX),
   /** Numbered pins, in image pixels; none by default. */
   pins: PinsSchema,
   /** Set by a save in Annotate or New Drawing; shelves from before it have none. */
   scene: DrawingSceneSchema.optional(),
-  /** The display an area or pin was captured on. */
-  source: z.string().max(200).nullable(),
-  /** Shown in place of the note as the item's main line when set. */
-  title: z.string().max(TITLE_MAX).nullable(),
-  via: z.enum(["area", "pin", "paste", "drawing", "screenshot"]),
 };
+
+export type Picture = z.output<z.ZodObject<typeof PictureFields>>;
+
+export const ATTACHMENT_NAME_MAX = 255;
+
+const PNG_EXTENSION = z.string().regex(/^\.png$/iu);
 
 export const StoredFileSchema = z.object({
   bytes: z.number().int().min(0),
@@ -326,16 +312,88 @@ export const StoredFileSchema = z.object({
    * The name the file had, used again when it is dragged or copied out. Separators, NUL and dot
    * names are replaced on load, so a shelf saved before this check still opens.
    */
-  name: z.string().min(1).max(255).transform(safeFileName),
+  name: z.string().min(1).max(ATTACHMENT_NAME_MAX).transform(safeFileName),
   stored: AttachmentFileSchema,
 });
 
 export type StoredFile = z.output<typeof StoredFileSchema>;
 
-const FileFieldsV2 = {
+/** How many attachments adding allows. */
+export const ATTACHMENTS_MAX = 12;
+
+/** How many a stored entry may hold: an older image or file that had 12 attachments keeps its own picture or file as the 13th, and Undo may put one back on a full entry. */
+export const ATTACHMENTS_KEPT_MAX = ATTACHMENTS_MAX + 1;
+
+export const AttachmentIdSchema = z
+  .string()
+  .regex(LOWER_UUID)
+  .brand<"AttachmentId">();
+
+export type AttachmentId = z.output<typeof AttachmentIdSchema>;
+
+const AttachmentBase = {
+  addedAt: z.iso.datetime(),
+  id: AttachmentIdSchema,
+  /** Where it was on disk when it was added, absolute (file-origin.ts). Captured and pasted pictures, and shelves from before it, have none. */
+  origin: OriginSchema.optional().catch(undefined),
+};
+
+/** A picture an entry holds; a drawing is one whose marks have no picture under them. */
+export const AttachedImageSchema = z.object({
+  ...AttachmentBase,
+  ...PictureFields,
+  kind: z.literal("image"),
+  /** Shown in tooltips, used as the file name when dragged out and in plain-text copies. No extension. */
+  name: z.string().min(1).max(ATTACHMENT_NAME_MAX),
+  /** How the PNG it was added from spelled its extension (.PNG), where that isn't .png: it drags out with it. */
+  extension: PNG_EXTENSION.optional(),
+  /** The display an area or pin was captured on. Only pictures from shelves before version 5 have one. */
+  display: z.string().max(200).optional(),
+});
+
+export type AttachedImage = z.output<typeof AttachedImageSchema>;
+
+export const AttachedFileSchema = z.object({
+  ...AttachmentBase,
   file: StoredFileSchema,
   kind: z.literal("file"),
-  note: z.string().max(TEXT_MAX),
+});
+
+export type AttachedFile = z.output<typeof AttachedFileSchema>;
+
+export const AttachmentSchema = z.discriminatedUnion("kind", [
+  AttachedImageSchema,
+  AttachedFileSchema,
+]);
+
+export type Attachment = z.output<typeof AttachmentSchema>;
+
+const uniqueIds = (list: readonly { readonly id: string }[]): boolean =>
+  new Set(list.map((entry) => entry.id)).size === list.length;
+
+export const AttachmentsSchema = z
+  .array(AttachmentSchema)
+  .max(ATTACHMENTS_KEPT_MAX)
+  .refine(uniqueIds, "Attachment ids must differ.");
+
+/** What every item can hold besides its content: all optional, all empty by default. */
+const MetaFields = { ...MetaFieldsV3, attachments: AttachmentsSchema };
+
+export interface ItemMeta {
+  readonly description: string;
+  readonly due: string | null;
+  // Mutable like the schema's output, so an item can be built from it.
+  readonly steps: Step[];
+  readonly windows: WindowRef[];
+  readonly attachments: Attachment[];
+}
+
+export const NO_META: Readonly<ItemMeta> = {
+  attachments: [],
+  description: "",
+  due: null,
+  steps: [],
+  windows: [],
 };
 
 /** Archive fields kept only on archived items; omitted on active ones. */
@@ -353,41 +411,49 @@ const ArchiveFields = {
   archivedSectionGone: z.literal(true).optional(),
 };
 
-export const TextItemSchema = z.object({
-  ...ItemBase,
-  ...MetaFields,
-  ...ArchiveFields,
-  ...TextFields,
-});
+/** The words a selection was captured with; a typed note has none. */
+const capturedOf = (item: {
+  readonly text: string;
+  readonly via: Via;
+}): string | null => (item.via === "selection" ? item.text : null);
 
-export const ImageItemSchema = z.object({
-  ...ItemBase,
-  ...MetaFields,
-  ...ArchiveFields,
-  ...ImageFields,
-});
+/** Raw, not trimmed: a note from an older shelf whose words are only spaces stays legal. */
+const holdsSomething = (item: {
+  readonly text: string;
+  readonly attachments: readonly unknown[];
+}): boolean => item.text !== "" || item.attachments.length > 0;
 
-export const FileItemSchema = z.object({
-  ...ItemBase,
-  ...MetaFields,
-  ...ArchiveFields,
-  ...FileFieldsV2,
-  title: z.string().max(TITLE_MAX).nullable(),
-});
-
-export const ItemSchema = z.discriminatedUnion("kind", [
-  TextItemSchema,
-  ImageItemSchema,
-  FileItemSchema,
-]);
+/** An entry: its words and the pictures and files it holds, at least one of the two. */
+export const ItemSchema = z
+  .object({
+    ...ItemBase,
+    ...MetaFields,
+    ...ArchiveFields,
+    /**
+     * The HTML the app copied beside a selection's words, put back next to
+     * them on Copy while the text is still those words. Never shown.
+     */
+    html: z.string().max(HTML_MAX).nullable(),
+    /** The web links in a copied selection, which the entry lists when it is open. */
+    links: z.array(LinkSchema).max(LINKS_MAX),
+    text: z.string().max(TEXT_MAX),
+    /**
+     * The words as they came, never changed after: a selection's, or an
+     * older image's or file's title and caption. Copy gives them back unread
+     * while the text is still these words.
+     */
+    captured: z.string().max(TEXT_MAX).nullable(),
+    /**
+     * The HTML a selection was copied with, set aside while its words differ
+     * from `captured`. `html` is then null, so a build that knows only
+     * `html` never copies the captured HTML beside other words.
+     */
+    capturedHtml: z.string().max(HTML_MAX).optional(),
+    via: ViaSchema,
+  })
+  .refine(holdsSomething, "An entry holds words or an attachment.");
 
 export type ShelfItem = z.output<typeof ItemSchema>;
-
-export type TextItem = z.output<typeof TextItemSchema>;
-
-export type ImageItem = z.output<typeof ImageItemSchema>;
-
-export type FileItem = z.output<typeof FileItemSchema>;
 
 export const SectionSchema = z.object({
   id: SectionIdSchema,
@@ -405,10 +471,10 @@ interface ShelfReferences {
   }[];
 }
 
-const activeExists = (doc: ShelfReferences): boolean =>
+export const activeExists = (doc: ShelfReferences): boolean =>
   doc.sections.some((section) => section.id === doc.activeSectionId);
 
-const itemsBelong = (doc: ShelfReferences): boolean => {
+export const itemsBelong = (doc: ShelfReferences): boolean => {
   const ids = new Set(doc.sections.map((section) => section.id));
 
   return doc.items.every(
@@ -420,7 +486,7 @@ export const ShelfDocSchema = z
   .object({
     activeSectionId: SectionIdSchema,
     items: z.array(ItemSchema),
-    schemaVersion: z.literal(3),
+    schemaVersion: z.literal(5),
     sections: z.array(SectionSchema).min(1),
   })
   .refine(activeExists, "The active section must exist.")
@@ -428,154 +494,40 @@ export const ShelfDocSchema = z
 
 export type ShelfDoc = z.output<typeof ShelfDocSchema>;
 
-/** The second format: one pin per image, no titles or other metadata. */
-const ShelfDocV2Schema = z
-  .object({
-    activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ ...ItemBase, ...TextFields }),
-        z.object({ ...ItemBase, ...ImageFieldsV2 }),
-        z.object({ ...ItemBase, ...FileFieldsV2 }),
-      ])
-    ),
-    schemaVersion: z.literal(2),
-    sections: z.array(SectionSchema).min(1),
-  })
-  .refine(activeExists)
-  .refine(itemsBelong);
-
-type ItemV2 = z.output<typeof ShelfDocV2Schema>["items"][number];
-
-/** The first shelf format: no source context, colours or files. */
-const ShelfDocV1Schema = z
-  .object({
-    activeSectionId: SectionIdSchema,
-    items: z.array(
-      z.discriminatedUnion("kind", [
-        z.object({ ...ItemBaseV1, ...TextFields }),
-        z.object({
-          ...ItemBaseV1,
-          ...ImageFieldsV2,
-          via: z.enum(["area", "pin", "paste"]),
-        }),
-      ])
-    ),
-    schemaVersion: z.literal(1),
-    sections: z.array(SectionSchema).min(1),
-  })
-  .refine(activeExists)
-  .refine(itemsBelong);
-
-/** Text that holds valid JSON, parsed. */
-const JsonTextSchema = z
-  .string()
-  .transform((text, ctx): z.core.util.JSONType => {
-    try {
-      return z.json().parse(JSON.parse(text));
-    } catch {
-      ctx.addIssue({ code: "custom", message: "not valid JSON" });
-
-      return z.NEVER;
-    }
-  });
-
-/** A version 2 item with empty metadata; an image's one pin becomes pin 1. */
-const upgradeItem = (item: ItemV2): ShelfItem => {
-  if (item.kind === "image") {
-    const { pin, ...rest } = item;
-
-    return {
-      ...rest,
-      ...NO_META,
-      pins: pin === null ? [] : [{ x: pin.x, y: pin.y }],
-      title: null,
-    };
+/** A picture's file, then its marks' file and the picture under them, when kept. */
+const pictureFiles = ({ image, scene }: Picture): readonly string[] => {
+  if (scene === undefined) {
+    return [image.file];
   }
 
-  if (item.kind === "file") {
-    return { ...item, ...NO_META, title: null };
-  }
-
-  return { ...item, ...NO_META };
+  return scene.base === null
+    ? [image.file, scene.file]
+    : [image.file, scene.file, scene.base.file];
 };
 
-const upgradeV2 = (doc: z.output<typeof ShelfDocV2Schema>): ShelfDoc => ({
-  ...doc,
-  items: doc.items.map(upgradeItem),
-  schemaVersion: 3,
-});
+/** The stored files an attachment keeps: a file's own, or a picture's with its marks. */
+export const attachmentFiles = (attachment: Attachment): readonly string[] =>
+  attachment.kind === "file"
+    ? [attachment.file.stored]
+    : pictureFiles(attachment);
 
-/** Reads a stored shelf in any known format, upgrading older ones; null when it is neither. */
-export const parseShelfDocument = (raw: string): ShelfDoc | null => {
-  const json = JsonTextSchema.safeParse(raw);
+/** A linked window's stored picture, when it has one. */
+export const windowFiles = (window: WindowRef): readonly string[] =>
+  window.thumb === null ? [] : [window.thumb.file];
 
-  if (!json.success) {
-    return null;
-  }
-
-  const { data } = json;
-  const current = ShelfDocSchema.safeParse(data);
-
-  if (current.success) {
-    return current.data;
-  }
-
-  const second = ShelfDocV2Schema.safeParse(data);
-
-  if (second.success) {
-    return upgradeV2(second.data);
-  }
-
-  const first = ShelfDocV1Schema.safeParse(data);
-
-  return first.success
-    ? upgradeV2({
-        ...first.data,
-        items: first.data.items.map((item) => ({
-          ...item,
-          color: null,
-          context: null,
-        })),
-        schemaVersion: 2,
-      })
-    : null;
-};
-
-const OWN_FILES: Readonly<
-  Record<ShelfItem["kind"], (item: ShelfItem) => readonly string[]>
-> = {
-  file: (item) => (item.kind === "file" ? [item.file.stored] : []),
-  image: (item) => {
-    if (item.kind !== "image") {
-      return [];
-    }
-
-    const { scene } = item;
-
-    if (scene === undefined) {
-      return [item.image.file];
-    }
-
-    return scene.base === null
-      ? [item.image.file, scene.file]
-      : [item.image.file, scene.file, scene.base.file];
-  },
-  text: () => [],
-};
-
-/** Every stored file an item keeps next to the shelf: its image or file, and its windows' pictures. */
-export const attachmentsOf = (item: ShelfItem): readonly string[] => [
-  ...OWN_FILES[item.kind](item),
-  ...item.windows.flatMap((window) =>
-    window.thumb === null ? [] : [window.thumb.file]
-  ),
+/**
+ * Every stored file an entry keeps next to the shelf: its windows' pictures,
+ * and its attachments' pictures, marks and files.
+ */
+export const storedFilesOf = (item: ShelfItem): readonly string[] => [
+  ...item.windows.flatMap(windowFiles),
+  ...item.attachments.flatMap(attachmentFiles),
 ];
 
 export const emptyShelf = (sectionId: SectionId): ShelfDoc => ({
   activeSectionId: sectionId,
   items: [],
-  schemaVersion: 3,
+  schemaVersion: 5,
   sections: [{ id: sectionId, name: DEFAULT_SECTION_NAME }],
 });
 
@@ -708,16 +660,17 @@ export type ArchiveWindowOp = z.output<typeof ArchiveWindowOpSchema>;
 
 /** Operations the shelf window may request. Images are only added by the main process. */
 export const ShelfOpSchema = z.discriminatedUnion("type", [
-  z.object({ text: z.string().max(TEXT_MAX), type: z.literal("compose") }),
   z.object({
-    id: ItemIdSchema,
-    text: z.string().min(1).max(TEXT_MAX),
-    type: z.literal("editText"),
+    /** Typed under the from-here chip: the opening it showed for (ShelfHere.seq). Main gives the note that window's source. */
+    here: z.number().int().optional(),
+    text: z.string().max(TEXT_MAX),
+    type: z.literal("compose"),
   }),
+  /** An entry's words; ones that say nothing clear them on an entry with an attachment, and leave them as they were on one without. */
   z.object({
     id: ItemIdSchema,
-    note: z.string().max(TEXT_MAX),
-    type: z.literal("editNote"),
+    text: z.string().max(TEXT_MAX),
+    type: z.literal("editText"),
   }),
   z.object({ id: ItemIdSchema, type: z.literal("toggleDone") }),
   RemoveOpSchema,
@@ -754,12 +707,6 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
   UnarchiveItemsOpSchema,
   RearchiveOpSchema,
   EmptyArchiveOpSchema,
-  /** An image's or file's title; empty clears it. Text items are their text. */
-  z.object({
-    id: ItemIdSchema,
-    title: z.string().max(TITLE_MAX),
-    type: z.literal("setTitle"),
-  }),
   z.object({
     description: z.string().max(DESCRIPTION_MAX),
     id: ItemIdSchema,
@@ -780,8 +727,6 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     id: ItemIdSchema,
     type: z.literal("setDue"),
   }),
-  /** An image's pins, kept on the image; numbers follow the order. */
-  z.object({ id: ItemIdSchema, pins: PinsSchema, type: z.literal("setPins") }),
   z.object({
     description: z.string().max(DESCRIPTION_MAX),
     id: ItemIdSchema,
@@ -806,6 +751,24 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
     type: z.literal("restoreWindow"),
     windowId: WindowIdSchema,
   }),
+  z.object({
+    attachmentId: AttachmentIdSchema,
+    id: ItemIdSchema,
+    type: z.literal("removeAttachment"),
+  }),
+  /** Puts back an attachment removed from an item; main remembers it (shelf-controller.ts). */
+  z.object({
+    attachmentId: AttachmentIdSchema,
+    id: ItemIdSchema,
+    type: z.literal("restoreAttachment"),
+  }),
+  /** An attached picture's pins, kept on that picture; numbers follow the order. */
+  z.object({
+    attachmentId: AttachmentIdSchema,
+    id: ItemIdSchema,
+    pins: PinsSchema,
+    type: z.literal("setAttachmentPins"),
+  }),
 ]);
 
 export type ShelfOp = z.output<typeof ShelfOpSchema>;
@@ -816,7 +779,7 @@ export type MainOp =
       readonly text: string;
       /** The HTML copied with a selection, if the app put any on the clipboard. */
       readonly html: string | null;
-      readonly via: TextItem["via"];
+      readonly via: "typed" | "selection";
       readonly context: ItemContext | null;
       /** Windows linked from the start, for a new window link. */
       readonly windows?: readonly WindowRef[];
@@ -825,30 +788,16 @@ export type MainOp =
       /** Target section; falls back to the active section when omitted or unknown. */
       readonly sectionId?: SectionId;
     }
+  /** A new entry holding these pictures or files: at least one, at most ATTACHMENTS_MAX. */
   | {
-      readonly type: "addImage";
-      readonly image: ShelfImage;
-      readonly scene?: DrawingScene;
-      readonly pins: readonly Pin[];
-      readonly source: string | null;
-      readonly via: ImageItem["via"];
+      readonly type: "addAttached";
+      readonly via: Exclude<Via, "typed" | "selection">;
       readonly context: ItemContext | null;
-      /** Caption typed alongside a screenshot or pasted image. */
-      readonly note?: string;
+      readonly attachments: readonly Attachment[];
+      /** Words typed alongside, such as a screenshot's note; none when omitted. */
+      readonly text?: string;
       /** Target section; falls back to the active section when omitted or unknown. */
       readonly sectionId?: SectionId;
-    }
-  | {
-      readonly type: "addFile";
-      readonly file: StoredFile;
-      readonly context: ItemContext | null;
-    }
-  /** An annotated image takes the place of the old one, with the marks drawn into it, if any; the old files go once this is saved. */
-  | {
-      readonly type: "replaceImage";
-      readonly id: ItemId;
-      readonly image: ShelfImage;
-      readonly scene?: DrawingScene;
     }
   /** Windows linked to an item afterwards, at the end of its list. */
   | {
@@ -862,6 +811,27 @@ export type MainOp =
       readonly id: ItemId;
       readonly window: WindowRef;
       readonly index: number;
+    }
+  /** Pictures and files added to an item, at the end of its list: ids it already has are skipped, and only what fits is taken. */
+  | {
+      readonly type: "attach";
+      readonly id: ItemId;
+      readonly attachments: readonly Attachment[];
+    }
+  /** A removed attachment back in its place (restoreAttachment, in the controller). */
+  | {
+      readonly type: "insertAttachment";
+      readonly id: ItemId;
+      readonly attachment: Attachment;
+      readonly index: number;
+    }
+  /** An annotated attached picture takes the place of the old one; the old files go once this is saved. */
+  | {
+      readonly type: "replaceAttachmentImage";
+      readonly id: ItemId;
+      readonly attachmentId: AttachmentId;
+      readonly image: ShelfImage;
+      readonly scene?: DrawingScene;
     };
 
 export interface OpEnv {
@@ -897,6 +867,37 @@ const unchanged = (doc: ShelfDoc): OpResult => ({
 
 const changed = (doc: ShelfDoc): OpResult => ({ ...unchanged(doc) });
 
+/**
+ * An entry with new words. The HTML it was copied with sits beside them
+ * only while they are the captured words, and is set aside otherwise, so
+ * going back to them copies it again.
+ */
+const withWords = (item: ShelfItem, text: string): ShelfItem => {
+  const { capturedHtml, ...rest } = item;
+  const copiedHtml = capturedHtml ?? item.html;
+
+  if (text === item.captured) {
+    return { ...rest, html: copiedHtml, text };
+  }
+
+  return copiedHtml === null
+    ? { ...rest, html: null, text }
+    : { ...rest, capturedHtml: copiedHtml, html: null, text };
+};
+
+/**
+ * An entry with new words. Words that say nothing are stored as none on an
+ * entry that holds an attachment, and change nothing on one that holds
+ * nothing else, which would then hold nothing.
+ */
+const withEdit = (item: ShelfItem, text: string): ShelfItem | null => {
+  if (text.trim() !== "") {
+    return withWords(item, text);
+  }
+
+  return item.attachments.length === 0 ? null : withWords(item, "");
+};
+
 const mapItem = (
   doc: ShelfDoc,
   id: ItemId,
@@ -907,6 +908,15 @@ const mapItem = (
     item.id === id ? (update(item) ?? item) : item
   ),
 });
+
+const editText = (doc: ShelfDoc, id: ItemId, text: string): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === id);
+  const edited = item === undefined ? null : withEdit(item, text);
+
+  return edited === null
+    ? unchanged(doc)
+    : changed(mapItem(doc, id, () => edited));
+};
 
 const withColor = (
   item: ShelfItem,
@@ -1069,11 +1079,11 @@ const compose = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
       ...NO_META,
       color: null,
       context: null,
+      captured: null,
       createdAt: env.now().toISOString(),
       done: false,
       html: null,
       id: env.newItemId(),
-      kind: "text",
       links: [],
       sectionId: doc.activeSectionId,
       text: entry.text,
@@ -1139,53 +1149,43 @@ const moveItem = (
       });
 };
 
-/** The item keeps its place, note, pin and source; only its picture and the marks kept with it change. */
-const replaceImage = (
-  doc: ShelfDoc,
-  id: ItemId,
-  image: ShelfImage,
-  scene: DrawingScene | undefined
-): OpResult => {
-  const item = doc.items.find((candidate) => candidate.id === id);
+/**
+ * The context of a capture whose kept text is `text`: its place in the code
+ * knows that text for its own. Not when the shelf kept only the selection's
+ * start (`clipped`): the whole of it may be nowhere in the file, so a click
+ * looks for no line.
+ */
+const withTextMark = (
+  context: ItemContext | null,
+  text: string,
+  clipped: boolean
+): ItemContext | null =>
+  context === null || context.code === null || clipped
+    ? context
+    : { ...context, code: { ...context.code, mark: textMark(text) } };
 
-  if (item?.kind !== "image" || item.image.file === image.file) {
-    return unchanged(doc);
-  }
-
-  // An image with no marks kept has no scene at all, as on shelves from before them.
-  const { scene: _kept, ...rest } = item;
-
-  return {
-    ...changed(
-      mapItem(doc, id, () =>
-        scene === undefined ? { ...rest, image } : { ...rest, image, scene }
-      )
-    ),
-    // Only the old picture and marks go, unless the new ones still name them: the windows' pictures still belong to the item.
-    discarded: [{ ...item, windows: [] }],
-  };
-};
-
-/** A selection or other text from main; blank text adds nothing. */
+/** A selection or other text from main; text that says nothing once clipped adds nothing. */
 const addText = (
   doc: ShelfDoc,
   op: Extract<MainOp, { readonly type: "addText" }>,
   env: OpEnv
 ): OpResult => {
-  if (op.text.trim() === "") {
+  const text = op.text.slice(0, TEXT_MAX);
+
+  if (text.trim() === "") {
     return unchanged(doc);
   }
 
   return addItem(doc, {
     ...NO_META,
+    captured: capturedOf({ text, via: op.via }),
     color: null,
-    context: op.context,
+    context: withTextMark(op.context, text, op.text.length > TEXT_MAX),
     createdAt: env.now().toISOString(),
     description: (op.description ?? "").trim().slice(0, DESCRIPTION_MAX),
     done: false,
     html: op.html !== null && op.html.length <= HTML_MAX ? op.html : null,
     id: env.newItemId(),
-    kind: "text",
     // Only links the stored shelf accepts, so one odd link never makes it unreadable.
     links:
       op.html === null
@@ -1194,7 +1194,7 @@ const addText = (
             (link) => LinkSchema.safeParse(link).success
           ),
     sectionId: resolveSectionId(doc, op.sectionId),
-    text: op.text.slice(0, TEXT_MAX),
+    text,
     via: op.via,
     windows: (op.windows ?? []).slice(0, WINDOWS_MAX),
   });
@@ -1413,6 +1413,37 @@ const pendingFor = (
     ? pending.at(-1)
     : pending.find((removed) => removed.item.id === id)) ?? null;
 
+type RemovalOp = Extract<
+  ShelfOp | MainOp,
+  { readonly type: "remove" | "undoRemove" }
+>;
+
+const REMOVAL_OPS: ReadonlySet<string> = new Set(["remove", "undoRemove"]);
+
+const isRemovalOp = (op: ShelfOp | MainOp): op is RemovalOp =>
+  REMOVAL_OPS.has(op.type);
+
+/** Items deleted or put back. */
+const applyRemovalOp = (
+  doc: ShelfDoc,
+  op: RemovalOp,
+  pending: readonly Removed[]
+): OpResult => {
+  switch (op.type) {
+    case "remove": {
+      return removeUndoably(doc, op.id, pending);
+    }
+
+    case "undoRemove": {
+      return restore(doc, pendingFor(pending, op.id));
+    }
+
+    default: {
+      return unchanged(doc);
+    }
+  }
+};
+
 type SectionOp = Extract<
   ShelfOp,
   {
@@ -1504,12 +1535,10 @@ type MetaOp = Extract<
   ShelfOp | MainOp,
   {
     readonly type:
-      | "setTitle"
       | "setDescription"
       | "setSteps"
       | "toggleStep"
       | "setDue"
-      | "setPins"
       | "describeWindow"
       | "moveWindow"
       | "removeWindow"
@@ -1520,12 +1549,10 @@ type MetaOp = Extract<
 >;
 
 const META_OPS: ReadonlySet<string> = new Set([
-  "setTitle",
   "setDescription",
   "setSteps",
   "toggleStep",
   "setDue",
-  "setPins",
   "describeWindow",
   "moveWindow",
   "removeWindow",
@@ -1536,22 +1563,12 @@ const META_OPS: ReadonlySet<string> = new Set([
 
 const isMetaOp = (op: ShelfOp | MainOp): op is MetaOp => META_OPS.has(op.type);
 
-/** Title, description, steps, due, pins and linked windows: all optional, all edited after capture. */
+/** Description, steps, due and linked windows: all optional, all edited after capture. */
 const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
   switch (op.type) {
     case "restoreWindow": {
       // The controller turns it into insertWindow, since only main remembers removed windows.
       return unchanged(doc);
-    }
-
-    case "setTitle": {
-      const title = op.title.trim() === "" ? null : op.title.trim();
-
-      return changed(
-        mapItem(doc, op.id, (item) =>
-          item.kind === "text" ? null : { ...item, title }
-        )
-      );
     }
 
     case "setDescription": {
@@ -1582,16 +1599,6 @@ const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
 
     case "setDue": {
       return changed(mapItem(doc, op.id, (item) => ({ ...item, due: op.due })));
-    }
-
-    case "setPins": {
-      return changed(
-        mapItem(doc, op.id, (item) =>
-          item.kind === "image"
-            ? { ...item, pins: clampPins(op.pins, item.image) }
-            : null
-        )
-      );
     }
 
     case "describeWindow": {
@@ -1646,6 +1653,231 @@ const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
       return unchanged(doc);
     }
   }
+};
+
+type AttachmentOp = Extract<
+  ShelfOp | MainOp,
+  {
+    readonly type:
+      | "attach"
+      | "insertAttachment"
+      | "removeAttachment"
+      | "restoreAttachment"
+      | "replaceAttachmentImage"
+      | "setAttachmentPins";
+  }
+>;
+
+const ATTACHMENT_OPS: ReadonlySet<string> = new Set([
+  "attach",
+  "insertAttachment",
+  "removeAttachment",
+  "restoreAttachment",
+  "replaceAttachmentImage",
+  "setAttachmentPins",
+]);
+
+const isAttachmentOp = (op: ShelfOp | MainOp): op is AttachmentOp =>
+  ATTACHMENT_OPS.has(op.type);
+
+/** The item with its attachments changed; unchanged when the list comes back as it was. */
+const mapAttachments = (
+  doc: ShelfDoc,
+  id: ItemId,
+  update: (attachments: readonly Attachment[]) => readonly Attachment[]
+): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === id);
+  const attachments = item === undefined ? [] : update(item.attachments);
+
+  return item === undefined || attachments === item.attachments
+    ? unchanged(doc)
+    : changed(
+        mapItem(doc, id, () => ({ ...item, attachments: [...attachments] }))
+      );
+};
+
+/** New attachments at the end, in order, each id once, as many as fit. */
+const attach = (
+  attachments: readonly Attachment[],
+  adding: readonly Attachment[]
+): readonly Attachment[] => {
+  const known = new Set<string>(attachments.map((attachment) => attachment.id));
+
+  const fresh = adding.filter((attachment) => {
+    const isNew = !known.has(attachment.id);
+
+    known.add(attachment.id);
+
+    return isNew;
+  });
+
+  // An older entry may already hold more than adding allows.
+  const fitting = fresh.slice(
+    0,
+    Math.max(0, ATTACHMENTS_MAX - attachments.length)
+  );
+
+  return fitting.length === 0 ? attachments : [...attachments, ...fitting];
+};
+
+/** A removed attachment back in its place, up to what an entry may keep. */
+const insertAttachment = (
+  attachments: readonly Attachment[],
+  attachment: Attachment,
+  index: number
+): readonly Attachment[] =>
+  attachments.length >= ATTACHMENTS_KEPT_MAX ||
+  attachments.some((other) => other.id === attachment.id)
+    ? attachments
+    : attachments.toSpliced(Math.min(index, attachments.length), 0, attachment);
+
+const removeAttachment = (
+  attachments: readonly Attachment[],
+  attachmentId: AttachmentId
+): readonly Attachment[] =>
+  attachments.some((attachment) => attachment.id === attachmentId)
+    ? attachments.filter((attachment) => attachment.id !== attachmentId)
+    : attachments;
+
+/** An attached picture's pins, clamped to it; files and unknown ids stay as they are. */
+const setAttachmentPins = (
+  attachments: readonly Attachment[],
+  attachmentId: AttachmentId,
+  pins: readonly Pin[]
+): readonly Attachment[] =>
+  attachments.some(
+    (attachment) =>
+      attachment.id === attachmentId && attachment.kind === "image"
+  )
+    ? attachments.map((attachment) =>
+        attachment.id === attachmentId && attachment.kind === "image"
+          ? { ...attachment, pins: clampPins(pins, attachment.image) }
+          : attachment
+      )
+    : attachments;
+
+/** The attachment keeps its id, name and pins; only its picture and the marks kept with it change. */
+const replaceAttachmentImage = (
+  doc: ShelfDoc,
+  op: Extract<MainOp, { readonly type: "replaceAttachmentImage" }>
+): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === op.id);
+
+  const old = item?.attachments.find(
+    (attachment) => attachment.id === op.attachmentId
+  );
+
+  if (
+    item === undefined ||
+    old?.kind !== "image" ||
+    old.image.file === op.image.file
+  ) {
+    return unchanged(doc);
+  }
+
+  // A picture with no marks kept has no scene at all.
+  const { scene: _kept, ...rest } = old;
+
+  const replaced: Attachment =
+    op.scene === undefined
+      ? { ...rest, image: op.image }
+      : { ...rest, image: op.image, scene: op.scene };
+
+  return {
+    ...mapAttachments(doc, op.id, (attachments) =>
+      attachments.map((attachment) =>
+        attachment.id === op.attachmentId ? replaced : attachment
+      )
+    ),
+    // Only files nothing names any more go: the old picture and marks.
+    discarded: [item],
+  };
+};
+
+/** Whether removing this attachment would leave an entry holding nothing: no words, and nothing else attached. */
+const leavesNothing = (item: ShelfItem, attachmentId: AttachmentId): boolean =>
+  !hasWords(item) &&
+  item.attachments.every((attachment) => attachment.id === attachmentId);
+
+/** The pictures and files an entry holds. */
+const applyAttachmentOp = (doc: ShelfDoc, op: AttachmentOp): OpResult => {
+  const item = doc.items.find((candidate) => candidate.id === op.id);
+
+  switch (op.type) {
+    case "attach": {
+      return mapAttachments(doc, op.id, (attachments) =>
+        attach(attachments, op.attachments)
+      );
+    }
+
+    case "insertAttachment": {
+      return mapAttachments(doc, op.id, (attachments) =>
+        insertAttachment(attachments, op.attachment, op.index)
+      );
+    }
+
+    case "removeAttachment": {
+      return item !== undefined && leavesNothing(item, op.attachmentId)
+        ? unchanged(doc)
+        : mapAttachments(doc, op.id, (attachments) =>
+            removeAttachment(attachments, op.attachmentId)
+          );
+    }
+
+    case "restoreAttachment": {
+      // The controller turns it into insertAttachment, since only main remembers removed attachments.
+      return unchanged(doc);
+    }
+
+    case "replaceAttachmentImage": {
+      return replaceAttachmentImage(doc, op);
+    }
+
+    case "setAttachmentPins": {
+      return mapAttachments(doc, op.id, (attachments) =>
+        setAttachmentPins(attachments, op.attachmentId, op.pins)
+      );
+    }
+
+    default: {
+      return unchanged(doc);
+    }
+  }
+};
+
+/** A new entry holding pictures or files and no words; refused with none, too many, or two with one id. */
+const addAttached = (
+  doc: ShelfDoc,
+  op: Extract<MainOp, { readonly type: "addAttached" }>,
+  env: OpEnv
+): OpResult => {
+  if (
+    op.attachments.length === 0 ||
+    op.attachments.length > ATTACHMENTS_MAX ||
+    !uniqueIds(op.attachments)
+  ) {
+    return unchanged(doc);
+  }
+
+  return addItem(doc, {
+    ...NO_META,
+    attachments: op.attachments.map((attachment) =>
+      attachment.kind === "image"
+        ? { ...attachment, pins: clampPins(attachment.pins, attachment.image) }
+        : attachment
+    ),
+    captured: null,
+    color: null,
+    context: op.context,
+    createdAt: env.now().toISOString(),
+    done: false,
+    html: null,
+    id: env.newItemId(),
+    links: [],
+    sectionId: resolveSectionId(doc, op.sectionId),
+    text: (op.text ?? "").trim().slice(0, TEXT_MAX),
+    via: op.via,
+  });
 };
 
 type ArchiveOp = Extract<
@@ -1717,6 +1949,14 @@ export const applyOp = (
     return applyMetaOp(doc, op);
   }
 
+  if (isAttachmentOp(op)) {
+    return applyAttachmentOp(doc, op);
+  }
+
+  if (isRemovalOp(op)) {
+    return applyRemovalOp(doc, op, pending);
+  }
+
   if (isArchiveOp(op)) {
     return applyArchiveOp(doc, op, env);
   }
@@ -1730,79 +1970,18 @@ export const applyOp = (
       return addText(doc, op, env);
     }
 
-    case "addImage": {
-      const item: ImageItem = {
-        ...NO_META,
-        color: null,
-        context: op.context,
-        createdAt: env.now().toISOString(),
-        done: false,
-        id: env.newItemId(),
-        image: op.image,
-        kind: "image",
-        note: (op.note ?? "").trim().slice(0, TEXT_MAX),
-        pins: clampPins(op.pins, op.image),
-        sectionId: resolveSectionId(doc, op.sectionId),
-        source: op.source,
-        title: null,
-        via: op.via,
-      };
-
-      // An image with no marks kept has no scene at all, as on shelves from before them.
-      return addItem(
-        doc,
-        op.scene === undefined ? item : { ...item, scene: op.scene }
-      );
-    }
-
-    case "addFile": {
-      return addItem(doc, {
-        ...NO_META,
-        color: null,
-        context: op.context,
-        createdAt: env.now().toISOString(),
-        done: false,
-        file: op.file,
-        id: env.newItemId(),
-        kind: "file",
-        note: "",
-        sectionId: doc.activeSectionId,
-        title: null,
-      });
+    case "addAttached": {
+      return addAttached(doc, op, env);
     }
 
     case "editText": {
-      return changed(
-        mapItem(doc, op.id, (item) =>
-          item.kind === "text" ? { ...item, html: null, text: op.text } : null
-        )
-      );
-    }
-
-    case "editNote": {
-      return changed(
-        mapItem(doc, op.id, (item) =>
-          item.kind === "text" ? null : { ...item, note: op.note }
-        )
-      );
-    }
-
-    case "replaceImage": {
-      return replaceImage(doc, op.id, op.image, op.scene);
+      return editText(doc, op.id, op.text);
     }
 
     case "toggleDone": {
       return changed(
         mapItem(doc, op.id, (item) => ({ ...item, done: !item.done }))
       );
-    }
-
-    case "remove": {
-      return removeUndoably(doc, op.id, pending);
-    }
-
-    case "undoRemove": {
-      return restore(doc, pendingFor(pending, op.id));
     }
 
     case "setColor": {
@@ -1831,27 +2010,10 @@ export interface ItemGroup {
   readonly items: readonly ShelfItem[];
 }
 
-const KIND_TEXT: Record<ShelfItem["kind"], (item: ShelfItem) => string> = {
-  file: (item) =>
-    item.kind === "file"
-      ? `${item.title ?? ""} ${item.file.name} ${item.note}`
-      : "",
-  image: (item) =>
-    item.kind === "image"
-      ? [
-          item.title ?? "",
-          item.note,
-          item.source ?? "",
-          ...item.pins.map((pin) => pin.label ?? ""),
-        ].join(" ")
-      : "",
-  text: (item) => (item.kind === "text" ? item.text : ""),
-};
-
-/** Everything a search looks at: the item's words, its metadata, and where it and its windows came from. */
-const searchableText = (item: ShelfItem): string =>
+/** Everything a search looks at: the entry's words, its metadata, where it and its windows came from, and each picture's or file's name, pin labels, display and folder. */
+const searchableText = (item: ShelfItem, home: string | null): string =>
   [
-    KIND_TEXT[item.kind](item),
+    item.text,
     item.description,
     ...item.steps.map((step) => step.text),
     ...item.windows.flatMap((window) => [
@@ -1863,6 +2025,21 @@ const searchableText = (item: ShelfItem): string =>
     item.context?.app ?? "",
     item.context?.title ?? "",
     item.context?.url ?? "",
+    // The file's path inside its project, its name among it; never the whole path.
+    item.context?.code ? pathInProject(item.context.code) : "",
+    ...item.attachments.flatMap((attachment) => [
+      attachmentName(attachment),
+      // The folder it came from as its row writes it, from home: never the home folder's own parts.
+      attachment.origin === undefined
+        ? ""
+        : shownFolder(attachment.origin, home),
+      ...(attachment.kind === "image"
+        ? [
+            attachment.display ?? "",
+            ...attachment.pins.map((pin) => pin.label ?? ""),
+          ]
+        : []),
+    ]),
   ].join(" ");
 
 /**
@@ -1876,7 +2053,9 @@ export const groupItems = (
   query: string,
   now: Date = new Date(),
   /** An item shown whatever the search: the one being typed in, whose words may stop matching. */
-  keep: ItemId | null = null
+  keep: ItemId | null = null,
+  /** The user's home folder, which a file's folder is searched from as "~". */
+  home: string | null = null
 ): readonly ItemGroup[] => {
   const { due, terms } = parseSearch(query);
   const filtering = terms.length > 0 || due !== null;
@@ -1890,7 +2069,7 @@ export const groupItems = (
       return false;
     }
 
-    const text = searchableText(item).toLocaleLowerCase();
+    const text = searchableText(item, home).toLocaleLowerCase();
 
     return terms.every((term) => text.includes(term));
   };
@@ -1919,7 +2098,9 @@ export interface ArchiveDateGroup {
 export const filterArchivedItems = (
   doc: ShelfDoc,
   query: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  /** The user's home folder, which a file's folder is searched from as "~". */
+  home: string | null = null
 ): readonly ShelfItem[] => {
   const { due, terms } = parseSearch(query);
 
@@ -1938,7 +2119,7 @@ export const filterArchivedItems = (
       }
 
       const text =
-        `${searchableText(item)} ${archivedSectionName(item, doc.sections)}`.toLocaleLowerCase();
+        `${searchableText(item, home)} ${archivedSectionName(item, doc.sections)}`.toLocaleLowerCase();
 
       return terms.every((term) => text.includes(term));
     })
@@ -1951,7 +2132,8 @@ export const filterArchivedItems = (
 export const countArchivedMatches = (
   doc: ShelfDoc,
   query: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  home: string | null = null
 ): number => {
   const { due, terms } = parseSearch(query);
 
@@ -1959,7 +2141,7 @@ export const countArchivedMatches = (
     return 0;
   }
 
-  return filterArchivedItems(doc, query, now).length;
+  return filterArchivedItems(doc, query, now, home).length;
 };
 
 /** Groups newest-first archive results by their local calendar day. */
@@ -2003,52 +2185,123 @@ export const groupArchivedByDate = (
   return [...groups.values()];
 };
 
-/** The words an item stands for when it is copied as text. */
-export const itemText = (item: ShelfItem): string => {
-  if (item.kind === "text") {
-    return item.text;
+/**
+ * The shelf's rendering of words typed or edited in it, which Copy gives as
+ * the shelf shows them, and of a code capture, which always copies as the
+ * one block of code the shelf shows, named by its language, the editor's own
+ * HTML left behind. Null for any other words still as they came, which Copy
+ * gives back unread, and for words the shelf shows as nothing.
+ */
+const shownNote = (item: ShelfItem): Copied | null => {
+  if (isCodeCapture(item)) {
+    return item.text.trim() === ""
+      ? null
+      : copiedCode(item.text, codeLanguage(item));
   }
 
-  if (item.kind === "file") {
-    return item.note.trim() === "" ? item.file.name : item.note;
+  const { captured, text } = item;
+
+  if (text === captured) {
+    return null;
   }
 
-  return item.note.trim() === "" ? "Image" : item.note;
+  const shown = copiedWords(noteTree(text));
+
+  return shown.text.trim() === "" ? null : shown;
 };
 
-/** An image's or file's own title; text items are their text. */
-const titleOf = (item: ShelfItem): string | null =>
-  item.kind === "text" ? null : item.title;
+/**
+ * The file and project a code capture came from, for Copy with Details: the
+ * file's path inside the project in place of the row's short name and line,
+ * else, with no code place, what the registry knows. Null for any other entry.
+ */
+const codeSource = (item: ShelfItem): string | null => {
+  if (item.context === null || !isCodeCapture(item)) {
+    return null;
+  }
 
-/** Whether an item holds any metadata worth copying with it. */
-export const hasDetails = (item: ShelfItem): boolean =>
-  item.description.trim() !== "" ||
-  item.steps.some((step) => step.text.trim() !== "") ||
-  item.due !== null ||
-  item.windows.length > 0 ||
-  titleOf(item) !== null ||
-  (item.kind === "image" && item.pins.some((pin) => pin.label !== undefined));
+  // The file and project, not a page the window also showed, which follows the block.
+  const { label } = sourceLabel({ ...item.context, url: null });
+  const { code } = item.context;
+
+  if (code === null) {
+    return label;
+  }
+
+  const short = atLine(codeFileName(code), code);
+
+  return label.startsWith(short)
+    ? `${pathInProject(code)}${label.slice(short.length)}`
+    : label;
+};
+
+/** Whether Copy gives an item's words as the shelf renders them. */
+export const copiesAsShown = (item: ShelfItem): boolean =>
+  shownNote(item) !== null;
+
+/**
+ * An entry's words as Copy and drag-out give them: a note or code as the
+ * shelf shows it, else the words as they stand, with the HTML the app copied
+ * beside them while they are still the words it came with and that HTML
+ * holds any.
+ */
+export const copiedNote = (
+  item: ShelfItem
+): { readonly text: string; readonly html: string | null } => {
+  const { captured, html, text } = item;
+
+  return (
+    shownNote(item) ?? {
+      html:
+        text !== captured || html === null || html.trim() === "" ? null : html,
+      text,
+    }
+  );
+};
+
+/** The words an entry stands for when it is copied as text: its words as Copy gives them, else its name. */
+export const itemText = (item: ShelfItem): string =>
+  hasWords(item) ? copiedNote(item).text : entryName(item);
+
+/** Whether an entry holds pictures or files. */
+export const hasAttachments = (item: ShelfItem): boolean =>
+  item.attachments.length > 0;
+
+const attachmentNames = (item: ShelfItem): readonly string[] =>
+  item.attachments.map(attachmentName);
+
+/** The folders an entry's files came from, from `home`, each once, in their order. */
+const fileFolders = (item: ShelfItem, home: string): readonly string[] => [
+  ...new Set(
+    item.attachments.flatMap((attachment) =>
+      attachment.kind === "file" && attachment.origin !== undefined
+        ? [shownFolder(attachment.origin, home)]
+        : []
+    )
+  ),
+];
 
 /** A linked window as one line: its title, then where it reopens. */
 const windowLine = (window: WindowRef): string => {
-  const title = window.title ?? window.app ?? "Window";
+  const title = windowName(window);
   const where = window.url ?? window.document;
 
   return where === null ? title : `${title} — ${where}`;
 };
 
 /**
- * An item's metadata as plain-text lines, in the order details shows them:
- * labelled pins, description, steps as a Markdown checklist, the due day and
- * the linked windows. `full` (Copy with Details) adds each window's own
- * description and where the item came from. Empty when there is none.
+ * An entry's metadata as plain-text lines, in the order details shows them:
+ * its first picture's labelled pins, description, steps as a Markdown
+ * checklist, the due day and the linked windows. `full` (Copy with Details)
+ * adds each window's own description and where the entry came from, its
+ * files' folders from `home` as "~". Empty when there is none.
  */
 export const detailLines = (
   item: ShelfItem,
-  full = false
+  full: { readonly home: string } | null = null
 ): readonly string[] => {
   const steps = item.steps.filter((step) => step.text.trim() !== "");
-  const pins = item.kind === "image" ? item.pins : [];
+  const pins = firstPicture(item)?.pins ?? [];
   const source = item.context;
 
   return [
@@ -2061,32 +2314,37 @@ export const detailLines = (
     ...(item.windows.length === 0 ? [] : ["Windows:"]),
     ...item.windows.flatMap((window) => [
       `- ${windowLine(window)}`,
-      ...(full && window.description.trim() !== ""
+      ...(full !== null && window.description.trim() !== ""
         ? [`  ${window.description.trim()}`]
         : []),
     ]),
-    ...(full && source !== null && (source.app ?? source.title) !== null
+    // A code capture's details open with where it came from (codeSource).
+    ...(full !== null &&
+    source !== null &&
+    (source.app ?? source.title) !== null &&
+    codeSource(item) === null
       ? [
-          `From: ${[source.app, source.title]
+          `From: ${[
+            appName(source.app),
+            // Where in the project, never the whole path, which can name the user.
+            source.code === null
+              ? shownTitle(source.title, source.app)
+              : atLine(pathInProject(source.code), source.code),
+          ]
             .filter((part) => part !== null && part !== "")
             .join(" · ")}`,
         ]
       : []),
+    // The folder from home, never the whole path: the text leaves the app.
+    ...(full === null
+      ? []
+      : fileFolders(item, full.home).map((folder) => `From: ${folder}`)),
   ];
 };
 
-/** The words an item stands for, under its title when it has one. */
-const titled = (item: ShelfItem): string => {
-  const title = titleOf(item);
-
-  if (title === null) {
-    return itemText(item);
-  }
-
-  const words = item.kind === "image" ? item.note.trim() : itemText(item);
-
-  return words === "" ? title : `${title}\n${words}`;
-};
+/** Whether an entry holds any metadata worth copying with it. */
+export const hasDetails = (item: ShelfItem): boolean =>
+  detailLines(item).length > 0;
 
 const withUrl = (text: string, item: ShelfItem): string =>
   item.context?.url === null || item.context === null
@@ -2096,15 +2354,18 @@ const withUrl = (text: string, item: ShelfItem): string =>
 const withDetails = (head: string, details: readonly string[]): string =>
   details.length === 0 ? head : `${head}\n\n${details.join("\n")}`;
 
-/**
- * An item's words, the page it came from and, when it has any, its title
- * and metadata, for pasting where the link matters. An item without
- * metadata copies exactly as before.
- */
+/** An entry's words, else its name, the page it came from and its metadata, for pasting where the link matters. */
 export const itemTextWithLink = (item: ShelfItem): string =>
-  hasDetails(item)
-    ? withDetails(withUrl(titled(item), item), detailLines(item))
-    : withUrl(itemText(item), item);
+  withDetails(withUrl(itemText(item), item), detailLines(item));
+
+/** The words Copy with Details opens with: code under the file and project it came from, fenced with its language, else the entry's words or name. */
+const detailsWords = (item: ShelfItem): string => {
+  const source = codeSource(item);
+
+  return source === null || !isCodeCapture(item)
+    ? itemText(item)
+    : `${source}\n\n${fencedCode(item.text, codeLanguage(item))}`;
+};
 
 /**
  * Where an item came from, unabridged: the window's whole title, the app and
@@ -2126,17 +2387,42 @@ export const sourceLines = (context: ItemContext | null): readonly string[] =>
 export const itemSourceText = (item: ShelfItem): string =>
   sourceLines(item.context).join("\n");
 
-/** Copy with Details: the title, the words, the page, and every piece of metadata. */
-export const itemDetailsText = (item: ShelfItem): string =>
-  withDetails(withUrl(titled(item), item), detailLines(item, true));
+/** Copy with Details: the words, the page, every piece of metadata, and the pictures and files by name. `home` is the user's home folder. */
+export const itemDetailsText = (item: ShelfItem, home: string): string => {
+  const names = attachmentNames(item);
 
-/** The words an item adds to a list: images only with a title, note or details, files with their name. */
-const listText = (item: ShelfItem): string | null => {
-  const words = titled(item).trim();
+  return withDetails(withUrl(detailsWords(item), item), [
+    ...detailLines(item, { home }),
+    ...(names.length === 0
+      ? []
+      : ["Attachments:", ...names.map((name) => `- ${name}`)]),
+  ]);
+};
 
-  return item.kind === "image" && !hasDetails(item) && item.note.trim() === ""
-    ? null
-    : words;
+/**
+ * The picture an entry is and nothing more: no words, no details, and one
+ * attachment, a picture. A list copies it after its lines, or alone.
+ */
+export const lonePicture = (item: ShelfItem): AttachedImage | null => {
+  const [only, ...more] = item.attachments;
+
+  return only?.kind === "image" &&
+    more.length === 0 &&
+    !hasWords(item) &&
+    !hasDetails(item)
+    ? only
+    : null;
+};
+
+/** The line an entry adds to a list: its words, else its name; none for a lone picture. */
+const listText = (item: ShelfItem): string | null =>
+  lonePicture(item) === null ? itemText(item).trim() : null;
+
+/** An entry's pictures and files as one list line; empty when it has none. */
+const attachmentsLine = (item: ShelfItem): readonly string[] => {
+  const names = attachmentNames(item);
+
+  return names.length === 0 ? [] : [`Attachments: ${names.join(", ")}`];
 };
 
 const HTML_ESCAPES = {
@@ -2155,6 +2441,88 @@ const escapeHtml = (text: string): string =>
     isEscaped(char) ? HTML_ESCAPES[char] : char
   );
 
+/** A picture inside copied HTML, as PNG. `width` is in points, so a Retina capture pastes at its size on screen. */
+export interface InlinePicture {
+  readonly base64: string;
+  readonly width: number;
+  readonly alt: string;
+}
+
+/** Where a copy keeps an entry's picture for its HTML: attachment ids differ only within one entry. */
+export const inlineKey = (item: ShelfItem, attachment: Attachment): string =>
+  `${item.id}/${attachment.id}`;
+
+/**
+ * The pictures a copy puts inside its HTML, by `inlineKey`. One that is
+ * absent goes by name alone; "missing" when its file can't be read.
+ */
+export type InlinePictures = ReadonlyMap<string, InlinePicture | "missing">;
+
+const pictureHtml = (picture: InlinePicture): string =>
+  `<img src="data:image/png;base64,${picture.base64}" width="${Math.round(picture.width)}" alt="${escapeHtml(picture.alt)}">`;
+
+const linesHtml = (text: string): string =>
+  escapeHtml(text).replaceAll("\n", "<br>");
+
+const MISSING_PICTURE = " (picture not found)";
+
+const namedPictureHtml = (
+  name: string,
+  picture: InlinePicture | "missing" | undefined
+): string => {
+  if (picture === undefined) {
+    return `<p>${escapeHtml(name)}</p>`;
+  }
+
+  return picture === "missing"
+    ? `<p>${escapeHtml(name)}${MISSING_PICTURE}</p>`
+    : `<p>${escapeHtml(name)}<br>${pictureHtml(picture)}</p>`;
+};
+
+/** Copy with Details' words and metadata as HTML: a note's words as the shelf renders them, code under where it came from, then its page and metadata. */
+const detailsHeadHtml = (item: ShelfItem, home: string): string => {
+  const details = detailLines(item, { home });
+  const shown = shownNote(item);
+  const source = codeSource(item);
+
+  if (shown === null) {
+    return `<p>${linesHtml(withDetails(withUrl(itemText(item), item), details))}</p>`;
+  }
+
+  const rest = [
+    item.context?.url ?? null,
+    details.length === 0 ? null : details.join("\n"),
+  ]
+    .filter((part) => part !== null)
+    .join("\n\n");
+
+  return `${source === null ? "" : `<p>${linesHtml(source)}</p>`}${shown.html}${rest === "" ? "" : `<p>${linesHtml(rest)}</p>`}`;
+};
+
+/**
+ * Copy with Details as HTML, for words the shelf renders or an entry with
+ * pictures or files: the same words, rendered where the shelf renders them,
+ * then each picture and file by name, a picture inline under its name.
+ */
+export const itemDetailsHtml = (
+  item: ShelfItem,
+  pictures: InlinePictures,
+  home: string
+): string => {
+  const { attachments } = item;
+
+  return [
+    detailsHeadHtml(item, home),
+    ...(attachments.length === 0 ? [] : ["<p>Attachments:</p>"]),
+    ...attachments.map((attachment) =>
+      namedPictureHtml(
+        attachmentName(attachment),
+        pictures.get(inlineKey(item, attachment))
+      )
+    ),
+  ].join("");
+};
+
 export interface ItemList {
   /** "1. First" with following lines indented under the number, and each page link in brackets. */
   readonly text: string;
@@ -2165,16 +2533,33 @@ export interface ItemList {
 }
 
 /**
- * Items as a numbered list, in the order given, each with its page link.
- * Images without a title, note or details add no line; they travel as the image itself.
+ * Entries as a numbered list, in the order given, each with its page link.
+ * A lone picture adds no line; it travels as the picture itself. `pictures`
+ * are put in the HTML under the entry that holds them.
  */
-export const itemsAsList = (items: readonly ShelfItem[]): ItemList => {
+export const itemsAsList = (
+  items: readonly ShelfItem[],
+  pictures: InlinePictures = new Map()
+): ItemList => {
   const entries = items.flatMap((item) => {
     const text = listText(item);
 
     return text === null || text === ""
       ? []
-      : [{ details: detailLines(item), text, url: item.context?.url ?? null }];
+      : [
+          {
+            details: [...detailLines(item), ...attachmentsLine(item)],
+            inline: item.attachments.flatMap((attachment) => {
+              const picture = pictures.get(inlineKey(item, attachment));
+
+              return picture === undefined || picture === "missing"
+                ? []
+                : [picture];
+            }),
+            text,
+            url: item.context?.url ?? null,
+          },
+        ];
   });
 
   const lines = entries.map(({ details, text, url }, index) => {
@@ -2193,7 +2578,7 @@ export const itemsAsList = (items: readonly ShelfItem[]): ItemList => {
   });
 
   const html = entries
-    .map(({ details, text, url }) => {
+    .map(({ details, inline, text, url }) => {
       const body = escapeHtml(text).replaceAll("\n", "<br>");
 
       const link =
@@ -2205,7 +2590,11 @@ export const itemsAsList = (items: readonly ShelfItem[]): ItemList => {
         .map((detail) => `<br>${escapeHtml(detail).replaceAll("\n", "<br>")}`)
         .join("");
 
-      return `<li>${body}${link}${more}</li>`;
+      const attached = inline
+        .map((picture) => `<br>${pictureHtml(picture)}`)
+        .join("");
+
+      return `<li>${body}${link}${more}${attached}</li>`;
     })
     .join("");
 
@@ -2216,18 +2605,6 @@ export const itemsAsList = (items: readonly ShelfItem[]): ItemList => {
   };
 };
 
-/**
- * A list's HTML with a picture after it, inside the HTML itself: apps that
- * paste formatting (Teams, Outlook) then show both. A separate image file
- * would not help, since apps that take files (T3 Code) take it in place of
- * the words.
- */
-export const listHtmlWithImage = (
-  html: string,
-  image: {
-    readonly base64: string;
-    readonly width: number;
-    readonly alt: string;
-  }
-): string =>
-  `${html}<p><img src="data:image/png;base64,${image.base64}" width="${Math.round(image.width)}" alt="${escapeHtml(image.alt)}"></p>`;
+/** HTML with a picture after it, inside the HTML itself, so apps that paste formatting (Mail, Notes, Teams, Outlook) show both. */
+export const htmlWithPicture = (html: string, picture: InlinePicture): string =>
+  `${html}<p>${pictureHtml(picture)}</p>`;
