@@ -374,9 +374,13 @@ const Editor = ({
   // Removing a focused field can also blur it; its words must only be added once.
   const textOpen = useRef(false);
 
-  /** Picks marks; a selection takes focus to the page, so its keys reach it. */
+  /** Picks marks; a selection takes focus to the page, so its keys reach it. The same marks picked again keep the selection as it was, so a key held under it still changes the same step. */
   const select = (next: Selection): void => {
-    setSelection(next);
+    setSelection((now) =>
+      now.size === next.size && [...next].every((index) => now.has(index))
+        ? now
+        : next
+    );
 
     if (next.size > 0) {
       pageRef.current?.focus({ preventScroll: true });

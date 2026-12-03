@@ -21024,6 +21024,39 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Review: its pin key pressed again while → repeats picks the same pin, so one Undo still takes the whole hold back.
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("2");
+    },
+    check: async (page) => {
+      const before = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.press("2");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.up("ArrowRight");
+
+      const held = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.press("Meta+z");
+
+      const undone = await drawingPins(page).nth(1).getAttribute("style");
+
+      if (held === before) {
+        return "holding → did not move the pin";
+      }
+
+      return undone === before
+        ? null
+        : `one Undo after holding → and pressing 2 again: ${undone}, not ${before}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-held-nudge-reselect",
+    page: "drawing",
+  },
+  {
     // Words still in the open text field are a mark the quit counts and Retry saves (red-team round 7).
     act: async (page) => {
       await page.getByRole("button", { exact: true, name: "Text" }).click();
