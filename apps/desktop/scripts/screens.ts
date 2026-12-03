@@ -19552,6 +19552,36 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      // ⌘A, ⌘C and ⌘Z as main answers them from the menu bar: commands to the shelf.
+      await page.evaluate(`(() => {
+        for (const kind of ["selectAll", "copy", "undo", "redo"]) {
+          globalThis.__emit("command", { kind });
+        }
+      })()`);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+
+      const value = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .inputValue();
+
+      const ops = await appliedOps(page);
+
+      return open && value === "#bada55" && ops.length === 0
+        ? null
+        : `the menu bar's edits in the colour field must leave the picker open and the item alone: open ${open}, value ${value}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-edits",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
       await openCustomColor(page, 12);
       await page.getByRole("textbox", { name: "Hex colour" }).fill("#ea580c");
       await page.getByRole("button", { name: "Save Colour" }).click();

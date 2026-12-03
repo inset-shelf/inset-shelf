@@ -316,6 +316,18 @@ type ItemChoice = Extract<
 const isItemChoice = (choice: MenuChoice): choice is ItemChoice =>
   ITEM_CHOICES.has(choice.kind);
 
+/** The menu bar's edits, which a text field keeps for itself. */
+const EDITS = new Set<ShelfCommand["kind"]>([
+  "copy",
+  "redo",
+  "selectAll",
+  "undo",
+]);
+
+/** The keyboard is in the colour field an item's menu holds (menus.tsx). */
+const inMenuField = (): boolean =>
+  (document.activeElement?.closest("[data-color-page]") ?? null) !== null;
+
 const wordsToCopy = (): boolean => {
   const active = document.activeElement;
 
@@ -1900,8 +1912,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       return;
     }
 
-    // A menu key main answered (Windows), or a menu bar choice: an open menu is done with.
-    setOpenMenu(null);
+    // A menu key main answered (Windows), or a menu bar choice: an open menu is done with. Not an edit in the colour field an item's menu holds: ⌘C, ⌘A and ⌘Z there are the field's.
+    if (!(EDITS.has(command.kind) && inMenuField())) {
+      setOpenMenu(null);
+    }
 
     switch (command.kind) {
       case "item": {
