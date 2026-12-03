@@ -222,6 +222,9 @@ const CustomInk = ({
 /** Where focus may go and keep the selection though it is outside the page and its toolbar. */
 export const KEEPS_SELECTION = "[data-keeps-selection]";
 
+/** The toolbar's pickers, the size and the custom colour: keys there, the menu bar's too, are the picker's own. */
+export const PICKER = '[data-slot="popover-content"]';
+
 /**
  * The size button: it shows the size, and opens the four sizes above it. A
  * click leaves focus where it was, so the words being typed or the selection

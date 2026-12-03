@@ -22032,6 +22032,59 @@ const SCENES: readonly Scene[] = [
     name: "drawing-size-focus-leaves",
     page: "drawing",
   },
+  {
+    // Review: the menu bar's Duplicate and Undo leave the marks alone while focus is in the open sizes, as their keys do.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Size: Medium");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const reports = await dirtyReports(page);
+
+      const menuEdits = async () => {
+        await page.evaluate('globalThis.__emit("edit", "duplicate")');
+        await page.evaluate('globalThis.__emit("edit", "undo")');
+        await page.waitForTimeout(100);
+
+        return {
+          changes: (await dirtyReports(page)) - reports,
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const sizes = {
+        ...(await menuEdits()),
+        focused: await page.evaluate(
+          "document.activeElement?.textContent ?? null"
+        ),
+      };
+
+      // The custom colour picker keeps its keys as well.
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { exact: true, name: "Custom Colour" })
+        .click();
+      await colorPicker(page).waitFor();
+
+      const colour = await menuEdits();
+
+      const problems = [
+        isDeepStrictEqual(sizes, { changes: 0, focused: "Medium", selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with focus on Medium left ${JSON.stringify(sizes)}`,
+        isDeepStrictEqual(colour, { changes: 0, selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with the custom colour open left ${JSON.stringify(colour)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-menu-edit",
+    page: "drawing",
+  },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
   ...[600, 680].map((width): Scene => ({
     act: async (page) => {

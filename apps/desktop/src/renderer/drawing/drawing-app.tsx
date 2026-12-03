@@ -87,7 +87,7 @@ import {
   undo,
 } from "./sketch";
 import type { Ink, History, Mark, PinMark, Point, Size, Tool } from "./sketch";
-import { KEEPS_SELECTION, Toolbar, ZoomControl } from "./toolbar";
+import { KEEPS_SELECTION, PICKER, Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
@@ -796,9 +796,9 @@ const Editor = ({
     [setRefused]
   );
 
-  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys.
+  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys; a picker in the toolbar keeps them, as it keeps the keys.
   const menuEdit = useEffectEvent((kind: "undo" | "redo" | "duplicate") => {
-    if (locked) {
+    if (locked || document.activeElement?.closest(PICKER) instanceof Element) {
       return;
     }
 
