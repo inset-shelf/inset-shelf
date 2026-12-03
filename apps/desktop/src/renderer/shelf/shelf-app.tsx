@@ -1906,17 +1906,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  const onCommand = useEffectEvent((command: ShelfCommand) => {
-    // The quit prompt holds the shelf: a menu bar choice or a key main answered can't open or change anything behind it (Round 8).
-    if (status.quitPrompt !== null) {
-      return;
-    }
-
-    // A menu key main answered (Windows), or a menu bar choice: an open menu is done with. Not an edit in the colour field an item's menu holds: ⌘C, ⌘A and ⌘Z there are the field's.
-    if (!(EDITS.has(command.kind) && inMenuField())) {
-      setOpenMenu(null);
-    }
-
+  const runCommand = (command: ShelfCommand): void => {
     switch (command.kind) {
       case "item": {
         onItemAction(command.action);
@@ -1998,6 +1988,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
     }
+  };
+
+  const onCommand = useEffectEvent((command: ShelfCommand) => {
+    // Ignore commands from main while the quit prompt holds the shelf.
+    if (status.quitPrompt !== null) {
+      return;
+    }
+
+    // Keep the menu open while an edit command goes to its colour field.
+    if (!(EDITS.has(command.kind) && inMenuField())) {
+      setOpenMenu(null);
+    }
+
+    runCommand(command);
   });
 
   useEffect(() => api.on("command", onCommand), []);
