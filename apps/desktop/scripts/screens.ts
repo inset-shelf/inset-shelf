@@ -7866,10 +7866,13 @@ const PILL_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // “# Name” under the chip: both chips at once, at the shelf's narrowest.
+      // A section picked with "#" under the chip: both chips at once, at the shelf's narrowest.
       act: async (page) => {
         await page.getByRole("textbox", { name: /^New note in/u }).click();
-        await page.keyboard.type("# Quartalsübersicht und Zwischenablage");
+        await page.keyboard.type("#Quartalsübersicht");
+        await page
+          .getByRole("button", { name: /^Create section ‘Quartalsübersicht/u })
+          .click();
       },
       check: async (page) => {
         const here = await page
@@ -7877,12 +7880,12 @@ const PILL_SCENES: readonly Scene[] = (
           .isVisible();
 
         const section = await page
-          .getByText(/^New section ‘Quartalsübersicht/u)
+          .getByRole("button", { name: /^Remove section Quartalsübersicht/u })
           .isVisible();
 
         return here && section
           ? null
-          : `typing “# Name” under the chip must show both chips: ${JSON.stringify({ here, section })}`;
+          : `a section picked with # under the chip must show both chips: ${JSON.stringify({ here, section })}`;
       },
       data: { view: hereView(true, `Safari · ${LONG_TITLE}`) },
       name: "shelf-from-here-note-section-narrow",

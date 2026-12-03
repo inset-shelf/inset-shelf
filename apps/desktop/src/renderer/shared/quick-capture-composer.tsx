@@ -429,7 +429,7 @@ const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
     <InputGroupAddon
       align="inline-end"
       aria-live="polite"
-      className="ml-2 max-w-1/2 min-w-0 self-start pt-1"
+      className="ml-auto max-w-[calc(100%-0.5rem)] min-w-0 self-start pt-1 pl-2"
     >
       {children}
     </InputGroupAddon>
@@ -623,7 +623,8 @@ export const QuickCaptureComposer = ({
                 field.current?.focus();
               }}
             />
-            <div className="flex w-full min-w-0 items-start">
+            {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
+            <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
               <InputGroupAddon align="inline-start-top">
                 <ComposerAddMenu
                   actions={addActions}
