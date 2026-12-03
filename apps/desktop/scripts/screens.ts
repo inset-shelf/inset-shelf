@@ -22085,6 +22085,53 @@ const SCENES: readonly Scene[] = [
     name: "drawing-size-menu-edit",
     page: "drawing",
   },
+  {
+    // Review: widening the window past 960 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Zoom In");
+    },
+    check: async (page) => {
+      await page.setViewportSize({
+        height: page.viewportSize()?.height ?? 560,
+        width: 960,
+      });
+      await page.waitForTimeout(200);
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
+      const selected = await page.locator("[data-selected-mark]").count();
+      const before = await zoomShown(page);
+
+      await page.keyboard.press("Enter");
+
+      const after = await zoomShown(page);
+      const height = page.viewportSize()?.height ?? 0;
+
+      const problems = [
+        zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
+          ? null
+          : `at 960 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+        focusedOn === "Zoom In" && selected === 1
+          ? null
+          : `crossing 960 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+        after > before ? null : `Return then zoomed ${before}% to ${after}%`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoom-crossing",
+    page: "drawing",
+    width: 959,
+  },
   // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
   ...[600, 680].map((width): Scene => ({
     act: async (page) => {

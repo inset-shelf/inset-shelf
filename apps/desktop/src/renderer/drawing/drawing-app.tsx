@@ -1,3 +1,4 @@
+import { cn } from "@inset/ui/lib/utils";
 import type {
   DrawingImage,
   DrawingOnShelf,
@@ -912,22 +913,6 @@ const Editor = ({
 
   const selectedPin = pinIndexOf(marks, onlySelected(selection));
 
-  const zoomControl = (
-    <ZoomControl
-      onReset={() => {
-        steer((now) => resetZoom(now, middle));
-      }}
-      onZoomIn={() => {
-        zoomBy(ZOOM_STEP);
-      }}
-      onZoomOut={() => {
-        zoomBy(1 / ZOOM_STEP);
-      }}
-      percent={Math.round(view.scale * 100)}
-      tipSide={zoomBesideToolbar ? "top" : "bottom"}
-    />
-  );
-
   return (
     <main className="bg-background flex h-svh flex-col overflow-hidden select-none">
       <WindowHeader>
@@ -990,21 +975,35 @@ const Editor = ({
             tool={tool}
           />
         </section>
-        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. */}
+        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
         <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
           <PagePill
             hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
             notice={pageNotice(quitting, refused !== null)}
           />
-          {zoomBesideToolbar ? null : (
-            <div className="pointer-events-auto col-start-3 justify-self-end">
-              {zoomControl}
-            </div>
-          )}
+          <div
+            className={cn(
+              "pointer-events-auto",
+              zoomBesideToolbar
+                ? "fixed bottom-3 left-3"
+                : "col-start-3 justify-self-end"
+            )}
+          >
+            <ZoomControl
+              onReset={() => {
+                steer((now) => resetZoom(now, middle));
+              }}
+              onZoomIn={() => {
+                zoomBy(ZOOM_STEP);
+              }}
+              onZoomOut={() => {
+                zoomBy(1 / ZOOM_STEP);
+              }}
+              percent={Math.round(view.scale * 100)}
+              tipSide={zoomBesideToolbar ? "top" : "bottom"}
+            />
+          </div>
         </div>
-        {zoomBesideToolbar ? (
-          <div className="absolute bottom-3 left-3">{zoomControl}</div>
-        ) : null}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
           <Toolbar
             canClear={marks.length > 0}
