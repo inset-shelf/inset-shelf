@@ -1,14 +1,22 @@
-import { PlusSignIcon, SidebarRightIcon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  PlusSignIcon,
+  SidebarRightIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import type { AddMenuShortcuts, SectionSummary } from "@shared/contracts";
+import type {
+  AddMenuShortcuts,
+  ComposerAttachment,
+  NoteSection,
+  SectionSummary,
+} from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
-import { DEFAULT_SECTION_NAME, parseComposer, sectionTag } from "@shared/shelf";
+import { DEFAULT_SECTION_NAME, TEXT_MAX } from "@shared/shelf";
 import type { SectionId } from "@shared/shelf";
-import { keyText } from "@shared/shortcut";
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import {
   DropdownMenu,
@@ -34,42 +42,60 @@ import { MarkdownField } from "@/shelf/markdown-field";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
 
+import { AttachmentStrip } from "./attachment-strip";
 import {
   HashSectionPopoverContent,
   useHashAutocomplete,
 } from "./hash-section-menu";
-import { resolveSubmit } from "./resolve-submit";
 import { SectionPicker } from "./section-picker";
 
+/**
+ * "panel": Quick Capture's floating card, with the section button, Open Inset Shelf and a footer.
+ * "inline": the note field at the foot of the shelf, where the shelf shows the sections, so a
+ * "#" picks one and menus open upward.
+ */
+export type ComposerLayout = "panel" | "inline";
+
 export interface QuickCaptureComposerProps {
+  readonly layout?: ComposerLayout;
   readonly sections: readonly SectionSummary[];
-  readonly activeSectionId: SectionId;
-  readonly onSelectSection: (id: SectionId) => void;
+  /** Where new items go: the note's section until one is picked for it. */
+  readonly defaultSectionId: SectionId;
+  /** The section picked for this note with "#" or the section button; null for the default. */
+  readonly noteSection: NoteSection | null;
+  readonly onNoteSectionChange: (section: NoteSection | null) => void;
   readonly shortcuts: AddMenuShortcuts;
   readonly text: string;
   readonly onTextChange: (text: string) => void;
-  /** `sectionId` is set when a trailing #tag named another section. */
-  readonly onSubmit: (markdown: string, sectionId?: SectionId) => void;
-  readonly onCreateSection?: (name: string) => void;
+  readonly onSubmit: (markdown: string) => void;
   readonly onEscape: () => void;
   readonly placeholder: string;
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
-  readonly allowSectionCommand?: boolean;
-  /** Whether a typed `# Name` or bare `#Section` switches sections; a trailing `#Section` tag follows it too, so with a selection a typed `#tag` stays in the note, and the `#` menu follows `allowSectionCommand`. */
-  readonly typedSectionCommand?: boolean;
   readonly submitting?: boolean;
   readonly addActions: AddActions;
-  readonly onOpenShelf: () => void;
+  /** Open Inset Shelf in the panel's header; the inline field has none. */
+  readonly onOpenShelf?: () => void;
   readonly onMenuOpenChange?: (open: boolean) => void;
   readonly onFocusChange?: (focused: boolean) => void;
   readonly autoFocus?: boolean;
   readonly fieldRef?: Ref<MarkdownFieldHandle>;
   readonly className?: string;
   readonly editorClassName?: string;
-  readonly footerHint?: string;
+  readonly footerHint?: ReactNode;
   readonly headerExtra?: ReactNode;
   readonly submitLabel?: string;
+  /** Screenshots and pictures waiting to be saved with the note, shown above it. */
+  readonly attachments?: readonly ComposerAttachment[];
+  readonly onRemoveAttachment?: (id: string) => void;
+  /** ↑ in an empty field (inline): the shelf moves into its list. */
+  readonly onLeaveUp?: () => void;
+  /** The tutorial's anchor on the "+". */
+  readonly addButtonProps?: Record<string, string>;
+  /** Under the note: its Description, Next Steps and Due. */
+  readonly children?: ReactNode;
+  /** Shown at the end of the field's line, such as the shelf's from-here chip. */
+  readonly fieldEnd?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -82,207 +108,361 @@ const restoreFieldFocus = (
 
 const ComposerAddMenu = ({
   actions,
+  buttonProps,
   field,
   onOpenChange,
   open,
   shortcuts,
+  side,
 }: {
   readonly actions: AddActions;
+  readonly buttonProps?: Record<string, string>;
+  readonly side: "top" | "bottom";
   readonly shortcuts: AddMenuShortcuts;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly field: { readonly current: MarkdownFieldHandle | null };
-}) => (
-  <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
-    <DropdownMenuTrigger asChild>
-      <InputGroupButton aria-label="Add" size="icon-xs">
-        <HugeiconsIcon icon={PlusSignIcon} />
-      </InputGroupButton>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="start"
-      onCloseAutoFocus={(event) => {
-        restoreFieldFocus(field, event);
-      }}
-    >
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.attachFiles();
+}) => {
+  // A detail field takes focus as it appears, so it is added once the menu has closed: a closing menu
+  // moves focus to itself as the pointer leaves its item, and would take it from the new field.
+  const pendingDetail = useRef<(() => void) | null>(null);
+
+  const addDetail = (add: (() => void) | undefined): void => {
+    pendingDetail.current = add ?? null;
+  };
+
+  return (
+    <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
+      <DropdownMenuTrigger asChild>
+        <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
+          <HugeiconsIcon icon={PlusSignIcon} />
+        </InputGroupButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        onCloseAutoFocus={(event) => {
+          const add = pendingDetail.current;
+
+          pendingDetail.current = null;
+
+          if (add === null) {
+            restoreFieldFocus(field, event);
+          } else {
+            event.preventDefault();
+            add();
+          }
         }}
-        shortcut={shortcuts.attachFiles ?? undefined}
+        side={side}
       >
-        Attach Files
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newDrawing();
-        }}
-        shortcut={shortcuts.newDrawing ?? undefined}
-      >
-        New Drawing
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.newWindowLink();
-        }}
-        shortcut={shortcuts.newWindowLink ?? undefined}
-      >
-        New Window Link…
-      </DropdownMenuItem>
-      {actions.takeScreenshot === undefined ? null : (
         <DropdownMenuItem
           onSelect={() => {
-            actions.takeScreenshot?.();
+            actions.attachFiles();
           }}
-          shortcut={shortcuts.takeScreenshot ?? undefined}
+          shortcut={shortcuts.attachFiles ?? undefined}
         >
-          Take Screenshot
+          Attach Files
         </DropdownMenuItem>
-      )}
-      {actions.details === undefined ? null : (
-        <>
-          <DropdownMenuSeparator />
+        {actions.takeScreenshot === undefined ? null : (
           <DropdownMenuItem
             onSelect={() => {
-              actions.details?.description();
+              actions.takeScreenshot?.();
             }}
-            shortcut={shortcuts.description ?? undefined}
+            shortcut={shortcuts.takeScreenshot ?? undefined}
           >
-            Description
+            Take Screenshot
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              actions.details?.steps();
-            }}
-            shortcut={shortcuts.steps ?? undefined}
-          >
-            Next Steps
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              actions.details?.due();
-            }}
-            shortcut={shortcuts.due ?? undefined}
-          >
-            Due Date…
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
-
-const SectionCommandChip = ({
-  existing,
-  name,
-}: {
-  readonly existing: boolean;
-  readonly name: string;
-}) => (
-  <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-5 max-w-56 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium">
-    <span className="shrink-0">↩</span>
-    <span className="truncate">
-      {existing ? "Go to section" : "New section"} ‘{name}’
-    </span>
-  </span>
-);
-
-const commandHeld = (event: KeyboardEvent<HTMLDivElement>): boolean => {
-  if (
-    event.repeat ||
-    event.nativeEvent.isComposing ||
-    event.altKey ||
-    event.shiftKey
-  ) {
-    return false;
-  }
-
-  return isMac
-    ? event.metaKey && !event.ctrlKey
-    : event.ctrlKey && !event.metaKey;
+        )}
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newDrawing();
+          }}
+          shortcut={shortcuts.newDrawing ?? undefined}
+        >
+          New Drawing
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            actions.newWindowLink();
+          }}
+          shortcut={shortcuts.newWindowLink ?? undefined}
+        >
+          New Window Link…
+        </DropdownMenuItem>
+        {actions.details === undefined ? null : (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                addDetail(actions.details?.description);
+              }}
+              shortcut={shortcuts.description ?? undefined}
+            >
+              Description
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                addDetail(actions.details?.steps);
+              }}
+              shortcut={shortcuts.steps ?? undefined}
+            >
+              Next Steps
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                addDetail(actions.details?.due);
+              }}
+              shortcut={shortcuts.due ?? undefined}
+            >
+              Due Date…
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 };
 
-const isPickerKey = (event: KeyboardEvent<HTMLDivElement>): boolean =>
-  commandHeld(event) && event.key.toLowerCase() === "s";
-
-const sectionIndexForKey = (event: KeyboardEvent<HTMLDivElement>): number =>
-  commandHeld(event) && /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : -1;
-
-const defaultHint = (withSections: boolean): string =>
-  withSections
-    ? `↩ Save · ⇧↩ New line · ${keyText("CommandOrControl+S", isMac)} Section`
-    : "↩ Save · ⇧↩ New line";
-
-const commandSectionName = (
-  isTagSwitch: boolean,
-  tagName: string | null,
-  entry: ReturnType<typeof parseComposer> | null
-): string | null => {
-  if (isTagSwitch) {
-    return tagName;
-  }
-
-  return entry?.kind === "section" ? entry.name : null;
-};
-
-/** The "# Name" command or trailing #tag the text currently holds, if sections are enabled. */
-const inspectText = (
-  text: string,
+/** A section's name by id, or the first section's when it is gone. */
+const sectionNameOf = (
   sections: readonly SectionSummary[],
-  allowTag: boolean,
-  allowCommand: boolean,
-  canSubmitEmpty: boolean
-) => {
-  const entry = allowCommand ? parseComposer(text) : null;
-  const tag = allowTag ? sectionTag(text, sections) : null;
+  id: SectionId
+): string =>
+  (sections.find((section) => section.id === id) ?? sections[0])?.name ??
+  DEFAULT_SECTION_NAME;
 
-  const isTagSwitch =
-    allowCommand && !canSubmitEmpty && tag !== null && tag.text === "";
+/** The name of where this note goes: its picked section, a new one's name, or the default. */
+const noteSectionName = (
+  sections: readonly SectionSummary[],
+  defaultSectionId: SectionId,
+  section: NoteSection | null
+): string => {
+  if (section === null) {
+    return sectionNameOf(sections, defaultSectionId);
+  }
 
-  const sectionName = commandSectionName(isTagSwitch, tag?.name ?? null, entry);
-  const submitSections = allowTag ? sections : [];
+  return "newSection" in section
+    ? section.newSection
+    : sectionNameOf(sections, section.sectionId);
+};
 
-  const submittable =
-    isTagSwitch ||
-    ((canSubmitEmpty || text.trim() !== "") &&
-      resolveSubmit(text, submitSections, canSubmitEmpty) !== null);
+/** The section ticked in the lists: the note's own, or the default; none for a section still to make. */
+const pickedSectionId = (
+  defaultSectionId: SectionId,
+  section: NoteSection | null
+): SectionId | null => {
+  if (section === null) {
+    return defaultSectionId;
+  }
 
-  return {
-    existingSection:
-      isTagSwitch ||
-      (sectionName !== null &&
-        sections.some(
-          (section) => section.name.toLowerCase() === sectionName.toLowerCase()
-        )),
-    sectionName,
-    submitSections,
-    submittable,
-  };
+  return "sectionId" in section ? section.sectionId : null;
 };
 
 /**
- * Shared floating-window composer with a section switcher, "+" attach menu,
- * Markdown field and footer submit action.
+ * Inline (the shelf's note field, which has no section button): the section picked for this note,
+ * with ✕ to go back to the default. Backspace at the start of the note removes it too.
+ */
+const NoteSectionChip = ({
+  defaultName,
+  name,
+  onRemove,
+}: {
+  readonly defaultName: string;
+  readonly name: string;
+  readonly onRemove: () => void;
+}) => (
+  <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-6 max-w-40 min-w-0 shrink-0 items-center gap-0.5 rounded-md pr-0.5 pl-1.5 text-xs font-medium">
+    <span className="truncate">
+      <span aria-hidden="true">#</span>
+      {name}
+    </span>
+    <InputGroupButton
+      aria-label={`Remove section ${name}: the note goes to ${defaultName}`}
+      className="size-5"
+      onClick={onRemove}
+      size="icon-xs"
+    >
+      <HugeiconsIcon icon={Cancel01Icon} size={12} />
+    </InputGroupButton>
+  </span>
+);
+
+const NO_ATTACHMENTS: readonly ComposerAttachment[] = [];
+
+/** Only the inline field shows the note's section as a chip; Quick Capture's button shows it there. */
+const showsChip = (
+  layout: ComposerLayout,
+  section: NoteSection | null
+): boolean => layout === "inline" && section !== null;
+
+const OpenShelfButton = ({
+  onOpenShelf,
+  toggleShelf,
+}: {
+  readonly onOpenShelf: () => void;
+  readonly toggleShelf: string | null;
+}) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button
+        aria-label="Open Inset Shelf"
+        onClick={onOpenShelf}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <HugeiconsIcon icon={SidebarRightIcon} />
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>
+      Open Inset Shelf
+      {toggleShelf === null ? null : (
+        <Kbd>{bindingText(toggleShelf, isMac)}</Kbd>
+      )}
+    </TooltipContent>
+  </Tooltip>
+);
+
+/**
+ * Whatever the window adds (Dismiss) and Open Inset Shelf, drawn at the header's end but last in the
+ * page, so Tab goes section, Add, note: ⇧⇥ twice from the note reaches the section button.
+ */
+const PanelCorner = ({
+  extra,
+  onOpenShelf,
+  toggleShelf,
+}: {
+  readonly extra: ReactNode;
+  readonly onOpenShelf: (() => void) | undefined;
+  readonly toggleShelf: string | null;
+}) => (
+  <div className="absolute top-0 right-0 flex items-center gap-1">
+    {extra}
+    {onOpenShelf === undefined ? null : (
+      <OpenShelfButton onOpenShelf={onOpenShelf} toggleShelf={toggleShelf} />
+    )}
+  </div>
+);
+
+/** One key and what it does, in the footer. */
+const Hint = ({
+  keys,
+  label,
+}: {
+  readonly keys: string;
+  readonly label: string;
+}) => (
+  <span className="whitespace-nowrap">
+    <span className="text-foreground/75 font-medium">{keys}</span> {label}
+  </span>
+);
+
+const Dot = () => <span aria-hidden="true"> · </span>;
+
+/** The keys the field answers, read out with it by a screen reader. */
+const DefaultHint = () => (
+  <>
+    <Hint keys="↩" label="Save" />
+    <Dot />
+    <Hint keys="⇧↩" label="New line" />
+    <Dot />
+    <Hint keys="#" label="Section" />
+    <span className="sr-only"> (type # to choose this note’s section)</span>
+  </>
+);
+
+/** The keys the field answers, which describe it to a screen reader, and Save. */
+const PanelFooter = ({
+  canSubmit,
+  hint,
+  hintId,
+  label,
+  onSubmit,
+}: {
+  readonly canSubmit: boolean;
+  readonly hint: ReactNode | undefined;
+  readonly hintId: string;
+  readonly label: string;
+  readonly onSubmit: () => void;
+}) => (
+  <div className="flex shrink-0 items-center justify-between gap-2">
+    <span
+      className="text-muted-foreground min-w-0 truncate text-xs"
+      id={hintId}
+    >
+      {hint ?? <DefaultHint />}
+    </span>
+    <Button
+      disabled={!canSubmit}
+      onClick={() => {
+        if (canSubmit) {
+          onSubmit();
+        }
+      }}
+      size="xs"
+      type="button"
+    >
+      {label}
+    </Button>
+  </div>
+);
+
+/** Focuses the note on a click into the field's empty space, not on its buttons or text. */
+const focusOnBlankClick = (
+  target: EventTarget,
+  field: { readonly current: MarkdownFieldHandle | null }
+): void => {
+  if (
+    !(
+      target instanceof HTMLElement &&
+      target.closest(
+        "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+      ) !== null
+    )
+  ) {
+    field.current?.focus();
+  }
+};
+
+/** What shows at the end of the field's line, when there is something. */
+const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <InputGroupAddon
+      align="inline-end"
+      aria-live="polite"
+      className="ml-auto max-w-[calc(100%-0.5rem)] min-w-0 self-start pt-1 pl-2"
+    >
+      {children}
+    </InputGroupAddon>
+  );
+
+/**
+ * The note composer of Quick Capture ("panel") and of the shelf's foot ("inline"): the "+" menu,
+ * the Markdown field, pictures waiting beside the note, and "#" to choose this note's section.
  */
 export const QuickCaptureComposer = ({
-  activeSectionId,
   addActions,
-  allowSectionCommand = true,
-  typedSectionCommand = allowSectionCommand,
+  addButtonProps,
   ariaLabel,
+  attachments = NO_ATTACHMENTS,
   autoFocus = false,
-  canSubmitEmpty = false,
+  canSubmitEmpty: canSubmitEmptyProp = false,
+  children,
+  fieldEnd,
   className,
+  defaultSectionId,
   editorClassName,
   fieldRef,
   footerHint,
   headerExtra,
-  onCreateSection,
+  layout = "panel",
+  noteSection,
   onEscape,
   onFocusChange,
+  onLeaveUp,
   onMenuOpenChange,
+  onNoteSectionChange,
   onOpenShelf,
-  onSelectSection,
+  onRemoveAttachment,
   onSubmit,
   onTextChange,
   placeholder,
@@ -293,6 +473,21 @@ export const QuickCaptureComposer = ({
   text,
 }: QuickCaptureComposerProps) => {
   const field = useRef<MarkdownFieldHandle>(null);
+  const hintId = useId();
+
+  // The `#` list sits at the caret, like an inline suggestion, and follows it as the query grows.
+  const caretAnchor = useRef({
+    getBoundingClientRect: (): DOMRect =>
+      field.current?.caretRect?.() ??
+      field.current?.element()?.getBoundingClientRect() ??
+      new DOMRect(),
+  });
+
+  const panel = layout === "panel";
+  // Menus open away from the window's edge: below the floating card, above the field at the shelf's foot.
+  const side = panel ? "bottom" : "top";
+  // Pictures are worth saving without words, as is a captured selection.
+  const canSubmitEmpty = canSubmitEmptyProp || attachments.length > 0;
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const menuOpenRef = useRef(false);
@@ -322,19 +517,8 @@ export const QuickCaptureComposer = ({
     []
   );
 
-  const activeSection =
-    sections.find((section) => section.id === activeSectionId) ?? sections[0];
-
-  const activeSectionName = activeSection?.name ?? DEFAULT_SECTION_NAME;
-
-  const { existingSection, sectionName, submitSections, submittable } =
-    inspectText(
-      text,
-      sections,
-      typedSectionCommand,
-      typedSectionCommand,
-      canSubmitEmpty
-    );
+  const shownName = noteSectionName(sections, defaultSectionId, noteSection);
+  const ticked = pickedSectionId(defaultSectionId, noteSection);
 
   const focusField = (): void => {
     requestAnimationFrame(() => {
@@ -342,11 +526,28 @@ export const QuickCaptureComposer = ({
     });
   };
 
+  // A pick is for this note only; the default itself goes back to none.
+  const pickSection = (id: SectionId): void => {
+    onNoteSectionChange(id === defaultSectionId ? null : { sectionId: id });
+  };
+
+  const pickNewSection = (name: string): void => {
+    const existing = sections.find(
+      (section) => section.name.toLowerCase() === name.trim().toLowerCase()
+    );
+
+    if (existing === undefined) {
+      onNoteSectionChange({ newSection: name.trim() });
+    } else {
+      pickSection(existing.id);
+    }
+  };
+
   const hash = useHashAutocomplete({
-    enabled: allowSectionCommand && !sectionMenuOpen && !addMenuOpen,
-    onCreateSection,
+    enabled: !sectionMenuOpen && !addMenuOpen,
+    onCreateSection: pickNewSection,
     onPicked: focusField,
-    onSelectSection,
+    onSelectSection: pickSection,
     onTextChange,
     sections,
     text,
@@ -361,67 +562,32 @@ export const QuickCaptureComposer = ({
     }
   }, [anyMenuOpen]);
 
-  const isSectionCommand = sectionName !== null;
-  const canSubmit = !submitting && submittable;
+  const canSubmit = !submitting && (canSubmitEmpty || text.trim() !== "");
 
   const submit = (markdown: string): void => {
-    if (typedSectionCommand && !canSubmitEmpty) {
-      const bareTag = sectionTag(markdown, submitSections);
-
-      if (bareTag !== null && bareTag.text === "") {
-        onSelectSection(bareTag.sectionId);
-        onTextChange("");
-        focusField();
-
-        return;
-      }
-    }
-
-    const resolved = resolveSubmit(markdown, submitSections, canSubmitEmpty);
-
-    if (resolved !== null) {
-      onSubmit(resolved.markdown, resolved.sectionId);
+    if (canSubmit && (canSubmitEmpty || markdown.trim() !== "")) {
+      onSubmit(markdown.slice(0, TEXT_MAX));
     }
   };
 
-  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (hash.handleKeyDown(event)) {
-      return;
-    }
+  const chipShown = showsChip(layout, noteSection);
 
-    if (allowSectionCommand && isPickerKey(event)) {
-      event.preventDefault();
-      event.stopPropagation();
-      setSectionMenuOpen(true);
-
-      return;
-    }
-
-    const index = sectionIndexForKey(event);
-
-    if (index < 0) {
-      return;
-    }
-
-    const target = sections[index];
-
-    if (target === undefined) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    onSelectSection(target.id);
-
-    // The picker shows the old section: a pick by number closes it.
-    if (sectionMenuOpen) {
-      setSectionMenuOpen(false);
-    }
-  };
+  const chip = chipShown ? (
+    <InputGroupAddon align="inline-start-top" className="pl-0">
+      <NoteSectionChip
+        defaultName={sectionNameOf(sections, defaultSectionId)}
+        name={shownName}
+        onRemove={() => {
+          onNoteSectionChange(null);
+          field.current?.focus();
+        }}
+      />
+    </InputGroupAddon>
+  ) : null;
 
   return (
     <div
-      className={cn("flex flex-col gap-2", className)}
+      className={cn("relative flex flex-col gap-2", className)}
       onBlurCapture={(event) => {
         const next = event.relatedTarget;
 
@@ -432,78 +598,69 @@ export const QuickCaptureComposer = ({
       onFocusCapture={() => {
         onFocusChange?.(true);
       }}
-      onKeyDownCapture={handleKeyDownCapture}
+      onKeyDownCapture={(event) => {
+        hash.handleKeyDown(event);
+      }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <SectionPicker
-          activeSectionId={activeSectionId}
-          activeSectionName={activeSectionName}
-          field={field}
-          onCreateSection={onCreateSection}
-          onOpenChange={setSectionMenuOpen}
-          onSelectSection={onSelectSection}
-          open={sectionMenuOpen}
-          sections={sections}
-        />
-
-        <div className="flex shrink-0 items-center gap-1">
-          {headerExtra}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-label="Open Inset Shelf"
-                onClick={onOpenShelf}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <HugeiconsIcon icon={SidebarRightIcon} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              Open Inset Shelf
-              {shortcuts.toggleShelf === null ? null : (
-                <Kbd>{bindingText(shortcuts.toggleShelf, isMac)}</Kbd>
-              )}
-            </TooltipContent>
-          </Tooltip>
+      {panel ? (
+        <div className="flex h-6 shrink-0 items-center">
+          <SectionPicker
+            activeSectionId={ticked}
+            activeSectionName={shownName}
+            field={field}
+            onCreateSection={pickNewSection}
+            onOpenChange={setSectionMenuOpen}
+            onSelectSection={pickSection}
+            open={sectionMenuOpen}
+            sections={sections}
+          />
         </div>
-      </div>
+      ) : null}
 
       <Popover modal={false} open={hash.open}>
-        <PopoverAnchor asChild>
-          <InputGroup
-            className="h-auto min-h-0 flex-1 items-start"
-            onClick={(event) => {
-              if (
-                !(
-                  event.target instanceof HTMLElement &&
-                  event.target.closest(
-                    "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
-                  ) !== null
-                )
-              ) {
-                field.current?.focus();
-              }
+        <PopoverAnchor virtualRef={caretAnchor} />
+        <InputGroup
+          className="h-auto min-h-0 flex-1 flex-col items-stretch"
+          onClick={(event) => {
+            focusOnBlankClick(event.target, field);
+          }}
+        >
+          <AttachmentStrip
+            attachments={attachments}
+            onRemove={(id) => {
+              onRemoveAttachment?.(id);
+              field.current?.focus();
             }}
-          >
+          />
+          {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
+          <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
             <InputGroupAddon align="inline-start-top">
               <ComposerAddMenu
                 actions={addActions}
+                buttonProps={addButtonProps}
                 field={field}
                 onOpenChange={setAddMenuOpen}
                 open={addMenuOpen}
                 shortcuts={shortcuts}
+                side={side}
               />
             </InputGroupAddon>
+            {chip}
 
             <MarkdownField
+              ariaDescribedBy={panel ? hintId : undefined}
               ariaLabel={ariaLabel}
               autoFocus={autoFocus}
               className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
               controlSlot
               headingRules={false}
               keys={{
+                // Inline, Backspace at the start of the note takes the section chip off.
+                onBackspaceAtStart: chipShown
+                  ? () => {
+                      onNoteSectionChange(null);
+                    }
+                  : undefined,
                 onEscape: (markdown) => {
                   if (markdown.trim() === "") {
                     onEscape();
@@ -511,11 +668,8 @@ export const QuickCaptureComposer = ({
                     onTextChange("");
                   }
                 },
-                onSubmit: (markdown) => {
-                  if (canSubmit && (canSubmitEmpty || markdown.trim() !== "")) {
-                    submit(markdown);
-                  }
-                },
+                onLeaveUp,
+                onSubmit: submit,
               }}
               onChange={(next) => {
                 hash.onTextEdited(next);
@@ -525,46 +679,41 @@ export const QuickCaptureComposer = ({
               ref={field}
               value={text}
             />
-
-            {allowSectionCommand ? (
-              <InputGroupAddon align="inline-end" aria-live="polite">
-                {sectionName === null ? null : (
-                  <SectionCommandChip
-                    existing={existingSection}
-                    name={sectionName}
-                  />
-                )}
-              </InputGroupAddon>
-            ) : null}
-          </InputGroup>
-        </PopoverAnchor>
+            <FieldEnd>{fieldEnd}</FieldEnd>
+          </div>
+        </InputGroup>
         <HashSectionPopoverContent
-          activeSectionId={activeSectionId}
+          activeSectionId={ticked}
           highlight={hash.highlight}
           onDismiss={hash.handleDismiss}
           onHighlight={hash.handleHighlight}
           onPick={hash.handlePick}
+          side={side}
           suggestions={hash.suggestions}
         />
       </Popover>
 
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <span className="text-muted-foreground truncate text-xs">
-          {footerHint ?? defaultHint(allowSectionCommand)}
-        </span>
-        <Button
-          disabled={!canSubmit}
-          onClick={() => {
-            if (canSubmit) {
-              submit(text);
-            }
+      {children}
+
+      {panel ? (
+        <PanelFooter
+          canSubmit={canSubmit}
+          hint={footerHint}
+          hintId={hintId}
+          label={submitLabel}
+          onSubmit={() => {
+            submit(text);
           }}
-          size="xs"
-          type="button"
-        >
-          {isSectionCommand ? "Switch" : submitLabel}
-        </Button>
-      </div>
+        />
+      ) : null}
+
+      {panel ? (
+        <PanelCorner
+          extra={headerExtra}
+          onOpenShelf={onOpenShelf}
+          toggleShelf={shortcuts.toggleShelf}
+        />
+      ) : null}
     </div>
   );
 };

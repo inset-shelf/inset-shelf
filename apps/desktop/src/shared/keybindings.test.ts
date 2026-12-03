@@ -129,7 +129,7 @@ describe(changeShortcut, () => {
     ).toMatchObject({ ok: false });
   });
 
-  it("takes the Quick Capture defaults without a conflict, and keeps ⌘S for choosing a section", () => {
+  it("takes the Quick Capture defaults without a conflict, and leaves ⌘S free", () => {
     for (const mac of [true, false]) {
       for (const id of ["attachFiles", "takeScreenshot"] as const) {
         expect(
@@ -139,10 +139,7 @@ describe(changeShortcut, () => {
 
       expect(
         changeShortcut({}, "newNote", "CommandOrControl+S", mac)
-      ).toStrictEqual({
-        message: `${mac ? "⌘" : "Ctrl+"}S is already used by Choose a section in Quick Capture.`,
-        ok: false,
-      });
+      ).toMatchObject({ ok: true });
     }
   });
 
@@ -151,8 +148,12 @@ describe(changeShortcut, () => {
       changeShortcut({}, "newNote", "CommandOrControl+C", false)
     ).toStrictEqual({ message: "Ctrl+C is already used by Copy.", ok: false });
     expect(
-      changeShortcut({}, "find", "CommandOrControl+3", true)
+      changeShortcut({}, "find", "CommandOrControl+W", true)
     ).toMatchObject({ ok: false });
+    // ⌘1–9 no longer pick a section, so they are free to give.
+    expect(
+      changeShortcut({}, "find", "CommandOrControl+3", true)
+    ).toMatchObject({ ok: true });
     expect(
       changeShortcut({}, "toggleShelf", "Shift+Command+4", true)
     ).toStrictEqual({

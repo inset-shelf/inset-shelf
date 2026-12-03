@@ -31,7 +31,7 @@ export interface FocusRequest {
   readonly n: number;
 }
 
-export interface CaptureDetailsProps {
+export interface ComposerDetailsProps {
   /** null while the field is not added. */
   readonly description: string | null;
   readonly steps: readonly CaptureStep[] | null;
@@ -81,7 +81,7 @@ const Row = ({
 );
 
 /** The Description, Next Steps and Due fields a capture can carry; only the ones added show. */
-export const CaptureDetails = ({
+export const ComposerDetails = ({
   description,
   dueKeys,
   dueMenuOpen,
@@ -94,7 +94,7 @@ export const CaptureDetails = ({
   onStepsChange,
   request,
   steps,
-}: CaptureDetailsProps) => {
+}: ComposerDetailsProps) => {
   const [now, setNow] = useState(() => new Date());
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const stepRefs = useRef(new Map<string, HTMLInputElement>());

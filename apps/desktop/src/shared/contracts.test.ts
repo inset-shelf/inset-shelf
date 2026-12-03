@@ -25,26 +25,42 @@ describe("the window picker's choose message", () => {
 });
 
 describe("the capture and screenshot contracts", () => {
-  it("validates quick capture submissions with a valid section id", () => {
+  it("validates quick capture submissions with the note's own section", () => {
     const id = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b01";
 
     expect(
       submitCapture.parse({
         keepSelection: true,
-        sectionId: id,
+        section: { sectionId: id },
         seq: 1,
         text: "Follow up tomorrow",
       })
     ).toStrictEqual({
       keepSelection: true,
-      sectionId: id,
+      section: { sectionId: id },
       seq: 1,
       text: "Follow up tomorrow",
     });
     expect(
+      submitCapture.parse({
+        keepSelection: false,
+        section: { newSection: "  Office move " },
+        seq: 1,
+        text: "Boxes",
+      }).section
+    ).toStrictEqual({ newSection: "Office move" });
+    expect(
       submitCapture.safeParse({
         keepSelection: true,
-        sectionId: "not-a-uuid",
+        section: { sectionId: "not-a-uuid" },
+        seq: 1,
+        text: "",
+      }).success
+    ).toBeFalsy();
+    expect(
+      submitCapture.safeParse({
+        keepSelection: true,
+        section: { newSection: "   " },
         seq: 1,
         text: "",
       }).success
@@ -55,10 +71,14 @@ describe("the capture and screenshot contracts", () => {
     const id = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b01";
 
     expect(
-      addScreenshot.parse({ note: "Header glitch", sectionId: id, seq: 3 })
+      addScreenshot.parse({
+        note: "Header glitch",
+        section: { sectionId: id },
+        seq: 3,
+      })
     ).toStrictEqual({
       note: "Header glitch",
-      sectionId: id,
+      section: { sectionId: id },
       seq: 3,
     });
     expect(addScreenshot.parse({ seq: 4 })).toStrictEqual({ seq: 4 });

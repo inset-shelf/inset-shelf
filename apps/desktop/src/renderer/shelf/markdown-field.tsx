@@ -21,6 +21,8 @@ export interface MarkdownFieldKeys {
   readonly onEscape: (markdown: string) => void;
   /** ↑ in an empty field. */
   readonly onLeaveUp?: () => void;
+  /** Backspace with the caret at the very start: what sits before the field (a section chip) goes. */
+  readonly onBackspaceAtStart?: (() => void) | undefined;
 }
 
 /** A point on screen, in CSS pixels: where a click asked for the caret. */
@@ -33,6 +35,8 @@ export interface MarkdownFieldHandle {
   readonly focus: () => void;
   /** The editable element, to tell whether it has focus. */
   readonly element: () => HTMLElement | null;
+  /** Where the caret is on screen, or null while the editor has no selection to measure. */
+  readonly caretRect?: () => DOMRect | null;
 }
 
 /**
@@ -54,18 +58,49 @@ const RULES_WITHOUT_HEADINGS = [
 const isInside = (editor: Editor, node: string): boolean =>
   editor.isActive(node);
 
+/** Backspace at the start of the note, with nothing selected, hands over to `act`; true when it did. */
+const backspaceAtStart = (
+  editor: Editor,
+  event: KeyboardEvent,
+  act: (() => void) | undefined
+): boolean => {
+  const { selection } = editor.state;
+
+  if (
+    act === undefined ||
+    event.key !== "Backspace" ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    !selection.empty ||
+    selection.from > 1
+  ) {
+    return false;
+  }
+
+  act();
+
+  return true;
+};
+
 /** The editable element's attributes: a multi-line text box, and in an input group its control. */
 const fieldAttributes = (
   ariaLabel: string,
   className: string | undefined,
-  controlSlot: boolean
+  controlSlot: boolean,
+  ariaDescribedBy: string | undefined
 ) => {
-  const attributes = {
+  const base = {
     "aria-label": ariaLabel,
     "aria-multiline": "true",
     class: cn("shelf-editor outline-none", className),
     role: "textbox",
   };
+
+  const attributes =
+    ariaDescribedBy === undefined
+      ? base
+      : { ...base, "aria-describedby": ariaDescribedBy };
 
   return controlSlot
     ? { ...attributes, "data-slot": "input-group-control" }
@@ -103,6 +138,7 @@ const revealField = (field: HTMLElement): boolean => {
  * kept. It still reads and writes Markdown, so notes are stored as before.
  */
 export const MarkdownField = ({
+  ariaDescribedBy,
   ariaLabel,
   autoFocus = false,
   caretAt = null,
@@ -122,6 +158,8 @@ export const MarkdownField = ({
   readonly onChange: (markdown: string) => void;
   readonly keys: MarkdownFieldKeys;
   readonly ariaLabel: string;
+  /** The id of what describes the field, such as the keys it answers. */
+  readonly ariaDescribedBy?: string;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
   /** With autoFocus: the caret goes to the words under this point, where the user clicked, instead of the end. */
@@ -159,7 +197,12 @@ export const MarkdownField = ({
     contentType: "markdown",
     enableInputRules: headingRules ? true : RULES_WITHOUT_HEADINGS,
     editorProps: {
-      attributes: fieldAttributes(ariaLabel, className, controlSlot),
+      attributes: fieldAttributes(
+        ariaLabel,
+        className,
+        controlSlot,
+        ariaDescribedBy
+      ),
       handleDOMEvents: {
         // Files are the window's to add or attach. The editor would take their name or address as words and mark the drop handled, so the window would skip it.
         drop: (_view, event) =>
@@ -216,7 +259,7 @@ export const MarkdownField = ({
           return true;
         }
 
-        return false;
+        return backspaceAtStart(current, event, handlers.onBackspaceAtStart);
       },
     },
     extensions: [
@@ -291,6 +334,26 @@ export const MarkdownField = ({
   useImperativeHandle(
     ref,
     () => ({
+      caretRect: () => {
+        if (editor === null || editor === undefined || editor.isDestroyed) {
+          return null;
+        }
+
+        try {
+          const { bottom, left, right, top } = editor.view.coordsAtPos(
+            editor.state.selection.head
+          );
+
+          return new DOMRect(
+            left,
+            top,
+            Math.max(right - left, 1),
+            bottom - top
+          );
+        } catch {
+          return null;
+        }
+      },
       element: () => editor?.view.dom ?? null,
       focus: () => {
         editor?.commands.focus("end");

@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { createPendingShots } from "./pending-shots";
+import type { PendingShot } from "./pending-shots";
+
+const shot = (id: string): PendingShot<string> => ({
+  attachment: { heightPx: 1, id, thumbUrl: "", widthPx: 1 },
+  image: `image ${id}`,
+  via: "screenshot",
+});
+
+describe(createPendingShots, () => {
+  it("hands over the shots named, in the order named, once", () => {
+    const shots = createPendingShots<string>();
+
+    shots.add(shot("a"));
+    shots.add(shot("b"));
+
+    expect(shots.take(["b", "a", "missing"]).map((s) => s.image)).toStrictEqual(
+      ["image b", "image a"]
+    );
+    expect(shots.take(["a"])).toStrictEqual([]);
+    expect(shots.size()).toBe(0);
+  });
+
+  it("lets go of the oldest past the limit", () => {
+    const shots = createPendingShots<string>(2);
+
+    shots.add(shot("a"));
+    shots.add(shot("b"));
+    shots.add(shot("c"));
+
+    expect(shots.get("a")).toBeUndefined();
+    expect(shots.size()).toBe(2);
+  });
+
+  it("keeps only the shots something can still name", () => {
+    const shots = createPendingShots<string>();
+
+    shots.add(shot("a"));
+    shots.add(shot("b"));
+    shots.retain(["b"]);
+
+    expect(shots.get("a")).toBeUndefined();
+    expect(shots.get("b")?.image).toBe("image b");
+
+    shots.drop(["b"]);
+
+    expect(shots.size()).toBe(0);
+  });
+});
