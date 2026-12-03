@@ -49,7 +49,11 @@ export interface SelectionDeps<S> {
   readonly copy: () => void;
   /** The id of the window in front, to tell whether focus moved before the copy; null when unknown. */
   readonly front: () => Promise<number | null>;
-  /** Whether the clipboard still holds `snapshot`, unchanged since it was read; false when that can't be told. */
+  /**
+   * Whether the clipboard still holds `snapshot`, unchanged since it was read; false when that can't be told.
+   * Emptying it counts as a change, also when it was empty: one unchanged after the capture emptied it was
+   * never reached.
+   */
   readonly unchanged: (snapshot: S) => Promise<boolean>;
   /**
    * Whether the clipboard, read as `current`, holds `saved`'s content again: put back, or still empty for an
@@ -269,6 +273,18 @@ const pollText = async <S>(
 
   return await pollText(deps, quietUntil, until);
 };
+
+/**
+ * Whether another app held the clipboard over a copy that read as nothing selected. An empty clipboard
+ * reads as empty while it is held too, so no read shows the hold. One still as it was saved, with nothing
+ * copied, was reached by neither the emptying nor the app's copy: it is held, and holds what it held.
+ */
+const unreached = async <S>(
+  deps: SelectionDeps<S>,
+  saved: S,
+  copied: CopiedSelection
+): Promise<boolean> =>
+  !holdsCopy(copied) && (await deps.unchanged(saved).catch(() => false));
 
 /** The last name in a path, whichever way it is separated. */
 const nameOf = (file: string): string =>
@@ -710,6 +726,10 @@ const capture = async <S>(
   // Without a readable selection, a later snapshot could be a newer copy: never put back over it.
   if (held) {
     return { kind: "busy", ...NOT_TRIED };
+  }
+
+  if (await unreached(deps, saved, polled.copied)) {
+    return { kind: "busy", restored: true, unchecked: false };
   }
 
   let ended: PutBackResult;
