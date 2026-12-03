@@ -306,17 +306,16 @@ const PresetPicker = <T extends string>({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const current = useRef<HTMLButtonElement>(null);
-  // Opened from the keyboard, so focus is in the picker and goes back to the button.
-  const keyboard = useRef(false);
+  const picker = useRef<HTMLDivElement>(null);
 
   // A save or quit locks the marks: the picker closes, as the button disables.
   if (locked && open) {
     setOpen(false);
   }
 
-  // Focus goes back to the button before the presets go, so it never drops out of the drawing on the way and lets go of the selection.
+  // Focus in the presets goes back to the button before they go, so it never drops out of the drawing on the way and lets go of the selection. Focus already gone, as to the other picker, stays where it went.
   const close = (): void => {
-    if (keyboard.current) {
+    if (picker.current?.contains(document.activeElement) === true) {
       trigger.current?.focus();
     }
 
@@ -354,9 +353,7 @@ const PresetPicker = <T extends string>({
         className={cn("gap-0.5 p-1", faces !== undefined && "flex-row")}
         data-keeps-selection
         onCloseAutoFocus={(event) => {
-          if (!keyboard.current) {
-            event.preventDefault();
-          }
+          event.preventDefault();
         }}
         // Keys in the picker are its own, never the window's shortcuts.
         onKeyDown={(event) => {
@@ -368,12 +365,17 @@ const PresetPicker = <T extends string>({
         }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          keyboard.current = document.activeElement === trigger.current;
+          const focused = document.activeElement;
 
-          if (keyboard.current) {
+          // Opened from the keyboard, focus goes to the preset shown; so does focus in the other picker, which goes as this one opens.
+          if (
+            focused !== null &&
+            (focused === trigger.current || focused.closest(PICKER) !== null)
+          ) {
             current.current?.focus();
           }
         }}
+        ref={picker}
         side="top"
         size="fit"
       >

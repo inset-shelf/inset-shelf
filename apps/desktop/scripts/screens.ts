@@ -22294,6 +22294,106 @@ const SCENES: readonly Scene[] = [
     name: "drawing-pickers-in-between",
     page: "drawing",
   },
+  {
+    // Review: opening one picker while the other is open leaves the new one open and the box and words selected: a click on Text Size with the strokes open from the keyboard, a click on Stroke Width with the sizes open, and Tab and Space on Text Size with the strokes open.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const shown = async () => {
+        await page.waitForTimeout(400);
+
+        return {
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          open: await attributes(page, '[role="dialog"]', "aria-label"),
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const click = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        return await shown();
+      };
+
+      // Focus was in the strokes, so it goes to the sizes.
+      const fromKeys = await click("Text Size: Medium");
+
+      if (
+        !isDeepStrictEqual(fromKeys, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Text Size with the strokes open from the keyboard left ${JSON.stringify(fromKeys)}`;
+      }
+
+      // The page keeps focus, as after any click in the toolbar.
+      await page.keyboard.press("Escape");
+      await click("Text Size: Medium");
+      const clicked = await click("Stroke Width: Bold");
+
+      if (
+        !isDeepStrictEqual(clicked, {
+          focused: "Pins",
+          open: ["Stroke Width"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Stroke Width with the sizes open left ${JSON.stringify(clicked)}`;
+      }
+
+      await tabTo(page, "Text Size: Medium");
+      await page.keyboard.press("Space");
+      const pressed = await shown();
+
+      if (
+        !isDeepStrictEqual(pressed, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `Space on Text Size with the strokes open left ${JSON.stringify(pressed)}`;
+      }
+
+      // The custom colour, modal, takes focus from the strokes as it opens; left untouched, it changes nothing.
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Space");
+
+      const colour = {
+        changes: 0,
+        strokes: await shown(),
+        opened: await click("Custom Colour"),
+      };
+
+      await page.keyboard.press("Escape");
+      colour.changes = (await dirtyReports(page)) - reports;
+
+      return isDeepStrictEqual(colour, {
+        changes: 0,
+        opened: { focused: "Color", open: ["Custom Colour"], selected: 2 },
+        strokes: { focused: "Bold", open: ["Stroke Width"], selected: 2 },
+      })
+        ? null
+        : `switching with the custom colour left ${JSON.stringify(colour)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-switch",
+    page: "drawing",
+  },
   // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600. Extra Bold thickens only the box, one ⌘Z step.
   ...[1040, 960, 600].map((width): Scene => ({
     act: async (page) => {
