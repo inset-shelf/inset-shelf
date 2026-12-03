@@ -66,8 +66,6 @@ export type MenuChoice =
       readonly id: ItemId;
       readonly color: ItemColor | HexColor | null;
     }
-  /** Opens the colour picker for any colour, beside the item. */
-  | { readonly kind: "pickColor"; readonly id: ItemId }
   | { readonly kind: "edit"; readonly id: ItemId }
   | { readonly kind: "toggleDone"; readonly id: ItemId }
   | { readonly kind: "archive"; readonly id: ItemId }

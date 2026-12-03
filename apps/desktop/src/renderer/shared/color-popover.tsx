@@ -1,3 +1,5 @@
+import { Add01Icon, MinusSignIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import { COLOR_HEX } from "@shared/colors";
@@ -44,9 +46,10 @@ export const choosesOnReturn = (event: KeyboardEvent): boolean =>
   !(event.target instanceof HTMLButtonElement);
 
 /**
- * The picker and the saved colours under it. A saved colour moves the picker
- * to it; Save keeps the colour shown, and Remove from Saved lets it go. Both
- * hand the keyboard back to the hex field, so the next Return chooses.
+ * The picker, with the saved colours beside its hex field. A saved colour
+ * moves the picker to it; + saves the colour shown, and − lets a saved one
+ * go. Both hand the keyboard back to the hex field, so the next Return
+ * chooses.
  */
 export const ColorChooser = ({
   draft,
@@ -68,8 +71,55 @@ export const ColorChooser = ({
   };
 
   return (
-    <div className="flex flex-col gap-2.5" ref={pane}>
+    <div className="flex min-h-0 flex-col gap-2.5" ref={pane}>
       <ColorPicker
+        fieldEnd={
+          <fieldset
+            aria-label="Saved Colours"
+            className="m-0 flex min-w-0 shrink-0 items-center border-0 p-0"
+          >
+            {saved.map((color) => (
+              <button
+                aria-label={`Saved Colour ${color.toUpperCase()}`}
+                aria-pressed={color === shown}
+                className="group/swatch focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
+                key={color}
+                onClick={() => {
+                  onDraft({ hex: color, kind: "valid" });
+                  toField();
+                }}
+                title={color.toUpperCase()}
+                type="button"
+              >
+                <span
+                  className={cn(
+                    "ring-offset-popover group-aria-pressed/swatch:ring-foreground/40 size-4 rounded-full bg-(--swatch) group-aria-pressed/swatch:ring-2 group-aria-pressed/swatch:ring-offset-1",
+                    HAIRLINE
+                  )}
+                  style={{ "--swatch": color }}
+                />
+              </button>
+            ))}
+            <Button
+              aria-label={isSaved ? "Remove from Saved" : "Save Colour"}
+              disabled={full || draft.kind === "invalid"}
+              onClick={() => {
+                if (isSaved) {
+                  unsave(shown);
+                } else {
+                  save(shown);
+                }
+
+                toField();
+              }}
+              size="icon-xs"
+              title={isSaved ? "Remove from Saved" : "Save Colour"}
+              variant="ghost"
+            >
+              <HugeiconsIcon icon={isSaved ? MinusSignIcon : Add01Icon} />
+            </Button>
+          </fieldset>
+        }
         onChange={(hex) => {
           onDraft(
             hex === null
@@ -79,50 +129,6 @@ export const ColorChooser = ({
         }}
         value={shown}
       />
-      <fieldset
-        aria-label="Saved Colours"
-        className="m-0 flex min-h-7 min-w-0 items-center gap-1 border-0 p-0"
-      >
-        {saved.map((color) => (
-          <button
-            aria-label={`Saved Colour ${color.toUpperCase()}`}
-            aria-pressed={color === shown}
-            className="group/swatch focus-visible:ring-ring/50 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
-            key={color}
-            onClick={() => {
-              onDraft({ hex: color, kind: "valid" });
-              toField();
-            }}
-            title={color.toUpperCase()}
-            type="button"
-          >
-            <span
-              className={cn(
-                "ring-offset-popover group-aria-pressed/swatch:ring-foreground/40 size-4 rounded-full bg-(--swatch) group-aria-pressed/swatch:ring-2 group-aria-pressed/swatch:ring-offset-1",
-                HAIRLINE
-              )}
-              style={{ "--swatch": color }}
-            />
-          </button>
-        ))}
-        <Button
-          className="ml-auto"
-          disabled={full || draft.kind === "invalid"}
-          onClick={() => {
-            if (isSaved) {
-              unsave(shown);
-            } else {
-              save(shown);
-            }
-
-            toField();
-          }}
-          size="xs"
-          variant="ghost"
-        >
-          {isSaved ? "Remove from Saved" : "Save Colour"}
-        </Button>
-      </fieldset>
       {full ? (
         <p className="text-muted-foreground text-xs">
           Three colours are saved. Remove one to save another.

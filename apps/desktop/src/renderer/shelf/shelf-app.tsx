@@ -79,8 +79,6 @@ import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
-import { colorPicked, colorPickFor, CustomColorPopover } from "./custom-color";
-import type { ColorPick } from "./custom-color";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
 import { liveEdits } from "./drafts";
@@ -811,9 +809,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
-  const [colorPick, setColorPick] = useState<ColorPick | null>(null);
-  // Opened once the menu has gone, so the menu handing focus back can't close it at once.
-  const askedColorPick = useRef<ColorPick | null>(null);
 
   const isMenuOpener = (button: Element | null): boolean =>
     pressesOpener(
@@ -1718,11 +1713,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
-      case "pickColor": {
-        askedColorPick.current = colorPickFor(doc, choice.id, openMenu);
-        break;
-      }
-
       case "clearDone": {
         clearDone(choice.sectionId);
         break;
@@ -2496,31 +2486,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           setOpenMenu(null);
         }}
         onClosed={() => {
-          const asked = askedColorPick.current;
-
-          askedColorPick.current = null;
-
-          if (asked === null) {
-            returnFocus(menuReturn.current);
-          } else {
-            setColorPick(asked);
-          }
-        }}
-      />
-      <CustomColorPopover
-        onClose={(ended, color) => {
-          const op = colorPicked(doc, ended, color);
-
-          if (op !== null) {
-            apply(op);
-          }
-
-          setColorPick(null);
-        }}
-        onClosed={() => {
           returnFocus(menuReturn.current);
         }}
-        pick={colorPick}
       />
       <ConfirmDialog
         onClose={() => {
