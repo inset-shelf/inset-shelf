@@ -19711,6 +19711,85 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await moreOn(page, 10).click();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).click();
+      await colorPage(page).waitFor();
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      const more = await moreOn(page, 10).boundingBox();
+
+      const field = await page
+        .getByRole("textbox", { name: "Hex colour" })
+        .boundingBox();
+
+      if (more === null || field === null) {
+        throw new Error("no ⋯ or hex field to press between");
+      }
+
+      // Pressed on ⋯, let go over the picker: no click.
+      await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(field.x + 10, field.y + field.height / 2, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const open = await colorPage(page).isVisible();
+      const sent = await appliedOps(page);
+
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+
+      const afterEscape = await appliedOps(page);
+
+      return open && sent.length === 0 && afterEscape.length === 0
+        ? null
+        : `a press on ⋯ dragged off it must neither close the picker nor keep its colour, and Escape must then cancel: open ${open}, sent ${JSON.stringify(sent)}, after Escape ${JSON.stringify(afterEscape)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-opener-dragged",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await openCustomColor(page);
+      await page.getByRole("textbox", { name: "Hex colour" }).fill("#bada55");
+
+      for (const key of ["Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        // oxlint-disable-next-line no-await-in-loop -- keys in order.
+        await page.keyboard.press(key);
+      }
+    },
+    check: async (page) => {
+      const onBack = await page.evaluate(
+        "document.activeElement?.hasAttribute('data-back') === true"
+      );
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+
+      const picker = await colorPage(page).isVisible();
+
+      const swatches = await page
+        .getByRole("menuitem", { name: "Custom Colour…" })
+        .isVisible();
+
+      const ops = await appliedOps(page);
+
+      return onBack === true && !picker && swatches && ops.length === 0
+        ? null
+        : `Shift+Tab from the sliders must reach Back, and Return on it must show the swatches again and choose nothing: on Back ${String(onBack)}, picker ${picker}, swatches ${swatches}, sent ${JSON.stringify(ops)}`;
+    },
+    data: { view: shelfView(CUSTOM_COLOR_DOC) },
+    name: "shelf-custom-color-back-key",
+    page: "shelf",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
       await openCustomColor(page);
 
       const field = page.getByRole("textbox", { name: "Hex colour" });

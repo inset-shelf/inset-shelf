@@ -196,23 +196,25 @@ const ColorRow = ({
 /**
  * The picker, in place of the menu's entries. Its keys are its own: typed
  * hex letters never jump to an entry or run one, Tab moves between its
- * controls, and ⌘V pastes. Return chooses, as does a click away; Escape
+ * controls and Back, and ⌘V pastes. Return chooses, as does a click away; Escape
  * closes the menu without a colour.
  */
-/** The picker's own controls, in Tab order: the sliders, the hex field, the saved colours and the bookmark. */
-const TABBABLE = "input, button:not(:disabled), [tabindex='0']";
+/** In Tab order: Back, then the picker's sliders, hex field, saved colours and bookmark. */
+const PICKER_CONTROLS =
+  "[data-back], [data-color-page] :is(input, button:not(:disabled), [tabindex='0'])";
 
-/** Tab past the last control comes round to the first, and Shift+Tab the other way; the keyboard never leaves the picker. */
-const tabWithin = (pane: HTMLElement, event: KeyboardEvent): void => {
-  const controls = [...pane.querySelectorAll<HTMLElement>(TABBABLE)];
-  const first = controls.at(0);
-  const last = controls.at(-1);
-  const edge = event.shiftKey ? first : last;
+/** Tab moves to the next of them, Shift+Tab to the one before, round and round; the keyboard never leaves the menu. */
+const tabAround = (menu: HTMLElement, event: KeyboardEvent): void => {
+  const controls = [...menu.querySelectorAll<HTMLElement>(PICKER_CONTROLS)];
 
-  if (edge !== undefined && event.target === edge) {
-    event.preventDefault();
-    (event.shiftKey ? last : first)?.focus();
-  }
+  const at =
+    event.target instanceof HTMLElement ? controls.indexOf(event.target) : -1;
+
+  const next = controls.at((at + (event.shiftKey ? -1 : 1)) % controls.length);
+
+  event.preventDefault();
+  event.stopPropagation();
+  next?.focus();
 };
 
 const ColorPage = ({
@@ -264,12 +266,6 @@ const ColorPage = ({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-
-        if (event.key === "Tab" && pane.current !== null) {
-          tabWithin(pane.current, event);
-
-          return;
-        }
 
         if (choosesOnReturn(event)) {
           event.preventDefault();
@@ -418,8 +414,8 @@ const MenuContent = ({
   keys,
   onChoose,
   onClose,
+  onInteractOutside,
   onKey,
-  onPointerDownOutside,
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
@@ -431,6 +427,18 @@ const MenuContent = ({
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) => {
   const [page, setPage] = useState<Page | null>(null);
 
+  // Set while a press on the menu's own button waits for its click.
+  const stopWaitingForClick = useRef<() => void>(() => {
+    // Nothing waits yet.
+  });
+
+  useEffect(
+    () => () => {
+      stopWaitingForClick.current();
+    },
+    []
+  );
+
   /** The picker's colour, as a choice: none when it chose nothing new. */
   const picked = (): MenuChoice | null =>
     page?.kind === "color"
@@ -438,6 +446,12 @@ const MenuContent = ({
       : null;
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "Tab" && page?.kind === "color") {
+      tabAround(event.currentTarget, event);
+
+      return;
+    }
+
     if (inColorPage(event.target)) {
       return;
     }
@@ -504,15 +518,41 @@ const MenuContent = ({
       // The picker's saturation area gives way where the menu has little height.
       className={page?.kind === "color" ? "flex flex-col" : undefined}
       onCloseAutoFocus={keepFocus}
-      // A press away from the picker chooses its colour, as Return does, the menu's own button too, whose click then closes it. Focus leaving never does, and Escape never reaches here.
-      onPointerDownOutside={(event) => {
-        onPointerDownOutside?.(event);
+      // A press away from the picker chooses its colour, as Return does. Focus leaving never does, and Escape never reaches here.
+      onInteractOutside={(event) => {
+        onInteractOutside?.(event);
 
         const choice = picked();
 
-        if (choice !== null) {
-          onChoose(choice);
+        if (
+          event.detail.originalEvent.type !== "pointerdown" ||
+          choice === null
+        ) {
+          return;
         }
+
+        if (!event.defaultPrevented) {
+          onChoose(choice);
+
+          return;
+        }
+
+        // The menu's own button stays it, and its click closes the menu: the colour is kept then, and never for a press dragged off it.
+        stopWaitingForClick.current();
+
+        const button =
+          event.target instanceof Element
+            ? (event.target.closest("button") ?? event.target)
+            : null;
+
+        const choose = (): void => {
+          onChoose(choice);
+        };
+
+        button?.addEventListener("click", choose, { once: true });
+        stopWaitingForClick.current = () => {
+          button?.removeEventListener("click", choose);
+        };
       }}
       onKeyDownCapture={onKeyDownCapture}
       {...props}
@@ -527,6 +567,7 @@ const MenuContent = ({
       ) : (
         <>
           <DropdownMenuItem
+            data-back
             onSelect={(event) => {
               event.preventDefault();
               setPage(null);
