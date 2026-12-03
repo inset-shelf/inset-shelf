@@ -42,8 +42,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # Full history and tags, so the agent can compare a branch with main
+          # and tell whether the changelog's top entry is released.
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
+      # The agent runs the tests and `vp check`, such as the changelog test.
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
       - name: Run agent
         uses: pullfrog/pullfrog@00ef3986c7a9f5e09f94345df46d2e7856cfff68 # v0.1.153
         with:

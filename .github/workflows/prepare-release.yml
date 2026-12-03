@@ -68,6 +68,14 @@ jobs:
             exactly, and AGENTS.md. Open the pull request as a draft. Never mark
             it ready for review, never merge it, and never create or push a tag.
 
+            The changelog's top entry in apps/desktop/src/main/changelog.ts already
+            holds the lines that pull requests added as they merged (the Changelog
+            workflow adds them). Finish that entry rather than writing a new one:
+            renumber it to the release's version, add lines for user-facing changes
+            it misses (Dependabot's dependency updates never add one), and merge or
+            cut lines so it reads well as a whole. Only if its version is already
+            released, add a new entry above it.
+
             Version requested: ${{ inputs.version || '(none: pick it by the skill''s rules)' }}
             Notes from the maintainer: ${{ inputs.notes || '(none)' }}
 

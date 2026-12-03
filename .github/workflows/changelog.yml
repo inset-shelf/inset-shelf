@@ -1,0 +1,102 @@
+# Keeps the changelog current in every pull request. When a pull request changes
+# the app, Pullfrog's agent follows "Changelog, in every pull request" in
+# AGENTS.md: if users would notice the change, it adds or updates that pull
+# request's line in the top entry of apps/desktop/src/main/changelog.ts and
+# pushes the commit to the pull request's branch. The release PR, opened by
+# Actions › Prepare release, then only has to finish that entry.
+#
+# Security notes, as in pullfrog.yml and prepare-release.yml: this runs a
+# third-party agent with `id-token: write`, which lets it act through the
+# Pullfrog GitHub App. It uses the credentials and model set in the Pullfrog
+# console and gets no secret from this repository. `push: restricted` lets it
+# push only a feature branch: never the default branch, a tag, or a branch
+# deletion. It runs only for pull requests from branches of this repository
+# (forks get no OIDC token), never for a bot's push, so its own commit doesn't
+# start it again, and never sees the signing key.
+name: Changelog
+run-name: Changelog for #${{ github.event.pull_request.number }}
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+    # The paths that reach the app, as APP_PATHS in apps/desktop/scripts/release/cli.ts.
+    paths:
+      - apps/desktop/**
+      - packages/ui/**
+      - pnpm-lock.yaml
+      - package.json
+      - pnpm-workspace.yaml
+      - "!**/*.md"
+      - "!**/*.test.ts"
+      - "!**/*.test.tsx"
+      - "!apps/desktop/scripts/e2e/**"
+      - "!apps/desktop/scripts/fixtures/**"
+      - "!apps/desktop/scripts/release/**"
+      - "!apps/desktop/scripts/screens.ts"
+
+permissions:
+  contents: read
+
+# A newer push supersedes the run for the one before it.
+concurrency:
+  group: changelog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    # Skips drafts, forks, bots (Dependabot and Pullfrog's own commit) and
+    # release PRs, which finish the entry themselves.
+    if: >-
+      !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.event.sender.type != 'Bot' && github.event.pull_request.user.type != 'Bot' && !startsWith(github.event.pull_request.title, 'chore(release)') && !startsWith(github.event.pull_request.head.ref, 'release/')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's branch, not the merge commit, so the agent can
+          # commit on it; full history to compare it with main.
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The agent runs the changelog test and `vp check` before it pushes.
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+      - name: Run agent
+        uses: pullfrog/pullfrog@00ef3986c7a9f5e09f94345df46d2e7856cfff68 # v0.1.153
+        with:
+          effort: medium
+          push: restricted
+          progress_comments: disabled
+          prompt: |
+            Keep the changelog current for pull request #${{ github.event.pull_request.number }},
+            whose branch
+            `${{ github.event.pull_request.head.ref }}` is checked out. Follow
+            "Changelog, in every pull request" in AGENTS.md and the comment at the
+            top of apps/desktop/src/main/changelog.ts exactly.
+
+            1. Compare the branch with main: `git diff origin/${{ github.event.pull_request.base.ref }}...HEAD`,
+               and read the pull request's title and description.
+            2. Decide whether someone using the app would notice the change. If not
+               (docs, CI, tests, the website, refactors, build changes), change
+               nothing and stop.
+            3. If they would, make sure the top entry of `changelog` in
+               apps/desktop/src/main/changelog.ts has one line for this change. If
+               the top entry's version is already released
+               (`git ls-remote --tags origin "v$VERSION"` prints a line), add a new
+               entry above it numbered as the next patch. If the branch already has
+               a fitting line, change nothing. If it has one that no longer matches
+               the change, update it. Never touch other lines' meaning, and merge
+               into an existing line only when it describes the same change.
+            4. Run `vp test src/main/changelog` in apps/desktop, then `vp check`
+               from the root, and fix only what your change broke.
+            5. Commit only apps/desktop/src/main/changelog.ts with the message
+               `chore(changelog): add #${{ github.event.pull_request.number }}`
+               and push it to `${{ github.event.pull_request.head.ref }}`.
+
+            Never change `version` in any package.json, never edit other files,
+            never push to any other branch, never create a tag, and never mark the
+            pull request ready, approve it or merge it.

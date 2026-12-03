@@ -37,6 +37,8 @@ Before you bump a version, add to the changelog, or prepare a release or tag, re
 3. **Never change `version` in `apps/desktop/package.json`** outside a release PR: merging a version bump releases it. The release PR judges the release as a whole, sets `version` and renumbers the top entry to match (a minor when What's new leads with something new to try), and tidies its wording.
 4. **Docs, CI, tests, the website, refactors and build changes** leave the changelog alone.
 
+The **Changelog** workflow (`.github/workflows/changelog.yml`) does steps 1 and 2 for you: when a pull request from this repository changes the app, Pullfrog's agent checks it and, if users would notice, pushes a `chore(changelog): add #N` commit with the line to the pull request's branch. It skips drafts until they are ready, bots and release PRs. Adding the line yourself is still welcome: the agent leaves a fitting line alone. Pull your branch before you push again after its commit.
+
 Write each line for someone glancing at a card: a title of two to four words, and one sentence saying what they can do now and where. The comment at the top of `changelog.ts` has the rules; `changelog.test.ts` fails while the released version has no entry. Entries above the installed version stay hidden in the app until it ships.
 
 There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: merging a pull request that bumps `apps/desktop/package.json`'s `version` releases that commit to every installed app, and it can't be taken back. Prepare one when a batch is worth it, not per merged pull request.
