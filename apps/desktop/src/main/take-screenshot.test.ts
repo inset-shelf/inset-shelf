@@ -82,7 +82,7 @@ const windowsClipboard = (
   { lag = 0, listening = true }: Listener = {}
 ): ScreenshotTakerSeams => {
   const { now, wait } = clock();
-  const seq = (): number => changes.findLast(([at]) => at <= now())?.[1] ?? 5;
+  const held = (): number => changes.findLast(([at]) => at <= now())?.[1] ?? 5;
 
   return seams({
     clipboard: {
@@ -92,10 +92,10 @@ const windowsClipboard = (
               at + lag <= now() ? [{ at, owner, seq }] : []
             )
           : null,
-        seq: seq(),
+        seq: held(),
       }),
       readPng: (asked) =>
-        pictures.includes(asked) && asked === seq() ? PNG : null,
+        pictures.includes(asked) && asked === held() ? PNG : null,
     },
     now,
     platform: "win32",
