@@ -1,6 +1,7 @@
 /**
- * Screenshots the shelf, the window-link picker, the drawing window, the
- * first-run onboarding, the capture notice, the screenshot card and Settings of the
+ * Screenshots the shelf, Quick Capture, the window-link picker, the drawing
+ * window, the first-run onboarding, the capture notice, the screenshot card
+ * and Settings of the
  * built renderer in their main states, light and dark, without Electron. Each
  * page runs in Playwright's Chromium with a fake preload bridge
  * (scripts/fixtures/screens-bridge.js) that answers from the sample data
@@ -1441,7 +1442,8 @@ type PageName =
   | "onboarding"
   | "settings"
   | "toast"
-  | "screenshot";
+  | "screenshot"
+  | "capture";
 
 interface Scene {
   readonly name: string;
@@ -7864,10 +7866,13 @@ const PILL_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
-      // “# Name” under the chip: both chips at once, at the shelf's narrowest.
+      // A section picked with "#" under the chip: both chips at once, at the shelf's narrowest.
       act: async (page) => {
         await page.getByRole("textbox", { name: /^New note in/u }).click();
-        await page.keyboard.type("# Quartalsübersicht und Zwischenablage");
+        await page.keyboard.type("#Quartalsübersicht");
+        await page
+          .getByRole("button", { name: /^Create section ‘Quartalsübersicht/u })
+          .click();
       },
       check: async (page) => {
         const here = await page
@@ -7875,12 +7880,12 @@ const PILL_SCENES: readonly Scene[] = (
           .isVisible();
 
         const section = await page
-          .getByText(/^New section ‘Quartalsübersicht/u)
+          .getByRole("button", { name: /^Remove section Quartalsübersicht/u })
           .isVisible();
 
         return here && section
           ? null
-          : `typing “# Name” under the chip must show both chips: ${JSON.stringify({ here, section })}`;
+          : `a section picked with # under the chip must show both chips: ${JSON.stringify({ here, section })}`;
       },
       data: { view: hereView(true, `Safari · ${LONG_TITLE}`) },
       name: "shelf-from-here-note-section-narrow",
@@ -11683,6 +11688,87 @@ const channelShown = async (page: Page, channel: string) => {
   return shown?.trim() === channel
     ? null
     : `the update channel shows “${shown ?? ""}”, not “${channel}”`;
+};
+
+// Quick Capture and the shelf's note field: pictures waiting beside a note, and the fields saved with it
+
+/** A screenshot's thumbnail, drawn inline: a window with a title bar and two lines. */
+const SHOT_THUMB = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="224" height="140"><rect width="224" height="140" fill="#f4f6fb"/><rect width="224" height="22" fill="#2f7d4f"/><rect x="16" y="40" width="150" height="10" rx="3" fill="#1d1d1f"/><rect x="16" y="62" width="190" height="8" rx="3" fill="#c9ccd6"/><rect x="16" y="80" width="170" height="8" rx="3" fill="#c9ccd6"/></svg>'
+)}`;
+
+const WAITING_SHOT = {
+  heightPx: 900,
+  id: "shot-1",
+  thumbUrl: SHOT_THUMB,
+  widthPx: 1440,
+};
+
+const CAPTURE_KEYS = {
+  attachFiles: "Shift+CommandOrControl+U",
+  description: "CommandOrControl+D",
+  due: "Shift+CommandOrControl+D",
+  newDrawing: "Alt+CommandOrControl+N",
+  newWindowLink: "Shift+CommandOrControl+L",
+  steps: "Shift+CommandOrControl+S",
+  takeScreenshot: "Shift+CommandOrControl+P",
+  toggleShelf: "DoubleShift",
+};
+
+/** A draft Quick Capture comes back with, as main sends it. */
+interface CaptureDraftFixture {
+  readonly attachments: readonly (typeof WAITING_SHOT)[];
+  readonly details: { readonly description: string } | null;
+  readonly text: string;
+}
+
+const captureView = (draft?: CaptureDraftFixture): object => {
+  const view = {
+    activeSectionId: OFFICE,
+    sections: DOC.sections,
+    selection: null,
+    seq: 1,
+    shortcuts: CAPTURE_KEYS,
+  };
+
+  return draft === undefined ? view : { ...view, draft };
+};
+
+const SubmitSchema = z.object({ section: z.unknown(), text: z.string() });
+
+/** The first note Quick Capture handed to main to save, or null before one. */
+const submitted = async (
+  page: Page
+): Promise<z.infer<typeof SubmitSchema> | null> => {
+  const sent = await calls(page);
+  const first = sent.find((one) => one.call === "submit");
+
+  return first === undefined ? null : SubmitSchema.parse(first.arg);
+};
+
+/** "+ > Next Steps" in a note field: the step takes focus once the menu has closed, and keeps it. */
+const typeFirstStep = async (
+  page: Page,
+  note: string | RegExp
+): Promise<void> => {
+  await page.getByRole("button", { exact: true, name: "Add" }).click();
+  await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Step 1"
+  );
+  await page.keyboard.type("Send to Anna");
+  await page.getByRole("textbox", { name: note }).click();
+  await page.keyboard.type("Login bug #In");
+};
+
+const firstStepCheck = async (page: Page): Promise<string | null> => {
+  const value = await page
+    .getByRole("textbox", { name: "Step 1" })
+    .inputValue();
+
+  return value === "Send to Anna"
+    ? null
+    : `the first step holds “${value}”: typing must stay in the step once it has focus`;
 };
 
 /** The settings window's calls to main, by name. */
@@ -19525,6 +19611,151 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name: /^Take Screenshot/u }).click();
+      await page.getByRole("img", { name: /^Picture 1/u }).waitFor();
+      await page.getByRole("button", { exact: true, name: "Add" }).waitFor();
+      await page.waitForTimeout(300);
+      await typeFirstStep(page, /^New note/u);
+    },
+    check: firstStepCheck,
+    // Take Screenshot answers with the picture, which waits beside the note.
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-composer-picture-steps",
+    page: "shelf",
+  },
+  {
+    data: { view: captureView() },
+    name: "capture-empty",
+    page: "capture",
+  },
+  {
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT, { ...WAITING_SHOT, id: "shot-2" }],
+        details: { description: "Spacing between the fields is off" },
+        text: "Login screen",
+      }),
+    },
+    name: "capture-pictures",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await typeFirstStep(page, "Quick capture note");
+    },
+    check: firstStepCheck,
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT],
+        details: null,
+        text: "",
+      }),
+    },
+    name: "capture-picture-steps",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // "#" then a few letters: ↩ picks the section for this note, and the next ↩ saves.
+      await page.keyboard.type("Call Rieder #Lat");
+      await page.getByRole("button", { name: /^Later/u }).waitFor();
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Later" })
+        .waitFor();
+    },
+    check: async (page) => {
+      const text = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .textContent();
+
+      await page.keyboard.press("Enter");
+
+      const sent = await submitted(page);
+
+      return text.trim() === "Call Rieder" &&
+        isDeepStrictEqual(sent?.section, { sectionId: LATER })
+        ? null
+        : `the # pick must leave “Call Rieder” and save it to Later only (${text}, ${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-section",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // A "#" that matches no section closes at the space and stays in the words.
+      await page.keyboard.type("#123 fails on Safari");
+
+      const listOpen = await page
+        .getByRole("button", { name: /^Create section/u })
+        .isVisible();
+
+      await page.keyboard.press("Enter");
+
+      const arg = await submitted(page);
+
+      return !listOpen &&
+        arg?.section === null &&
+        arg.text.includes("#123 fails on Safari")
+        ? null
+        : `“#123 fails on Safari” must save as typed to the default section (${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-literal",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      await page.getByRole("textbox", { name: "Quick capture note" }).focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
+
+      const label = await page.evaluate(() =>
+        document.activeElement?.getAttribute("aria-label")
+      );
+
+      return label?.startsWith("Section for this note") === true
+        ? null
+        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+    },
+    data: { view: captureView() },
+    name: "capture-tab-order",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: /^New note/u }).click();
+      await page.keyboard.type("Boxes for the archive #Lat");
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: /^Remove section Later/u })
+        .waitFor();
+    },
+    check: async (page) => {
+      // Backspace at the very start of the note takes the chip off again.
+      const chip = page.getByRole("button", { name: /^Remove section Later/u });
+
+      await page.keyboard.press("Control+Home");
+      // The editor takes the caret's move on the next selection change, as it does for a person.
+      await page.waitForTimeout(100);
+      await page.keyboard.press("Backspace");
+
+      return (await chip.count()) === 0
+        ? null
+        : "Backspace at the start of the note must take the section chip off";
+    },
+    data: { view: shelfView() },
+    name: "shelf-composer-hash-chip",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
       await details(page, 13);
     },
     data: { view: shelfView() },
@@ -22972,6 +23203,7 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   shelf: { height: SHELF_HEIGHT_DIP, width: SHELF_WIDTH_DIP },
   // src/main/toast-window.ts: a done notice's window; a failed one is 360×72.
   toast: { height: 44, width: 260 },
+  capture: { height: 460, width: 444 },
 };
 
 /** The macOS sidebar material, which Chrome cannot draw, as a flat stand-in. */
