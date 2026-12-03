@@ -21823,30 +21823,65 @@ const SCENES: readonly Scene[] = [
     name: "drawing-restyle",
     page: "drawing",
   },
-  {
+  // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
+  ...[600, 680].map((width): Scene => ({
+    act: async (page) => {
+      // The Pin tool's longest hint, a pin selected, is the widest the pill gets.
+      await page.keyboard.press("1");
+    },
     check: async (page) => {
       const toolbar = await page
         .getByRole("toolbar", { name: "Drawing tools" })
+        .first()
         .boundingBox();
 
       const zoom = await page
         .getByRole("toolbar", { name: "Zoom" })
+        .first()
         .boundingBox();
 
-      const width = page.viewportSize()?.width ?? 0;
+      const header = await page.locator("header").first().boundingBox();
 
-      return toolbar !== null &&
+      const pill = await page
+        .locator("main p.rounded-full")
+        .first()
+        .boundingBox();
+
+      const problems = [
+        toolbar !== null &&
         toolbar.x >= 8 &&
-        toolbar.x + toolbar.width <= width - 8 &&
-        !overlaps(toolbar, zoom)
-        ? null
-        : `the toolbar must fit the smallest drawing window, beside the zoom buttons: it spans ${JSON.stringify(toolbar)} in ${width}, the zoom buttons ${JSON.stringify(zoom)}`;
+        toolbar.x + toolbar.width <= width - 8
+          ? null
+          : `the toolbar must fit the window: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        zoom !== null &&
+        header !== null &&
+        zoom.y >= header.y + header.height &&
+        zoom.x + zoom.width <= width - 8 &&
+        zoom.x + zoom.width >= width - 16
+          ? null
+          : `the zoom buttons must sit in the top-right corner, under the header: ${JSON.stringify({ header, zoom })}`,
+        pill === null ? "the Pin tool's hint must show" : null,
+        ...(
+          [
+            ["toolbar", toolbar],
+            ["header", header],
+            ["pill", pill],
+          ] as const
+        ).map(([name, other]) =>
+          overlaps(zoom, other)
+            ? `the zoom buttons ${JSON.stringify(zoom)} cover the ${name} ${JSON.stringify(other)}`
+            : null
+        ),
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
     },
-    data: { view: BLANK_DRAWING },
-    name: "drawing-narrowest",
+    data: { view: drawingView(LOGIN_PINS, true) },
+    name: `drawing-narrowest-${width}`,
     page: "drawing",
-    width: 680,
-  },
+    platforms: ["macos", "windows"],
+    width,
+  })),
   {
     // An endless page, as in Excalidraw: a pinch zooms at the pointer, ⌘0 goes back to 100%, ⇧1 fits the drawing, and Space with a drag or a scroll pans without drawing.
     act: async (page) => {

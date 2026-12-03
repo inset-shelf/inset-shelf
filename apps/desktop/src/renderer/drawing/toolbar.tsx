@@ -108,14 +108,16 @@ const Tip = ({
   children,
   keys,
   label,
+  side = "top",
 }: {
   readonly label: string;
   readonly keys?: string;
+  readonly side?: "top" | "bottom";
   readonly children: ReactNode;
 }) => (
   <Tooltip>
     <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent side="top">
+    <TooltipContent side={side}>
       {label}
       {keys === undefined ? null : <Kbd>{keys}</Kbd>}
     </TooltipContent>
@@ -352,6 +354,8 @@ export interface ZoomControlProps {
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
   readonly onReset: () => void;
+  /** Where its tips show: below it at the top of the page, so they never cover the window's header. */
+  readonly tipSide: "top" | "bottom";
 }
 
 /** Excalidraw's zoom buttons, in the page's corner: out, the size (a click resets it), in. */
@@ -360,9 +364,10 @@ export const ZoomControl = ({
   onZoomIn,
   onZoomOut,
   percent,
+  tipSide,
 }: ZoomControlProps) => (
   <div aria-label="Zoom" className={PILL} role="toolbar">
-    <Tip keys={ZOOM_OUT_KEYS} label="Zoom Out">
+    <Tip keys={ZOOM_OUT_KEYS} label="Zoom Out" side={tipSide}>
       <Button
         aria-label="Zoom Out"
         onClick={onZoomOut}
@@ -373,7 +378,7 @@ export const ZoomControl = ({
         <HugeiconsIcon icon={MinusSignIcon} />
       </Button>
     </Tip>
-    <Tip keys={RESET_ZOOM_KEYS} label="Reset Zoom">
+    <Tip keys={RESET_ZOOM_KEYS} label="Reset Zoom" side={tipSide}>
       <Button
         aria-label={`Zoom ${percent}%, reset`}
         data-zoom={percent}
@@ -386,7 +391,7 @@ export const ZoomControl = ({
         <span className="min-w-10 tabular-nums">{percent}%</span>
       </Button>
     </Tip>
-    <Tip keys={ZOOM_IN_KEYS} label="Zoom In">
+    <Tip keys={ZOOM_IN_KEYS} label="Zoom In" side={tipSide}>
       <Button
         aria-label="Zoom In"
         onClick={onZoomIn}

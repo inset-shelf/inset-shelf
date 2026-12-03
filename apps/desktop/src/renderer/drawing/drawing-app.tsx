@@ -270,6 +270,9 @@ const firstTool = (opened: DrawingOpened): Tool => {
 /** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
 const FIT_PADDING = 64;
 
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar. */
+const ZOOM_BESIDE_TOOLBAR_MIN = 960;
+
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
 
@@ -287,7 +290,7 @@ const pinHint = (selectedPin: number | null, pinCount: number): string =>
     ? `Click to place pin ${pinCount + 1}`
     : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Backspace", isMac)} removes it`;
 
-/** The pill over the page: the page's notice, otherwise the Pin tool's hint. */
+/** The pill over the page: the page's notice, otherwise the Pin tool's hint; it wraps rather than run under the zoom buttons beside it. */
 const PagePill = ({
   hint,
   notice,
@@ -299,7 +302,7 @@ const PagePill = ({
 
   return text === null ? null : (
     <p
-      className="bg-foreground/85 text-background pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1 text-xs whitespace-nowrap shadow-sm"
+      className="bg-foreground/85 text-background col-start-2 rounded-full px-3 py-1 text-center text-xs text-balance shadow-sm"
       role={notice === null ? undefined : "status"}
     >
       {text}
@@ -418,6 +421,7 @@ const Editor = ({
   const { scale } = layout.base;
   const view = viewOf(layout.base, camera);
   const middle = { x: layout.width / 2, y: layout.height / 2 };
+  const zoomBesideToolbar = layout.width >= ZOOM_BESIDE_TOOLBAR_MIN;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -876,6 +880,22 @@ const Editor = ({
 
   const selectedPin = pinIndexOf(marks, onlySelected(selection));
 
+  const zoomControl = (
+    <ZoomControl
+      onReset={() => {
+        steer((now) => resetZoom(now, middle));
+      }}
+      onZoomIn={() => {
+        zoomBy(ZOOM_STEP);
+      }}
+      onZoomOut={() => {
+        zoomBy(1 / ZOOM_STEP);
+      }}
+      percent={Math.round(view.scale * 100)}
+      tipSide={zoomBesideToolbar ? "top" : "bottom"}
+    />
+  );
+
   return (
     <main className="bg-background flex h-svh flex-col overflow-hidden select-none">
       <WindowHeader>
@@ -938,25 +958,21 @@ const Editor = ({
             tool={tool}
           />
         </section>
-        <PagePill
-          hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
-          notice={pageNotice(quitting, refused !== null)}
-        />
-        {/* Bottom-left as in Excalidraw; above the toolbar when the window is too narrow for both on one line. */}
-        <div className="absolute bottom-3 left-3 max-[960px]:bottom-15">
-          <ZoomControl
-            onReset={() => {
-              steer((now) => resetZoom(now, middle));
-            }}
-            onZoomIn={() => {
-              zoomBy(ZOOM_STEP);
-            }}
-            onZoomOut={() => {
-              zoomBy(1 / ZOOM_STEP);
-            }}
-            percent={Math.round(view.scale * 100)}
+        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+          <PagePill
+            hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
+            notice={pageNotice(quitting, refused !== null)}
           />
+          {zoomBesideToolbar ? null : (
+            <div className="pointer-events-auto col-start-3 justify-self-end">
+              {zoomControl}
+            </div>
+          )}
         </div>
+        {zoomBesideToolbar ? (
+          <div className="absolute bottom-3 left-3">{zoomControl}</div>
+        ) : null}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
           <Toolbar
             canClear={marks.length > 0}
