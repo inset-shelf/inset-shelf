@@ -1843,6 +1843,43 @@ const canvasPicture = async (page: Page): Promise<string> =>
 
 const PixelsSchema = z.array(z.number());
 
+type Box = { x: number; y: number; width: number; height: number } | null;
+
+/** Whether two boxes on the page share any of it; a missing one never does. */
+const overlaps = (a: Box, b: Box): boolean =>
+  a !== null &&
+  b !== null &&
+  a.x < b.x + b.width &&
+  b.x < a.x + a.width &&
+  a.y < b.y + b.height &&
+  b.y < a.y + a.height;
+
+/** The zoom the drawing window's percentage shows. */
+const zoomShown = async (page: Page): Promise<number> =>
+  Number(await page.locator("[data-zoom]").getAttribute("data-zoom"));
+
+/** Turns of the wheel with Ctrl held over a canvas point: a pinch, as Chromium reports one. */
+const pinchCanvas = async (
+  page: Page,
+  x: number,
+  y: number,
+  deltaY: number,
+  turns: number
+): Promise<void> => {
+  const at = await onCanvas(page, x, y);
+
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+
+  for (let turn = 0; turn < turns; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another, as a pinch sends them.
+    await page.mouse.wheel(0, deltaY);
+  }
+
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(100);
+};
+
 /**
  * One column of the canvas, from `top` to `bottom`: [r, g, b, a] of its
  * first inked pixel, and how many CSS pixels are inked (a 7 px stroke is
@@ -21788,19 +21825,379 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      const toolbar = await page.getByRole("toolbar").boundingBox();
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
       const width = page.viewportSize()?.width ?? 0;
 
       return toolbar !== null &&
         toolbar.x >= 8 &&
-        toolbar.x + toolbar.width <= width - 8
+        toolbar.x + toolbar.width <= width - 8 &&
+        !overlaps(toolbar, zoom)
         ? null
-        : `the toolbar must fit the smallest drawing window, it spans ${JSON.stringify(toolbar)} in ${width}`;
+        : `the toolbar must fit the smallest drawing window, beside the zoom buttons: it spans ${JSON.stringify(toolbar)} in ${width}, the zoom buttons ${JSON.stringify(zoom)}`;
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-narrowest",
     page: "drawing",
     width: 680,
+  },
+  {
+    // An endless page, as in Excalidraw: a pinch zooms at the pointer, ⌘0 goes back to 100%, ⇧1 fits the drawing, and Space with a drag or a scroll pans without drawing.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await typeText(page, 420, 300, "Zoomed in");
+      await page.keyboard.press("x");
+      await pinchCanvas(page, 320, 260, -10, 6);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const zoomed = await zoomShown(page);
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const reset = await zoomShown(page);
+
+      await page.keyboard.press(`${mod}+=`);
+
+      const stepped = await zoomShown(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const fitted = await canvasPicture(page);
+      const fit = await zoomShown(page);
+      const start = await onCanvas(page, 600, 400);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 150, start.y - 90, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+
+      const panned = await canvasPicture(page);
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.wheel(-150 * ratio, -90 * ratio);
+      await page.waitForTimeout(100);
+
+      const back = await canvasPicture(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const refitted = await canvasPicture(page);
+
+      return (
+        [
+          zoomed > 100
+            ? null
+            : `a pinch out must zoom in, the page shows ${zoomed}%`,
+          overlaps(toolbar, zoom)
+            ? "the zoom buttons must not cover the toolbar"
+            : null,
+          reset === 100 && stepped === 110
+            ? null
+            : `⌘0 showed ${reset}% and ⌘= then ${stepped}%, not 100% and 110%`,
+          fit === 100 ? null : `⇧1 showed ${fit}%, not 100% for a small sketch`,
+          panned === fitted ? "Space and a drag must pan the page" : null,
+          back === fitted
+            ? null
+            : "a scroll as far back must show the page as before the drag",
+          refitted === fitted
+            ? null
+            : "Space and a drag with the pen must not draw",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoomed",
+    page: "drawing",
+  },
+  {
+    // A toolbar button clicked gives the keyboard back: Space with a drag pans rather than drawing, while Space on a tool reached with Tab still presses it.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("Shift+Digit1");
+    },
+    check: async (page) => {
+      const tool = (name: string) =>
+        page.getByRole("button", { exact: true, name });
+
+      const before = await canvasPicture(page);
+
+      await tool("Pen").click();
+
+      const start = await onCanvas(page, 500, 300);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const after = await canvasPicture(page);
+
+      // Any toolbar button clicked does the same: Undo, then Space with a drag, still pans.
+      await tool("Undo").click();
+
+      const undone = await canvasPicture(page);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const afterUndo = await canvasPicture(page);
+
+      await tool("Rectangle").focus();
+      await page.keyboard.press("Space");
+
+      const pressedByKey = await tool("Rectangle").getAttribute("aria-pressed");
+
+      // Words being typed close as a tool is clicked, and the tool clicked stays picked.
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typed");
+      await tool("Ellipse").click();
+
+      const pressedAfterText =
+        await tool("Ellipse").getAttribute("aria-pressed");
+
+      return (
+        [
+          after === before
+            ? null
+            : "Space and a drag after clicking the Pen tool must pan, not draw",
+          afterUndo === undone
+            ? null
+            : "Space and a drag after clicking Undo must pan, not draw",
+          pressedByKey === "true"
+            ? null
+            : "Space on a tool reached by keyboard must pick it",
+          pressedAfterText === "true"
+            ? null
+            : "a tool clicked while typing words must stay picked",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-tool-click-space",
+    page: "drawing",
+  },
+  {
+    // Zoomed on an image, the screenshot moves and grows with the marks and pins on it.
+    act: async (page) => {
+      await pinchCanvas(page, 700, 300, -10, 8);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      /** The first pin's tip as a share of the image's width and height. */
+      const pinOnImage = async () => {
+        const image = await page.locator("img").first().boundingBox();
+        const pin = await drawingPins(page).first().boundingBox();
+
+        return image === null || pin === null
+          ? null
+          : {
+              width: image.width,
+              x: Math.round(
+                ((pin.x + pin.width / 2 - image.x) / image.width) * 100
+              ),
+            };
+      };
+
+      const zoomed = await pinOnImage();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const fitted = await pinOnImage();
+
+      return zoomed !== null &&
+        fitted !== null &&
+        zoomed.width > fitted.width * 1.3 &&
+        Math.abs(zoomed.x - fitted.x) <= 1
+        ? null
+        : `zoomed, the image and its pin must grow together: ${JSON.stringify({ fitted, zoomed })}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-annotate-zoomed",
+    page: "drawing",
+  },
+  {
+    // Words running off the screenshot's right edge: their corner handle out there grabs that corner, not the one across from it. The drag itself stays on the screenshot, so the words shrink toward their top-left.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      // Zoomed out, so the handle off the screenshot is still in the window.
+      for (let notch = 0; notch < 4; notch += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one step after another.
+        await page.keyboard.press(`${mod}+-`);
+      }
+
+      const image = await page.locator("img").first().boundingBox();
+      const perDip = (image?.width ?? 0) / (LOGIN.widthPx / LOGIN.pixelsPerDip);
+
+      await page.keyboard.press("v");
+      await page.mouse.click(
+        (image?.x ?? 0) + 930 * perDip,
+        (image?.y ?? 0) + 572 * perDip
+      );
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (image === null || before === null || corner === null) {
+        return "the words off the screenshot's edge must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      if (grab.x <= image.x + image.width + 12) {
+        return `the handle must sit off the screenshot for this check, at ${JSON.stringify(grab)}`;
+      }
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + 10, before.y + 10, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        after.width < before.width - 20
+        ? null
+        : `the corner off the screenshot must scale the words from their top-left: ${JSON.stringify({ after, before })}`;
+    },
+    data: {
+      view: drawingView([], false, [
+        {
+          at: { x: 900, y: 560 },
+          color: "red",
+          kind: "text",
+          size: 24,
+          text: "Off the edge",
+        },
+      ]),
+    },
+    name: "drawing-annotate-edge-handle",
+    page: "drawing",
+  },
+  {
+    // As in Excalidraw, a pen stroke has a box's eight handles: a corner scales it, its stroke as wide as before.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("v");
+      await page.mouse.click(260, 220);
+    },
+    check: async (page) => {
+      const handles = await page.locator("[data-handle]").count();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles !== 8 || before === null || corner === null) {
+        return `a selected pen stroke showed ${handles} handles, not 8`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 120, grab.y + 40, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.width - before.width - 120) < 3 &&
+        Math.abs(after.height - before.height - 40) < 3
+        ? null
+        : `dragging its corner must grow the stroke by the drag: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-pen",
+    page: "drawing",
+  },
+  {
+    // Selected text has four corner handles; a corner drag scales its words from the opposite corner.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Resize me");
+    },
+    check: async (page) => {
+      const handles = await attributes(page, "[data-handle]", "data-handle");
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles.length !== 4 || before === null || corner === null) {
+        return `selected text showed handles ${JSON.stringify(handles)}, not its four corners`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      // The words' own box: the outline stands 6 px off it on every side.
+      const words = { height: before.height - 12, width: before.width - 12 };
+
+      await page.mouse.move(grab.x + words.width, grab.y + words.height, {
+        steps: 6,
+      });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      // Twice as large, within a few pixels of how the face measures, and still from the same top-left corner.
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        Math.abs((after.height - 12) / words.height - 2) < 0.1 &&
+        Math.abs((after.width - 12) / words.width - 2) < 0.1
+        ? null
+        : `dragging a corner must scale the text from the opposite one: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-text",
+    page: "drawing",
   },
   {
     act: async (page) => {

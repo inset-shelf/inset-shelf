@@ -5,8 +5,10 @@ import {
   Cursor01Icon,
   Delete02Icon,
   Location01Icon,
+  MinusSignIcon,
   SlashIcon,
   PencilIcon,
+  PlusSignIcon,
   Redo02Icon,
   SquareIcon,
   TextIcon,
@@ -35,7 +37,15 @@ import { coach } from "@/tutorial/anchors";
 import { inkColor } from "./render";
 import { COLORS, TOOLS } from "./sketch";
 import type { Color, Ink, Stroke, Tool } from "./sketch";
-import { REDO_KEYS, SAVE_KEYS, TOOL_KEYS, UNDO_KEYS } from "./use-drawing-keys";
+import {
+  REDO_KEYS,
+  RESET_ZOOM_KEYS,
+  SAVE_KEYS,
+  TOOL_KEYS,
+  UNDO_KEYS,
+  ZOOM_IN_KEYS,
+  ZOOM_OUT_KEYS,
+} from "./use-drawing-keys";
 
 const TOOL_LABEL: Readonly<Record<Tool, string>> = {
   arrow: "Arrow",
@@ -111,6 +121,10 @@ const Tip = ({
     </TooltipContent>
   </Tooltip>
 );
+
+/** The glass pill the drawing's controls float in over the page. */
+const PILL =
+  "bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150";
 
 const Divider = () => (
   <div aria-hidden className="bg-border mx-1 h-5 w-px max-[720px]:mx-0.5" />
@@ -209,7 +223,7 @@ export const Toolbar = ({
   <div
     aria-label="Drawing tools"
     // In a window near its smallest (600 wide) the buttons draw smaller, so every tool still fits on one line.
-    className="bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150 max-[720px]:gap-0 max-[720px]:[&>button]:size-6.5"
+    className={cn(PILL, "max-[720px]:gap-0 max-[720px]:[&>button]:size-6.5")}
     role="toolbar"
   >
     {TOOLS.map((each) => (
@@ -327,6 +341,60 @@ export const Toolbar = ({
         size="icon-sm"
       >
         <HugeiconsIcon icon={Tick02Icon} />
+      </Button>
+    </Tip>
+  </div>
+);
+
+export interface ZoomControlProps {
+  /** How large the drawing shows, as a percentage of its own size. */
+  readonly percent: number;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onReset: () => void;
+}
+
+/** Excalidraw's zoom buttons, in the page's corner: out, the size (a click resets it), in. */
+export const ZoomControl = ({
+  onReset,
+  onZoomIn,
+  onZoomOut,
+  percent,
+}: ZoomControlProps) => (
+  <div aria-label="Zoom" className={PILL} role="toolbar">
+    <Tip keys={ZOOM_OUT_KEYS} label="Zoom Out">
+      <Button
+        aria-label="Zoom Out"
+        onClick={onZoomOut}
+        onMouseDown={keepFocus}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <HugeiconsIcon icon={MinusSignIcon} />
+      </Button>
+    </Tip>
+    <Tip keys={RESET_ZOOM_KEYS} label="Reset Zoom">
+      <Button
+        aria-label={`Zoom ${percent}%, reset`}
+        data-zoom={percent}
+        onClick={onReset}
+        onMouseDown={keepFocus}
+        size="sm"
+        variant="ghost"
+      >
+        {/* Wide enough for 3000%, so the buttons beside it stay put as it zooms. */}
+        <span className="min-w-10 tabular-nums">{percent}%</span>
+      </Button>
+    </Tip>
+    <Tip keys={ZOOM_IN_KEYS} label="Zoom In">
+      <Button
+        aria-label="Zoom In"
+        onClick={onZoomIn}
+        onMouseDown={keepFocus}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <HugeiconsIcon icon={PlusSignIcon} />
       </Button>
     </Tip>
   </div>

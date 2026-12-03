@@ -1,6 +1,13 @@
+import { COORDINATE_MAX } from "@shared/drawing-scene";
 import { viewerImageRect } from "@shared/geometry";
 import { PIN_HEAD_RADIUS, PIN_HEAD_Y, PIN_HEIGHT } from "@shared/pin-shape";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   Dispatch,
   KeyboardEvent,
@@ -14,6 +21,8 @@ import type {
 import { PinMarker } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 
+import { panBy, viewOf, wheelZoom, zoomAt } from "./camera";
+import type { Camera, Layout } from "./camera";
 import { pinAt, pinMarkIndex } from "./pins";
 import { inkColor, measureText, paletteFor, renderSketch } from "./render";
 import {
@@ -29,6 +38,7 @@ import {
 import type {
   DragMark,
   Gesture,
+  Grips,
   Handle,
   Reach,
   Selection,
@@ -92,9 +102,14 @@ export interface PageProps {
   readonly onCloseText: (keep: boolean, blurred?: boolean) => void;
   /** ⌘↩ in the text field: keep the words and save. */
   readonly onSubmitText: () => void;
-  /** How many screen pixels one drawing unit takes, so new and restyled marks get the size they show. */
-  readonly onScale: (scale: number) => void;
-  /** Where the pointer is over the drawing, for ⇧P; null when it is off the page. */
+  /** Where the window looks at the drawing; never saved or undone. */
+  readonly camera: Camera;
+  readonly onCamera: Dispatch<SetStateAction<Camera>>;
+  /** The page's base view and size, whenever they change: the editor zooms and sizes new marks with them. */
+  readonly onLayout: (layout: Layout) => void;
+  /** Space is held: a drag pans instead. */
+  readonly hand: boolean;
+  /** Where the pointer is on the page, in page pixels, for ⇧P; null when it is off the page. */
   readonly pointerRef: RefObject<Point | null>;
 }
 
@@ -113,6 +128,12 @@ const HANDLE_SIZE = 9;
 /** How far from a handle's middle, each way, the pointer grabs it, in screen pixels: a 24 px square, however small it looks. */
 const HANDLE_REACH = 12;
 
+/** Where a selected mark's handles sit and how far they reach at a view, in drawing units. */
+const gripsAt = (view: PageView): Grips => ({
+  padding: OUTLINE_GAP / view.scale,
+  reach: HANDLE_REACH / view.scale,
+});
+
 interface CanvasSize {
   readonly width: number;
   readonly height: number;
@@ -123,14 +144,28 @@ interface CanvasSize {
 const clamp = (value: number, low: number, high: number): number =>
   Math.min(Math.max(value, low), high);
 
+/** A pointer position on the page, in page pixels. */
+const onCanvas = (
+  event: { readonly clientX: number; readonly clientY: number },
+  box: DOMRect
+): Point => ({ x: event.clientX - box.left, y: event.clientY - box.top });
+
 /** Clamped to the page, so a drag that leaves the window cannot make a huge export. */
 const pagePoint = (
   event: { readonly clientX: number; readonly clientY: number },
   box: DOMRect
-): Point => ({
-  x: clamp(event.clientX - box.left, 0, box.width),
-  y: clamp(event.clientY - box.top, 0, box.height),
-});
+): Point => {
+  const at = onCanvas(event, box);
+
+  return { x: clamp(at.x, 0, box.width), y: clamp(at.y, 0, box.height) };
+};
+
+/** A wheel's turn in page pixels, whether it counts pixels, lines or pages. */
+const wheelDelta = (event: WheelEvent, pageHeight: number): Point => {
+  const unit = [1, 16, pageHeight][event.deltaMode] ?? 1;
+
+  return { x: event.deltaX * unit, y: event.deltaY * unit };
+};
 
 /** Follows the canvas's size in CSS and device pixels, which also changes when the window moves to another display. */
 const useCanvasSize = (
@@ -399,12 +434,16 @@ const SelectionLayer = ({
 
   const single = onlySelected(selection);
   const singleMark = single === null ? undefined : marks[single];
-  const showsEnds = singleMark?.kind === "line" || singleMark?.kind === "arrow";
 
   const handles =
-    singleMark === undefined
+    singleMark === undefined || singleMark.kind === "pin"
       ? []
-      : handlesOf(singleMark, OUTLINE_GAP / view.scale);
+      : handlesOf(singleMark, gripsAt(view), measureText);
+
+  // A line shows its ends; one too short for them shows an outline instead.
+  const showsEnds =
+    (singleMark?.kind === "line" || singleMark?.kind === "arrow") &&
+    handles.length > 0;
 
   const group =
     picked.length > 1 ? selectionBounds(marks, selection, measureText) : null;
@@ -499,18 +538,21 @@ const SelectionLayer = ({
  * the text clicked); Pin places and moves the numbered pins.
  */
 export const Page = ({
+  camera,
   color,
   dark,
   gesture,
+  hand,
   image,
   locked,
   marks,
   onAddPin,
+  onCamera,
   onCloseText,
   onGesture,
+  onLayout,
   onOpenText,
   onRelease,
-  onScale,
   onSelect,
   onSubmitText,
   onTypeText,
@@ -529,29 +571,49 @@ export const Page = ({
   const placed =
     image === null || size === null ? null : viewerImageRect(size, image);
 
-  const view: PageView =
+  const base: PageView =
     placed === null
       ? PLAIN_VIEW
       : { origin: { x: placed.x, y: placed.y }, scale: placed.scale };
 
-  useEffect(() => {
-    onScale(view.scale);
-  }, [onScale, view.scale]);
+  // What the page shows: the base view, panned and zoomed. Screen sizes (reach, outlines, the text field) follow it; new marks follow the base.
+  const view = viewOf(base, camera);
 
-  /** A pointer position as a point of the drawing; on an image, kept on the image. */
+  // Before paint, so a resize never shows a frame of the old camera over the new fit.
+  useLayoutEffect(() => {
+    if (size !== null) {
+      onLayout({
+        base: {
+          origin: { x: base.origin.x, y: base.origin.y },
+          scale: base.scale,
+        },
+        height: size.height,
+        width: size.width,
+      });
+    }
+  }, [onLayout, base.origin.x, base.origin.y, base.scale, size]);
+
+  /** A pointer position as a point of the drawing, within what a saved drawing can hold: what it picks, moves and resizes. */
   const drawingPoint = (
     event: { readonly clientX: number; readonly clientY: number },
     box: DOMRect
   ): Point => {
     const point = toDrawing(view, pagePoint(event, box));
 
-    return image === null
+    return {
+      x: clamp(point.x, -COORDINATE_MAX, COORDINATE_MAX),
+      y: clamp(point.y, -COORDINATE_MAX, COORDINATE_MAX),
+    };
+  };
+
+  /** Where a new mark, words or a pin go for a point, and how far a drag takes what it holds: on an image, kept on the image. */
+  const onImage = (point: Point): Point =>
+    image === null
       ? point
       : {
           x: clamp(point.x, 0, image.width),
           y: clamp(point.y, 0, image.height),
         };
-  };
 
   // The text being edited shows in its field, not on the canvas.
   const painted =
@@ -600,6 +662,56 @@ export const Page = ({
     view.scale,
   ]);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // A two-finger scroll or a wheel pans, sideways with Shift; a pinch, or a wheel with ⌘ or Ctrl, zooms at the pointer.
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    const root = rootRef.current;
+
+    event.preventDefault();
+
+    if (root === null) {
+      return;
+    }
+
+    const box = root.getBoundingClientRect();
+    const delta = wheelDelta(event, box.height);
+
+    if (event.ctrlKey || event.metaKey) {
+      const at = onCanvas(event, box);
+
+      onCamera((now) => zoomAt(base, now, at, wheelZoom(delta.y)));
+    } else if (event.shiftKey) {
+      onCamera((now) => panBy(now, -(delta.y || delta.x), 0));
+    } else {
+      onCamera((now) => panBy(now, -delta.x, -delta.y));
+    }
+  });
+
+  useEffect(() => {
+    const root = rootRef.current;
+
+    // React's wheel listeners are passive, so they could not keep the window from scrolling or zooming.
+    const listen = (event: WheelEvent): void => {
+      onWheel(event);
+    };
+
+    // A pinch or Ctrl+wheel anywhere in the window never zooms the whole window.
+    const keepSize = (event: WheelEvent): void => {
+      if (event.ctrlKey) {
+        event.preventDefault();
+      }
+    };
+
+    root?.addEventListener("wheel", listen, { passive: false });
+    window.addEventListener("wheel", keepSize, { passive: false });
+
+    return () => {
+      root?.removeEventListener("wheel", listen);
+      window.removeEventListener("wheel", keepSize);
+    };
+  }, []);
+
   const height = pinHeight(view.scale);
   const pinScale = height / PIN_HEIGHT;
 
@@ -614,14 +726,14 @@ export const Page = ({
   const singleMark = single === null ? undefined : marks[single];
 
   const handleUnder = (at: Point): Handle | null =>
-    singleMark === undefined
+    singleMark === undefined || singleMark.kind === "pin"
       ? null
-      : handleAt(singleMark, at, HANDLE_REACH / view.scale, gap);
+      : handleAt(singleMark, at, gripsAt(view), measureText);
 
   /** Opens a field for new words, centred on the click, in the size a thin or thick stroke gives text. */
   const openNewText = (at: Point): void => {
-    // Sizes are in the drawing's units, so text looks the same size however large the image shows.
-    const textSize = TEXT_SIZE[stroke] / view.scale;
+    // Sizes are in the drawing's units, so text looks the same size however large the image shows; zoomed, it is as large as at the fit.
+    const textSize = TEXT_SIZE[stroke] / base.scale;
 
     onOpenText({
       at: { x: at.x, y: at.y - (textSize * TEXT_LEADING) / 2 },
@@ -646,7 +758,7 @@ export const Page = ({
         value: mark.text,
       });
     } else if (hit === null) {
-      openNewText(at);
+      openNewText(onImage(at));
     }
   };
 
@@ -666,8 +778,14 @@ export const Page = ({
     follow(next);
   };
 
-  /** Pointer up, or capture lost (a cancel): whichever comes first ends the gesture. */
+  /** Pointer up, or capture lost (a cancel): whichever comes first ends the gesture, or the pan. */
   const letGo = (): void => {
+    if (panning.current !== null) {
+      stopPan();
+
+      return;
+    }
+
     const last = live.current;
 
     live.current = null;
@@ -686,10 +804,15 @@ export const Page = ({
     const index = hit === null ? null : pinMarkIndex(marks, hit);
 
     if (index === null) {
-      onAddPin(at);
+      onAddPin(onImage(at));
     } else {
       onSelect(new Set([index]));
-      begin(event, { from: at, kind: "move", narrow: null, to: at });
+      begin(event, {
+        from: onImage(at),
+        kind: "move",
+        narrow: null,
+        to: onImage(at),
+      });
     }
   };
 
@@ -705,14 +828,24 @@ export const Page = ({
   ): void => {
     const handle = handleUnder(at);
 
+    // Picked where the pointer is, past the image's edge too; dragged only as far as the image, so what the editor shows is what the image saves.
+    const held = onImage(at);
+
     if (handle !== null && single !== null) {
-      begin(event, { from: at, handle, index: single, kind: "resize", to: at });
+      begin(event, {
+        from: held,
+        handle,
+        index: single,
+        keepAspect: event.shiftKey,
+        kind: "resize",
+        to: held,
+      });
 
       return;
     }
 
     const hit = markAt(marks, at, reach, measureText);
-    const move: Gesture = { from: at, kind: "move", narrow: null, to: at };
+    const move: Gesture = { from: held, kind: "move", narrow: null, to: held };
 
     if (event.shiftKey) {
       if (hit === null) {
@@ -754,7 +887,31 @@ export const Page = ({
     }
   };
 
+  // A drag with the middle button, or with Space held, pans the page; it is never a step of the history.
+  const panning = useRef<{ readonly id: number; at: Point } | null>(null);
+  const [grabbing, setGrabbing] = useState(false);
+
+  const startPan = (event: PointerEvent<HTMLCanvasElement>): void => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panning.current = {
+      at: { x: event.clientX, y: event.clientY },
+      id: event.pointerId,
+    };
+    setGrabbing(true);
+  };
+
+  const stopPan = (): void => {
+    panning.current = null;
+    setGrabbing(false);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+    if (event.button === 1 || (event.button === 0 && hand)) {
+      startPan(event);
+
+      return;
+    }
+
     if (event.button !== 0) {
       return;
     }
@@ -782,7 +939,13 @@ export const Page = ({
 
       begin(event, {
         kind: "draw",
-        mark: startDrag(tool, at, color, STROKE_WIDTH[stroke] / view.scale),
+        mark: startDrag(
+          tool,
+          onImage(at),
+          color,
+          STROKE_WIDTH[stroke] / base.scale
+        ),
+        scale: view.scale,
       });
     }
   };
@@ -815,6 +978,19 @@ export const Page = ({
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>): void => {
     const box = event.currentTarget.getBoundingClientRect();
     const here = drawingPoint(event, box);
+    const pan = panning.current;
+
+    pointerRef.current = onCanvas(event, box);
+
+    if (pan !== null && pan.id === event.pointerId) {
+      const dx = event.clientX - pan.at.x;
+      const dy = event.clientY - pan.at.y;
+
+      pan.at = { x: event.clientX, y: event.clientY };
+      onCamera((now) => panBy(now, dx, dy));
+
+      return;
+    }
 
     // A lock ends a gesture without the pointer letting go; once it lifts, that gesture is over.
     if (gesture === null) {
@@ -823,16 +999,23 @@ export const Page = ({
 
     const { current } = live;
 
-    pointerRef.current = here;
-
     if (current === null) {
       setHover(tool === "select" ? hoverAt(here) : null);
 
       return;
     }
 
+    if (current.kind === "resize") {
+      follow({ ...current, keepAspect: event.shiftKey, to: onImage(here) });
+
+      return;
+    }
+
     if (current.kind !== "draw") {
-      follow({ ...current, to: here });
+      follow({
+        ...current,
+        to: current.kind === "marquee" ? here : onImage(here),
+      });
 
       return;
     }
@@ -840,7 +1023,7 @@ export const Page = ({
     const samples = event.nativeEvent.getCoalescedEvents();
 
     const points = (samples.length > 0 ? samples : [event]).map((sample) =>
-      drawingPoint(sample, box)
+      onImage(drawingPoint(sample, box))
     );
 
     follow({ ...current, mark: extendDrag(current.mark, points) });
@@ -848,7 +1031,11 @@ export const Page = ({
 
   let cursor = TOOL_CURSOR[tool];
 
-  if (locked) {
+  if (grabbing) {
+    cursor = "grabbing";
+  } else if (hand) {
+    cursor = "grab";
+  } else if (locked) {
     cursor = "default";
   } else if (gesture !== null) {
     cursor = gestureCursor(gesture, tool);
@@ -861,15 +1048,15 @@ export const Page = ({
   );
 
   return (
-    <div className="absolute inset-0">
+    <div className="absolute inset-0 overflow-hidden" ref={rootRef}>
       {placed === null || image === null ? null : (
         <div
           className="absolute top-(--y) left-(--x) h-(--h) w-(--w)"
           style={{
-            "--h": `${placed.height}px`,
-            "--w": `${placed.width}px`,
-            "--x": `${placed.x}px`,
-            "--y": `${placed.y}px`,
+            "--h": `${image.height * view.scale}px`,
+            "--w": `${image.width * view.scale}px`,
+            "--x": `${view.origin.x}px`,
+            "--y": `${view.origin.y}px`,
           }}
         >
           {image.underlay}

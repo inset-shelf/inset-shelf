@@ -8,7 +8,14 @@ import { drawingTitle } from "@shared/drawing-scene";
 import type { Pin } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   AlertDialog,
@@ -29,6 +36,16 @@ import { usePushedView } from "@/shared/use-pushed-view";
 import { WindowHeader, WindowTitle } from "@/shared/window-header";
 import { PageHints } from "@/tutorial/hint-layer";
 
+import {
+  fitTo,
+  HOME,
+  rebase,
+  resetZoom,
+  viewOf,
+  ZOOM_STEP,
+  zoomAt,
+} from "./camera";
+import type { Camera, Layout } from "./camera";
 import { Page } from "./page";
 import type { PageImage } from "./page";
 import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
@@ -57,8 +74,12 @@ import {
   clearMarks,
   commit,
   EXPORT_SCALE,
+  PLAIN_VIEW,
   redo,
+  boxUnion,
+  sketchBounds,
   TEXT_SIZE,
+  toDrawing,
   undo,
 } from "./sketch";
 import type {
@@ -70,7 +91,7 @@ import type {
   Stroke,
   Tool,
 } from "./sketch";
-import { Toolbar } from "./toolbar";
+import { Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
@@ -128,20 +149,14 @@ const exportMarks = async (
   dark: boolean
 ): Promise<Saved | null> => {
   if (image === null) {
-    // The frame comes with the picture, measured once the font has loaded, so the pins land where the text pushed the edges.
+    // The marks come with the picture as it draws them, its corner their origin, measured once the font has loaded: kept, they and the pins open again as the picture has them.
     const exported = await exportPng(marks, dark);
 
     if (exported === null) {
       return null;
     }
 
-    // The picture's corner becomes the drawing's, so the marks kept and the pins open again where the picture has them.
-    const { origin } = exported.frame;
-
-    const placed = moveMarks(marks, new Set(marks.keys()), {
-      x: -origin.x,
-      y: -origin.y,
-    });
+    const placed = exported.marks;
 
     return {
       marks: placed.filter(isDrawn),
@@ -249,6 +264,9 @@ const firstTool = (opened: DrawingOpened): Tool => {
 
   return opened.marks.some(isDrawn) ? "select" : "pen";
 };
+
+/** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
+const FIT_PADDING = 64;
 
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
@@ -382,8 +400,22 @@ const Editor = ({
   // Marks on a picture stand out in red; a blank page starts in ink.
   const [color, setColor] = useState<Ink>(image === null ? "ink" : "red");
   const [stroke, setStroke] = useState<Stroke>("thin");
-  // Screen pixels per drawing unit, as the page shows it: restyled marks get the size new ones would.
-  const [scale, setScale] = useState(1);
+
+  // The page's size and base view (the image's fit, or 100%), as the page last measured them.
+  const [layout, setLayout] = useState<Layout>(() => ({
+    base: PLAIN_VIEW,
+    height: window.innerHeight,
+    width: window.innerWidth,
+  }));
+
+  // Where the window looks at the drawing: panned and zoomed over the base view, never saved or undone.
+  const [camera, setCamera] = useState<Camera>(HOME);
+  // Space held: a drag pans.
+  const [hand, setHand] = useState(false);
+  // Screen pixels per drawing unit at the base view: restyled marks get the size new ones would, however far it is zoomed.
+  const { scale } = layout.base;
+  const view = viewOf(layout.base, camera);
+  const middle = { x: layout.width / 2, y: layout.height / 2 };
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -408,7 +440,7 @@ const Editor = ({
         };
 
   // The marks and the selection as the gesture shows them; a gesture that shows counts and is saved before it is let go (red-team round 8).
-  const shown = gestureMarks(marks, selection, gesture, bounds);
+  const shown = gestureMarks(marks, selection, gesture, measureText, bounds);
 
   const shownSelection = gestureSelection(
     marks,
@@ -441,6 +473,32 @@ const Editor = ({
   }
 
   /** P toggles the Pin tool; any other key picks its tool. Only Select and Pin keep what is selected. */
+  /**
+   * A toolbar button clicked with the pointer gives focus back to the page,
+   * so Space pans rather than pressing it again. A key's click has no
+   * detail: a button reached with Tab keeps focus. Swatches never take
+   * focus, so open words keep theirs.
+   */
+  useEffect(() => {
+    const giveKeysBack = (event: globalThis.MouseEvent): void => {
+      const focused = document.activeElement;
+
+      if (
+        event.detail > 0 &&
+        focused instanceof HTMLButtonElement &&
+        focused.closest('[role="toolbar"]') !== null
+      ) {
+        pageRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    document.addEventListener("click", giveKeysBack);
+
+    return () => {
+      document.removeEventListener("click", giveKeysBack);
+    };
+  }, [pageRef]);
+
   const pickTool = (next: Tool): void => {
     const picked = next === "pin" && tool === "pin" ? lastTool : next;
 
@@ -469,6 +527,36 @@ const Editor = ({
     setProblem(null);
     setProblem(await saveDrawing(copy, forQuit, list, image, dark));
     setSaving(false);
+  };
+
+  // The layout the camera was last placed over, so a new fit keeps the zoomed view where it was.
+  const placedOver = useRef(layout);
+
+  const onLayout = useCallback(
+    (next: Layout) => {
+      const before = placedOver.current;
+
+      placedOver.current = next;
+      setLayout(next);
+      setCamera((now) => rebase(now, before, next));
+    },
+    [setCamera]
+  );
+
+  const zoomBy = (factor: number): void => {
+    setCamera((now) => zoomAt(layout.base, now, middle, factor));
+  };
+
+  /** ⇧1: everything drawn, and the image, in the middle of the window; 100% when there is nothing. */
+  const zoomToFit = (): void => {
+    const drawn = sketchBounds(marks, measureText);
+
+    const content =
+      bounds === undefined ? drawn : boxUnion(drawn, { ...bounds, x: 0, y: 0 });
+
+    setCamera(
+      content === null ? HOME : fitTo(layout.base, content, layout, FIT_PADDING)
+    );
   };
 
   const addPin = (at: Point): void => {
@@ -682,15 +770,26 @@ const Editor = ({
 
   useDrawingKeys({
     dropPin: () => {
-      const center =
-        bounds === undefined
-          ? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-          : { x: bounds.width / 2, y: bounds.height / 2 };
+      const pointer = pointerRef.current;
 
-      addPin(pointerRef.current ?? center);
+      if (bounds === undefined) {
+        addPin(toDrawing(view, pointer ?? middle));
+      } else {
+        // On the image, under the pointer or in its middle.
+        const at =
+          pointer === null
+            ? { x: bounds.width / 2, y: bounds.height / 2 }
+            : toDrawing(view, pointer);
+
+        addPin({
+          x: Math.min(Math.max(at.x, 0), bounds.width),
+          y: Math.min(Math.max(at.y, 0), bounds.height),
+        });
+      }
     },
     duplicate,
     enabled: !locked,
+    hand: setHand,
     nudge: (dx, dy, held) => {
       if (selection.size === 0) {
         return false;
@@ -751,6 +850,17 @@ const Editor = ({
     undo: () => {
       historyStep("undo");
     },
+    view: (key) => {
+      if (key === "zoomIn") {
+        zoomBy(ZOOM_STEP);
+      } else if (key === "zoomOut") {
+        zoomBy(1 / ZOOM_STEP);
+      } else if (key === "resetZoom") {
+        setCamera((now) => resetZoom(now, middle));
+      } else {
+        zoomToFit();
+      }
+    },
   });
 
   const selectedPin = pinIndexOf(marks, onlySelected(selection));
@@ -784,20 +894,23 @@ const Editor = ({
           tabIndex={-1}
         >
           <Page
+            camera={camera}
             color={color}
             dark={dark}
             gesture={gesture}
+            hand={hand}
             image={pageImage(image)}
             locked={locked}
             marks={shown}
             onAddPin={addPin}
+            onCamera={setCamera}
             onCloseText={(keep, blurred) => {
               closeText(keep, blurred);
             }}
             onGesture={setGesture}
+            onLayout={onLayout}
             onOpenText={openText}
             onRelease={release}
-            onScale={setScale}
             onSelect={select}
             onSubmitText={() => {
               void save(false, closeText(true).present);
@@ -818,6 +931,21 @@ const Editor = ({
           hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
           notice={pageNotice(quitting, refused !== null)}
         />
+        {/* Bottom-left as in Excalidraw; above the toolbar when the window is too narrow for both on one line. */}
+        <div className="absolute bottom-3 left-3 max-[960px]:bottom-15">
+          <ZoomControl
+            onReset={() => {
+              setCamera((now) => resetZoom(now, middle));
+            }}
+            onZoomIn={() => {
+              zoomBy(ZOOM_STEP);
+            }}
+            onZoomOut={() => {
+              zoomBy(1 / ZOOM_STEP);
+            }}
+            percent={Math.round(view.scale * 100)}
+          />
+        </div>
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
           <Toolbar
             canClear={marks.length > 0}
