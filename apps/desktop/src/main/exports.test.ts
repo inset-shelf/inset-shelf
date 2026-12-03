@@ -82,6 +82,48 @@ describe(createDragStaging, () => {
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
 
+describe("the room a staged copy's name has", () => {
+  it("is what the Windows path of its own folder leaves of 259 characters, for a dragged copy and for a copied one", () => {
+    const temp = mkdtempSync(path.join(tmpdir(), "inset-room-"));
+
+    try {
+      const drags = createDragStaging(temp, "win32");
+      const clipboard = createClipboardStaging(temp, "win32");
+      const dragged = path.join("item", "attachment");
+      const copied = clipboard.open();
+
+      expect([
+        path.join(temp, "Inset Shelf", dragged, "n".repeat(200)).length -
+          200 +
+          drags.room(dragged).units,
+        path.join(copied, "n".repeat(200)).length -
+          200 +
+          clipboard.room(copied).units,
+      ]).toStrictEqual([259, 259]);
+    } finally {
+      rmSync(temp, { force: true, recursive: true });
+    }
+  });
+
+  it("is a folder's 255 bytes alone on macOS", () => {
+    const temp = mkdtempSync(path.join(tmpdir(), "inset-room-"));
+
+    try {
+      const copied = createClipboardStaging(temp, "darwin");
+
+      expect([
+        createDragStaging(temp, "darwin").room("item"),
+        copied.room(copied.open()),
+      ]).toStrictEqual([
+        { bytes: 255, units: Number.POSITIVE_INFINITY },
+        { bytes: 255, units: Number.POSITIVE_INFINITY },
+      ]);
+    } finally {
+      rmSync(temp, { force: true, recursive: true });
+    }
+  });
+});
+
 describe(createShotStaging, () => {
   it("removes a drag's copy with its folder, and keeps a file another app saved beside the copy, folder and all", () => {
     const staging = createShotStaging(

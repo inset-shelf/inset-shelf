@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   clipboardContent,
+  datalessClipboard,
   holdsAgain,
   holdsAgainIn,
   readableClipboard,
@@ -186,6 +187,26 @@ describe(readableClipboard, () => {
         { [RAW]: new Blob([]), "text/plain": new Blob(["x"]) },
       ])
     ).toBeTruthy();
+  });
+});
+
+describe(datalessClipboard, () => {
+  it("tells a clipboard whose formats have no data from one another app holds, which Windows reads as one empty text", () => {
+    expect({
+      empty: datalessClipboard([]),
+      held: datalessClipboard([{ "text/plain": new Blob([]) }]),
+      picture: datalessClipboard([{ "image/png": new Blob([]) }]),
+      pictureBesideRaw: datalessClipboard([
+        { [RAW]: new Blob([]), "image/png": new Blob([]) },
+      ]),
+      text: datalessClipboard([{ "text/plain": new Blob(["earlier"]) }]),
+    }).toStrictEqual({
+      empty: false,
+      held: false,
+      picture: true,
+      pictureBesideRaw: true,
+      text: false,
+    });
   });
 });
 

@@ -33,6 +33,8 @@ const electronState = vi.hoisted(() => {
   }
 
   const records: FakeWindowRecord[] = [];
+  /** What the windows and Inset's input did, in order. */
+  const steps: string[] = [];
   const appHide = vi.fn<() => void>();
   const appShow = vi.fn<() => void>();
 
@@ -80,6 +82,7 @@ const electronState = vi.hoisted(() => {
 
     focus(): void {
       this.alive();
+      steps.push("focus");
       this.record.focused = true;
       this.emit("focus");
     }
@@ -151,6 +154,7 @@ const electronState = vi.hoisted(() => {
 
     show(): void {
       this.alive();
+      steps.push("show");
       this.record.visible = true;
     }
 
@@ -167,6 +171,7 @@ const electronState = vi.hoisted(() => {
     cursor,
     FakeWindow,
     records,
+    steps,
     workArea,
   };
 });
@@ -212,6 +217,7 @@ const makeView = (overrides: Partial<CaptureView> = {}): CaptureView => ({
 describe(createCaptureWindow, () => {
   beforeEach(() => {
     electronState.records.length = 0;
+    electronState.steps.length = 0;
     electronState.appHide.mockClear();
     electronState.appShow.mockClear();
     electronState.workArea.x = 0;
@@ -223,6 +229,7 @@ describe(createCaptureWindow, () => {
   it("configures a focusable transparent floating panel and places it via captureWindowBounds", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -278,6 +285,7 @@ describe(createCaptureWindow, () => {
   it("updates the pushed view only while open without moving or refocusing", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -327,6 +335,7 @@ describe(createCaptureWindow, () => {
   it("anchors x and y on fitHeight and shifts y up only when overflowing the bottom of workArea", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -358,6 +367,7 @@ describe(createCaptureWindow, () => {
   it("hides on blur without returning focus only when there is no selection and no draft", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -408,6 +418,7 @@ describe(createCaptureWindow, () => {
   it("ignores a blur after hide and does not re-notify the view listener", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -442,6 +453,7 @@ describe(createCaptureWindow, () => {
   it("resets the draft flag on show so an empty capture after a drafted one closes on blur", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -465,6 +477,7 @@ describe(createCaptureWindow, () => {
   it("survives a blur right after an explicit screenshot-flow hide", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -501,6 +514,7 @@ describe(createCaptureWindow, () => {
 
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => otherVisible,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -522,9 +536,32 @@ describe(createCaptureWindow, () => {
     );
   });
 
+  it("sends an input of Inset's own before it shows or comes forward, as Windows gives the keyboard only to the program whose input was last", () => {
+    const capture = createCaptureWindow({
+      hasOtherVisibleWindow: () => false,
+      nudge: () => {
+        electronState.steps.push("nudge");
+      },
+      preload: "/preload/capture.cjs",
+      url: "inset://app/capture.html",
+    });
+
+    capture.show(makeView());
+    const shown = [...electronState.steps];
+
+    electronState.steps.length = 0;
+    capture.focus();
+
+    expect({ cameForward: electronState.steps, shown }).toStrictEqual({
+      cameForward: ["nudge", "show", "focus"],
+      shown: ["nudge", "show", "focus"],
+    });
+  });
+
   it("prevents accidental close and hides instead until allowClose is called", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });
@@ -554,6 +591,7 @@ describe(createCaptureWindow, () => {
   it("guards isVisible and isFocused when the underlying window is destroyed", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,
+      nudge: () => {},
       preload: "/preload/capture.cjs",
       url: "inset://app/capture.html",
     });

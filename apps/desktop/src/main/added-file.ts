@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { safeFileName } from "@shared/local-path";
 
-import { fitName, NAME_MAX_BYTES } from "./name-fit";
+import { fitName, NAME_ROOM, roomBeside } from "./name-fit";
 
 /** Pictures are kept as pictures, shown in the shelf; anything else is kept as a file. */
 const IMAGE_EXTENSIONS = new Set([
@@ -45,7 +45,7 @@ const keptName = (name: string): string => {
         fitName(
           name.slice(0, name.length - extension.length),
           extension,
-          NAME_MAX_BYTES - 1
+          roomBeside(NAME_ROOM, "_")
         )
       );
 };
