@@ -41,11 +41,17 @@ const clamp = (value: number, low: number, high: number): number =>
   Math.min(Math.max(value, low), high);
 
 export const SHELF_WIDTH_DIP = 340;
-export const SHELF_MIN_HEIGHT_DIP = 360;
-export const SHELF_DEFAULT_HEIGHT_DIP = 560;
 
-/** A tall window still gets a shelf of a comfortable height, centred beside it. */
-export const SHELF_MAX_HEIGHT_DIP = 620;
+/** As narrow as the shelf's window can be dragged. */
+export const SHELF_MIN_WIDTH_DIP = 300;
+export const SHELF_MIN_HEIGHT_DIP = 360;
+
+/**
+ * The shelf opens at this height whichever way it was opened, beside a
+ * window of any height or with none; only a screen too short for it makes
+ * it shorter.
+ */
+export const SHELF_HEIGHT_DIP = 620;
 
 /** Space between the shelf and the window it docks to, and to the screen edge. */
 export const SHELF_GAP_DIP = 8;
@@ -63,10 +69,10 @@ const centredTop = (top: number, extent: number, height: number): number =>
 /**
  * Docks the shelf to the window in front: beside its right edge, else beside
  * its left edge, else inside its right edge when it fills the screen. It is
- * centred on the window's height, and as tall as the window up to
- * SHELF_MAX_HEIGHT_DIP; inside the window it keeps a gap from its edges as it
- * does from the right. Without a window it opens at the right of the work
- * area, centred on its height. `frameInset` is the invisible border included
+ * centred on the window's height and kept inside the work area, wherever the
+ * window is. Without a window it opens at the right of the work area, centred
+ * on its height. It is always
+ * SHELF_HEIGHT_DIP tall, less the gaps on a screen too short for that. `frameInset` is the invisible border included
  * in the target's bounds, so the visible gap stays SHELF_GAP_DIP.
  */
 export const dockShelf = (
@@ -78,12 +84,12 @@ export const dockShelf = (
   const right = workArea.x + workArea.width;
   const bottom = workArea.y + workArea.height;
 
-  if (target === null) {
-    const height = Math.min(
-      SHELF_DEFAULT_HEIGHT_DIP,
-      workArea.height - 2 * SHELF_GAP_DIP
-    );
+  const height = Math.min(
+    SHELF_HEIGHT_DIP,
+    workArea.height - 2 * SHELF_GAP_DIP
+  );
 
+  if (target === null) {
     return rect(
       Math.max(workArea.x, right - width - SHELF_GAP_DIP),
       centredTop(workArea.y, workArea.height, height),
@@ -93,9 +99,6 @@ export const dockShelf = (
   }
 
   const visibleHeight = target.height - frameInset;
-  const minHeight = Math.min(SHELF_MIN_HEIGHT_DIP, workArea.height);
-  const maxHeight = Math.min(SHELF_MAX_HEIGHT_DIP, workArea.height);
-  const height = clamp(visibleHeight, minHeight, maxHeight);
 
   const y = clamp(
     centredTop(target.y, visibleHeight, height),
@@ -106,11 +109,13 @@ export const dockShelf = (
   const beside = target.x + target.width - frameInset + SHELF_GAP_DIP;
   const before = target.x + frameInset - width - SHELF_GAP_DIP;
 
-  if (beside + width <= right) {
+  const fits = (x: number): boolean => x >= workArea.x && x + width <= right;
+
+  if (fits(beside)) {
     return rect(beside, y, width, height);
   }
 
-  if (before >= workArea.x) {
+  if (fits(before)) {
     return rect(before, y, width, height);
   }
 
@@ -119,17 +124,91 @@ export const dockShelf = (
 
   const top = Math.max(target.y, workArea.y) + SHELF_GAP_DIP;
   const end = Math.min(target.y + visibleHeight, bottom) - SHELF_GAP_DIP;
-  const insideHeight = clamp(end - top, minHeight, height);
 
   return rect(
     clamp(inside, workArea.x, right - width),
-    clamp(
-      centredTop(top, end - top, insideHeight),
-      workArea.y,
-      bottom - insideHeight
-    ),
+    clamp(centredTop(top, end - top, height), workArea.y, bottom - height),
     width,
-    insideHeight
+    height
+  );
+};
+
+/** How far the shelf's top may be from its expected place: window edges are rounded to whole points. */
+const DOCK_TOLERANCE_DIP = 1;
+
+/**
+ * Whether `shelf` sits where the desktop trial expects beside `target`'s
+ * right edge on a display with this work area: its one height, or what the
+ * screen leaves it, centred on the window's height and held inside the work
+ * area at its top and its bottom.
+ */
+export const dockedBeside = (
+  shelf: Rect<"screen">,
+  target: Rect<"screen">,
+  workArea: Rect<"screen">
+): boolean => {
+  const height = Math.min(
+    SHELF_HEIGHT_DIP,
+    workArea.height - 2 * SHELF_GAP_DIP
+  );
+
+  const centred = target.y + (target.height - height) / 2;
+  const lowest = workArea.y + workArea.height - height;
+  const top = Math.min(Math.max(centred, workArea.y), lowest);
+
+  return (
+    shelf.x === target.x + target.width + SHELF_GAP_DIP &&
+    Math.abs(shelf.y - top) <= DOCK_TOLERANCE_DIP &&
+    shelf.height === height
+  );
+};
+
+const sharedArea = (a: Rect<"screen">, b: Rect<"screen">): number =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+/**
+ * The work area a window shows on, the one that holds most of it. Null when
+ * it is on none: Windows parks a minimized window near (-32000, -32000), and
+ * it can still be the one in front.
+ */
+export const workAreaOf = (
+  bounds: Rect<"screen">,
+  workAreas: readonly Rect<"screen">[]
+): Rect<"screen"> | null => {
+  let most: Rect<"screen"> | null = null;
+  let area = 0;
+
+  for (const workArea of workAreas) {
+    const overlap = sharedArea(bounds, workArea);
+
+    if (overlap > area) {
+      most = workArea;
+      area = overlap;
+    }
+  }
+
+  return most;
+};
+
+/**
+ * The screenshot card's window beside the shelf, on the work area the shelf
+ * shows on (`screenshotWindowBounds`). With no shelf, or one on no display,
+ * it sits in the bottom right corner of `pointerArea`, the work area under
+ * the pointer.
+ */
+export const placeShotCard = (
+  cardHeight: number,
+  shelf: Rect<"screen"> | null,
+  workAreas: readonly Rect<"screen">[],
+  pointerArea: Rect<"screen">
+): Rect<"screen"> => {
+  const shelfArea = shelf === null ? null : workAreaOf(shelf, workAreas);
+
+  return screenshotWindowBounds(
+    cardHeight,
+    shelfArea === null ? null : shelf,
+    shelfArea ?? pointerArea
   );
 };
 
@@ -165,6 +244,36 @@ export const noticeBesidePointer = (
     ),
     clamp(
       belowY <= bottom ? belowY : pointer.y - NOTICE_GAP_DIP - notice.height,
+      workArea.y,
+      bottom
+    ),
+    notice.width,
+    notice.height
+  );
+};
+
+/**
+ * A notice inside a window's bottom-right corner, kept inside the work area;
+ * the work area's own corner when there is no window. The recall pill sits
+ * there: it is unasked, so it stays away from the pointer and the next click.
+ */
+export const noticeInWindowCorner = (
+  target: Rect<"screen"> | null,
+  notice: Size<"screen">,
+  workArea: Rect<"screen">
+): Rect<"screen"> => {
+  const corner = target ?? workArea;
+  const right = workArea.x + workArea.width - notice.width;
+  const bottom = workArea.y + workArea.height - notice.height;
+
+  return rect(
+    clamp(
+      corner.x + corner.width - NOTICE_GAP_DIP - notice.width,
+      workArea.x,
+      right
+    ),
+    clamp(
+      corner.y + corner.height - NOTICE_GAP_DIP - notice.height,
       workArea.y,
       bottom
     ),

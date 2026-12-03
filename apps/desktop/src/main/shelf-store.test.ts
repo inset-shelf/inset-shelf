@@ -11,15 +11,19 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { entry, fileEntry, textEntry } from "@shared/fixtures/entries";
 import {
+  AttachmentIdSchema,
   emptyShelf,
   ItemIdSchema,
   SectionIdSchema,
-  NO_META,
+  storedFilesOf,
   WindowIdSchema,
 } from "@shared/shelf";
-import type { ShelfDoc, WindowRef } from "@shared/shelf";
+import type { Attachment, ShelfDoc, WindowRef } from "@shared/shelf";
+import { parseShelfDocument } from "@shared/shelf-formats";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { createShelfController } from "./shelf-controller";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
@@ -38,22 +42,12 @@ const withNote = (doc: ShelfDoc, text: string): ShelfDoc => ({
   ...doc,
   items: [
     ...doc.items,
-    {
-      ...NO_META,
-      color: null,
-      context: null,
+    textEntry({
       createdAt: "2026-10-22T10:00:00.000Z",
-      done: false,
-      id: ItemIdSchema.parse(
-        `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(doc.items.length + 10)}`
-      ),
-      html: null,
-      kind: "text",
-      links: [],
+      id: `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(doc.items.length + 10)}`,
       sectionId: SECTION,
       text,
-      via: "typed",
-    },
+    }),
   ],
 });
 
@@ -88,22 +82,22 @@ const unreadableShelf = (): string => {
     ...doc,
     items: [
       ...doc.items,
-      {
-        ...NO_META,
-        color: null,
-        context: null,
+      fileEntry({
         createdAt: "2026-10-22T10:00:00.000Z",
-        done: false,
         file: { bytes: 3, name: "Report.pdf", stored: REPORT },
-        id: ItemIdSchema.parse("3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b90"),
-        kind: "file",
-        note: "",
+        id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b90",
         sectionId: SECTION,
-        title: null,
-      },
+      }),
     ],
   });
 };
+
+/** A shelf file in src/shared/fixtures, as text. */
+const fixtureText = async (name: string): Promise<string> =>
+  await readFile(
+    path.join(import.meta.dirname, "../shared/fixtures", name),
+    "utf-8"
+  );
 
 const attachmentsIn = async (dir: string): Promise<string[]> => {
   const names = await readdir(path.join(dir, "attachments"));
@@ -132,9 +126,9 @@ describe(openShelfStore, () => {
 
     const again = await openShelfStore(dir, options);
 
-    expect(
-      again.initial.items.map((item) => item.kind === "text" && item.text)
-    ).toStrictEqual(["keep"]);
+    expect(again.initial.items.map((item) => item.text)).toStrictEqual([
+      "keep",
+    ]);
   });
 
   it("keeps the shelf from before each write and renames it back on request, on a disk too full to write", async () => {
@@ -161,9 +155,7 @@ describe(openShelfStore, () => {
     expect({
       names: names.filter((name) => name.startsWith("shelf")),
       restored,
-      texts: reopened.initial.items.map(
-        (item) => item.kind === "text" && item.text
-      ),
+      texts: reopened.initial.items.map((item) => item.text),
     }).toStrictEqual({
       names: ["shelf.json"],
       restored: true,
@@ -187,9 +179,7 @@ describe(openShelfStore, () => {
     expect({
       names: names.filter((name) => name.startsWith("shelf")),
       result,
-      texts: reopened.initial.items.map(
-        (item) => item.kind === "text" && item.text
-      ),
+      texts: reopened.initial.items.map((item) => item.text),
     }).toStrictEqual({
       names: ["shelf.json"],
       result: { dropped: true, ok: false },
@@ -208,9 +198,9 @@ describe(openShelfStore, () => {
 
     const reopened = await openShelfStore(dir, options);
 
-    expect(
-      reopened.initial.items.map((item) => item.kind === "text" && item.text)
-    ).toStrictEqual(["kept"]);
+    expect(reopened.initial.items.map((item) => item.text)).toStrictEqual([
+      "kept",
+    ]);
   });
 
   it("sets an unreadable file aside and says so", async () => {
@@ -445,8 +435,9 @@ const controllerOn = (store: ShelfStore) => {
   });
 };
 
+/** Each entry's words, else how it came. */
 const texts = (doc: ShelfDoc): string[] =>
-  doc.items.map((entry) => (entry.kind === "text" ? entry.text : entry.kind));
+  doc.items.map((item) => (item.text === "" ? item.via : item.text));
 
 describe("the store under Discard changes and failing file operations (red-team round 8)", () => {
   let dir = "";
@@ -659,12 +650,23 @@ describe("the store under Discard changes and failing file operations (red-team 
     const after = await store.writeAttachment(new Uint8Array([4, 5, 6]));
     const image = { heightPx: 3, pixelsPerDip: 1, widthPx: 4 };
 
+    const shot = AttachmentIdSchema.parse(
+      "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1d90"
+    );
+
     const id = controller.apply({
+      attachments: [
+        {
+          addedAt: "2026-11-20T10:00:00.000Z",
+          id: shot,
+          image: { ...image, file: before },
+          kind: "image",
+          name: "Screen area",
+          pins: [],
+        },
+      ],
       context: null,
-      image: { ...image, file: before },
-      pins: [],
-      source: null,
-      type: "addImage",
+      type: "addAttached",
       via: "area",
     });
 
@@ -675,9 +677,10 @@ describe("the store under Discard changes and failing file operations (red-team 
     await controller.flush();
     deny = true;
     controller.apply({
+      attachmentId: shot,
       id,
       image: { ...image, file: after },
-      type: "replaceImage",
+      type: "replaceAttachmentImage",
     });
     const replaced = await controller.flush();
 
@@ -692,7 +695,7 @@ describe("the store under Discard changes and failing file operations (red-team 
       replaced,
     }).toStrictEqual({
       later: { ok: true },
-      reopened: ["image", "written afterwards"],
+      reopened: ["area", "written afterwards"],
       replaced: { ok: true },
     });
   });
@@ -766,6 +769,417 @@ describe("the store under Discard changes and failing file operations (red-team 
       reopened: ["KEPT"],
       result: { ok: true },
       unsaved: 0,
+    });
+  });
+});
+
+const attachedFile = (n: number, stored: string): Attachment => ({
+  addedAt: "2026-11-20T10:00:00.000Z",
+  file: { bytes: 3, name: `File ${n}.pdf`, stored },
+  id: AttachmentIdSchema.parse(`3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1d0${n}`),
+  kind: "file",
+});
+
+const withAttachments = (
+  doc: ShelfDoc,
+  attachments: readonly Attachment[]
+): ShelfDoc => ({
+  ...doc,
+  items: doc.items.map((item) => ({
+    ...item,
+    attachments: [...attachments],
+  })),
+});
+
+describe("attachments on an item (format 4)", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shelf-store-v4-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  const V3_FIXTURE = path.join(
+    import.meta.dirname,
+    "../shared/fixtures/shelf-v3.json"
+  );
+
+  it("opens a version 3 shelf as version 5 without writing it, keeps it as the previous version on the first save, and reads it again when that is put back", async () => {
+    const v3Text = await readFile(V3_FIXTURE, "utf-8");
+    const named = v3Text.match(/[0-9a-f-]{36}\.(?:png|json|pdf)/gu) ?? [];
+
+    await writeFile(path.join(dir, "shelf.json"), v3Text);
+    await mkdir(path.join(dir, "attachments"));
+    await Promise.all(
+      named.map(async (name) => {
+        await writeFile(path.join(dir, "attachments", name), name);
+      })
+    );
+
+    const store = await openShelfStore(dir, options);
+    const untouched = await readFile(path.join(dir, "shelf.json"), "utf-8");
+
+    await store.save({
+      ...store.initial,
+      items: store.initial.items.map((item) => ({ ...item, done: true })),
+    });
+
+    const prev = await readFile(path.join(dir, "shelf.json.prev"), "utf-8");
+    const restored = await store.restorePrevious();
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      initial: store.initial,
+      kept: await attachmentsIn(dir),
+      prev,
+      reopened: reopened.initial,
+      restored,
+      untouched,
+    }).toStrictEqual({
+      initial: parseShelfDocument(v3Text),
+      kept: [...new Set(named)].toSorted(),
+      prev: v3Text,
+      reopened: store.initial,
+      restored: true,
+      untouched: v3Text,
+    });
+  });
+
+  it("reads fixtures/shelf-v3.json as fixtures/shelf-v5-from-v3.json holds it, which the e2e upgrade check also reads", async () => {
+    const v3Text = await readFile(V3_FIXTURE, "utf-8");
+
+    const golden = await readFile(
+      path.join(
+        import.meta.dirname,
+        "../shared/fixtures/shelf-v5-from-v3.json"
+      ),
+      "utf-8"
+    );
+
+    expect(parseShelfDocument(v3Text)).toStrictEqual(JSON.parse(golden));
+  });
+
+  it.each([
+    ["shelf-v4-archived.json", "shelf-v5-from-v4-archived.json"],
+    ["shelf-v3-archived.json", "shelf-v5-from-v3-archived.json"],
+  ])("reads fixtures/%s as fixtures/%s holds it", async (from, to) => {
+    expect(parseShelfDocument(await fixtureText(from))).toStrictEqual(
+      JSON.parse(await fixtureText(to))
+    );
+  });
+
+  it("keeps where a note's attached file was on disk, through a save and a reopen", async () => {
+    const origin = "/Users/someone/Quotes/File 1.pdf";
+
+    const note = withNote(emptyShelf(SECTION), "Quote");
+
+    await writeFile(
+      path.join(dir, "shelf.json"),
+      JSON.stringify({
+        ...note,
+        items: note.items.map((item) => ({
+          ...item,
+          attachments: [{ ...attachedFile(1, REPORT), origin }],
+        })),
+      })
+    );
+
+    const store = await openShelfStore(dir, options);
+    const opened = store.initial.items.flatMap((item) => item.attachments);
+
+    await store.save({
+      ...store.initial,
+      items: store.initial.items.map((item) => ({ ...item, done: true })),
+    });
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      opened,
+      reopened: reopened.initial.items.flatMap((item) => item.attachments),
+    }).toStrictEqual({
+      opened: [{ ...attachedFile(1, REPORT), origin }],
+      reopened: [{ ...attachedFile(1, REPORT), origin }],
+    });
+  });
+
+  it("keeps an archived entry's two attachments, its picture's marks, another entry's file and its linked windows' pictures through the tidy-up", async () => {
+    const store = await openShelfStore(dir, options);
+    const write = async () => await store.writeAttachment(new Uint8Array([1]));
+    const picture = await write();
+    const base = await write();
+    const thumb = await write();
+    const marks = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e01.json";
+    const report = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e02.pdf";
+    const notes = "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1e03.txt";
+
+    // Named by no shelf file.
+    await write();
+    await writeFile(path.join(dir, "attachments", marks), "{}");
+    await writeFile(path.join(dir, "attachments", report), "pdf");
+    await writeFile(path.join(dir, "attachments", notes), "txt");
+
+    const archived = {
+      archivedAt: "2026-11-20T16:05:00.000Z",
+      archivedFrom: "Inbox",
+      createdAt: "2026-10-22T10:00:00.000Z",
+      sectionId: SECTION,
+      text: "",
+    };
+
+    const image = { heightPx: 720, pixelsPerDip: 1, widthPx: 1152 };
+
+    await store.save({
+      ...store.initial,
+      items: [
+        entry({
+          ...archived,
+          attachments: [
+            {
+              addedAt: archived.createdAt,
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91",
+              image: { ...image, file: picture },
+              kind: "image",
+              name: "Screenshot",
+              pins: [],
+              scene: { base: { ...image, file: base }, file: marks },
+            },
+            {
+              addedAt: archived.createdAt,
+              file: { bytes: 3, name: "Notes.txt", stored: notes },
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b93",
+              kind: "file",
+            },
+          ],
+          id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b91",
+          via: "screenshot",
+          windows: [
+            {
+              ...windowRef(captured, WINDOW_ID, options.now()),
+              thumb: { ...image, file: thumb },
+            },
+          ],
+        }),
+        entry({
+          ...archived,
+          archivedSectionGone: true,
+          attachments: [
+            {
+              addedAt: archived.createdAt,
+              file: { bytes: 3, name: "Report.pdf", stored: report },
+              id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b92",
+              kind: "file",
+            },
+          ],
+          id: "3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b92",
+          via: "file",
+        }),
+      ],
+    });
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      archived: reopened.initial.items.map((item) => item.archivedAt),
+      kept: await attachmentsIn(dir),
+    }).toStrictEqual({
+      archived: ["2026-11-20T16:05:00.000Z", "2026-11-20T16:05:00.000Z"],
+      kept: [picture, base, thumb, marks, report, notes].toSorted(),
+    });
+  });
+
+  it("keeps attached files the shelf, its previous version or a set-aside file names through the tidy-up, and deletes one nothing names", async () => {
+    const store = await openShelfStore(dir, options);
+    const write = async () => await store.writeAttachment(new Uint8Array([1]));
+    const attached = await write();
+    const onlyPrev = await write();
+    const onlySetAside = await write();
+
+    // Named by no shelf file.
+    await write();
+    const note = withNote(store.initial, "Quote");
+
+    await store.save(
+      withAttachments(note, [
+        attachedFile(1, attached),
+        attachedFile(2, onlyPrev),
+      ])
+    );
+    await store.save(withAttachments(note, [attachedFile(1, attached)]));
+    await writeFile(
+      path.join(dir, "shelf.unreadable-2026-11-01T10-00-00.000Z.json"),
+      JSON.stringify(withAttachments(note, [attachedFile(3, onlySetAside)]))
+    );
+
+    const reopened = await openShelfStore(dir, options);
+
+    expect({
+      kept: await attachmentsIn(dir),
+      reopened: reopened.initial.items.flatMap((item) => item.attachments),
+    }).toStrictEqual({
+      kept: [attached, onlyPrev, onlySetAside].toSorted(),
+      reopened: [attachedFile(1, attached)],
+    });
+  });
+});
+
+describe("the tidy-up and shelves an older build set aside", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shelf-store-tidy-"));
+    await mkdir(path.join(dir, "attachments"));
+    await Promise.all(
+      [PICTURE, STRAY].map(async (name) => {
+        await writeFile(path.join(dir, "attachments", name), name);
+      })
+    );
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  it("keeps a file the shelf names where this build reads nothing, and deletes one no shelf file names", async () => {
+    const note = withNote(emptyShelf(SECTION), "Floor plan");
+
+    // A later build's field, which this one doesn't read.
+    await writeFile(
+      path.join(dir, "shelf.json"),
+      JSON.stringify({
+        ...note,
+        items: note.items.map((item) => ({ ...item, sketch: PICTURE })),
+      })
+    );
+
+    const store = await openShelfStore(dir, options);
+
+    expect({
+      kept: await attachmentsIn(dir),
+      read: store.initial.items.map(storedFilesOf),
+    }).toStrictEqual({ kept: [PICTURE], read: [[]] });
+  });
+
+  const setAside = (at: string) =>
+    path.join(dir, `shelf.unreadable-${at}.json`);
+
+  it("says which shelf an older build set aside when this build reads it, the newest of them, and leaves it where it is", async () => {
+    const older = JSON.stringify(withNote(emptyShelf(SECTION), "Older"));
+    const newer = JSON.stringify(withNote(emptyShelf(SECTION), "Newer"));
+
+    await writeFile(setAside("2026-11-01T10-00-00.000Z"), older);
+    await writeFile(setAside("2026-11-02T10-00-00.000Z"), newer);
+    await writeFile(setAside("2026-11-03T10-00-00.000Z"), "{ not a shelf");
+
+    const store = await openShelfStore(dir, options);
+
+    expect({
+      items: store.initial.items,
+      kept: await readFile(setAside("2026-11-02T10-00-00.000Z"), "utf-8"),
+      readOnly: store.readOnly,
+      recovered: store.recovered,
+    }).toStrictEqual({
+      items: [],
+      kept: newer,
+      readOnly: false,
+      recovered:
+        "A shelf an older Inset Shelf couldn't read was kept as shelf.unreadable-2026-11-02T10-00-00.000Z.json, with its pictures and files.",
+    });
+  });
+
+  it("says nothing of a set-aside shelf this build can't read either", async () => {
+    await writeFile(setAside("2026-11-01T10-00-00.000Z"), "{ not a shelf");
+
+    const store = await openShelfStore(dir, options);
+
+    expect(store.recovered).toBeNull();
+  });
+});
+
+/** Every entry checked off, or back on. */
+const checkedOff = (doc: ShelfDoc): ShelfDoc => ({
+  ...doc,
+  items: doc.items.map((item) => ({ ...item, done: !item.done })),
+});
+
+/** The version a shelf file says it is, read as it is on disk. */
+const SavedVersionSchema = z.object({ schemaVersion: z.number() });
+
+describe("a version 4 profile opened as version 5", () => {
+  let dir = "";
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shelf-store-v5-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  const V4_FIXTURE = path.join(
+    import.meta.dirname,
+    "../shared/fixtures/shelf-v4.json"
+  );
+
+  const FULL = "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215";
+
+  const shelfFile = async () =>
+    await readFile(path.join(dir, "shelf.json"), "utf-8");
+
+  it("keeps every file it names on disk when it opens, saves, reopens and saves again, writes nothing until a change, and keeps all 13 of a full image's pictures and files", async () => {
+    const v4Text = await readFile(V4_FIXTURE, "utf-8");
+    const named = [...new Set(v4Text.match(/[0-9a-f-]{36}\.[a-z0-9]{1,8}/gu))];
+
+    await writeFile(path.join(dir, "shelf.json"), v4Text);
+    await mkdir(path.join(dir, "attachments"));
+    await Promise.all(
+      named.map(async (name) => {
+        await writeFile(path.join(dir, "attachments", name), name);
+      })
+    );
+
+    const before = await attachmentsIn(dir);
+    const store = await openShelfStore(dir, options);
+    const opened = { files: await attachmentsIn(dir), text: await shelfFile() };
+
+    await store.save(checkedOff(store.initial));
+
+    const saved = {
+      files: await attachmentsIn(dir),
+      version: SavedVersionSchema.parse(JSON.parse(await shelfFile()))
+        .schemaVersion,
+    };
+
+    const reopened = await openShelfStore(dir, options);
+    const afterReopen = await attachmentsIn(dir);
+
+    // A second save leaves the version 4 text nowhere, so the tidy-up reads only version 5.
+    await reopened.save(checkedOff(reopened.initial));
+
+    const last = await openShelfStore(dir, options);
+
+    expect({
+      afterLast: await attachmentsIn(dir),
+      afterReopen,
+      before,
+      full: last.initial.items.find((item) => item.id === FULL)?.attachments
+        .length,
+      named: [...new Set(last.initial.items.flatMap(storedFilesOf))].toSorted(),
+      opened,
+      saved,
+      same: last.initial,
+    }).toStrictEqual({
+      afterLast: named.toSorted(),
+      afterReopen: named.toSorted(),
+      before: named.toSorted(),
+      full: 13,
+      named: named.toSorted(),
+      opened: { files: named.toSorted(), text: v4Text },
+      saved: { files: named.toSorted(), version: 5 },
+      same: store.initial,
     });
   });
 });

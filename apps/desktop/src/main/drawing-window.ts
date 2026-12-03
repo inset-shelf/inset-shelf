@@ -1,6 +1,7 @@
 import { once } from "node:events";
 
 import type { DrawingOpened, DrawingView } from "@shared/contracts";
+import { drawingTitle } from "@shared/drawing-scene";
 import { rect, size, VIEWER_MIN, viewerWindowSize } from "@shared/geometry";
 import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import type { WebContents } from "electron";
@@ -19,7 +20,7 @@ export interface DrawingWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
   /**
-   * Opens a blank canvas, or an image item to look at large and draw on, in
+   * Opens a blank canvas, or an item's picture to look at large and draw on, in
    * the middle of the display under the pointer.
    */
   readonly open: (opened: DrawingOpened) => void;
@@ -43,19 +44,12 @@ export interface DrawingWindow {
   readonly onView: (listener: (view: DrawingView) => void) => void;
   /** Closing with marks on the page: the page asks before throwing them away. */
   readonly onCloseRequest: (listener: () => void) => void;
+  /** The window hid: after a Save, Cancel or its close button. */
+  readonly onHidden: (listener: () => void) => void;
   readonly allowClose: () => void;
 }
 
 const ignore = (): void => undefined;
-
-/** A blank page with marks on it opens a drawing saved before. */
-const windowTitle = (opened: DrawingOpened): string => {
-  if (opened.image !== null) {
-    return "Image";
-  }
-
-  return opened.marks.length === 0 ? "New Drawing" : "Drawing";
-};
 
 /** A regular window for one drawing or image; closing it throws the marks away. */
 export const createDrawingWindow = (options: {
@@ -78,6 +72,7 @@ export const createDrawingWindow = (options: {
 
   let onView: (view: DrawingView) => void = ignore;
   let onCloseRequest: () => void = ignore;
+  let onHidden: () => void = ignore;
 
   const window = new BrowserWindow({
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
@@ -109,6 +104,7 @@ export const createDrawingWindow = (options: {
   const hide = (): void => {
     markClean();
     hideWindow(window, { handOff: options.handOff, raise });
+    onHidden();
   };
 
   raise();
@@ -179,6 +175,9 @@ export const createDrawingWindow = (options: {
     load: async () => {
       await window.loadURL(options.url);
     },
+    onHidden: (listener) => {
+      onHidden = listener;
+    },
     onCloseRequest: (listener) => {
       onCloseRequest = listener;
     },
@@ -206,7 +205,7 @@ export const createDrawingWindow = (options: {
       markClean();
       current = { ...current, ...opened, seq: current.seq + 1 };
       onView(current);
-      window.setTitle(windowTitle(opened));
+      window.setTitle(drawingTitle(opened));
       window.setContentBounds({
         height: content.height,
         width: content.width,

@@ -1,16 +1,18 @@
 import { TEXT_MAX } from "@shared/shelf";
 
-/** Typing in a text item's field sends its words to main after this pause (Round 7). */
+/** Typing in an entry's words sends its words to main after this pause (Round 7). */
 export const LIVE_EDIT_DELAY_MS = 300;
 
-/** One text item's field while it is open. */
+/** One entry's words field while it is open. */
 export interface LiveEdit {
   /** The words changed: they go to main after a pause. */
   readonly change: (markdown: string) => void;
-  /** Return, or focus leaving: sends now. An emptied field keeps the item's words. */
+  /** Return, or focus leaving: sends now. An emptied field keeps the item's words, unless the item may hold none. */
   readonly finish: (markdown: string) => void;
-  /** Escape: the item's words go back to what they were when the field opened. */
+  /** The item's words go back to what they were when the field opened. */
   readonly cancel: () => void;
+  /** Escape: an item that had words when the field opened gets them back; one that had none keeps what was typed. */
+  readonly escape: (markdown: string) => "kept" | "reverted";
   /** Sends the words still waiting for their pause, if any are. */
   readonly flush: () => void;
 }
@@ -21,6 +23,10 @@ export interface LiveEdits {
     readonly send: (text: string) => void;
     /** The item the field edits, so Discard changes can stop it. */
     readonly owner?: string;
+    /** The words are code: they are sent exactly as typed, every space and blank line kept. */
+    readonly code?: boolean;
+    /** The item holds an attachment, so it may have no words: an emptied field sends none. */
+    readonly allowEmpty?: boolean;
   }) => LiveEdit;
   /** Sends every edit still waiting for its pause: before a quit, a copy or a drag. */
   readonly flushAll: () => void;
@@ -28,10 +34,17 @@ export interface LiveEdits {
   readonly drop: (owner: string) => void;
 }
 
-const clean = (markdown: string): string => markdown.trim().slice(0, TEXT_MAX);
+/** A note's words without the spaces around them, so spaces before its first line never make it code; code as typed. Either is empty when only spaces are left. */
+const clean = (text: string, code: boolean): string => {
+  if (text.trim() === "") {
+    return "";
+  }
+
+  return (code ? text : text.trim()).slice(0, TEXT_MAX);
+};
 
 /**
- * The page's only drafts: words typed into a text item's field that have
+ * The page's only drafts: words typed into an entry's field that have
  * not reached main yet. Main holds every other edit as it is made, so
  * `onCount` tells it how many there are whenever that changes.
  */
@@ -70,7 +83,7 @@ export const createLiveEdits = (deps: {
         entry.flush();
       }
     },
-    open: ({ original, owner, send }) => {
+    open: ({ allowEmpty = false, code = false, original, owner, send }) => {
       const key = Symbol("edit");
       const opened = owner === undefined ? 0 : (drops.get(owner) ?? 0);
 
@@ -80,6 +93,10 @@ export const createLiveEdits = (deps: {
       let sent = original;
       let latest = original;
       let cancelTimer: (() => void) | null = null;
+
+      // The words as they go to main: trimmed and cut to fit, but the item's own words, left as they opened, go back as they were.
+      const settled = (markdown: string): string =>
+        markdown === original ? original : clean(markdown, code);
 
       const stop = (): void => {
         cancelTimer?.();
@@ -102,19 +119,30 @@ export const createLiveEdits = (deps: {
 
         stop();
 
-        const text = clean(latest);
+        const text = settled(latest);
 
-        // An emptied field sends nothing until it is left.
-        if (text !== "") {
+        // An emptied field sends nothing until it is left, unless the item may hold no words.
+        if (text !== "" || allowEmpty) {
           sendText(text);
         }
       };
 
+      const cancel = (): void => {
+        stop();
+        sendText(original);
+      };
+
+      const finish = (markdown: string): void => {
+        latest = markdown;
+        stop();
+
+        const text = settled(markdown);
+
+        sendText(text === "" && !allowEmpty ? original : text);
+      };
+
       return {
-        cancel: () => {
-          stop();
-          sendText(original);
-        },
+        cancel,
         change: (markdown) => {
           if (dropped()) {
             return;
@@ -126,14 +154,18 @@ export const createLiveEdits = (deps: {
           waiting.set(key, { flush, owner });
           report();
         },
-        finish: (markdown) => {
-          latest = markdown;
-          stop();
+        escape: (markdown) => {
+          if (original.trim() === "") {
+            finish(markdown);
 
-          const text = clean(markdown);
+            return "kept";
+          }
 
-          sendText(text === "" ? original : text);
+          cancel();
+
+          return "reverted";
         },
+        finish,
         flush,
       };
     },

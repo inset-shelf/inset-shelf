@@ -18,6 +18,10 @@ export interface ShortcutGroup {
   readonly rows: readonly ShortcutRow[];
 }
 
+/** Typed in a note field, "#" opens the sections, to pick the one this note goes to. */
+const TAG_KEY = "#";
+const TAG_LABEL = "Choose this note’s section";
+
 /** Excalidraw's letters; P stays the Pin tool, so the pen takes X, Excalidraw's other pen key. */
 export const DRAWING_TOOL_KEYS = {
   arrow: "A",
@@ -77,10 +81,7 @@ export const shortcutSheet = (
         own("newSection"),
         own("newDrawing"),
         own("newWindowLink"),
-        {
-          keys: [`${k("CommandOrControl+1")}–9`],
-          label: "Choose where new items go",
-        },
+        { keys: [TAG_KEY], label: TAG_LABEL },
       ],
       title: "Capture",
     },
@@ -88,11 +89,7 @@ export const shortcutSheet = (
       rows: [
         { keys: [k("Enter")], label: "Save" },
         { keys: [k("Shift+Enter")], label: "New line" },
-        { keys: [k("CommandOrControl+S")], label: "Choose a section" },
-        {
-          keys: [`${k("CommandOrControl+1")}–9`],
-          label: "Choose a section by number",
-        },
+        { keys: [TAG_KEY], label: TAG_LABEL },
         own("attachFiles"),
         own("takeScreenshot"),
         fixed("description", "Add a description"),
@@ -109,6 +106,7 @@ export const shortcutSheet = (
         { keys: [k("Right")], label: "Show details" },
         { keys: [k("Left"), "Esc"], label: "Back to the list" },
         own("find"),
+        { keys: [k("Down")], label: "From search, select the first result" },
         { keys: [click, rangeClick], label: "Pick several items" },
         { keys: [k("CommandOrControl+A")], label: "Pick every item shown" },
         {
@@ -120,7 +118,7 @@ export const shortcutSheet = (
     },
     {
       rows: [
-        { keys: [k("Enter")], label: "Edit the text or caption" },
+        { keys: [k("Enter")], label: "Edit the words" },
         { keys: ["Space"], label: "Check off" },
         { keys: [k("CommandOrControl+C")], label: "Copy" },
         own("copyDetails"),
@@ -140,6 +138,7 @@ export const shortcutSheet = (
         own("steps"),
         own("due"),
         { keys: [k("Enter")], label: "Add a step, in a step" },
+        { keys: ["Esc"], label: "Leave a field; Return types in it again" },
         { keys: [k("Backspace")], label: "Remove an empty step" },
         {
           keys: [k("CommandOrControl+Z")],
@@ -202,6 +201,7 @@ export const shortcutSheet = (
         { keys: ["Esc"], label: "Close a menu, then details, then the shelf" },
         own("openArchive"),
         own("settings"),
+        { keys: ["Esc"], label: "Close Settings" },
         own("shortcuts"),
       ],
       title: "Window",

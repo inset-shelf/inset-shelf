@@ -24,6 +24,19 @@ describe(shortcutSheet, () => {
     }
   });
 
+  it("lists the capture keys once: pressed again while a capture notice shows they do what they always do", () => {
+    for (const mac of [true, false]) {
+      const [global] = shortcutSheet(
+        mac,
+        resolveShortcuts({ captureSelection: "Control+Alt+C" }, mac)
+      );
+
+      expect(global?.rows.map((row) => row.id)).toStrictEqual([
+        ...GLOBAL_SHORTCUT_IDS,
+      ]);
+    }
+  });
+
   it("writes the clicks that pick several items as each system names them", () => {
     expect([pickSeveral(true), pickSeveral(false)]).toStrictEqual([
       ["⌘-click", "⇧-click"],
@@ -47,8 +60,7 @@ describe(shortcutSheet, () => {
     expect(group?.rows.map((row) => row.label)).toStrictEqual([
       "Save",
       "New line",
-      "Choose a section",
-      "Choose a section by number",
+      "Choose this note’s section",
       "Attach files",
       "Take a screenshot",
       "Add a description",

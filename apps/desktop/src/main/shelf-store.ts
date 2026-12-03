@@ -11,13 +11,9 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  attachmentsOf,
-  AttachmentFileSchema,
-  emptyShelf,
-  parseShelfDocument,
-} from "@shared/shelf";
+import { storedFilesOf, AttachmentFileSchema, emptyShelf } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
+import { parseShelfDocument } from "@shared/shelf-formats";
 
 import { FsErrorSchema, saveErrorText } from "./save-error";
 
@@ -126,15 +122,19 @@ export const nodeStoreFs: StoreFs = {
   writeTemp,
 };
 
-/** Fails the next document write once; armed by INSET_FAIL_NEXT_WRITE (e2eEnv: dev and package:e2e builds only). */
-export const failNextWrite = (fs: StoreFs): StoreFs => {
-  let armed = true;
+/** Fails the `nth` document write from now, once; armed by INSET_FAIL_NEXT_WRITE, which holds `nth` (e2eEnv: dev and package:e2e builds only). */
+export const failNextWrite = (fs: StoreFs, nth = 1): StoreFs => {
+  let left = nth;
 
   return {
     ...fs,
     writeTemp: async (file, data) => {
-      if (armed && file.endsWith(DOC_FILE)) {
-        armed = false;
+      if (left > 0 && file.endsWith(DOC_FILE)) {
+        left -= 1;
+      }
+
+      if (left === 0 && file.endsWith(DOC_FILE)) {
+        left = -1;
         throw Object.assign(new Error("Simulated write failure."), {
           code: "ENOSPC",
         });
@@ -147,7 +147,7 @@ export const failNextWrite = (fs: StoreFs): StoreFs => {
 
 export interface ShelfStore {
   readonly initial: ShelfDoc;
-  /** Set when shelf.json could not be read: it was set aside, or it is left alone and nothing is saved. */
+  /** Set when shelf.json could not be read: it was set aside, or it is left alone and nothing is saved. Also set, with nothing else changed, while a shelf an older build set aside is one this build reads. */
   readonly recovered: string | null;
   /** The shelf file could not be read or set aside, so nothing is saved this session and it stays as it was. */
   readonly readOnly: boolean;
@@ -262,26 +262,47 @@ const ATTACHMENT_NAMES =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}/gu;
 
 /**
- * The attachments that shelf files set aside as unreadable, and the
- * previous version, still name, so they are never tidied away; null when
- * one of those files can't be read.
+ * What the shelf files hold as text: every attachment the shelf, its
+ * previous version and the files set aside as unreadable name, read raw so
+ * a name this build's reader leaves out is never tidied away, and the newest
+ * set-aside shelf this build reads. Null when one of them can't be read.
  */
-const namedBySetAside = async (
+interface NamedOnDisk {
+  readonly names: readonly string[];
+  readonly readable: string | null;
+}
+
+const namedOnDisk = async (
   fs: StoreFs,
   dir: string
-): Promise<readonly string[] | null> => {
+): Promise<NamedOnDisk | null> => {
   try {
-    const names = await fs.list(dir);
+    const listed = await fs.list(dir);
 
-    const files = names.filter(
-      (name) => SET_ASIDE.test(name) || name === PREV_FILE
+    const files = listed.filter(
+      (name) => SET_ASIDE.test(name) || name === PREV_FILE || name === DOC_FILE
     );
 
     const texts = await Promise.all(
-      files.map(async (name) => await fs.readFile(path.join(dir, name)))
+      files.map(async (name) => ({
+        name,
+        text: await fs.readFile(path.join(dir, name)),
+      }))
     );
 
-    return texts.flatMap((text) => text.match(ATTACHMENT_NAMES) ?? []);
+    const readable = texts
+      .filter(
+        ({ name, text }) =>
+          SET_ASIDE.test(name) && parseShelfDocument(text) !== null
+      )
+      .map(({ name }) => name)
+      .toSorted()
+      .at(-1);
+
+    return {
+      names: texts.flatMap(({ text }) => text.match(ATTACHMENT_NAMES) ?? []),
+      readable: readable ?? null,
+    };
   } catch {
     return null;
   }
@@ -290,17 +311,11 @@ const namedBySetAside = async (
 /** Deletes attachment files no shelf file names, such as a removal that was not undone before quitting. */
 const collectGarbage = async (
   fs: StoreFs,
-  dir: string,
   attachments: string,
-  doc: ShelfDoc
+  doc: ShelfDoc,
+  kept: readonly string[]
 ): Promise<void> => {
-  const kept = await namedBySetAside(fs, dir);
-
-  if (kept === null) {
-    return;
-  }
-
-  const used = new Set([...doc.items.flatMap(attachmentsOf), ...kept]);
+  const used = new Set([...doc.items.flatMap(storedFilesOf), ...kept]);
 
   const names = await fs.list(attachments);
 
@@ -315,6 +330,15 @@ const collectGarbage = async (
         await fs.remove(path.join(attachments, name)).catch(ignore);
       })
   );
+};
+
+/** An older build sets aside a shelf it can't read; this one can, so it says where that shelf is until it is moved. */
+const keptNote = (onDisk: NamedOnDisk | null): string | null => {
+  const kept = onDisk?.readable ?? null;
+
+  return kept === null
+    ? null
+    : `A shelf an older Inset Shelf couldn't read was kept as ${kept}, with its pictures and files.`;
 };
 
 export interface StoreOptions {
@@ -333,9 +357,10 @@ export const openShelfStore = async (
   await fs.mkdir(attachments);
 
   const loaded = await load(fs, dir, options.newSectionId, options.now);
+  const onDisk = loaded.kind === "read" ? await namedOnDisk(fs, dir) : null;
 
-  if (loaded.kind === "read") {
-    await collectGarbage(fs, dir, attachments, loaded.doc);
+  if (loaded.kind === "read" && onDisk !== null) {
+    await collectGarbage(fs, attachments, loaded.doc, onDisk.names);
   }
 
   const docFile = path.join(dir, DOC_FILE);
@@ -436,7 +461,7 @@ export const openShelfStore = async (
     },
     initial: loaded.doc,
     readOnly: loaded.kind === "blocked",
-    recovered: loaded.kind === "read" ? null : loaded.note,
+    recovered: loaded.kind === "read" ? keptNote(onDisk) : loaded.note,
     restorePrevious: restore,
     save,
     copyAttachment: async (from, extension) => {

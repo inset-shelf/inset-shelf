@@ -1,30 +1,17 @@
 import { cn } from "@inset/ui/lib/utils";
-import { Strike } from "@tiptap/extension-strike";
 import { Placeholder } from "@tiptap/extensions";
-import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor } from "@tiptap/react";
-import { StarterKit } from "@tiptap/starter-kit";
 import { useEffect, useImperativeHandle, useRef } from "react";
 import type { Ref } from "react";
+
+import { NOTE_EXTENSIONS, noteMarkdown, storedNote } from "./note-markdown";
+import type { OpenedNote } from "./note-markdown";
 
 /** The editor that has the keyboard, so the menu bar's Undo and Redo reach its own history. */
 let focusedEditor: Editor | null = null;
 
 export const editorWithFocus = (): Editor | null => focusedEditor;
-
-/**
- * A hard break is written as two spaces and a newline; the shelf shows a plain
- * newline as a break anyway (remark-breaks), so notes keep plain newlines.
- */
-const toMarkdown = (editor: Editor): string =>
-  editor.getMarkdown().replaceAll("  \n", "\n");
-
-/**
- * ~~text~~ still strikes through, but ⇧⌘S is Next steps in every Inset app,
- * so the editor leaves that chord to the menu.
- */
-const StrikeWithoutKey = Strike.extend({ addKeyboardShortcuts: () => ({}) });
 
 /** What a note field does with the keys a plain field would not. */
 export interface MarkdownFieldKeys {
@@ -34,12 +21,22 @@ export interface MarkdownFieldKeys {
   readonly onEscape: (markdown: string) => void;
   /** ↑ in an empty field. */
   readonly onLeaveUp?: () => void;
+  /** Backspace with the caret at the very start: what sits before the field (a section chip) goes. */
+  readonly onBackspaceAtStart?: (() => void) | undefined;
+}
+
+/** A point on screen, in CSS pixels: where a click asked for the caret. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface MarkdownFieldHandle {
   readonly focus: () => void;
   /** The editable element, to tell whether it has focus. */
   readonly element: () => HTMLElement | null;
+  /** Where the caret is on screen, or null while the editor has no selection to measure. */
+  readonly caretRect?: () => DOMRect | null;
 }
 
 /**
@@ -61,18 +58,49 @@ const RULES_WITHOUT_HEADINGS = [
 const isInside = (editor: Editor, node: string): boolean =>
   editor.isActive(node);
 
+/** Backspace at the start of the note, with nothing selected, hands over to `act`; true when it did. */
+const backspaceAtStart = (
+  editor: Editor,
+  event: KeyboardEvent,
+  act: (() => void) | undefined
+): boolean => {
+  const { selection } = editor.state;
+
+  if (
+    act === undefined ||
+    event.key !== "Backspace" ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    !selection.empty ||
+    selection.from > 1
+  ) {
+    return false;
+  }
+
+  act();
+
+  return true;
+};
+
 /** The editable element's attributes: a multi-line text box, and in an input group its control. */
 const fieldAttributes = (
   ariaLabel: string,
   className: string | undefined,
-  controlSlot: boolean
+  controlSlot: boolean,
+  ariaDescribedBy: string | undefined
 ) => {
-  const attributes = {
+  const base = {
     "aria-label": ariaLabel,
     "aria-multiline": "true",
     class: cn("shelf-editor outline-none", className),
     role: "textbox",
   };
+
+  const attributes =
+    ariaDescribedBy === undefined
+      ? base
+      : { ...base, "aria-describedby": ariaDescribedBy };
 
   return controlSlot
     ? { ...attributes, "data-slot": "input-group-control" }
@@ -110,8 +138,10 @@ const revealField = (field: HTMLElement): boolean => {
  * kept. It still reads and writes Markdown, so notes are stored as before.
  */
 export const MarkdownField = ({
+  ariaDescribedBy,
   ariaLabel,
   autoFocus = false,
+  caretAt = null,
   className,
   controlSlot = false,
   followValue = true,
@@ -128,8 +158,12 @@ export const MarkdownField = ({
   readonly onChange: (markdown: string) => void;
   readonly keys: MarkdownFieldKeys;
   readonly ariaLabel: string;
+  /** The id of what describes the field, such as the keys it answers. */
+  readonly ariaDescribedBy?: string;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
+  /** With autoFocus: the caret goes to the words under this point, where the user clicked, instead of the end. */
+  readonly caretAt?: ScreenPoint | null;
   readonly className?: string;
   /** In an input group, the field is its control, which draws the group's focus ring. */
   readonly controlSlot?: boolean;
@@ -144,6 +178,13 @@ export const MarkdownField = ({
   const latest = useRef({ keys, onBlur, onChange });
   const emitted = useRef(value);
   const editorRef = useRef<Editor | null>(null);
+  // The note as the field opened it, or as it was last set from outside.
+  const opened = useRef<OpenedNote | null>(null);
+
+  const toMarkdown = (current: Editor): string =>
+    opened.current === null
+      ? noteMarkdown(current.getJSON())
+      : storedNote(opened.current, current.state.doc, current.getJSON());
 
   useEffect(() => {
     latest.current = { keys, onBlur, onChange };
@@ -156,7 +197,12 @@ export const MarkdownField = ({
     contentType: "markdown",
     enableInputRules: headingRules ? true : RULES_WITHOUT_HEADINGS,
     editorProps: {
-      attributes: fieldAttributes(ariaLabel, className, controlSlot),
+      attributes: fieldAttributes(
+        ariaLabel,
+        className,
+        controlSlot,
+        ariaDescribedBy
+      ),
       handleKeyDown: (_view, event) => {
         const { current } = editorRef;
 
@@ -208,23 +254,16 @@ export const MarkdownField = ({
           return true;
         }
 
-        return false;
+        return backspaceAtStart(current, event, handlers.onBackspaceAtStart);
       },
     },
     extensions: [
-      StarterKit.configure({
-        dropcursor: false,
-        heading: { levels: [1, 2, 3] },
-        // Links open from the list, through the app, never inside the field.
-        link: { autolink: true, openOnClick: false },
-        strike: false,
-        trailingNode: false,
-        underline: false,
-      }),
-      StrikeWithoutKey,
-      Markdown.configure({ markedOptions: { breaks: true, gfm: true } }),
+      ...NOTE_EXTENSIONS,
       Placeholder.configure({ placeholder: placeholder ?? "" }),
     ],
+    onCreate: ({ editor: current }) => {
+      opened.current = { doc: current.state.doc, markdown: value };
+    },
     onBlur: ({ editor: current }) => {
       if (focusedEditor === current) {
         focusedEditor = null;
@@ -247,28 +286,69 @@ export const MarkdownField = ({
     editorRef.current = editor;
   }, [editor]);
 
-  // Opened for typing, a note that fits puts the caret at the end; a taller one keeps its start and caret in view.
+  // Opened for typing by key, a note that fits puts the caret at the end; a taller one keeps its start and caret in view.
   useEffect(() => {
-    if (!autoFocus || editor === null) {
+    if (!autoFocus || caretAt !== null || editor === null) {
       return;
     }
 
     const fits = revealField(editor.view.dom);
 
     editor.commands.focus(fits ? "end" : "start", { scrollIntoView: false });
-  }, [autoFocus, editor]);
+  }, [autoFocus, caretAt, editor]);
+
+  // Placed once the words are laid out where the read text was, so the point lands on the same word.
+  const placed = useRef(false);
+
+  useEffect(() => {
+    if (!autoFocus || caretAt === null || editor === null || placed.current) {
+      return;
+    }
+
+    placed.current = true;
+    requestAnimationFrame(() => {
+      const at = editor.view.posAtCoords({ left: caretAt.x, top: caretAt.y });
+
+      editor
+        .chain()
+        .focus()
+        .setTextSelection(at?.pos ?? editor.state.doc.content.size)
+        .run();
+    });
+  }, [autoFocus, caretAt, editor]);
 
   // The value set from outside (cleared after adding a note) replaces what is typed.
   useEffect(() => {
     if (followValue && editor !== null && value !== emitted.current) {
       emitted.current = value;
       editor.commands.setContent(value, { contentType: "markdown" });
+      opened.current = { doc: editor.state.doc, markdown: value };
     }
   }, [editor, followValue, value]);
 
   useImperativeHandle(
     ref,
     () => ({
+      caretRect: () => {
+        if (editor === null || editor === undefined || editor.isDestroyed) {
+          return null;
+        }
+
+        try {
+          const { bottom, left, right, top } = editor.view.coordsAtPos(
+            editor.state.selection.head
+          );
+
+          return new DOMRect(
+            left,
+            top,
+            Math.max(right - left, 1),
+            bottom - top
+          );
+        } catch {
+          return null;
+        }
+      },
       element: () => editor?.view.dom ?? null,
       focus: () => {
         editor?.commands.focus("end");

@@ -7,8 +7,21 @@
   --color-granted: var(--granted);
 }
 
+/*
+ * The light shelf sits on the macOS material (about #ececee), greyer than the
+ * white page the shared palette is tuned for: quiet words, the pin's ink on
+ * its tint, and the destructive red on a highlighted menu entry's red tint go
+ * a step darker to keep 4.5:1 there. Not on .dark, which
+ * shares the root element and comes earlier, from the shared sheet.
+ */
 :root {
   --granted: oklch(0.508 0.118 165.612);
+}
+
+:root:not(.dark) {
+  --muted-foreground: oklch(0.52 0 0);
+  --pin-ink: oklch(0.47 0.134 242.749);
+  --destructive: oklch(0.52 0.22 27.325);
 }
 
 .dark {
@@ -230,6 +243,16 @@ html[data-platform="mac"]:not(.dark) .archive-window {
 }
 
 /*
+ * TipTap's own sheet sets break-spaces on .ProseMirror, outside any layer, so
+ * it outranks .shelf-editor's pre-wrap: a space at a line's end then takes
+ * room and the line breaks a word earlier than the words read. Typing must
+ * keep the read text's lines.
+ */
+.ProseMirror.shelf-editor {
+  white-space: pre-wrap;
+}
+
+/*
  * The note fields (markdown-field.tsx): Markdown formatted as it is typed,
  * small and tight like the cards it becomes (markdown.tsx).
  */
@@ -277,12 +300,12 @@ html[data-platform="mac"]:not(.dark) .archive-window {
   }
 
   .shelf-editor pre {
-    overflow-x: auto;
     border-radius: calc(var(--radius) * 0.8);
     background: color-mix(in oklab, var(--foreground) 5%, transparent);
     padding: 0.375rem 0.5rem;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
   }
 
   .shelf-editor ul {
@@ -314,6 +337,18 @@ html[data-platform="mac"]:not(.dark) .archive-window {
     height: 0;
     color: var(--muted-foreground);
     pointer-events: none;
+  }
+
+  /* An entry's name standing in for the words it has none of (item-row.tsx TextEditor): dimmed as it reads, and as many lines tall as it wraps to, so starting the edit moves nothing. Its zero-width margin box leaves the caret at the start of its first line. */
+  .shelf-editor.name-stand-in p.is-editor-empty:first-child {
+    display: flow-root;
+  }
+
+  .shelf-editor.name-stand-in p.is-editor-empty:first-child::before {
+    width: 100%;
+    height: auto;
+    margin-right: -100%;
+    color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   }
 }
 

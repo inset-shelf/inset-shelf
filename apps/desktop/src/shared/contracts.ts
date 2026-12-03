@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { CaptureDetails } from "./capture-details";
+import type { CodeEditor } from "./code-editors";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
 import { defineContract, event, invoke, out, send } from "./ipc";
@@ -9,12 +10,15 @@ import type { ShortcutsView } from "./keybindings";
 import { isLocalAbsolutePath } from "./local-path";
 import { HandOffChoiceSchema, PermissionIdSchema } from "./onboarding";
 import type { OnboardingView } from "./onboarding";
+import type { PillView } from "./pill";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
 import {
+  AttachmentIdSchema,
   DESCRIPTION_MAX,
   DueSchema,
   ArchiveWindowOpSchema,
+  ATTACHMENTS_MAX,
   ItemIdSchema,
   PinsSchema,
   SECTION_NAME_MAX,
@@ -25,7 +29,13 @@ import {
   TEXT_MAX,
   WindowIdSchema,
 } from "./shelf";
-import type { ItemContext, ItemId, SectionId, ShelfDoc } from "./shelf";
+import type {
+  AttachmentId,
+  ItemContext,
+  ItemId,
+  SectionId,
+  ShelfDoc,
+} from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
 import type { ReleaseNotes, TutorialView } from "./tutorial";
 
@@ -94,9 +104,30 @@ export interface ShelfView {
     readonly id: ItemId;
     readonly seq: number;
     readonly edit?: boolean;
+    /** A screenshot's item: open details stay open, and the notice main sends offers Show. */
+    readonly keepDetails?: true;
   } | null;
   /** An item can be restored with undoRemove. */
   readonly canUndo: boolean;
+  /** Recall: the open items from the window the shelf opened beside; absent or null when there are none. */
+  readonly here?: ShelfHere | null;
+  /** The user's home folder, so a file's path shows from "~"; absent where it is not known. */
+  readonly home?: string;
+  /** The code editors main knows, whose items open their file on a click; absent, the registry's own. */
+  readonly editors?: readonly CodeEditor[];
+  /** Whether main looks up chat titles and links (the setting): only then does a ChatGPT item kept by its title alone offer its thread. Absent, it does not. */
+  readonly chatLookups?: boolean;
+}
+
+/** The open items from the window the shelf opened beside (src/shared/recall.ts). */
+export interface ShelfHere {
+  readonly ids: readonly ItemId[];
+  /** The window's place in a few words: "GitHub · acme/app #12". */
+  readonly label: string;
+  /** Changes with every opening, and when another window comes to the front of the open shelf. */
+  readonly seq: number;
+  /** Opened from the recall pill: the list starts filtered to these items. */
+  readonly filter: boolean;
 }
 
 /** The fields the field shortcuts (⌘D, ⌘⇧D, ⌘⇧S) open in details. */
@@ -134,6 +165,8 @@ export type ShelfCommand =
   /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
   | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
+  /** Take Screenshot's keys with the shelf in front: into the note field when it has focus, else straight to the shelf. */
+  | { readonly kind: "takeScreenshot" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
   | { readonly kind: "copy" }
   | { readonly kind: "undo" };
@@ -147,7 +180,38 @@ export type ActionResult =
       readonly retrySave?: true;
     };
 
+/**
+ * How a copy of shelf items ended. `superseded`: a copy started after it
+ * reached the clipboard first, so this one put nothing there. It is no copy,
+ * and no failure to tell the user of: the clipboard holds what they copied
+ * last.
+ */
+export type CopyResult =
+  | ActionResult
+  | { readonly ok: false; readonly superseded: true };
+
+/** What attaching to an item did: the attachments it put there, and why any or all weren't, or null when all were. */
+export interface AttachResult {
+  readonly attached: readonly AttachmentId[];
+  readonly message: string | null;
+}
+
 const PASTE_MAX_BYTES = 30 * 1024 * 1024;
+
+/** The most files one drop or paste hands main by path: the page says so for more, and main refuses them. */
+export const DROPPED_PATHS_MAX = 50;
+
+/** Paths of files the user dropped, pasted or picked; each must be an absolute local path. */
+const LocalPathsInput = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(4096)
+      .refine(isLocalAbsolutePath, "Not an absolute local path")
+  )
+  .min(1)
+  .max(DROPPED_PATHS_MAX);
 
 /**
  * The in-app tutorial (src/main/tutorial/, src/renderer/tutorial/), in
@@ -160,14 +224,108 @@ const tutorialMethods = {
   tutorial: send(TutorialActionSchema),
 } as const;
 
+/** The Description, Next Steps and Due a new note can carry. */
+const CaptureDetailsFields = {
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  due: DueSchema.nullable().optional(),
+  steps: z
+    .array(z.string().max(STEP_TEXT_MAX))
+    .max(STEPS_MAX)
+    .readonly()
+    .optional(),
+};
+
+const AttachmentIds = z
+  .array(z.string().min(1).max(64))
+  .max(ATTACHMENTS_MAX)
+  .readonly();
+
+/**
+ * The section one note goes to, picked with "#" or the section button: one there is, or one to
+ * make when the note is saved. Null, where it is allowed, is the section new items go to.
+ */
+const NoteSectionSchema = z.union([
+  z.object({ sectionId: SectionIdSchema }),
+  z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+]);
+
+export type NoteSection =
+  | { readonly sectionId: SectionId }
+  | { readonly newSection: string };
+
+/** A note saved from a note field: where it went, so the shelf can offer to show it. */
+export type NoteResult =
+  | {
+      readonly ok: true;
+      readonly itemId: ItemId;
+      readonly sectionId: SectionId;
+      readonly sectionName: string;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/** Pictures and files attached to an item after capture (src/main/attachments.ts). */
+const attachmentMethods = {
+  /** The file dialog, for files to attach to this item. */
+  pickFilesFor: send(ItemIdSchema),
+  /** Files dropped on an item's row, by path; main reads them. Hidden from the page like addFiles: it reaches main only through insetFiles.addTo. */
+  addFilesTo: invoke(
+    z.object({
+      id: ItemIdSchema,
+      paths: LocalPathsInput,
+    }),
+    out<AttachResult>()
+  ),
+  /** A picture pasted with the item open, or with null the clipboard's own: main reads it. */
+  pasteImageTo: invoke(
+    z.object({
+      bytes: z
+        .instanceof(Uint8Array)
+        .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES)
+        .nullable(),
+      id: ItemIdSchema,
+    }),
+    out<AttachResult>()
+  ),
+  /** Drags one attachment out as a file: a picture with its pins drawn in, a file as itself. */
+  startAttachmentDrag: send(
+    z.object({ attachmentId: AttachmentIdSchema, id: ItemIdSchema })
+  ),
+  /** New Drawing in details: a blank page in the drawing window, saved as this item's attachment. */
+  newDrawingFor: send(ItemIdSchema),
+  /**
+   * Opens one of an item's attachments: a picture in the drawing window, to
+   * look at or draw on, `pinMode` with the Pin tool; a file in its app, from
+   * a named copy. `row`: the entry's own picture, opened from its row, so a
+   * save brings the row into view.
+   */
+  openAttachment: send(
+    z.object({
+      attachmentId: AttachmentIdSchema,
+      id: ItemIdSchema,
+      pinMode: z.boolean(),
+      row: z.literal(true).optional(),
+    })
+  ),
+  /** Show in Finder or File Explorer: main shows one of an item's files at the path it was added from, by its ids alone. */
+  showAttachmentFile: send(
+    z.object({ attachmentId: AttachmentIdSchema, id: ItemIdSchema })
+  ),
+} as const;
+
 export const shelfContract = defineContract({
   events: {
     command: event<ShelfCommand>(),
     /** Quitting: the page sends every edit it still holds, then answers with `settled` and this number. */
     settle: event<number>(),
-    /** A short note on something main did, shown as a toast: a confirmation, or why it failed. */
-    notice: event<{ readonly message: string; readonly tone: NoticeTone }>(),
+    /** A short note on something main did, shown as a toast: a confirmation, or why it failed. `show`: the item it names, which open details offer to show. */
+    notice: event<{
+      readonly message: string;
+      readonly tone: NoticeTone;
+      readonly show?: ItemId;
+    }>(),
     view: event<ShelfView>(),
+    /** Main showed the shelf: the page puts the caret in the note field unless something is under way. */
+    shown: event<null>(),
     /** The keyboard shortcuts changed, here or by a reset. */
     shortcuts: event<ShortcutsView>(),
     ...tutorialEvents,
@@ -175,6 +333,7 @@ export const shelfContract = defineContract({
   global: "insetShelf",
   methods: {
     ...tutorialMethods,
+    ...attachmentMethods,
     /** Getting Started in the ⋯ menu (Windows): the checklist comes back. */
     gettingStarted: send(z.void()),
     /** Show Me Around in the ⋯ menu (Windows): the walkthrough. */
@@ -188,6 +347,13 @@ export const shelfContract = defineContract({
      * the menu takes every key, so main holds back the menu bar's keys.
      */
     menuOpen: send(z.boolean()),
+    /** A notice main sent is on the page, for the trial log; the page says nothing of one that never rendered. */
+    noticeShown: send(
+      z.object({
+        message: z.string().max(2000),
+        tone: z.enum(["done", "failed"]),
+      })
+    ),
     getShortcuts: invoke(z.void(), out<ShortcutsView>()),
     /** New keys for a shortcut, null to remove them; refused when they don't fit or are taken. */
     setShortcut: invoke(
@@ -205,7 +371,8 @@ export const shelfContract = defineContract({
      */
     recordingShortcut: send(z.boolean()),
     /**
-     * Files dropped or pasted into the shelf, by path. NOT reachable from the
+     * Files dropped or pasted into the shelf, by path; main reads them, and its
+     * notice says how it went once they are on disk. NOT reachable from the
      * page: the shelf preload hides this method (HIDDEN_METHODS in
      * src/preload/shelf.ts) and exposes insetFiles.add(files: File[]) instead,
      * which turns each File into its path with webUtils.getPathForFile (only
@@ -213,34 +380,19 @@ export const shelfContract = defineContract({
      * between the preload and main; main re-checks each is an absolute local
      * path and a regular file.
      */
-    addFiles: invoke(
-      z
-        .array(
-          z
-            .string()
-            .min(1)
-            .max(4096)
-            .refine(isLocalAbsolutePath, "Not an absolute local path")
-        )
-        .min(1)
-        .max(50),
-      out<ActionResult>()
-    ),
+    addFiles: invoke(LocalPathsInput, out<ActionResult>()),
     apply: send(ShelfOpSchema),
     /** The file dialog, from the "+" in the note field. */
     attachFiles: send(z.void()),
-    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
     /** Items as one numbered list, in the order given, with the first image beside it. */
-    copyList: invoke(
-      z.array(ItemIdSchema).min(1).max(1000),
-      out<ActionResult>()
-    ),
+    copyList: invoke(z.array(ItemIdSchema).min(1).max(1000), out<CopyResult>()),
     /** The item's words and the page it came from, as text, with its metadata when it has any. */
-    copyWithLink: invoke(ItemIdSchema, out<ActionResult>()),
+    copyWithLink: invoke(ItemIdSchema, out<CopyResult>()),
     /** The window title, app and address the item came from, whole, as text. */
-    copySource: invoke(ItemIdSchema, out<ActionResult>()),
+    copySource: invoke(ItemIdSchema, out<CopyResult>()),
     /** The item's title, words, page and every piece of metadata, as text. */
-    copyDetails: invoke(ItemIdSchema, out<ActionResult>()),
+    copyDetails: invoke(ItemIdSchema, out<CopyResult>()),
     /** File › New Window Link…: the picker, in its own window; picking makes a note. */
     newWindowLink: send(z.void()),
     /** Link Window… in details: the picker, adding to this item. */
@@ -265,12 +417,8 @@ export const shelfContract = defineContract({
     /** Copy and Undo inside a text field, done by the window's own edit commands. */
     nativeEdit: send(z.enum(["copy", "undo", "redo", "selectAll"])),
     newDrawing: send(z.void()),
-    /** The user guide, in the browser; Help › Inset Shelf Help. */
+    /** The user guide, in the browser: Help in the shelf's ⋯, and Help › Inset Shelf Help. */
     openHelp: send(z.void()),
-    /** Shows an image large in the drawing window, to look at or draw on. */
-    openImage: send(ItemIdSchema),
-    /** Add Pins… and Move pins in details: the image opens with the Pin tool. */
-    openPins: send(ItemIdSchema),
     /** Double Shift is off: the onboarding opens at Accessibility. */
     setUpDoubleShift: send(z.void()),
     /**
@@ -285,13 +433,33 @@ export const shelfContract = defineContract({
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
-    pasteImage: invoke(
+    pasteImage: send(
       z
         .instanceof(Uint8Array)
-        .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
-      out<ActionResult>()
+        .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES)
     ),
-    startDrag: send(ItemIdSchema),
+    /** Take Screenshot in the note field's "+": the shelf hides for the selection, and the picture waits beside the note. */
+    takeScreenshot: invoke(z.void(), out<ComposerAttachResult>()),
+    /** Take Screenshot's keys away from the note field: the picture goes straight to the shelf. */
+    saveScreenshot: send(z.void()),
+    /** Pictures removed from the note field before it was saved. */
+    discardAttachments: send(AttachmentIds),
+    /**
+     * A note from the field at the foot of the shelf that carries details, pictures or its own
+     * section; a plain note goes by `compose`. `reveal`: the shelf shows it, else the page says where it went.
+     */
+    submitNote: invoke(
+      z.object({
+        ...CaptureDetailsFields,
+        attachments: AttachmentIds,
+        /** Typed under the from-here chip: the opening it showed for (ShelfHere.seq). Main gives the note that window's source. */
+        here: z.number().int().optional(),
+        reveal: z.boolean(),
+        section: NoteSectionSchema.nullable(),
+        text: z.string().max(TEXT_MAX),
+      }),
+      out<NoteResult>()
+    ),
   },
   name: "shelf",
 });
@@ -306,12 +474,10 @@ export type NoticeCorner =
   | "bottom-left"
   | "bottom-right";
 
-export interface ToastView {
-  readonly corner: NoticeCorner;
-  readonly title: string;
-  readonly seq: number;
-  readonly tone: NoticeTone;
-}
+/** What the pill shows (src/shared/pill.ts). */
+export type ToastView = PillView;
+
+export type { PillView } from "./pill";
 
 export interface SectionSummary {
   readonly id: SectionId;
@@ -335,10 +501,30 @@ export interface CaptureSelection {
   readonly context: ItemContext | null;
 }
 
+/**
+ * A picture waiting in a composer until its note is saved: main holds the image,
+ * the page shows the thumbnail and names it by `id` when it saves or lets it go.
+ */
+export interface ComposerAttachment {
+  readonly id: string;
+  /** A small `data:` PNG for the strip above the note. */
+  readonly thumbUrl: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+export type ComposerAttachResult =
+  | { readonly ok: true; readonly attachment: ComposerAttachment }
+  | { readonly ok: false; readonly message: string };
+
 /** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
 export interface CaptureDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
+  /** Screenshots and pasted pictures waiting to be saved with the note. */
+  readonly attachments?: readonly ComposerAttachment[];
+  /** The section picked for this note; none for the section new items go to. */
+  readonly section?: NoteSection | null;
 }
 
 /** What the floating Quick Capture window shows. */
@@ -355,7 +541,7 @@ export interface CaptureView {
 }
 
 export type CaptureSubmitResult =
-  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
 /** A new screenshot on its card beside the shelf. */
@@ -365,44 +551,68 @@ export interface ScreenshotView {
   readonly imageUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
+  /** Where its save stands. */
+  readonly save: ShotSave;
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
 }
 
+/** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
+export type ShotSaveTo = "shelf" | "item";
+
+/**
+ * Where the shelf shows the card's screenshot right now, not saved: as a row
+ * of its own, or attached to an item, with the name the card shows for it.
+ * The shelf owns it there. Retry for that place is the card's only add,
+ * until the user takes the screenshot off the shelf.
+ */
+export type ShotPlaced =
+  | { readonly to: "shelf" }
+  | { readonly to: "item"; readonly id: ItemId; readonly label: string };
+
+/**
+ * A screenshot card's save: none yet, writing (its button reads Saving…, a
+ * drop's save too), or failed (the card says why). `placed` is read from the
+ * shelf each time the view is sent. While it is null, nothing holds the
+ * screenshot and the card offers Add to Shelf, and a drop on an item.
+ */
+export type ShotSave =
+  | { readonly state: "idle" }
+  | { readonly state: "saving"; readonly placed: ShotPlaced | null }
+  | {
+      readonly state: "failed";
+      readonly message: string;
+      readonly placed: ShotPlaced;
+    }
+  | {
+      readonly state: "failed";
+      readonly message: string;
+      readonly placed: null;
+      /** "shelf" when Add to Shelf reads Retry; null when it reads Add to Shelf (a failed drop's retry is another drag). */
+      readonly to: "shelf" | null;
+    }
+  | {
+      /** A write landed the screenshot on its item while the card's composer holds words. An attachment keeps no caption, so the card stays for them. */
+      readonly state: "saved";
+      readonly placed: Extract<ShotPlaced, { readonly to: "item" }>;
+    };
+
 const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
   note: z.string().max(TEXT_MAX).optional(),
-  sectionId: SectionIdSchema.optional(),
+  /** The section picked for this screenshot; none for where new items go. */
+  section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
 });
 
-const LocalPathsInput = z
-  .array(
-    z
-      .string()
-      .min(1)
-      .max(4096)
-      .refine(isLocalAbsolutePath, "Not an absolute local path")
-  )
-  .min(1)
-  .max(50);
-
-const CaptureDetailsFields = {
-  description: z.string().max(DESCRIPTION_MAX).optional(),
-  due: DueSchema.nullable().optional(),
-  steps: z
-    .array(z.string().max(STEP_TEXT_MAX))
-    .max(STEPS_MAX)
-    .readonly()
-    .optional(),
-};
-
 /** What the page holds when an action hides it; main keeps it aside for the next open. */
 const CaptureDraftInput = z.object({
+  attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
 });
 
@@ -446,11 +656,9 @@ export const captureContract = defineContract({
     /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
     addFiles: invoke(LocalPathsInput, out<ActionResult>()),
     attachFiles: send(CaptureActionInput),
-    /** Creates the section (or picks it if it exists) and makes it active. */
-    createSection: send(
-      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
-    ),
     dismiss: send(Seq),
+    /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
+    putAside: send(CaptureActionInput),
     fitHeight: send(z.number().int().min(80).max(700)),
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
@@ -458,43 +666,33 @@ export const captureContract = defineContract({
     newWindowLink: send(CaptureActionInput),
     /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
     openShelf: send(CaptureActionInput),
+    /** A picture pasted or dropped in: it waits beside the note and is saved with it. */
     pasteImage: invoke(
       z.object({
         bytes: z
           .instanceof(Uint8Array)
           .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
-        note: z.string().max(TEXT_MAX).optional(),
-        sectionId: SectionIdSchema.optional(),
         seq: Seq,
       }),
-      out<ActionResult>()
+      out<ComposerAttachResult>()
     ),
-    selectSection: send(SectionIdSchema),
     setHasDraft: send(z.boolean()),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
     stashDraft: send(
       z.object({
         draft: CaptureDraftInput,
         request: z.number().int(),
-        sectionId: SectionIdSchema.optional(),
         seq: Seq,
       })
     ),
-    /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
-    takeScreenshot: invoke(
-      z.object({
-        draft: CaptureDraftInput,
-        note: z.string().max(TEXT_MAX).optional(),
-        sectionId: SectionIdSchema.optional(),
-        seq: Seq,
-      }),
-      out<ActionResult>()
-    ),
+    /** Hides the window for the selection; Quick Capture comes back with the draft, and the screenshot beside it when one was taken. */
+    takeScreenshot: invoke(CaptureActionInput, out<ActionResult>()),
     submit: invoke(
       z.object({
         ...CaptureDetailsFields,
+        attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
-        sectionId: SectionIdSchema,
+        section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
       }),
@@ -515,21 +713,30 @@ export const toastContract = defineContract({
     hover: send(z.boolean()),
     /** Opens the shelf at what the notice named; `seq` keeps a late click from reaching a newer notice. */
     open: send(Seq),
+    /** The recall pill's close button: this place stays quiet from now on. */
+    dismiss: send(Seq),
   },
   name: "toast",
 });
 
 export const screenshotContract = defineContract({
-  events: { view: event<ScreenshotView | null>(), ...tutorialEvents },
+  events: {
+    view: event<ScreenshotView | null>(),
+    ...tutorialEvents,
+  },
   global: "insetScreenshot",
   methods: {
     ...tutorialMethods,
     addToShelf: send(ScreenshotSaveInput),
+    /** The only Retry adding to “…”: main refuses it once the shelf shows the screenshot on another item, or on none. */
+    addToItem: send(z.object({ id: ItemIdSchema, seq: Seq })),
     /** Adds it to the shelf and opens it to draw on. */
     annotate: send(ScreenshotSaveInput),
     attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
+    /** The composer's words and section as they stand, sent as they change: main never closes the card over words only the composer holds. */
+    draft: send(ScreenshotSaveInput),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
     /** Keeps the card on screen until it is used or dismissed. */
     hold: send(Seq),
@@ -541,9 +748,8 @@ export const screenshotContract = defineContract({
     openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    selectSection: send(SectionIdSchema),
-    /** Drags the screenshot out as a file. */
-    startDrag: send(Seq),
+    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
+    startDrag: send(ScreenshotSaveInput),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
     captioned: send(z.boolean()),
     typing: send(z.boolean()),
@@ -553,7 +759,7 @@ export const screenshotContract = defineContract({
 
 const DRAWING_MAX_BYTES = 30 * 1024 * 1024;
 
-/** The picture under the marks in the drawing window: an image item's, without the marks a save kept beside it. */
+/** The picture under the marks in the drawing window: an item's, without the marks a save kept beside it. */
 export interface DrawingImage {
   /** For showing it; the pixels for the saved copy come from getImage. */
   readonly url: string;
@@ -572,7 +778,7 @@ export interface DrawingOpened {
    * saved picture.
    */
   readonly marks: readonly DrawingMark[];
-  /** Opened from details to place or move pins: the Pin tool is picked at once. */
+  /** Opened from Add Pins… in details: the Pin tool is picked at once. */
   readonly pinMode: boolean;
 }
 
@@ -590,7 +796,7 @@ export interface DrawingView extends DrawingOpened {
  */
 export type DrawingOnShelf = "none" | "asIs" | "earlier";
 
-/** The drawing window: a blank canvas that saves one PNG to the shelf, or an image item drawn on. */
+/** The drawing window: a blank canvas that saves one PNG to the shelf, or an item's picture drawn on. */
 export const drawingContract = defineContract({
   events: {
     /** The window is closing with marks on the page: the page asks before throwing them away. */
@@ -641,6 +847,8 @@ export const settingsContract = defineContract({
   events: { view: event<SettingsView>() },
   global: "insetSettings",
   methods: {
+    /** Esc: the window closes, as its × does. */
+    close: send(z.void()),
     getView: invoke(z.void(), out<SettingsView>()),
     /** The page's height, so the window fits it without empty space. */
     fitHeight: send(z.number().int().min(120).max(4000)),
@@ -743,6 +951,10 @@ export type OnboardingContract = typeof onboardingContract;
 
 export interface ArchiveView {
   readonly doc: ShelfDoc;
+  /** The code editors main knows, so a capture reads as code as it does on the shelf; absent, the registry's own. */
+  readonly editors?: readonly CodeEditor[];
+  /** The user's home folder, so a file's folder is searched from "~"; absent where it is not known. */
+  readonly home?: string;
   /** Initial search query pushed when opening Archive from a Shelf search hint. */
   readonly initialQuery: {
     readonly query: string;
@@ -765,7 +977,7 @@ export const archiveContract = defineContract({
   methods: {
     apply: send(ArchiveWindowOpSchema),
     close: send(z.void()),
-    copy: invoke(ItemIdSchema, out<ActionResult>()),
+    copy: invoke(ItemIdSchema, out<CopyResult>()),
     getView: invoke(z.void(), out<ArchiveView>()),
     menuOpen: send(z.boolean()),
     nativeEdit: send(z.enum(["copy", "undo"])),

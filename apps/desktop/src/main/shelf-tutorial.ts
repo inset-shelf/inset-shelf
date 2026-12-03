@@ -97,7 +97,7 @@ export const shelfTasks = (
     },
     {
       anchor: null,
-      how: `Press ${keys.screenshot} and drag over an area. Add a note or click Save on the card that appears.`,
+      how: `Press ${keys.screenshot} and drag over an area. Add a note or click Save on the card that appears, or drag the card onto an open item.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
       title: "Capture part of the screen",
@@ -148,7 +148,7 @@ export const shelfHints = (
       page: "screenshot",
       placement: "inside",
       task: SHELF_TASK_IDS.screenshot,
-      text: "Hover for Copy and Add to Shelf. Drag the card into another app to drop it as a file.",
+      text: "Hover for Copy and Add to Shelf. Drag the card onto an open item to attach it, or into another app as a file.",
       title: null,
     },
     {
@@ -166,7 +166,7 @@ export const shelfHints = (
       page: HOME_PAGE,
       placement: "below",
       task: null,
-      text: "Add a description, next steps, a due date or linked windows. None of it is needed when you capture.",
+      text: "Add a description, next steps, a due date, linked windows, or a screenshot or file. None of it is needed when you capture.",
       title: null,
     },
   ];
@@ -210,7 +210,7 @@ export const shelfSpotlight = (mac: boolean): readonly SpotlightStep[] => {
       anchor: "shelf-menu",
       id: "menu",
       text: mac
-        ? "New sections, Settings and Keyboard Shortcuts are here. The menu bar icon has them too."
+        ? "New sections, Settings and Help are here. Help opens the guide in your browser."
         : "New sections, Settings, Help and Float on Top are here. The notification area icon has its own menu.",
       title: "Settings and more",
     },
@@ -249,6 +249,7 @@ export const shelfExamples = (
       context: {
         app: null,
         appLink: null,
+        code: null,
         title: "Inset Shelf user guide",
         url: HELP_URL,
       },

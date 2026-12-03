@@ -1,0 +1,523 @@
+{
+  "activeSectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+  "items": [
+    {
+      "attachments": [],
+      "color": "orange",
+      "context": {
+        "app": "Safari",
+        "appLink": null,
+        "code": null,
+        "title": "Login · Example",
+        "url": "https://example.com/login"
+      },
+      "createdAt": "2026-11-20T08:00:00.000Z",
+      "description": "Before release",
+      "done": false,
+      "due": "2026-12-01",
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5201",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [
+        {
+          "done": false,
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5401",
+          "text": "Ask design"
+        }
+      ],
+      "windows": [
+        {
+          "app": "Safari",
+          "appPath": "/Applications/Safari.app",
+          "capturedAt": "2026-11-20T08:00:01.000Z",
+          "description": "",
+          "document": null,
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5402",
+          "thumb": {
+            "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5501.png",
+            "heightPx": 720,
+            "pixelsPerDip": 1,
+            "widthPx": 1152
+          },
+          "title": "Login · Example",
+          "url": "https://example.com/login"
+        }
+      ],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5301.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "Spacing and the error text",
+      "pins": [
+        {
+          "label": "Too close",
+          "x": 10,
+          "y": 20
+        },
+        {
+          "x": 30,
+          "y": 40
+        }
+      ],
+      "source": null,
+      "title": "Login screen",
+      "via": "screenshot"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:01:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5202",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5302.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "",
+      "pins": [],
+      "source": null,
+      "title": "floor-plan",
+      "via": "paste",
+      "extension": ".PNG",
+      "fileName": "floor-plan"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:02:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5203",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "kind": "file",
+      "note": "Check the total",
+      "title": null,
+      "file": {
+        "bytes": 52000,
+        "name": "Offer 2026-114.pdf",
+        "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5303.pdf"
+      },
+      "origin": "/Users/someone/Quotes/Offer 2026-114.pdf"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:03:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5204",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "kind": "file",
+      "note": "",
+      "title": "Budget for Friday",
+      "file": {
+        "bytes": 8000,
+        "name": "budget.xlsx",
+        "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5304.xlsx"
+      }
+    },
+    {
+      "attachments": [
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215",
+          "image": {
+            "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5665.png",
+            "heightPx": 600,
+            "pixelsPerDip": 2,
+            "widthPx": 960
+          },
+          "kind": "image",
+          "name": "Pasted image",
+          "pins": []
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1610,
+            "name": "Quote.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5610.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5210",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5620",
+          "image": {
+            "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5670.png",
+            "heightPx": 600,
+            "pixelsPerDip": 2,
+            "widthPx": 960
+          },
+          "kind": "image",
+          "name": "Pasted image",
+          "pins": [
+            {
+              "label": "Here",
+              "x": 5,
+              "y": 5
+            }
+          ]
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1621,
+            "name": "Page 1.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5621.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5621",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1622,
+            "name": "Page 2.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5622.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5622",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1623,
+            "name": "Page 3.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5623.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5623",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1624,
+            "name": "Page 4.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5624.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5624",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1625,
+            "name": "Page 5.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5625.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5625",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1626,
+            "name": "Page 6.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5626.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5626",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1627,
+            "name": "Page 7.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5627.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5627",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1628,
+            "name": "Page 8.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5628.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5628",
+          "kind": "file"
+        },
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1629,
+            "name": "Page 9.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5629.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5629",
+          "kind": "file"
+        }
+      ],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:04:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5215",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5315.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "Every page of the offer",
+      "pins": [],
+      "source": null,
+      "title": null,
+      "via": "screenshot"
+    },
+    {
+      "attachments": [
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1706,
+            "name": "Quote.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5706.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5206",
+          "kind": "file"
+        }
+      ],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:05:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5206",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "captured": null,
+      "html": null,
+      "kind": "text",
+      "links": [],
+      "via": "typed",
+      "text": "Read the attached quote"
+    },
+    {
+      "attachments": [
+        {
+          "addedAt": "2026-11-20T10:00:00.000Z",
+          "file": {
+            "bytes": 1707,
+            "name": "quote.pdf",
+            "stored": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5707.pdf"
+          },
+          "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5707",
+          "kind": "file",
+          "origin": "C:\\Users\\someone\\Quotes\\quote.pdf"
+        }
+      ],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:06:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5207",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "captured": null,
+      "html": null,
+      "kind": "text",
+      "links": [],
+      "via": "typed",
+      "text": "Quote"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:07:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5208",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5308.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "*a*\n# x\n1. y",
+      "pins": [],
+      "source": null,
+      "title": null,
+      "via": "paste"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:08:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5209",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5309.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "",
+      "pins": [],
+      "source": null,
+      "title": null,
+      "via": "drawing",
+      "scene": {
+        "base": {
+          "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5310.png",
+          "heightPx": 600,
+          "pixelsPerDip": 2,
+          "widthPx": 960
+        },
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5311.json"
+      }
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:09:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5220",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5320.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "",
+      "pins": [
+        {
+          "x": 100,
+          "y": 100
+        }
+      ],
+      "source": "DELL U2720Q",
+      "title": null,
+      "via": "area"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:10:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5221",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5321.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "pins": [],
+      "source": null,
+      "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+      "via": "screenshot"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:11:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5222",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "image": {
+        "file": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5322.png",
+        "heightPx": 600,
+        "pixelsPerDip": 2,
+        "widthPx": 960
+      },
+      "kind": "image",
+      "note": "",
+      "pins": [],
+      "source": null,
+      "title": "   ",
+      "via": "screenshot"
+    },
+    {
+      "attachments": [],
+      "color": null,
+      "context": null,
+      "createdAt": "2026-11-20T08:12:00.000Z",
+      "description": "",
+      "done": false,
+      "due": null,
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5223",
+      "sectionId": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "steps": [],
+      "windows": [],
+      "captured": null,
+      "html": null,
+      "kind": "text",
+      "links": [],
+      "via": "typed",
+      "text": "   "
+    }
+  ],
+  "schemaVersion": 4,
+  "sections": [
+    {
+      "id": "5e0a7c3d-2b1f-4c8e-9d6a-1f2e3d4c5100",
+      "name": "Inbox"
+    }
+  ]
+}

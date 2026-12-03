@@ -1,13 +1,11 @@
 import { cn } from "@inset/ui/lib/utils";
+import { NOTE_PLUGINS } from "@shared/shown-note";
 import { createContext, use, useMemo } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 
-/** GitHub's Markdown (lists, tasks, tables, strikethrough), with a line break wherever one was typed. */
-const PLUGINS = [remarkGfm, remarkBreaks];
+import { tooltipText } from "@/shared/clamp";
 
 interface MarkdownMode {
   /** An open card: real blocks and links. A closed one: spans only, inside the card's select button. */
@@ -52,7 +50,7 @@ const Link = ({ children, href }: Children & { readonly href?: string }) => {
         event.preventDefault();
         onOpenLink(href);
       }}
-      title={href}
+      title={tooltipText(href)}
     >
       {children}
     </a>
@@ -78,12 +76,12 @@ const Code = ({ children }: Children) => (
 );
 
 /**
- * Code and tables scroll sideways in an open card. A closed one clips them
- * instead: a scroller starts its own layout, which a two-line clamp cannot
- * see into.
+ * How code reads, and is typed in (code-field.tsx): it keeps its spaces and
+ * lines, and wraps a long line, open or closed, so reading it takes no
+ * sideways scroll and nothing is cut at the card's edge.
  */
-const useScrollsSideways = (): string | false =>
-  use(Mode).interactive && "overflow-x-auto";
+export const CODE_BLOCK =
+  "bg-foreground/5 rounded-md px-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap";
 
 const CodeBlock = ({ children }: Children) => {
   const { interactive } = use(Mode);
@@ -91,10 +89,10 @@ const CodeBlock = ({ children }: Children) => {
   return (
     <Block
       className={cn(
-        "bg-foreground/5 rounded-md px-2 font-mono text-xs whitespace-pre [&_code]:bg-transparent [&_code]:p-0",
+        CODE_BLOCK,
+        "[&_code]:bg-transparent [&_code]:p-0",
         // Padding under a clamped block would show a sliver of the line after the cut.
-        interactive && "py-1.5",
-        useScrollsSideways()
+        interactive && "py-1.5"
       )}
     >
       {children}
@@ -116,8 +114,15 @@ const ListItem = ({ children }: Children) => (
 
 const Rule = () => <Block className="border-foreground/15 my-1 border-t" />;
 
+/**
+ * A table keeps its columns and scrolls sideways in an open card. A closed one
+ * clips it instead: a scroller starts its own layout, which a two-line clamp
+ * cannot see into.
+ */
 const Table = ({ children }: Children) => (
-  <Block className={cn(useScrollsSideways())}>{children}</Block>
+  <Block className={cn(use(Mode).interactive && "overflow-x-auto")}>
+    {children}
+  </Block>
 );
 
 /** Pictures from the web are not fetched; their words stand in. */
@@ -144,16 +149,17 @@ const COMPONENTS: Components = {
   ul: List,
 };
 
-/** A text item's words as Markdown. */
+/** An entry's words as Markdown, or with `code` as one block of code, every space and line kept. */
 export const Markdown = ({
   className,
+  code = false,
   interactive,
   onOpenLink,
   text,
-}: MarkdownMode & { readonly text: string } & Pick<
-    ComponentProps<"div">,
-    "className"
-  >) => {
+}: MarkdownMode & {
+  readonly text: string;
+  readonly code?: boolean;
+} & Pick<ComponentProps<"div">, "className">) => {
   const Root = interactive ? "div" : "span";
 
   const mode = useMemo(
@@ -172,9 +178,19 @@ export const Markdown = ({
           className
         )}
       >
-        <ReactMarkdown components={COMPONENTS} remarkPlugins={PLUGINS} skipHtml>
-          {text}
-        </ReactMarkdown>
+        {code ? (
+          <CodeBlock>
+            <code>{text}</code>
+          </CodeBlock>
+        ) : (
+          <ReactMarkdown
+            components={COMPONENTS}
+            remarkPlugins={NOTE_PLUGINS}
+            skipHtml
+          >
+            {text}
+          </ReactMarkdown>
+        )}
       </Root>
     </Mode>
   );

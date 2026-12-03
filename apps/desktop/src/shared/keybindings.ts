@@ -55,7 +55,7 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   },
   captureSelection: {
     default: "DoubleShift",
-    label: "Save the selected text, or open Quick Capture",
+    label: "Save the selected text or files, or open Quick Capture",
     scope: "global",
   },
   copyAsList: {
@@ -373,12 +373,7 @@ export const reservedKeys = (
   { keys: "CommandOrControl+V", label: "Paste" },
   { keys: "CommandOrControl+A", label: "Select all" },
   { keys: "CommandOrControl+W", label: "Close" },
-  { keys: "CommandOrControl+S", label: "Choose a section in Quick Capture" },
   { keys: "CommandOrControl+Enter", label: "Save to the shelf" },
-  ...Array.from({ length: 9 }, (_, index) => ({
-    keys: `CommandOrControl+${index + 1}`,
-    label: "Choose where new items go",
-  })),
   ...(mac
     ? [
         { keys: "CommandOrControl+Q", label: "Quit" },

@@ -3,12 +3,10 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
 import type { SectionId } from "@shared/shelf";
-import { keyText } from "@shared/shortcut";
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { PopoverContent } from "@/components/ui/popover";
-import { isMac } from "@/shared/platform";
 
 import {
   findHashMention,
@@ -30,16 +28,38 @@ const targetElement = (target: EventTarget | null): Element | null => {
   return target instanceof Node ? target.parentElement : null;
 };
 
-/** Popover section list shown while typing `#section` in Quick Capture, matching `SectionPicker`. */
+/**
+ * What a screen reader hears as the list opens and the highlight moves: the editor keeps focus, so the
+ * list's own buttons are never reached, and this says what ↩ would pick.
+ */
+const announce = (suggestions: HashSuggestions, highlight: number): string => {
+  const count = suggestions.rows.length + (suggestions.create ? 1 : 0);
+  const row = suggestions.rows[highlight];
+
+  const name =
+    row?.section.name ??
+    (highlight === suggestions.rows.length && suggestions.create
+      ? `Create section ${suggestions.mention.query.trim()}`
+      : null);
+
+  return name === null
+    ? `${count === 1 ? "1 section" : `${count} sections`}. Up and down to choose, Return to pick, Escape to keep the # as text.`
+    : `${name}, ${highlight + 1} of ${count}. Return to pick.`;
+};
+
+/** The sections offered while typing `#` in a note field, matching `SectionPicker`. */
 export const HashSectionPopoverContent = ({
   activeSectionId,
   highlight,
   onDismiss,
   onHighlight,
   onPick,
+  side = "bottom",
   suggestions,
 }: {
-  readonly activeSectionId: SectionId;
+  readonly activeSectionId: SectionId | null;
+  /** Below the field in Quick Capture, above it at the foot of the shelf. */
+  readonly side?: "top" | "bottom";
   readonly highlight: number;
   readonly onDismiss: () => void;
   readonly onHighlight: (index: number) => void;
@@ -70,12 +90,19 @@ export const HashSectionPopoverContent = ({
         onDismiss();
       }
     }}
-    side="bottom"
+    side={side}
+    // The anchor is the caret, which moves without the list resizing, e.g. when the query wraps.
+    updatePositionStrategy="always"
   >
+    {suggestions === null ? null : (
+      <output aria-live="polite" className="sr-only">
+        {announce(suggestions, highlight)}
+      </output>
+    )}
     {suggestions === null ? null : (
       <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">
         <legend className="sr-only">Section suggestions</legend>
-        {suggestions.rows.map(({ index, section }, position) => (
+        {suggestions.rows.map(({ section }, position) => (
           <button
             aria-current={position === highlight ? "true" : undefined}
             className={cn(
@@ -102,11 +129,6 @@ export const HashSectionPopoverContent = ({
               ) : null}
             </span>
             <span className="min-w-0 flex-1 truncate">{section.name}</span>
-            {index < 9 ? (
-              <span className="text-muted-foreground text-xs">
-                {keyText(`CommandOrControl+${index + 1}`, isMac)}
-              </span>
-            ) : null}
           </button>
         ))}
         {suggestions.create ? (

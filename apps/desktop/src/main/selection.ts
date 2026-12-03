@@ -8,6 +8,18 @@ export interface CopiedSelection {
   readonly html: string;
   /** The address of the page the text was copied from, as browsers note it beside the text. */
   readonly source: string;
+  /** The paths of the files the app copied, as Explorer and Finder copy a selected file; empty for none. */
+  readonly files: readonly string[];
+}
+
+/** The clipboard for the length of one capture: the only way to empty it and to put it back. */
+export interface ClipboardTurn<S> {
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is emptied. */
+  readonly clear: () => boolean;
+  /** Whether the app has copied something since the capture was asked for. A read made after it may show that copy, landed or still on its way. */
+  readonly superseded: () => boolean;
+  /** False when the app has copied something since the capture was asked for: that copy is left there, and nothing is put back. */
+  readonly restore: (snapshot: S) => Promise<boolean>;
 }
 
 /** S is whatever the clipboard returns as a full copy of its content; it only goes back in. */
@@ -17,13 +29,20 @@ export interface SelectionDeps<S> {
    * UnverifiedClipboardError when it couldn't be checked for a change.
    */
   readonly snapshot: () => Promise<S>;
-  readonly restore: (snapshot: S) => Promise<void>;
-  readonly clear: () => void;
   /**
-   * The copied text, HTML and source page, from one read checked for the private marks, so none of them
-   * can come from a newer copy than the check saw. Throws ConcealedClipboardError on a private selection,
-   * UnverifiedClipboardError when the read couldn't be checked for a change; "" text when the clipboard
-   * changed while it was read.
+   * Runs the capture as one turn at the clipboard. It starts once every copy
+   * of the shelf's asked for before it has landed, so what the capture puts
+   * back holds that copy. One asked for during it lands after it, so the
+   * capture reads the selection and that copy is what the clipboard keeps.
+   */
+  readonly turn: <T>(
+    capture: (turn: ClipboardTurn<S>) => Promise<T>
+  ) => Promise<T>;
+  /**
+   * The copied text, HTML, source page and files, from one read checked for the private marks, so none of
+   * them can come from a newer copy than the check saw. Throws ConcealedClipboardError on a private
+   * selection, UnverifiedClipboardError when the read couldn't be checked for a change; "" text and no
+   * files when the clipboard changed while it was read.
    */
   readonly readSelection: () => Promise<CopiedSelection>;
   /** Sends the copy shortcut to the app in front. */
@@ -37,8 +56,10 @@ export interface SelectionDeps<S> {
    * empty one. It judges that read and makes none of its own, which a hold starting meanwhile would spoil.
    */
   readonly holds: (saved: S, current: S) => Promise<boolean>;
-  /** The plain text and HTML in a snapshot, "" for either it hasn't. */
+  /** The plain text and HTML in a snapshot, "" for either it hasn't, the files it lists, and whether they were cut (null when the read can't say). */
   readonly content: (snapshot: S) => Promise<{
+    readonly cut: boolean | null;
+    readonly files: readonly string[];
     readonly html: string;
     readonly text: string;
   }>;
@@ -52,7 +73,13 @@ export interface SelectionDeps<S> {
 
 const POLL_MS = 25;
 
-const NOTHING_COPIED: CopiedSelection = { html: "", source: "", text: "" };
+const NOTHING_COPIED: CopiedSelection = {
+  files: [],
+  html: "",
+  source: "",
+  text: "",
+};
+
 const POLL_LIMIT = 20;
 
 /**
@@ -89,7 +116,14 @@ export type SelectionResult =
       /** Null when the app noted no page. */
       readonly source: string | null;
     })
+  /** Files selected in Explorer or Finder: saved as dropping them on the shelf would. */
+  | (PutBackResult & {
+      readonly kind: "files";
+      readonly paths: readonly string[];
+    })
   | (PutBackResult & { readonly kind: "none" })
+  /** The app copied something itself before the selection was read: that copy keeps the clipboard, and nothing is saved. */
+  | (PutBackResult & { readonly kind: "superseded" })
   /** The window in front changed before the copy could be sent, so nothing was copied and the clipboard was left alone. */
   | (PutBackResult & { readonly kind: "moved" })
   /** Another app held the clipboard, so the selection couldn't be copied. Left alone if it held it from the start. */
@@ -119,6 +153,9 @@ const refusal = (error: Error): "concealed" | "unverified" | null => {
 
   return error instanceof UnverifiedClipboardError ? "unverified" : null;
 };
+
+/** What the capture copied, to judge the clipboard after it by. */
+type Copied = Pick<CopiedSelection, "files" | "html" | "text">;
 
 /** A failed read is no snapshot, except for a private or unverifiable clipboard, which ends the capture. */
 const orNull = (error: Error): null => {
@@ -185,10 +222,14 @@ const readUnlessNewer = async <S>(
   return await readUnlessNewer(deps, until, retryMs);
 };
 
+/** Whether a read holds a copy: text, or files, which Explorer copies without text. */
+const holdsCopy = (copied: CopiedSelection): boolean =>
+  copied.text !== "" || copied.files.length > 0;
+
 /**
- * Waits for the copied text. Nothing there yet is waited for a moment (the
- * app is still copying, or nothing was selected); a clipboard another app
- * holds, which reads as nothing too, is waited for until `until`.
+ * Waits for the copied text or files. Nothing there yet is waited for a
+ * moment (the app is still copying, or nothing was selected); a clipboard
+ * another app holds, which reads as nothing too, is waited for until `until`.
  */
 const pollText = async <S>(
   deps: SelectionDeps<S>,
@@ -200,7 +241,7 @@ const pollText = async <S>(
 
   const copied = await deps.readSelection();
 
-  if (copied.text !== "") {
+  if (holdsCopy(copied)) {
     return { copied, held: false };
   }
 
@@ -211,7 +252,7 @@ const pollText = async <S>(
   if (!held) {
     const again = await deps.readSelection();
 
-    if (again.text !== "") {
+    if (holdsCopy(again)) {
       return { copied: again, held: false };
     }
   }
@@ -223,25 +264,133 @@ const pollText = async <S>(
   return await pollText(deps, quietUntil, until);
 };
 
+/** The last name in a path, whichever way it is separated. */
+const nameOf = (file: string): string =>
+  file.split(/[\\/]+/u).findLast((part) => part !== "") ?? "";
+
+/**
+ * Whether the text beside the files is only their names, as Finder copies a
+ * selected file, with or without its extension, or nothing. Any other text
+ * was selected in an app that put a file URL next to it: the text is the
+ * selection.
+ */
+const namesTheFiles = (text: string, files: readonly string[]): boolean => {
+  const lines = new Set(
+    text
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+  );
+
+  if (lines.size === 0) {
+    return true;
+  }
+
+  const names = files.map(nameOf);
+  const stems = names.map((name) => name.replace(/\.[^.]+$/u, ""));
+
+  return [names, stems].some(
+    (spelled) =>
+      [...lines].every((line) => spelled.includes(line)) &&
+      spelled.every((name) => lines.has(name))
+  );
+};
+
 type Baseline<S> =
   /** The clipboard as the capture left it, to tell a newer copy apart later. */
   | { readonly kind: "read"; readonly snapshot: S }
-  /** It couldn't be read at all: one try to put back, without retries. */
-  | { readonly kind: "unread" }
   /** Another app copied something newer meanwhile: it is left alone. */
   | { readonly kind: "newer" }
-  /** Another app held the clipboard until time ran out. */
+  /** The clipboard couldn't be told from a hold until time ran out. */
   | { readonly kind: "held" };
 
+/** What one read shows of the capture: the capture itself, a newer copy, or too little to say. */
+type Verdict = "ours" | "newer" | "unsure";
+
+const sameFiles = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((file, at) => file === b[at]);
+
+/** Line breaks and edges as an app may hand text back, to compare it with the text read. */
+const words = (text: string): string => text.replaceAll("\r\n", "\n").trim();
+
+/** After a hold, a field holds what the capture copied, or another copy; one that came back empty may be a read cut short. */
+const against = (seen: string, had: string): Verdict => {
+  if (seen === had) {
+    return "ours";
+  }
+
+  return seen === "" ? "unsure" : "newer";
+};
+
 /**
- * The clipboard right after the capture. A read under a hold says nothing:
- * what comes back after the hold is the capture only if it is exactly what
- * was copied, text and HTML; anything else is a newer copy to leave alone.
+ * What one read of the clipboard says, judged by itself: a hold turns a read
+ * empty or half-read without an error, so a read shows a newer copy only by
+ * showing something else, never by lacking something the capture had. After a
+ * hold the text and HTML are what was copied, or another one is a newer copy.
+ * Files cut are one too: the capture copies; the same files with no effect
+ * to read are unsure, since the read may have hidden a cut. Files carry no text or HTML to tell a newer copy by, so the read's own list
+ * of files is compared: another list, or text where the capture had none,
+ * is a newer copy; no list at all, with nothing else shown, is unsure.
+ */
+const verdictOn = async <S>(
+  deps: SelectionDeps<S>,
+  snapshot: S,
+  copied: Copied,
+  afterHold: boolean
+): Promise<Verdict> => {
+  const { cut, files, html, text } = await deps.content(snapshot);
+
+  // The capture only copies: files cut since were cut by the user.
+  if (cut === true) {
+    return "newer";
+  }
+
+  if (afterHold) {
+    const fields = new Set([
+      against(text, copied.text),
+      against(html, copied.html),
+    ]);
+
+    if (fields.has("newer")) {
+      return "newer";
+    }
+
+    if (fields.has("unsure")) {
+      return "unsure";
+    }
+  }
+
+  // A text capture copies no files: a list seen after a hold is a newer copy, as Finder copies a file beside its name.
+  if (copied.files.length === 0) {
+    return afterHold && files.length > 0 ? "newer" : "ours";
+  }
+
+  if (files.length > 0) {
+    if (!sameFiles(files, copied.files)) {
+      return "newer";
+    }
+
+    // The list may be the capture's while the read hid a cut of it.
+    return cut === null ? "unsure" : "ours";
+  }
+
+  return words(text) !== "" && words(text) !== words(copied.text)
+    ? "newer"
+    : "unsure";
+};
+
+/**
+ * The clipboard right after the capture, read until one read says what is
+ * there: a read under a hold, one that fails, and one too empty to judge are
+ * read again after a pause, until time runs out. A read that saw the
+ * clipboard change is a newer copy at once, and a private or unverifiable
+ * clipboard ends the capture, as every read of it does.
  */
 const baseline = async <S>(
   deps: SelectionDeps<S>,
-  copied: { readonly html: string; readonly text: string },
-  until: number
+  copied: Copied,
+  until: number,
+  afterHold = false
 ): Promise<Baseline<S>> => {
   const read = await deps
     .snapshot()
@@ -252,33 +401,28 @@ const baseline = async <S>(
     return { kind: "newer" };
   }
 
-  if (read === null) {
-    return { kind: "unread" };
+  if (read !== null && deps.readable(read.snapshot)) {
+    const { snapshot } = read;
+
+    // A read that can't be listed says nothing either.
+    const verdict = await verdictOn(deps, snapshot, copied, afterHold).catch(
+      (): Verdict => "unsure"
+    );
+
+    if (verdict !== "unsure") {
+      return verdict === "ours"
+        ? { kind: "read", snapshot }
+        : { kind: "newer" };
+    }
   }
 
-  const first = read.snapshot;
-
-  if (deps.readable(first)) {
-    return { kind: "read", snapshot: first };
-  }
-
-  // A change seen on any retry is a newer copy too: the restore ends here, whatever a later read holds.
-  const later = await readUnlessNewer(deps, until, RESTORE_RETRY_MS);
-
-  if (later === "newer") {
-    return { kind: "newer" };
-  }
-
-  if (later === null) {
+  if (deps.now() >= until) {
     return { kind: "held" };
   }
 
-  // Judged from that one read: a second read could fall under a hold that starts meanwhile.
-  const { html, text } = await deps.content(later);
+  await deps.wait(RESTORE_RETRY_MS);
 
-  return text === copied.text && html === copied.html
-    ? { kind: "read", snapshot: later }
-    : { kind: "newer" };
+  return await baseline(deps, copied, until, true);
 };
 
 /** What the clipboard holds now: put back, still the capture, something newer, or unreadable until time ran out. */
@@ -287,7 +431,7 @@ type Look = "restored" | "unchanged" | "changed" | "held";
 const look = async <S>(
   deps: SelectionDeps<S>,
   saved: S,
-  copied: S | null,
+  copied: S,
   until: number
 ): Promise<Look> => {
   const current = await readUnlessNewer(deps, until, RESTORE_RETRY_MS);
@@ -305,11 +449,6 @@ const look = async <S>(
     return "restored";
   }
 
-  // Without the clipboard as the capture left it, a newer copy can't be told apart: treated as one.
-  if (copied === null) {
-    return "changed";
-  }
-
   return (await deps.same(copied, current).catch(() => false))
     ? "unchanged"
     : "changed";
@@ -325,21 +464,31 @@ const ENDED: Readonly<Record<Look, PutBackResult>> = {
   unchanged: { restored: false, unchecked: false },
 };
 
+const SUPERSEDED: SelectionResult = { kind: "superseded", ...ENDED.changed };
+
 /**
  * Puts the clipboard back and checks it took, waiting out another app's
  * hold before each look. It tries again while the clipboard is still as the
- * capture left it, and never replaces a newer copy.
+ * capture left it, and never replaces a newer copy: one the app made itself
+ * may not be on the clipboard yet for a look to show, so the turn says.
  */
 const putBack = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S,
-  copied: S | null,
+  copied: S,
   until: number
 ): Promise<PutBackResult> => {
+  let put = true;
+
   try {
-    await deps.restore(saved);
+    put = await turn.restore(saved);
   } catch {
     // A write that failed is one more try; the look says what it left.
+  }
+
+  if (!put) {
+    return ENDED.changed;
   }
 
   const after = await look(deps, saved, copied, until);
@@ -356,25 +505,22 @@ const putBack = async <S>(
     return ENDED[before];
   }
 
-  return await putBack(deps, saved, copied, until);
+  return await putBack(deps, turn, saved, copied, until);
 };
 
 /** Puts the clipboard back after the capture: judged from what it holds right after the copy. */
 const restoreAfter = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S,
-  copied: { readonly html: string; readonly text: string },
+  copied: Copied,
   until: number
 ): Promise<PutBackResult> => {
   const left = await baseline(deps, copied, until);
 
   switch (left.kind) {
     case "read": {
-      return await putBack(deps, saved, left.snapshot, until);
-    }
-
-    case "unread": {
-      return await putBack(deps, saved, null, until);
+      return await putBack(deps, turn, saved, left.snapshot, until);
     }
 
     case "newer": {
@@ -394,10 +540,13 @@ const restoreAfter = async <S>(
 /** One write putting `saved` back over a private selection, and whether one look then finds it there. */
 const putBackOnce = async <S>(
   deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
   saved: S
 ): Promise<boolean> => {
   try {
-    await deps.restore(saved);
+    if (!(await turn.restore(saved))) {
+      return false;
+    }
 
     const current = await deps.snapshot();
 
@@ -444,51 +593,63 @@ const beforeCopy = async <S>(
 };
 
 /**
- * Copies the selection of the app in front and puts the clipboard back as it was.
- * The clipboard is cleared first, so "nothing copied" is told apart from
- * "the selection equals what was already on the clipboard".
+ * The clipboard as it was before the capture, to put back; or how the
+ * capture ends before it copies: a private or unverifiable clipboard, or one
+ * another app held throughout, which is left alone rather than emptied.
  */
-export const captureSelection = async <S>(
+const readSaved = async <S>(
   deps: SelectionDeps<S>
-): Promise<SelectionResult> => {
-  // Where focus was when Double Shift was pressed, sampled alongside the snapshot.
-  const frontAtStart = deps.front().catch(() => null);
-
-  // A clipboard that can't be read can't be put back: it is left alone rather than emptied.
-  let saved: S | null;
-
+): Promise<{ readonly saved: S } | { readonly ended: SelectionResult }> => {
   try {
-    saved = await readSnapshot(
+    const saved = await readSnapshot(
       deps,
       deps.now() + SNAPSHOT_WAIT_MS,
       SNAPSHOT_RETRY_MS
     );
+
+    return saved === null
+      ? { ended: { kind: "busy", restored: true, unchecked: false } }
+      : { saved };
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 
     if (refused !== null) {
       return {
-        kind: refused,
-        restored: true,
-        unchecked: false,
-        which: "original",
+        ended: {
+          kind: refused,
+          restored: true,
+          unchecked: false,
+          which: "original",
+        },
       };
     }
 
     throw error;
   }
+};
 
-  if (saved === null) {
-    return { kind: "busy", restored: true, unchecked: false };
+const capture = async <S>(
+  deps: SelectionDeps<S>,
+  turn: ClipboardTurn<S>,
+  frontAtStart: Promise<number | null>
+): Promise<SelectionResult> => {
+  const read = await readSaved(deps);
+
+  if ("ended" in read) {
+    return read.ended;
   }
 
+  const { saved } = read;
   const blocked = await beforeCopy(deps, saved, frontAtStart);
 
   if (blocked !== null) {
     return blocked;
   }
 
-  deps.clear();
+  if (!turn.clear()) {
+    return SUPERSEDED;
+  }
+
   deps.copy();
 
   const copiedAt = deps.now();
@@ -519,7 +680,7 @@ export const captureSelection = async <S>(
     // The clipboard was cleared for the copy and now holds a private selection: it goes back to what
     // it held, as one write, without waiting out a hold. One look says whether it took: a failed write,
     // or a clipboard still private or unreadable, may still hold the private selection.
-    const restored = await putBackOnce(deps, saved);
+    const restored = await putBackOnce(deps, turn, saved);
 
     return {
       kind: "concealed",
@@ -530,9 +691,14 @@ export const captureSelection = async <S>(
   }
 
   const {
-    copied: { html, source, text },
+    copied: { files, html, source, text },
     held,
   } = polled;
+
+  // The read may have shown the app's own copy, not the selection in front.
+  if (turn.superseded()) {
+    return SUPERSEDED;
+  }
 
   // Without a readable selection, a later snapshot could be a newer copy: never put back over it.
   if (held) {
@@ -542,7 +708,7 @@ export const captureSelection = async <S>(
   let ended: PutBackResult;
 
   try {
-    ended = await restoreAfter(deps, saved, { html, text }, until);
+    ended = await restoreAfter(deps, turn, saved, { files, html, text }, until);
   } catch (error) {
     const refused = error instanceof Error ? refusal(error) : null;
 
@@ -560,6 +726,11 @@ export const captureSelection = async <S>(
         : { restored: false, unchecked: false };
   }
 
+  // Finder copies a file's name as text beside it: the file is what was selected. Other text beside a file URL is the selection.
+  if (files.length > 0 && namesTheFiles(text, files)) {
+    return { kind: "files", paths: files, ...ended };
+  }
+
   if (text.trim() === "") {
     return { kind: "none", ...ended };
   }
@@ -572,4 +743,20 @@ export const captureSelection = async <S>(
     text: text.replaceAll("\r\n", "\n"),
     ...ended,
   };
+};
+
+/**
+ * Copies the selection of the app in front and puts the clipboard back as it was.
+ * The clipboard is cleared first, so "nothing copied" is told apart from
+ * "the selection equals what was already on the clipboard".
+ */
+export const captureSelection = async <S>(
+  deps: SelectionDeps<S>
+): Promise<SelectionResult> => {
+  // Where focus was when Double Shift was pressed: asked before the turn, which can wait behind a copy of the shelf's.
+  const frontAtStart = deps.front().catch(() => null);
+
+  return await deps.turn(
+    async (turn) => await capture(deps, turn, frontAtStart)
+  );
 };
