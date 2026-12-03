@@ -1,5 +1,7 @@
 import type { MouseEvent } from "react";
 
+import { EDIT_CUE, EDITING_CUE } from "@/components/ui/textarea";
+
 import type { MenuAnchor } from "./menus";
 import { leavesRowAlone } from "./use-shelf-keys";
 
@@ -13,9 +15,15 @@ export const DONE = "text-muted-foreground line-through";
 /** An entry's name read in place of the words it has none of, dimmed as a stand-in, as the editor's placeholder reads it (styles.css). */
 export const STAND_IN = "text-muted-foreground/70 hover:text-muted-foreground";
 
-/** Words being typed in where they are read, in the row's text or the note under its picture: the tint, field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
-export const EDITING =
-  "bg-foreground/5 -mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";
+/** The box words edit in where they are read: the field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
+export const REACH =
+  "-mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";
+
+/** Words that edit where they are read, at rest: the cue shows on them when pointed at or given the keyboard. */
+export const EDITABLE = `${REACH} ${EDIT_CUE}`;
+
+/** Words being typed in where they are read, in the row's text or details': the cue, in the box they rest in. */
+export const EDITING = `${REACH} ${EDITING_CUE}`;
 
 /** A right-click on any part of an item opens its menu at the pointer. */
 export const contextMenuAt =
@@ -109,14 +117,17 @@ const searchIfRowLeaves = (row: Element): void => {
  * Focus on an item's row itself, where Return edits, Space checks off and ⌫
  * deletes. False when the row is gone or hidden. The row can leave the
  * search's results after it took the keyboard (`searchIfRowLeaves`).
+ * `byKey` says a key sent the keyboard here, so the row shows that it has
+ * it: the browser shows it by itself only after a key pressed without ⌘ or
+ * Ctrl, which ⌘↩ is not.
  */
-export const focusRow = (row: Element | null): boolean => {
+export const focusRow = (row: Element | null, byKey = false): boolean => {
   const target =
     row?.querySelector<HTMLElement>("[data-row-keys]") ??
     row?.querySelector<HTMLElement>("[data-details-button]") ??
     null;
 
-  target?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true, ...(byKey && { focusVisible: true }) });
 
   const focused = target !== null && document.activeElement === target;
 
@@ -153,8 +164,8 @@ export const focusRowLater = (id: string): void => {
  * Focus on the row, else on the search field: an edit can take away the
  * row's match, and the search is where the keyboard was before the results.
  */
-export const focusRowOrSearch = (row: Element | null): void => {
-  if (!focusRow(row)) {
+export const focusRowOrSearch = (row: Element | null, byKey = false): void => {
+  if (!focusRow(row, byKey)) {
     focusSearch();
   }
 };
@@ -162,7 +173,7 @@ export const focusRowOrSearch = (row: Element | null): void => {
 /**
  * `focusRowOrSearch` a frame on, once the field that had the keyboard is
  * gone, and only if nothing took the keyboard meanwhile: a Tab or click
- * before that frame keeps it where it went.
+ * before that frame keeps it where it went. A key ended the field's edit.
  */
 export const focusRowOrSearchLater = (row: Element | null): void => {
   const from = document.activeElement;
@@ -171,7 +182,7 @@ export const focusRowOrSearchLater = (row: Element | null): void => {
     const now = document.activeElement;
 
     if (now === null || now === document.body || now === from) {
-      focusRowOrSearch(row);
+      focusRowOrSearch(row, true);
     }
   });
 };

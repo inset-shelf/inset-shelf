@@ -192,6 +192,7 @@ export const CUT_LINES =
 export const Clamp = ({
   children,
   className,
+  renderFrame,
   less = "Show less",
   lines,
   more = "Show more",
@@ -207,6 +208,8 @@ export const Clamp = ({
   readonly onLines?: (lines: number) => void;
   /** Takes the line-height of the words, which `lines` counts in, and any padding above them. */
   readonly className?: string;
+  /** Holds the cut words from outside the cut, so what it draws around them (the cue that they edit) is neither cut nor faded with them. */
+  readonly renderFrame?: (words: ReactNode) => ReactNode;
   readonly more?: string;
   readonly less?: string;
   readonly what?: string;
@@ -232,16 +235,20 @@ export const Clamp = ({
 
   const label = open ? less : more;
 
+  const words = (
+    <div
+      className={cn(className, cut && CUT_LINES)}
+      data-spare={spare ? "" : undefined}
+      ref={ref}
+      style={{ "--lines": lines }}
+    >
+      {children}
+    </div>
+  );
+
   return (
     <>
-      <div
-        className={cn(className, cut && CUT_LINES)}
-        data-spare={spare ? "" : undefined}
-        ref={ref}
-        style={{ "--lines": lines }}
-      >
-        {children}
-      </div>
+      {renderFrame === undefined ? words : renderFrame(words)}
       {long ? (
         <button
           aria-expanded={open}
