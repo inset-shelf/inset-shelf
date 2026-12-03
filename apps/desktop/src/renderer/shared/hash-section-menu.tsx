@@ -91,6 +91,8 @@ export const HashSectionPopoverContent = ({
       }
     }}
     side={side}
+    // The anchor is the caret, which moves without the list resizing, e.g. when the query wraps.
+    updatePositionStrategy="always"
   >
     {suggestions === null ? null : (
       <output aria-live="polite" className="sr-only">
