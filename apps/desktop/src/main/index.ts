@@ -216,6 +216,7 @@ import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
 import {
+  bannerAfter,
   captureLine,
   selectionBanner,
   selectionProblem,
@@ -1690,6 +1691,8 @@ const start = async (): Promise<void> => {
   };
 
   let capturingSelection = false;
+  // The banner the last Double Shift set: a later tap clears only that one.
+  let selectionBannerSet: string | null = null;
 
   // Set once the shelf's IPC server exists; menus built before then only reach it later.
   let sendCommand: ((command: ShelfCommand) => void) | null = null;
@@ -2129,24 +2132,32 @@ const start = async (): Promise<void> => {
 
       const problem = selectionProblem(result);
 
-      if (
+      // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
+      const toldByNotice =
         result.kind === "concealed" ||
         result.kind === "unverified" ||
-        result.kind === "moved"
-      ) {
-        // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
-        controller.setStatus({ problem: null });
+        result.kind === "moved";
 
+      const ownBanner = toldByNotice
+        ? null
+        : selectionBanner(result, shelf.isVisible());
+
+      controller.setStatus({
+        problem: bannerAfter(
+          ownBanner,
+          controller.view().status.problem,
+          selectionBannerSet
+        ),
+      });
+      selectionBannerSet = ownBanner;
+
+      if (toldByNotice) {
         if (problem !== null) {
           notify(problem, "failed");
         }
 
         return;
       }
-
-      controller.setStatus({
-        problem: selectionBanner(result, shelf.isVisible()),
-      });
 
       /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
       const warn = (shown: AddedNotice | null): void => {

@@ -85,6 +85,18 @@ export const selectionBanner = (
 ): string | null => (shelfVisible ? selectionProblem(result) : null);
 
 /**
+ * The banner a Double Shift leaves: its own problem, else the banner that
+ * shows (`current`), cleared only when it is the one an earlier tap set
+ * (`earlier`). A banner from elsewhere, as the one about a recovered shelf
+ * or a screenshot that couldn't be saved, stays until the user closes it.
+ */
+export const bannerAfter = (
+  own: string | null,
+  current: string | null,
+  earlier: string | null
+): string | null => own ?? (current === earlier ? null : current);
+
+/**
  * The notice that carries the clipboard problem to the user where they are.
  * The shelf's banner shows it only while the shelf is open; a hidden shelf
  * would keep it out of sight behind the capture's own notice (`shown`). Sent
