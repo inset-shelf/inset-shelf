@@ -3,20 +3,26 @@ import { once } from "node:events";
 import path from "node:path";
 
 import type { ClipboardSequence } from "./clipboard-privacy";
-import type { ClipboardLog, RecordedChange } from "./screenshot-clipboard";
+import type { ClipboardChange, ClipboardLog } from "./screenshot-clipboard";
 
 /**
  * The clipboard's change counter, which Electron doesn't expose: NSPasteboard's changeCount on macOS, the
  * clipboard sequence number (GetClipboardSequenceNumber) on Windows. One system helper (osascript,
  * Windows PowerShell) stays running and answers each newline on its input with the counter on a line of
  * its own. On Windows a line that says "changes" is answered with the counter and, after tabs, the
- * clipboard's latest changes as the helper's listener recorded them: each one's counter, when it came,
- * and the full path of the program that owned the clipboard then, or nothing where Windows names none.
+ * clipboard's latest changes as the helper's listener recorded them: each one's counter and the full
+ * path of the program that owned the clipboard then, or nothing where Windows names none.
  * It reads only the counter and that path, never what the clipboard holds.
  */
 
 /** The line that asks the helper for the changes it recorded, beside the counter. */
 const CHANGES = "changes";
+
+/** The line that tells the helper to stop recording and forget what it recorded, answered with the counter. */
+const FORGET = "forget";
+
+/** How long the helper records after the latest "changes" line, before it is told to forget. */
+const RECORD_MS = 5000;
 
 /** What the helper writes before its changes while its listener runs, and in their place when none does. */
 const LISTENING = "+";
@@ -39,14 +45,15 @@ for (;;) {
  * Windows: user32's GetClipboardSequenceNumber, answered for each line read.
  * A window that is never shown hears each change of the clipboard as Windows
  * tells of it (WM_CLIPBOARDUPDATE), on a thread of its own, and records the
- * counter, the helper's clock and the owner's path then: a look now and then
- * would miss a change, or name one change's owner for another. It records
- * only from a "changes" line until 5 seconds after the last one, keeps the
- * latest 8 changes, and forgets them once no line asked for that long. An
- * owner is the change's only while the counter stands: one read as the
- * clipboard changed again is left unnamed. If the listener can't be compiled
- * or started, the counter is compiled alone and "changes" is answered with
- * no record. Windows PowerShell compiles the C#, so it keeps to C# 5.
+ * counter and the owner's path then: a look now and then would miss a
+ * change, or name one change's owner for another. It records from a
+ * "changes" line until a "forget" line, which also clears the record, and
+ * keeps the latest 8 changes. A change is recorded only when the counter
+ * reads the same before and after its owner: an owner read as the clipboard
+ * changed again may be the next change's, whose own record follows. If the
+ * listener can't be compiled or started, the counter is compiled alone and
+ * "changes" is answered with no record. Windows PowerShell compiles the C#,
+ * so it keeps to C# 5.
  */
 const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -55,7 +62,6 @@ try {
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -70,12 +76,10 @@ namespace InsetShelf
         const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         const int PATH_CHARS = 32768;
         const int KEPT = 8;
-        const long RECORD_MS = 5000;
         static readonly IntPtr HWND_MESSAGE = new IntPtr(-3);
         static readonly object Gate = new object();
         static readonly Queue<string> Changes = new Queue<string>();
-        static readonly Stopwatch Clock = Stopwatch.StartNew();
-        static long until = -1;
+        static bool recording;
         static uint last;
         static volatile bool listening;
 
@@ -133,7 +137,7 @@ namespace InsetShelf
         {
             lock (Gate)
             {
-                if (Clock.ElapsedMilliseconds > until)
+                if (!recording)
                 {
                     return;
                 }
@@ -141,23 +145,21 @@ namespace InsetShelf
 
             uint seq = GetClipboardSequenceNumber();
             string owner = OwnerPath();
-            long at = Clock.ElapsedMilliseconds;
 
             if (GetClipboardSequenceNumber() != seq)
             {
-                owner = "";
+                return;
             }
 
             lock (Gate)
             {
-                if (seq == 0 || seq == last)
+                if (!recording || seq == 0 || seq == last)
                 {
                     return;
                 }
 
                 last = seq;
-                Changes.Enqueue(seq.ToString(CultureInfo.InvariantCulture) + "\\t"
-                    + at.ToString(CultureInfo.InvariantCulture) + "\\t" + owner);
+                Changes.Enqueue(seq.ToString(CultureInfo.InvariantCulture) + "\\t" + owner);
 
                 while (Changes.Count > KEPT)
                 {
@@ -173,19 +175,21 @@ namespace InsetShelf
                 return "-";
             }
 
-            long now = Clock.ElapsedMilliseconds;
-
             lock (Gate)
             {
-                if (now > until)
-                {
-                    Changes.Clear();
-                    last = 0;
-                }
-
-                until = now + RECORD_MS;
+                recording = true;
 
                 return Changes.Count == 0 ? "${LISTENING}" : "${LISTENING}\\t" + string.Join("\\t", Changes);
+            }
+        }
+
+        public static void Forget()
+        {
+            lock (Gate)
+            {
+                recording = false;
+                Changes.Clear();
+                last = 0;
             }
         }
 
@@ -279,6 +283,9 @@ namespace InsetShelf
   $clipboard = [InsetShelf.Clipboard]
 }
 while ($null -ne ($asked = [Console]::In.ReadLine())) {
+  if ($recorded -and $asked -eq '${FORGET}') {
+    try { $clipboard::Forget() } catch { }
+  }
   # 0 means the counter couldn't be read (no clipboard access): unknown, never a counter to compare.
   $sequence = $clipboard::GetClipboardSequenceNumber()
   $answer = if ($sequence -eq 0) { 'none' } else { "$sequence" }
@@ -370,8 +377,8 @@ export interface SequenceReader {
   /**
    * The counter now, and the clipboard's latest changes as the helper's
    * listener recorded them (`ClipboardLog`). Asking starts the record, and
-   * keeps it going for 5 seconds. `changes` is null where nothing listens,
-   * as on macOS. Null as `read` is.
+   * the helper is told to forget it 5 seconds after the latest ask.
+   * `changes` is null where nothing listens, as on macOS. Null as `read` is.
    */
   readonly changes: () => Promise<ClipboardLog | null>;
   /** Starts the helper ahead of the first read, so that read doesn't wait for it. */
@@ -395,33 +402,24 @@ interface Answer {
   readonly fields: readonly string[];
 }
 
-/** The changes in the helper's answer, a counter, a time and an owner each; null when nothing listens or they can't be read. */
+/** The changes in the helper's answer, a counter and an owner each; null when nothing listens or they can't be read. */
 const recordedChanges = ([state, ...fields]: readonly string[]):
-  | readonly RecordedChange[]
+  | readonly ClipboardChange[]
   | null => {
-  if (state !== LISTENING || fields.length % 3 !== 0) {
+  if (state !== LISTENING || fields.length % 2 !== 0) {
     return null;
   }
 
-  const changes: RecordedChange[] = [];
+  const changes: ClipboardChange[] = [];
 
-  for (let index = 0; index < fields.length; index += 3) {
-    const [seq = "", at = "", owner = ""] = fields.slice(index, index + 3);
+  for (let index = 0; index < fields.length; index += 2) {
+    const [seq = "", owner = ""] = fields.slice(index, index + 2);
 
-    if (
-      seq === "" ||
-      at === "" ||
-      !Number.isSafeInteger(Number(seq)) ||
-      !Number.isSafeInteger(Number(at))
-    ) {
+    if (seq === "" || !Number.isSafeInteger(Number(seq))) {
       return null;
     }
 
-    changes.push({
-      at: Number(at),
-      owner: owner === "" ? null : owner,
-      seq: Number(seq),
-    });
+    changes.push({ owner: owner === "" ? null : owner, seq: Number(seq) });
   }
 
   return changes;
@@ -433,9 +431,11 @@ const recordedChanges = ([state, ...fields]: readonly string[]):
  */
 export const createSequenceReader = (
   command: SequenceCommand | null,
-  spawnHelper: Spawn = spawnHidden
+  spawnHelper: Spawn = spawnHidden,
+  recordMs = RECORD_MS
 ): SequenceReader => {
   let helper: Helper | null = null;
+  let forgetting: NodeJS.Timeout | undefined;
   let failures = 0;
   let tail: Promise<unknown> = Promise.resolve();
 
@@ -600,6 +600,8 @@ export const createSequenceReader = (
   };
 
   const stop = (): void => {
+    clearTimeout(forgetting);
+
     if (helper !== null) {
       const stopped = helper;
 
@@ -608,8 +610,21 @@ export const createSequenceReader = (
     }
   };
 
+  /** Tells the running helper to forget its record; one that ended took its record with it. */
+  const forget = (): void => {
+    const current = helper;
+
+    if (current?.ready === true) {
+      void serial(async () => await ask(current, ANSWER_TIMEOUT_MS, FORGET));
+    }
+  };
+
   const changes = async (): Promise<ClipboardLog | null> => {
     const answered = await answer(CHANGES);
+
+    clearTimeout(forgetting);
+    forgetting = setTimeout(forget, recordMs);
+    forgetting.unref();
 
     return answered === null
       ? null

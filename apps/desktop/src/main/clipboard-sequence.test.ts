@@ -147,17 +147,15 @@ describe(createSequenceReader, () => {
 
   it("answers the counter with the changes the helper's listener recorded, oldest first, when asked for them, and the counter alone otherwise", async () => {
     const helper = fakeHelper((asked) =>
-      asked === "changes"
-        ? `41\t+\t40\t1000\t${SNIPPING_TOOL}\t41\t1700\t`
-        : "41"
+      asked === "changes" ? `41\t+\t40\t${SNIPPING_TOOL}\t41\t` : "41"
     );
 
     const reader = createSequenceReader(COMMAND, helper.start);
 
     await expect(reader.changes()).resolves.toStrictEqual({
       changes: [
-        { at: 1000, owner: SNIPPING_TOOL, seq: 40 },
-        { at: 1700, owner: null, seq: 41 },
+        { owner: SNIPPING_TOOL, seq: 40 },
+        { owner: null, seq: 41 },
       ],
       seq: 41,
     });
@@ -178,9 +176,9 @@ describe(createSequenceReader, () => {
   it.each([
     ["the helper says nothing listens", "41\t-"],
     ["the helper answers with the counter alone, as on macOS", "41"],
-    ["a change's count is no number", `41\t+\tsoon\t1000\t${SNIPPING_TOOL}`],
-    ["a change's time is missing", `41\t+\t40\t\t${SNIPPING_TOOL}`],
-    ["a change is cut short", "41\t+\t40\t1000"],
+    ["a change's count is no number", `41\t+\tsoon\t${SNIPPING_TOOL}`],
+    ["a change's count is missing", `41\t+\t\t${SNIPPING_TOOL}`],
+    ["a change is cut short", `41\t+\t40\t${SNIPPING_TOOL}\t41`],
   ])(
     "answers the counter without a record of changes when %s, and keeps the helper",
     async (_, answer) => {
@@ -209,5 +207,27 @@ describe(createSequenceReader, () => {
 
     await expect(reader.changes()).resolves.toBeNull();
     expect(helper.spawned[0]?.killed).toBeTruthy();
+  });
+
+  it("tells the helper to forget the changes it recorded once they went unasked for the record's time, counted from the latest ask", async () => {
+    const sent: string[] = [];
+
+    const helper = fakeHelper((asked) => {
+      sent.push(asked);
+
+      return asked === "changes" ? "41\t+" : "41";
+    });
+
+    const reader = createSequenceReader(COMMAND, helper.start, 200);
+
+    await reader.changes();
+    await sleep(100);
+    await reader.changes();
+    await sleep(120);
+    expect(sent).not.toContain("forget");
+    await sleep(150);
+    expect(sent.filter((asked) => asked === "forget")).toHaveLength(1);
+    expect(helper.spawned).toHaveLength(1);
+    reader.stop();
   });
 });

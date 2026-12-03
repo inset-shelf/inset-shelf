@@ -71,12 +71,14 @@ import { coach } from "@/tutorial/anchors";
 
 import {
   AttachmentStrip,
+  attachmentFolder,
   attachmentLabel,
   opensOrDragsOut,
   TileFace,
 } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
+import { cardClick, opensCard } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { liveEdits } from "./drafts";
@@ -93,6 +95,7 @@ import type { RowActions } from "./row-actions";
 import {
   contextMenuAt,
   DONE,
+  EDITABLE,
   EDITING,
   focusRowOrSearch,
   focusRowOrSearchLater,
@@ -682,7 +685,9 @@ export const TextEditor = ({
   );
 };
 
-/** The open row's first picture, whole and with its pins: a click opens it large, and it drags out as a file. */
+const CLICK_TO_OPEN = "Click to open, or drag into another app";
+
+/** The open row's first picture, whole and with its pins: a click opens it large, and it drags out as a file. Its tooltip names the folder it came from. */
 const LeadPicture = ({
   onContextMenu,
   onDragAttachment,
@@ -697,10 +702,13 @@ const LeadPicture = ({
 >) => {
   const name = attachmentName(picture);
   const { image } = picture;
+  const folder = attachmentFolder(picture, use(HomeFolder));
 
   return (
     <button
-      aria-label={`Open: ${name}`}
+      aria-label={
+        folder === null ? `Open: ${name}` : `Open: ${name}, from ${folder}`
+      }
       // As wide as the picture shows (12rem tall at most), so its pins stay on what they mark.
       className="bg-muted after:ring-foreground/10 focus-visible:ring-ring/50 relative my-1 block w-fit max-w-full shrink-0 cursor-grab overflow-hidden rounded-md outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset focus-visible:ring-3 active:cursor-grabbing"
       draggable
@@ -716,7 +724,9 @@ const LeadPicture = ({
         })
       )}
       onContextMenu={contextMenuAt(onContextMenu)}
-      title="Click to open, or drag into another app"
+      title={tooltipText(
+        folder === null ? CLICK_TO_OPEN : `From ${folder}\n${CLICK_TO_OPEN}`
+      )}
       type="button"
     >
       <img
@@ -822,61 +832,74 @@ const TextBody = ({
     );
   }
 
+  // What takes the click and the keyboard holds the cut words, so the cue it draws is the box their editor takes (row-look.ts EDITING), around the lines that show.
   const shown = named ? (
-    <Clamp className={WORDS} lines={ROW_CAPS.name} what="the name">
-      <button
-        aria-label={addWordsLabel(item)}
-        className={cn(
-          STAND_IN,
-          item.done && "line-through",
-          "focus-visible:ring-ring/50 block w-full cursor-text rounded-sm text-left outline-none focus-visible:ring-3"
-        )}
-        data-row-keys
-        data-row-words
-        onClick={() => {
-          setCaretAt(null);
-          onEdit();
-        }}
-        tabIndex={-1}
-        type="button"
-      >
-        {entryName(item)}
-      </button>
+    <Clamp
+      renderFrame={(name) => (
+        <button
+          aria-label={addWordsLabel(item)}
+          className={cn(
+            WORDS,
+            STAND_IN,
+            item.done && "line-through",
+            EDITABLE,
+            "block text-left outline-none"
+          )}
+          data-row-keys
+          data-row-words
+          onClick={() => {
+            setCaretAt(null);
+            onEdit();
+          }}
+          tabIndex={-1}
+          type="button"
+        >
+          {name}
+        </button>
+      )}
+      lines={ROW_CAPS.name}
+      what="the name"
+    >
+      {entryName(item)}
     </Clamp>
   ) : (
     // Ten lines at most until Show more; an edit shows all of it. Code is cut in its own lines, inside its block.
     <Clamp
-      className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : WORDS}
+      className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : undefined}
+      renderFrame={(note) => (
+        // Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work.
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes.
+        <div
+          className={cn(WORDS, EDITABLE, "outline-none")}
+          data-row-keys
+          data-row-note
+          onClick={(event) => {
+            const point = editPoint(wordsClick(event));
+
+            if (point !== null) {
+              setCaretAt(point);
+              onEdit();
+            }
+          }}
+          tabIndex={-1}
+        >
+          {note}
+        </div>
+      )}
       lines={ROW_CAPS.words}
       what="the text"
     >
-      {/* Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work. */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes. */}
-      <div
-        className={cn("cursor-text rounded-sm outline-none", code && "pb-1.5")}
-        data-row-keys
-        data-row-note
-        onClick={(event) => {
-          const point = editPoint(wordsClick(event));
-
-          if (point !== null) {
-            setCaretAt(point);
-            onEdit();
-          }
-        }}
-        tabIndex={-1}
-      >
-        {code ? (
-          <code>{text}</code>
-        ) : (
-          <Markdown
-            className={words}
-            interactive
-            onOpenLink={onOpenLink}
-            text={text}
-          />
-        )}
-      </div>
+      {code ? (
+        // Space under the lines belongs inside the cut (clamp.tsx CUT_LINES).
+        <code className="block pb-1.5">{text}</code>
+      ) : (
+        <Markdown
+          className={words}
+          interactive
+          onOpenLink={onOpenLink}
+          text={text}
+        />
+      )}
     </Clamp>
   );
 
@@ -1216,17 +1239,16 @@ const previewFace = (
     return {
       face: <TileFace face={attachment} large={false} />,
       label,
-      onDoubleClick:
-        attachment.kind === "image"
-          ? () => {
-              handlers.attachments.open(attachment);
-            }
-          : undefined,
+      onDoubleClick: () => {
+        handlers.attachments.open(attachment);
+      },
       onDragStart: dragOut(() => {
         handlers.attachments.dragOut(attachment);
       }),
       tab: false,
-      title: tooltipText(label),
+      title: tooltipText(
+        `${label}\nDouble-click to open, or drag into another app`
+      ),
     };
   }
 
@@ -1501,7 +1523,7 @@ const RowView = (props: RowViewProps) => {
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
-      // A modified click picks instead of opening; caught before the card's own buttons see it.
+      // A modified click picks instead of opening; caught before the card's own buttons see it. A plain one anywhere on a closed card opens it, as on its words, which take the keyboard first so that it stays in the row.
       onClickCapture={(event) => {
         const toggle = isMac ? event.metaKey : event.ctrlKey;
 
@@ -1509,6 +1531,11 @@ const RowView = (props: RowViewProps) => {
           event.preventDefault();
           event.stopPropagation();
           props.onPick(event.shiftKey ? "range" : "toggle");
+        } else if (opensCard(cardClick(event, !selected && !editing))) {
+          event.currentTarget
+            .querySelector<HTMLElement>("[data-row-words]")
+            ?.focus({ preventScroll: true });
+          props.onSelect();
         }
       }}
       // A text field inside keeps ordinary text dragging.
@@ -1521,14 +1548,15 @@ const RowView = (props: RowViewProps) => {
           event.stopPropagation();
         }
       }}
-      // A double-click on a link or on the row's picture opens it, and edits nothing.
+      // A double-click on a link, the row's picture or a tile opens it, and edits nothing.
       onDoubleClickCapture={(event) => {
         if (
           selected &&
           !editing &&
           !(
             event.target instanceof Element &&
-            event.target.closest("a, [data-row-picture]") !== null
+            event.target.closest("a, [data-row-picture], [data-row-tile]") !==
+              null
           )
         ) {
           props.onEdit();
@@ -1568,6 +1596,7 @@ const RowView = (props: RowViewProps) => {
         <AttachmentStrip
           attachments={parts.tiles}
           handlers={props.attachments}
+          home={home}
           onMore={props.onShowDetails}
           onSelect={props.onSelect}
           strip={parts.strip}

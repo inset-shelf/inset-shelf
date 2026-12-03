@@ -3956,6 +3956,7 @@ const FieldLookSchema = z.object({
   ring: z.string(),
   textLeft: z.number(),
   textTop: z.number(),
+  width: z.number(),
 });
 
 type FieldLook = z.infer<typeof FieldLookSchema>;
@@ -3995,12 +3996,17 @@ const fieldLook = async (locator: Locator): Promise<FieldLook> => {
         cursor: style.cursor,
         font: `${style.fontFamily} ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`,
         height: box.height,
+        // An outline that draws nothing has no width worth comparing.
         ring:
           style.boxShadow === "none" &&
           (style.outlineStyle === "none" ||
             Number(style.outlineWidth.replace("px", "")) === 0)
             ? "none"
-            : `${style.boxShadow} ${style.outlineStyle} ${style.outlineWidth}`,
+            : [style.boxShadow, style.outlineStyle, style.outlineWidth]
+                .filter(
+                  (_, index) => index === 0 || style.outlineStyle !== "none"
+                )
+                .join(" "),
         textLeft:
           box.left +
           Number(style.borderLeftWidth.replace("px", "")) +
@@ -4011,6 +4017,7 @@ const fieldLook = async (locator: Locator): Promise<FieldLook> => {
           Number(style.borderTopWidth.replace("px", "")) +
           Number(style.paddingTop.replace("px", "")) -
           (element.closest("li, section")?.getBoundingClientRect().top ?? 0),
+        width: box.width,
       };
     })
   );
@@ -4074,49 +4081,87 @@ const inPlaceLooks = async (page: Page, fields: readonly InPlaceField[]) => {
   return looks;
 };
 
-/** What breaks "typed where it is read" for one field, or nothing. */
+/** The cue that text edits in place: the tint and hairline its field shows while typed in. */
+type EditCue = Pick<FieldLook, "background" | "ring">;
+
+/** Words that move, resize or change type as typing starts in them. */
+const typingMoves = (
+  name: string,
+  rest: FieldLook,
+  typing: FieldLook
+): string[] =>
+  Math.abs(typing.textLeft - rest.textLeft) > 0.5 ||
+  Math.abs(typing.textTop - rest.textTop) > 0.5 ||
+  Math.abs(typing.height - rest.height) > 0.5 ||
+  typing.font !== rest.font
+    ? [
+        `${name}'s words move when typing starts: (${rest.textLeft}, ${rest.textTop}) ${rest.height} px ${rest.font} → (${typing.textLeft}, ${typing.textTop}) ${typing.height} px ${typing.font}`,
+      ]
+    : [];
+
+/** What breaks the cue on an editable text pointed at: no tint, no hairline or no text cursor, or a box that grows or moves its words. */
+const hoverCueProblems = (
+  name: string,
+  rest: FieldLook,
+  hover: FieldLook,
+  cue: EditCue
+): string[] => {
+  const problems: string[] = [];
+
+  if (rest.background !== "rgba(0, 0, 0, 0)" || rest.ring !== "none") {
+    problems.push(
+      `${name} shows a cue at rest: tint ${rest.background}, ring ${rest.ring}`
+    );
+  }
+
+  if (
+    hover.background !== cue.background ||
+    hover.ring !== cue.ring ||
+    hover.cursor !== "text"
+  ) {
+    problems.push(
+      `${name} hovered shows the tint ${hover.background}, the ring ${hover.ring} and a ${hover.cursor} cursor, not the field's ${cue.background} and ${cue.ring} and a text cursor`
+    );
+  }
+
+  if (
+    Math.abs(hover.width - rest.width) > 0.5 ||
+    Math.abs(hover.height - rest.height) > 0.5 ||
+    Math.abs(hover.textLeft - rest.textLeft) > 0.5 ||
+    Math.abs(hover.textTop - rest.textTop) > 0.5
+  ) {
+    problems.push(
+      `${name} moves when hovered: ${rest.width}×${rest.height} at (${rest.textLeft}, ${rest.textTop}) → ${hover.width}×${hover.height} at (${hover.textLeft}, ${hover.textTop})`
+    );
+  }
+
+  return problems;
+};
+
+/** What breaks "typed where it is read" for one field, or nothing. The cue is a tint and a hairline, the same hovered as typed in. */
 const inPlaceProblems = (
   looks: Awaited<ReturnType<typeof inPlaceLooks>>,
-  cue: string
-): string[] =>
-  looks.flatMap(({ hover, name, rest, typing }) => {
-    const problems: string[] = [];
+  cue: EditCue
+): string[] => [
+  ...(cue.ring === "none"
+    ? [`a field typed in draws no hairline, only the tint ${cue.background}`]
+    : []),
+  ...looks.flatMap(({ hover, name, rest, typing }) => {
+    const problems = hoverCueProblems(name, rest, hover, cue);
 
-    if (rest.background !== "rgba(0, 0, 0, 0)") {
-      problems.push(`${name} is tinted at rest (${rest.background})`);
-    }
-
-    if (hover.background !== cue || hover.cursor !== "text") {
+    if (typing.background !== cue.background || typing.ring !== cue.ring) {
       problems.push(
-        `${name} hovered shows ${hover.background} and a ${hover.cursor} cursor, not the tint ${cue} and a text cursor`
+        `${name} typed in shows ${typing.background} and ${typing.ring}, not ${cue.background} and ${cue.ring}`
       );
     }
 
-    if (typing.background !== cue) {
-      problems.push(
-        `${name} typed in is tinted ${typing.background}, not ${cue}`
-      );
+    if (typing.border !== "none") {
+      problems.push(`${name} typed in draws a border (${typing.border})`);
     }
 
-    if (typing.ring !== "none" || typing.border !== "none") {
-      problems.push(
-        `${name} typed in draws a ring (${typing.ring}) or border (${typing.border})`
-      );
-    }
-
-    if (
-      Math.abs(typing.textLeft - rest.textLeft) > 0.5 ||
-      Math.abs(typing.textTop - rest.textTop) > 0.5 ||
-      Math.abs(typing.height - rest.height) > 0.5 ||
-      typing.font !== rest.font
-    ) {
-      problems.push(
-        `${name}'s words move when typing starts: (${rest.textLeft}, ${rest.textTop}) ${rest.height} px ${rest.font} → (${typing.textLeft}, ${typing.textTop}) ${typing.height} px ${typing.font}`
-      );
-    }
-
-    return problems;
-  });
+    return [...problems, ...typingMoves(name, rest, typing)];
+  }),
+];
 
 /** The ISO day of the calendar day that has focus, or "" when focus is elsewhere. */
 const focusedDay = async (page: Page): Promise<string> =>
@@ -8658,7 +8703,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "open-row-picture-click",
     },
     {
-      // One click on an attached picture's tile in the open row opens it large; a file's tile opens nothing.
+      // One click on a tile in the open row selects it and opens nothing; a double-click opens it, a picture large and a file in its app.
       act: async (page) => {
         await select(page, 908);
       },
@@ -8667,18 +8712,26 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         const file = stripTile(page, 908, "after.pdf");
         const pictureTitle = (await picture.getAttribute("title")) ?? "";
         const fileTitle = (await file.getAttribute("title")) ?? "";
+        const hint = "\nDouble-click to open, or drag into another app";
 
-        if (
-          !pictureTitle.endsWith("\nClick to open, or drag into another app") ||
-          fileTitle.includes("Click")
-        ) {
-          return `only the picture's tile must say a click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
+        if (!pictureTitle.endsWith(hint) || !fileTitle.endsWith(hint)) {
+          return `each tile must say a double-click opens it: ${JSON.stringify({ fileTitle, pictureTitle })}`;
         }
 
         const before = await callCount(page);
 
         await picture.click();
         await file.click();
+        await page.waitForTimeout(100);
+
+        const clicked = await opensSince(page, before);
+
+        if (clicked.length > 0) {
+          return `one click on the open row's picture tile, then its file tile, sent ${JSON.stringify(clicked)}`;
+        }
+
+        await picture.dblclick();
+        await file.dblclick();
         await page.waitForTimeout(100);
 
         const opened = await opensSince(page, before);
@@ -8688,9 +8741,13 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
             arg: { attachmentId: uuid(943), id: uuid(908), pinMode: false },
             call: "openAttachment",
           },
+          {
+            arg: { attachmentId: uuid(944), id: uuid(908), pinMode: false },
+            call: "openAttachment",
+          },
         ])
           ? null
-          : `a click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
+          : `a double-click on the open row's picture tile, then its file tile, sent ${JSON.stringify(opened)}`;
       },
       data: { view: attachView([ATTACH_PAIR]) },
       name: "open-row-picture-attachment-click",
@@ -9208,12 +9265,18 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       },
       check: async (page) => {
         const before = await callCount(page);
+        const tiles = page.locator("[data-attachment-grid] [data-tile]");
 
-        await page
-          .locator("[data-attachment-grid] [data-tile]")
-          .first()
-          .click();
-        await page.locator("[data-attachment-grid] [data-tile]").nth(1).click();
+        await tiles.first().click();
+        await tiles.nth(1).click();
+
+        const clicked = await opensSince(page, before);
+
+        if (clicked.length > 0) {
+          return `one click on the picture, then the file, opened ${JSON.stringify(clicked)}`;
+        }
+
+        await tiles.first().dblclick();
 
         const sent = await calls(page, before);
         const opened = sent.filter((each) => each.call === "openAttachment");
@@ -9226,7 +9289,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
               pinMode: false,
             })
           ? null
-          : `a click on the picture, then the file, sent ${JSON.stringify(sent)}`;
+          : `a double-click on the picture sent ${JSON.stringify(sent)}`;
       },
       data: { view: ROW_ATTACH_VIEW },
       name: "attach-details-open",
@@ -14210,7 +14273,10 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       const before = await callCount(page);
 
-      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+      await page
+        .locator("[data-attachment-grid] [data-tile]")
+        .first()
+        .dblclick();
 
       const sent = await calls(page, before);
       const opened = sent.filter((each) => each.call === "openAttachment");
@@ -14224,7 +14290,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         })
       ) {
         problems.push(
-          `a click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
+          `a double-click on the own tile sent ${JSON.stringify(opened)}, not openAttachment for the entry's own picture`
         );
       }
 
@@ -14337,17 +14403,15 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
 
       await own.focus();
 
-      const forward = await tabStops(page, "Tab", 10);
+      const forward = await tabStops(page, "Tab", 8);
 
       const order = [
         "Remove Screenshot",
-        "Move pins",
         "Label for pin 1",
         "Label for pin 2",
         "Label for pin 3",
         "Checkout",
         "Remove Checkout",
-        "Move pins",
         "Label for pin 1",
         "receipt.pdf",
       ];
@@ -14358,17 +14422,15 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
         );
       }
 
-      const back = await tabStops(page, "Shift+Tab", 10);
+      const back = await tabStops(page, "Shift+Tab", 8);
 
       const reversed = [
         "Label for pin 1",
-        "Move pins",
         "Remove Checkout",
         "Checkout",
         "Label for pin 3",
         "Label for pin 2",
         "Label for pin 1",
-        "Move pins",
         "Remove Screenshot",
         "Screenshot",
       ];
@@ -14393,7 +14455,7 @@ const UNIFORM_DETAILS_SCENES: readonly Scene[] = [
       if (
         !isDeepStrictEqual(attached, [
           "Remove Checkout",
-          "Move pins",
+          "Label for pin 1",
           "Remove Checkout",
         ])
       ) {
@@ -14999,6 +15061,771 @@ const FILE_ORIGIN_SCENES: readonly Scene[] = (
   },
 ]);
 
+// Each attached file shows where it came from (release/r14): the folder of the tile picked in details' Source, and every tile's folder in its name and its tooltip.
+
+/** A folder outside home, as each system writes it: it shows as it is. */
+const OUTSIDE_HOME: Readonly<Record<Platform, string>> = {
+  macos: "/Volumes/Share/Scans",
+  windows: "D:\\Scans",
+};
+
+/** The three files' folders, as stored and as the shelf writes them, in the entry's order. */
+const threeFolders = (platform: Platform) => [
+  {
+    name: "keys.pdf",
+    shown: ORIGIN_SHOWN[platform].near,
+    stored: ORIGIN_FOLDERS[platform].near,
+  },
+  {
+    name: "quote-2026-114.pdf",
+    shown: ORIGIN_SHOWN[platform].far,
+    stored: ORIGIN_FOLDERS[platform].far,
+  },
+  {
+    name: "scan-0042.pdf",
+    shown: OUTSIDE_HOME[platform],
+    stored: OUTSIDE_HOME[platform],
+  },
+];
+
+/** Three files dropped together from three folders, then a picture pasted from the clipboard, which came from none. */
+const threeFoldersView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        {
+          ...base(1600, 10),
+          ...cameWith(""),
+          attachments: [
+            ...threeFolders(platform).map((file, index) =>
+              heldFile({
+                bytes: 2_480_000,
+                n: 1601 + index,
+                name: file.name,
+                origin: `${file.stored}${separator}${file.name}`,
+                stored: `${uuid(1601 + index)}.pdf`,
+              })
+            ),
+            heldPicture({ image: LOGIN, n: 1604, name: "Pasted image" }),
+          ],
+          via: "file",
+        },
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** The folder details' Source shows as its link, or null when it shows none. */
+const sourceFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const link = detailsSource(page).getByRole("button", {
+    exact: true,
+    name: ORIGIN_ACTION[platform],
+  });
+
+  return (await link.count()) === 0 ? null : await link.textContent();
+};
+
+/** What details' Source should show for each tile in turn: each file by its path, and for the pasted picture, which came from none, the entry's folder, as with no tile selected. */
+const foldersByTile = (platform: Platform): readonly (string | null)[] => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const files = threeFolders(platform);
+
+  return [
+    ...files.map((file) => `${file.shown}${separator}${file.name}`),
+    files[0]?.shown ?? null,
+  ];
+};
+
+/**
+ * A click on each tile in details, and the keyboard moving onto each with
+ * Tab, makes Source name that tile's file by its path; the pasted picture
+ * came from none, so Source is the entry's. Each tile's name ends with its
+ * folder; the picture's names none.
+ */
+const sourceByTile = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const tiles = page.locator("[data-attachment-grid] [data-tile]");
+  const expected = foldersByTile(platform);
+
+  const labels = await tiles.evaluateAll((each) =>
+    each.map((tile) => tile.getAttribute("aria-label") ?? "")
+  );
+
+  // A tile names its folder; Source names the file by its path.
+  const tileFolders = [
+    ...threeFolders(platform).map((file) => file.shown),
+    null,
+  ];
+
+  const unnamed = labels.flatMap((label, index) => {
+    const folder = tileFolders[index];
+
+    return (
+      folder === null || folder === undefined
+        ? label.includes(", from ")
+        : !label.endsWith(`, from ${folder}`)
+    )
+      ? [label]
+      : [];
+  });
+
+  if (labels.length !== expected.length || unnamed.length > 0) {
+    return `each tile's name must end with its folder, and the pasted picture's with none: ${JSON.stringify(labels)}`;
+  }
+
+  const clicked: (string | null)[] = [];
+
+  for (const index of expected.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- Source after that click.
+    clicked.push(await sourceFolder(page, platform));
+  }
+
+  if (!isDeepStrictEqual(clicked, expected)) {
+    return `a click on each tile must make Source name its file, and the entry's folder for the pasted picture: ${JSON.stringify(clicked)}`;
+  }
+
+  await tiles.first().focus();
+
+  const keyed: (string | null)[] = [await sourceFolder(page, platform)];
+
+  // Tab steps onto each tile, then its ×.
+  for (
+    let presses = 0;
+    keyed.length < expected.length && presses < 12;
+    presses += 1
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const onTile = await page.evaluate(
+      () =>
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.dataset.tile !== undefined
+    );
+
+    if (!onTile) {
+      continue;
+    }
+
+    // oxlint-disable-next-line no-await-in-loop -- Source after that Tab.
+    keyed.push(await sourceFolder(page, platform));
+  }
+
+  return isDeepStrictEqual(keyed, expected)
+    ? await noHomeShown(page, platform)
+    : `Tab onto each tile must make Source name its file, and the entry's folder for the pasted picture: ${JSON.stringify(keyed)}`;
+};
+
+/**
+ * Each tile in the open row names its folder under its name in its tooltip
+ * and at the end of its name; the pasted picture, shown large, names none.
+ * Keyboard on a tile leaves the row's line on the entry's folder, and the
+ * row keeps its height.
+ */
+const rowTileFolders = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const row = item(page, 1600);
+  const files = threeFolders(platform);
+
+  const tiles = await row
+    .locator("[data-attachment-strip] button[draggable]")
+    .evaluateAll((each) =>
+      each.map((tile) => ({
+        label: tile.getAttribute("aria-label") ?? "",
+        title: tile.getAttribute("title") ?? "",
+      }))
+    );
+
+  const named = files.map((file) => ({
+    label: `${file.name} · 2.5 MB, from ${file.shown}`,
+    title: `${file.name} · 2.5 MB\nFrom ${file.shown}\nDouble-click to open, or drag into another app`,
+  }));
+
+  if (!isDeepStrictEqual(tiles, named)) {
+    return `each tile in the open row must name its folder: ${JSON.stringify(tiles)}`;
+  }
+
+  const picture = openRowPicture(page, 1600);
+
+  const [pictureLabel, pictureTitle] = await Promise.all([
+    picture.getAttribute("aria-label"),
+    picture.getAttribute("title"),
+  ]);
+
+  if (
+    pictureLabel !== "Open: Pasted image" ||
+    pictureTitle !== "Click to open, or drag into another app"
+  ) {
+    return `the pasted picture came from no folder and must name none: ${JSON.stringify({ pictureLabel, pictureTitle })}`;
+  }
+
+  const [first] = files;
+  const before = await row.boundingBox();
+  const lines: boolean[] = [];
+
+  for (const index of files.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await row
+      .locator("[data-attachment-strip] button[draggable]")
+      .nth(index)
+      .focus();
+    // oxlint-disable-next-line no-await-in-loop -- the line while that tile has the keyboard.
+    lines.push((await originLine(row, first?.shown ?? "")) !== null);
+  }
+
+  const after = await row.boundingBox();
+
+  if (lines.includes(false)) {
+    return `the row's line must keep the entry's folder “${first?.shown}” while a tile has the keyboard`;
+  }
+
+  if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5) {
+    return `the row must keep its height while the keyboard moves over its tiles: ${before?.height} px, then ${after?.height} px`;
+  }
+
+  return await noHomeShown(page, platform);
+};
+
+/** The closed row's one line names the first file's folder, as #87 has it, and no other. */
+const closedRowFolder = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const [first, ...rest] = threeFolders(platform);
+  const row = item(page, 1600);
+  const text = (await row.textContent()) ?? "";
+  const others = rest.filter((file) => text.includes(file.shown));
+
+  return text.includes(first?.shown ?? "") && others.length === 0
+    ? null
+    : `the closed row must name only the first file's folder “${first?.shown}”: ${JSON.stringify(text)}`;
+};
+
+const ATTACHMENT_SOURCE_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform) =>
+  (
+    [
+      ["narrow", NARROWEST],
+      ["normal", undefined],
+    ] as const
+  ).flatMap(([size, width]): Scene[] => [
+    {
+      check: async (page) => await closedRowFolder(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await select(page, 1600);
+      },
+      check: async (page) => await rowTileFolders(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-row-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1600);
+      },
+      check: async (page) => await sourceByTile(page, platform),
+      data: { view: threeFoldersView(platform) },
+      name: `attachment-source-details-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+  ])
+);
+
+// A tile selects on one click and opens on two; the selected one is outlined, Source and the pin labels name it, and pins are named in details (release/r14).
+
+/** Two files from two folders and two pictures, the first with pins, as an entry with words holds them; and a note with one file, closed. */
+const tilesView = (platform: Platform) => {
+  const separator = platform === "macos" ? "/" : "\\";
+  const folders = ORIGIN_FOLDERS[platform];
+
+  return {
+    ...shelfView(),
+    doc: {
+      ...DOC,
+      items: [
+        {
+          ...base(1700, 10),
+          attachments: [
+            heldFile({
+              bytes: 2_480_000,
+              n: 1701,
+              name: "keys.pdf",
+              origin: `${folders.near}${separator}keys.pdf`,
+              stored: `${uuid(1701)}.pdf`,
+            }),
+            heldPicture({
+              image: LOGIN,
+              n: 1702,
+              name: "Board",
+              pins: [
+                { x: 240, y: 160 },
+                { label: "Exit", x: 600, y: 400 },
+              ],
+            }),
+            heldFile({
+              bytes: 2_480_000,
+              n: 1703,
+              name: "quote-2026-114.pdf",
+              origin: `${folders.far}${separator}quote-2026-114.pdf`,
+              stored: `${uuid(1703)}.pdf`,
+            }),
+            heldPicture({ image: LOGIN, n: 1704, name: "Desk" }),
+          ],
+          captured: null,
+          html: null,
+          links: [],
+          text: "Handover packet for the new office",
+          via: "typed",
+        },
+        {
+          ...base(1710, 20),
+          attachments: [
+            heldFile({
+              bytes: 2_480_000,
+              n: 1711,
+              name: "floor-plan.pdf",
+              origin: `${folders.near}${separator}floor-plan.pdf`,
+              stored: `${uuid(1711)}.pdf`,
+            }),
+          ],
+          captured: null,
+          html: null,
+          links: [],
+          text: "Check the floor plan",
+          via: "typed",
+        },
+      ],
+    },
+    home: ORIGIN_HOME[platform],
+  };
+};
+
+/** What the page asked to open since `from`, each as it was asked. */
+const openedArgs = async (page: Page, from: number) => {
+  const opened = await opensSince(page, from);
+
+  return opened.map((each) => each.arg);
+};
+
+/** Which tiles say they are selected, and which draw a ring around themselves. */
+const tileMarks = async (tiles: Locator) =>
+  await tiles.evaluateAll((each) =>
+    each.map((tile) => ({
+      ring: getComputedStyle(tile).boxShadow !== "none",
+      selected: tile.getAttribute("aria-current") === "true",
+    }))
+  );
+
+/** Only the tile at `index` is selected and outlined; null for none. */
+const onlyMarked = (count: number, index: number | null) =>
+  Array.from({ length: count }, (_, at) => ({
+    ring: at === index,
+    selected: at === index,
+  }));
+
+/** Nothing on the page offers to move pins: the drawing window places them, on a double-click. */
+const noMovePins = async (page: Page): Promise<string | null> =>
+  (await page.getByText("Move pins").count()) === 0
+    ? null
+    : "details still offer Move pins";
+
+/**
+ * Details of an entry with two files and two pictures. With no tile picked,
+ * the picture with pins is selected for you, outlined, and its labels are
+ * named in place, with nothing opened. A click on each tile outlines it
+ * alone, opens nothing, and Source names it: a file by its path, a picture
+ * from no folder not at all. A double-click opens a tile, and Return the
+ * one the keyboard is on. Add Pins… stays in Add to item.
+ */
+const tilesInDetails = async (
+  page: Page,
+  platform: Platform
+): Promise<string | null> => {
+  const problems: string[] = [];
+  const start = await callCount(page);
+  const tiles = page.locator("[data-attachment-grid] [data-tile]");
+  const separator = platform === "macos" ? "/" : "\\";
+  const shownAt = ORIGIN_SHOWN[platform];
+
+  const atStart = await tileMarks(tiles);
+
+  if (!isDeepStrictEqual(atStart, onlyMarked(4, 1))) {
+    problems.push(
+      `with no tile picked, the picture with pins must be selected and outlined alone: ${JSON.stringify(atStart)}`
+    );
+  }
+
+  const labels = page.getByRole("region", {
+    exact: true,
+    name: "Pins on Board",
+  });
+
+  const label = labels.getByRole("textbox", { name: "Label for pin 1" });
+
+  if ((await label.count()) === 1) {
+    await label.click();
+    await label.fill("Front door");
+    await label.press("Enter");
+    await page.waitForTimeout(300);
+
+    const ops = await applied(page);
+
+    const named = ops.some(
+      (op) =>
+        op.type === "setAttachmentPins" &&
+        JSON.stringify(op).includes("Front door")
+    );
+
+    if (!named) {
+      problems.push("a label typed under the tiles saved no pin label");
+    }
+  } else {
+    problems.push(
+      "the pin labels of the one picture with pins must show, titled for it, with no tile picked"
+    );
+  }
+
+  const expected = [
+    `${shownAt.near}${separator}keys.pdf`,
+    null,
+    `${shownAt.far}${separator}quote-2026-114.pdf`,
+    null,
+  ];
+
+  for (const [index, source] of expected.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- the page after that click.
+    await page.waitForTimeout(100);
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const [marks, shown] = await Promise.all([
+      tileMarks(tiles),
+      sourceFolder(page, platform),
+    ]);
+
+    if (!isDeepStrictEqual(marks, onlyMarked(4, index))) {
+      problems.push(
+        `a click on tile ${index + 1} must select and outline it alone: ${JSON.stringify(marks)}`
+      );
+    }
+
+    if (shown !== source) {
+      problems.push(
+        `with tile ${index + 1} selected, Source must name ${JSON.stringify(source)}, not ${JSON.stringify(shown)}`
+      );
+    }
+  }
+
+  const clicked = await opensSince(page, start);
+
+  if (clicked.length > 0) {
+    problems.push(`one click on a tile opened ${JSON.stringify(clicked)}`);
+  }
+
+  if ((await labels.count()) !== 1) {
+    problems.push(
+      "the one picture's pin labels must stay while another tile is selected"
+    );
+  }
+
+  const beforeDouble = await callCount(page);
+
+  for (const index of expected.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await tiles.nth(index).dblclick();
+  }
+
+  await page.waitForTimeout(100);
+
+  const ids = [1701, 1702, 1703, 1704];
+
+  const opened = await openedArgs(page, beforeDouble);
+
+  const wanted = ids.map((n) => ({
+    attachmentId: uuid(n),
+    id: uuid(1700),
+    pinMode: false,
+  }));
+
+  if (!isDeepStrictEqual(opened, wanted)) {
+    problems.push(
+      `a double-click on each tile must open it once: ${JSON.stringify(opened)}`
+    );
+  }
+
+  const beforeKey = await callCount(page);
+
+  await tiles.first().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+
+  const keyed = await openedArgs(page, beforeKey);
+
+  if (!isDeepStrictEqual(keyed, wanted.slice(0, 1))) {
+    problems.push(
+      `Return on the file's tile must open it: ${JSON.stringify(keyed)}`
+    );
+  }
+
+  const moves = await noMovePins(page);
+
+  if (moves !== null) {
+    problems.push(moves);
+  }
+
+  await page.getByRole("button", { name: "Add to item" }).click();
+
+  const addPins = await page
+    .getByRole("menuitem", { exact: true, name: "Add Pins…" })
+    .waitFor({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+
+  await page.keyboard.press("Escape");
+
+  if (!addPins) {
+    problems.push("Add to item must still offer Add Pins…");
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/**
+ * The open row's tiles: the first picture shows large, so its two files and
+ * the second picture are tiles. A click on each outlines it alone and opens
+ * nothing; a double-click opens it once and edits no words.
+ */
+const tilesInRow = async (page: Page): Promise<string | null> => {
+  const problems: string[] = [];
+  const row = item(page, 1700);
+  const tiles = row.locator("[data-attachment-strip] button[draggable]");
+  const start = await callCount(page);
+  const count = await tiles.count();
+
+  if (count !== 3) {
+    problems.push(`the open row must show three tiles, not ${count}`);
+  }
+
+  for (const index of Array.from({ length: count }, (_, at) => at)) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another, as a person clicks them.
+    await tiles.nth(index).click();
+    // oxlint-disable-next-line no-await-in-loop -- the row after that click.
+    const marks = await tileMarks(tiles);
+
+    if (!isDeepStrictEqual(marks, onlyMarked(count, index))) {
+      problems.push(
+        `a click on the row's tile ${index + 1} must select and outline it alone: ${JSON.stringify(marks)}`
+      );
+    }
+  }
+
+  const clicked = await opensSince(page, start);
+
+  if (clicked.length > 0) {
+    problems.push(
+      `one click on a row's tile opened ${JSON.stringify(clicked)}`
+    );
+  }
+
+  const beforeDouble = await callCount(page);
+
+  for (const index of Array.from({ length: count }, (_, at) => at)) {
+    // oxlint-disable-next-line no-await-in-loop -- one tile after another.
+    await tiles.nth(index).dblclick();
+  }
+
+  await page.waitForTimeout(300);
+
+  const opened = await openedArgs(page, beforeDouble);
+
+  const wanted = [1701, 1703, 1704].map((n) => ({
+    attachmentId: uuid(n),
+    id: uuid(1700),
+    pinMode: false,
+  }));
+
+  if (!isDeepStrictEqual(opened, wanted)) {
+    problems.push(
+      `a double-click on each of the row's tiles must open it once: ${JSON.stringify(opened)}`
+    );
+  }
+
+  if ((await row.locator('textarea, [contenteditable="true"]').count()) > 0) {
+    problems.push("a double-click on a row's tile started an edit");
+  }
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** A double-click on a closed row's file opens that file once, as one on its picture opens the picture. */
+const closedFileOpens = async (page: Page): Promise<string | null> => {
+  const before = await callCount(page);
+  const at = await boxOf(preview(page, 1710));
+
+  await page.mouse.dblclick((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+  await page.waitForTimeout(300);
+
+  const opened = await openedArgs(page, before);
+
+  return isDeepStrictEqual(opened, [
+    { attachmentId: uuid(1711), id: uuid(1710), pinMode: false },
+  ])
+    ? null
+    : `a double-click on the closed row's file must open it once: ${JSON.stringify(opened)}`;
+};
+
+/** The stops Tab makes from the first tile to Add to item: each tile and its ×, the pinned picture's labels after its own tile, and the same labels, which stay under the tiles, after the last. */
+const TILE_TAB_STOPS = [
+  "keys.pdf",
+  "Remove keys.pdf",
+  "Board",
+  "Remove Board",
+  "Label for pin 1",
+  "Label for pin 2",
+  "quote-2026-114.pdf",
+  "Remove quote-2026-114.pdf",
+  "Desk",
+  "Remove Desk",
+  "Label for pin 1",
+  "Label for pin 2",
+  "Add to item",
+];
+
+/**
+ * Tab from the first tile goes through every tile, on from the last one
+ * through the pin labels under the tiles, and out to Add to item; Shift+Tab
+ * from there comes back through the same stops. The labels are the second
+ * tile's, and the tiles after it have no pins.
+ */
+const tabsThroughTiles = async (page: Page): Promise<string | null> => {
+  const [start, ...order] = TILE_TAB_STOPS;
+
+  await page.locator("[data-attachment-grid] [data-tile]").first().focus();
+
+  const forward = await tabStops(page, "Tab", order.length);
+
+  if (!isDeepStrictEqual(forward, order)) {
+    return `Tab from the first tile went through ${JSON.stringify(forward)}, not ${JSON.stringify(order)}`;
+  }
+
+  const back = await tabStops(page, "Shift+Tab", order.length);
+  const before = [start, ...order.slice(0, -1)];
+  const reversed = before.map((_, at) => before.at(-1 - at));
+
+  return isDeepStrictEqual(back, reversed)
+    ? null
+    : `Shift+Tab from Add to item went back through ${JSON.stringify(back)}, not ${JSON.stringify(reversed)}`;
+};
+
+const TILE_SELECTION_SCENES: readonly Scene[] = (
+  ["macos", "windows"] as const
+).flatMap((platform) =>
+  (
+    [
+      ["narrow", NARROWEST],
+      ["normal", undefined],
+    ] as const
+  ).flatMap(([size, width]): Scene[] => [
+    {
+      act: async (page) => {
+        await details(page, 1700);
+      },
+      check: async (page) => await tilesInDetails(page, platform),
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-details-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await select(page, 1700);
+      },
+      check: tilesInRow,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-row-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      check: closedFileOpens,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-closed-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+    {
+      act: async (page) => {
+        await details(page, 1700);
+      },
+      check: tabsThroughTiles,
+      data: { view: tilesView(platform) },
+      name: `attachment-tiles-details-tab-${size}-${platform}`,
+      page: "shelf",
+      platforms: [platform],
+      width,
+    },
+  ])
+);
+
+/** Details' Add to item menu reads as words alone, as its fields do: no entry shows an icon, Attach Files…, Paste Image and New Drawing… included. */
+const ADD_MENU_SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await details(page, 10);
+      await page.getByRole("button", { name: "Add to item" }).click();
+      await page.getByRole("menuitem", { name: "Attach Files…" }).waitFor();
+    },
+    check: async (page) => {
+      const marked = await page
+        .getByRole("menuitem")
+        .evaluateAll((entries) =>
+          entries
+            .filter((entry) => entry.querySelector("svg") !== null)
+            .map((entry) => entry.textContent.trim())
+        );
+
+      return marked.length === 0
+        ? null
+        : `Add to item's entries must show no icon: ${marked.join(", ")}`;
+    },
+    data: { view: shelfView() },
+    name: "add-menu-no-icons",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+];
+
 // Every entry is words plus attachments (release/r12/plan.md)
 
 /** The tallest an open row shows its picture (row-parts.ts ROW_CAPS.picture). */
@@ -15291,15 +16118,17 @@ const r12NoteFile = (platform: Platform) => {
 };
 
 const R12_FOLDER_SHOWN: Readonly<Record<Platform, string>> = {
-  macos: "~/Projects/Handover",
-  windows: "~\\Projects\\Handover",
+  macos: "~/Projects/Handover/keys.pdf",
+  windows: "~\\Projects\\Handover\\keys.pdf",
 };
 
 const R12_DETAILS_SCENES: readonly Scene[] = [
   ...(["macos", "windows"] as const).map((platform): Scene => ({
-    // A note's attached file shows the folder it came from in Source, as the link that shows it, which asks main by its ids.
+    // A note's attached file, once its tile is picked, shows where it came from in Source, as the link that shows it, which asks main by its ids.
     act: async (page) => {
       await details(page, 1310);
+      await page.locator("[data-attachment-grid] [data-tile]").first().click();
+      await page.waitForTimeout(150);
     },
     check: async (page) => {
       const shown = (await page.locator("body").textContent()) ?? "";
@@ -15448,6 +16277,1013 @@ const R12_MENU_SCENES: readonly Scene[] = [
     page: "shelf",
   },
 ];
+
+/** Rows that are mostly empty space: short words alone, short words over a short source, and one line of words beside a picture. */
+const CARD_CLICK_ROWS = [
+  {
+    ...base(1500, 30),
+    html: null,
+    links: [],
+    text: "Call Marco",
+    via: "typed",
+  },
+  {
+    ...base(1501, 25),
+    context: {
+      app: "Safari",
+      appLink: null,
+      title: "Keys",
+      url: "https://example.com/keys",
+    },
+    html: null,
+    links: [],
+    text: "Ask for early keys",
+    via: "selection",
+  },
+  {
+    ...base(1502, 20),
+    attachments: [attachedImage(1, "Scratch on the desk")],
+    html: null,
+    links: [],
+    text: "Desk damage",
+    via: "typed",
+  },
+];
+
+const cardClickView = () => ({
+  ...shelfView(),
+  doc: { ...DOC, items: CARD_CLICK_ROWS },
+});
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A spot on a closed card where nothing of its own takes a click. */
+interface CardSpot {
+  readonly where: string;
+  /** Where it is on the page, read once the card is in view. */
+  readonly at: () => Promise<Point>;
+}
+
+/** What a point on a card lies on that is not its empty space: null when it is empty. */
+const notEmptyAt = async (card: Locator, at: Point): Promise<string | null> =>
+  z
+    .string()
+    .nullable()
+    .parse(
+      await card.evaluate((element, { x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+
+        if (hit === null || !element.contains(hit)) {
+          return "off the card";
+        }
+
+        const control = hit.closest("button, a, [role=checkbox]");
+
+        return control === null
+          ? null
+          : `on “${control.getAttribute("aria-label") ?? control.textContent}”`;
+      }, at)
+    );
+
+/** Clicks a spot on a closed card: null when the spot was empty space and the click opened the card, else what went wrong. */
+const opensAt = async (
+  page: Page,
+  card: Locator,
+  spot: CardSpot,
+  isOpen: () => Promise<boolean>
+): Promise<string | null> => {
+  await card.scrollIntoViewIfNeeded();
+
+  const at = await spot.at();
+  const taken = await notEmptyAt(card, at);
+
+  if (taken !== null) {
+    return `${spot.where} must be empty space to test a click on: it is ${taken}`;
+  }
+
+  if (await isOpen()) {
+    return `the card must be closed before the click on ${spot.where}`;
+  }
+
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(150);
+
+  return (await isOpen()) ? null : `a click on ${spot.where} opened nothing`;
+};
+
+/** The empty spots of cardClickView's rows, by row: beside short words, under them, between the words and the source, beside the source, in the padding and before a picture. */
+const rowSpots = (page: Page): readonly (readonly [number, CardSpot])[] => {
+  const words = (n: number) => item(page, n).locator("[data-row-words]");
+  const source = item(page, 1501).locator("[data-coach=item-source]");
+
+  return [
+    [
+      1500,
+      {
+        at: async () => {
+          const box = await boxOf(words(1500));
+
+          return { x: box.right + 6, y: middle(box) };
+        },
+        where: "the space right of a row's short words",
+      },
+    ],
+    [
+      1500,
+      {
+        at: async () => {
+          const card = await boxOf(item(page, 1500));
+
+          return { x: (card.left + card.right) / 2, y: card.bottom - 4 };
+        },
+        where: "the padding under a row's words",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [above, below] = await Promise.all([
+            boxOf(words(1501)),
+            boxOf(source),
+          ]);
+
+          return { x: above.left + 24, y: (above.bottom + below.top) / 2 };
+        },
+        where: "the gap between a row's words and its source",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [above, line] = await Promise.all([
+            boxOf(words(1501)),
+            boxOf(source),
+          ]);
+
+          return { x: above.right - 8, y: middle(line) };
+        },
+        where: "the space right of a row's source, on its second line",
+      },
+    ],
+    [
+      1501,
+      {
+        at: async () => {
+          const [card, line] = await Promise.all([
+            boxOf(item(page, 1501)),
+            boxOf(source),
+          ]);
+
+          return { x: card.left + 7, y: middle(line) };
+        },
+        where: "the padding under a row's checkbox",
+      },
+    ],
+    [
+      1502,
+      {
+        at: async () => {
+          const [card, picture] = await Promise.all([
+            boxOf(item(page, 1502)),
+            boxOf(preview(page, 1502)),
+          ]);
+
+          return { x: picture.left - 6, y: middle(card) };
+        },
+        where: "the gap before a row's picture",
+      },
+    ],
+    [
+      1502,
+      {
+        at: async () => {
+          const [card, line] = await Promise.all([
+            boxOf(item(page, 1502)),
+            boxOf(words(1502)),
+          ]);
+
+          return { x: line.left + 24, y: card.bottom - 10 };
+        },
+        where: "the space under the one line of words beside a row's picture",
+      },
+    ],
+  ];
+};
+
+/** A click on one empty spot of a closed row opens it and puts the keyboard in it, as a click on its words does; then the row is closed again. */
+const rowOpensAt = async (
+  page: Page,
+  n: number,
+  spot: CardSpot
+): Promise<string | null> => {
+  const row = item(page, n);
+
+  const problem = await opensAt(
+    page,
+    row,
+    spot,
+    async () => (await selectedRow(page)) === uuid(n)
+  );
+
+  if (problem !== null) {
+    return problem;
+  }
+
+  if (
+    !(await row.evaluate((element) => element.contains(document.activeElement)))
+  ) {
+    return `a click on ${spot.where} opened the row and left the keyboard out of it`;
+  }
+
+  await clickEmptySpace(page);
+  await page.waitForTimeout(150);
+
+  return null;
+};
+
+/**
+ * The owner's report: a click on a closed row opened it only near its words.
+ * A plain click anywhere on the card opens it, and the checkbox, the picture
+ * and ⋯ keep their own click: the checkbox ticks and opens nothing, the
+ * picture opens its row and no picture, ⋯ opens the menu.
+ */
+const rowCardClickCheck = async (page: Page): Promise<string | null> => {
+  for (const [n, spot] of rowSpots(page)) {
+    // oxlint-disable-next-line no-await-in-loop -- one click after another, each on a closed list.
+    const problem = await rowOpensAt(page, n, spot);
+
+    if (problem !== null) {
+      return problem;
+    }
+  }
+
+  await item(page, 1500).getByRole("checkbox").click();
+  await page.waitForTimeout(150);
+
+  const ops = await applied(page);
+
+  const ticks = ops.filter(
+    (op) => op.type === "toggleDone" && op.id === uuid(1500)
+  );
+
+  if (ticks.length !== 1 || (await selectedRow(page)) !== null) {
+    return `a click on a closed row's checkbox must tick it once and open nothing: ${ticks.length} ticks, open row ${String(await selectedRow(page))}`;
+  }
+
+  const before = await callCount(page);
+
+  await preview(page, 1502).click();
+  await page.waitForTimeout(300);
+
+  const sent = await calls(page, before);
+  const pictures = sent.filter((each) => each.call === "openAttachment");
+
+  if ((await selectedRow(page)) !== uuid(1502) || pictures.length > 0) {
+    return `a click on a closed row's picture must open its row and no picture: open row ${String(await selectedRow(page))}, sent ${JSON.stringify(pictures)}`;
+  }
+
+  await clickEmptySpace(page);
+  await moreOn(page, 1501).click();
+  await page.waitForTimeout(PAST_FADE);
+
+  if ((await page.getByRole("menu").count()) === 0) {
+    return "a click on a closed row's ⋯ must open its menu";
+  }
+
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  return null;
+};
+
+const archiveOpen = async (page: Page, n: number): Promise<boolean> =>
+  (await archiveCard(page, n).locator("[data-archive-open]").count()) > 0;
+
+/** The empty spots of two closed Archive cards, by card: the From line, the padding and the gap before a picture. */
+const archiveSpots = (page: Page): readonly (readonly [number, CardSpot])[] => [
+  [
+    12,
+    {
+      at: async () => {
+        const line = await boxOf(
+          archiveCard(page, 12).locator("[data-archive-meta]")
+        );
+
+        return { x: (line.left + line.right) / 2, y: middle(line) };
+      },
+      where: "an archived card's From line",
+    },
+  ],
+  [
+    12,
+    {
+      at: async () => {
+        const card = await boxOf(archiveCard(page, 12));
+
+        return { x: (card.left + card.right) / 2, y: card.bottom - 4 };
+      },
+      where: "the padding under an archived card's From line",
+    },
+  ],
+  [
+    13,
+    {
+      at: async () => {
+        const [card, picture] = await Promise.all([
+          boxOf(archiveCard(page, 13)),
+          boxOf(archiveCard(page, 13).locator("[data-archive-preview]")),
+        ]);
+
+        return { x: picture.left - 6, y: middle(card) };
+      },
+      where: "the gap before an archived card's picture",
+    },
+  ],
+];
+
+/** A click on one empty spot of a closed Archive card opens it; a click on its words then closes it again. */
+const archiveOpensAt = async (
+  page: Page,
+  n: number,
+  spot: CardSpot
+): Promise<string | null> => {
+  const problem = await opensAt(
+    page,
+    archiveCard(page, n),
+    spot,
+    async () => await archiveOpen(page, n)
+  );
+
+  if (problem !== null) {
+    return problem;
+  }
+
+  await archiveCard(page, n)
+    .locator("[data-archive-toggle]")
+    .click({ position: { x: 8, y: 8 } });
+  await page.waitForTimeout(150);
+
+  return null;
+};
+
+/**
+ * The Archive's closed cards had the same dead space. A plain click anywhere
+ * on one opens it, and its picture, ⋯ and Restore keep their own click: the
+ * picture opens the card, ⋯ opens the menu and Restore restores, neither
+ * opening a card.
+ */
+const archiveCardClickCheck = async (page: Page): Promise<string | null> => {
+  for (const [n, spot] of archiveSpots(page)) {
+    // oxlint-disable-next-line no-await-in-loop -- one click after another, each on a closed card.
+    const problem = await archiveOpensAt(page, n, spot);
+
+    if (problem !== null) {
+      return problem;
+    }
+  }
+
+  const anyOpen = async (): Promise<number> =>
+    await page.locator("[data-archive-open]").count();
+
+  // Low on the picture: the card's Restore and ⋯, shown on hover, cover its top.
+  const picture = archiveCard(page, 13).locator("[data-archive-preview]");
+  const pictureBox = await picture.boundingBox();
+
+  if (pictureBox === null) {
+    return "the closed archived card's picture must show";
+  }
+
+  await picture.click({
+    position: { x: pictureBox.width / 2, y: pictureBox.height - 6 },
+  });
+  await page.waitForTimeout(150);
+
+  if (!(await archiveOpen(page, 13))) {
+    return "a click on a closed archived card's picture must open the card";
+  }
+
+  await archiveCard(page, 13)
+    .locator("[data-archive-toggle]")
+    .click({ position: { x: 8, y: 8 } });
+  await archiveCard(page, 12).locator("[data-archive-more]").click();
+  await page.waitForTimeout(PAST_FADE);
+
+  if ((await page.getByRole("menu").count()) === 0 || (await anyOpen()) > 0) {
+    return `a click on an archived card's ⋯ must open its menu and no card: ${await anyOpen()} open`;
+  }
+
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+  await archiveCard(page, 12).getByRole("button", { name: "Restore" }).click();
+  await page.waitForTimeout(150);
+
+  const asked = await calls(page);
+
+  const restored = asked.filter(
+    (each) =>
+      each.call === "apply" &&
+      JSON.stringify(each.arg) ===
+        JSON.stringify({ ids: [uuid(12)], type: "unarchive" })
+  );
+
+  return restored.length === 1 && (await anyOpen()) === 0
+    ? null
+    : `a click on an archived card's Restore must restore it once and open no card: ${restored.length} restores, ${await anyOpen()} open`;
+};
+
+const CARD_CLICK_SCENES: readonly Scene[] = [
+  {
+    check: rowCardClickCheck,
+    data: { view: cardClickView() },
+    name: "card-click-row",
+    page: "shelf",
+  },
+  {
+    check: archiveCardClickCheck,
+    data: { view: archiveView() },
+    name: "card-click-archive",
+    page: "archive",
+  },
+];
+
+/** A text in an open row or details, and what it is called in a problem. */
+interface CueSpot {
+  readonly name: string;
+  readonly at: Locator;
+}
+
+/** Each text's look with the pointer away, then on it. */
+const pointedLooks = async (page: Page, spots: readonly CueSpot[]) => {
+  const looks: {
+    readonly name: string;
+    readonly rest: FieldLook;
+    readonly hover: FieldLook;
+  }[] = [];
+
+  for (const { at, name } of spots) {
+    // oxlint-disable-next-line no-await-in-loop -- one text after another, each from rest.
+    await at.scrollIntoViewIfNeeded();
+    // oxlint-disable-next-line no-await-in-loop -- the pointer away, so the text is at rest.
+    await page.mouse.move(1, 1);
+
+    // oxlint-disable-next-line no-await-in-loop -- read at rest.
+    const rest = await fieldLook(at);
+
+    // oxlint-disable-next-line no-await-in-loop -- the pointer over it.
+    await at.hover();
+    // oxlint-disable-next-line no-await-in-loop -- read pointed at.
+    looks.push({ hover: await fieldLook(at), name, rest });
+  }
+
+  await page.mouse.move(1, 1);
+
+  return looks;
+};
+
+/**
+ * Text that edits in place shows the cue pointed at: the tint and hairline
+ * its field shows typed in, and the text cursor, its box and words where
+ * they were. Text that doesn't edit shows nothing new and no text cursor.
+ */
+const editCueProblems = (
+  cue: EditCue,
+  editable: Awaited<ReturnType<typeof pointedLooks>>,
+  fixed: Awaited<ReturnType<typeof pointedLooks>>
+): string[] => [
+  ...(cue.ring === "none"
+    ? [`the field typed in draws no hairline, only the tint ${cue.background}`]
+    : []),
+  ...editable.flatMap(({ hover, name, rest }) =>
+    hoverCueProblems(name, rest, hover, cue)
+  ),
+  ...fixed.flatMap(({ hover, name, rest }) =>
+    hover.background === rest.background &&
+    hover.ring === rest.ring &&
+    hover.border === rest.border &&
+    hover.cursor !== "text"
+      ? []
+      : [
+          `${name} doesn't edit, yet pointed at it shows the tint ${hover.background}, the ring ${hover.ring}, the border ${hover.border} and a ${hover.cursor} cursor`,
+        ]
+  ),
+];
+
+/** The cue with the keyboard on the words, after Return ends an edit and hands it back: the same as typed in. */
+const keyboardCueProblems = (
+  name: string,
+  keyed: FieldLook,
+  cue: EditCue
+): string[] =>
+  keyed.background === cue.background && keyed.ring === cue.ring
+    ? []
+    : [
+        `${name} with the keyboard on them shows ${keyed.background} and ${keyed.ring}, not the field's ${cue.background} and ${cue.ring}`,
+      ];
+
+/**
+ * Starts an edit with a click on `words`, reads the field typed in (the cue),
+ * ends it with Return, which hands the keyboard back to the words, and reads
+ * them then.
+ */
+const typedAndKeyed = async (
+  page: Page,
+  words: Locator,
+  field: Locator
+): Promise<{ readonly typing: FieldLook; readonly keyed: FieldLook }> => {
+  await words.click();
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await fieldLook(field);
+
+  await page.keyboard.press("Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  return { keyed: await fieldLook(words), typing };
+};
+
+/** The open row's words: the cue where they edit, none on its source line, its badges or a closed row. */
+const editCueRowCheck = async (page: Page): Promise<string | null> => {
+  const row = item(page, 10);
+  const words = row.locator("[data-row-note]");
+
+  const editable = await pointedLooks(page, [
+    { at: words, name: "the open row's words" },
+  ]);
+
+  const fixed = await pointedLooks(page, [
+    { at: row.locator("[data-coach=item-source]"), name: "its source line" },
+    { at: row.locator("[data-badges] > *").first(), name: "its first badge" },
+    {
+      at: item(page, 12).locator("[data-row-words]"),
+      name: "a closed row's words",
+    },
+  ]);
+
+  const { keyed, typing } = await typedAndKeyed(
+    page,
+    words,
+    row.getByRole("textbox", { name: "Edit item" })
+  );
+
+  const problems = [
+    ...editCueProblems(typing, editable, fixed),
+    ...typingMoves("the open row", editable[0].rest, typing),
+    ...keyboardCueProblems("the open row's words", keyed, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** The text at the top of details, as it reads: its words, or the name standing in for them. */
+const detailsWords = (page: Page) =>
+  page.locator("[data-details] [data-row-keys] > *").first();
+
+/** Details: one cue on its words, Description, a step and a window's description; none on a field's label, the source or the Due chip. */
+const editCueDetailsCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("heading", { name: "Details" }).focus();
+
+  const editable = await pointedLooks(page, [
+    { at: detailsWords(page), name: "details' words" },
+    {
+      at: page.getByRole("textbox", { exact: true, name: "Description" }),
+      name: "Description",
+    },
+    {
+      at: page.getByRole("textbox", { exact: true, name: "Step 3" }),
+      name: "Step 3",
+    },
+    {
+      at: page.getByRole("button", {
+        name: /Edit the description of Office move budget$/u,
+      }),
+      name: "a window's description",
+    },
+  ]);
+
+  const fixed = await pointedLooks(page, [
+    {
+      at: page.getByRole("heading", { exact: true, name: "Description" }),
+      name: "Description's label",
+    },
+    {
+      at: page
+        .getByRole("list", { name: "Whole source" })
+        .getByRole("listitem")
+        .first(),
+      name: "the source",
+    },
+    {
+      at: page.getByRole("button", { name: /Change Due$/u }),
+      name: "the Due chip",
+    },
+  ]);
+
+  const { keyed, typing } = await typedAndKeyed(
+    page,
+    detailsWords(page),
+    page.locator("[data-details]").getByRole("textbox", { name: "Edit item" })
+  );
+
+  const problems = [
+    ...editCueProblems(typing, editable, fixed),
+    ...typingMoves("details' words", editable[0].rest, typing),
+    ...keyboardCueProblems("details' words", keyed, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** An entry with no words: the name standing in for them takes the cue, in the open row and in details. */
+const editCueNameCheck = async (page: Page): Promise<string | null> => {
+  const name = item(page, 1102).locator("[data-row-words]");
+
+  const inRow = await pointedLooks(page, [
+    { at: name, name: "the open row's stand-in name" },
+  ]);
+
+  await name.click();
+
+  const field = item(page, 1102).getByRole("textbox", { name: "Edit item" });
+
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await fieldLook(field);
+
+  await page.keyboard.press("Escape");
+  await field.waitFor({ state: "detached" });
+  await clickEmptySpace(page);
+  await details(page, 1102);
+  await page.getByRole("heading", { name: "Details" }).focus();
+
+  const detailsLooks = await pointedLooks(page, [
+    { at: detailsWords(page), name: "details' stand-in name" },
+  ]);
+
+  const problems = [
+    ...editCueProblems(typing, [...inRow, ...detailsLooks], []),
+    ...typingMoves("the open row's stand-in name", inRow[0].rest, typing),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+const CueBoxSchema = z
+  .object({
+    /** What keeps part of the box from showing: a mask over it, or a clip it reaches past. */
+    cut: z.array(z.string()),
+    /** Its words fade at a cut. */
+    fades: z.boolean(),
+    height: z.number(),
+    left: z.number(),
+    top: z.number(),
+    width: z.number(),
+  })
+  .nullable();
+
+type CueBox = z.infer<typeof CueBoxSchema>;
+
+/**
+ * The box that draws the hairline around `text` now: the nearest box around
+ * it in its row with a ring, placed from the row's top so that a scroll moves
+ * nothing, and what hides part of it. Null when no box draws one.
+ */
+const cueBox = async (text: Locator): Promise<CueBox> => {
+  // Lets the cue's fade finish before it is read.
+  await text.page().waitForTimeout(250);
+
+  return CueBoxSchema.parse(
+    await text.evaluate((element) => {
+      const row = element.closest("li");
+      let cue: Element | null = element;
+
+      while (
+        cue !== null &&
+        cue !== row &&
+        getComputedStyle(cue).boxShadow === "none"
+      ) {
+        cue = cue.parentElement;
+      }
+
+      if (row === null || cue === null || cue === row) {
+        return null;
+      }
+
+      const box = cue.getBoundingClientRect();
+      const cut: string[] = [];
+      let fades = false;
+
+      for (
+        let up: Element | null = element;
+        up !== null && up !== row;
+        up = up.parentElement
+      ) {
+        const style = getComputedStyle(up);
+
+        fades ||= style.maskImage !== "none";
+
+        if (up === cue || up.contains(cue)) {
+          const outer = up.getBoundingClientRect();
+
+          if (style.maskImage !== "none") {
+            cut.push("a mask fades it");
+          }
+
+          if (
+            style.overflowY !== "visible" &&
+            (box.top < outer.top - 0.5 || box.bottom > outer.bottom + 0.5)
+          ) {
+            cut.push("a clip cuts its top or bottom edge");
+          }
+
+          if (
+            style.overflowX !== "visible" &&
+            (box.left < outer.left - 0.5 || box.right > outer.right + 0.5)
+          ) {
+            cut.push("a clip cuts its sides");
+          }
+        }
+      }
+
+      return {
+        cut,
+        fades,
+        height: box.height,
+        left: box.left,
+        top: box.top - row.getBoundingClientRect().top,
+        width: box.width,
+      };
+    })
+  );
+};
+
+const CUE_EDGES = ["left", "top", "width", "height"] as const;
+
+/** What sets the cue's box in one state apart from its box pointed at: no hairline, or other edges. */
+const cueBoxMoves = (
+  name: string,
+  state: string,
+  pointed: CueBox,
+  box: CueBox
+): string[] => {
+  if (pointed === null || box === null) {
+    return box === null ? [`${name} ${state} draws no hairline`] : [];
+  }
+
+  return CUE_EDGES.every((edge) => Math.abs(box[edge] - pointed[edge]) <= 0.5)
+    ? []
+    : [
+        `${name}'s hairline ${state} is ${box.width}×${box.height} at (${box.left}, ${box.top}), not the ${pointed.width}×${pointed.height} at (${pointed.left}, ${pointed.top}) it is pointed at`,
+      ];
+};
+
+/** Captured code in an open row: one box draws the cue pointed at, typed in and with the keyboard on it, so the hairline stays where it is as an edit starts and ends. */
+const editCueCodeCheck = async (page: Page): Promise<string | null> => {
+  const row = item(page, 760);
+  const words = row.locator("[data-row-note]");
+  const field = row.getByRole("textbox", { name: "Edit item" });
+
+  await words.hover();
+
+  const pointed = await cueBox(words.locator("code"));
+
+  await words.click();
+  await field.waitFor();
+  await page.mouse.move(1, 1);
+
+  const typing = await cueBox(field);
+
+  // Return adds a line to code; this saves it and hands the keyboard back to the code.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  const keyed = await cueBox(words.locator("code"));
+
+  const problems = [
+    ...(pointed === null
+      ? ["the open row's code pointed at draws no hairline"]
+      : []),
+    ...cueBoxMoves("the open row's code", "typed in", pointed, typing),
+    ...cueBoxMoves(
+      "the open row's code",
+      "with the keyboard on it",
+      pointed,
+      keyed
+    ),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** What keeps a cue from showing whole around words cut with Show more: no hairline, an edge hidden, or words that no longer fade at the cut. */
+const cutCueProblems = (name: string, state: string, box: CueBox): string[] => {
+  if (box === null) {
+    return [`${name} ${state} draw no hairline`];
+  }
+
+  return [
+    ...box.cut.map((what) => `${name} ${state}: ${what}`),
+    ...(box.fades ? [] : [`${name} ${state} no longer fade at their cut`]),
+  ];
+};
+
+const CUE_CUT_NAME =
+  "Bildschirmfoto der Anmeldeseite mit dem neuen Hinweis zur Anmeldung in zwei Schritten, aufgenommen vor der Freigabe. ".repeat(
+    2
+  );
+
+/** A note of fourteen lines, four over an open row's cap, and a picture without words whose name runs past a name's cap: the open row cuts each, with Show more. */
+const CUE_CUT_DOC = {
+  ...STRESS_DOC,
+  items: [
+    {
+      ...base(728, 30, STRESS_A),
+      html: null,
+      links: [],
+      text: Array.from(
+        { length: 14 },
+        (_, line) => `Zeile ${line + 1} der Notiz`
+      ).join("\n"),
+      via: "typed",
+    },
+    {
+      ...base(729, 20, STRESS_A),
+      ...cameWith(""),
+      attachments: [
+        heldPicture({ image: LOGIN, n: 729, name: CUE_CUT_NAME.trim() }),
+      ],
+      via: "screenshot",
+    },
+  ],
+};
+
+/** Whether a row cuts `what` with Show more. An opening row counts its lines once it has drawn, so the button is waited for. */
+const cutsWithShowMore = async (
+  row: Locator,
+  what: string
+): Promise<boolean> => {
+  try {
+    await row
+      .getByRole("button", { name: `Show more of ${what}` })
+      .waitFor({ timeout: 2000 });
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Words cut with Show more show the cue whole, all four edges, around the
+ * lines that show, and still fade at the cut: a long note pointed at and
+ * with the keyboard on it, and a long name standing in for words.
+ */
+const editCueCutCheck = async (page: Page): Promise<string | null> => {
+  const note = item(page, 728);
+  const words = note.locator("[data-row-note]");
+  const text = note.getByText("Zeile 1 der Notiz").first();
+  const field = note.getByRole("textbox", { name: "Edit item" });
+  // On the first line, which shows however much below it is cut.
+  const position = { x: 24, y: 14 };
+
+  if (!(await cutsWithShowMore(note, "the text"))) {
+    return "the scene must hold a note cut with Show more";
+  }
+
+  await words.hover({ position });
+
+  const pointed = await cueBox(text);
+
+  await words.click({ position });
+  // The field takes the keyboard a frame after it shows (markdown-field.tsx); Return before that goes nowhere.
+  await field.and(page.locator(":focus")).waitFor();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Enter");
+  await field.waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+
+  const keyed = await cueBox(text);
+
+  await select(page, 729);
+
+  const named = item(page, 729);
+  const name = named.locator("[data-row-words]");
+
+  if (!(await cutsWithShowMore(named, "the name"))) {
+    return "the scene must hold a name cut with Show more";
+  }
+
+  await name.hover({ position });
+
+  const problems = [
+    ...cutCueProblems("a cut note's words", "pointed at", pointed),
+    ...cutCueProblems("a cut note's words", "with the keyboard on them", keyed),
+    ...cutCueProblems(
+      "a cut name",
+      "pointed at",
+      await cueBox(named.getByText(CUE_CUT_NAME.slice(0, 40)).first())
+    ),
+  ];
+
+  return problems.length === 0 ? null : problems.join("; ");
+};
+
+/** Which text edits in place shows before a click, at the shelf's usual width and its narrowest. */
+const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
+  (width): Scene[] => {
+    const narrow = width === 300 ? "-narrow" : "";
+
+    return [
+      {
+        act: async (page) => {
+          await select(page, 10);
+          await item(page, 10).locator("[data-row-note]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueRowCheck,
+        data: { view: shelfView() },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-row${narrow}`,
+        page: "shelf",
+        platforms: ["macos", "windows"],
+        width,
+      },
+      {
+        act: async (page) => {
+          await details(page, 10);
+          await page.getByRole("heading", { name: "Details" }).focus();
+          await detailsWords(page).hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueDetailsCheck,
+        data: { view: shelfView() },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-details${narrow}`,
+        page: "shelf",
+        platforms: ["macos", "windows"],
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 1102);
+          await item(page, 1102).locator("[data-row-words]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueNameCheck,
+        data: { view: kindsView() },
+        height: KINDS_HEIGHT,
+        keepPointer: true,
+        name: `edit-cue-name${narrow}`,
+        page: "shelf",
+        platforms: ["macos", "windows"],
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 760);
+          await item(page, 760).locator("[data-row-note]").hover();
+          await page.waitForTimeout(250);
+        },
+        check: editCueCodeCheck,
+        // Few and short lines: code that shows whole, as its editor shows it.
+        data: { view: codeView({ ...snippetMac, text: codeLines(6) }) },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-code${narrow}`,
+        page: "shelf",
+        platforms: ["macos", "windows"],
+        width,
+      },
+      {
+        act: async (page) => {
+          await select(page, 728);
+          await item(page, 728)
+            .locator("[data-row-note]")
+            .hover({ position: { x: 24, y: 14 } });
+          await page.waitForTimeout(250);
+        },
+        check: editCueCutCheck,
+        data: { view: shelfView(CUE_CUT_DOC) },
+        keepPointer: true,
+        layoutCheck: true,
+        name: `edit-cue-cut${narrow}`,
+        page: "shelf",
+        platforms: ["macos", "windows"],
+        width,
+      },
+    ];
+  }
+);
 
 const SCENES: readonly Scene[] = [
   {
@@ -16413,13 +18249,13 @@ const SCENES: readonly Scene[] = [
     width: 360,
   },
   {
-    // Every field of a text item's details typed in where it is read: one tint on hover and while typing, no ring, the words where they were; Description on the same filled box as the steps, its words in line with the item's.
+    // Every field of a text item's details typed in where it is read: one tint and hairline on hover and while typing, the words where they were; Description on the same filled box as the steps, its words in line with the item's.
     act: async (page) => {
       await details(page, 10);
       await page.getByRole("textbox", { exact: true, name: "Step 3" }).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(
+      const cue = await fieldLook(
         page.getByRole("textbox", { exact: true, name: "Step 3" })
       );
 
@@ -16489,13 +18325,13 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // A picture's pin labels: the same tint, no ring, the words where they were, each on a filled box.
+    // A picture's pin labels: the same tint and hairline, the words where they were, each on a filled box.
     act: async (page) => {
       await details(page, 11);
       await pinLabelBox(page).focus();
     },
     check: async (page) => {
-      const { background: cue } = await fieldLook(pinLabelBox(page));
+      const cue = await fieldLook(pinLabelBox(page));
 
       const looks = await inPlaceLooks(page, [
         alwaysField("Pin 1's label", "Label for pin 1"),
@@ -21106,9 +22942,14 @@ const SCENES: readonly Scene[] = [
   ...MENU_TOGGLE_SCENES,
   ...UNIFORM_DETAILS_SCENES,
   ...FILE_ORIGIN_SCENES,
+  ...ATTACHMENT_SOURCE_SCENES,
+  ...ADD_MENU_SCENES,
+  ...TILE_SELECTION_SCENES,
   ...R12_ROW_SCENES,
   ...R12_DETAILS_SCENES,
   ...R12_MENU_SCENES,
+  ...CARD_CLICK_SCENES,
+  ...EDIT_CUE_SCENES,
 ];
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
@@ -21312,8 +23153,11 @@ const capProblems = async (page: Page): Promise<readonly string[]> =>
               line
           );
 
-          const opened =
-            words.nextElementSibling?.getAttribute("aria-expanded") === "true";
+          // Show more follows the words, or the box that holds them (clamp.tsx `renderFrame`).
+          const more =
+            words.nextElementSibling ?? words.parentElement?.nextElementSibling;
+
+          const opened = more?.getAttribute("aria-expanded") === "true";
 
           return opened || shown <= cap
             ? []

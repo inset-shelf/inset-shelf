@@ -138,67 +138,38 @@ const SNIPPING_TOOL =
 export const isSnip = (change: ClipboardChange): boolean =>
   change.owner !== null && SNIPPING_TOOL.test(change.owner);
 
-/** A change of the Windows clipboard as the counter's helper recorded it when Windows told of it. */
-export interface RecordedChange extends ClipboardChange {
-  /** The helper's own clock then, in milliseconds: how long after another change this one came. */
-  readonly at: number;
-}
-
 /**
  * The Windows clipboard's count now, and its latest changes as the counter's
- * helper recorded them, oldest first. `changes` is null when nothing
- * recorded them: the listener could not start, or its answer can't be read.
+ * helper recorded them when Windows told of each, oldest first. `changes` is
+ * null when nothing recorded them: the listener could not start, or its
+ * answer can't be read.
  */
 export interface ClipboardLog {
   readonly seq: number;
-  readonly changes: readonly RecordedChange[] | null;
+  readonly changes: readonly ClipboardChange[] | null;
 }
 
 /**
- * How long after Snipping Tool's change a snip's own second change, the one
- * Windows names no program for, can come. The two were 0.6 to 0.85 s apart
- * on the test PC; a slower one gets nearly twice that. A longer wait would
- * take more of what other programs copy under no name for the snip's.
- */
-export const SNIP_SECOND_CHANGE_MS = 1500;
-
-/**
- * Who made the change the clipboard holds now, for a snip asked for at
- * count `since`: `snip` when it is Snipping Tool's own, or one under no
- * program's name that the record shows right after a change Snipping Tool
- * made since then, as a snip's second change comes. `unrecorded` while the
- * listener has not told of it yet. Anything else is `other`: another
- * program's, one under no name that came late or after another program's,
- * and every change when nothing recorded them.
+ * Who made change `seq`, by its own record: `snip` when it is Snipping
+ * Tool's, which a snip's picture always is, `unrecorded` while the listener
+ * has not told of it, and `other` for any other owner or none, and for
+ * every change when nothing recorded them.
  */
 export const changeMaker = (
-  { changes, seq }: ClipboardLog,
-  since: number
+  { changes }: ClipboardLog,
+  seq: number
 ): "snip" | "other" | "unrecorded" => {
   if (changes === null) {
     return "other";
   }
 
-  const index = changes.findIndex((change) => change.seq === seq);
-  const change = changes[index];
+  const change = changes.find((recorded) => recorded.seq === seq);
 
   if (change === undefined) {
     return "unrecorded";
   }
 
-  if (isSnip(change)) {
-    return "snip";
-  }
-
-  const before = changes[index - 1];
-
-  return change.owner === null &&
-    before !== undefined &&
-    before.seq > since &&
-    isSnip(before) &&
-    change.at - before.at <= SNIP_SECOND_CHANGE_MS
-    ? "snip"
-    : "other";
+  return isSnip(change) ? "snip" : "other";
 };
 
 /**

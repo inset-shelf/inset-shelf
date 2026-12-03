@@ -77,6 +77,7 @@ import {
   itemText,
 } from "@shared/shelf";
 import type {
+  AttachedFile,
   AttachedImage,
   Attachment,
   AttachmentId,
@@ -168,6 +169,7 @@ import { attachedFileName } from "./export-name";
 import {
   createClipboardStaging,
   createDragStaging,
+  createOpenedStaging,
   createShotStaging,
   exportImage,
 } from "./exports";
@@ -866,8 +868,16 @@ const start = async (): Promise<void> => {
   const staging = createDragStaging(app.getPath("temp"));
   const clipboardStaging = createClipboardStaging(app.getPath("temp"));
   const shotStaging = createShotStaging(app.getPath("temp"));
+  const opened = createOpenedStaging(app.getPath("temp"));
+
+  /** An entry that goes takes its dragged and its opened copies with it. */
+  const clearCopies = (id: ItemId): void => {
+    staging.clear(id);
+    opened.clear(id);
+  };
 
   staging.clear();
+  opened.clear();
 
   let tray: ShelfTray | null = null;
 
@@ -1389,7 +1399,8 @@ const start = async (): Promise<void> => {
     decodeImage: (bytes) =>
       decoded(nativeImage.createFromBuffer(Buffer.from(bytes))),
     deleteAttachment: store.deleteAttachment,
-    isCopied: clipboardStaging.contains,
+    isCopied: (file) =>
+      clipboardStaging.contains(file) || opened.contains(file),
     isStaged: staging.contains,
     item: controller.item,
     newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),
@@ -2904,6 +2915,7 @@ const start = async (): Promise<void> => {
     screenshots.stop();
     clipboardSequence.stop();
     staging.clear();
+    opened.clear();
     // oxlint-disable-next-line no-use-before-define -- the app quits only after the card's drags are wired.
     shotDrop.sweep();
     globalShortcut.unregisterAll();
@@ -3169,6 +3181,32 @@ const start = async (): Promise<void> => {
     return true;
   };
 
+  /** Opens an attached file in the app the system gives its kind, from a named copy in a place of its own (exports.ts createOpenedStaging): the shelf's own stays as it was added. */
+  const openAttachedFile = async (
+    id: ItemId,
+    attachment: AttachedFile
+  ): Promise<void> => {
+    const { name } = attachment.file;
+
+    const failed = (): void => {
+      notify(`Couldn’t open ${name}`, "failed");
+    };
+
+    await contained(async () => {
+      const stored = store.attachmentPath(attachment.file.stored);
+
+      const copy =
+        stored === null
+          ? null
+          : opened.copy(id, attachedFileName(attachment), stored);
+
+      // openPath says what went wrong in its answer, and throws nothing.
+      if (copy === null || (await shell.openPath(copy)) !== "") {
+        failed();
+      }
+    }, failed);
+  };
+
   // Attachments: what the shelf page asks for an item's pictures and files (attachments.ts).
 
   /** What attaching did, once the disk holds what landed: a failed write is said with the rest. */
@@ -3297,6 +3335,14 @@ const start = async (): Promise<void> => {
       readonly pinMode: boolean;
       readonly row?: true | undefined;
     }): void => {
+      const attachment = attachmentIn(controller.item(id), attachmentId);
+
+      if (attachment?.kind === "file") {
+        void openAttachedFile(id, attachment);
+
+        return;
+      }
+
       void openPicture(
         row === true
           ? { attachmentId, id, kind: "attachment", row }
@@ -3440,11 +3486,11 @@ const start = async (): Promise<void> => {
         controller.apply(op);
 
         if (op.type === "remove") {
-          staging.clear(op.id);
+          clearCopies(op.id);
         }
 
         for (const id of emptied) {
-          staging.clear(id);
+          clearCopies(id);
         }
       },
       close: () => {
@@ -3492,7 +3538,7 @@ const start = async (): Promise<void> => {
         }
 
         if (op.type === "remove") {
-          staging.clear(op.id);
+          clearCopies(op.id);
         }
       },
       attachFiles: () => {

@@ -71,33 +71,35 @@ export const originName = (origin: string): string =>
   origin.slice(lastSeparator(origin) + 1);
 
 /**
- * The folder the file was in, written from the home folder as "~" (~/Projects
- * on a Mac, ~\Documents on Windows), so it never names the user; else as it
- * is. Names compare composed, as a Mac's disk does, which hands over either
- * spelling of an accent. Windows tells no capitals apart in a path, a Mac's
- * names here do.
+ * A path written from the home folder as "~" (~/Projects on a Mac,
+ * ~\Documents on Windows), so it never names the user; else as it is. Names
+ * compare composed, as a Mac's disk does, which hands over either spelling of
+ * an accent. Windows tells no capitals apart in a path, a Mac's names here do.
  */
-export const shownFolder = (origin: string, home: string | null): string => {
-  const folder = originFolder(origin);
-  const form = formOf(folder);
+export const shownPath = (path: string, home: string | null): string => {
+  const form = formOf(path);
   const root = (home ?? "").replace(/[\\/]+$/u, "").normalize("NFC");
 
   if (form === null || root === "" || formOf(root) !== form) {
-    return folder;
+    return path;
   }
 
-  const composed = folder.normalize("NFC");
+  const composed = path.normalize("NFC");
 
-  const fold = (path: string) =>
-    form === "windows" ? path.toLowerCase() : path;
+  const fold = (text: string) =>
+    form === "windows" ? text.toLowerCase() : text;
 
   const inHome =
     fold(composed.slice(0, root.length)) === fold(root) &&
     (composed.length === root.length ||
       SEPARATORS[form].test(composed.charAt(root.length)));
 
-  return inHome ? `~${composed.slice(root.length)}` : folder;
+  return inHome ? `~${composed.slice(root.length)}` : path;
 };
+
+/** The folder the file was in, written from home as `shownPath` writes it. */
+export const shownFolder = (origin: string, home: string | null): string =>
+  shownPath(originFolder(origin), home);
 
 /** What shows a file in its folder, named for the app that does it. */
 export const showFileAction = (mac: boolean): string =>

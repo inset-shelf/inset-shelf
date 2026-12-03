@@ -58,9 +58,9 @@ export interface ScreenshotResult {
   readonly problem: string;
   /**
    * The picture may be no snip of the user's: Windows hands a snip over by
-   * the clipboard and tells of no cancel, and the record of the clipboard's
-   * changes does not show this one to be Snipping Tool's (`changeMaker`), so
-   * it could be another program's copy, made after a snip the user cancelled.
+   * the clipboard and tells of no cancel, and the record of the change that
+   * brought it does not name Snipping Tool (`changeMaker`), so it could be
+   * another program's copy, made after a snip the user cancelled.
    */
   readonly doubted: boolean;
 }
@@ -131,8 +131,8 @@ export const createScreenshotTaker = (
     // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
     const start = now();
     let seen = before.seq;
-    // A change the listener had not recorded at the look before. It gets until the next look, no longer: a change never recorded must not hold a snip back.
-    let awaited = before.seq;
+    // A picture read before the listener recorded its change. It is kept, since the clipboard may move on, and waits one look for the record, no longer.
+    let held: { readonly seq: number; readonly png: Uint8Array } | null = null;
 
     // Each poll waits for the one before: the clipboard is read in turn, not at once.
     /* oxlint-disable no-await-in-loop */
@@ -141,25 +141,35 @@ export const createScreenshotTaker = (
 
       const current = await seams.clipboard.changes();
 
+      if (current !== null && held !== null) {
+        return {
+          doubted: changeMaker(current, held.seq) !== "snip",
+          png: held.png,
+          problem: "",
+        };
+      }
+
       if (current !== null && current.seq !== seen) {
-        const maker = changeMaker(current, before.seq);
+        seen = current.seq;
 
-        if (maker === "unrecorded" && awaited !== current.seq) {
-          awaited = current.seq;
-        } else {
-          seen = current.seq;
+        const png = await seams.clipboard.readPng(current.seq);
 
-          const png = await seams.clipboard.readPng(current.seq);
+        if (png !== null && png.byteLength > 0) {
+          const maker = changeMaker(current, current.seq);
 
-          if (png !== null && png.byteLength > 0) {
+          if (maker !== "unrecorded") {
             return { doubted: maker !== "snip", png, problem: "" };
           }
+
+          held = { png, seq: current.seq };
         }
       }
     }
     /* oxlint-enable no-await-in-loop */
 
-    return CANCELLED;
+    return held === null
+      ? CANCELLED
+      : { doubted: true, png: held.png, problem: "" };
   };
 
   return {

@@ -74,7 +74,7 @@ interface Listener {
 /**
  * A Windows clipboard that `changes` change as the clock passes them, at
  * count 5 before the first; `pictures` are the counts that hold a picture
- * read as a snip's.
+ * read as a snip's, readable only while the clipboard holds that count.
  */
 const windowsClipboard = (
   changes: readonly Change[],
@@ -83,17 +83,21 @@ const windowsClipboard = (
 ): ScreenshotTakerSeams => {
   const { now, wait } = clock();
 
+  const counted = (): number =>
+    changes.findLast(([at]) => at <= now())?.[1] ?? 5;
+
   return seams({
     clipboard: {
       changes: () => ({
         changes: listening
           ? changes.flatMap(([at, seq, owner]) =>
-              at + lag <= now() ? [{ at, owner, seq }] : []
+              at + lag <= now() ? [{ owner, seq }] : []
             )
           : null,
-        seq: changes.findLast(([at]) => at <= now())?.[1] ?? 5,
+        seq: counted(),
       }),
-      readPng: (at) => (pictures.includes(at) ? PNG : null),
+      readPng: (asked) =>
+        pictures.includes(asked) && asked === counted() ? PNG : null,
     },
     now,
     platform: "win32",
@@ -227,75 +231,32 @@ describe(createScreenshotTaker, () => {
     ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
   });
 
-  it("doubts a picture copied under no program's name after a change Snipping Tool made before the snip opened", async () => {
-    await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [-300, 5, SNIPPING_TOOL],
-            [300, 6, null],
-          ],
-          [6]
-        )
-      )
-    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
-  });
-
-  it("doubts no snip read at its own second change, which Windows names no program for", async () => {
+  it("doubts a picture copied under no program's name 600 ms after a change of Snipping Tool's that gave none", async () => {
     await expect(
       takeResult(
         windowsClipboard(
           [
             [300, 6, SNIPPING_TOOL],
-            [1000, 7, null],
+            [900, 7, null],
           ],
           [7]
+        )
+      )
+    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
+  });
+
+  it("doubts no snip whose two changes, both Snipping Tool's, come between two looks at the clipboard", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [300, 6, SNIPPING_TOOL],
+            [480, 7, SNIPPING_TOOL],
+          ],
+          [6, 7]
         )
       )
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
-  });
-
-  it("doubts no snip whose two changes both come between two looks at the clipboard", async () => {
-    await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [300, 6, SNIPPING_TOOL],
-            [480, 7, null],
-          ],
-          [7]
-        )
-      )
-    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
-  });
-
-  it("doubts a picture copied under no program's name seconds after a change of Snipping Tool's that gave none", async () => {
-    await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [300, 6, SNIPPING_TOOL],
-            [5000, 7, null],
-          ],
-          [7]
-        )
-      )
-    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
-  });
-
-  it("doubts a picture copied under no program's name when another program's change came between it and Snipping Tool's", async () => {
-    await expect(
-      takeResult(
-        windowsClipboard(
-          [
-            [300, 6, SNIPPING_TOOL],
-            [400, 7, NOTEPAD],
-            [700, 8, null],
-          ],
-          [8]
-        )
-      )
-    ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
   });
 
   it("doubts no snip taken after another copy stayed on the clipboard: Snipping Tool made it", async () => {
@@ -312,15 +273,16 @@ describe(createScreenshotTaker, () => {
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
   });
 
-  it("doubts a picture another program copies after a change of Snipping Tool's that gave none", async () => {
+  it("doubts a picture another program copies after a snip cancelled at a change of Snipping Tool's that gave none", async () => {
     await expect(
       takeResult(
         windowsClipboard(
           [
             [300, 6, SNIPPING_TOOL],
-            [600, 7, BROWSER],
+            [400, 7, null],
+            [600, 8, BROWSER],
           ],
-          [7]
+          [8]
         )
       )
     ).resolves.toStrictEqual({ doubted: true, png: PNG, problem: "" });
@@ -329,6 +291,21 @@ describe(createScreenshotTaker, () => {
   it("doubts no snip looked at before the listener has its change recorded: the next look has it", async () => {
     await expect(
       takeResult(windowsClipboard([[490, 6, SNIPPING_TOOL]], [6], { lag: 20 }))
+    ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
+  });
+
+  it("doubts no snip read before its change was recorded, though a text copy replaced it before the next look", async () => {
+    await expect(
+      takeResult(
+        windowsClipboard(
+          [
+            [200, 6, SNIPPING_TOOL],
+            [430, 7, NOTEPAD],
+          ],
+          [6],
+          { lag: 80 }
+        )
+      )
     ).resolves.toStrictEqual({ doubted: false, png: PNG, problem: "" });
   });
 
