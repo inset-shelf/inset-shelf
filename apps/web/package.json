@@ -15,9 +15,9 @@
     "@hugeicons/react": "1.1.10",
     "@inset/ui": "workspace:*",
     "cn": "0.5.2",
-    "fumadocs-core": "16.19.7",
+    "fumadocs-core": "16.19.8",
     "fumadocs-mdx": "15.6.4",
-    "fumadocs-ui": "16.19.7",
+    "fumadocs-ui": "16.19.8",
     "geist": "1.9.2",
     "gsap": "3.15.1",
     "next": "16.4.6",
@@ -34,7 +34,7 @@
     "postcss": "8.5.34",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "wrangler": "4.169.0"
+    "wrangler": "4.169.1"
   },
   "packageManager": "pnpm@12.14.0"
 }
