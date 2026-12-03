@@ -1229,6 +1229,7 @@ const start = async (): Promise<void> => {
 
   const archiveView = (): ArchiveView => ({
     doc: controller.view().doc,
+    editors: EDITORS,
     home,
     initialQuery: archiveQuery,
   });
