@@ -8,13 +8,18 @@ import type { SequenceCommand } from "./clipboard-sequence";
 
 const COMMAND: SequenceCommand = { args: [], file: "/helper" };
 
-/** A helper process answering each line it is sent with `answer()`, or not at all while that is null. */
-const fakeProcess = (answer: () => string | null) => {
+const SNIPPING_TOOL = String.raw`C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe`;
+
+/** What a helper answers the line it is sent, `asked`; null for no answer at all. */
+type Answer = (asked: string) => string | null;
+
+/** A helper process answering each line it is sent with `answer`. */
+const fakeProcess = (answer: Answer) => {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
 
-  stdin.on("data", () => {
-    const line = answer();
+  stdin.on("data", (sent: Buffer) => {
+    const line = answer(sent.toString().trim());
 
     if (line !== null) {
       stdout.write(`${line}\n`);
@@ -36,7 +41,7 @@ const fakeProcess = (answer: () => string | null) => {
   return child;
 };
 
-const fakeHelper = (answer: () => string | null) => {
+const fakeHelper = (answer: Answer) => {
   const spawned: ReturnType<typeof fakeProcess>[] = [];
 
   const start = () => {
@@ -137,5 +142,72 @@ describe(createSequenceReader, () => {
     const reader = createSequenceReader(null);
 
     await expect(reader.read()).resolves.toBeNull();
+    await expect(reader.changes()).resolves.toBeNull();
+  });
+
+  it("answers the counter with the changes the helper's listener recorded, oldest first, when asked for them, and the counter alone otherwise", async () => {
+    const helper = fakeHelper((asked) =>
+      asked === "changes"
+        ? `41\t+\t40\t1000\t${SNIPPING_TOOL}\t41\t1700\t`
+        : "41"
+    );
+
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.changes()).resolves.toStrictEqual({
+      changes: [
+        { at: 1000, owner: SNIPPING_TOOL, seq: 40 },
+        { at: 1700, owner: null, seq: 41 },
+      ],
+      seq: 41,
+    });
+    await expect(reader.read()).resolves.toBe(41);
+    expect(helper.spawned).toHaveLength(1);
+  });
+
+  it("answers no changes while the listener has recorded none", async () => {
+    const helper = fakeHelper(() => "41\t+");
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.changes()).resolves.toStrictEqual({
+      changes: [],
+      seq: 41,
+    });
+  });
+
+  it.each([
+    ["the helper says nothing listens", "41\t-"],
+    ["the helper answers with the counter alone, as on macOS", "41"],
+    ["a change's count is no number", `41\t+\tsoon\t1000\t${SNIPPING_TOOL}`],
+    ["a change's time is missing", `41\t+\t40\t\t${SNIPPING_TOOL}`],
+    ["a change is cut short", "41\t+\t40\t1000"],
+  ])(
+    "answers the counter without a record of changes when %s, and keeps the helper",
+    async (_, answer) => {
+      const helper = fakeHelper(() => answer);
+      const reader = createSequenceReader(COMMAND, helper.start);
+
+      await expect(reader.changes()).resolves.toStrictEqual({
+        changes: null,
+        seq: 41,
+      });
+      expect(helper.spawned[0]?.killed).toBeFalsy();
+    }
+  );
+
+  it("answers nothing for the changes when the system has no counter, and keeps the helper", async () => {
+    const helper = fakeHelper(() => "none");
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.changes()).resolves.toBeNull();
+    expect(helper.spawned[0]?.killed).toBeFalsy();
+  });
+
+  it("gives up on a helper whose answer for the changes starts with something other than a counter", async () => {
+    const helper = fakeHelper(() => `soon\t+`);
+    const reader = createSequenceReader(COMMAND, helper.start);
+
+    await expect(reader.changes()).resolves.toBeNull();
+    expect(helper.spawned[0]?.killed).toBeTruthy();
   });
 });

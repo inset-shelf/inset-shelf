@@ -16,6 +16,12 @@ export interface KeyMonitor {
   /** Sends Cmd+C (Ctrl+Insert on Windows) to the app in front. */
   readonly copy: () => void;
   /**
+   * Sends a key no keyboard has, let go only, so the app in front does
+   * nothing with it. Windows lets a program take the foreground only when
+   * the last input was its own.
+   */
+  readonly nudge: () => void;
+  /**
    * Resolves once no key is held, or after `maxMs`: a global shortcut fires
    * while its keys are down, and a copy sent then would carry them.
    */
@@ -94,6 +100,9 @@ export const createKeyMonitor = (): KeyMonitor => {
       } else {
         uIOhook.keyTap(UiohookKey.Insert, [UiohookKey.Ctrl]);
       }
+    },
+    nudge: () => {
+      uIOhook.keyToggle(UiohookKey.F24, "up");
     },
     released: async (maxMs) => {
       // Without the hook there is nothing to watch: give the fingers a moment.

@@ -32,6 +32,8 @@ import { createCopyCommands } from "./copy-commands";
 import type { CopyCommands } from "./copy-commands";
 import { createCopyGate } from "./copy-gate";
 import type { ClipboardContents } from "./copy-gate";
+import { NAME_ROOM } from "./name-fit";
+import type { NameRoom } from "./name-fit";
 import { captureSelection } from "./selection";
 import type { SelectionResult } from "./selection";
 import { createShelfController } from "./shelf-controller";
@@ -196,6 +198,8 @@ const setup = async (
     readonly save?: (doc: ShelfDoc) => Promise<SaveResult>;
     readonly readOnly?: boolean;
     readonly mac?: boolean;
+    /** What a staged file's name must fit in; a folder's 255 bytes when left out. */
+    readonly room?: NameRoom;
     /** Entries an older shelf held, read as this build reads them. */
     readonly older?: readonly ShelfItem[];
   } = {}
@@ -338,6 +342,7 @@ const setup = async (
     },
     staging: {
       open: () => `/tmp/staged/${(folders += 1)}`,
+      room: () => store.room ?? NAME_ROOM,
       settle: async (folder, reached) => {
         settled.push([folder, reached]);
         await Promise.resolve();
@@ -1496,6 +1501,55 @@ describe(createCopyCommands, () => {
         `${"a".repeat(251)}.png`,
         `${"a".repeat(249)} 2.png`,
       ],
+    });
+  });
+
+  it("copies pictures and files whose long names differ only past what a Windows staging path holds, each under a name of its own that fits it", async () => {
+    const shelf = await setup({ room: { bytes: 255, units: 40 } });
+    const shared = "a".repeat(60);
+
+    attach(shelf, shelf.items.text, [
+      { ...attachedPicture(72), name: `${shared} north` },
+      { ...attachedPicture(74), name: `${shared} south` },
+      fileNamed(76, `${shared} offer.pdf`),
+      fileNamed(78, `${shared} quote.pdf`),
+      { ...attachedPicture(82), name: `${"a".repeat(34)} 2` },
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({
+      fits: shelf.staged.every((name) => name.length <= 40),
+      result,
+      staged: shelf.staged,
+    }).toStrictEqual({
+      fits: true,
+      result: { ok: true },
+      staged: [
+        `${"a".repeat(36)}.png`,
+        `${"a".repeat(34)} 3.png`,
+        `${"a".repeat(36)}.pdf`,
+        `${"a".repeat(34)} 2.pdf`,
+        `${"a".repeat(34)} 2.png`,
+      ],
+    });
+  });
+
+  it("copies files whose names are the same once a cut leaves them ending in spaces, each under a name of its own that ends in none", async () => {
+    const shelf = await setup({ room: { bytes: 255, units: 40 } });
+    const shared = "a".repeat(38);
+
+    attach(shelf, shelf.items.text, [
+      fileNamed(72, shared),
+      fileNamed(74, `${shared}  north`),
+      fileNamed(76, `${shared}  south`),
+    ]);
+
+    const result = await shelf.commands.copy(shelf.items.text);
+
+    expect({ result, staged: shelf.staged }).toStrictEqual({
+      result: { ok: true },
+      staged: [shared, `${shared} 2`, `${shared} 3`],
     });
   });
 

@@ -3,13 +3,23 @@ import { once } from "node:events";
 import path from "node:path";
 
 import type { ClipboardSequence } from "./clipboard-privacy";
+import type { ClipboardLog, RecordedChange } from "./screenshot-clipboard";
 
 /**
  * The clipboard's change counter, which Electron doesn't expose: NSPasteboard's changeCount on macOS, the
  * clipboard sequence number (GetClipboardSequenceNumber) on Windows. One system helper (osascript,
  * Windows PowerShell) stays running and answers each newline on its input with the counter on a line of
- * its own. It reads only the counter, never what the clipboard holds.
+ * its own. On Windows a line that says "changes" is answered with the counter and, after tabs, the
+ * clipboard's latest changes as the helper's listener recorded them: each one's counter, when it came,
+ * and the full path of the program that owned the clipboard then, or nothing where Windows names none.
+ * It reads only the counter and that path, never what the clipboard holds.
  */
+
+/** The line that asks the helper for the changes it recorded, beside the counter. */
+const CHANGES = "changes";
+
+/** What the helper writes before its changes while its listener runs, and in their place when none does. */
+const LISTENING = "+";
 
 /** macOS: JavaScript for Automation, answering each line read with the general pasteboard's changeCount. */
 const MAC_SCRIPT = `
@@ -25,14 +35,261 @@ for (;;) {
 }
 `;
 
-/** Windows: user32's GetClipboardSequenceNumber, answered for each line read. */
+/**
+ * Windows: user32's GetClipboardSequenceNumber, answered for each line read.
+ * A window that is never shown hears each change of the clipboard as Windows
+ * tells of it (WM_CLIPBOARDUPDATE), on a thread of its own, and records the
+ * counter, the helper's clock and the owner's path then: a look now and then
+ * would miss a change, or name one change's owner for another. It records
+ * only from a "changes" line until 5 seconds after the last one, keeps the
+ * latest 8 changes, and forgets them once no line asked for that long. An
+ * owner is the change's only while the counter stands: one read as the
+ * clipboard changed again is left unnamed. If the listener can't be compiled
+ * or started, the counter is compiled alone and "changes" is answered with
+ * no record. Windows PowerShell compiles the C#, so it keeps to C# 5.
+ */
 const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
-while ($null -ne [Console]::In.ReadLine()) {
+try {
+  Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace InsetShelf
+{
+    public sealed class ClipboardLog : NativeWindow
+    {
+        const int WM_CLIPBOARDUPDATE = 0x031D;
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const int PATH_CHARS = 32768;
+        const int KEPT = 8;
+        const long RECORD_MS = 5000;
+        static readonly IntPtr HWND_MESSAGE = new IntPtr(-3);
+        static readonly object Gate = new object();
+        static readonly Queue<string> Changes = new Queue<string>();
+        static readonly Stopwatch Clock = Stopwatch.StartNew();
+        static long until = -1;
+        static uint last;
+        static volatile bool listening;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool AddClipboardFormatListener(IntPtr window);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetClipboardSequenceNumber();
+
+        [DllImport("user32.dll")]
+        static extern IntPtr GetClipboardOwner();
+
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref uint size);
+
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+
+        ClipboardLog()
+        {
+            CreateParams window = new CreateParams();
+            window.Parent = HWND_MESSAGE;
+            CreateHandle(window);
+
+            if (!AddClipboardFormatListener(Handle))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == WM_CLIPBOARDUPDATE)
+            {
+                try
+                {
+                    Record();
+                }
+                catch (Exception)
+                {
+                    listening = false;
+                }
+            }
+
+            base.WndProc(ref message);
+        }
+
+        static void Record()
+        {
+            lock (Gate)
+            {
+                if (Clock.ElapsedMilliseconds > until)
+                {
+                    return;
+                }
+            }
+
+            uint seq = GetClipboardSequenceNumber();
+            string owner = OwnerPath();
+            long at = Clock.ElapsedMilliseconds;
+
+            if (GetClipboardSequenceNumber() != seq)
+            {
+                owner = "";
+            }
+
+            lock (Gate)
+            {
+                if (seq == 0 || seq == last)
+                {
+                    return;
+                }
+
+                last = seq;
+                Changes.Enqueue(seq.ToString(CultureInfo.InvariantCulture) + "\\t"
+                    + at.ToString(CultureInfo.InvariantCulture) + "\\t" + owner);
+
+                while (Changes.Count > KEPT)
+                {
+                    Changes.Dequeue();
+                }
+            }
+        }
+
+        public static string Log()
+        {
+            if (!listening)
+            {
+                return "-";
+            }
+
+            long now = Clock.ElapsedMilliseconds;
+
+            lock (Gate)
+            {
+                if (now > until)
+                {
+                    Changes.Clear();
+                    last = 0;
+                }
+
+                until = now + RECORD_MS;
+
+                return Changes.Count == 0 ? "${LISTENING}" : "${LISTENING}\\t" + string.Join("\\t", Changes);
+            }
+        }
+
+        static string OwnerPath()
+        {
+            IntPtr window = GetClipboardOwner();
+
+            if (window == IntPtr.Zero)
+            {
+                return "";
+            }
+
+            uint id;
+
+            if (GetWindowThreadProcessId(window, out id) == 0 || id == 0)
+            {
+                return "";
+            }
+
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id);
+
+            if (process == IntPtr.Zero)
+            {
+                return "";
+            }
+
+            try
+            {
+                StringBuilder path = new StringBuilder(PATH_CHARS);
+                uint size = (uint)path.Capacity;
+
+                return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : "";
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        static void Pump(object started)
+        {
+            ClipboardLog window = null;
+
+            try
+            {
+                window = new ClipboardLog();
+                listening = true;
+            }
+            catch (Exception)
+            {
+            }
+
+            ((ManualResetEvent)started).Set();
+
+            if (window == null)
+            {
+                return;
+            }
+
+            try
+            {
+                Application.Run();
+            }
+            finally
+            {
+                listening = false;
+            }
+
+            GC.KeepAlive(window);
+        }
+
+        public static void Listen()
+        {
+            ManualResetEvent started = new ManualResetEvent(false);
+            Thread pump = new Thread(new ParameterizedThreadStart(Pump));
+
+            pump.IsBackground = true;
+            pump.SetApartmentState(ApartmentState.STA);
+            pump.Start(started);
+            started.WaitOne();
+        }
+    }
+}
+'@
+  $clipboard = [InsetShelf.ClipboardLog]
+  $clipboard::Listen()
+  $recorded = $true
+} catch {
+  $recorded = $false
+  Add-Type -Namespace InsetShelf -Name Clipboard -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
+  $clipboard = [InsetShelf.Clipboard]
+}
+while ($null -ne ($asked = [Console]::In.ReadLine())) {
   # 0 means the counter couldn't be read (no clipboard access): unknown, never a counter to compare.
-  $sequence = [InsetShelf.Clipboard]::GetClipboardSequenceNumber()
-  [Console]::Out.WriteLine($(if ($sequence -eq 0) { 'none' } else { $sequence }))
+  $sequence = $clipboard::GetClipboardSequenceNumber()
+  $answer = if ($sequence -eq 0) { 'none' } else { "$sequence" }
+  if ($sequence -ne 0 -and $asked -eq '${CHANGES}') {
+    $log = '-'
+    if ($recorded) {
+      try { $log = $clipboard::Log() } catch { $log = '-' }
+    }
+    $answer = "$sequence\`t$log"
+  }
+  [Console]::Out.WriteLine($answer)
   [Console]::Out.Flush()
 }
 `;
@@ -110,6 +367,13 @@ const spawnHidden: Spawn = ({ args, file }) =>
 export interface SequenceReader {
   /** The counter now, waiting for the helper to start; null when it failed, the system had none, or there is no helper. */
   readonly read: ClipboardSequence;
+  /**
+   * The counter now, and the clipboard's latest changes as the helper's
+   * listener recorded them (`ClipboardLog`). Asking starts the record, and
+   * keeps it going for 5 seconds. `changes` is null where nothing listens,
+   * as on macOS. Null as `read` is.
+   */
+  readonly changes: () => Promise<ClipboardLog | null>;
   /** Starts the helper ahead of the first read, so that read doesn't wait for it. */
   readonly start: () => void;
   /** Ends the helper. */
@@ -124,6 +388,44 @@ interface Helper {
   ready: boolean;
   buffer: string;
 }
+
+/** The helper's answer to a line: the counter, and what it wrote after it, between tabs. */
+interface Answer {
+  readonly seq: number;
+  readonly fields: readonly string[];
+}
+
+/** The changes in the helper's answer, a counter, a time and an owner each; null when nothing listens or they can't be read. */
+const recordedChanges = ([state, ...fields]: readonly string[]):
+  | readonly RecordedChange[]
+  | null => {
+  if (state !== LISTENING || fields.length % 3 !== 0) {
+    return null;
+  }
+
+  const changes: RecordedChange[] = [];
+
+  for (let index = 0; index < fields.length; index += 3) {
+    const [seq = "", at = "", owner = ""] = fields.slice(index, index + 3);
+
+    if (
+      seq === "" ||
+      at === "" ||
+      !Number.isSafeInteger(Number(seq)) ||
+      !Number.isSafeInteger(Number(at))
+    ) {
+      return null;
+    }
+
+    changes.push({
+      at: Number(at),
+      owner: owner === "" ? null : owner,
+      seq: Number(seq),
+    });
+  }
+
+  return changes;
+};
 
 /**
  * The counter read through the helper, started by `start` (at launch) or else by the first read. Reads are
@@ -217,10 +519,12 @@ export const createSequenceReader = (
     return started;
   };
 
+  /** The helper's answer to a line that says `word`. */
   const ask = async (
     asked: Helper,
-    timeoutMs: number
-  ): Promise<number | null> => {
+    timeoutMs: number,
+    word = ""
+  ): Promise<Answer | null> => {
     // It ended while this waited its turn.
     if (helper !== asked) {
       return null;
@@ -232,9 +536,11 @@ export const createSequenceReader = (
       .then(() => true)
       .catch(() => false);
 
-    asked.child.stdin.write("\n");
+    asked.child.stdin.write(`${word}\n`);
 
-    const text = (await answered) ? (asked.line?.trim() ?? "") : "";
+    const [text = "", ...fields] = (await answered)
+      ? (asked.line ?? "").split("\t").map((part) => part.trim())
+      : [];
 
     // The helper is working but the system couldn't give the counter this time.
     if (text === UNKNOWN) {
@@ -243,9 +549,9 @@ export const createSequenceReader = (
       return null;
     }
 
-    const value = Number(text);
+    const seq = Number(text);
 
-    if (text === "" || !Number.isSafeInteger(value)) {
+    if (text === "" || !Number.isSafeInteger(seq)) {
       // No answer in time, or not a counter: the helper is not to be trusted with the next one.
       fail(asked);
 
@@ -254,7 +560,7 @@ export const createSequenceReader = (
 
     asked.ready = true;
 
-    return value;
+    return { fields, seq };
   };
 
   const start = (): void => {
@@ -271,7 +577,8 @@ export const createSequenceReader = (
     }
   };
 
-  const read: ClipboardSequence = async () => {
+  /** The helper's answer to `word`, waiting for it to start. */
+  const answer = async (word: string): Promise<Answer | null> => {
     start();
 
     const current = helper;
@@ -282,8 +589,14 @@ export const createSequenceReader = (
 
     // Queued behind the helper's first answer, so a read made while it starts waits for it.
     return await serial(async () =>
-      current.ready ? await ask(current, ANSWER_TIMEOUT_MS) : null
+      current.ready ? await ask(current, ANSWER_TIMEOUT_MS, word) : null
     );
+  };
+
+  const read: ClipboardSequence = async () => {
+    const counted = await answer("");
+
+    return counted?.seq ?? null;
   };
 
   const stop = (): void => {
@@ -295,5 +608,13 @@ export const createSequenceReader = (
     }
   };
 
-  return { read, start, stop };
+  const changes = async (): Promise<ClipboardLog | null> => {
+    const answered = await answer(CHANGES);
+
+    return answered === null
+      ? null
+      : { changes: recordedChanges(answered.fields), seq: answered.seq };
+  };
+
+  return { changes, read, start, stop };
 };

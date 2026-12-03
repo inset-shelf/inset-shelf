@@ -71,20 +71,22 @@ export const isSafeFileName = (value: string): boolean =>
   !RESERVED_DEVICE_NAME.test(value) &&
   !TRAILING_DOTS_AND_SPACES.test(value);
 
+/** `value` without the dots and spaces at its end, which Windows saves no file's name with. */
+export const withoutTrailingDotsAndSpaces = (value: string): string =>
+  value.replace(TRAILING_DOTS_AND_SPACES, "");
+
 /**
  * The name a dropped file is stored under: unsafe characters replaced with "_", trailing dots and spaces
  * dropped, a Windows device name prefixed with "_" ("NUL.txt" becomes "_NUL.txt"); "File" when nothing
  * usable is left.
  */
 export const safeFileName = (value: string): string => {
-  const trimmed = value
-    .replaceAll(new RegExp(UNSAFE_NAME_CHARS, "gu"), "_")
-    .slice(0, 255)
-    .replace(TRAILING_DOTS_AND_SPACES, "")
-    .trimStart();
+  const trimmed = withoutTrailingDotsAndSpaces(
+    value.replaceAll(new RegExp(UNSAFE_NAME_CHARS, "gu"), "_").slice(0, 255)
+  ).trimStart();
 
   const cleaned = RESERVED_DEVICE_NAME.test(trimmed)
-    ? `_${trimmed}`.slice(0, 255).replace(TRAILING_DOTS_AND_SPACES, "")
+    ? withoutTrailingDotsAndSpaces(`_${trimmed}`.slice(0, 255))
     : trimmed;
 
   return isSafeFileName(cleaned) ? cleaned : "File";
