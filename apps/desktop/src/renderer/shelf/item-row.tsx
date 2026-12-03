@@ -77,6 +77,7 @@ import {
 } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
+import { cardClick, opensCard } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { liveEdits } from "./drafts";
@@ -1501,7 +1502,7 @@ const RowView = (props: RowViewProps) => {
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
-      // A modified click picks instead of opening; caught before the card's own buttons see it.
+      // A modified click picks instead of opening; caught before the card's own buttons see it. A plain one anywhere on a closed card opens it, as on its words, which take the keyboard first so that it stays in the row.
       onClickCapture={(event) => {
         const toggle = isMac ? event.metaKey : event.ctrlKey;
 
@@ -1509,6 +1510,11 @@ const RowView = (props: RowViewProps) => {
           event.preventDefault();
           event.stopPropagation();
           props.onPick(event.shiftKey ? "range" : "toggle");
+        } else if (opensCard(cardClick(event, !selected && !editing))) {
+          event.currentTarget
+            .querySelector<HTMLElement>("[data-row-words]")
+            ?.focus({ preventScroll: true });
+          props.onSelect();
         }
       }}
       // A text field inside keeps ordinary text dragging.
