@@ -59,6 +59,68 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         text: "New features and improvements come first on this card; fixes and security changes sit below them, under a single line you can open.",
         title: "Changes sorted by kind",
       },
+      {
+        kind: "feature",
+        text: "Every entry is its words plus whatever is attached to it. A row shows a picture as a small thumbnail at its end, details read the same for every kind, and a click on a picture opens it.",
+        title: "One row for every entry",
+      },
+      {
+        kind: "feature",
+        text: "Select code in an editor and its item names the file and project it came from. Click the item to open that file in the same editor, at the line its words are on now.",
+        title: "Code that remembers its file",
+      },
+      {
+        kind: "improvement",
+        text: "Copied code pastes as a code block, and Copy with Details names its file in the project. Plain Copy carries an entry’s attachments, and a captured selection pastes just as you copied it.",
+        title: "Copy keeps what you captured",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Drag a screenshot’s card onto an item to attach it. A screenshot added while details are open keeps them, and its notice offers Show."
+          : "Drag a screenshot’s card onto an item to attach it. A screenshot added while details are open keeps them, and its notice offers Show. A Windows snip shows one card on screen, and the shelf opens on screen beside a minimized window.",
+        title: "Screenshots land where you point",
+      },
+      {
+        kind: "improvement",
+        text: "Every field in details edits in place and shows a quiet cue when you point at it. A row’s second line names only where its entry came from, and a click anywhere on a closed row’s card opens it.",
+        title: "Editing in place",
+      },
+      {
+        kind: "improvement",
+        text: "Each attached file’s tile names the folder it came from. One click selects an attachment and two open it, and pins are named in details.",
+        title: "Attachments you can read at a glance",
+      },
+      {
+        kind: "improvement",
+        text: "While the capture notice shows, tap Shift twice again to open Quick Capture. The ⋯ menu now holds New Section, Settings and Help, which opens the docs.",
+        title: "Faster ways in",
+      },
+      {
+        kind: "improvement",
+        text: "Fields, cards, pills and menus share one look, with contrast that passes. Archived and the Archive’s Deleted read on one line with Undo.",
+        title: "A calmer, more readable shelf",
+      },
+      {
+        kind: "fix",
+        text: "A capture puts your clipboard back only when it is still the capture’s own, and says so when it can’t. Double Shift saves files selected in Explorer on Windows.",
+        title: "Safer clipboard and files",
+      },
+      {
+        kind: "fix",
+        text: "Quitting keeps a dragged screenshot’s copy until it is saved. The from-here chip follows the window in front, a window’s items on Windows are found by its title, and a space typed in a field stays a space on macOS.",
+        title: "Screenshots, windows and fields",
+      },
+      {
+        kind: "fix",
+        text: "Leaving a field with Return or Esc keeps the keyboard in place, ↓ in the search selects a result, and Esc closes Settings.",
+        title: "Keyboard fixes",
+      },
+      {
+        kind: "security",
+        text: "Updated tar, ws and minimatch to clear open security advisories.",
+        title: "Dependency security updates",
+      },
     ],
     spotlight: [],
     version: "0.5.0",
