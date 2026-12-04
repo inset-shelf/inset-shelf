@@ -23038,6 +23038,112 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Pullfrog: Text Size clicked while typing, then Tab, moves into the sizes and leaves the words open; Space on Large sizes them and hands the keyboard back, so typing goes on; Esc in the sizes does too. Focus leaving the sizes for another control, as a click on Pen, keeps the words, as focus leaving them does.
+    act: async (page) => {
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 260);
+      await page.keyboard.type("Typing");
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizes = page.getByRole("dialog", { name: "Text Size" });
+
+      const state = async () => {
+        await page.waitForTimeout(150);
+
+        return {
+          field: (await field.count()) === 0 ? null : await field.inputValue(),
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          sizes: await sizes.count(),
+        };
+      };
+
+      await page.keyboard.press("Tab");
+      const entered = await state();
+
+      if (
+        !isDeepStrictEqual(entered, {
+          field: "Typing",
+          focused: "Medium",
+          sizes: 1,
+        })
+      ) {
+        return `Tab from the words with the sizes open left ${JSON.stringify(entered)}`;
+      }
+
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+
+      const picked = {
+        ...(await state()),
+        shown: await page
+          .getByRole("button", { name: /^Text Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      await page.keyboard.type(" on");
+      const typed = await state();
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      const escaped = await state();
+
+      const reports = await dirtyReports(page);
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.getByRole("button", { exact: true, name: "Pen" }).click();
+
+      const left = {
+        ...(await state()),
+        kept: (await dirtyReports(page)) > reports,
+      };
+
+      const problems = [
+        isDeepStrictEqual(picked, {
+          field: "Typing",
+          focused: "Text",
+          shown: "Text Size: Large",
+          sizes: 0,
+        })
+          ? null
+          : `Space on Large left ${JSON.stringify(picked)}`,
+        isDeepStrictEqual(typed, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `typing after the pick left ${JSON.stringify(typed)}`,
+        isDeepStrictEqual(escaped, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `Esc in the sizes left ${JSON.stringify(escaped)}`,
+        left.field === null && left.sizes === 0 && left.kept
+          ? null
+          : `a click on Pen from the sizes left ${JSON.stringify(left)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-keys-over-words",
+    page: "drawing",
+  },
+  {
     // Review: Space let go on Extra Large as a quit locks the page changes nothing, though the sizes are still closing.
     act: async (page) => {
       await typeText(page, 300, 260, "Grow me");

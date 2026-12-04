@@ -67,6 +67,7 @@ import type {
   Stroke,
   Tool,
 } from "./sketch";
+import { KEEPS_SELECTION } from "./toolbar";
 
 /** An image under the page, in DIP; the marks are drawn over it, in its coordinates. */
 export interface PageImage {
@@ -371,7 +372,38 @@ const TextField = ({
       onBlur={(event) => {
         // Typed, the field follows the caret; done, it shows the line from its start.
         event.currentTarget.scrollLeft = 0;
-        onCommit(true);
+
+        const field = event.currentTarget;
+        const to = event.relatedTarget;
+
+        const picker =
+          to instanceof Element
+            ? to.closest<HTMLElement>(KEEPS_SELECTION)
+            : null;
+
+        if (picker === null) {
+          onCommit(true);
+
+          return;
+        }
+
+        // Tab into the text sizes keeps the words open: focus leaving the sizes for anything but them leaves the words.
+        const leave = (out: globalThis.FocusEvent): void => {
+          if (
+            out.relatedTarget instanceof Node &&
+            picker.contains(out.relatedTarget)
+          ) {
+            return;
+          }
+
+          picker.removeEventListener("focusout", leave);
+
+          if (out.relatedTarget !== field) {
+            onCommit(true);
+          }
+        };
+
+        picker.addEventListener("focusout", leave);
       }}
       onChange={(event) => {
         onChange(event.target.value);

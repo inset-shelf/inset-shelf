@@ -21,7 +21,7 @@ import { cn } from "@inset/ui/lib/utils";
 import { isHexColor } from "@shared/colors";
 import { HexColorSchema } from "@shared/shelf";
 import type { HexColor } from "@shared/shelf";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
 import {
@@ -347,7 +347,7 @@ const CustomInk = ({
   );
 };
 
-/** Where focus may go and keep the selection though it is outside the page and its toolbar. */
+/** Where focus may go and keep the selection, and the words being typed, though it is outside the page and its toolbar. */
 export const KEEPS_SELECTION = "[data-keeps-selection]";
 
 /** The toolbar's pickers, the stroke, the text size and the custom colour: keys there, the menu bar's too, are the picker's own. */
@@ -378,7 +378,8 @@ interface PresetPickerProps<T extends string> {
  * stroke width and the text size. A click leaves focus where it was, so the
  * words being typed or the selection take the preset picked; opened from
  * the keyboard, focus moves to the preset shown and goes back to the button
- * when it closes.
+ * when it closes. Opened over words being typed, Tab moves from them to the
+ * preset shown, and focus goes back to them when it closes.
  */
 const PresetPicker = <T extends string>({
   face,
@@ -395,16 +396,44 @@ const PresetPicker = <T extends string>({
   const trigger = useRef<HTMLButtonElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLInputElement | null>(null);
+
+  // While the presets are open over words being typed, Tab in the words moves to the preset shown.
+  useEffect(() => {
+    const intoPresets = (event: KeyboardEvent): void => {
+      if (
+        event.key === "Tab" &&
+        !event.shiftKey &&
+        !event.isComposing &&
+        words.current !== null &&
+        event.target === words.current
+      ) {
+        event.preventDefault();
+        current.current?.focus();
+      }
+    };
+
+    if (open) {
+      document.addEventListener("keydown", intoPresets, true);
+    }
+
+    return () => {
+      document.removeEventListener("keydown", intoPresets, true);
+    };
+  }, [open]);
 
   // A save or quit locks the marks: the picker closes, as the button disables.
   if (locked && open) {
     setOpen(false);
   }
 
-  // Focus in the presets goes back to the button before they go, so it never drops out of the drawing on the way and lets go of the selection. Focus already gone, as to the other picker, stays where it went.
+  // Focus in the presets goes back to the words they opened over, or the button, before they go, so it never drops out of the drawing on the way and lets go of the selection. Focus already gone, as to the other picker, stays where it went.
   const close = (): void => {
     if (picker.current?.contains(document.activeElement) === true) {
-      trigger.current?.focus();
+      (words.current?.isConnected === true
+        ? words.current
+        : trigger.current
+      )?.focus();
     }
 
     setOpen(false);
@@ -454,6 +483,8 @@ const PresetPicker = <T extends string>({
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const focused = document.activeElement;
+
+          words.current = focused instanceof HTMLInputElement ? focused : null;
 
           // Opened from the keyboard, focus goes to the preset shown; so does focus in the other picker, which goes as this one opens.
           if (
