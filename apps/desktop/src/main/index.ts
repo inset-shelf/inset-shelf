@@ -242,6 +242,7 @@ import {
   SHELF_PERMISSIONS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
+  shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
@@ -3302,21 +3303,12 @@ const start = async (): Promise<void> => {
 
   const onboardingServer = serveContract(
     onboardingContract,
-    {
-      allow: onboarding.allow,
-      back: onboarding.back,
-      finish: onboarding.finish,
+    shelfOnboardingHandlers({
       fitHeight: onboardingWindow.fitHeight,
-      getSetup: setup.view,
-      getView: onboarding.view,
-      next: onboarding.next,
-      reopen: () => {
-        void onboarding.reopen();
-      },
-      setOpenAtLogin: setup.setOpenAtLogin,
-      skip: onboarding.skip,
+      onboarding,
+      setup,
       startDrag: appTile.drag,
-    },
+    }),
     {
       appOrigin: appOrigin(),
       ipc: ipcMain,

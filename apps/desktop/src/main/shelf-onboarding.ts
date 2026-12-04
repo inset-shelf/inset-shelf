@@ -1,11 +1,12 @@
 import { access } from "node:fs/promises";
 import path from "node:path";
 
-import type { SetupView } from "@shared/contracts";
+import type { OnboardingContract, SetupView } from "@shared/contracts";
+import type { Handlers } from "@shared/ipc";
 import type { HandOff } from "@shared/onboarding";
 
 import type { LoginItem } from "./login-item";
-import type { PermissionEntry } from "./permissions/onboarding";
+import type { Onboarding, PermissionEntry } from "./permissions/onboarding";
 
 /**
  * Inset Shelf's words for the permission onboarding (src/main/permissions/):
@@ -100,4 +101,26 @@ export const createShelfSetup = (deps: {
     deps.onChange();
   },
   view: () => ({ openAtLogin: deps.loginItem.opensAtLogin() }),
+});
+
+/** What the setup window may ask main for: the flow's own buttons, and Inset Shelf's choices. */
+export const shelfOnboardingHandlers = (deps: {
+  readonly onboarding: Onboarding;
+  readonly setup: ShelfSetup;
+  readonly fitHeight: (height: number) => void;
+  readonly startDrag: () => void;
+}): Handlers<OnboardingContract> => ({
+  allow: deps.onboarding.allow,
+  back: deps.onboarding.back,
+  finish: deps.onboarding.finish,
+  fitHeight: deps.fitHeight,
+  getSetup: deps.setup.view,
+  getView: deps.onboarding.view,
+  next: deps.onboarding.next,
+  reopen: () => {
+    void deps.onboarding.reopen();
+  },
+  setOpenAtLogin: deps.setup.setOpenAtLogin,
+  skip: deps.onboarding.skip,
+  startDrag: deps.startDrag,
 });

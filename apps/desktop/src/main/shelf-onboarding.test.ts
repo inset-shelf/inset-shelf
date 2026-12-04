@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createLoginItem } from "./login-item";
 import type { LoginItemApp } from "./login-item";
-import { record } from "./permissions/flow";
+import { record, WELCOME } from "./permissions/flow";
 import type { OnboardingRecord } from "./permissions/flow";
 import { createOnboarding } from "./permissions/onboarding";
 import { createOnboardingStore } from "./permissions/store";
@@ -24,6 +24,7 @@ import {
   SHELF_HANDOFF,
   SHELF_PERMISSIONS,
   SHELF_TAGLINE,
+  shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import { nodeStoreFs } from "./shelf-store";
 
@@ -134,6 +135,27 @@ const flow = (
     window: { hide: () => {}, present: () => {} },
   });
 
+/** The setup window's handlers as the app serves them, over the flow and the system's login item. */
+const served = (
+  platform: Platform,
+  system: ReturnType<typeof fakeSystem>,
+  store: OnboardingStore
+) => {
+  const onboarding = flow(platform, store);
+
+  const handlers = shelfOnboardingHandlers({
+    fitHeight: () => {},
+    onboarding,
+    setup: createShelfSetup({
+      loginItem: createLoginItem(system.app, platform),
+      onChange: () => {},
+    }),
+    startDrag: () => {},
+  });
+
+  return { handlers, onboarding };
+};
+
 describe(createShelfSetup, () => {
   it.each(PLATFORMS)(
     "turns Open at Login on and off on %s, as Settings then shows it",
@@ -176,33 +198,39 @@ describe(createShelfSetup, () => {
   });
 
   it.each(PLATFORMS)(
-    "keeps an earlier choice on %s when setup is skipped, finished or opened again",
+    "keeps an earlier choice on %s when setup is skipped, resumed, finished or opened again",
     async (platform) => {
-      const { settingsShows, setup, written } = setUp(
-        platform,
-        fakeSystem({ registered: true })
-      );
+      const system = fakeSystem({ registered: true });
+      const store = memoryStore();
 
-      const onboarding = flow(platform, memoryStore());
+      // A first run, skipped on Welcome.
+      const skipped = served(platform, system, store);
 
-      await expect(onboarding.launch()).resolves.toBeTruthy();
-      expect(setup.view()).toStrictEqual({ openAtLogin: true });
+      await expect(skipped.onboarding.launch()).resolves.toBeTruthy();
+      expect(skipped.handlers.getSetup()).toStrictEqual({ openAtLogin: true });
+      skipped.handlers.skip();
 
-      onboarding.skip();
-      // Set Up Permissions… on macOS comes back to the flow; elsewhere it stays closed.
-      onboarding.open();
-      onboarding.next();
-      onboarding.next();
-      onboarding.finish("start");
-      onboarding.close();
+      // A quit partway, then the next launch goes on where it was, through Done.
+      await store.write(record("active", WELCOME));
+      const resumed = served(platform, system, store);
+
+      await expect(resumed.onboarding.launch()).resolves.toBeTruthy();
+      resumed.handlers.next();
+      expect(resumed.onboarding.view().step).toStrictEqual({ kind: "done" });
+      resumed.handlers.finish("start");
+
+      // Set Up Permissions… on macOS opens it again; elsewhere it stays closed.
+      resumed.onboarding.open();
+      resumed.handlers.next();
+      resumed.handlers.finish("showAround");
 
       expect({
-        setup: setup.view(),
-        shows: settingsShows(),
-        written,
+        saved: store.saved()?.status,
+        setup: resumed.handlers.getSetup(),
+        written: system.written,
       }).toStrictEqual({
+        saved: "finished",
         setup: { openAtLogin: true },
-        shows: true,
         written: [],
       });
     }
