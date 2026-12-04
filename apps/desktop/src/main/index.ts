@@ -5192,7 +5192,7 @@ const start = async (): Promise<void> => {
 
   // Not awaited: the question mustn't hold up startup. A failed check or write
   // leaves Open at Login as it was.
-  void offerLoginItemRepairOnce(
+  const loginQuestion = offerLoginItemRepairOnce(
     app,
     process.platform,
     {
@@ -5214,7 +5214,7 @@ const start = async (): Promise<void> => {
 
       return response === 0;
     }
-  ).catch(ignore);
+  ).catch(() => false);
 
   const settingsView = (): SettingsView => ({
     channelCanChange: channelCanChange(updater.state(), {
@@ -5325,6 +5325,13 @@ const start = async (): Promise<void> => {
       target: () => settingsWindow.webContents,
     }
   );
+
+  // Settings may have loaded while the question was open: show Turn On's result.
+  void (async () => {
+    if (await loginQuestion) {
+      settingsServer.emit("view", settingsView());
+    }
+  })();
 
   // The update channel's select turns off and on with the updater and the quit guard.
   updateRestChanged = () => {
