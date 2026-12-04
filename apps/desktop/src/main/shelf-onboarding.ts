@@ -39,7 +39,7 @@ export const SHELF_HANDOFF: HandOff = {
 /** What Inset Shelf asks for, why, and the features each one turns on. */
 export const SHELF_PERMISSIONS: readonly PermissionEntry[] = [
   {
-    features: ["double-tap shortcuts"],
+    features: ["double-tap shortcuts", "saving the text you select"],
     id: "accessibility",
     purpose:
       "Notices double taps of Shift, Control, Option or Command, copies the text you select when you save it, and reads the page address of what you save.",

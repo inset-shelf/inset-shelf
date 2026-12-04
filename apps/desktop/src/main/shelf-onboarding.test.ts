@@ -215,7 +215,7 @@ const served = (
 };
 
 describe("Inset Shelf's permissions", () => {
-  it("asks for Accessibility for double taps, which keys of the user's own don't need", () => {
+  it("asks for Accessibility for double taps and for saving selected text", () => {
     const accessibility = SHELF_PERMISSIONS.find(
       (entry) => entry.id === "accessibility"
     );
@@ -223,7 +223,10 @@ describe("Inset Shelf's permissions", () => {
     expect([
       accessibility?.features,
       accessibility?.purpose.includes("double taps"),
-    ]).toStrictEqual([["double-tap shortcuts"], true]);
+    ]).toStrictEqual([
+      ["double-tap shortcuts", "saving the text you select"],
+      true,
+    ]);
   });
 });
 

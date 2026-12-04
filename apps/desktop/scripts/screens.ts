@@ -827,7 +827,7 @@ const onboardingView = (
   },
   permissions: [
     {
-      features: ["double-tap shortcuts"],
+      features: ["double-tap shortcuts", "saving the text you select"],
       id: "accessibility",
       listName: "Accessibility",
       purpose:
@@ -21196,7 +21196,7 @@ const SCENES: readonly Scene[] = [
         async (on) =>
           await showsText(
             on,
-            "Allow Accessibility to use double-tap shortcuts."
+            "Allow Accessibility to use double-tap shortcuts and saving the text you select."
           ),
       ]),
     data: { view: onboardingView("done", NOTHING_ALLOWED) },
