@@ -11,6 +11,8 @@ import type {
 } from "@shared/tutorial";
 
 import { HELP_URL } from "./app-menu";
+import type { ShelfController } from "./shelf-controller";
+import type { TutorialExamples } from "./tutorial/tutorial";
 
 /**
  * Inset Shelf's part of the in-app tutorial kit (src/main/tutorial/): its
@@ -256,6 +258,73 @@ export const shelfExamples = (
       text: "Saved from a web page: the line below says where, and opens it again",
     },
   ];
+};
+
+/** The examples' words whatever keys they name, so a later launch finds the ones already added. */
+const EXAMPLE_WORDS: readonly RegExp[] = [
+  /^Select any text in another app and .+ (?:to save it here|in Keyboard Shortcuts)$/u,
+  /^Check me off: click the circle or press Space$/u,
+  /^Copy me back with .+, or drag me into another app$/u,
+  /^Saved from a web page: the line below says where, and opens it again$/u,
+];
+
+/**
+ * The tutorial's examples on Inset Shelf. A first run whose tutorial record
+ * failed to save comes back to `seed`: the examples it added are found on
+ * the shelf and tracked again, never added twice.
+ */
+export const shelfTutorialExamples = (deps: {
+  readonly controller: Pick<
+    ShelfController,
+    "apply" | "item" | "persisted" | "snapshot"
+  >;
+  readonly examples: () => readonly ExampleItem[];
+}): TutorialExamples => {
+  const { controller } = deps;
+
+  return {
+    exists: (id) => {
+      const parsed = ItemIdSchema.safeParse(id);
+
+      return parsed.success && controller.item(parsed.data) !== undefined;
+    },
+    remove: async (ids) =>
+      await removeShelfExamples(ids, {
+        has: (id) => controller.item(id) !== undefined,
+        remove: (id) => {
+          controller.apply({ id, type: "remove" });
+        },
+        saved: async () => {
+          const written = await controller.persisted(controller.snapshot().rev);
+
+          return written.ok;
+        },
+      }),
+    seed: () => {
+      const added = controller
+        .snapshot()
+        .doc.items.filter((item) =>
+          EXAMPLE_WORDS.some((words) => words.test(item.text))
+        )
+        .map((item) => item.id);
+
+      if (added.length > 0) {
+        return added;
+      }
+
+      return deps.examples().flatMap((example) => {
+        const id = controller.apply({
+          context: example.context,
+          html: null,
+          text: example.text,
+          type: "addText",
+          via: "typed",
+        });
+
+        return id === null ? [] : [id];
+      });
+    },
+  };
 };
 
 /** The shelf as removing the examples needs it. */

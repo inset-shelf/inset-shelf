@@ -247,7 +247,6 @@ import {
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
-  removeShelfExamples,
   CHECKLIST_TITLE,
   checklistDoneText,
   HOME_PAGE,
@@ -256,6 +255,7 @@ import {
   shelfHints,
   shelfSpotlight,
   shelfTasks,
+  shelfTutorialExamples,
 } from "./shelf-tutorial";
 import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
@@ -840,39 +840,10 @@ const start = async (): Promise<void> => {
    * one-time hints and the walkthrough, on macOS and Windows alike.
    */
   const tutorial = createTutorial({
-    examples: {
-      exists: (id) => {
-        const parsed = ItemIdSchema.safeParse(id);
-
-        return parsed.success && controller.item(parsed.data) !== undefined;
-      },
-      remove: async (ids) =>
-        await removeShelfExamples(ids, {
-          has: (id) => controller.item(id) !== undefined,
-          remove: (id) => {
-            controller.apply({ id, type: "remove" });
-          },
-          saved: async () => {
-            const written = await controller.persisted(
-              controller.snapshot().rev
-            );
-
-            return written.ok;
-          },
-        }),
-      seed: () =>
-        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
-          const id = controller.apply({
-            context: example.context,
-            html: null,
-            text: example.text,
-            type: "addText",
-            via: "typed",
-          });
-
-          return id === null ? [] : [id];
-        }),
-    },
+    examples: shelfTutorialExamples({
+      controller,
+      examples: () => shelfExamples(isMac, currentShortcuts()),
+    }),
     firstRun: async () => await Promise.resolve(isFirstRun),
     hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,

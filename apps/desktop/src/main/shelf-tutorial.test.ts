@@ -3,13 +3,14 @@ import path from "node:path";
 
 import { resolveShortcuts } from "@shared/keybindings";
 import { shelfMenu } from "@shared/menus";
-import { ItemIdSchema } from "@shared/shelf";
+import { emptyShelf, ItemIdSchema, SectionIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { shortcutLabels } from "@shared/shortcut";
 import { DRAWING_TOOL_KEYS, shortcutSheet } from "@shared/shortcuts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { HELP_URL } from "./app-menu";
+import { createShelfController } from "./shelf-controller";
 import {
   removeShelfExamples,
   SHELF_TASK_IDS,
@@ -17,7 +18,10 @@ import {
   shelfHints,
   shelfSpotlight,
   shelfTasks,
+  shelfTutorialExamples,
 } from "./shelf-tutorial";
+import type { TutorialRecord, TutorialStore } from "./tutorial/store";
+import { createTutorial } from "./tutorial/tutorial";
 
 /** Every key the app answers, as its Keyboard Shortcuts sheet and labels write them for the system. */
 const realKeys = (mac: boolean): ReadonlySet<string> => {
@@ -192,6 +196,111 @@ describe(removeShelfExamples, () => {
 
     await expect(removeShelfExamples(ids, failing)).resolves.toStrictEqual([]);
     expect(failing.items.size).toBe(0);
+  });
+});
+
+/** A shelf whose saves always land, as the examples' first launch had it. */
+const savingShelf = () => {
+  let next = 0;
+
+  const id = () =>
+    `00000000-0000-4000-8000-${String((next += 1)).padStart(12, "0")}`;
+
+  return createShelfController({
+    deleteAttachment: async () => {
+      await Promise.resolve();
+    },
+    env: {
+      newItemId: () => ItemIdSchema.parse(id()),
+      newSectionId: () => SectionIdSchema.parse(id()),
+      now: () => new Date("2026-12-04T10:00:00.000Z"),
+    },
+    initial: emptyShelf(SectionIdSchema.parse(id())),
+    restore: async () => await Promise.resolve(false),
+    save: async () => await Promise.resolve({ ok: true }),
+    setTimer: () => () => {},
+    status: {
+      floatOnTop: true,
+      keys: "granted",
+      problem: null,
+      quitPrompt: null,
+      readOnly: false,
+      saveError: null,
+      selectionCapture: true,
+    },
+  });
+};
+
+/** The tutorial on a first run, as the app starts it, with the examples for these keys. */
+const firstRunTutorial = (
+  controller: ReturnType<typeof savingShelf>,
+  store: TutorialStore,
+  captureSelection: string
+) =>
+  createTutorial({
+    doneText: "",
+    examples: shelfTutorialExamples({
+      controller,
+      examples: () =>
+        shelfExamples(true, resolveShortcuts({ captureSelection }, true)),
+    }),
+    firstRun: async () => await Promise.resolve(true),
+    hints: () => [],
+    home: "shelf",
+    onChange: () => {},
+    pageVisible: () => true,
+    spotlight: [],
+    store,
+    tasks: () => [],
+    title: "",
+  });
+
+describe(shelfTutorialExamples, () => {
+  it("adds the examples once when the tutorial's record failed to save, and removes them all", async () => {
+    const controller = savingShelf();
+
+    const texts = () =>
+      controller.snapshot().doc.items.map((item) => item.text);
+
+    const failed = firstRunTutorial(
+      controller,
+      {
+        read: async () => await Promise.resolve(null),
+        write: async () => {
+          await Promise.reject(new Error("The disk is full."));
+        },
+      },
+      "DoubleShift"
+    );
+
+    await failed.load();
+    await failed.settled();
+
+    const added = texts();
+
+    // The next launch is still the first run, with other capture keys chosen in setup since.
+    let saved: TutorialRecord | null = null;
+
+    const resumed = firstRunTutorial(
+      controller,
+      {
+        read: async () => await Promise.resolve(saved),
+        write: async (next) => {
+          saved = next;
+          await Promise.resolve();
+        },
+      },
+      "DoubleControl"
+    );
+
+    await resumed.load();
+
+    expect([added.length, texts()]).toStrictEqual([4, added]);
+
+    resumed.act("shelf", { kind: "removeExamples" });
+    await resumed.settled();
+
+    expect(texts()).toStrictEqual([]);
   });
 });
 
