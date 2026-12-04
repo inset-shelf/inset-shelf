@@ -301,8 +301,8 @@ const normalShelf = () => {
 
   const events: string[] = [];
 
-  shelf.onShown(() => {
-    events.push("shown");
+  shelf.onShown((_bounds, how) => {
+    events.push(how);
   });
   shelf.onHidden(() => {
     events.push("hidden");
@@ -345,7 +345,7 @@ describe("the shelf as a normal window (#103)", () => {
       minimized,
       restored: !native.isMinimized() && shelf.isVisible(),
     }).toStrictEqual({
-      events: ["shown", "hidden", "shown"],
+      events: ["opened", "hidden", "opened"],
       minimized: { bounds: null, visible: false },
       restored: true,
     });
@@ -359,9 +359,20 @@ describe("the shelf as a normal window (#103)", () => {
     native.restore();
 
     expect([events, shelf.isVisible()]).toStrictEqual([
-      ["shown", "hidden", "shown"],
+      ["opened", "hidden", "restored"],
       true,
     ]);
+  });
+
+  it("keeps the Float on Top chosen while minimized once restored", () => {
+    const { native, shelf } = normalShelf();
+
+    shelf.show(null);
+    native.minimize();
+    shelf.setFloatOnTop(true);
+    native.restore();
+
+    expect(native.isAlwaysOnTop()).toBeTruthy();
   });
 });
 

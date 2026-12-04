@@ -13,12 +13,19 @@ export type TrayAction =
   | "changelog"
   | "openSettings"
   | "showShortcuts"
+  | "toggleFloatOnTop"
   | UpdateAction;
 
 export type TrayItem =
   | { readonly kind: "separator" }
   | { readonly kind: "role"; readonly role: "about" | "quit" }
   | { readonly kind: "label"; readonly label: string }
+  | {
+      readonly kind: "check";
+      readonly label: string;
+      readonly checked: boolean;
+      readonly action: TrayAction;
+    }
   | {
       readonly kind: "item";
       readonly label: string;
@@ -30,6 +37,12 @@ export type TrayItem =
 export interface TrayModel {
   readonly mac: boolean;
   readonly shelfVisible: boolean;
+  /**
+   * macOS: Float on Top's state, shown as a checkbox here because Menu Bar
+   * Only leaves the app without its Window menu. Elsewhere the shelf's ⋯
+   * holds it, so it is null and left out.
+   */
+  readonly floatOnTop: boolean | null;
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
   /**
@@ -93,6 +106,16 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => {
       kind: "item",
       ...withKeys("Archive", model.keys.openArchive ?? null),
     },
+    ...(model.floatOnTop === null
+      ? []
+      : [
+          {
+            action: "toggleFloatOnTop",
+            checked: model.floatOnTop,
+            kind: "check",
+            label: "Float on Top",
+          } as const,
+        ]),
     SEPARATOR,
     {
       action: "openSettings",

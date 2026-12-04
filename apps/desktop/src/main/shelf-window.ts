@@ -33,7 +33,14 @@ export interface ShelfWindow {
   readonly show: (target: Rect<"screen"> | null) => void;
   /** Hides and hands focus back to the app that was in front. */
   readonly hide: () => void;
-  readonly onShown: (listener: (bounds: Rectangle) => void) => void;
+  /**
+   * `opened`: a shortcut, the tray or a notice showed it, and the note field
+   * may take the keyboard. `restored`: un-minimized from the taskbar or the
+   * Dock, where the keyboard stays where it was.
+   */
+  readonly onShown: (
+    listener: (bounds: Rectangle, how: ShownHow) => void
+  ) => void;
   readonly onHidden: (listener: () => void) => void;
   /** The shelf lost the keyboard, to another window or by hiding. */
   readonly onBlur: (listener: () => void) => void;
@@ -47,6 +54,8 @@ export interface ShelfWindow {
   /** Off by default, so the shelf stacks like any window; the Window menu turns it on. */
   readonly setFloatOnTop: (on: boolean) => void;
 }
+
+export type ShownHow = "opened" | "restored";
 
 export interface ShelfWindowOptions {
   readonly preload: string;
@@ -84,7 +93,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let floating = false;
   // show() restores a minimized shelf itself, and says it is shown once.
   let showing = false;
-  let onShown: (bounds: Rectangle) => void = ignore;
+  let onShown: (bounds: Rectangle, how: ShownHow) => void = ignore;
   let onHidden: () => void = ignore;
 
   const window = new BrowserWindow({
@@ -141,8 +150,11 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   });
 
   window.on("restore", () => {
+    // macOS puts back the level the shelf had when it was minimized; Float on Top may have changed since.
+    window.setAlwaysOnTop(floating, "floating");
+
     if (!showing && window.isVisible()) {
-      onShown(window.getBounds());
+      onShown(window.getBounds(), "restored");
     }
   });
 
@@ -229,7 +241,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
       window.show();
       window.focus();
-      onShown(window.getBounds());
+      onShown(window.getBounds(), "opened");
     },
     webContents: window.webContents,
   };

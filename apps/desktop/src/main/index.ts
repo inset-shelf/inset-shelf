@@ -2994,6 +2994,7 @@ const start = async (): Promise<void> => {
   const setFloatOnTop = (on: boolean): void => {
     shelf.setFloatOnTop(on);
     controller.setStatus({ floatOnTop: on });
+    refreshTray();
   };
 
   /**
@@ -4990,8 +4991,12 @@ const start = async (): Promise<void> => {
   toast.onView((view) => {
     toastServer.emit("view", view);
   });
-  shelf.onShown((bounds) => {
-    shelfServer.emit("shown", null);
+  shelf.onShown((bounds, how) => {
+    // Restored from the taskbar or the Dock, the keyboard stays where it was in the shelf.
+    if (how === "opened") {
+      shelfServer.emit("shown", null);
+    }
+
     toast.send({ type: "shelfShown" });
     e2eLog("shelfShown", {
       bounds,
@@ -5071,6 +5076,11 @@ const start = async (): Promise<void> => {
           void showShelf({ dock: isMac });
         }
 
+        break;
+      }
+
+      case "toggleFloatOnTop": {
+        setFloatOnTop(!controller.view().status.floatOnTop);
         break;
       }
 
@@ -5156,6 +5166,7 @@ const start = async (): Promise<void> => {
           mac: isMac,
           setUpPermissions: isMac,
           shelfVisible: shelf.isVisible(),
+          floatOnTop: isMac ? controller.view().status.floatOnTop : null,
           keys: {
             openArchive: currentShortcuts().openArchive,
             settings: currentShortcuts().settings,
