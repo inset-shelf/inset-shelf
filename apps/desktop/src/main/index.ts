@@ -240,6 +240,7 @@ import {
   SHELF_HANDOFF,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
+import { openShelfPlaceStore } from "./shelf-place-store";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
@@ -776,6 +777,7 @@ const start = async (): Promise<void> => {
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
+  const shelfPlace = await openShelfPlaceStore(dataDir, nodeStoreFs);
 
   /** The keyboard shortcuts as the user set them, the rest at their defaults. */
   const currentShortcuts = (): ShortcutMap =>
@@ -814,7 +816,7 @@ const start = async (): Promise<void> => {
     setTimer,
     status: {
       floatOnTop: true,
-      heldInPlace: false,
+      heldInPlace: shelfPlace.initial !== null,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
@@ -921,6 +923,7 @@ const start = async (): Promise<void> => {
   };
 
   const shelf = createShelfWindow({
+    heldPlace: shelfPlace.initial,
     preload: preloadPath("shelf"),
     url: pageUrl("shelf"),
   });
@@ -3002,9 +3005,13 @@ const start = async (): Promise<void> => {
     shelf.snapBack(lastTarget);
   };
 
-  // The shelf's ⋯ and the Window menu offer Snap Back Beside Window once it is dragged.
-  shelf.onHeldChanged((held) => {
-    controller.setStatus({ heldInPlace: held });
+  // The shelf's ⋯ and the Window menu offer Snap Back Beside Window once it is dragged; the next launch opens it there too.
+  shelf.onHeldChanged((place) => {
+    if (controller.view().status.heldInPlace !== (place !== null)) {
+      controller.setStatus({ heldInPlace: place !== null });
+    }
+
+    shelfPlace.save(place).catch(ignore);
   });
 
   /**

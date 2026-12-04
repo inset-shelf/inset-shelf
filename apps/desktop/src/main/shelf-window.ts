@@ -38,7 +38,10 @@ export interface ShelfWindow {
   readonly show: (target: Rect<"screen"> | null) => void;
   /** The user dragged the shelf, so it opens where they left it until Snap Back Beside Window. */
   readonly isHeld: () => boolean;
-  readonly onHeldChanged: (listener: (held: boolean) => void) => void;
+  /** Where the user left the shelf, after each drag or resize of it; null once it snaps back. */
+  readonly onHeldChanged: (
+    listener: (place: Rect<"screen"> | null) => void
+  ) => void;
   /** Lets go of the place the user dragged the shelf to and, while it shows, docks it to `target` again. */
   readonly snapBack: (target: Rect<"screen"> | null) => void;
   /** Hides and hands focus back to the app that was in front. */
@@ -61,6 +64,8 @@ export interface ShelfWindow {
 export interface ShelfWindowOptions {
   readonly preload: string;
   readonly url: string;
+  /** Where the user left the shelf when the app last ran: it opens there, not beside the window. */
+  readonly heldPlace?: Rect<"screen"> | null;
 }
 
 const ignore = (): void => undefined;
@@ -92,11 +97,13 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let floating = true;
   let onShown: (bounds: Rectangle) => void = ignore;
   let onHidden: () => void = ignore;
-  let onHeldChanged: (held: boolean) => void = ignore;
+  let onHeldChanged: (place: Rect<"screen"> | null) => void = ignore;
   /** Where Inset last put the window; a move away from it is the user's drag. */
   let placed: Rect<"screen"> | null = null;
   /** The user dragged the shelf: it opens where they left it, at the size they left it. */
-  let held = false;
+  /** Inset is moving the window itself. */
+  let placing = false;
+  let held = options.heldPlace !== undefined && options.heldPlace !== null;
 
   const window = new BrowserWindow({
     backgroundColor: ownsCorners ? "#00000000" : undefined,
@@ -114,7 +121,12 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     vibrancy: isMac ? "sidebar" : undefined,
     visualEffectState: isMac ? "active" : undefined,
     webPreferences: secureWebPreferences(options.preload),
-    ...placement(null),
+    ...(options.heldPlace === undefined || options.heldPlace === null
+      ? placement(null)
+      : keepInside(
+          options.heldPlace,
+          toRect(screen.getDisplayMatching(options.heldPlace).workArea)
+        )),
   });
 
   // "floating" sits above normal windows and below menus and the Dock.
@@ -140,27 +152,42 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       bounds.width !== now.width ||
       bounds.height !== now.height
     ) {
+      // Where macOS says it moved at once, the move is Inset's own.
+      placing = true;
       window.setBounds(bounds);
+      placing = false;
     }
 
     placed = toRect(window.getBounds());
   };
 
-  const setHeld = (on: boolean): void => {
-    if (held !== on) {
-      held = on;
-      onHeldChanged(on);
+  const letGo = (): void => {
+    if (held) {
+      held = false;
+      onHeldChanged(null);
     }
   };
 
   // Inset's own placing moves the window too: only a move away from where it put it is a drag.
   window.on("moved", () => {
-    if (
-      window.isVisible() &&
-      placed !== null &&
-      draggedFrom(placed, toRect(window.getBounds()))
-    ) {
-      setHeld(true);
+    if (placing || !window.isVisible() || placed === null) {
+      return;
+    }
+
+    const now = toRect(window.getBounds());
+
+    if (held || draggedFrom(placed, now)) {
+      held = true;
+      placed = now;
+      onHeldChanged(now);
+    }
+  });
+
+  // A shelf left where the user dragged it keeps the size they give it too.
+  window.on("resized", () => {
+    if (held && !placing && window.isVisible()) {
+      placed = toRect(window.getBounds());
+      onHeldChanged(placed);
     }
   });
 
@@ -266,7 +293,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       onHeldChanged = listener;
     },
     snapBack: (target) => {
-      setHeld(false);
+      letGo();
 
       if (!window.isDestroyed() && window.isVisible()) {
         place(placement(target));

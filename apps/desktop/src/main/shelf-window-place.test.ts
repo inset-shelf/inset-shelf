@@ -42,9 +42,19 @@ vi.mock("electron", () => {
 
     private visible = false;
 
-    constructor() {
+    constructor(options: Partial<Bounds>) {
       super();
       fake.window = this;
+      const { height, width, x, y } = options;
+
+      if (
+        height !== undefined &&
+        width !== undefined &&
+        x !== undefined &&
+        y !== undefined
+      ) {
+        this.state.bounds = { height, width, x, y };
+      }
     }
 
     emit(name: string): void {
@@ -131,8 +141,13 @@ const realPlatform = process.platform;
 /** A shelf window as it runs on `platform`, whose module reads the platform when it loads. */
 const shelfOn = async (
   platform: NodeJS.Platform,
-  rounding: number
-): Promise<{ shelf: ShelfWindow; held: boolean[] }> => {
+  rounding: number,
+  heldPlace: Rect<"screen"> | null = null
+): Promise<{
+  shelf: ShelfWindow;
+  held: boolean[];
+  places: (Rect<"screen"> | null)[];
+}> => {
   Object.defineProperty(process, "platform", { value: platform });
   fake.rounding = rounding;
   fake.bounds = { height: 600, width: 360, x: 0, y: 0 };
@@ -142,17 +157,23 @@ const shelfOn = async (
   const { createShelfWindow } = await import("./shelf-window");
 
   const shelf = createShelfWindow({
+    heldPlace,
     preload: "",
     url: "inset://app/shelf.html",
   });
 
   const held: boolean[] = [];
+  const places: (Rect<"screen"> | null)[] = [];
 
-  shelf.onHeldChanged((on) => {
-    held.push(on);
+  shelf.onHeldChanged((place) => {
+    places.push(place);
+
+    if (held.at(-1) !== (place !== null)) {
+      held.push(place !== null);
+    }
   });
 
-  return { held, shelf };
+  return { held, places, shelf };
 };
 
 /** The user drags the shelf's top edge to put it at (x, y). */
@@ -225,6 +246,31 @@ describe.each(PLATFORMS)("the shelf on %s", (_name, platform, rounding) => {
     expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(
       1440 + rounding
     );
+  });
+
+  it("tells where the shelf was left after each drag, and lets go on snap back", async () => {
+    const { places, shelf } = await shelfOn(platform, rounding);
+
+    shelf.show(editor);
+    drag(40, 60);
+    drag(80, 90);
+    shelf.snapBack(editor);
+
+    expect(places).toStrictEqual([
+      rect(40, 60, 340, 620),
+      rect(80, 90, 340, 620),
+      null,
+    ]);
+  });
+
+  it("opens where it was left when the app last ran", async () => {
+    const { shelf } = await shelfOn(platform, rounding, rect(40, 60, 360, 500));
+
+    expect(shelf.isHeld()).toBeTruthy();
+
+    shelf.show(editor);
+
+    expect(shelf.bounds()).toStrictEqual(rect(40, 60, 360, 500));
   });
 
   it("snaps back beside the window and docks again on the next show", async () => {
