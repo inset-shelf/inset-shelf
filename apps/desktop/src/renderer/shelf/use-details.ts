@@ -132,6 +132,8 @@ export const useDetails = ({
         document.activeElement.blur();
       }
 
+      // The word a double-click selected stays behind in the list, where Copy would take it instead of the item.
+      window.getSelection()?.removeAllRanges();
       openId.current = next;
       undoable.current = [];
       setStepsReset(null);

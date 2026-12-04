@@ -9,7 +9,8 @@ export interface ShelfKeyActions {
   readonly forward: (() => void) | null;
   readonly back: (() => void) | null;
   readonly toggleDone: (() => void) | null;
-  readonly edit: (() => void) | null;
+  /** Return: details from the list; in details, edits the words. */
+  readonly enter: (() => void) | null;
   readonly archive: (() => void) | null;
   readonly remove: (() => void) | null;
   /** Typing a character while the list has focus starts a note; null where nothing should start one. */
@@ -39,7 +40,7 @@ const isPrintable = (event: KeyboardEvent): boolean =>
  * A button, checkbox, link or disclosure inside a row: a step's checkbox, a window to
  * reopen, Details, ⋯. Return and Space press it, as anywhere else, and ⌫
  * never deletes the item from it. Only the buttons that stand for the row
- * itself (data-row-keys) keep Return to edit, Space to check off and ⌫ to
+ * itself (data-row-keys) keep Return to open details, Space to check off and ⌫ to
  * delete.
  */
 const isInlineControl = (target: EventTarget | null): boolean => {
@@ -96,7 +97,7 @@ const actionFor = (
     ["ArrowLeft", actions.back],
     ["Escape", actions.hide],
     [" ", actions.toggleDone],
-    ["Enter", actions.edit],
+    ["Enter", actions.enter],
     ["Backspace", actions.remove],
     ["Delete", actions.remove],
   ]);
@@ -125,7 +126,7 @@ const actionFor = (
 const detailsKeys = (actions: ShelfKeyActions): ShelfKeyActions => ({
   archive: actions.archive,
   back: actions.back,
-  edit: actions.edit,
+  enter: actions.enter,
   forward: null,
   hide: actions.hide,
   move: null,
