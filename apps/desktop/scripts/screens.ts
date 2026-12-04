@@ -21409,6 +21409,33 @@ const SCENES: readonly Scene[] = [
     page: "onboarding",
     platforms: ["windows"],
   },
+  ...(
+    [
+      ["Alt+CommandOrControl+K", " (Ctrl+Alt+K)", "rebound"],
+      [null, "", "removed"],
+    ] as const
+  ).map(([shortcutsKeys, hint, how]) => ({
+    // Keyboard Shortcuts' own keys rebound or removed: the message names the keys it has now, or none.
+    check: async (page: Page) =>
+      (await page
+        .getByRole("status")
+        .filter({ hasText: "isn’t available right now" })
+        .textContent()) ===
+      `Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts${hint}.`
+        ? null
+        : `the message must name Keyboard Shortcuts' keys as they are now (${how})`,
+    data: {
+      setup: {
+        capture: "unavailable",
+        captureKeys: "Control+Alt+Space",
+        shortcutsKeys,
+      },
+      view: captureKeysView("windows"),
+    },
+    name: `onboarding-capture-keys-unavailable-shortcuts-${how}`,
+    page: "onboarding",
+    platforms: ["windows"],
+  })),
   {
     // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.
     act: async (page) => {

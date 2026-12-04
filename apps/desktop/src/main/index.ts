@@ -3202,6 +3202,7 @@ const start = async (): Promise<void> => {
   // Setup's own choices. Open at Login is one login item with Settings, and both windows show each change.
   const setup = createShelfSetup({
     captureKeys: () => currentShortcuts().captureSelection,
+    shortcutsKeys: () => currentShortcuts().shortcuts,
     keyMonitor: () => {
       if (keysRunning) {
         return "running";

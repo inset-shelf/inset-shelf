@@ -152,8 +152,11 @@ export const CaptureKeys = ({
           {setup.capture === "unavailable" ? (
             <output className={NOTE}>
               {bindingText(keys, isMac)} isn’t available right now. Choose other
-              keys above, or set your own in Keyboard Shortcuts (
-              {isMac ? "⌘/" : "Ctrl+/"}).
+              keys above, or set your own in Keyboard Shortcuts
+              {setup.shortcutsKeys === null
+                ? ""
+                : ` (${bindingText(setup.shortcutsKeys, isMac)})`}
+              .
             </output>
           ) : null}
         </div>

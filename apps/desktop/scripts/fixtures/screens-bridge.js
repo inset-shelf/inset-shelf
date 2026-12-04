@@ -608,6 +608,7 @@ if (page === "onboarding") {
     captureKeys: "DoubleShift",
     openAtLogin: false,
     practiced: 0,
+    shortcutsKeys: "CommandOrControl+/",
     ...data.setup,
   };
 

@@ -119,6 +119,7 @@ const practicing = () => {
 
   const setup = createShelfSetup({
     captureKeys: () => "DoubleShift",
+    shortcutsKeys: () => "CommandOrControl+/",
     keyMonitor: () => "running",
     loginItem: createLoginItem(
       {

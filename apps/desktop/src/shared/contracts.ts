@@ -964,6 +964,8 @@ export interface SetupView {
   readonly capture: SetupCapture;
   /** How often the practice field caught the keys since they were chosen. */
   readonly practiced: number;
+  /** The keys that open Keyboard Shortcuts, as the user has them; null when removed. */
+  readonly shortcutsKeys: string | null;
 }
 
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */

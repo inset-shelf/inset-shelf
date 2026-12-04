@@ -175,6 +175,8 @@ export const createShelfSetup = (deps: {
   readonly loginItem: LoginItem;
   /** Save the selection's keys, as Keyboard Shortcuts has them now. */
   readonly captureKeys: () => string | null;
+  /** The keys that open Keyboard Shortcuts, as the user has them now. */
+  readonly shortcutsKeys: () => string | null;
   /** Keyboard Shortcuts' own save, with its checks: the keys may be refused. */
   readonly saveCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
   readonly keyMonitor: () => KeyMonitorState;
@@ -264,6 +266,7 @@ export const createShelfSetup = (deps: {
         captureKeys,
         openAtLogin: deps.loginItem.opensAtLogin(),
         practiced: caught?.keys === captureKeys ? caught.count : 0,
+        shortcutsKeys: deps.shortcutsKeys(),
       };
     },
   };

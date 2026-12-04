@@ -98,6 +98,7 @@ const setUp = (
 
   const setup = createShelfSetup({
     captureKeys: () => resolveShortcuts(shortcuts, mac).captureSelection,
+    shortcutsKeys: () => resolveShortcuts(shortcuts, mac).shortcuts,
     keyMonitor: () => keyMonitor,
     loginItem: createLoginItem(system.app, platform),
     onCaptureKeysPage: () => onPage,
@@ -308,6 +309,7 @@ describe(createShelfSetup, () => {
           captureKeys: "DoubleAlt",
           openAtLogin: true,
           practiced: 0,
+          shortcutsKeys: "CommandOrControl+/",
         },
         shortcuts: earlier,
         written: [],
@@ -468,6 +470,19 @@ describe(createShelfSetup, () => {
     expect(setup.view().practiced).toBe(1);
   });
 
+  it.each([
+    [{}, "CommandOrControl+/"],
+    [{ shortcuts: "Alt+CommandOrControl+K" }, "Alt+CommandOrControl+K"],
+    [{ shortcuts: null }, null],
+  ] as const)(
+    "names Keyboard Shortcuts' own keys as the user has them: %j",
+    (shortcuts, keys) => {
+      expect(setUp("win32", { shortcuts }).setup.view().shortcutsKeys).toBe(
+        keys
+      );
+    }
+  );
+
   it("forgets the keys it noticed once Keyboard Shortcuts changes them, even back again", () => {
     const { changeShortcuts, setup } = setUp("win32");
 
@@ -502,6 +517,7 @@ describe(createShelfSetup, () => {
 
     const setup = createShelfSetup({
       captureKeys: () => current().captureSelection,
+      shortcutsKeys: () => current().shortcuts,
       keyMonitor: () => "running",
       loginItem: createLoginItem(
         fakeSystem({ registered: false }).app,
