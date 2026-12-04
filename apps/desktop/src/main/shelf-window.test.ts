@@ -13,6 +13,27 @@ import type { ShelfController } from "./shelf-controller";
 import { createShelfWindow } from "./shelf-window";
 import type { ShelfWindow } from "./shelf-window";
 
+/** The options the shelf's checks read. */
+interface WindowOptions {
+  readonly minimizable?: boolean;
+  readonly skipTaskbar?: boolean;
+}
+
+interface FakeShelf {
+  readonly options: WindowOptions;
+  readonly isAlwaysOnTop: () => boolean;
+  readonly isMinimized: () => boolean;
+  readonly minimize: () => void;
+  readonly restore: () => void;
+}
+
+/** Every fake window made, newest last. */
+const windows = vi.hoisted(() => {
+  const made: FakeShelf[] = [];
+
+  return made;
+});
+
 // Electron's native side doesn't load under Node. Only it is faked: a window whose methods throw once it is destroyed, as Electron's do.
 // oxlint-disable-next-line anti-slop/no-module-mocking, vitest/prefer-import-in-mock -- createShelfWindow builds its own BrowserWindow, and the fake has only what it calls, not Electron's full types.
 vi.mock("electron", () => {
@@ -30,6 +51,16 @@ vi.mock("electron", () => {
 
     private dead = false;
     private visible = false;
+    private minimized = false;
+    private onTop = false;
+
+    readonly options: WindowOptions;
+
+    constructor(options: WindowOptions = {}) {
+      super();
+      this.options = options;
+      windows.push(this);
+    }
 
     destroy(): void {
       this.dead = true;
@@ -53,14 +84,33 @@ vi.mock("electron", () => {
       this.addEventListener(name, listener);
     }
 
+    isAlwaysOnTop(): boolean {
+      return this.onTop;
+    }
+
+    isMinimized(): boolean {
+      return this.minimized;
+    }
+
+    minimize(): void {
+      this.minimized = true;
+      this.dispatchEvent(new Event("minimize"));
+    }
+
+    restore(): void {
+      this.minimized = false;
+      this.dispatchEvent(new Event("restore"));
+    }
+
     isVisible(): boolean {
       this.alive();
 
       return this.visible;
     }
 
-    setAlwaysOnTop(): void {
+    setAlwaysOnTop(on: boolean): void {
       this.alive();
+      this.onTop = on;
     }
 
     setBounds(): void {
@@ -235,6 +285,85 @@ const shelfOnFullDisk = async () => {
     },
   };
 };
+
+/** A shelf window with the fake BrowserWindow it made. */
+const normalShelf = () => {
+  const shelf = createShelfWindow({
+    preload: "",
+    url: "inset://app/shelf.html",
+  });
+
+  const native = windows.at(-1);
+
+  if (native === undefined) {
+    throw new Error("No window was made");
+  }
+
+  const events: string[] = [];
+
+  shelf.onShown(() => {
+    events.push("shown");
+  });
+  shelf.onHidden(() => {
+    events.push("hidden");
+  });
+
+  return { events, native, shelf };
+};
+
+describe("the shelf as a normal window (#103)", () => {
+  it("has a taskbar entry, can be minimized and starts in normal stacking order", () => {
+    const { native } = normalShelf();
+
+    expect({
+      minimizable: native.options.minimizable,
+      onTop: native.isAlwaysOnTop(),
+      skipTaskbar: native.options.skipTaskbar,
+    }).toStrictEqual({ minimizable: true, onTop: false, skipTaskbar: false });
+  });
+
+  it("floats above other windows only while Float on Top is on", () => {
+    const { native, shelf } = normalShelf();
+
+    shelf.setFloatOnTop(true);
+    const on = native.isAlwaysOnTop();
+    shelf.setFloatOnTop(false);
+
+    expect([on, native.isAlwaysOnTop()]).toStrictEqual([true, false]);
+  });
+
+  it("counts as closed while minimized, and a shortcut or the tray restores it", () => {
+    const { events, native, shelf } = normalShelf();
+
+    shelf.show(null);
+    native.minimize();
+    const minimized = { bounds: shelf.bounds(), visible: shelf.isVisible() };
+    shelf.show(null);
+
+    expect({
+      events,
+      minimized,
+      restored: !native.isMinimized() && shelf.isVisible(),
+    }).toStrictEqual({
+      events: ["shown", "hidden", "shown"],
+      minimized: { bounds: null, visible: false },
+      restored: true,
+    });
+  });
+
+  it("says it is shown again when restored from the taskbar or the Dock", () => {
+    const { events, native, shelf } = normalShelf();
+
+    shelf.show(null);
+    native.minimize();
+    native.restore();
+
+    expect([events, shelf.isVisible()]).toStrictEqual([
+      ["shown", "hidden", "shown"],
+      true,
+    ]);
+  });
+});
 
 describe(createShelfWindow, () => {
   it.each([

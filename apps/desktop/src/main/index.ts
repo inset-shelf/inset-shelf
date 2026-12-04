@@ -813,7 +813,7 @@ const start = async (): Promise<void> => {
     save: store.save,
     setTimer,
     status: {
-      floatOnTop: true,
+      floatOnTop: false,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
