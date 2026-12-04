@@ -45,6 +45,7 @@ const actions: AppMenuActions = {
   openSettings: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
   setFloatOnTop: vi.fn<(on: boolean) => void>(),
+  snapBack: vi.fn<() => void>(),
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
@@ -59,6 +60,7 @@ const state: AppMenuState = {
   archiveFocused: false,
   doc,
   floatOnTop: true,
+  heldInPlace: false,
   keys: resolveShortcuts({}, true),
   setUpPermissions: true,
   update: { kind: "idle" },
@@ -350,4 +352,19 @@ describe(appMenuTemplate, () => {
       type: "checkbox",
     });
   });
+
+  it.each([false, true])(
+    "turns Window › Snap Back Beside Window on only for a dragged shelf (%s)",
+    (heldInPlace) => {
+      const [, entry] = submenu(
+        appMenuTemplate({ ...state, heldInPlace }, actions),
+        "Window"
+      );
+
+      expect(entry).toMatchObject({
+        enabled: heldInPlace,
+        label: "Snap Back Beside Window",
+      });
+    }
+  );
 });

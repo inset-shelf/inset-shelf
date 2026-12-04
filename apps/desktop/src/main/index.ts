@@ -814,6 +814,7 @@ const start = async (): Promise<void> => {
     setTimer,
     status: {
       floatOnTop: true,
+      heldInPlace: false,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
@@ -2996,6 +2997,16 @@ const start = async (): Promise<void> => {
     controller.setStatus({ floatOnTop: on });
   };
 
+  /** Snap Back Beside Window: the shelf the user dragged docks to the window it last opened beside. */
+  const snapBack = (): void => {
+    shelf.snapBack(lastTarget);
+  };
+
+  // The shelf's ⋯ and the Window menu offer Snap Back Beside Window once it is dragged.
+  shelf.onHeldChanged((held) => {
+    controller.setStatus({ heldInPlace: held });
+  });
+
   /**
    * Shows the shelf with the saved image, where it is when it shows already;
    * when Copy and Save could not copy, it says why there, and nothing for a
@@ -3929,6 +3940,7 @@ const start = async (): Promise<void> => {
         void pasteImage(bytes);
       },
       setFloatOnTop,
+      snapBack,
       showMeAround: () => {
         tutorial.showMeAround();
       },
@@ -4641,6 +4653,7 @@ const start = async (): Promise<void> => {
           item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
+      status.heldInPlace,
       updater.state(),
       currentShortcuts(),
       archiveWindow.isFocused(),
@@ -4659,6 +4672,7 @@ const start = async (): Promise<void> => {
             archiveFocused: archiveWindow.isFocused(),
             doc,
             floatOnTop: status.floatOnTop,
+            heldInPlace: status.heldInPlace,
             keys: currentShortcuts(),
             update: updater.state(),
             setUpPermissions: isMac,
@@ -4813,6 +4827,7 @@ const start = async (): Promise<void> => {
               controller.apply({ id, type: "selectSection" });
             },
             setFloatOnTop,
+            snapBack,
             openArchive: () => {
               openArchive();
             },

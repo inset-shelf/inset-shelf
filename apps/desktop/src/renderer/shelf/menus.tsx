@@ -650,12 +650,13 @@ const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
+  heldInPlace: boolean,
   keys: ShortcutMap,
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop), keys);
+    return shelfMenu(windowMenu(floatOnTop), keys, heldInPlace);
   }
 
   if (target.kind === "items") {
@@ -689,6 +690,7 @@ const entriesFor = (
 export const PointerMenu = ({
   doc,
   floatOnTop,
+  heldInPlace,
   isOpener,
   menu,
   onChoose,
@@ -698,6 +700,7 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
   readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
@@ -712,7 +715,15 @@ export const PointerMenu = ({
   const entries =
     menu === null
       ? null
-      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
+      : entriesFor(
+          menu.target,
+          doc,
+          floatOnTop,
+          heldInPlace,
+          keys,
+          editors,
+          chatLookups
+        );
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -792,10 +803,12 @@ export const PointerMenu = ({
 export const ShelfMenu = ({
   children,
   floatOnTop,
+  heldInPlace,
   onChoose,
 }: {
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
@@ -806,7 +819,7 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        entries={shelfMenu(windowMenu(floatOnTop), keys, heldInPlace)}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {

@@ -99,6 +99,32 @@ describe(shelfMenu, () => {
     });
   });
 
+  it.each([
+    ["macOS", null],
+    ["Windows", { floatOnTop: true }],
+  ] as const)(
+    "offers Snap Back Beside Window on %s only once the shelf is dragged",
+    (_system, windowMenu) => {
+      const held = shelfMenu(windowMenu, undefined, true);
+
+      expect(labels(shelfMenu(windowMenu))).not.toContain(
+        "Snap Back Beside Window"
+      );
+      expect(labels(held).slice(0, 6)).toStrictEqual([
+        "New Section",
+        "---",
+        "Archive",
+        "---",
+        "Snap Back Beside Window",
+        "---",
+      ]);
+      expect(held[4]).toMatchObject({
+        choice: { kind: "snapBack" },
+        enabled: true,
+      });
+    }
+  );
+
   it("opens the docs from Help on every system", () => {
     for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
       expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });

@@ -270,6 +270,7 @@ const setup = async (
     },
     status: {
       floatOnTop: true,
+      heldInPlace: false,
       keys: "granted",
       problem: null,
       quitPrompt: null,

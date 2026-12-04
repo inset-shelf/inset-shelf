@@ -1,5 +1,7 @@
 import {
   dockShelf,
+  draggedFrom,
+  keepInside,
   rect,
   SHELF_MIN_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
@@ -29,8 +31,16 @@ export interface ShelfWindow {
   readonly isFocused: () => boolean;
   /** Where the shelf is on screen, or null while it is hidden. */
   readonly bounds: () => Rectangle | null;
-  /** Docks to the given window, or opens at the right, centred, without one. */
+  /**
+   * Docks to the given window, or opens at the right, centred, without one.
+   * Once the user has dragged the shelf, it opens where they left it instead.
+   */
   readonly show: (target: Rect<"screen"> | null) => void;
+  /** The user dragged the shelf, so it opens where they left it until Snap Back Beside Window. */
+  readonly isHeld: () => boolean;
+  readonly onHeldChanged: (listener: (held: boolean) => void) => void;
+  /** Lets go of the place the user dragged the shelf to and, while it shows, docks it to `target` again. */
+  readonly snapBack: (target: Rect<"screen"> | null) => void;
   /** Hides and hands focus back to the app that was in front. */
   readonly hide: () => void;
   readonly onShown: (listener: (bounds: Rectangle) => void) => void;
@@ -82,6 +92,11 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let floating = true;
   let onShown: (bounds: Rectangle) => void = ignore;
   let onHidden: () => void = ignore;
+  let onHeldChanged: (held: boolean) => void = ignore;
+  /** Where Inset last put the window; a move away from it is the user's drag. */
+  let placed: Rect<"screen"> | null = null;
+  /** The user dragged the shelf: it opens where they left it, at the size they left it. */
+  let held = false;
 
   const window = new BrowserWindow({
     backgroundColor: ownsCorners ? "#00000000" : undefined,
@@ -114,6 +129,50 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     visibleOnFullScreen: true,
   });
   harden(window.webContents, "shelf");
+
+  const place = (bounds: Rectangle): void => {
+    const now = window.getBounds();
+
+    // Placing a window where it is already can still nudge it by a rounded pixel on Windows.
+    if (
+      bounds.x !== now.x ||
+      bounds.y !== now.y ||
+      bounds.width !== now.width ||
+      bounds.height !== now.height
+    ) {
+      window.setBounds(bounds);
+    }
+
+    placed = toRect(window.getBounds());
+  };
+
+  const setHeld = (on: boolean): void => {
+    if (held !== on) {
+      held = on;
+      onHeldChanged(on);
+    }
+  };
+
+  // Inset's own placing moves the window too: only a move away from where it put it is a drag.
+  window.on("moved", () => {
+    if (
+      window.isVisible() &&
+      placed !== null &&
+      draggedFrom(placed, toRect(window.getBounds()))
+    ) {
+      setHeld(true);
+    }
+  });
+
+  /** Where the shelf left by the user shows again: there, whole on a screen that is still connected. */
+  const heldPlace = (): Rectangle => {
+    const bounds = toRect(window.getBounds());
+
+    return keepInside(
+      bounds,
+      toRect(screen.getDisplayMatching(bounds).workArea)
+    );
+  };
 
   const hide = (): void => {
     if (!window.isVisible()) {
@@ -192,7 +251,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
         return;
       }
 
-      window.setBounds(placement(target));
+      place(held ? heldPlace() : placement(target));
 
       if (isMac) {
         app.show();
@@ -201,6 +260,17 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       window.show();
       window.focus();
       onShown(window.getBounds());
+    },
+    isHeld: () => held,
+    onHeldChanged: (listener) => {
+      onHeldChanged = listener;
+    },
+    snapBack: (target) => {
+      setHeld(false);
+
+      if (!window.isDestroyed() && window.isVisible()) {
+        place(placement(target));
+      }
     },
     webContents: window.webContents,
   };

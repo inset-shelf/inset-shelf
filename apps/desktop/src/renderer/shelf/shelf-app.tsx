@@ -205,13 +205,14 @@ const reveal = (id: ItemId): void => {
   });
 };
 
-/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top and Help. */
+/** The menu choices main carries out alone: Settings, Snap Back Beside Window, and where there is no menu bar, Float on Top and Help. */
 type MainChoice = Extract<
   MenuChoice,
   {
     readonly kind:
       | "openSettings"
       | "setFloatOnTop"
+      | "snapBack"
       | "openHelp"
       | "gettingStarted"
       | "showMeAround"
@@ -227,6 +228,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "openSettings",
   "setFloatOnTop",
   "showMeAround",
+  "snapBack",
   "whatsNew",
 ]);
 
@@ -242,6 +244,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "setFloatOnTop": {
       api.setFloatOnTop(choice.on);
+      break;
+    }
+
+    case "snapBack": {
+      api.snapBack();
       break;
     }
 
@@ -2338,7 +2345,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             }}
             query={query}
           />
-          <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
+          <ShelfMenu
+            floatOnTop={status.floatOnTop}
+            heldInPlace={status.heldInPlace}
+            onChoose={choose}
+          >
             <HeaderButton
               icon={MoreHorizontalIcon}
               label="More"
@@ -2503,6 +2514,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <PointerMenu
         doc={doc}
         floatOnTop={status.floatOnTop}
+        heldInPlace={status.heldInPlace}
         isOpener={isMenuOpener}
         menu={openMenu}
         onChoose={choose}
