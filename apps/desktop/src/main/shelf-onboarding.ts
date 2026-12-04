@@ -1,5 +1,6 @@
 import { access } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { OnboardingContract, SetupView } from "@shared/contracts";
 import type { Handlers } from "@shared/ipc";
@@ -71,17 +72,45 @@ const ranBefore = async (dataDir: string): Promise<boolean> => {
   return found.includes(true);
 };
 
+const WELCOME_SAVE_TRIES = 3;
+
+const WELCOME_SAVE_WAIT_MS = 100;
+
+/**
+ * Saves Welcome as setup's place, trying again a moment later when a save
+ * fails: until one holds, the files the shelf makes next would count as an
+ * earlier install at the next launch. Setup saves again when it shows.
+ */
+const keepWelcome = async (
+  store: OnboardingStore,
+  tries = WELCOME_SAVE_TRIES
+): Promise<void> => {
+  try {
+    await store.write(record("active", WELCOME));
+  } catch {
+    if (tries > 1) {
+      await sleep(WELCOME_SAVE_WAIT_MS);
+      await keepWelcome(store, tries - 1);
+    }
+  }
+};
+
 /**
  * Whether this is Inset Shelf's first run in this data folder. Decided
  * before any store makes its files, and kept in setup's record at once, so
  * a first launch that stops before setup shows still opens on Welcome next
- * time. A first run lasts until setup moves past Welcome.
+ * time. A first run lasts until setup moves past Welcome. A record this
+ * build can't read means setup ran here before, in another build.
  */
 export const firstRun = async (
   dataDir: string,
   store: OnboardingStore
 ): Promise<boolean> => {
   const saved = await store.read();
+
+  if (saved === "unreadable") {
+    return false;
+  }
 
   if (saved !== null) {
     return saved.status === "active" && saved.step.kind === "welcome";
@@ -91,11 +120,7 @@ export const firstRun = async (
     return false;
   }
 
-  try {
-    await store.write(record("active", WELCOME));
-  } catch {
-    // Setup writes its record again when it launches.
-  }
+  await keepWelcome(store);
 
   return true;
 };
