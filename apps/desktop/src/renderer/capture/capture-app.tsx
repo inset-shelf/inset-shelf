@@ -1,6 +1,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
   CaptureSubmitResult,
@@ -98,7 +99,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   // What main keeps aside when an action hides the window, to put back on its next open.
   const draft = () => ({
     attachments: attachments.map((attachment) => attachment.id),
-    details: detailsFilled ? details : null,
+    // Keeping bullets as note text goes with the words, though it fills no field.
+    details: detailsFilled || details.keepBullets === true ? details : null,
     keepSelection,
     section: noteSection,
     text: text.slice(0, TEXT_MAX),
@@ -505,6 +507,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         keepBullets={fields.keepBullets}
         note={text}
         onKeepBulletsChange={fields.handleKeepBulletsChange}
+        room={noteStepRoom(fields.details.steps)}
       />
 
       <ComposerDetails

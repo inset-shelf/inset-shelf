@@ -9,9 +9,10 @@ const lines = (n: number): string => (n === 1 ? "1 line" : `${n} lines`);
 /** What the hint says, or null when the note holds no line that could become a step. */
 export const noteStepsHint = (
   note: string,
-  keepBullets: boolean
+  keepBullets: boolean,
+  room?: number
 ): { readonly text: string; readonly toggle: string | null } | null => {
-  const { boxes, bullets } = countNoteSteps(note);
+  const { boxes, bullets } = countNoteSteps(note, room);
 
   if (boxes === 0 && bullets === 0) {
     return null;
@@ -46,14 +47,17 @@ export const NoteStepsHint = ({
   keepBullets,
   note,
   onKeepBulletsChange,
+  room,
 }: {
   readonly note: string;
+  /** How many steps the item has room for beside those in the Next Steps field. */
+  readonly room: number;
   readonly keepBullets: boolean;
   readonly onKeepBulletsChange: (keep: boolean) => void;
 }) => {
   const hint = useMemo(
-    () => noteStepsHint(note, keepBullets),
-    [note, keepBullets]
+    () => noteStepsHint(note, keepBullets, room),
+    [note, keepBullets, room]
   );
 
   if (hint === null) {

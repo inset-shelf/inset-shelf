@@ -25,6 +25,20 @@ const BOX = /^\\?\[(?<mark>[ Xx])\](?:\s+|$)/u;
 const FENCE = /^ {0,3}(?<marks>`{3,}|~{3,})/u;
 const ESCAPED = /\\(?<char>[!-/:-@[-`{-~])/gu;
 
+// A code span, whose backslashes are its own and stay.
+const CODE_SPAN = /(?<span>(?<ticks>`+)[^`]*?\k<ticks>)/u;
+
+/** Markdown's escapes taken off outside code spans. */
+const unescape = (text: string): string =>
+  text
+    .split(CODE_SPAN)
+    .map((part, index) =>
+      // split puts each span and its ticks between the parts around it.
+      index % 3 === 0 ? part.replaceAll(ESCAPED, "$<char>") : part
+    )
+    .filter((_part, index) => index % 3 !== 2)
+    .join("");
+
 /** One line read as a step, or null when it stays in the note. */
 const stepOf = (line: string, bullets: boolean): NoteStep | null => {
   const rest = BULLET.exec(line)?.groups?.rest;
@@ -40,9 +54,7 @@ const stepOf = (line: string, bullets: boolean): NoteStep | null => {
   }
 
   // The step shows as plain text, so Markdown's escapes come off.
-  const text = (box === null ? rest : rest.slice(box[0].length))
-    .replaceAll(ESCAPED, "$<char>")
-    .trim();
+  const text = unescape(box === null ? rest : rest.slice(box[0].length)).trim();
 
   // A long line would be cut short as a step, so it stays whole in the note.
   if (text === "" || text.length > STEP_TEXT_MAX) {
@@ -64,6 +76,28 @@ const closes = (line: string, marks: string): boolean => {
   );
 };
 
+/** The note's lines joined, with one blank line at most where steps came out; blank lines elsewhere stay. */
+const closeGaps = (lines: readonly (string | null)[]): string => {
+  const out: string[] = [];
+  let gap = false;
+
+  for (const line of lines) {
+    if (line === null) {
+      gap = true;
+    } else if (
+      // A blank line that would join one before the steps, or start the note, goes.
+      !gap ||
+      line.trim() !== "" ||
+      (out.at(-1) ?? "").trim() !== ""
+    ) {
+      gap = false;
+      out.push(line);
+    }
+  }
+
+  return out.join("\n").trim();
+};
+
 /**
  * Takes a new note's checklist lines out as Next Steps: `- [ ]` makes an
  * open step and `- [x]` a checked one; with `bullets`, a plain `- ` line
@@ -76,7 +110,8 @@ export const splitNoteSteps = (
   { bullets, room = STEPS_MAX }: SplitOptions
 ): SplitNote => {
   const lines = note.split(/\r?\n/u);
-  const kept: string[] = [];
+  // null where a step was taken out.
+  const kept: (string | null)[] = [];
   const steps: NoteStep[] = [];
   let fence: string | null = null;
 
@@ -109,16 +144,11 @@ export const splitNoteSteps = (
       kept.push(line);
     } else {
       steps.push(step);
+      kept.push(null);
     }
   }
 
-  return {
-    steps,
-    text: kept
-      .join("\n")
-      .replaceAll(/\n{3,}/gu, "\n\n")
-      .trim(),
-  };
+  return { steps, text: closeGaps(kept) };
 };
 
 /** Lines that would become steps: those with a box, and plain bullets. */
@@ -128,9 +158,12 @@ export interface NoteStepCount {
 }
 
 /** How many lines of `note` would become steps. */
-export const countNoteSteps = (note: string): NoteStepCount => {
-  const all = splitNoteSteps(note, { bullets: true }).steps.length;
-  const boxes = splitNoteSteps(note, { bullets: false }).steps.length;
+export const countNoteSteps = (
+  note: string,
+  room: number = STEPS_MAX
+): NoteStepCount => {
+  const all = splitNoteSteps(note, { bullets: true, room }).steps.length;
+  const boxes = splitNoteSteps(note, { bullets: false, room }).steps.length;
 
   return { boxes, bullets: all - boxes };
 };

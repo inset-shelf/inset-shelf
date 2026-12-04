@@ -18,11 +18,15 @@ const fieldSteps = (steps: readonly string[] | undefined): string[] =>
     .map((step) => step.trim().slice(0, STEP_TEXT_MAX))
     .filter((step) => step !== "");
 
+/** How many steps a note can still add beside the Next Steps field's. */
+export const noteStepRoom = (steps: readonly string[] | undefined): number =>
+  Math.max(0, STEPS_MAX - fieldSteps(steps).length);
+
 /**
  * A new note's words with its checklist lines taken out as Next Steps, ahead
  * of any in the Next Steps field. `needsWords`: the item has nothing else to
- * show (no pictures), so a note of checklist lines alone keeps its first line
- * as its words and the rest become steps.
+ * show (no pictures), so a note of checklist lines alone takes its first
+ * step's words as its own, and keeps every step, checked ones checked.
  */
 export const noteSteps = (
   note: string,
@@ -31,13 +35,13 @@ export const noteSteps = (
 ): { readonly text: string; readonly steps: readonly NoteStep[] } => {
   const split = splitNoteSteps(note, {
     bullets: keepBullets !== true,
-    room: Math.max(0, STEPS_MAX - fieldSteps(steps).length),
+    room: noteStepRoom(steps),
   });
 
-  const [first, ...rest] = split.steps;
+  const [first] = split.steps;
 
   return needsWords && split.text === "" && first !== undefined
-    ? { steps: rest, text: first.text }
+    ? { steps: split.steps, text: first.text }
     : split;
 };
 

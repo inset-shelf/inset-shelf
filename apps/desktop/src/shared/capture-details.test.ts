@@ -84,9 +84,16 @@ describe(noteSteps, () => {
     ).toStrictEqual({ steps: [{ done: false, text: "b" }], text: "- a" });
   });
 
-  it("names an item of steps alone after its first line when it needs words", () => {
+  it("names an item of steps alone after its first step, keeping every step when it needs words", () => {
     expect(noteSteps("- a\n- b", {}, { needsWords: true })).toStrictEqual({
-      steps: [{ done: false, text: "b" }],
+      steps: [
+        { done: false, text: "a" },
+        { done: false, text: "b" },
+      ],
+      text: "a",
+    });
+    expect(noteSteps("- [x] a", {}, { needsWords: true })).toStrictEqual({
+      steps: [{ done: true, text: "a" }],
       text: "a",
     });
     expect(noteSteps("- a", {}, { needsWords: false })).toStrictEqual({

@@ -1,4 +1,5 @@
 import { cn } from "@inset/ui/lib/utils";
+import { noteStepRoom } from "@shared/capture-details";
 import type {
   AddMenuShortcuts,
   ComposerAttachResult,
@@ -270,6 +271,8 @@ export const Composer = ({
     ) {
       onSubmit(markdown, from?.seq);
       setText("");
+      // The next note starts afresh, its bullets becoming steps again.
+      fields.handleKeepBulletsChange(false);
 
       return;
     }
@@ -405,6 +408,7 @@ export const Composer = ({
           keepBullets={fields.keepBullets}
           note={text}
           onKeepBulletsChange={fields.handleKeepBulletsChange}
+          room={noteStepRoom(fields.details.steps)}
         />
         {fields.shown ? (
           <div className="px-1">

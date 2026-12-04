@@ -81,3 +81,22 @@ describe(countNoteSteps, () => {
     });
   });
 });
+
+describe("splitNoteSteps keeping what is not a step", () => {
+  it("keeps blank lines inside fenced code exactly", () => {
+    const code = "```\na\n\n\nb\n```";
+
+    expect(
+      splitNoteSteps(`${code}\n\n- [ ] x\n\nafter`, { bullets: true })
+    ).toStrictEqual({
+      steps: [{ done: false, text: "x" }],
+      text: `${code}\n\nafter`,
+    });
+  });
+
+  it("keeps a code span's backslashes while taking escapes off elsewhere", () => {
+    expect(
+      splitNoteSteps("- run \\_ `\\.` now", { bullets: true }).steps
+    ).toStrictEqual([{ done: false, text: "run _ `\\.` now" }]);
+  });
+});
