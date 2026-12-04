@@ -544,7 +544,8 @@ const Editor = ({
    * A toolbar button clicked with the pointer gives focus back to the page,
    * so Space pans rather than pressing it again. A key's click has no
    * detail: a button reached with Tab keeps focus. Swatches never take
-   * focus, so open words keep theirs.
+   * focus, so open words keep theirs. It runs before the click does, so a
+   * picker the click opens never sees focus leave it.
    */
   useEffect(() => {
     const giveKeysBack = (event: globalThis.MouseEvent): void => {
@@ -559,10 +560,10 @@ const Editor = ({
       }
     };
 
-    document.addEventListener("click", giveKeysBack);
+    document.addEventListener("click", giveKeysBack, true);
 
     return () => {
-      document.removeEventListener("click", giveKeysBack);
+      document.removeEventListener("click", giveKeysBack, true);
     };
   }, [pageRef]);
 

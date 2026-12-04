@@ -23320,7 +23320,7 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Review: opening one picker while the other is open leaves the new one open and the box and words selected: a click on Text Size with the strokes open from the keyboard, a click on Stroke Width with the sizes open, and Tab and Space on Text Size with the strokes open.
+    // Review: opening one picker while the other is open leaves the new one open and the box and words selected: a click on Text Size with the strokes open from the keyboard, a click on Stroke Width with the sizes open, Tab and Space on Text Size with the strokes open, and the strokes from the custom colour and back.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -23407,13 +23407,39 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("Escape");
       colour.changes = (await dirtyReports(page)) - reports;
 
-      return isDeepStrictEqual(colour, {
-        changes: 0,
-        opened: { focused: "Color", open: ["Custom Colour"], selected: 2 },
-        strokes: { focused: "Bold", open: ["Stroke Width"], selected: 2 },
+      if (
+        !isDeepStrictEqual(colour, {
+          changes: 0,
+          opened: { focused: "Color", open: ["Custom Colour"], selected: 2 },
+          strokes: { focused: "Bold", open: ["Stroke Width"], selected: 2 },
+        })
+      ) {
+        return `switching with the custom colour left ${JSON.stringify(colour)}`;
+      }
+
+      // Back from the colour: a click on Stroke Width closes it, as any click away does, and leaves focus on Custom Colour; the next click opens the strokes, and they stay open as the page takes focus back.
+      await click("Custom Colour");
+
+      const strokeButton = await page
+        .locator('[aria-label="Stroke Width: Bold"]')
+        .boundingBox();
+
+      await page.mouse.click(
+        (strokeButton?.x ?? 0) + 8,
+        (strokeButton?.y ?? 0) + 8
+      );
+
+      const back = {
+        away: await shown(),
+        strokes: await click("Stroke Width: Bold"),
+      };
+
+      return isDeepStrictEqual(back, {
+        away: { focused: "Custom Colour", open: [], selected: 2 },
+        strokes: { focused: "Pins", open: ["Stroke Width"], selected: 2 },
       })
         ? null
-        : `switching with the custom colour left ${JSON.stringify(colour)}`;
+        : `switching back from the custom colour left ${JSON.stringify(back)}`;
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-pickers-switch",
