@@ -6,9 +6,12 @@ import { isMac } from "@/shared/platform";
 
 /** Done's Open at Login switch: it shows the login item as it is, and changes it only when clicked. */
 export const OpenAtLogin = ({
+  disabled,
   on,
   onChange,
 }: {
+  /** The login item is being read again. */
+  readonly disabled: boolean;
   readonly on: boolean;
   readonly onChange: (on: boolean) => void;
 }) => {
@@ -23,7 +26,12 @@ export const OpenAtLogin = ({
           change this in Settings.
         </p>
       </div>
-      <Switch checked={on} id={id} onCheckedChange={onChange} />
+      <Switch
+        checked={on}
+        disabled={disabled}
+        id={id}
+        onCheckedChange={onChange}
+      />
     </div>
   );
 };
