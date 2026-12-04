@@ -1,4 +1,4 @@
-import { SectionIdSchema } from "@shared/shelf";
+import { SectionIdSchema, WindowIdSchema } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nextStash, stashedDraft } from "./capture-stash";
@@ -170,6 +170,50 @@ describe("a stash with a source and linked windows", () => {
       selection: null,
       source: null,
       text: "Note",
+    });
+  });
+});
+
+describe("a stash put aside again after a screenshot", () => {
+  it("keeps the source and the linked windows beside the new picture", () => {
+    const shot = { heightPx: 2, id: "shot", thumbUrl: "data:", widthPx: 3 };
+    const source = { app: "Safari", title: "Docs" };
+
+    const linked = {
+      description: "Spec",
+      id: WindowIdSchema.parse(crypto.randomUUID()),
+    };
+
+    const draft = page({
+      attachments: ["shot"],
+      keepSelection: false,
+      windows: [linked],
+    });
+
+    const before = nextStash(null, {
+      draft,
+      fromStash: false,
+      selection: null,
+      source,
+      windows: [linked],
+    });
+
+    expect(
+      nextStash(before, {
+        attachments: [shot],
+        draft,
+        fromStash: false,
+        selection: null,
+        source,
+        windows: [linked],
+      })
+    ).toStrictEqual({
+      attachments: [shot],
+      details: null,
+      selection: null,
+      source,
+      text: "",
+      windows: [linked],
     });
   });
 });

@@ -2179,6 +2179,8 @@ const start = async (): Promise<void> => {
       draft,
       fromStash: asking.fromStash,
       selection: asking.selection,
+      source: asking.source,
+      windows: keptWindows(asking.windows, draft.windows),
     });
 
     // A capture someone opened meanwhile stays; the picture waits in the stash for the next open.
@@ -2997,9 +2999,18 @@ const start = async (): Promise<void> => {
   ): Promise<ActionResult> => {
     setPickerView({ linking: true });
 
+    // What this Link is for, as the picker was opened: a Cancel or a newer opening meanwhile leaves the result unused.
+    const opening = pickerView.seq;
+    const forCapture = pickerCapture;
+    const forItem = pickerTarget;
+
     try {
       const captured = await linker.capture(ids);
       const windows = captured.map(({ window }) => window);
+
+      if (pickerView.seq !== opening || !picker.isVisible()) {
+        return { message: "", ok: false };
+      }
 
       if (windows.length === 0) {
         setPickerView({ linking: false });
@@ -3010,13 +3021,12 @@ const start = async (): Promise<void> => {
         };
       }
 
-      const target =
-        pickerTarget === null ? undefined : controller.item(pickerTarget);
+      const target = forItem === null ? undefined : controller.item(forItem);
 
-      if (pickerCapture !== null) {
+      if (forCapture !== null) {
         const capture = pendingCapture;
 
-        if (capture?.seq !== pickerCapture) {
+        if (capture?.seq !== forCapture) {
           picker.close();
 
           return {
@@ -3034,16 +3044,26 @@ const start = async (): Promise<void> => {
 
         const room = WINDOWS_MAX - capture.windows.length;
 
+        if (captured.length > room) {
+          setPickerView({ linking: false });
+
+          return {
+            message:
+              room <= 0
+                ? `A note links at most ${WINDOWS_MAX} windows.`
+                : `A note links at most ${WINDOWS_MAX} windows: pick ${room} or fewer.`,
+            ok: false,
+          };
+        }
+
         pendingCapture = {
           ...capture,
           windows: [
             ...capture.windows,
-            ...captured
-              .slice(0, Math.max(0, room))
-              .map(({ candidate, window }) => ({
-                thumbUrl: thumbs.get(candidate) ?? "",
-                window,
-              })),
+            ...captured.map(({ candidate, window }) => ({
+              thumbUrl: thumbs.get(candidate) ?? "",
+              window,
+            })),
           ],
         };
         captureWindow.update(captureViewFor(pendingCapture));
@@ -4572,8 +4592,13 @@ const start = async (): Promise<void> => {
         }
       },
       // Link Window…: the picker opens over Quick Capture, which keeps its draft; the windows join this note.
-      newWindowLink: ({ seq }) => {
+      newWindowLink: ({ draft, seq }) => {
         if (pendingCapture?.seq === seq) {
+          // Windows removed in the page free their places before more are picked.
+          pendingCapture = {
+            ...pendingCapture,
+            windows: keptWindows(pendingCapture.windows, draft.windows),
+          };
           openPicker(null, { frontId: pendingCapture.frontId, seq });
         }
       },
@@ -4588,7 +4613,11 @@ const start = async (): Promise<void> => {
           (draft.attachments ?? []).length > 0 ||
           (draft.section ?? null) !== null ||
           (draft.windows ?? []).length > 0 ||
-          (draft.keepSelection && pendingCapture.selection !== null)
+          (draft.keepSelection && pendingCapture.selection !== null) ||
+          // Words written beside a kept source stay with it: the shelf's note field would save them without.
+          (draft.keepSource !== false &&
+            pendingCapture.source !== null &&
+            draft.text.trim() !== "")
         ) {
           void showShelf();
 
