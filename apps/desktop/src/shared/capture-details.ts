@@ -1,3 +1,5 @@
+import { splitNoteSteps } from "./note-steps";
+import type { NoteStep } from "./note-steps";
 import { DESCRIPTION_MAX, STEP_TEXT_MAX, STEPS_MAX } from "./shelf";
 import type { ItemId, ShelfOp, Step } from "./shelf";
 
@@ -6,7 +8,38 @@ export interface CaptureDetails {
   readonly description?: string | undefined;
   readonly steps?: readonly string[] | undefined;
   readonly due?: string | null | undefined;
+  /** Plain `- ` bullets in the note stay note text; checkbox lines still become steps. */
+  readonly keepBullets?: boolean | undefined;
 }
+
+/** The Next Steps field's filled lines, trimmed. */
+const fieldSteps = (steps: readonly string[] | undefined): string[] =>
+  (steps ?? [])
+    .map((step) => step.trim().slice(0, STEP_TEXT_MAX))
+    .filter((step) => step !== "");
+
+/**
+ * A new note's words with its checklist lines taken out as Next Steps, ahead
+ * of any in the Next Steps field. `needsWords`: the item has nothing else to
+ * show (no pictures), so a note of checklist lines alone keeps its first line
+ * as its words and the rest become steps.
+ */
+export const noteSteps = (
+  note: string,
+  { keepBullets, steps }: CaptureDetails,
+  { needsWords }: { readonly needsWords: boolean }
+): { readonly text: string; readonly steps: readonly NoteStep[] } => {
+  const split = splitNoteSteps(note, {
+    bullets: keepBullets !== true,
+    room: Math.max(0, STEPS_MAX - fieldSteps(steps).length),
+  });
+
+  const [first, ...rest] = split.steps;
+
+  return needsWords && split.text === "" && first !== undefined
+    ? { steps: rest, text: first.text }
+    : split;
+};
 
 /** A selection's typed note stays its description; an explicit Description follows after a blank line. */
 export const mergeDescription = (note: string, explicit: string): string => {
@@ -18,11 +51,15 @@ export const mergeDescription = (note: string, explicit: string): string => {
   ).slice(0, DESCRIPTION_MAX);
 };
 
-/** Ops for the filled details of a new item; empty fields add nothing. `newId` makes each step's id. */
+/**
+ * Ops for the filled details of a new item; empty fields add nothing. `newId` makes each step's id.
+ * `fromNote`: steps read from the note's checklist lines, which come first.
+ */
 export const detailOps = (
   id: ItemId,
   { description, due, steps }: CaptureDetails,
-  newId: () => string
+  newId: () => string,
+  fromNote: readonly NoteStep[] = []
 ): readonly ShelfOp[] => {
   const ops: ShelfOp[] = [];
   const text = (description ?? "").trim();
@@ -35,11 +72,12 @@ export const detailOps = (
     });
   }
 
-  const list: Step[] = (steps ?? [])
-    .map((step) => step.trim().slice(0, STEP_TEXT_MAX))
-    .filter((step) => step !== "")
+  const list: Step[] = [
+    ...fromNote,
+    ...fieldSteps(steps).map((step) => ({ done: false, text: step })),
+  ]
     .slice(0, STEPS_MAX)
-    .map((step) => ({ done: false, id: newId(), text: step }));
+    .map((step) => ({ done: step.done, id: newId(), text: step.text }));
 
   if (list.length > 0) {
     ops.push({ id, steps: list, type: "setSteps" });

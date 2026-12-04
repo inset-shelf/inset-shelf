@@ -228,6 +228,7 @@ const tutorialMethods = {
 const CaptureDetailsFields = {
   description: z.string().max(DESCRIPTION_MAX).optional(),
   due: DueSchema.nullable().optional(),
+  keepBullets: z.boolean().optional(),
   steps: z
     .array(z.string().max(STEP_TEXT_MAX))
     .max(STEPS_MAX)

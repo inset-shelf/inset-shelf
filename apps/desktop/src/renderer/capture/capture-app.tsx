@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/tooltip";
 import { addFiles, captureBridge } from "@/shared/bridge";
 import { ComposerDetails } from "@/shared/composer-details";
+import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
@@ -498,6 +499,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         shortcuts={view.shortcuts}
         submitting={submitting}
         text={text}
+      />
+
+      <NoteStepsHint
+        keepBullets={fields.keepBullets}
+        note={text}
+        onKeepBulletsChange={fields.handleKeepBulletsChange}
       />
 
       <ComposerDetails
