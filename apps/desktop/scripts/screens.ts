@@ -17286,6 +17286,85 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
   }
 );
 
+/** Tabs on until `target` has the keyboard, as a person tabbing through the shelf does; nothing is selected on the way. */
+const tabOnto = async (page: Page, target: Locator): Promise<void> => {
+  for (let tab = 0; tab < 60; tab += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    if (await target.evaluate((element) => element === document.activeElement)) {
+      return;
+    }
+  }
+
+  throw new Error("Tab never reached the control");
+};
+
+/** Item `n`'s details show after one Return, editing nothing. */
+const returnOpened = async (page: Page, n: number): Promise<string | null> => {
+  const shown = await page.evaluate(() => ({
+    details: document.querySelector("[data-details]") !== null,
+    editing: document.querySelector("[aria-label='Edit item']") !== null,
+  }));
+
+  const selected = await item(page, n).getAttribute("aria-current");
+
+  if (!shown.details || selected !== "true") {
+    return `one Return on item ${n}'s row didn't open its details: details ${shown.details ? "show another item" : "stayed closed"}`;
+  }
+
+  return shown.editing ? "Return started an edit" : null;
+};
+
+/** Whether `text` fades where its row cuts it: a mask on it or a box around it, up to its row. */
+const fadesAtCut = async (text: Locator): Promise<boolean> =>
+  await text.evaluate((element) => {
+    const row = element.closest("li");
+
+    for (
+      let up: Element | null = element;
+      up !== null && up !== row;
+      up = up.parentElement
+    ) {
+      if (getComputedStyle(up).maskImage !== "none") {
+        return true;
+      }
+    }
+
+    return false;
+  });
+
+const CUT_NAME =
+  "Bildschirmfoto der Anmeldeseite mit dem neuen Hinweis zur Anmeldung in zwei Schritten, aufgenommen vor der Freigabe. ".repeat(
+    2
+  );
+
+/** A note of fourteen lines, four over an open row's cap, and a picture without words whose name runs past a name's cap: the open row cuts each, with Show more. */
+const CUT_DOC = {
+  ...STRESS_DOC,
+  items: [
+    {
+      ...base(728, 30, STRESS_A),
+      html: null,
+      links: [],
+      text: Array.from(
+        { length: 14 },
+        (_, line) => `Zeile ${line + 1} der Notiz`
+      ).join("\n"),
+      via: "typed",
+    },
+    {
+      ...base(729, 20, STRESS_A),
+      ...cameWith(""),
+      attachments: [
+        heldPicture({ image: LOGIN, n: 729, name: CUT_NAME.trim() }),
+      ],
+      via: "screenshot",
+    },
+  ],
+};
+
 const SCENES: readonly Scene[] = [
   {
     act: async (page) => {
@@ -18918,6 +18997,93 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-details-step-removed",
+    page: "shelf",
+  },
+  {
+    // Edit from details' More on the item they show types its words there, and an Undo still on screen puts back the step removed before.
+    act: async (page) => {
+      await details(page, 14);
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await page
+        .locator("[data-details-view]")
+        .getByRole("button", { exact: true, name: "More" })
+        .click();
+      await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
+      await page
+        .locator("[data-details]")
+        .getByRole("textbox", { name: "Edit item" })
+        .waitFor();
+      await page.getByRole("button", { exact: true, name: "Undo" }).click();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const steps = await page
+        .getByRole("textbox", { name: /^Step /u })
+        .count();
+
+      return steps === 3
+        ? null
+        : `Undo after More › Edit in details left ${steps} steps, not the 3 it had before the removal`;
+    },
+    data: { view: shelfView() },
+    name: "edit-in-details-keeps-undo",
+    page: "shelf",
+  },
+  {
+    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once.
+    act: async (page) => {
+      await tabOnto(page, item(page, 1100).locator("[data-row-words]"));
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await returnOpened(page, 1100),
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "return-opens-closed-text",
+    page: "shelf",
+  },
+  {
+    // With another item open, Return on a closed screenshot's picture Tab reached opens that screenshot's details, not the open item's.
+    act: async (page) => {
+      await select(page, 1100);
+      await tabOnto(page, preview(page, 1102));
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await returnOpened(page, 1102),
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "return-opens-other-preview",
+    page: "shelf",
+  },
+  {
+    // Read, an open row's long note and the long name standing in for a picture's words fade where Show more cuts them.
+    act: async (page) => {
+      await select(page, 728);
+      await item(page, 728)
+        .getByRole("button", { name: "Show more of the text" })
+        .waitFor();
+    },
+    check: async (page) => {
+      const note = await fadesAtCut(
+        item(page, 728).getByText("Zeile 1 der Notiz").first()
+      );
+
+      await select(page, 729);
+      await item(page, 729)
+        .getByRole("button", { name: "Show more of the name" })
+        .waitFor();
+
+      const name = await fadesAtCut(
+        item(page, 729).getByText(CUT_NAME.slice(0, 40)).first()
+      );
+
+      return note && name
+        ? null
+        : `${note ? "" : "the open row's long note doesn't fade at its cut; "}${name ? "" : "the open row's long stand-in name doesn't fade at its cut"}`;
+    },
+    data: { view: shelfView(CUT_DOC) },
+    name: "read-row-cut-fades",
     page: "shelf",
   },
   {
