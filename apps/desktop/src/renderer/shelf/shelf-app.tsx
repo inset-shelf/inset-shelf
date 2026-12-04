@@ -1037,6 +1037,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A capture asks main to show its item. A screenshot's leaves open details as they are: its notice offers Show.
   if (focus !== null && focus.seq !== handledFocus) {
     setHandledFocus(focus.seq);
+    // An open palette would cover the item main brings forward.
+    setPaletteOpen(false);
 
     if (focus.keepDetails !== true || !inDetails) {
       showItem(focus);
@@ -1741,6 +1743,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** Opens the palette; dismissed, it gives focus back to where it was, or to the control a menu opened from. */
   const openPalette = (): void => {
+    // Reopened while it fades out, the palette never says it closed: what it was closed for runs now.
+    if (paletteChoice.current !== null) {
+      settlePalette();
+    }
+
     const active = document.activeElement;
 
     // From a menu entry, focus goes back to what opened the menu: ⋯, or the row a right-click opened it on.
@@ -1780,7 +1787,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     focusRowLater(id);
   };
 
-  const onPaletteClosed = (): void => {
+  /** Runs what the palette was closed for, or gives focus back when it was dismissed. */
+  const settlePalette = (): void => {
     const choice = paletteChoice.current;
 
     paletteChoice.current = null;
@@ -2638,7 +2646,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         home={view.home ?? null}
         now={now}
         onChoose={closePalette}
-        onClosed={onPaletteClosed}
+        onClosed={settlePalette}
         onOpenChange={setPaletteOpen}
         open={paletteOpen}
       />

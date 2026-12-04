@@ -20562,6 +20562,24 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // Main brings an item forward, as after a capture: the palette closes so it doesn't cover it.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...shelfView(), focus: { id: uuid(ENTRY_A), seq: 1 } })})`
+      );
+      await paletteClosed(page);
+
+      return (await selectedRow(page)) === uuid(ENTRY_A)
+        ? null
+        : "the item main brought forward isn't selected";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-main-focus",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     check: paletteFromMenuCheck,
     data: { view: shelfView() },
     name: "shelf-palette-from-menu",
