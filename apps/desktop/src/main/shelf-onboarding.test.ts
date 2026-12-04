@@ -652,7 +652,7 @@ describe(firstRun, () => {
       const newer = `${JSON.stringify(
         {
           status: "active",
-          step: { id: "capture-keys", kind: "app" },
+          step: { id: "notYetHere", kind: "app" },
           version: 2,
         },
         null,
