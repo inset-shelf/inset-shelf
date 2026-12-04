@@ -1480,6 +1480,7 @@ const RowView = (props: RowViewProps) => {
   const [descriptionLines, setDescriptionLines] = useState(0);
   const lastFocused = useRef<EventTarget | null>(null);
   const wasSelected = useRef(selected);
+  const wasDone = useRef(item.done);
   const home = use(HomeFolder);
 
   useRevealOnOpen(rowRef, selected && !editing);
@@ -1499,6 +1500,24 @@ const RowView = (props: RowViewProps) => {
         document.activeElement === document.body)
     ) {
       focusRowOrSearch(rowRef.current);
+    }
+  });
+
+  // Checked off or opened again, the row moves between its section's open list and its Done row's, which takes the keyboard out of it: the keyboard comes back where it was.
+  useLayoutEffect(() => {
+    const moved = item.done !== wasDone.current;
+    const last = lastFocused.current;
+
+    wasDone.current = item.done;
+
+    if (
+      moved &&
+      last instanceof HTMLElement &&
+      rowRef.current?.contains(last) === true &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    ) {
+      last.focus({ preventScroll: true });
     }
   });
 

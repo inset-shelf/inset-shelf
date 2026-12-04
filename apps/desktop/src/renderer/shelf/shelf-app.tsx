@@ -30,6 +30,7 @@ import {
 } from "@shared/shelf";
 import type {
   AttachmentId,
+  ItemGroup,
   ItemId,
   SectionId,
   ShelfItem,
@@ -81,6 +82,8 @@ import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
+import { sectionRows, shownRows, useReopen } from "./done-row";
+import type { SectionRows } from "./done-row";
 import { liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
@@ -102,6 +105,7 @@ import {
   withDueFilter,
 } from "./search-bar";
 import {
+  DoneRow,
   SectionHeader,
   SectionNameField,
   useCollapsedSections,
@@ -431,7 +435,7 @@ const nextShelfToastId = (prefix: string): string => {
 };
 
 interface ShelfUndoEntry {
-  readonly kind: "archive" | "delete";
+  readonly kind: "archive" | "delete" | "done";
   readonly ids: readonly ItemId[];
   readonly toastId: string;
 }
@@ -567,17 +571,6 @@ const copyList = async (list: readonly ShelfItem[]): Promise<void> => {
         ? "Copied as a list"
         : `Copied ${list.length} items as a list`
     );
-  }
-};
-
-/** Checks them all off, or, when all are done, unchecks them all. */
-const toggleMany = (list: readonly ShelfItem[]): void => {
-  const done = !list.every((item) => item.done);
-
-  for (const item of list) {
-    if (item.done !== done) {
-      apply({ id: item.id, type: "toggleDone" });
-    }
   }
 };
 
@@ -742,8 +735,36 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const firstRun =
     !searching && doc.items.length === 0 && doc.sections.length === 1;
 
+  const reopen = useReopen(doc.items, apply);
+
+  // Each section's checked items fold under its Done row, which starts folded.
+  const [openDone, setOpenDone] = useState<ReadonlySet<SectionId>>(
+    () => new Set()
+  );
+
+  const setDoneOpen = (id: SectionId, open: boolean): void => {
+    setOpenDone((current) => {
+      if (current.has(id) === open) {
+        return current;
+      }
+
+      const next = new Set(current);
+
+      if (open) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+
+      return next;
+    });
+  };
+
+  const rowsOf = (group: ItemGroup): SectionRows =>
+    sectionRows(group.items, openDone.has(group.section.id), searching);
+
   const items = groups.flatMap((group) =>
-    isOpen(group.section.id) ? group.items : []
+    isOpen(group.section.id) ? shownRows(rowsOf(group)) : []
   );
 
   // ↑ and ↓ walk the items in the order they are shown, across sections.
@@ -989,6 +1010,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     if (item !== undefined) {
       setOpen(item.sectionId, true);
+
+      if (item.done) {
+        setDoneOpen(item.sectionId, true);
+      }
     }
 
     // A search left on from before would hide it.
@@ -1062,6 +1087,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   };
 
   const closeDetails = (): void => {
+    // Back on a checked item's row, under its Done row.
+    if (detailsItem?.done === true) {
+      setDoneOpen(detailsItem.sectionId, true);
+    }
+
     setEditingId(null);
     details.close();
   };
@@ -1331,6 +1361,92 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     });
   };
 
+  /** Undo on a check-off: the items open again, and their toast closes. */
+  const undoDone = (list: readonly ItemId[], toastId: string): void => {
+    reopen(list);
+    setUndoStack((current) =>
+      current.filter((entry) => entry.toastId !== toastId)
+    );
+    toast.dismiss(toastId);
+  };
+
+  /**
+   * Checks items off, or opens them again. A check-off offers Undo, and the
+   * items it folds away under a folded Done row leave the selection and the
+   * picks, as an archive's do.
+   */
+  const setDone = (list: readonly ShelfItem[], done: boolean): void => {
+    const changed = list.filter((item) => item.done !== done);
+
+    for (const item of changed) {
+      apply({ id: item.id, type: "toggleDone" });
+    }
+
+    const [first] = changed;
+
+    if (!done || first === undefined) {
+      return;
+    }
+
+    const checked = changed.map((item) => item.id);
+
+    const hidden = changed.flatMap((item) =>
+      searching || openDone.has(item.sectionId) ? [] : [item.id]
+    );
+
+    if (!inDetails && selectedId !== null && hidden.includes(selectedId)) {
+      selectAfterRemoval(hidden);
+    }
+
+    setPicked((current) => current.filter((id) => !hidden.includes(id)));
+
+    const toastId = nextShelfToastId("done");
+
+    setUndoStack((current) =>
+      [...current, { ids: checked, kind: "done" as const, toastId }].slice(
+        -UNDO_MAX
+      )
+    );
+
+    toast(
+      changed.length === 1 ? (
+        <UndoLine said="Checked off">
+          <Excerpt item={first} />
+        </UndoLine>
+      ) : (
+        `Checked off ${itemCount(changed.length)}`
+      ),
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            undoDone(checked, toastId);
+          },
+        },
+        duration: UNDO_VISIBLE_MS,
+        id: toastId,
+        onAutoClose: () => {
+          setUndoStack((current) =>
+            current.filter((entry) => entry.toastId !== toastId)
+          );
+        },
+      }
+    );
+  };
+
+  const toggleDone = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item !== undefined) {
+      setDone([item], !item.done);
+    }
+  };
+
+  /** Checks them all off, or, when all are done, opens them all again. */
+  const toggleMany = (list: readonly ShelfItem[]): void => {
+    setDone(list, !list.every((item) => item.done));
+  };
+
   /** Each deletion gets its own toast, and its Undo puts back that item. */
   const remove = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
@@ -1470,6 +1586,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     if (last.kind === "archive") {
       undoArchive(last.ids, last.toastId);
+    } else if (last.kind === "done") {
+      undoDone(last.ids, last.toastId);
     } else {
       for (const id of last.ids) {
         apply({ id, type: "undoRemove" });
@@ -1578,9 +1696,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       removeMany(list.map((item) => item.id));
     }),
     startNote: focusComposer,
-    toggleDone: onChosen((id) => {
-      apply({ id, type: "toggleDone" });
-    }, toggleMany),
+    toggleDone: onChosen(toggleDone, toggleMany),
   };
 
   useShelfKeys(
@@ -1698,7 +1814,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "toggleDone": {
-        apply({ id: choice.id, type: "toggleDone" });
+        toggleDone(choice.id);
         break;
       }
 
@@ -1865,7 +1981,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         remove(id);
       },
       toggleDone: () => {
-        apply({ id, type: "toggleDone" });
+        toggleDone(id);
       },
     };
 
@@ -2228,9 +2344,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     stopEditing: () => {
       setEditingId(null);
     },
-    toggle: (id) => {
-      apply({ id, type: "toggleDone" });
-    },
+    toggle: toggleDone,
     toggleStep: (id, step) => {
       apply({ id, stepId: step.id, type: "toggleStep" });
     },
@@ -2412,6 +2526,24 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           {firstRun ? <EmptyShelf /> : null}
           {(firstRun ? [] : groups).map((group) => {
             const open = isOpen(group.section.id);
+            const rows = rowsOf(group);
+
+            const row = (item: ShelfItem) => (
+              <ItemRow
+                actions={rowActions}
+                copied={copiedId === item.id}
+                dragging={drag.draggingId === item.id}
+                dropLook={dropLook(attachDrop.target, item.id)}
+                editing={editingId === item.id}
+                example={examples.has(item.id)}
+                item={item}
+                key={item.id}
+                notSaved={notSaved.get(item.id)}
+                now={now}
+                picked={picked.includes(item.id)}
+                selected={selectedId === item.id}
+              />
+            );
 
             return (
               <section
@@ -2463,23 +2595,32 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                   </p>
                 ) : null}
                 {open ? (
+                  // One list, so a row checked off or opened again moves within it and keeps its place on the page.
                   <ul className="flex flex-col gap-1.5">
-                    {group.items.map((item) => (
-                      <ItemRow
-                        actions={rowActions}
-                        copied={copiedId === item.id}
-                        dragging={drag.draggingId === item.id}
-                        dropLook={dropLook(attachDrop.target, item.id)}
-                        editing={editingId === item.id}
-                        example={examples.has(item.id)}
-                        item={item}
-                        key={item.id}
-                        notSaved={notSaved.get(item.id)}
-                        now={now}
-                        picked={picked.includes(item.id)}
-                        selected={selectedId === item.id}
-                      />
-                    ))}
+                    {[
+                      ...rows.open.map(row),
+                      ...(rows.done.length === 0
+                        ? []
+                        : [
+                            <li key="done-row">
+                              <DoneRow
+                                count={rows.done.length}
+                                expanded={rows.doneShown}
+                                onToggle={
+                                  searching
+                                    ? null
+                                    : () => {
+                                        setDoneOpen(
+                                          group.section.id,
+                                          !rows.doneShown
+                                        );
+                                      }
+                                }
+                              />
+                            </li>,
+                          ]),
+                      ...(rows.doneShown ? rows.done.map(row) : []),
+                    ]}
                   </ul>
                 ) : null}
               </section>
