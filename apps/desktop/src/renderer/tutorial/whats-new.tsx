@@ -32,6 +32,7 @@ const BADGE_ATTRIBUTE = "data-whats-new";
  */
 export const WhatsNewBadge = ({
   act,
+  labelClassName,
   onAllReleases,
   returnFocusTo,
   view,
@@ -42,6 +43,8 @@ export const WhatsNewBadge = ({
   readonly onAllReleases?: () => void;
   /** The anchor focus moves to when the badge goes while it, or its changes, have focus. */
   readonly returnFocusTo?: string;
+  /** Classes for the badge's words, so a crowded header can hide them and keep the dot. */
+  readonly labelClassName?: string;
 }) => {
   const [open, setOpen] = useState(false);
   const range = versionRange(view);
@@ -84,12 +87,13 @@ export const WhatsNewBadge = ({
         <Button
           aria-label={`${view.title} in ${range}`}
           size="xs"
+          title={`${view.title} in ${range}`}
           variant="quiet"
           {...coach("whats-new")}
           {...{ [BADGE_ATTRIBUTE]: "" }}
         >
           <span aria-hidden className="bg-primary size-1.5 rounded-full" />
-          {view.title}
+          <span className={labelClassName}>{view.title}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
