@@ -61,6 +61,10 @@ export const leavesRowAlone = (event: KeyboardEvent): boolean =>
   (event.key === "Backspace" || event.key === "Delete") &&
   isInlineControl(event.target);
 
+/** The open popover or dialog the keyboard is in, which keeps the menu bar's commands from the shelf's items. */
+export const dialogWithFocus = (): Element | null =>
+  document.activeElement?.closest("[role=dialog], [role=alertdialog]") ?? null;
+
 /** An open menu, popover or dialog handles its own keys, typing included: Return presses, ↓ scrolls, A is just a key. */
 const inLayer = (target: EventTarget | null): boolean =>
   target instanceof Element &&

@@ -21348,7 +21348,7 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick.
+    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick. The menu bar's commands stay there too: ⌥⌘↓ doesn't move the item to the next section, and ⌘A and ⌘C select and copy the changes' words, not the shelf's items.
     act: async (page) => {
       await page
         .getByText("Check me off: click the circle or press Space", {
@@ -21369,22 +21369,60 @@ const SCENES: readonly Scene[] = [
         await page.keyboard.press(key);
       }
 
+      // ⌥⌘↓, then ⌘A and ⌘C (Ctrl on Windows), as main sends them from the menu bar.
+      await page.evaluate(`(() => {
+        for (const command of [
+          { kind: "item", action: "nextSection" },
+          { kind: "selectAll" },
+          { kind: "copy" },
+        ]) {
+          globalThis.__emit("command", command);
+        }
+      })()`);
       await page.waitForTimeout(300);
 
       const archived = await archivedRows(page);
       const stillPicked = await selectedRow(page);
+      const sent = await calls(page);
+      const changed = sent.filter((each) => each.call === "apply");
+      const copied = sent.filter((each) => each.call.startsWith("copy"));
+
+      const selection = await page.evaluate(`(() => {
+        const range = getSelection();
+        const changes = document.querySelector("[role=dialog]");
+
+        return changes !== null && range.rangeCount > 0 && changes.contains(range.getRangeAt(0).commonAncestorContainer)
+          ? range.toString()
+          : "";
+      })()`);
 
       if (archived.length > 0) {
         return `A in the changes archived ${archived.join(", ")}`;
       }
 
+      if (changed.length > 0) {
+        return `the menu bar's commands in the changes changed the shelf: ${JSON.stringify(changed)}`;
+      }
+
+      if (copied.length > 0) {
+        return `⌘C in the changes copied shelf items: ${JSON.stringify(copied)}`;
+      }
+
+      if (!String(selection).includes("· 0.2.0")) {
+        return `⌘A in the changes must select their words, not ${JSON.stringify(selection)}`;
+      }
+
       return picked !== null && stillPicked === picked
         ? null
-        : `↓ in the changes moved the shelf's pick from ${picked ?? "nothing"} to ${stillPicked ?? "nothing"}`;
+        : `↓ or ⌘A in the changes moved the shelf's pick from ${picked ?? "nothing"} to ${stillPicked ?? "nothing"}`;
     },
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
-      view: shelfView(EXAMPLE_DOC),
+      // A section below, so ⌥⌘↓ would have somewhere to move the item.
+      view: shelfView({
+        ...EXAMPLE_DOC,
+        sections: [...EXAMPLE_DOC.sections, { id: LATER, name: "Later" }],
+      }),
     },
     name: "tutorial-whats-new-keys",
     page: "shelf",

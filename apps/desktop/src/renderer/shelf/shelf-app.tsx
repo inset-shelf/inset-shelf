@@ -118,7 +118,12 @@ import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
-import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
+import {
+  dialogWithFocus,
+  inTextContext,
+  isTextField,
+  useShelfKeys,
+} from "./use-shelf-keys";
 import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
@@ -1953,6 +1958,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
+      return;
+    }
+
+    // A popover or dialog with the keyboard keeps the commands from the items behind it: its words can still be selected and copied, and its fields keep their edits.
+    const dialog = dialogWithFocus();
+
+    if (
+      dialog !== null &&
+      !(EDITS.has(command.kind) && isTextField(document.activeElement))
+    ) {
+      if (command.kind === "selectAll") {
+        window.getSelection()?.selectAllChildren(dialog);
+      } else if (command.kind === "copy" && wordsToCopy()) {
+        api.nativeEdit("copy");
+      }
+
       return;
     }
 
