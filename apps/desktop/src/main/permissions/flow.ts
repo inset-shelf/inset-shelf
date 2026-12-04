@@ -77,6 +77,13 @@ export const OnboardingRecordSchema = z.object({
 
 export type OnboardingRecord = z.output<typeof OnboardingRecordSchema>;
 
+/**
+ * What the record file holds: a record, null when there is no file, or
+ * `unreadable` when the file is there but isn't a record this build knows,
+ * such as one a newer build wrote. Launch never writes over that one.
+ */
+export type SavedRecord = OnboardingRecord | "unreadable" | null;
+
 export const record = (
   status: OnboardingRecord["status"],
   step: OnboardingStep
@@ -111,12 +118,17 @@ export const decideLaunch = (input: {
   readonly mac: boolean;
   /** Outside macOS the flow still shows on a first run, with nothing to allow. */
   readonly outsideMac: boolean;
-  readonly saved: OnboardingRecord | null;
+  readonly saved: SavedRecord;
   readonly ranBefore: boolean;
   readonly config: FlowConfig;
   readonly granted: Granted;
 }): LaunchDecision => {
   const { saved } = input;
+
+  // A record this build can't read, perhaps a newer build's, stays as it is.
+  if (saved === "unreadable") {
+    return { kind: "none", write: null };
+  }
 
   if (!input.mac && !input.outsideMac) {
     return {
