@@ -53,6 +53,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
+import { checkboxAria } from "./menu-check";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -343,6 +344,7 @@ const Entries = ({
       case "choice": {
         return (
           <DropdownMenuItem
+            {...checkboxAria(entry.checked)}
             disabled={!entry.enabled}
             key={entry.label}
             onSelect={() => {
