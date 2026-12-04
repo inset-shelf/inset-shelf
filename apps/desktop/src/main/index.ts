@@ -2474,11 +2474,11 @@ const start = async (): Promise<void> => {
       },
     },
     {
-      captureSelection: () => {
+      captureSelection: (fired) => {
         e2eLog("captureKeys");
 
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
-        if (setup.catchCapture()) {
+        if (setup.catchCapture(fired)) {
           // Practice on setup's capture keys page: nothing is copied or saved.
           return;
         }
@@ -4942,6 +4942,7 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshFloatingViews();
     shelfServer.emit("shortcuts", shortcutsView());
+    setup.shortcutsChanged();
     showSetup();
   };
 

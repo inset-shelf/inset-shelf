@@ -150,11 +150,14 @@ export interface ShelfSetup {
   /** The practice field gained (true) or lost focus. */
   readonly practice: (on: boolean) => void;
   /**
-   * The capture keys fired. True when the practice field caught them, so
+   * These capture keys fired. True when the practice field caught them, so
    * nothing is copied or saved. Read as they fire: once setup leaves the
-   * page or the window, capture works again.
+   * page or the window, capture works again. Only the current keys count as
+   * noticed: old ones still registered while new ones are saved don't.
    */
-  readonly catchCapture: () => boolean;
+  readonly catchCapture: (fired: string) => boolean;
+  /** The shortcuts may have changed, here or in Keyboard Shortcuts: practice with other capture keys starts over. */
+  readonly shortcutsChanged: () => void;
   /** Setup shows this page: practice ends on any other. */
   readonly pageShown: (step: OnboardingStep) => void;
 }
@@ -211,15 +214,18 @@ export const createShelfSetup = (deps: {
   };
 
   return {
-    catchCapture: () => {
-      const keys = deps.captureKeys();
-
-      if (!practicing || keys === null || !deps.onCaptureKeysPage()) {
+    catchCapture: (fired) => {
+      if (!practicing || !deps.onCaptureKeysPage()) {
         return false;
       }
 
-      caught = { count: caught?.keys === keys ? caught.count + 1 : 1, keys };
-      deps.onChange();
+      if (fired === deps.captureKeys()) {
+        caught = {
+          count: caught?.keys === fired ? caught.count + 1 : 1,
+          keys: fired,
+        };
+        deps.onChange();
+      }
 
       return true;
     },
@@ -227,7 +233,6 @@ export const createShelfSetup = (deps: {
       const result = await deps.saveCaptureKeys(keys);
 
       if (result.ok) {
-        caught = null;
         deps.onChange();
       }
 
@@ -245,6 +250,11 @@ export const createShelfSetup = (deps: {
     setOpenAtLogin: (on) => {
       deps.loginItem.setOpensAtLogin(on);
       deps.onChange();
+    },
+    shortcutsChanged: () => {
+      if (caught?.keys !== deps.captureKeys()) {
+        caught = null;
+      }
     },
     view: () => {
       const captureKeys = deps.captureKeys();

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,12 +12,14 @@ import path from "node:path";
 
 import { CAPTURE_KEYS_STEP } from "@shared/contracts";
 import type { ActionResult, SetupCaptureKeys } from "@shared/contracts";
+import type { TapModifier } from "@shared/double-tap";
 import { changeShortcut, resolveShortcuts } from "@shared/keybindings";
 import type { ShortcutOverrides } from "@shared/keybindings";
 import { SectionIdSchema } from "@shared/shelf";
 import type { Settings } from "electron";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { createGlobalShortcuts } from "./global-shortcuts";
 import { createLoginItem } from "./login-item";
 import type { LoginItemApp } from "./login-item";
 import { record, WELCOME } from "./permissions/flow";
@@ -24,6 +27,7 @@ import type { OnboardingRecord } from "./permissions/flow";
 import { createOnboarding } from "./permissions/onboarding";
 import { createOnboardingStore } from "./permissions/store";
 import type { OnboardingStore } from "./permissions/store";
+import { openSettingsStore } from "./settings-store";
 import {
   createShelfSetup,
   firstRun,
@@ -112,6 +116,8 @@ const setUp = (
       }
 
       ({ overrides: shortcuts } = change);
+      // oxlint-disable-next-line no-use-before-define -- as the app does once the save lands.
+      setup.shortcutsChanged();
 
       return await Promise.resolve({ ok: true });
     },
@@ -124,6 +130,7 @@ const setUp = (
     /** Keyboard Shortcuts saves other keys while setup is open. */
     changeShortcuts: (next: ShortcutOverrides) => {
       shortcuts = next;
+      setup.shortcutsChanged();
     },
     /** The setup window lost the keyboard, or its page went away. */
     leave: () => {
@@ -375,28 +382,28 @@ describe(createShelfSetup, () => {
     const { onPage, setup } = setUp("win32");
 
     // Before practice, as in setup opened again after a quit: capture as usual.
-    expect(setup.catchCapture()).toBeFalsy();
+    expect(setup.catchCapture("DoubleShift")).toBeFalsy();
 
     setup.practice(true);
 
-    expect([setup.catchCapture(), setup.catchCapture()]).toStrictEqual([
-      true,
-      true,
-    ]);
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchCapture("DoubleShift"),
+    ]).toStrictEqual([true, true]);
     expect(setup.view().practiced).toBe(2);
 
     // Another window in front, or setup closed or on another page: capture works again at once.
     onPage(false);
 
-    expect(setup.catchCapture()).toBeFalsy();
+    expect(setup.catchCapture("DoubleShift")).toBeFalsy();
 
     onPage(true);
     setup.practice(false);
 
-    expect([setup.catchCapture(), setup.view().practiced]).toStrictEqual([
-      false,
-      2,
-    ]);
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.view().practiced,
+    ]).toStrictEqual([false, 2]);
   });
 
   it("starts practice over when other keys are chosen, and not when they are refused", async () => {
@@ -405,7 +412,7 @@ describe(createShelfSetup, () => {
     });
 
     setup.practice(true);
-    setup.catchCapture();
+    setup.catchCapture("DoubleShift");
     await setup.chooseCaptureKeys("DoubleAlt");
 
     expect(setup.view().practiced).toBe(1);
@@ -422,27 +429,27 @@ describe(createShelfSetup, () => {
     leave();
 
     // Back in front on the page, before the field has focus again.
-    expect(setup.catchCapture()).toBeFalsy();
+    expect(setup.catchCapture("DoubleShift")).toBeFalsy();
 
     setup.practice(true);
     setup.pageShown({ kind: "done" });
     setup.pageShown({ id: CAPTURE_KEYS_STEP, kind: "app" });
 
-    expect(setup.catchCapture()).toBeFalsy();
+    expect(setup.catchCapture("DoubleShift")).toBeFalsy();
 
     // A focus that arrives once the window or page was left doesn't start practice.
     onPage(false);
     setup.practice(true);
     onPage(true);
 
-    expect(setup.catchCapture()).toBeFalsy();
+    expect(setup.catchCapture("DoubleShift")).toBeFalsy();
   });
 
   it("says it noticed only the keys that fired, not keys saved since in Keyboard Shortcuts", () => {
     const { changeShortcuts, setup } = setUp("win32");
 
     setup.practice(true);
-    setup.catchCapture();
+    setup.catchCapture("DoubleShift");
 
     expect(setup.view()).toMatchObject({
       captureKeys: "DoubleShift",
@@ -456,7 +463,107 @@ describe(createShelfSetup, () => {
       practiced: 0,
     });
 
-    setup.catchCapture();
+    setup.catchCapture("DoubleControl");
+
+    expect(setup.view().practiced).toBe(1);
+  });
+
+  it("forgets the keys it noticed once Keyboard Shortcuts changes them, even back again", () => {
+    const { changeShortcuts, setup } = setUp("win32");
+
+    setup.practice(true);
+    setup.catchCapture("DoubleShift");
+    changeShortcuts({ captureSelection: "DoubleControl" });
+    changeShortcuts({});
+
+    expect(setup.view()).toMatchObject({
+      captureKeys: "DoubleShift",
+      practiced: 0,
+    });
+  });
+
+  it("catches old keys that fire while new ones are saved, without saying it noticed the new ones", async () => {
+    // The settings write waits until released, as a slow disk would.
+    const writeDone = new EventTarget();
+    const written = once(writeDone, "done");
+
+    const settings = await openSettingsStore("/data", {
+      readFile: async () =>
+        await Promise.reject(
+          Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+        ),
+      writeAtomic: async () => {
+        await written;
+      },
+    });
+
+    const current = () => resolveShortcuts(settings.current().shortcuts, false);
+    let taps: ReadonlyMap<TapModifier, () => void> = new Map();
+
+    const setup = createShelfSetup({
+      captureKeys: () => current().captureSelection,
+      keyMonitor: () => "running",
+      loginItem: createLoginItem(
+        fakeSystem({ registered: false }).app,
+        "win32"
+      ),
+      onCaptureKeysPage: () => true,
+      onChange: () => {},
+      onLeave: () => {},
+      registered: () => true,
+      // As the app saves them: settings first, then the global keys.
+      saveCaptureKeys: async (keys) => {
+        const change = changeShortcut(
+          settings.current().shortcuts,
+          "captureSelection",
+          keys,
+          false
+        );
+
+        if (!change.ok) {
+          return { message: change.message, ok: false };
+        }
+
+        await settings.update({ shortcuts: change.overrides });
+        // oxlint-disable-next-line no-use-before-define -- made below, with the setup's own catch.
+        globalKeys.apply(current());
+        setup.shortcutsChanged();
+
+        return { ok: true };
+      },
+    });
+
+    const globalKeys = createGlobalShortcuts(
+      {
+        register: () => true,
+        setTaps: (next) => {
+          taps = next ?? new Map();
+        },
+        unregister: () => {},
+      },
+      {
+        captureSelection: (fired) => {
+          setup.catchCapture(fired);
+        },
+      }
+    );
+
+    globalKeys.apply(current());
+    setup.practice(true);
+
+    const choosing = setup.chooseCaptureKeys("DoubleControl");
+
+    // Double Shift is still the registered tap while the new keys are written.
+    taps.get("Shift")?.();
+
+    expect(setup.view()).toMatchObject({
+      captureKeys: "DoubleControl",
+      practiced: 0,
+    });
+
+    writeDone.dispatchEvent(new Event("done"));
+    await choosing;
+    taps.get("Control")?.();
 
     expect(setup.view().practiced).toBe(1);
   });

@@ -155,7 +155,7 @@ describe(createOnboardingWindow, () => {
   it("lets practice catch the keys while its page is in front", () => {
     const { setup } = practicing();
 
-    expect(setup.catchCapture()).toBeTruthy();
+    expect(setup.catchCapture("DoubleShift")).toBeTruthy();
   });
 
   it.each([
@@ -185,10 +185,10 @@ describe(createOnboardingWindow, () => {
 
       loseRenderer(window);
 
-      expect([window.isFocused(), setup.catchCapture()]).toStrictEqual([
-        true,
-        false,
-      ]);
+      expect([
+        window.isFocused(),
+        setup.catchCapture("DoubleShift"),
+      ]).toStrictEqual([true, false]);
     }
   );
 
@@ -215,11 +215,11 @@ describe(createOnboardingWindow, () => {
 
       leaveAndReturn(window);
 
-      expect(setup.catchCapture()).toBeFalsy();
+      expect(setup.catchCapture("DoubleShift")).toBeFalsy();
 
       setup.practice(true);
 
-      expect(setup.catchCapture()).toBeTruthy();
+      expect(setup.catchCapture("DoubleShift")).toBeTruthy();
     }
   );
 
@@ -231,6 +231,6 @@ describe(createOnboardingWindow, () => {
       isSameDocument: true,
     });
 
-    expect(setup.catchCapture()).toBeTruthy();
+    expect(setup.catchCapture("DoubleShift")).toBeTruthy();
   });
 });
