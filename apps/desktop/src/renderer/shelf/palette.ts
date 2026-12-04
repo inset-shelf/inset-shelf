@@ -9,12 +9,21 @@ import type { ItemId, ShelfDoc, ShelfItem } from "@shared/shelf";
 
 /**
  * What a palette action runs: a menu choice or a menu-bar command, as the
- * shelf already carries them out, or a window main opens.
+ * shelf already carries them out, a window main opens, or a field or window
+ * link for the item it names, or a field for the note field.
  */
 export type PaletteRun =
   | { readonly kind: "menu"; readonly choice: MenuChoice }
   | { readonly kind: "command"; readonly command: ShelfCommand }
-  | { readonly kind: "main"; readonly call: "attachFiles" | "newDrawing" };
+  | { readonly kind: "main"; readonly call: "attachFiles" | "newDrawing" }
+  | { readonly kind: "field"; readonly field: DetailField; readonly id: ItemId }
+  | { readonly kind: "draftField"; readonly field: DetailField }
+  | { readonly kind: "linkWindow"; readonly id: ItemId };
+
+/** What a palette row was chosen for: an item to open, or an action to run. */
+export type PaletteChoice =
+  | { readonly kind: "item"; readonly id: ItemId }
+  | { readonly kind: "action"; readonly run: PaletteRun };
 
 export interface PaletteAction {
   /** Unique among the palette's rows: the same label can do two things, as Archive does. */
@@ -31,8 +40,10 @@ export interface PaletteGroup {
   readonly actions: readonly PaletteAction[];
 }
 
-/** The palette's actions: the ones for the items in hand, shown first, then the shelf's own. */
+/** The palette's actions: the ones for the items in hand, shown first, then the shelf's own, then the note field's. */
 export interface PaletteActions {
+  /** The note field's, after the shelf's, when the palette opened from it; else null. */
+  readonly draft: PaletteGroup | null;
   /** The picked items' or the selected item's; null with neither. */
   readonly target: PaletteGroup | null;
   readonly shelf: PaletteGroup;
@@ -53,6 +64,8 @@ export interface PaletteContext {
   readonly chatLookups: boolean;
   /** The open items from the window the shelf opened beside, which `from:here` keeps. */
   readonly here: readonly ItemId[];
+  /** Whether the palette opened from the note field. */
+  readonly composing: boolean;
 }
 
 /** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
@@ -89,21 +102,32 @@ const FIELDS: readonly (readonly [DetailField, string])[] = [
   ["due", "Set Due…"],
 ];
 
-/** The menu bar's Item entries an item's own menu doesn't hold. */
-const itemExtras = (keys: ShortcutMap): readonly PaletteAction[] => [
-  ...FIELDS.map(([field, label]): PaletteAction => ({
+/** The field rows, for an item or the note field, each with its shortcut. */
+const fieldActions = (
+  keys: ShortcutMap,
+  scope: string,
+  run: (field: DetailField) => PaletteRun
+): readonly PaletteAction[] =>
+  FIELDS.map(([field, label]) => ({
     accelerator: keys[field],
     destructive: false,
-    key: `item:${label}`,
+    key: `${scope}:${label}`,
     label,
-    run: { command: { field, kind: "field" }, kind: "command" },
-  })),
+    run: run(field),
+  }));
+
+/** The menu bar's Item entries an item's own menu doesn't hold, for that item. */
+const itemExtras = (
+  keys: ShortcutMap,
+  id: ItemId
+): readonly PaletteAction[] => [
+  ...fieldActions(keys, "item", (field) => ({ field, id, kind: "field" })),
   {
     accelerator: null,
     destructive: false,
     key: "item:Link Window…",
     label: "Link Window…",
-    run: { command: { action: "linkWindow", kind: "item" }, kind: "command" },
+    run: { id, kind: "linkWindow" },
   },
 ];
 
@@ -209,15 +233,15 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
   );
 
   return {
-    actions: [...fromMenu(menu, "", "item"), ...itemExtras(keys)],
+    actions: [...fromMenu(menu, "", "item"), ...itemExtras(keys, item.id)],
     heading: "Selected Item",
   };
 };
 
 /**
  * The actions that make sense now: the picked items' or the selected item's
- * first, as their menus offer them, then the shelf's own. Each shows the
- * user's keys for it.
+ * first, as their menus offer them, then the shelf's own, then the note
+ * field's when the palette opened from it. Each shows the user's keys for it.
  */
 export const paletteActions = (context: PaletteContext): PaletteActions => {
   const shelf = [
@@ -234,6 +258,15 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
   ];
 
   return {
+    draft: context.composing
+      ? {
+          actions: fieldActions(context.keys, "draft", (field) => ({
+            field,
+            kind: "draftField",
+          })),
+          heading: "New Note",
+        }
+      : null,
     shelf: { actions: shelf, heading: "Shelf" },
     target: targetGroup(context),
   };

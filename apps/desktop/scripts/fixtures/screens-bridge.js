@@ -455,10 +455,12 @@ if (page === "shelf") {
       noticeShown: (notice) => {
         globalThis.__noticesShown.push(notice);
       },
+      linkWindows: logged("linkWindows", nothing),
       newDrawing: logged("newDrawing", nothing),
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
       openHelp: logged("openHelp", nothing),
+      saveScreenshot: logged("saveScreenshot", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {

@@ -8,20 +8,14 @@ import {
   CommandList,
   CommandShortcut,
 } from "@inset/ui/components/command";
-import type { ItemId } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import { useState } from "react";
 
 import { isMac } from "@/shared/platform";
 
 import { matchActions, matchItems, paletteActions } from "./palette";
-import type { PaletteContext, PaletteGroup, PaletteRun } from "./palette";
+import type { PaletteChoice, PaletteContext, PaletteGroup } from "./palette";
 import { Excerpt } from "./toast-parts";
-
-/** What a palette row was chosen for: an item to open, or an action to run. */
-export type PaletteChoice =
-  | { readonly kind: "item"; readonly id: ItemId }
-  | { readonly kind: "action"; readonly run: PaletteRun };
 
 /** The field and its results: mounted only while the palette shows, so a closed palette computes nothing and opens empty. */
 const PaletteResults = ({
@@ -37,7 +31,7 @@ const PaletteResults = ({
 }) => {
   const [query, setQuery] = useState("");
 
-  const { shelf, target } = paletteActions(context);
+  const { draft, shelf, target } = paletteActions(context);
   const items = matchItems(context, query, now, home);
 
   const group = (found: PaletteGroup | null) =>
@@ -75,6 +69,7 @@ const PaletteResults = ({
         <CommandEmpty>No items or actions match</CommandEmpty>
         {group(matchActions(target, query))}
         {group(matchActions(shelf, query))}
+        {group(matchActions(draft, query))}
         {items.length === 0 ? null : (
           <CommandGroup heading="Items">
             {items.map(({ item, section }) => (

@@ -34,6 +34,7 @@ const doc: ShelfDoc = {
 
 const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
   chatLookups: false,
+  composing: false,
   doc,
   editors: CODE_EDITORS,
   here: [],
@@ -51,6 +52,11 @@ const labels = (group: PaletteGroup | null): readonly string[] =>
 const find = ({ shelf, target }: PaletteActions, label: string) =>
   [...(target?.actions ?? []), ...shelf.actions].find(
     (action) => action.label === label
+  );
+
+const runs = (group: PaletteGroup | null) =>
+  Object.fromEntries(
+    group?.actions.map((action) => [action.label, action.run]) ?? []
   );
 
 describe(paletteActions, () => {
@@ -112,7 +118,7 @@ describe(paletteActions, () => {
     });
     expect(find(groups, "Add Description")).toMatchObject({
       accelerator: "CommandOrControl+D",
-      run: { command: { field: "description", kind: "field" } },
+      run: { field: "description", id: marco.id, kind: "field" },
     });
   });
 
@@ -147,6 +153,25 @@ describe(paletteActions, () => {
     expect(find(groups, "Delete")?.run).toStrictEqual({
       choice: { id: marco.id, kind: "remove" },
       kind: "menu",
+    });
+    expect(runs(groups.target)).toMatchObject({
+      "Add Description": { field: "description", id: marco.id, kind: "field" },
+      "Add Next Steps": { field: "steps", id: marco.id, kind: "field" },
+      "Link Window…": { id: marco.id, kind: "linkWindow" },
+      "Set Due…": { field: "due", id: marco.id, kind: "field" },
+    });
+  });
+
+  it("offers the note's own fields when it opens from the note field", () => {
+    expect(paletteActions(context()).draft).toBeNull();
+
+    const { draft } = paletteActions(context({ composing: true }));
+
+    expect(draft?.heading).toBe("New Note");
+    expect(runs(draft)).toStrictEqual({
+      "Add Description": { field: "description", kind: "draftField" },
+      "Add Next Steps": { field: "steps", kind: "draftField" },
+      "Set Due…": { field: "due", kind: "draftField" },
     });
   });
 
@@ -194,11 +219,15 @@ describe(paletteActions, () => {
   });
 
   it("gives every row its own key, though two say Archive", () => {
-    const { shelf, target } = paletteActions(context({ selected: marco }));
-
-    const keys = [...(target?.actions ?? []), ...shelf.actions].map(
-      (action) => action.key
+    const { draft, shelf, target } = paletteActions(
+      context({ composing: true, selected: marco })
     );
+
+    const keys = [
+      ...(draft?.actions ?? []),
+      ...(target?.actions ?? []),
+      ...shelf.actions,
+    ].map((action) => action.key);
 
     expect(new Set(keys).size).toBe(keys.length);
   });

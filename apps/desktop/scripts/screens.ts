@@ -1915,6 +1915,147 @@ const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
     : "Escape didn't give focus back to ⋯";
 };
 
+/** Runs the palette row whose label is typed, as Return does, and waits for the palette to go. */
+const runInPalette = async (page: Page, label: string): Promise<void> => {
+  await openPalette(page);
+  await page.keyboard.type(label);
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+};
+
+/** ⌘-click, or Ctrl-click on Windows, picks one row. */
+const pickOne = async (page: Page, n: number): Promise<void> => {
+  await item(page, n)
+    .locator("button:not([role=checkbox])")
+    .first()
+    .click({ modifiers: [(await isMacPage(page)) ? "Meta" : "Control"] });
+};
+
+/**
+ * With one row picked and none selected, the Selected Item rows act on the
+ * picked one: Link Window… asks main to link it, and a field row opens its
+ * details on that field.
+ */
+const palettePickedOneCheck =
+  (label: string, field: (page: Page) => Locator | null) =>
+  async (page: Page): Promise<string | null> => {
+    await pickOne(page, ROW_B);
+
+    const before = await callCount(page);
+
+    await runInPalette(page, label);
+
+    if ((await page.getByText("Select an item first").count()) > 0) {
+      return `${label} on the picked item said "Select an item first"`;
+    }
+
+    const shown = field(page);
+
+    if (shown === null) {
+      const sent = await calls(page, before);
+
+      return sent.some(
+        (call) => call.call === "linkWindows" && call.arg === uuid(ROW_B)
+      )
+        ? null
+        : `${label} on the picked item asked main for ${JSON.stringify(sent)}`;
+    }
+
+    return (await shown.count()) > 0
+      ? null
+      : `${label} on the picked item didn't open its details on that field`;
+  };
+
+/** A menu-bar command pressed while the palette fades out waits for focus to come back: Take Screenshot still goes into the note being written. */
+const paletteFadeCommandCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: /^New note in/u }).click();
+  await page.keyboard.type("Call the caretaker");
+  await openPalette(page);
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Escape");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'takeScreenshot' })"
+  );
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  if (sent.some((call) => call.call === "saveScreenshot")) {
+    return "the screenshot was saved on its own, not into the note being written";
+  }
+
+  return (await page.getByRole("img", { name: /^Picture 1/u }).count()) > 0
+    ? null
+    : "the screenshot pressed during the fade didn't go into the note";
+};
+
+/** The palette doesn't open over Keyboard Shortcuts, and ⌘K during its fade after choosing Keyboard Shortcuts leaves only the sheet. */
+const paletteOverDialogCheck = async (page: Page): Promise<string | null> => {
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await openShortcuts(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(300);
+
+  if ((await palette.count()) > 0) {
+    return "⌘K opened the palette over Keyboard Shortcuts";
+  }
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await openPalette(page);
+  await page.keyboard.type("keyboard shortcuts");
+  await page.keyboard.press("Enter");
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(400);
+
+  if ((await palette.count()) > 0) {
+    return "⌘K during the fade opened the palette with Keyboard Shortcuts";
+  }
+
+  if ((await page.getByRole("dialog").count()) !== 1) {
+    return "choosing Keyboard Shortcuts didn't open the sheet";
+  }
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+
+  // Dismissed and asked for again during the fade, the palette opens anew: empty and with the keyboard.
+  await openPalette(page);
+  await page.keyboard.type("zzqx");
+  await page.keyboard.press("Escape");
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(400);
+
+  const field = palette.getByRole("combobox");
+
+  if ((await field.count()) !== 1) {
+    return "⌘K during the fade after Escape didn't open the palette again";
+  }
+
+  if ((await field.inputValue()) !== "") {
+    return `the palette opened again with ${JSON.stringify(await field.inputValue())} still typed`;
+  }
+
+  return (await field.evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened again without the keyboard";
+};
+
+/** Opened from a note being written, the palette offers the note's own fields, and Add Description adds one to it. */
+const paletteDraftFieldsCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: /^New note in/u }).click();
+  await page.keyboard.type("Call the caretaker");
+  await runInPalette(page, "add description");
+
+  return (await page.getByRole("textbox", { name: "Description" }).count()) ===
+    1 && (await page.locator("[data-details-view]").count()) === 0
+    ? null
+    : "Add Description from the palette didn't add a description to the note being written";
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -20621,6 +20762,57 @@ const SCENES: readonly Scene[] = [
     check: paletteFromMenuCheck,
     data: { view: shelfView() },
     name: "shelf-palette-from-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  ...(
+    [
+      ["link-window", "link window", () => null],
+      [
+        "description",
+        "add description",
+        (page) =>
+          page.getByRole("textbox", { exact: true, name: "Description" }),
+      ],
+      [
+        "steps",
+        "add next steps",
+        (page) => page.getByRole("textbox", { name: "Step 1" }),
+      ],
+      ["due", "set due", (page) => page.getByRole("heading", { name: "Due" })],
+    ] as const satisfies readonly (readonly [
+      string,
+      string,
+      (page: Page) => Locator | null,
+    ])[]
+  ).map(([name, label, field]): Scene => ({
+    check: palettePickedOneCheck(label, field),
+    data: { view: shelfView() },
+    name: `shelf-palette-picked-one-${name}`,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  {
+    check: paletteFadeCommandCheck,
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-palette-fade-command",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteOverDialogCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-over-dialog",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteDraftFieldsCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-draft-fields",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

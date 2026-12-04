@@ -39,7 +39,7 @@ import type {
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -77,7 +77,6 @@ import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CommandPalette } from "./command-palette";
-import type { PaletteChoice } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -95,7 +94,9 @@ import { editorWithFocus } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
-import type { PaletteContext } from "./palette";
+import type { PaletteChoice, PaletteContext } from "./palette";
+import { PALETTE_CLOSED, paletteStep } from "./palette-state";
+import type { PaletteOrigin } from "./palette-state";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
 import { focusRow, focusRowLater } from "./row-look";
@@ -215,9 +216,11 @@ const paletteContext = (
   view: ShelfView,
   keys: ShortcutMap,
   picked: readonly ShelfItem[],
-  selected: ShelfItem | undefined
+  selected: ShelfItem | undefined,
+  composing: boolean
 ): PaletteContext => ({
   chatLookups: view.chatLookups ?? false,
+  composing,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
   here: view.here?.ids ?? [],
@@ -908,10 +911,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   });
 
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  // Where focus goes back to when the palette is dismissed, and what it was closed to run.
-  const paletteReturn = useRef<HTMLElement | null>(null);
-  const paletteChoice = useRef<PaletteChoice | null>(null);
+  const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
   const keys = useShortcuts();
 
   useSearchHighlight(listRef, query);
@@ -1039,7 +1039,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   if (focus !== null && focus.seq !== handledFocus) {
     setHandledFocus(focus.seq);
     // An open palette would cover the item main brings forward.
-    setPaletteOpen(false);
+    paletteEvent({ choice: null, kind: "close" });
 
     if (focus.keepDetails !== true || !inDetails) {
       showItem(focus);
@@ -1742,29 +1742,26 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** Opens the palette; dismissed, it gives focus back to where it was, or to the control a menu opened from. */
-  const openPalette = (): void => {
-    // Reopened while it fades out, the palette never says it closed: what it was closed for runs now.
-    if (paletteChoice.current !== null) {
-      settlePalette();
+  /** ⌘K or Command Palette in a menu: opens the palette, or closes it, but never over the shortcut sheet, a confirmation or the quit prompt. */
+  const togglePalette = (): void => {
+    if (sheetOpen || confirming !== null || status.quitPrompt !== null) {
+      return;
     }
 
     const active = document.activeElement;
 
     // From a menu entry, focus goes back to what opened the menu: ⋯, or the row a right-click opened it on.
-    paletteReturn.current =
-      active instanceof HTMLElement && active.closest("[role=menu]") === null
-        ? active
-        : (document.querySelector<HTMLElement>(
-            '[aria-haspopup="menu"][aria-expanded="true"]'
-          ) ?? menuReturn.current.opener);
-    setPaletteOpen(true);
-  };
+    const origin: PaletteOrigin = {
+      composing: composerRef.current?.hasFocus() === true,
+      returnTo:
+        active instanceof HTMLElement && active.closest("[role=menu]") === null
+          ? active
+          : (document.querySelector<HTMLElement>(
+              '[aria-haspopup="menu"][aria-expanded="true"]'
+            ) ?? menuReturn.current.opener),
+    };
 
-  /** The palette closes; `choice` runs once it has gone, and without one focus goes back. */
-  const closePalette = (choice: PaletteChoice | null): void => {
-    paletteChoice.current = choice;
-    setPaletteOpen(false);
+    paletteEvent({ kind: "toggle", origin });
   };
 
   /** An item chosen in the palette: its section opens, a search that hides it clears, and the item opens in the list. */
@@ -1788,26 +1785,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     focusRowLater(id);
   };
 
-  /** Runs what the palette was closed for, or gives focus back when it was dismissed. */
-  const settlePalette = (): void => {
-    const choice = paletteChoice.current;
-
-    paletteChoice.current = null;
-    // Focus goes back first, so a choice that reads it (Take Screenshot into the note being written) acts where the palette opened.
-    returnFocus({ opener: paletteReturn.current, owner: null });
-
-    if (choice === null) {
-      return;
-    }
-
-    if (choice.kind === "item") {
-      openFromPalette(choice.id);
-    } else if (choice.run.kind === "menu") {
-      choose(choice.run.choice);
-    } else if (choice.run.kind === "command") {
-      runCommand(choice.run.command);
+  /** A field for an item: on its details when they show, else its details open on it. */
+  const fieldFor = (id: ItemId, field: DetailField): void => {
+    if (detailsItem?.id === id) {
+      details.requestField(field);
     } else {
-      api[choice.run.call]();
+      openDetails(id, field);
     }
   };
 
@@ -1867,7 +1850,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "commandPalette": {
-        openPalette();
+        togglePalette();
         break;
       }
 
@@ -2064,7 +2047,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "palette": {
-        openPalette();
+        togglePalette();
         break;
       }
 
@@ -2105,6 +2088,67 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  const runPaletteChoice = (choice: PaletteChoice): void => {
+    if (choice.kind === "item") {
+      openFromPalette(choice.id);
+
+      return;
+    }
+
+    const { run } = choice;
+
+    switch (run.kind) {
+      case "menu": {
+        choose(run.choice);
+        break;
+      }
+
+      case "command": {
+        runCommand(run.command);
+        break;
+      }
+
+      case "main": {
+        api[run.call]();
+        break;
+      }
+
+      case "field": {
+        fieldFor(run.id, run.field);
+        break;
+      }
+
+      case "draftField": {
+        composerRef.current?.addField(run.field);
+        break;
+      }
+
+      case "linkWindow": {
+        flushEdits();
+        api.linkWindows(run.id);
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+  };
+
+  /** The palette has faded out: focus goes back where it opened, then what it held runs. */
+  const paletteGone = (): void => {
+    if (palette.phase !== "closing") {
+      return;
+    }
+
+    returnFocus({ opener: palette.origin.returnTo, owner: null });
+    paletteEvent({ kind: "closed" });
+
+    for (const choice of palette.held) {
+      runPaletteChoice(choice);
+    }
+  };
+
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
@@ -2116,18 +2160,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       setOpenMenu(null);
     }
 
-    // The palette's field keeps its edits; ⌘K closes the palette, and any other command closes it first, then runs.
-    if (paletteOpen && !EDITS.has(command.kind)) {
-      closePalette(
-        command.kind === "palette"
-          ? null
-          : { kind: "action", run: { command, kind: "command" } }
-      );
-
-      return;
+    // ⌘K toggles the palette and the open palette's field keeps its edits; any other command, or any during the fade, runs once focus is back where the palette opened.
+    if (
+      palette.phase === "closed" ||
+      command.kind === "palette" ||
+      (palette.phase === "open" && EDITS.has(command.kind))
+    ) {
+      runCommand(command);
+    } else {
+      paletteEvent({
+        choice: { kind: "action", run: { command, kind: "command" } },
+        kind: "hold",
+      });
     }
-
-    runCommand(command);
   });
 
   useEffect(() => api.on("command", onCommand), []);
@@ -2135,7 +2180,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // Like a menu, the palette closes when the window loses focus: to the file dialog or the drawing main opens on their keys, or to another app.
   useEffect(() => {
     const close = (): void => {
-      setPaletteOpen(false);
+      paletteEvent({ choice: null, kind: "close" });
     };
 
     window.addEventListener("blur", close);
@@ -2660,13 +2705,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
       <CommandPalette
-        context={paletteContext(view, keys, pickedItems, selected)}
+        context={paletteContext(
+          view,
+          keys,
+          pickedItems,
+          selected,
+          palette.phase !== "closed" && palette.origin.composing
+        )}
         home={view.home ?? null}
         now={now}
-        onChoose={closePalette}
-        onClosed={settlePalette}
-        onOpenChange={setPaletteOpen}
-        open={paletteOpen}
+        onChoose={(choice) => {
+          paletteEvent({ choice, kind: "close" });
+        }}
+        onClosed={paletteGone}
+        onOpenChange={(open) => {
+          if (!open) {
+            paletteEvent({ choice: null, kind: "close" });
+          }
+        }}
+        open={palette.phase === "open"}
       />
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
