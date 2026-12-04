@@ -106,6 +106,7 @@ export const shortcutSheet = (
         { keys: [k("Right")], label: "Show details" },
         { keys: [k("Left"), "Esc"], label: "Back to the list" },
         own("find"),
+        own("commandPalette"),
         { keys: [k("Down")], label: "From search, select the first result" },
         { keys: [click, rangeClick], label: "Pick several items" },
         { keys: [k("CommandOrControl+A")], label: "Pick every item shown" },

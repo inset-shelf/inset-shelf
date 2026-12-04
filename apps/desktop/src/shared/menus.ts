@@ -36,6 +36,7 @@ export type MenuChoice =
   | { readonly kind: "renameSection"; readonly id: SectionId }
   | { readonly kind: "removeSection"; readonly id: SectionId }
   | { readonly kind: "newSection" }
+  | { readonly kind: "commandPalette" }
   | { readonly kind: "newWindowLink" }
   | { readonly kind: "openArchive" }
   | { readonly kind: "shortcuts" }
@@ -130,6 +131,13 @@ export const shelfMenu = (
   windowMenu: { readonly floatOnTop: boolean } | null = null,
   keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => [
+  {
+    ...keyOf(keys, "commandPalette"),
+    choice: { kind: "commandPalette" },
+    enabled: true,
+    kind: "choice",
+    label: "Command Palette",
+  },
   {
     ...keyOf(keys, "newSection"),
     choice: { kind: "newSection" },

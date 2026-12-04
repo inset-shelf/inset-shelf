@@ -351,6 +351,7 @@ if (page === "shelf") {
   const DEFAULT_KEYS = {
     attachFiles: "Shift+CommandOrControl+U",
     captureSelection: "DoubleShift",
+    commandPalette: "CommandOrControl+K",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
     description: "CommandOrControl+D",
@@ -454,6 +455,7 @@ if (page === "shelf") {
       noticeShown: (notice) => {
         globalThis.__noticesShown.push(notice);
       },
+      newDrawing: logged("newDrawing", nothing),
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
       openHelp: logged("openHelp", nothing),

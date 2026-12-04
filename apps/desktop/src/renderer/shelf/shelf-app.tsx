@@ -20,6 +20,7 @@ import type {
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
 import { cameAsPicture, openTarget } from "@shared/entry";
+import type { ShortcutMap } from "@shared/keybindings";
 import type { MenuChoice } from "@shared/menus";
 import {
   countArchivedMatches,
@@ -75,6 +76,8 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
+import { CommandPalette } from "./command-palette";
+import type { PaletteChoice } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -92,6 +95,7 @@ import { editorWithFocus } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
+import type { PaletteContext } from "./palette";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
 import { focusRow, focusRowLater } from "./row-look";
@@ -119,6 +123,7 @@ import { useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
+import { useShortcuts } from "./use-shortcuts";
 import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
@@ -204,6 +209,23 @@ const reveal = (id: ItemId): void => {
       ?.scrollIntoView({ block: "nearest" });
   });
 };
+
+/** What the palette's actions depend on: the shelf, the user's keys, and the items in hand. */
+const paletteContext = (
+  view: ShelfView,
+  keys: ShortcutMap,
+  picked: readonly ShelfItem[],
+  selected: ShelfItem | undefined
+): PaletteContext => ({
+  chatLookups: view.chatLookups ?? false,
+  doc: view.doc,
+  editors: view.editors ?? CODE_EDITORS,
+  keys,
+  mac: isMac,
+  picked,
+  selected: selected ?? null,
+  windowMenu: isMac ? null : { floatOnTop: view.status.floatOnTop },
+});
 
 /** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top and Help. */
 type MainChoice = Extract<
@@ -885,6 +907,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   });
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Where focus goes back to when the palette is dismissed, and what it was closed to run.
+  const paletteReturn = useRef<HTMLElement | null>(null);
+  const paletteChoice = useRef<PaletteChoice | null>(null);
+  const keys = useShortcuts();
 
   useSearchHighlight(listRef, query);
 
@@ -1712,6 +1739,65 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** Opens the palette; dismissed, it gives focus back to where it was, or to the control a menu opened from. */
+  const openPalette = (): void => {
+    const active = document.activeElement;
+
+    // From a menu entry, focus goes back to what opened the menu: ⋯, or the row a right-click opened it on.
+    paletteReturn.current =
+      active instanceof HTMLElement && active.closest("[role=menu]") === null
+        ? active
+        : (document.querySelector<HTMLElement>(
+            '[aria-haspopup="menu"][aria-expanded="true"]'
+          ) ?? menuReturn.current.opener);
+    setPaletteOpen(true);
+  };
+
+  /** The palette closes; `choice` runs once it has gone, and without one focus goes back. */
+  const closePalette = (choice: PaletteChoice | null): void => {
+    paletteChoice.current = choice;
+    setPaletteOpen(false);
+  };
+
+  /** An item chosen in the palette: its section opens, a search that hides it clears, and the item opens in the list. */
+  const openFromPalette = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item === undefined || isArchived(item)) {
+      return;
+    }
+
+    setOpen(item.sectionId, true);
+
+    if (!groups.some((group) => group.items.some((shown) => shown.id === id))) {
+      setQuery("");
+    }
+
+    closeDetails();
+    setPicked([]);
+    setSelectedId(id);
+    reveal(id);
+    focusRowLater(id);
+  };
+
+  const onPaletteClosed = (): void => {
+    const choice = paletteChoice.current;
+
+    paletteChoice.current = null;
+
+    if (choice === null) {
+      returnFocus({ opener: paletteReturn.current, owner: null });
+    } else if (choice.kind === "item") {
+      openFromPalette(choice.id);
+    } else if (choice.run.kind === "menu") {
+      choose(choice.run.choice);
+    } else if (choice.run.kind === "command") {
+      runCommand(choice.run.command);
+    } else {
+      api[choice.run.call]();
+    }
+  };
+
   const choose = (choice: MenuChoice): void => {
     if (isMainChoice(choice)) {
       chooseInMain(choice);
@@ -1764,6 +1850,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "shortcuts": {
         setSheetOpen(true);
+        break;
+      }
+
+      case "commandPalette": {
+        openPalette();
         break;
       }
 
@@ -1959,6 +2050,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "palette": {
+        openPalette();
+        break;
+      }
+
       case "newNote": {
         closeDetails();
 
@@ -2005,6 +2101,17 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     // Keep the menu open while an edit command goes to its colour field.
     if (!(EDITS.has(command.kind) && inMenuField())) {
       setOpenMenu(null);
+    }
+
+    // The palette's field keeps its edits; ⌘K closes the palette, and any other command closes it first, then runs.
+    if (paletteOpen && !EDITS.has(command.kind)) {
+      closePalette(
+        command.kind === "palette"
+          ? null
+          : { kind: "action", run: { command, kind: "command" } }
+      );
+
+      return;
     }
 
     runCommand(command);
@@ -2526,6 +2633,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         prompt={status.quitPrompt}
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
+      <CommandPalette
+        context={paletteContext(view, keys, pickedItems, selected)}
+        home={view.home ?? null}
+        now={now}
+        onChoose={closePalette}
+        onClosed={onPaletteClosed}
+        onOpenChange={setPaletteOpen}
+        open={paletteOpen}
+      />
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />

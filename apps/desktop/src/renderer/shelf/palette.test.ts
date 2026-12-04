@@ -1,0 +1,236 @@
+import { CODE_EDITORS } from "@shared/code-editors";
+import { textEntry } from "@shared/fixtures/entries";
+import { resolveShortcuts } from "@shared/keybindings";
+import { emptyShelf, SectionIdSchema } from "@shared/shelf";
+import type { ShelfDoc, ShelfItem } from "@shared/shelf";
+import { describe, expect, it } from "vite-plus/test";
+
+import { matchActions, matchItems, paletteActions } from "./palette";
+import type { PaletteActions, PaletteContext, PaletteGroup } from "./palette";
+
+const uuid = (n: number): string =>
+  `3f1c2b9e-4a7d-4e21-9b0c-5d8e6f7a1b${String(n).padStart(2, "0")}`;
+
+const INBOX = SectionIdSchema.parse(uuid(1));
+const LATER = SectionIdSchema.parse(uuid(2));
+
+const marco = textEntry({ id: uuid(10), sectionId: INBOX, text: "Call Marco" });
+
+const movers = textEntry({
+  done: true,
+  id: uuid(11),
+  sectionId: LATER,
+  text: "Book the movers",
+});
+
+const doc: ShelfDoc = {
+  ...emptyShelf(INBOX),
+  items: [marco, movers],
+  sections: [
+    { id: INBOX, name: "Inbox" },
+    { id: LATER, name: "Later" },
+  ],
+};
+
+const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
+  chatLookups: false,
+  doc,
+  editors: CODE_EDITORS,
+  keys: resolveShortcuts({}, true),
+  mac: true,
+  picked: [],
+  selected: null,
+  windowMenu: null,
+  ...fields,
+});
+
+const labels = (group: PaletteGroup | null): readonly string[] =>
+  group?.actions.map((action) => action.label) ?? [];
+
+const find = ({ shelf, target }: PaletteActions, label: string) =>
+  [...(target?.actions ?? []), ...shelf.actions].find(
+    (action) => action.label === label
+  );
+
+describe(paletteActions, () => {
+  it("offers only the shelf's actions with nothing selected, never itself", () => {
+    const groups = paletteActions(context());
+
+    expect(groups.target).toBeNull();
+    expect(labels(groups.shelf)).toStrictEqual([
+      "New Note",
+      "New Section",
+      "New Drawing…",
+      "New Window Link…",
+      "Attach Files…",
+      "Take Screenshot…",
+      "Search the Shelf",
+      "Keyboard Shortcuts",
+      "Archive",
+      "Settings",
+      "Help",
+    ]);
+  });
+
+  it("offers Archive Checked Items only where the section new items go to has checked ones", () => {
+    expect(
+      find(paletteActions(context()), "Archive Checked Items")
+    ).toBeUndefined();
+
+    const later = { ...doc, activeSectionId: LATER };
+
+    expect(
+      find(paletteActions(context({ doc: later })), "Archive Checked Items")
+        ?.run
+    ).toStrictEqual({
+      choice: { kind: "clearDone", sectionId: LATER },
+      kind: "menu",
+    });
+  });
+
+  it("puts the selected item's actions first, as its menu offers them", () => {
+    const groups = paletteActions(context({ selected: marco }));
+
+    expect(groups.target?.heading).toBe("Selected Item");
+    expect(labels(groups.target)).toStrictEqual([
+      "Copy",
+      "Details",
+      "Edit",
+      "Check Off",
+      "Move to Later",
+      "Archive",
+      "Delete",
+      "Add Description",
+      "Add Next Steps",
+      "Set Due…",
+      "Link Window…",
+    ]);
+    expect(find(groups, "Delete")).toMatchObject({
+      destructive: true,
+      run: { choice: { id: marco.id, kind: "remove" }, kind: "menu" },
+    });
+    expect(find(groups, "Add Description")).toMatchObject({
+      accelerator: "CommandOrControl+D",
+      run: { command: { field: "description", kind: "field" } },
+    });
+  });
+
+  it("offers Copy with Link only for an item that came from a page", () => {
+    const fromPage: ShelfItem = {
+      ...marco,
+      context: {
+        app: "Safari",
+        appLink: null,
+        code: null,
+        title: "Status",
+        url: "https://status.example.com/",
+      },
+    };
+
+    expect(
+      find(paletteActions(context({ selected: marco })), "Copy with Link")
+    ).toBeUndefined();
+    expect(
+      find(paletteActions(context({ selected: fromPage })), "Copy with Link")
+        ?.run
+    ).toStrictEqual({
+      choice: { id: marco.id, kind: "copyWithLink" },
+      kind: "menu",
+    });
+  });
+
+  it("acts on every picked item when several are picked", () => {
+    const groups = paletteActions(context({ picked: [marco, movers] }));
+
+    expect(groups.target?.heading).toBe("2 Picked Items");
+    expect(find(groups, "Delete 2 Items")?.run).toStrictEqual({
+      choice: { ids: [marco.id, movers.id], kind: "removeMany" },
+      kind: "menu",
+    });
+    expect(find(groups, "Details")).toBeUndefined();
+  });
+
+  it("shows the user's own keys, and none for a removed shortcut", () => {
+    const keys = resolveShortcuts(
+      { find: "Alt+CommandOrControl+F", newNote: null },
+      true
+    );
+
+    const groups = paletteActions(context({ keys }));
+
+    expect(find(groups, "Search the Shelf")?.accelerator).toBe(
+      "Alt+CommandOrControl+F"
+    );
+    expect(find(groups, "New Note")?.accelerator).toBeNull();
+    expect(find(groups, "Settings")?.accelerator).toBe("CommandOrControl+,");
+  });
+
+  it("holds Float on Top and the tutorial where there is no menu bar", () => {
+    const windows = paletteActions(
+      context({
+        keys: resolveShortcuts({}, false),
+        mac: false,
+        windowMenu: { floatOnTop: false },
+      })
+    );
+
+    expect(find(windows, "Float on Top")?.run).toStrictEqual({
+      choice: { kind: "setFloatOnTop", on: true },
+      kind: "menu",
+    });
+    expect(find(windows, "Getting Started")).toBeDefined();
+    expect(find(paletteActions(context()), "Float on Top")).toBeUndefined();
+  });
+
+  it("gives every row its own key, though two say Archive", () => {
+    const { shelf, target } = paletteActions(context({ selected: marco }));
+
+    const keys = [...(target?.actions ?? []), ...shelf.actions].map(
+      (action) => action.key
+    );
+
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe(matchActions, () => {
+  it("keeps the actions whose labels hold every word typed, in any order", () => {
+    const { shelf, target } = paletteActions(context({ selected: marco }));
+
+    expect(labels(matchActions(target, "later move"))).toStrictEqual([
+      "Move to Later",
+    ]);
+    expect(matchActions(shelf, "later move")).toBeNull();
+  });
+
+  it("leaves nothing when nothing matches", () => {
+    expect(matchActions(paletteActions(context()).shelf, "zebra")).toBeNull();
+    expect(matchActions(null, "")).toBeNull();
+  });
+});
+
+describe(matchItems, () => {
+  const now = new Date("2026-11-05T12:00:00.000Z");
+
+  it("finds items across sections with the shelf's own search, naming each one's section", () => {
+    expect(
+      matchItems(doc, "", now, null).map(
+        ({ item, section }) => `${item.text} · ${section}`
+      )
+    ).toStrictEqual(["Call Marco · Inbox", "Book the movers · Later"]);
+    expect(
+      matchItems(doc, "movers", now, null).map(({ item }) => item.id)
+    ).toStrictEqual([movers.id]);
+  });
+
+  it("leaves archived items in the Archive", () => {
+    const archived = {
+      ...doc,
+      items: [{ ...marco, archivedAt: "2026-11-05T11:00:00.000Z" }, movers],
+    };
+
+    expect(
+      matchItems(archived, "marco", now, null).map(({ item }) => item.id)
+    ).toStrictEqual([]);
+  });
+});

@@ -1727,6 +1727,194 @@ const openShortcuts = async (page: Page): Promise<void> => {
   await page.getByRole("dialog").waitFor();
 };
 
+/** Opens the command palette, as ⌘K does. */
+const openPalette = async (page: Page): Promise<Locator> => {
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await palette.waitFor();
+
+  return palette;
+};
+
+/** The palette has faded out and run its choice or handed focus back. */
+const paletteClosed = async (page: Page): Promise<void> => {
+  await page
+    .getByRole("dialog", { name: "Command Palette" })
+    .waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+};
+
+/** The palette row the keyboard is on, by its value: "shelf:New Note", or "item:" and the item's id. */
+const highlighted = async (palette: Locator): Promise<string> =>
+  (await palette
+    .locator('[role=option][aria-selected="true"]')
+    .getAttribute("data-value")) ?? "";
+
+/**
+ * ⌘K's palette is a combobox over a listbox, its field taking the keyboard.
+ * The shelf's actions show the user's own keys (New Note's are changed in
+ * the scene's data), and the palette never lists itself.
+ */
+const paletteOpenCheck = async (page: Page): Promise<string | null> => {
+  const mac = await isMacPage(page);
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+  const field = palette.getByRole("combobox");
+
+  if (!(await field.evaluate((node) => node === document.activeElement))) {
+    return "the palette's field doesn't have the keyboard";
+  }
+
+  if ((await palette.getByRole("listbox").count()) !== 1) {
+    return "the palette has no listbox";
+  }
+
+  const newNote = await palette
+    .getByRole("option", { name: /^New Note/u })
+    .textContent();
+
+  if (!newNote.includes(mac ? "⌥⌘J" : "Ctrl+Alt+J")) {
+    return `New Note shows ${JSON.stringify(newNote)}, not the user's keys`;
+  }
+
+  if (
+    (await palette.getByRole("option", { name: /Command Palette/u }).count()) >
+    0
+  ) {
+    return "the palette lists itself";
+  }
+
+  return (await highlighted(palette)) === "shelf:New Note"
+    ? null
+    : `the palette opens on ${await highlighted(palette)}, not its first row`;
+};
+
+/**
+ * The palette's keys: Escape gives focus back without hiding the shelf,
+ * Return on an item opens it in the list, ↓ walks the rows and Return runs
+ * one, ⌘K again closes it, and a menu-bar command closes it and then runs.
+ */
+const paletteKeysCheck = async (page: Page): Promise<string | null> => {
+  const search = page.getByRole("textbox", { name: "Search the shelf" });
+
+  await search.focus();
+
+  const before = await callCount(page);
+
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  if (!(await search.evaluate((node) => node === document.activeElement))) {
+    return "Escape didn't give focus back to the search field";
+  }
+
+  const escaped = await calls(page, before);
+
+  if (escaped.some((call) => call.call === "hide")) {
+    return "Escape in the palette hid the shelf";
+  }
+
+  let palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `typing "movers for monday" highlights ${await highlighted(palette)}`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  if ((await selectedRow(page)) !== uuid(ENTRY_A)) {
+    return "Return on an item didn't open it in the list";
+  }
+
+  const focus = await focused(page);
+
+  if (focus.row !== uuid(ENTRY_A)) {
+    return "the item opened from the palette doesn't have the keyboard";
+  }
+
+  palette = await openPalette(page);
+
+  if (
+    (await palette.getByText("Selected Item", { exact: true }).count()) !== 1
+  ) {
+    return "the selected item's actions aren't offered";
+  }
+
+  await page.keyboard.type("new");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+
+  if ((await highlighted(palette)) !== "shelf:New Drawing…") {
+    return `↓↓ after "new" highlights ${await highlighted(palette)}`;
+  }
+
+  const drawing = await callCount(page);
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  const drew = await calls(page, drawing);
+
+  if (!drew.some((call) => call.call === "newDrawing")) {
+    return "Return on New Drawing didn't start one";
+  }
+
+  palette = await openPalette(page);
+  await page.keyboard.type("zzqx");
+
+  if (!(await palette.getByText("No items or actions match").isVisible())) {
+    return "a search that finds nothing doesn't say so";
+  }
+
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await paletteClosed(page);
+
+  await openPalette(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+  await paletteClosed(page);
+
+  const typing = await page.evaluate(
+    "document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable"
+  );
+
+  return typing === true
+    ? null
+    : "New Note's keys with the palette open didn't close it and start a note";
+};
+
+/** Command Palette in the ⋯ menu opens the palette; Escape gives focus back to ⋯. */
+const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
+  const more = page.locator("header").getByRole("button", { name: "More" });
+
+  await more.click();
+  await page.getByRole("menuitem", { name: /^Command Palette/u }).click();
+
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await palette.waitFor();
+  await page.waitForTimeout(200);
+
+  if (
+    !(await palette
+      .getByRole("combobox")
+      .evaluate((node) => node === document.activeElement))
+  ) {
+    return "the palette opened from ⋯ doesn't have the keyboard";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  return (await more.evaluate((node) => node === document.activeElement))
+    ? null
+    : "Escape didn't give focus back to ⋯";
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -20303,6 +20491,80 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView(SHORT_DOC) },
     name: "shelf-menu-chords",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // ⌘K: the shelf's actions with the user's keys, then its items.
+    act: async (page) => {
+      await openPalette(page);
+    },
+    check: paletteOpenCheck,
+    data: {
+      shortcuts: { keys: { newNote: "Alt+CommandOrControl+J" } },
+      view: shelfView(),
+    },
+    name: "shelf-palette",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // With an item selected, its actions come first, as its menu offers them.
+    act: async (page) => {
+      await select(page, ROW_B);
+      await openPalette(page);
+    },
+    check: async (page) => {
+      const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+      return (await palette
+        .getByRole("option", { name: /^Copy with Link/u })
+        .count()) === 1
+        ? null
+        : "an item from a page has no Copy with Link";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-selected",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("zzqx");
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-empty",
+    page: "shelf",
+  },
+  {
+    // Items from every section, found by the shelf's own search, each with its section.
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("marco");
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("dialog", { name: "Command Palette" })
+        .getByRole("option", { name: /Inbox$/u })
+        .count()) === 1
+        ? null
+        : "Call Marco, in Inbox, isn't found",
+    data: { view: shelfView() },
+    name: "shelf-palette-items",
+    page: "shelf",
+  },
+  {
+    check: paletteKeysCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-keys",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

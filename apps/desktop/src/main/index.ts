@@ -4730,6 +4730,9 @@ const start = async (): Promise<void> => {
                 void commandShelf({ kind: "find" });
               }
             },
+            commandPalette: () => {
+              void commandShelf({ kind: "palette" });
+            },
             selectAll: () => {
               if (shelf.isFocused()) {
                 sendCommand?.({ kind: "selectAll" });
