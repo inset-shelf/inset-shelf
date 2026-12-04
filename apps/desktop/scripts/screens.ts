@@ -831,7 +831,7 @@ const onboardingView = (
       id: "accessibility",
       listName: "Accessibility",
       purpose:
-        "Notices double taps of Shift, Control or Option, and reads the page address of what you save.",
+        "Notices double taps of Shift, Control, Option or Command, copies the text you select when you save it, and reads the page address of what you save.",
       state: rows.accessibility,
       title: "Accessibility",
     },
