@@ -214,6 +214,19 @@ const served = (
   return { handlers, onboarding };
 };
 
+describe("Inset Shelf's permissions", () => {
+  it("asks for Accessibility for double taps, which keys of the user's own don't need", () => {
+    const accessibility = SHELF_PERMISSIONS.find(
+      (entry) => entry.id === "accessibility"
+    );
+
+    expect([
+      accessibility?.features,
+      accessibility?.purpose.includes("double taps"),
+    ]).toStrictEqual([["double-tap shortcuts"], true]);
+  });
+});
+
 describe(createShelfSetup, () => {
   it.each(PLATFORMS)(
     "turns Open at Login on and off on %s, as Settings then shows it",

@@ -827,11 +827,11 @@ const onboardingView = (
   },
   permissions: [
     {
-      features: ["your capture shortcut"],
+      features: ["double-tap shortcuts"],
       id: "accessibility",
       listName: "Accessibility",
       purpose:
-        "Notices your capture shortcut and reads the page address of what you save.",
+        "Notices double taps of Shift, Control or Option, and reads the page address of what you save.",
       state: rows.accessibility,
       title: "Accessibility",
     },
@@ -21196,7 +21196,7 @@ const SCENES: readonly Scene[] = [
         async (on) =>
           await showsText(
             on,
-            "Allow Accessibility to use your capture shortcut."
+            "Allow Accessibility to use double-tap shortcuts."
           ),
       ]),
     data: { view: onboardingView("done", NOTHING_ALLOWED) },
