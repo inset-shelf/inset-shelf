@@ -267,6 +267,19 @@ describe.each(PLATFORMS)("the shelf on %s", (_name, platform, rounding) => {
     expect(places).toStrictEqual([rect(1000, 60, 340, 620)]);
   });
 
+  it("keeps a small nudge of a shelf already dragged", async () => {
+    const { places, shelf } = await shelfOn(platform, rounding);
+
+    shelf.show(editor);
+    drag(40, 60);
+    drag(41, 60);
+
+    expect(places).toStrictEqual([
+      rect(40, 60, 340, 620),
+      rect(41, 60, 340, 620),
+    ]);
+  });
+
   it("does not take a late report of its own placing for a drag", async () => {
     const { places, shelf } = await shelfOn(platform, rounding);
 

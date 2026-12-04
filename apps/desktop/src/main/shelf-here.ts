@@ -37,7 +37,7 @@ export const createShelfHere = (deps: {
   readonly visible: () => boolean;
   /** What is from here changed while the shelf shows. */
   readonly changed: () => void;
-  /** Another window came to the front while the shelf shows: Snap Back Beside Window docks beside it. */
+  /** Where the window in front is, read while the shelf shows, after each switch and on the slow poll: Snap Back Beside Window docks beside it. */
   readonly arrived?: (bounds: Rect<"screen">) => void;
 }) => {
   let opening: Opening | null = null;
@@ -63,11 +63,7 @@ export const createShelfHere = (deps: {
   const watch = createFrontWatch({
     allowed: deps.visible,
     idleSeconds: deps.idleSeconds,
-    onArrived: ({ bounds, source }) => {
-      if (bounds !== null) {
-        deps.arrived?.(bounds);
-      }
-
+    onArrived: ({ source }) => {
       const before = opening;
 
       // Still the window the opening names: it keeps its chip, and a note typed under it.
@@ -79,6 +75,12 @@ export const createShelfHere = (deps: {
 
       if (opening !== before) {
         deps.changed();
+      }
+    },
+    // A window that moved or changed size keeps its title: each read says where it is now.
+    onSeen: ({ bounds }) => {
+      if (bounds !== null) {
+        deps.arrived?.(bounds);
       }
     },
     probe: deps.probe,

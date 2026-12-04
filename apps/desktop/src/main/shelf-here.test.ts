@@ -219,7 +219,7 @@ describe(createShelfHere, () => {
     vi.useRealTimers();
   });
 
-  it("tells where each window that comes to the front is, for Snap Back Beside Window", async () => {
+  it("tells where the window in front is after each read, a resized one too, for Snap Back Beside Window", async () => {
     const seen: unknown[] = [];
 
     let front: {
@@ -254,6 +254,10 @@ describe(createShelfHere, () => {
     front = { bounds: rect(300, 200, 700, 500), source: T3_CODE };
     here.activity("pointer");
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    // The same window, made larger: its title stays.
+    front = { bounds: rect(300, 200, 900, 640), source: T3_CODE };
+    here.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
     front = null;
     here.activity("pointer");
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
@@ -261,6 +265,7 @@ describe(createShelfHere, () => {
     expect(seen).toStrictEqual([
       rect(100, 100, 800, 600),
       rect(300, 200, 700, 500),
+      rect(300, 200, 900, 640),
     ]);
   });
 

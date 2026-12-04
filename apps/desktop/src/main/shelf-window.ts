@@ -187,8 +187,12 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
     const now = toRect(window.getBounds());
 
-    // Electron can report Inset's own placing after it returns: that lands where Inset put the window.
-    if (draggedFrom(placed, now)) {
+    // Electron can report Inset's own placing after it returns: that lands where Inset put the window. Once held, every move away from there is the user's, however small.
+    const moved = held
+      ? now.x !== placed.x || now.y !== placed.y
+      : draggedFrom(placed, now);
+
+    if (moved) {
       hold(now);
     }
   });
