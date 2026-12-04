@@ -123,3 +123,53 @@ describe("a stash with pictures", () => {
     });
   });
 });
+
+describe("a stash with a source and linked windows", () => {
+  const SOURCE = { app: "Safari", title: "Docs" };
+  const LINKED = { id: "w1", description: "" };
+
+  it("keeps windows alone as a draft, with the source beside them", () => {
+    expect(
+      nextStash(null, {
+        draft: page({ keepSelection: false }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+        windows: [LINKED],
+      })
+    ).toStrictEqual({
+      details: null,
+      selection: null,
+      source: SOURCE,
+      text: "",
+      windows: [LINKED],
+    });
+  });
+
+  it("is no draft with only a source: a waiting stash stays", () => {
+    expect(
+      nextStash(waiting, {
+        draft: page({ keepSelection: false }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+      })
+    ).toBe(waiting);
+  });
+
+  it("forgets a source whose chip was removed", () => {
+    expect(
+      nextStash(null, {
+        draft: page({ keepSource: false, text: "Note" }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+      })
+    ).toStrictEqual({
+      details: null,
+      selection: null,
+      source: null,
+      text: "Note",
+    });
+  });
+});

@@ -58,12 +58,31 @@ interface Candidate {
   readonly title: string | null;
 }
 
-export interface WindowLinker {
-  /** The open windows, other than Inset's own, with a small picture of each. */
-  readonly list: () => Promise<readonly WindowCandidate[]>;
-  /** Captures the chosen windows as links, in the order chosen, writing their pictures. */
-  readonly capture: (ids: readonly string[]) => Promise<readonly WindowRef[]>;
+/** A chosen window as linked, with the picker's id for it. */
+export interface CapturedLink {
+  readonly candidate: string;
+  readonly window: WindowRef;
 }
+
+export interface WindowLinker {
+  /**
+   * The open windows, other than Inset's own, with a small picture of each.
+   * The window with the system id `front` comes first, marked as in front.
+   */
+  readonly list: (front?: number | null) => Promise<readonly WindowCandidate[]>;
+  /** Captures the chosen windows as links, in the order chosen, writing their pictures; gone ones are left out. */
+  readonly capture: (
+    ids: readonly string[]
+  ) => Promise<readonly CapturedLink[]>;
+}
+
+/** The window in front first, keeping the others' order. */
+export const frontFirst = <T extends { readonly front?: boolean }>(
+  candidates: readonly T[]
+): readonly T[] => [
+  ...candidates.filter((candidate) => candidate.front === true),
+  ...candidates.filter((candidate) => candidate.front !== true),
+];
 
 export const createWindowLinker = (deps: {
   /** desktopCapturer ids of Inset's own windows, never offered. */
@@ -94,7 +113,7 @@ export const createWindowLinker = (deps: {
       const chosen = ids.flatMap((id) => {
         const candidate = candidates.get(id);
 
-        return candidate === undefined ? [] : [candidate];
+        return candidate === undefined ? [] : [{ ...candidate, id }];
       });
 
       if (chosen.length === 0) {
@@ -107,7 +126,7 @@ export const createWindowLinker = (deps: {
       ]);
 
       const links = await Promise.all(
-        chosen.map(async (candidate): Promise<WindowRef> => {
+        chosen.map(async (candidate): Promise<CapturedLink> => {
           const source = large.find((found) => found.id === candidate.sourceId);
           const windowId = sourceWindowId(candidate.sourceId);
 
@@ -132,7 +151,7 @@ export const createWindowLinker = (deps: {
           const png = source?.thumbnail.toPNG();
           const size = source?.thumbnail.getSize();
 
-          return windowRef(
+          const linked = windowRef(
             {
               app: orNull(window?.owner.name),
               appPath: appBundle(window?.owner.path),
@@ -152,12 +171,14 @@ export const createWindowLinker = (deps: {
             WindowIdSchema.parse(randomUUID()),
             deps.now()
           );
+
+          return { candidate: candidate.id, window: linked };
         })
       );
 
       return links;
     },
-    list: async () => {
+    list: async (front = null) => {
       const [found, listed] = await Promise.all([
         sources(CANDIDATE_THUMB),
         listedWindows(),
@@ -181,12 +202,18 @@ export const createWindowLinker = (deps: {
         })
       );
 
-      return [...candidates.entries()].map(([id, candidate]) => {
+      const listedAll = [...candidates.entries()].map(([id, candidate]) => {
         const source = found.find((each) => each.id === candidate.sourceId);
         const app = orNull(candidate.listed?.owner.name);
+        const windowId = sourceWindowId(candidate.sourceId);
+
+        const inFront =
+          front !== null &&
+          windowId !== null &&
+          unsigned(windowId) === unsigned(front);
 
         // Named as the link will be, cleaned once from the title as read; the candidate keeps that title for the lookup on capture.
-        return {
+        const listedOne: WindowCandidate = {
           app: appName(app),
           id,
           thumb: source?.thumbnail.toDataURL() ?? "",
@@ -195,7 +222,11 @@ export const createWindowLinker = (deps: {
               ? null
               : windowName({ app, title: candidate.title }),
         };
+
+        return inFront ? { ...listedOne, front: true } : listedOne;
       });
+
+      return frontFirst(listedAll);
     },
   };
 };

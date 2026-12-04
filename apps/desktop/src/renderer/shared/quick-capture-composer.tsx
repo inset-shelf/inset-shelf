@@ -186,7 +186,7 @@ const ComposerAddMenu = ({
           }}
           shortcut={shortcuts.newWindowLink ?? undefined}
         >
-          New Window Link…
+          {actions.newWindowLinkLabel ?? "New Window Link…"}
         </DropdownMenuItem>
         {actions.details === undefined ? null : (
           <>

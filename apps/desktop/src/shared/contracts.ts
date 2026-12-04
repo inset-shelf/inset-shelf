@@ -28,6 +28,7 @@ import {
   STEPS_MAX,
   TEXT_MAX,
   WindowIdSchema,
+  WINDOWS_MAX,
 } from "./shelf";
 import type {
   AttachmentId,
@@ -35,6 +36,7 @@ import type {
   ItemId,
   SectionId,
   ShelfDoc,
+  WindowId,
 } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
 import type { ReleaseNotes, TutorialView } from "./tutorial";
@@ -239,6 +241,19 @@ const AttachmentIds = z
   .array(z.string().min(1).max(64))
   .max(ATTACHMENTS_MAX)
   .readonly();
+
+/** The windows a Quick Capture note keeps, by id, each with the description typed for it. */
+const CaptureWindowsInput = z
+  .array(
+    z.object({
+      description: z.string().max(DESCRIPTION_MAX),
+      id: WindowIdSchema,
+    })
+  )
+  .max(WINDOWS_MAX)
+  .readonly();
+
+export type CaptureWindowChoice = z.output<typeof CaptureWindowsInput>[number];
 
 /**
  * The section one note goes to, picked with "#" or the section button: one there is, or one to
@@ -517,10 +532,23 @@ export type ComposerAttachResult =
   | { readonly ok: true; readonly attachment: ComposerAttachment }
   | { readonly ok: false; readonly message: string };
 
+/** A window linked to the note in Quick Capture, waiting to be saved with it. */
+export interface CaptureLinkedWindow {
+  readonly id: WindowId;
+  /** As details names it: the page or document, else the app. */
+  readonly name: string;
+  readonly app: string | null;
+  /** A small `data:` PNG for the row under the note; empty when none was taken. */
+  readonly thumbUrl: string;
+  readonly description: string;
+}
+
 /** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
 export interface CaptureDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
+  /** False when the source chip was removed. */
+  readonly keepSource?: boolean;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
   /** The section picked for this note; none for the section new items go to. */
@@ -531,6 +559,13 @@ export interface CaptureDraft {
 export interface CaptureView {
   readonly seq: number;
   readonly selection: CaptureSelection | null;
+  /**
+   * Where Quick Capture was opened from: the app, window, page and code file in
+   * front, read with or without a selection. Saved as the note's source unless removed.
+   */
+  readonly source?: ItemContext | null;
+  /** Windows linked to the note with Link Window…, saved with it. */
+  readonly windows?: readonly CaptureLinkedWindow[];
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
@@ -612,8 +647,10 @@ const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  keepSource: z.boolean().optional(),
   section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
+  windows: CaptureWindowsInput.optional(),
 });
 
 const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
@@ -677,6 +714,7 @@ export const captureContract = defineContract({
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
     newDrawing: send(CaptureActionInput),
+    /** Link Window…: the picker opens over Quick Capture, which keeps its draft; the windows chosen join the note. */
     newWindowLink: send(CaptureActionInput),
     /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
     openShelf: send(CaptureActionInput),
@@ -706,9 +744,11 @@ export const captureContract = defineContract({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
+        keepSource: z.boolean().optional(),
         section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
+        windows: CaptureWindowsInput.optional(),
       }),
       out<CaptureSubmitResult>()
     ),
@@ -894,6 +934,8 @@ export interface WindowCandidate {
   readonly title: string | null;
   /** A small PNG as a data URL. */
   readonly thumb: string;
+  /** The window that was in front when Quick Capture opened: listed first, and picked to start with. */
+  readonly front?: boolean;
 }
 
 export interface PickerView {
@@ -902,7 +944,9 @@ export interface PickerView {
   /** A new note from the windows, or windows added to an item (its words, for the header). */
   readonly target:
     | { readonly kind: "new" }
-    | { readonly kind: "item"; readonly label: string };
+    | { readonly kind: "item"; readonly label: string }
+    /** Windows for the note open in Quick Capture, which stays open under the picker. */
+    | { readonly kind: "capture" };
   readonly state:
     | { readonly kind: "loading" }
     | {

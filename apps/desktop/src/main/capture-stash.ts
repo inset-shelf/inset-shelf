@@ -2,6 +2,7 @@ import { hasDetails } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import type {
   CaptureDraft,
+  CaptureWindowChoice,
   ComposerAttachment,
   NoteSection,
 } from "@shared/contracts";
@@ -10,10 +11,14 @@ import type {
  * A Quick Capture draft put aside when an action (attach, drawing, link, screenshot) hid the window. It
  * comes back on the next open that brings no new selection; Save or Dismiss of that capture ends it.
  */
-export interface CaptureStash<Selection> {
+export interface CaptureStash<Selection, Source = unknown, Linked = unknown> {
   readonly text: string;
   readonly details: CaptureDetails | null;
   readonly selection: Selection | null;
+  /** Where the capture was opened from; null once its chip was removed. Absent when none was read. */
+  readonly source?: Source | null;
+  /** Windows linked to the note, waiting to be saved with it. */
+  readonly windows?: readonly Linked[];
   /** The section picked for this note, which comes back with it. */
   readonly section?: NoteSection;
   /** Pictures waiting beside the note; main holds them by id. */
@@ -27,27 +32,37 @@ export interface PageDraft {
   readonly keepSelection: boolean;
   readonly attachments?: readonly string[];
   readonly section?: NoteSection | null | undefined;
+  /** False when the source chip was removed. */
+  readonly keepSource?: boolean | undefined;
+  /** The linked windows the page still shows, by id. */
+  readonly windows?: readonly CaptureWindowChoice[] | undefined;
 }
 
 /**
  * The stash once `draft` is put aside. A capture opened from the stash replaces it, even when emptied;
  * any other only when it holds something, so a stash waiting behind a new selection is kept.
  */
-export const nextStash = <Selection>(
-  current: CaptureStash<Selection> | null,
+export const nextStash = <Selection, Source = unknown, Linked = unknown>(
+  current: CaptureStash<Selection, Source, Linked> | null,
   {
     attachments = [],
     draft,
     fromStash,
     selection,
+    source,
+    windows = [],
   }: {
     /** The pictures `draft` names, as main holds them. */
     readonly attachments?: readonly ComposerAttachment[];
     readonly draft: PageDraft;
     readonly fromStash: boolean;
     readonly selection: Selection | null;
+    /** Where the capture was opened from: kept with the draft unless its chip was removed. Alone it is no draft. */
+    readonly source?: Source | null;
+    /** The windows `draft` keeps, as main holds them. */
+    readonly windows?: readonly Linked[];
   }
-): CaptureStash<Selection> | null => {
+): CaptureStash<Selection, Source, Linked> | null => {
   const details =
     draft.details !== null && hasDetails(draft.details) ? draft.details : null;
 
@@ -57,12 +72,13 @@ export const nextStash = <Selection>(
     draft.text.trim() === "" &&
     details === null &&
     kept === null &&
-    attachments.length === 0
+    attachments.length === 0 &&
+    windows.length === 0
   ) {
     return fromStash ? null : current;
   }
 
-  let stash: CaptureStash<Selection> = {
+  let stash: CaptureStash<Selection, Source, Linked> = {
     details,
     selection: kept,
     text: draft.text,
@@ -70,6 +86,14 @@ export const nextStash = <Selection>(
 
   if (attachments.length > 0) {
     stash = { ...stash, attachments };
+  }
+
+  if (source !== undefined) {
+    stash = { ...stash, source: draft.keepSource === false ? null : source };
+  }
+
+  if (windows.length > 0) {
+    stash = { ...stash, windows };
   }
 
   const section = draft.section ?? null;

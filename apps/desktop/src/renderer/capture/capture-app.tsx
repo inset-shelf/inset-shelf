@@ -27,6 +27,12 @@ import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
+import {
+  LinkedWindows,
+  useLinkedWindows,
+  useSourceChip,
+} from "./capture-context";
+
 const api = captureBridge();
 
 const CAPTURE_OUTER_PAD_Y = 24;
@@ -45,9 +51,9 @@ const subscribe = (listener: (view: CaptureView | null) => void) =>
 const hasFiles = (event: DragEvent): boolean =>
   event.dataTransfer?.types.includes("Files") === true;
 
-/** With a selection or pictures, Save works with no words; otherwise the field invites a note. */
-const placeholderFor = (selectionVisible: boolean, pictures: number): string =>
-  selectionVisible || pictures > 0
+/** With a selection, pictures or windows, Save works with no words; otherwise the field invites a note. */
+const placeholderFor = (selectionVisible: boolean, waiting: number): string =>
+  selectionVisible || waiting > 0
     ? "Add a note or press ↩ to save…"
     : "Jot down a thought, or #section…";
 
@@ -69,6 +75,10 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
+
+  const linkedWindows = useLinkedWindows(view.windows);
+  const { kept: keptWindows, windows } = linkedWindows;
+
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
 
   // The section this note goes to, picked with "#" or the section button; null for the default.
@@ -87,20 +97,40 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const panelRef = useRef<HTMLDialogElement>(null);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
 
+  const selectionVisible = view.selection !== null && keepSelection;
+
+  // The selection names its own source; without one shown, the chip does.
+  const sourceChip = useSourceChip({
+    hidden: selectionVisible,
+    onRemoved: () => {
+      fieldRef.current?.focus();
+    },
+    keepAtFirst: view.draft?.keepSource ?? true,
+    source: view.source,
+  });
+
+  const keepSource = sourceChip.keep;
+
   const menuOpen = composerMenuOpen || dueMenuOpen || calendarOpen;
 
   const detailsFilled = fields.filled;
 
-  const hasDraft =
-    text.trim() !== "" || detailsFilled || attachments.length > 0;
+  const hasDraft = [
+    text.trim() !== "",
+    detailsFilled,
+    attachments.length > 0,
+    windows.length > 0,
+  ].some(Boolean);
 
   // What main keeps aside when an action hides the window, to put back on its next open.
   const draft = () => ({
     attachments: attachments.map((attachment) => attachment.id),
     details: detailsFilled ? details : null,
     keepSelection,
+    keepSource,
     section: noteSection,
     text: text.slice(0, TEXT_MAX),
+    windows: keptWindows,
   });
 
   useEffect(() => {
@@ -328,9 +358,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         ...details,
         attachments: attachments.map((attachment) => attachment.id),
         keepSelection,
+        keepSource,
         section: noteSection,
         seq: view.seq,
         text: markdown,
+        windows: keptWindows,
       });
     } catch {
       setSubmitting(false);
@@ -348,9 +380,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const dueKeys =
     view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
 
-  const selectionVisible = view.selection !== null && keepSelection;
-
   const source = selectionSource(view);
+
+  // The selection names its own source; without one shown, the chip does.
 
   return (
     <dialog
@@ -421,6 +453,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           newWindowLink: () => {
             api.newWindowLink({ draft: draft(), seq: view.seq });
           },
+          newWindowLinkLabel: "Link Window…",
           details: {
             description: () => {
               addField("description");
@@ -436,7 +469,13 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         }}
         ariaLabel="Quick capture note"
         autoFocus
-        canSubmitEmpty={selectionVisible}
+        // A source or linked windows name a note saved without words.
+        canSubmitEmpty={[
+          selectionVisible,
+          sourceChip.shown,
+          windows.length > 0,
+        ].some(Boolean)}
+        fieldEnd={sourceChip.chip}
         editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
         fieldRef={fieldRef}
         headerExtra={
@@ -461,11 +500,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           </Tooltip>
         }
         // The note is empty here: the details clear next, and only then does Esc close. With pictures
-        // waiting it puts the draft aside instead, for the next open: a stray Esc can't lose a screenshot.
+        // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
         onEscape={() => {
           if (detailsFilled) {
             fields.clear();
-          } else if (attachments.length === 0) {
+          } else if (attachments.length + windows.length === 0) {
             api.dismiss(view.seq);
           } else {
             api.putAside({ draft: draft(), seq: view.seq });
@@ -493,11 +532,25 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             setError(null);
           }
         }}
-        placeholder={placeholderFor(selectionVisible, attachments.length)}
+        placeholder={placeholderFor(
+          selectionVisible,
+          attachments.length + windows.length
+        )}
         sections={view.sections}
         shortcuts={view.shortcuts}
         submitting={submitting}
         text={text}
+      />
+
+      <LinkedWindows
+        onDescription={(id, description) => {
+          linkedWindows.describe(id, description);
+        }}
+        onRemove={(id) => {
+          linkedWindows.remove(id);
+          fieldRef.current?.focus();
+        }}
+        windows={windows}
       />
 
       <ComposerDetails

@@ -415,6 +415,36 @@ describe(createCaptureWindow, () => {
     expect(capture.isVisible()).toBeTruthy();
   });
 
+  it("stays open on blur while another window works for it, as Link Window…'s picker", () => {
+    let held = true;
+
+    const capture = createCaptureWindow({
+      hasOtherVisibleWindow: () => false,
+      heldOpen: () => held,
+      nudge: () => {},
+      preload: "/preload/capture.cjs",
+      url: "inset://app/capture.html",
+    });
+
+    const [record] = electronState.records;
+
+    capture.show(makeView({ selection: null }));
+
+    for (const fn of record?.listeners.get("blur") ?? []) {
+      fn();
+    }
+
+    expect(capture.isVisible()).toBeTruthy();
+
+    held = false;
+
+    for (const fn of record?.listeners.get("blur") ?? []) {
+      fn();
+    }
+
+    expect(capture.isVisible()).toBeFalsy();
+  });
+
   it("ignores a blur after hide and does not re-notify the view listener", () => {
     const capture = createCaptureWindow({
       hasOtherVisibleWindow: () => false,

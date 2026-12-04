@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="1 December 2026">
+  <LegalPage title="Privacy" updated="4 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
@@ -96,7 +96,9 @@ const Privacy = () => (
       <li>
         To save where an item came from, the app reads the app, window title and
         page address of the window in front, only with the permissions you
-        granted. That stays in the same file.
+        granted. Quick Capture reads them each time it opens, with or without a
+        selection, and saves them only with a note you keep them on. That stays
+        in the same file.
       </li>
     </ul>
     <p>What the app can reach, and why:</p>

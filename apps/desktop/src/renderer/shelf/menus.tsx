@@ -825,6 +825,8 @@ export interface AddActions {
   readonly attachFiles: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  /** Quick Capture links windows to the note it holds: "Link Window…" there, "New Window Link…" elsewhere. */
+  readonly newWindowLinkLabel?: string;
   /** Only where a screenshot can be taken from the card (Quick Capture). */
   readonly takeScreenshot?: () => void;
   /** Only where the note can carry details before it is saved (Quick Capture). */
