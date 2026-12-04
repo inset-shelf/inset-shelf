@@ -621,7 +621,7 @@ export const TextEditor = ({
 
   const handle = useRef<MarkdownFieldHandle>(null);
 
-  // Return and Esc hand the keyboard back to the words, in the row or in details, where Return edits again; a row the edit took out of the search's results hands it to the search.
+  // Return and Esc hand the keyboard back to the words: in details, where Return edits again, or in the row, where it opens details; a row the edit took out of the search's results hands it to the search.
   const backToWords = (): void => {
     const words =
       handle.current?.element()?.closest("[data-item-id], [data-details]") ??
@@ -818,13 +818,6 @@ const TextBody = ({
           onSelect();
         }}
         onContextMenu={contextMenuAt(onContextMenu)}
-        // Return opens the closed row, as a click does; on the open row it opens details (use-shelf-keys.ts).
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            onSelect();
-          }
-        }}
         type="button"
       >
         {named ? (

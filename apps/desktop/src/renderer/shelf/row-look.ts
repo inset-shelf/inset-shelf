@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 
-import { EDIT_CUE, EDITING_CUE } from "@/components/ui/textarea";
+import { EDITING_CUE } from "@/components/ui/textarea";
 
 import type { MenuAnchor } from "./menus";
 import { leavesRowAlone } from "./use-shelf-keys";
@@ -18,9 +18,6 @@ export const STAND_IN = "text-muted-foreground/70 hover:text-muted-foreground";
 /** The box words edit in where they are read: the field radius and inset details' fields have (textarea.tsx IN_PLACE), reaching out past the words by that inset on every side, so nothing moves or wraps anew. */
 export const REACH =
   "-mx-1.5 -my-1 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1";
-
-/** Words that edit where they are read, at rest: the cue shows on them when pointed at or given the keyboard. */
-export const EDITABLE = `${REACH} ${EDIT_CUE}`;
 
 /** Words being typed in where they are read, in the row's text or details': the cue, in the box they rest in. */
 export const EDITING = `${REACH} ${EDITING_CUE}`;
@@ -114,7 +111,7 @@ const searchIfRowLeaves = (row: Element): void => {
 };
 
 /**
- * Focus on an item's row itself, where Return edits, Space checks off and ⌫
+ * Focus on an item's row itself, where Return opens details, Space checks off and ⌫
  * deletes. False when the row is gone or hidden. The row can leave the
  * search's results after it took the keyboard (`searchIfRowLeaves`).
  * `byKey` says a key sent the keyboard here, so the row shows that it has

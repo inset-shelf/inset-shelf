@@ -17293,7 +17293,11 @@ const tabOnto = async (page: Page, target: Locator): Promise<void> => {
     await page.keyboard.press("Tab");
 
     // oxlint-disable-next-line no-await-in-loop -- as above.
-    if (await target.evaluate((element) => element === document.activeElement)) {
+    const reached = await target.evaluate(
+      (element) => element === document.activeElement
+    );
+
+    if (reached) {
       return;
     }
   }
