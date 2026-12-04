@@ -1,3 +1,6 @@
+import { access } from "node:fs/promises";
+import path from "node:path";
+
 import type { SetupView } from "@shared/contracts";
 import type { HandOff } from "@shared/onboarding";
 
@@ -35,6 +38,39 @@ export const SHELF_PERMISSIONS: readonly PermissionEntry[] = [
     purpose: "Shows window titles and lets you link windows.",
   },
 ];
+
+/**
+ * What Inset Shelf keeps in its data folder. Builds from before setup
+ * existed made `attachments` at every launch, but wrote the JSON files
+ * only on a change, so a folder with `attachments` alone ran before.
+ */
+const EARLIER_DATA = [
+  "attachments",
+  "settings.json",
+  "shelf.json",
+  "shelf.json.prev",
+  "updater.log",
+];
+
+/**
+ * Inset Shelf ran in this data folder before, so setup marks itself done
+ * without showing. Read before the stores create their files.
+ */
+export const ranBefore = async (dataDir: string): Promise<boolean> => {
+  const found = await Promise.all(
+    EARLIER_DATA.map(async (name) => {
+      try {
+        await access(path.join(dataDir, name));
+
+        return true;
+      } catch {
+        return false;
+      }
+    })
+  );
+
+  return found.includes(true);
+};
 
 /** The macOS major version, for list names macOS 27 changed. */
 export const osMajor = (version: string): number => {

@@ -1,16 +1,31 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import type { Settings } from "electron";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createLoginItem } from "./login-item";
 import type { LoginItemApp } from "./login-item";
+import { record } from "./permissions/flow";
 import type { OnboardingRecord } from "./permissions/flow";
 import { createOnboarding } from "./permissions/onboarding";
+import { createOnboardingStore } from "./permissions/store";
+import type { OnboardingStore } from "./permissions/store";
 import {
   createShelfSetup,
+  ranBefore,
   SHELF_HANDOFF,
   SHELF_PERMISSIONS,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
+import { nodeStoreFs } from "./shelf-store";
 
 type Platform = "darwin" | "win32";
 
@@ -74,11 +89,26 @@ const setUp = (
   };
 };
 
-/** The first-run flow on this platform, with nothing to allow and setup's choices on Done. */
-const firstRun = (platform: Platform) => {
-  let saved: OnboardingRecord | null = null;
+const memoryStore = (initial: OnboardingRecord | null = null) => {
+  let saved = initial;
 
-  return createOnboarding({
+  return {
+    read: async () => await Promise.resolve(saved),
+    saved: () => saved,
+    write: async (next: OnboardingRecord) => {
+      saved = next;
+      await Promise.resolve();
+    },
+  };
+};
+
+/** The flow on this platform as the app sets it up, with nothing left to allow. */
+const flow = (
+  platform: Platform,
+  store: OnboardingStore,
+  installedBefore = false
+) =>
+  createOnboarding({
     appName: "Inset Shelf",
     checks: {
       granted: () => true,
@@ -95,21 +125,14 @@ const firstRun = (platform: Platform) => {
     permissions: SHELF_PERMISSIONS,
     pollFast: () => {},
     quit: () => {},
-    ranBefore: async () => await Promise.resolve(false),
+    ranBefore: async () => await Promise.resolve(installedBefore),
     relaunch: () => {},
     setTimer: () => () => {},
-    store: {
-      read: async () => await Promise.resolve(saved),
-      write: async (next) => {
-        saved = next;
-        await Promise.resolve();
-      },
-    },
+    store,
     tagline: SHELF_TAGLINE,
     tile: () => null,
     window: { hide: () => {}, present: () => {} },
   });
-};
 
 describe(createShelfSetup, () => {
   it.each(PLATFORMS)(
@@ -160,7 +183,7 @@ describe(createShelfSetup, () => {
         fakeSystem({ registered: true })
       );
 
-      const onboarding = firstRun(platform);
+      const onboarding = flow(platform, memoryStore());
 
       await expect(onboarding.launch()).resolves.toBeTruthy();
       expect(setup.view()).toStrictEqual({ openAtLogin: true });
@@ -197,4 +220,61 @@ describe(createShelfSetup, () => {
       expect(setup.view()).toStrictEqual({ openAtLogin: true });
     }
   );
+});
+
+describe(ranBefore, () => {
+  const folders: string[] = [];
+
+  /** A data folder holding these files, and these folders when a name ends in /. */
+  const dataFolder = (names: readonly string[]): string => {
+    const dir = mkdtempSync(path.join(tmpdir(), "inset-setup-"));
+
+    folders.push(dir);
+
+    for (const name of names) {
+      if (name.endsWith("/")) {
+        mkdirSync(path.join(dir, name));
+      } else {
+        writeFileSync(path.join(dir, name), "");
+      }
+    }
+
+    return dir;
+  };
+
+  afterEach(() => {
+    for (const dir of folders.splice(0)) {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  it.each([
+    [[], false],
+    // Electron's own files appear on any launch, a first one included.
+    [["Local State", "Preferences", "Cache/"], false],
+    // A build from before setup made attachments at launch and wrote the rest only on a change.
+    [["attachments/"], true],
+    [["shelf.json.prev"], true],
+    [["updater.log"], true],
+    [["shelf.json"], true],
+    [["settings.json"], true],
+  ] as const)("finds an earlier install in %j: %s", async (names, found) => {
+    await expect(ranBefore(dataFolder(names))).resolves.toBe(found);
+  });
+
+  it("doesn't show setup on Windows to a profile from before setup existed", async () => {
+    const dir = dataFolder(["attachments/"]);
+    const file = path.join(dir, "onboarding.json");
+
+    const onboarding = flow(
+      "win32",
+      createOnboardingStore(file, nodeStoreFs),
+      await ranBefore(dir)
+    );
+
+    await expect(onboarding.launch()).resolves.toBeFalsy();
+    expect(JSON.parse(readFileSync(file, "utf-8"))).toStrictEqual(
+      record("finished", { kind: "done" })
+    );
+  });
 });
