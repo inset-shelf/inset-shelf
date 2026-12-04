@@ -90,17 +90,19 @@ export const useFromHere = (
 
 /**
  * In the search field, when the shelf opened beside a window open items came
- * from: "2 from here" ("Here · 2" in a shelf dragged narrower), with the
- * window mark the recall pill has too. It puts `from:here` into the search.
+ * from: "2 from here" ("Here · 2" in a shelf dragged narrower, "2" beside
+ * the What's new badge at the narrowest), with the window mark the recall
+ * pill has too. It puts `from:here` into the search.
  * While the filter is on the field says so once, in its words; the chip
  * stays as the mark and a ×, in the pin's tint, and takes the filter off. It
  * keeps the keyboard, so Return on it again turns the filter back on.
  *
  * Its words follow the search field's own width (search-bar.tsx names the
- * field `search`), not the window's: they shorten in a field under 240 px,
- * never at the 250 px the field has when the shelf opens. A scene sweeps
- * the widths between and fails when any of these words is cut (screens.ts
- * shelf-from-here-widths). Open decision 3; main leaves `here` out to drop it.
+ * field `search`), not the window's: they shorten in a field under 240 px
+ * and again under 205 px, never at the 250 px the field has when the shelf
+ * opens. Scenes sweep the widths between and fail when any of these words is
+ * cut (screens.ts shelf-from-here-widths and tutorial-whats-new-search). Open
+ * decision 3; main leaves `here` out to drop it.
  */
 export const FromHereChip = ({
   here,
@@ -137,9 +139,10 @@ export const FromHereChip = ({
       ) : (
         <>
           <span className="@max-[240px]/search:hidden">{count} from here</span>
-          <span className="hidden @max-[240px]/search:inline">
+          <span className="hidden @max-[240px]/search:inline @max-[205px]/search:hidden">
             Here · {count}
           </span>
+          <span className="hidden @max-[205px]/search:inline">{count}</span>
         </>
       )}
     </InputGroupButton>

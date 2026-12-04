@@ -7532,7 +7532,7 @@ const listed = async (page: Page) => {
   return { ids, query };
 };
 
-/** The search field as it stands: the chip's words in view, the placeholder, and whether anything in it is cut (the chip, or what the field shows of its search or placeholder). */
+/** The search field as it stands: the chip's words in view, if it shows, the placeholder, and whether anything in it is cut (the chip, or what the field shows of its search or placeholder). */
 const fieldAtWidth = async (page: Page) =>
   z
     .object({ cut: z.string(), label: z.string(), placeholder: z.string() })
@@ -7544,8 +7544,7 @@ const fieldAtWidth = async (page: Page) =>
 
         if (
           !(group instanceof HTMLElement) ||
-          !(input instanceof HTMLInputElement) ||
-          !(chip instanceof HTMLElement)
+          !(input instanceof HTMLInputElement)
         ) {
           return { cut: "no field", label: "", placeholder: "" };
         }
@@ -7572,7 +7571,9 @@ const fieldAtWidth = async (page: Page) =>
           ...(needs > room + 0.5
             ? [`“${words}” needs ${Math.round(needs)} of ${Math.round(room)}`]
             : []),
-          ...(chip.scrollWidth > chip.clientWidth ? ["the chip"] : []),
+          ...(chip instanceof HTMLElement && chip.scrollWidth > chip.clientWidth
+            ? ["the chip"]
+            : []),
           ...([...group.querySelectorAll("button")].some(
             (button) =>
               button.getClientRects().length > 0 &&
@@ -7585,7 +7586,7 @@ const fieldAtWidth = async (page: Page) =>
 
         return {
           cut: cut.join(", "),
-          label: [...chip.querySelectorAll("span")]
+          label: [...(chip?.querySelectorAll("span") ?? [])]
             .flatMap((part) =>
               part.getClientRects().length > 0 ? [part.textContent ?? ""] : []
             )
@@ -21525,22 +21526,87 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Beside the badge, the search field's placeholder is one word, never cut.
+    // The badge and the from-here chip share the header with the search: swept from the narrowest shelf to a wide one with both, the badge alone and the chip alone, the placeholder is never cut and the header's buttons stay in the window.
     check: async (page) => {
-      const placeholder = await page
-        .getByRole("textbox", { name: "Search the shelf" })
-        .getAttribute("placeholder");
+      const header = async () =>
+        z
+          .boolean()
+          .parse(
+            await page.evaluate(
+              `[...document.querySelectorAll("header button")].every((button) => button.getBoundingClientRect().right <= innerWidth + 0.5)`
+            )
+          );
 
-      return placeholder === "Search"
+      const sweep = async (layout: string) => {
+        const seen: { readonly layout: string; readonly problem: string }[] =
+          [];
+
+        for (let width = NARROWEST; width <= 440; width += 10) {
+          // oxlint-disable-next-line no-await-in-loop -- one width after another.
+          await page.setViewportSize({ height: 600, width });
+          // oxlint-disable-next-line no-await-in-loop -- the field is measured once it has settled at this width.
+          await page.waitForTimeout(60);
+
+          // oxlint-disable-next-line no-await-in-loop -- read at this width.
+          const { cut } = await fieldAtWidth(page);
+
+          // oxlint-disable-next-line no-await-in-loop -- read at this width.
+          const fits = await header();
+
+          const problem = [
+            ...(cut === "" ? [] : [cut]),
+            ...(fits ? [] : ["the header runs out of the window"]),
+          ].join(", ");
+
+          if (problem !== "") {
+            seen.push({ layout: `${layout} at ${width}`, problem });
+          }
+        }
+
+        return seen;
+      };
+
+      const both = await sweep("badge and chip");
+
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
+      );
+      await page.getByRole("button", { name: /^What’s new/u }).waitFor({
+        state: "detached",
+      });
+
+      const chip = await sweep("chip alone");
+
+      await page.evaluate(`(() => {
+        globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2, whatsNew: "one" }))});
+        globalThis.__emit("view", ${JSON.stringify(shelfView(EXAMPLE_DOC))});
+      })()`);
+      await page.getByRole("button", { name: /^What’s new/u }).waitFor();
+
+      const badge = await sweep("badge alone");
+      const problems = [...both, ...chip, ...badge];
+
+      return problems.length === 0
         ? null
-        : `beside the badge the placeholder must be "Search", not ${JSON.stringify(placeholder)}`;
+        : `the header's search is cut: ${JSON.stringify(problems)}`;
     },
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
-      view: shelfView(EXAMPLE_DOC),
+      view: hereView(false, undefined, true),
     },
     name: "tutorial-whats-new-search",
     page: "shelf",
+  },
+  {
+    // The narrowest shelf with the badge and the from-here chip: the badge keeps its dot, the chip its window mark and count.
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, true),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-narrow",
+    page: "shelf",
+    width: NARROWEST,
   },
   {
     check: async (page) =>

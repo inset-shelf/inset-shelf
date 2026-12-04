@@ -2296,7 +2296,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
+        {/* A container, so the What's new badge keeps only its dot where its words would crowd the search. */}
+        <header className="drag-region @container/header flex h-11 shrink-0 items-center gap-1 px-2">
           <SearchBar
             crowded={tutorial.whatsNew !== null}
             here={view.here}
@@ -2317,6 +2318,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           {tutorial.whatsNew === null ? null : (
             <WhatsNewBadge
               act={actTutorial}
+              labelClassName="@max-[330px]/header:hidden"
               onAllReleases={openChangelog}
               returnFocusTo="shelf-menu"
               view={tutorial.whatsNew}
