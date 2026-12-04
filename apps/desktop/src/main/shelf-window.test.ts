@@ -53,6 +53,7 @@ vi.mock("electron", () => {
     private visible = false;
     private minimized = false;
     private onTop = false;
+    private onTopWhenMinimized = false;
 
     readonly options: WindowOptions;
 
@@ -94,11 +95,14 @@ vi.mock("electron", () => {
 
     minimize(): void {
       this.minimized = true;
+      this.onTopWhenMinimized = this.onTop;
       this.dispatchEvent(new Event("minimize"));
     }
 
     restore(): void {
       this.minimized = false;
+      // macOS puts back the level the window had when it was minimized.
+      this.onTop = this.onTopWhenMinimized;
       this.dispatchEvent(new Event("restore"));
     }
 
@@ -362,6 +366,32 @@ describe("the shelf as a normal window (#103)", () => {
       ["opened", "hidden", "restored"],
       true,
     ]);
+  });
+
+  it("restores a minimized shelf in place, as restored, from the Dock icon", () => {
+    const { events, native, shelf } = normalShelf();
+
+    shelf.show(null);
+    native.minimize();
+    const minimized = shelf.isMinimized();
+    shelf.restore();
+
+    expect([minimized, shelf.isMinimized(), events]).toStrictEqual([
+      true,
+      false,
+      ["opened", "hidden", "restored"],
+    ]);
+  });
+
+  it("keeps the quit prompt's level when a minimized shelf is restored under it", () => {
+    const { native, shelf } = normalShelf();
+
+    shelf.show(null);
+    native.minimize();
+    shelf.raiseForPrompt(true);
+    shelf.restore();
+
+    expect(native.isAlwaysOnTop()).toBeTruthy();
   });
 
   it("keeps the Float on Top chosen while minimized once restored", () => {

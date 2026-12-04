@@ -4978,9 +4978,11 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshAppMenu();
   });
-  // A click on the Dock icon brings the shelf back.
+  // A click on the Dock icon brings the shelf back: a minimized one where it was, keeping its keyboard focus.
   app.on("activate", () => {
-    if (!shelf.isVisible()) {
+    if (shelf.isMinimized()) {
+      shelf.restore();
+    } else if (!shelf.isVisible()) {
       void showShelf();
     }
   });

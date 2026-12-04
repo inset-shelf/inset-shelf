@@ -26,6 +26,10 @@ export interface ShelfWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
   readonly isVisible: () => boolean;
+  /** Minimized to the taskbar or the Dock. */
+  readonly isMinimized: () => boolean;
+  /** Un-minimizes the shelf where it was, without docking it again; reported as `restored`. */
+  readonly restore: () => void;
   readonly isFocused: () => boolean;
   /** Where the shelf is on screen, or null while it is hidden or minimized. */
   readonly bounds: () => Rectangle | null;
@@ -91,6 +95,8 @@ const placement = (target: Rect<"screen"> | null): Rectangle => {
 export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let closable = false;
   let floating = false;
+  // While the quit prompt shows, the shelf floats above the drawing window.
+  let prompting = false;
   // show() restores a minimized shelf itself, and says it is shown once.
   let showing = false;
   let onShown: (bounds: Rectangle, how: ShownHow) => void = ignore;
@@ -118,6 +124,16 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   // "floating" sits above normal windows and below menus and the Dock.
   const raise = (): void => {
     window.setAlwaysOnTop(true, "floating");
+  };
+
+  /** Puts the shelf at the level it should have now: the quit prompt's, Float on Top's, or normal. */
+  const applyLevel = (): void => {
+    if (prompting) {
+      // One level above the drawing window, which floats one above the shelf.
+      window.setAlwaysOnTop(true, "floating", 2);
+    } else {
+      window.setAlwaysOnTop(floating, "floating");
+    }
   };
 
   keepOnTop(window, { raise, wanted: () => floating });
@@ -150,8 +166,8 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   });
 
   window.on("restore", () => {
-    // macOS puts back the level the shelf had when it was minimized; Float on Top may have changed since.
-    window.setAlwaysOnTop(floating, "floating");
+    // macOS puts back the level the shelf had when it was minimized; Float on Top or the quit prompt may have changed it since.
+    applyLevel();
 
     if (!showing && window.isVisible()) {
       onShown(window.getBounds(), "restored");
@@ -188,6 +204,12 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     bounds: () => (shown() ? window.getBounds() : null),
     isFocused: () => shown() && window.isFocused(),
     isVisible: () => !window.isDestroyed() && shown(),
+    isMinimized: () => !window.isDestroyed() && window.isMinimized(),
+    restore: () => {
+      if (!window.isDestroyed() && window.isMinimized()) {
+        window.restore();
+      }
+    },
     load: async () => {
       await window.loadURL(options.url);
     },
@@ -214,12 +236,8 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
         return;
       }
 
-      // One level above the drawing window, which floats one above the shelf.
-      if (on) {
-        window.setAlwaysOnTop(true, "floating", 2);
-      } else {
-        window.setAlwaysOnTop(floating, "floating");
-      }
+      prompting = on;
+      applyLevel();
     },
     show: (target) => {
       if (window.isDestroyed()) {
