@@ -62,6 +62,17 @@ export const readableClipboard = (
   });
 
 /**
+ * Whether a read that isn't readable listed formats of the clipboard's own: it was open to the read, so no
+ * app held it, and the data isn't there, as when the app that promised it quit before handing it over. No
+ * wait brings it back. A clipboard another app holds can't be listed: Windows reads it as one empty text.
+ */
+export const datalessClipboard = (
+  items: readonly ClipboardContents[]
+): boolean =>
+  !readableClipboard(items) &&
+  items.some((item) => Object.keys(item).some((type) => type !== "text/plain"));
+
+/**
  * Retry only while every format still has the capture's bytes, including
  * pictures and raw formats. `before` is the capture's read: a raw format it
  * got empty is skipped, since a read cut short by another app's hold gets

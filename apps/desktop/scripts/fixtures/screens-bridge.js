@@ -385,6 +385,8 @@ if (page === "shelf") {
 
   globalThis.insetShelf = withFallback(
     {
+      // Take Screenshot in the note field's "+": the picture the scene gives, else a cancel.
+      takeScreenshot: resolved(data.screenshot ?? { message: "", ok: false }),
       getShortcuts: () => Promise.resolve(shortcuts),
       recordingShortcut: logged("recordingShortcut", nothing),
       // Keys another shortcut has are refused, as main refuses them.
@@ -652,6 +654,9 @@ if (page === "drawing") {
             }
           : resolved(null),
       getView: resolved(data.view),
+      menuOpen: (open) => {
+        globalThis.__menuOpen.push(open);
+      },
       on,
       // `holdSave`: the save waits until the scene calls `__releaseSave()`, then fails as a full disk, so the page stays open.
       save: (drawing) => {
@@ -705,13 +710,11 @@ if (page === "toast") {
 if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
-      createSection: logged("createSection", nothing),
       dismiss: logged("dismiss", nothing),
       fitHeight: nothing,
       getView: resolved(data.view),
       menuOpen: nothing,
       on,
-      selectSection: logged("selectSection", nothing),
       setHasDraft: nothing,
       submit: logged("submit", ok),
     },
@@ -740,7 +743,6 @@ if (page === "screenshot") {
       on,
       saveToDownloads: logged("saveToDownloads", nothing),
       startDrag: logged("startDrag", nothing),
-      selectSection: logged("selectSection", nothing),
       tutorial: logged("tutorial", nothing),
     },
     nothing

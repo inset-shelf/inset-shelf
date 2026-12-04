@@ -6,7 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { CodeEditor } from "@shared/code-editors";
-import { COLOR_HEX, isHexColor } from "@shared/colors";
+import { COLOR_HEX, hexOfTag, isHexColor } from "@shared/colors";
 import type { ShortcutMap } from "@shared/keybindings";
 import {
   COLOR_NAMES,
@@ -23,9 +23,9 @@ import type {
   MenuEntry,
   MenuKey,
 } from "@shared/menus";
-import { COLORS } from "@shared/shelf";
-import type { ItemId, SectionId, ShelfDoc } from "@shared/shelf";
-import { use, useState } from "react";
+import { COLORS, HexColorSchema } from "@shared/shelf";
+import type { HexColor, ItemId, SectionId, ShelfDoc } from "@shared/shelf";
+import { use, useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 import {
@@ -38,8 +38,18 @@ import {
   DropdownMenuSwatchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ANY_COLOR } from "@/shared/color-popover";
+import { holdFieldInMenu } from "@/lib/menu-keys";
+import {
+  ANY_COLOR,
+  choosesOnReturn,
+  chosenColor,
+  ColorChooser,
+  HAIRLINE,
+  UNTOUCHED,
+} from "@/shared/color-popover";
+import type { ColorDraft } from "@/shared/color-popover";
 import { isMac } from "@/shared/platform";
+import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
@@ -51,72 +61,230 @@ type GroupEntry = Extract<MenuEntry, { readonly kind: "group" }>;
 
 const RING = "ring-foreground ring-offset-popover ring-2 ring-offset-1";
 
-/** The colours as one row of swatches, without a heading; the item's own is ringed. The last picks any colour, and shows the item's when it has one. */
+const SWATCH_GRID =
+  "grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] place-items-center gap-y-1 px-1 py-0.5";
+
+/**
+ * The presets, No Colour and the picker fill one row. Saved colours would
+ * make it wider than the menu, so the swatches split into two rows instead,
+ * as even as they go.
+ */
+const swatchColumns = (saved: number): number => {
+  const swatches = COLORS.length + saved + 2;
+
+  return saved === 0 ? swatches : Math.ceil(swatches / 2);
+};
+
+/** The colour an item's menu sets: none when it is the item's own already, so choosing it again changes nothing. */
+const colorChoice = (
+  entry: ColorsEntry,
+  color: HexColor | null
+): MenuChoice | null =>
+  color === null || color === hexOfTag(entry.current)
+    ? null
+    : { color, id: entry.id, kind: "setColor" };
+
+/**
+ * The colours as swatches, without a heading: the presets, the
+ * saved colours, No Colour, and last the one that opens the picker, which
+ * shows the item's colour when it is one that isn't saved. The item's own is
+ * ringed.
+ */
 const ColorRow = ({
   entry,
   onChoose,
+  onPickColor,
 }: {
   readonly entry: ColorsEntry;
   readonly onChoose: (choice: MenuChoice) => void;
+  readonly onPickColor: (entry: ColorsEntry) => void;
 }) => {
+  const { saved } = useSavedColors();
+
   const custom =
-    entry.current !== null && isHexColor(entry.current) ? entry.current : null;
+    entry.current !== null &&
+    isHexColor(entry.current) &&
+    !saved.includes(entry.current)
+      ? entry.current
+      : null;
 
   return (
     // The swatches speak for themselves; the label is for assistive technology.
-    <DropdownMenuGroup aria-label={entry.label}>
-      <div className="flex items-center justify-between px-1 py-0.5">
-        {COLORS.map((color) => (
-          <DropdownMenuSwatchItem
-            aria-label={COLOR_NAMES[color]}
-            key={color}
-            onSelect={() => {
-              onChoose({ color, id: entry.id, kind: "setColor" });
-            }}
-            title={COLOR_NAMES[color]}
-          >
-            <span
-              className={cn(
-                "size-3.5 rounded-full bg-(--swatch)",
-                entry.current === color && RING
-              )}
-              style={{ "--swatch": COLOR_HEX[color] }}
-            />
-          </DropdownMenuSwatchItem>
-        ))}
+    <DropdownMenuGroup
+      aria-label={entry.label}
+      className={SWATCH_GRID}
+      style={{ "--columns": swatchColumns(saved.length) }}
+    >
+      {COLORS.map((color) => (
         <DropdownMenuSwatchItem
-          aria-label="No Colour"
+          aria-label={COLOR_NAMES[color]}
+          key={color}
           onSelect={() => {
-            onChoose({ color: null, id: entry.id, kind: "setColor" });
+            onChoose({ color, id: entry.id, kind: "setColor" });
           }}
-          title="No Colour"
+          title={COLOR_NAMES[color]}
         >
           <span
             className={cn(
-              "border-muted-foreground size-3.5 rounded-full border border-dashed",
-              entry.current === null && RING
+              "size-3.5 rounded-full bg-(--swatch)",
+              entry.current === color && RING
             )}
+            style={{ "--swatch": COLOR_HEX[color] }}
           />
         </DropdownMenuSwatchItem>
+      ))}
+      {saved.map((color) => (
         <DropdownMenuSwatchItem
-          aria-label="Custom Colour…"
+          aria-label={`Saved Colour ${color.toUpperCase()}`}
+          key={color}
           onSelect={() => {
-            onChoose({ id: entry.id, kind: "pickColor" });
+            const choice = colorChoice(entry, color);
+
+            if (choice !== null) {
+              onChoose(choice);
+            }
           }}
-          title="Custom Colour…"
+          title={color.toUpperCase()}
         >
           <span
             className={cn(
-              "size-3.5 rounded-full",
-              custom === null
-                ? "bg-(image:--swatch)"
-                : cn("bg-(--swatch)", RING)
+              "size-3.5 rounded-full bg-(--swatch)",
+              HAIRLINE,
+              entry.current === color && RING
             )}
-            style={{ "--swatch": custom ?? ANY_COLOR }}
+            style={{ "--swatch": color }}
           />
         </DropdownMenuSwatchItem>
-      </div>
+      ))}
+      <DropdownMenuSwatchItem
+        aria-label="No Colour"
+        onSelect={() => {
+          onChoose({ color: null, id: entry.id, kind: "setColor" });
+        }}
+        title="No Colour"
+      >
+        <span
+          className={cn(
+            "border-muted-foreground size-3.5 rounded-full border border-dashed",
+            entry.current === null && RING
+          )}
+        />
+      </DropdownMenuSwatchItem>
+      <DropdownMenuSwatchItem
+        aria-label="Custom Colour…"
+        onSelect={(event) => {
+          // The menu stays open and shows the picker instead.
+          event.preventDefault();
+          onPickColor(entry);
+        }}
+        title="Custom Colour…"
+      >
+        <span
+          className={cn(
+            "size-3.5 rounded-full",
+            custom === null
+              ? "bg-(image:--swatch)"
+              : cn("bg-(--swatch)", HAIRLINE, RING)
+          )}
+          style={{ "--swatch": custom ?? ANY_COLOR }}
+        />
+      </DropdownMenuSwatchItem>
     </DropdownMenuGroup>
+  );
+};
+
+/**
+ * The picker, in place of the menu's entries. Its keys are its own: typed
+ * hex letters never jump to an entry or run one, Tab moves between its
+ * controls and Back, and ⌘V pastes. Return chooses, as does a click away; Escape
+ * closes the menu without a colour.
+ */
+/** In Tab order: Back, then the picker's sliders, hex field, saved colours and bookmark. */
+const PICKER_CONTROLS =
+  "[data-back], [data-color-page] :is(input, button:not(:disabled), [tabindex='0'])";
+
+/** Tab moves to the next of them, Shift+Tab to the one before, round and round; the keyboard never leaves the menu. */
+const tabAround = (menu: HTMLElement, event: KeyboardEvent): void => {
+  const controls = [...menu.querySelectorAll<HTMLElement>(PICKER_CONTROLS)];
+
+  const at =
+    event.target instanceof HTMLElement ? controls.indexOf(event.target) : -1;
+
+  const next = controls.at((at + (event.shiftKey ? -1 : 1)) % controls.length);
+
+  event.preventDefault();
+  event.stopPropagation();
+  next?.focus();
+};
+
+const ColorPage = ({
+  draft,
+  entry,
+  onDraft,
+  onReturn,
+}: {
+  readonly entry: ColorsEntry;
+  readonly draft: ColorDraft;
+  readonly onDraft: (draft: ColorDraft) => void;
+  readonly onReturn: () => void;
+}) => {
+  const pane = useRef<HTMLDivElement>(null);
+  // Main gives the hex field its edit keys only while it has the keyboard; on a swatch or a slider they stay held back.
+  const field = useRef<(() => void) | null>(null);
+
+  const letGoOfField = (): void => {
+    field.current?.();
+    field.current = null;
+  };
+
+  useEffect(() => {
+    pane.current?.querySelector("input")?.focus();
+
+    return () => {
+      field.current?.();
+    };
+  }, []);
+
+  return (
+    // A div, not a fieldset: a fieldset's box never shrinks in the menu's column, and the picker must on a short shelf. Its keys stop here, so the menu's typeahead and entries never see them.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <div
+      aria-label="Custom Colour"
+      className="flex min-h-0 w-56 flex-col px-2 pt-1 pb-2"
+      data-color-page
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+      role="group"
+      onBlur={(event) => {
+        if (event.target instanceof HTMLInputElement) {
+          letGoOfField();
+        }
+      }}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLInputElement) {
+          field.current ??= holdFieldInMenu();
+        }
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+
+        if (choosesOnReturn(event)) {
+          event.preventDefault();
+
+          if (draft.kind !== "invalid") {
+            onReturn();
+          }
+        }
+      }}
+      ref={pane}
+    >
+      <ColorChooser
+        draft={draft}
+        initial={HexColorSchema.parse(
+          hexOfTag(entry.current) ?? COLOR_HEX.blue
+        )}
+        onDraft={onDraft}
+      />
+    </div>
   );
 };
 
@@ -128,10 +296,12 @@ const Entries = ({
   entries,
   onChoose,
   onOpenGroup,
+  onPickColor,
 }: {
   readonly entries: readonly MenuEntry[];
   readonly onChoose: (choice: MenuChoice) => void;
   readonly onOpenGroup: (group: GroupEntry) => void;
+  readonly onPickColor: (entry: ColorsEntry) => void;
 }): ReactNode =>
   entries.map((entry, index) => {
     switch (entry.kind) {
@@ -160,7 +330,14 @@ const Entries = ({
       }
 
       case "colors": {
-        return <ColorRow entry={entry} key="colors" onChoose={onChoose} />;
+        return (
+          <ColorRow
+            entry={entry}
+            key="colors"
+            onChoose={onChoose}
+            onPickColor={onPickColor}
+          />
+        );
       }
 
       case "choice": {
@@ -204,32 +381,85 @@ const keepFocus = (event: Event): void => {
   event.preventDefault();
 };
 
+/** What a menu shows in place of its entries: a group's, or an item's colour picker. */
+type Page =
+  | { readonly kind: "group"; readonly group: GroupEntry }
+  | {
+      readonly kind: "color";
+      readonly entry: ColorsEntry;
+      readonly draft: ColorDraft;
+    };
+
+const pageKey = (page: Page | null): string => {
+  if (page === null) {
+    return "";
+  }
+
+  return page.kind === "group" ? page.group.label : "color";
+};
+
+const inColorPage = (target: EventTarget): boolean =>
+  target instanceof Element && target.closest("[data-color-page]") !== null;
+
 /**
- * A menu's content, showing one group's entries in place when it is opened.
- * With `onKey`, the keys its entries show, and its unseen `keys`, run them
- * for the menu's item from any page of the menu, "Move to" included,
- * whichever entry is highlighted. Return and Space choose the highlighted
- * entry, on either page.
+ * A menu's content, showing one group's entries, or the colour picker, in
+ * place when it is opened. With `onKey`, the keys its entries show, and its
+ * unseen `keys`, run them for the menu's item from any page of the menu,
+ * "Move to" included, whichever entry is highlighted. Return and Space
+ * choose the highlighted entry, on either page. In the picker, the keys are
+ * the picker's.
  */
 const MenuContent = ({
   entries,
   keys,
   onChoose,
+  onClose,
+  onInteractOutside,
   onKey,
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
   readonly keys?: readonly MenuKey[];
   readonly onChoose: (choice: MenuChoice) => void;
+  /** Closes the menu without a choice, as Return in the picker does when no colour was chosen. */
+  readonly onClose: () => void;
   readonly onKey?: (choice: MenuChoice) => void;
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) => {
-  const [group, setGroup] = useState<GroupEntry | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+
+  // Set while a press on the menu's own button waits for its click.
+  const stopWaitingForClick = useRef<() => void>(() => {
+    // Nothing waits yet.
+  });
+
+  useEffect(
+    () => () => {
+      stopWaitingForClick.current();
+    },
+    []
+  );
+
+  /** The picker's colour, as a choice: none when it chose nothing new. */
+  const picked = (): MenuChoice | null =>
+    page?.kind === "color"
+      ? colorChoice(page.entry, chosenColor(page.draft))
+      : null;
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === "ArrowLeft" && group !== null) {
+    if (event.key === "Tab" && page?.kind === "color") {
+      tabAround(event.currentTarget, event);
+
+      return;
+    }
+
+    if (inColorPage(event.target)) {
+      return;
+    }
+
+    if (event.key === "ArrowLeft" && page !== null) {
       event.preventDefault();
       event.stopPropagation();
-      setGroup(null);
+      setPage(null);
 
       return;
     }
@@ -243,19 +473,20 @@ const MenuContent = ({
 
     if (
       event.key === "ArrowRight" &&
-      (group !== null || highlighted !== undefined)
+      (page?.kind === "group" || highlighted !== undefined)
     ) {
       event.preventDefault();
       event.stopPropagation();
-      setGroup(
-        (current) =>
-          current ??
-          entries.find(
-            (entry): entry is GroupEntry =>
-              entry.kind === "group" && entry.label === highlighted
-          ) ??
-          null
-      );
+      setPage((current) => {
+        const group = entries.find(
+          (entry): entry is GroupEntry =>
+            entry.kind === "group" && entry.label === highlighted
+        );
+
+        return (
+          current ?? (group === undefined ? null : { group, kind: "group" })
+        );
+      });
 
       return;
     }
@@ -272,34 +503,115 @@ const MenuContent = ({
     }
   };
 
+  const openGroup = (group: GroupEntry): void => {
+    setPage({ group, kind: "group" });
+  };
+
+  const openColor = (entry: ColorsEntry): void => {
+    setPage({ draft: UNTOUCHED, entry, kind: "color" });
+  };
+
   return (
     <DropdownMenuContent
       // Each page places itself again, so a taller page never ends up clipped.
-      key={group?.label ?? ""}
+      key={pageKey(page)}
+      // The picker's saturation area gives way where the menu has little height.
+      className={page?.kind === "color" ? "flex flex-col" : undefined}
       onCloseAutoFocus={keepFocus}
+      // A press away from the picker chooses its colour, as Return does. Focus leaving never does, and Escape never reaches here.
+      onInteractOutside={(event) => {
+        onInteractOutside?.(event);
+
+        // Focus leaving never chooses: it follows a press, even the one on ⋯ that waits for its click.
+        if (event.detail.originalEvent.type !== "pointerdown") {
+          return;
+        }
+
+        // A new press: one dragged off ⋯ before it never clicks.
+        stopWaitingForClick.current();
+
+        const choice = picked();
+
+        if (choice === null) {
+          return;
+        }
+
+        if (!event.defaultPrevented) {
+          onChoose(choice);
+
+          return;
+        }
+
+        // The menu's own button stays it, and its click closes the menu: the colour is kept then, and never for a press dragged off it.
+        const button =
+          event.target instanceof Element
+            ? (event.target.closest("button") ?? event.target)
+            : null;
+
+        const choose = (): void => {
+          onChoose(choice);
+        };
+
+        button?.addEventListener("click", choose, { once: true });
+        stopWaitingForClick.current = () => {
+          button?.removeEventListener("click", choose);
+        };
+      }}
       onKeyDownCapture={onKeyDownCapture}
+      // A press in the menu means a press on ⋯ before it was let go of somewhere else, and never clicks it.
+      onPointerDownCapture={() => {
+        stopWaitingForClick.current();
+      }}
       {...props}
     >
-      {group === null ? (
-        <Entries entries={entries} onChoose={onChoose} onOpenGroup={setGroup} />
+      {page === null ? (
+        <Entries
+          entries={entries}
+          onChoose={onChoose}
+          onOpenGroup={openGroup}
+          onPickColor={openColor}
+        />
       ) : (
         <>
           <DropdownMenuItem
+            data-back
             onSelect={(event) => {
               event.preventDefault();
-              setGroup(null);
+              setPage(null);
             }}
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} />
             Back
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
-          <Entries
-            entries={group.entries}
-            onChoose={onChoose}
-            onOpenGroup={setGroup}
-          />
+          {page.kind === "group" ? (
+            <>
+              <DropdownMenuLabel>{page.group.label}</DropdownMenuLabel>
+              <Entries
+                entries={page.group.entries}
+                onChoose={onChoose}
+                onOpenGroup={openGroup}
+                onPickColor={openColor}
+              />
+            </>
+          ) : (
+            <ColorPage
+              draft={page.draft}
+              entry={page.entry}
+              onDraft={(draft) => {
+                setPage({ ...page, draft });
+              }}
+              onReturn={() => {
+                const choice = picked();
+
+                if (choice !== null) {
+                  onChoose(choice);
+                }
+
+                onClose();
+              }}
+            />
+          )}
         </>
       )}
     </DropdownMenuContent>
@@ -441,6 +753,7 @@ export const PointerMenu = ({
               : `${menu.target.kind}-${"id" in menu.target ? menu.target.id : ""}-${menu.x}-${menu.y}`
           }
           onChoose={onChoose}
+          onClose={onClose}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             onClosed();
@@ -496,6 +809,9 @@ export const ShelfMenu = ({
         entries={shelfMenu(windowMenu(floatOnTop), keys)}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
+        onClose={() => {
+          setOpen(false);
+        }}
         onKey={(choice) => {
           setOpen(false);
           onChoose(choice);

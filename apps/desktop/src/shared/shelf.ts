@@ -41,9 +41,6 @@ const IMAGE_FILE =
 const SCENE_FILE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/u;
 
-/** The composer writes a typed "# " as "\\# " (it no longer turns it into a heading), so both read as a section. */
-const SECTION_HEADING = /^\\?#\s+(?<name>\S.*)$/u;
-
 /** Room for a caption (20,000), a newline and a title (300): shelves before version 5 kept them apart, and they merge into the words. */
 export const TEXT_MAX = 20_301;
 export const SECTION_NAME_MAX = 60;
@@ -531,64 +528,6 @@ export const emptyShelf = (sectionId: SectionId): ShelfDoc => ({
   sections: [{ id: sectionId, name: DEFAULT_SECTION_NAME }],
 });
 
-/** A composer line "# Name" makes a section; anything else is a note. */
-export type ComposerEntry =
-  | { readonly kind: "section"; readonly name: string }
-  | { readonly kind: "note"; readonly text: string }
-  | { readonly kind: "empty" };
-
-export const parseComposer = (raw: string): ComposerEntry => {
-  const text = raw.trim();
-
-  if (text === "") {
-    return { kind: "empty" };
-  }
-
-  const heading = text.includes("\n") ? null : SECTION_HEADING.exec(text);
-  const name = heading?.groups?.name?.trim();
-
-  return name === undefined
-    ? { kind: "note", text }
-    : { kind: "section", name: name.slice(0, SECTION_NAME_MAX) };
-};
-
-/**
- * A trailing "#Section" on a note files it there instead of the active section.
- * Only existing names match (longest wins); "# Name" is the section command, not a tag.
- */
-export const sectionTag = (
-  text: string,
-  sections: readonly { readonly id: SectionId; readonly name: string }[]
-): { sectionId: SectionId; name: string; text: string } | null => {
-  const trimmed = text.trim();
-
-  if (parseComposer(trimmed).kind === "section") {
-    return null;
-  }
-
-  const lastLine = trimmed.slice(trimmed.lastIndexOf("\n") + 1).toLowerCase();
-  const byLength = sections.toSorted((a, b) => b.name.length - a.name.length);
-
-  for (const section of byLength) {
-    const tag = `#${section.name.toLowerCase()}`;
-    const start = lastLine.length - tag.length;
-
-    if (
-      section.name !== "" &&
-      lastLine.endsWith(tag) &&
-      (start === 0 || /\s/u.test(lastLine[start - 1] ?? ""))
-    ) {
-      return {
-        name: section.name,
-        sectionId: section.id,
-        text: trimmed.slice(0, trimmed.length - tag.length).trimEnd(),
-      };
-    }
-  }
-
-  return null;
-};
-
 const RemoveOpSchema = z.object({
   id: ItemIdSchema,
   type: z.literal("remove"),
@@ -676,9 +615,13 @@ export const ShelfOpSchema = z.discriminatedUnion("type", [
   RemoveOpSchema,
   UndoRemoveOpSchema,
   z.object({ id: SectionIdSchema, type: z.literal("selectSection") }),
-  /** Makes a section, or picks the one with that name, for new items. */
+  /**
+   * Makes a section, or finds the one with that name, and makes it where new items go, unless
+   * `select` is false: a note filed in a new section leaves the default as it was.
+   */
   z.object({
     name: z.string().min(1).max(SECTION_NAME_MAX),
+    select: z.boolean().optional(),
     type: z.literal("addSection"),
   }),
   z.object({
@@ -936,7 +879,10 @@ const addItem = (doc: ShelfDoc, item: ShelfItem): OpResult => ({
   removed: null,
 });
 
-const sectionNamed = (doc: ShelfDoc, name: string): Section | undefined =>
+export const sectionNamed = (
+  doc: ShelfDoc,
+  name: string
+): Section | undefined =>
   doc.sections.find(
     (section) => section.name.toLowerCase() === name.toLowerCase()
   );
@@ -952,7 +898,12 @@ export const resolveSectionId = (
     : doc.activeSectionId;
 
 /** New items go to the section with this name, made at the end if there is none. */
-const addSection = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
+const addSection = (
+  doc: ShelfDoc,
+  raw: string,
+  env: OpEnv,
+  select: boolean
+): OpResult => {
   const name = raw.trim().slice(0, SECTION_NAME_MAX);
 
   if (name === "") {
@@ -962,14 +913,16 @@ const addSection = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
   const existing = sectionNamed(doc, name);
 
   if (existing !== undefined) {
-    return changed({ ...doc, activeSectionId: existing.id });
+    return select
+      ? changed({ ...doc, activeSectionId: existing.id })
+      : unchanged(doc);
   }
 
   const section: Section = { id: env.newSectionId(), name };
 
   return changed({
     ...doc,
-    activeSectionId: section.id,
+    activeSectionId: select ? section.id : doc.activeSectionId,
     sections: [...doc.sections, section],
   });
 };
@@ -1068,30 +1021,27 @@ const removeSection = (doc: ShelfDoc, id: SectionId): OpResult => {
 };
 
 const compose = (doc: ShelfDoc, raw: string, env: OpEnv): OpResult => {
-  const entry = parseComposer(raw);
+  const text = raw.trim();
 
-  if (entry.kind === "empty") {
+  // A note is a note whatever it starts with: "# Name" no longer makes a section.
+  if (text === "") {
     return unchanged(doc);
   }
 
-  if (entry.kind === "note") {
-    return addItem(doc, {
-      ...NO_META,
-      color: null,
-      context: null,
-      captured: null,
-      createdAt: env.now().toISOString(),
-      done: false,
-      html: null,
-      id: env.newItemId(),
-      links: [],
-      sectionId: doc.activeSectionId,
-      text: entry.text,
-      via: "typed",
-    });
-  }
-
-  return addSection(doc, entry.name, env);
+  return addItem(doc, {
+    ...NO_META,
+    captured: null,
+    color: null,
+    context: null,
+    createdAt: env.now().toISOString(),
+    done: false,
+    html: null,
+    id: env.newItemId(),
+    links: [],
+    sectionId: doc.activeSectionId,
+    text: text.slice(0, TEXT_MAX),
+    via: "typed",
+  });
 };
 
 const remove = (doc: ShelfDoc, id: ItemId): OpResult => {
@@ -1475,7 +1425,7 @@ const applySectionOp = (doc: ShelfDoc, op: SectionOp, env: OpEnv): OpResult => {
     }
 
     case "addSection": {
-      return addSection(doc, op.name, env);
+      return addSection(doc, op.name, env, op.select !== false);
     }
 
     case "renameSection": {

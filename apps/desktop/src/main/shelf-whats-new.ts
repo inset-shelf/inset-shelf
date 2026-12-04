@@ -22,45 +22,124 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Return to save."
-          : "Tap Shift twice anywhere to open a floating capture box. Write a note, add details or a due date, start a drawing or link a window, and press Enter to save.",
+          ? "Tap Shift twice in another app to open Quick Capture with your selected text, or start from a blank note. Add a description, next steps or a due date, then press Return to save. Select files in Finder and tap Shift twice to save them directly."
+          : "Tap Shift twice in another app to open Quick Capture with your selected text, or start from a blank note. Add a description, next steps or a due date, then press Enter to save. Select files in File Explorer and tap Shift twice to save them directly.",
         title: "Quick Capture window",
       },
       {
         kind: "feature",
-        text: mac
-          ? "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press ⌘S (or ⌘1–9) to switch sections."
-          : "Type # in Quick Capture to pick or create a section, end a note with #Section to file it there, or press Ctrl+S (or Ctrl+1–9) to switch sections.",
+        text: "Type # in the shelf’s note field or in Quick Capture to pick or create a section for just that note. Quick Capture also has a section button at the top. A # you leave as text stays in the note.",
         title: "Save straight to a section",
-      },
-      {
-        kind: "feature",
-        text: mac
-          ? "Drop or attach files (⇧⌘U), paste images, or take a screenshot (⇧⌘P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview."
-          : "Drop or attach files (Shift+Ctrl+U), paste images, or take a screenshot (Shift+Ctrl+P) right from Quick Capture. Your note saves as the screenshot’s caption, and if you cancel, your draft comes back. You can also add a caption and section on the screenshot preview.",
-        title: "Screenshots and files",
       },
       {
         kind: "improvement",
         text: mac
-          ? "Screenshots now check for Screen Recording permission first and explain if something goes wrong. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten."
-          : "Screenshots taken from Quick Capture now show a preview and ask before saving, so copied images are never saved by mistake. Your unfinished drafts stay safe when new text arrives, and your custom shortcuts are never overwritten.",
-        title: "Safer and more reliable",
+          ? "Click a section’s dot to choose where new items go. This replaces ⌘1–9 and the “# Name” command for switching sections."
+          : "Click a section’s dot to choose where new items go. This replaces Ctrl+1–9 and the “# Name” command for switching sections.",
+        title: "Simpler sections",
+      },
+      {
+        kind: "improvement",
+        text: "The note field at the foot of the shelf now works like Quick Capture: its + takes a screenshot and adds a description, next steps or a due date, and # picks the section for that note.",
+        title: "One note field everywhere",
       },
       {
         kind: "feature",
         text: mac
-          ? "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu."
-          : "The release notes that ship with the app, in one window: newest first, every version up to yours, sorted by kind. Choose All Releases on this card, or Changelog in the ⋯ menu or the notification area icon’s menu.",
+          ? "Drop files, attach them with ⇧⌘U, paste images, or take a screenshot with ⇧⌘P in Quick Capture. Save keeps your words and attachments together. You can also add a caption and choose a section on the screenshot card."
+          : "Drop files, attach them with Ctrl+Shift+U, paste images, or take a screenshot with Ctrl+Shift+P in Quick Capture. Save keeps your words and attachments together. You can also add a caption and choose a section on the screenshot card.",
+        title: "Screenshots and files in Quick Capture",
+      },
+      {
+        kind: "feature",
+        text: "Every shelf item can hold text and up to 12 attachments, including screenshots, drawings and files. Drop files or drag a screenshot card onto an open row or its Details. A drop on the shelf’s note field creates a separate item and keeps your draft. Copy includes the item’s text and attachments.",
+        title: "Attachments on any item",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Click anywhere on a card to expand it, then click its text to edit it. Click an attachment to select it, or double-click to open it. In Details, click the selected file’s path under Source to show it in Finder, and edit pin labels under the attachments."
+          : "Click anywhere on a card to expand it, then click its text to edit it. Click an attachment to select it, or double-click to open it. In Details, click the selected file’s path under Source to show it in File Explorer, and edit pin labels under the attachments.",
+        title: "Open and edit items in place",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Code captures keep their indentation and show the file and project when available. Click the source line on a VS Code capture to open its file, at the captured line when it can be found. Copy with Details includes the code as a code block and names its file."
+          : "Code captures keep their indentation and show the file and project when the editor’s title identifies them. Copy with Details includes the code as a code block and names its file.",
+        title: "Code captures keep their context",
+      },
+      {
+        kind: "feature",
+        text: "When you return to a window with open items, click the items-from-here notice or the From here chip in shelf search. A note you write while that filter is active is saved with that window as its source.",
+        title: "Pick up where you left off",
+      },
+      {
+        kind: "feature",
+        text: "Open Custom Colour in an item’s ⋯ menu or in the drawing toolbar. Click the bookmark beside the hex code to save a colour. Up to three saved colours appear in both places, including after you quit.",
+        title: "Save your own colours",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Choose All Releases on this card, or Changelog in the Help menu or the menu bar icon’s menu. The window shows the release notes that ship with the app, newest first, grouped by kind."
+          : "Choose All Releases on this card, or Changelog in the shelf’s ⋯ menu or the notification area icon’s menu. The window shows the release notes that ship with the app, newest first, grouped by kind.",
         title: "Changelog",
       },
       {
         kind: "improvement",
-        text: "New features and improvements come first on this card; fixes and security changes sit below them, under a single line you can open.",
-        title: "Changes sorted by kind",
+        text: "Open Archive from the shelf’s More menu to see cards grouped by the day you archived them. Search the list, click a card to read it, or use its Restore button to move it back to the shelf. Each card has its own Copy and Delete actions.",
+        title: "A simpler Archive",
+      },
+      {
+        kind: "fix",
+        text: "When the clipboard is busy or unreadable, Double Shift opens Quick Capture and explains what happened. Capture leaves newer clipboard contents alone, and bringing Quick Capture forward keeps the draft you already started.",
+        title: "More reliable capture and clipboard handling",
+      },
+      {
+        kind: "fix",
+        text: mac
+          ? "Quick Capture tells you when screenshots need Screen Recording permission. Saving from the screenshot card while an item’s Details are open keeps them in view and offers Show to jump to the screenshot."
+          : "Snipping Tool shows one screenshot card per snip, even with autosave off. A normal snip from Quick Capture waits beside your draft. Saving from the screenshot card while Details are open offers Show and leaves your place intact.",
+        title: "More reliable screenshots",
       },
     ],
-    spotlight: [],
+    spotlight: [
+      {
+        anchor: "composer",
+        id: "one-note-section",
+        text: "Type # here to choose or create a section for this note.",
+        title: "Choose a section for this note",
+      },
+      {
+        anchor: "add-button",
+        id: "shelf-note-extras",
+        text: "Use + to take a screenshot or add a description, next steps or a due date to your note.",
+        title: "Add to your note",
+      },
+      {
+        anchor: "shelf-list",
+        id: "item-colour-picker",
+        text: "Open an item’s ⋯ menu and choose Custom Colour. Click the bookmark beside the hex code to keep that colour in your palette.",
+        title: "Save a custom colour",
+      },
+      {
+        anchor: "item-source",
+        id: "open-item-source",
+        text: mac
+          ? "This line names where the item came from. On a VS Code capture, click it to go back to the file."
+          : "This line names where the item came from. Code captures can show the file and project here.",
+        title: "Find an item’s source",
+      },
+      {
+        anchor: "shelf-menu",
+        id: "shelf-help-and-archive",
+        text: mac
+          ? "Open More for Archive, New Section, Settings or Help. Help opens the user guide in your browser."
+          : "Open More for Archive, New Section, Settings, Changelog or Help. Help opens the user guide in your browser.",
+        title: "Find the shelf’s tools",
+      },
+    ],
     version: "0.5.0",
   },
   {

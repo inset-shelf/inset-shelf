@@ -79,8 +79,6 @@ import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
-import { colorPicked, colorPickFor, CustomColorPopover } from "./custom-color";
-import type { ColorPick } from "./custom-color";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
 import { liveEdits } from "./drafts";
@@ -317,6 +315,24 @@ type ItemChoice = Extract<
 
 const isItemChoice = (choice: MenuChoice): choice is ItemChoice =>
   ITEM_CHOICES.has(choice.kind);
+
+/** The menu bar's edits, which a text field keeps for itself. */
+const EDITS = new Set<ShelfCommand["kind"]>([
+  "copy",
+  "redo",
+  "selectAll",
+  "undo",
+]);
+
+/** The keyboard is in the colour field an item's menu holds (menus.tsx). */
+const inMenuField = (): boolean => {
+  const active = document.activeElement;
+
+  return (
+    active instanceof HTMLInputElement &&
+    active.closest("[data-color-page]") !== null
+  );
+};
 
 const wordsToCopy = (): boolean => {
   const active = document.activeElement;
@@ -811,9 +827,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
-  const [colorPick, setColorPick] = useState<ColorPick | null>(null);
-  // Opened once the menu has gone, so the menu handing focus back can't close it at once.
-  const askedColorPick = useRef<ColorPick | null>(null);
 
   const isMenuOpener = (button: Element | null): boolean =>
     pressesOpener(
@@ -1718,11 +1731,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
-      case "pickColor": {
-        askedColorPick.current = colorPickFor(doc, choice.id, openMenu);
-        break;
-      }
-
       case "clearDone": {
         clearDone(choice.sectionId);
         break;
@@ -1904,15 +1912,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  const onCommand = useEffectEvent((command: ShelfCommand) => {
-    // The quit prompt holds the shelf: a menu bar choice or a key main answered can't open or change anything behind it (Round 8).
-    if (status.quitPrompt !== null) {
-      return;
-    }
-
-    // A menu key main answered (Windows), or a menu bar choice: an open menu is done with.
-    setOpenMenu(null);
-
+  const runCommand = (command: ShelfCommand): void => {
     switch (command.kind) {
       case "item": {
         onItemAction(command.action);
@@ -1934,7 +1934,23 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "field": {
-        detailsFor(command.field);
+        // In the note field, the field joins the note being written; elsewhere it opens on the item.
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.addField(command.field);
+        } else {
+          detailsFor(command.field);
+        }
+
+        break;
+      }
+
+      case "takeScreenshot": {
+        if (composerRef.current?.hasFocus() === true) {
+          composerRef.current.takeScreenshot();
+        } else {
+          api.saveScreenshot();
+        }
+
         break;
       }
 
@@ -1978,6 +1994,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
     }
+  };
+
+  const onCommand = useEffectEvent((command: ShelfCommand) => {
+    // Ignore commands from main while the quit prompt holds the shelf.
+    if (status.quitPrompt !== null) {
+      return;
+    }
+
+    // Keep the menu open while an edit command goes to its colour field.
+    if (!(EDITS.has(command.kind) && inMenuField())) {
+      setOpenMenu(null);
+    }
+
+    runCommand(command);
   });
 
   useEffect(() => api.on("command", onCommand), []);
@@ -2480,31 +2510,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           setOpenMenu(null);
         }}
         onClosed={() => {
-          const asked = askedColorPick.current;
-
-          askedColorPick.current = null;
-
-          if (asked === null) {
-            returnFocus(menuReturn.current);
-          } else {
-            setColorPick(asked);
-          }
-        }}
-      />
-      <CustomColorPopover
-        onClose={(ended, color) => {
-          const op = colorPicked(doc, ended, color);
-
-          if (op !== null) {
-            apply(op);
-          }
-
-          setColorPick(null);
-        }}
-        onClosed={() => {
           returnFocus(menuReturn.current);
         }}
-        pick={colorPick}
       />
       <ConfirmDialog
         onClose={() => {
@@ -2523,6 +2530,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />
       <Composer
+        activeSectionId={doc.activeSectionId}
         addActions={{
           attachFiles: () => {
             api.attachFiles();
@@ -2537,7 +2545,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         filtering={parseSearch(query).here}
         here={view.here}
         hidden={inDetails}
-        sectionNames={doc.sections.map((section) => section.name)}
         onEscape={() => {
           hideShelf();
         }}
@@ -2549,6 +2556,30 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             selectItem(last);
           }
         }}
+        onProblem={(message) => {
+          toast.error(message, { duration: NOTICE_MS });
+        }}
+        onSaved={({ itemId, revealed, sectionId, sectionName: savedIn }) => {
+          if (revealed) {
+            setOpen(sectionId, true);
+
+            return;
+          }
+
+          // Filed in another section: the shelf stays where it is, and the notice offers the way there.
+          toast.success(`Saved to ${savedIn}`, {
+            action: {
+              label: "Show",
+              onClick: () => {
+                setOpen(sectionId, true);
+                requestAnimationFrame(() => {
+                  selectItem(itemId);
+                });
+              },
+            },
+            duration: UNDO_VISIBLE_MS,
+          });
+        }}
         onSubmit={(text, here) => {
           // A note lands in the section new items go to, which opens to show it.
           setOpen(doc.activeSectionId, true);
@@ -2556,6 +2587,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         }}
         ref={composerRef}
         sectionName={sectionName}
+        sections={doc.sections}
       />
     </div>
   );

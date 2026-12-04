@@ -29,6 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { onMenusOpen } from "@/lib/menu-keys";
 import { drawingBridge } from "@/shared/bridge";
 import { Clamp } from "@/shared/clamp";
 import { useLocalKeys } from "@/shared/keys";
@@ -97,10 +98,14 @@ import type {
   Stroke,
   Tool,
 } from "./sketch";
-import { KEEPS_SELECTION, PICKER, Toolbar, ZoomControl } from "./toolbar";
+import { KEEPS_SELECTION, OVERLAY, Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
+
+onMenusOpen((open) => {
+  api.menuOpen(open);
+});
 
 const tutorialSource = {
   load: async () => await api.getTutorial(),
@@ -274,7 +279,7 @@ const firstTool = (opened: DrawingOpened): Tool => {
 /** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
 const FIT_PADDING = 64;
 
-/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest, with both the stroke and the text size buttons. */
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest: three saved colours, and both the stroke and the text size buttons. */
 const ZOOM_BESIDE_TOOLBAR_MIN = 1000;
 
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
@@ -387,15 +392,15 @@ const Editor = ({
     }
   };
 
-  // The custom colour picker has focus while it is open; the selection it colours stays.
-  const pickingColor = useRef(false);
+  // The custom colour picker, or a saved colour's menu, has focus while it is open; the selection it colours stays.
+  const overlayOpen = useRef(false);
 
   // Focus leaving the page, its toolbar and its pickers, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
     const letGo = (): void => {
-      if (!pickingColor.current) {
+      if (!overlayOpen.current) {
         setSelection(NOTHING);
       }
     };
@@ -835,9 +840,9 @@ const Editor = ({
     [setRefused]
   );
 
-  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys; a picker in the toolbar keeps them, as it keeps the keys.
+  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys; a picker or menu in the toolbar keeps them, as it keeps the keys.
   const menuEdit = useEffectEvent((kind: "undo" | "redo" | "duplicate") => {
-    if (locked || document.activeElement?.closest(PICKER) instanceof Element) {
+    if (locked || document.activeElement?.closest(OVERLAY) instanceof Element) {
       return;
     }
 
@@ -1063,12 +1068,12 @@ const Editor = ({
             onCopyAndSave={() => {
               void save(true, toSave);
             }}
-            onPickColor={() => {
-              pickingColor.current = true;
-              closeText(true);
+            onOverlayClose={() => {
+              overlayOpen.current = false;
             }}
-            onPickedColor={() => {
-              pickingColor.current = false;
+            onOverlayOpen={() => {
+              overlayOpen.current = true;
+              closeText(true);
             }}
             onRedo={() => {
               historyStep("redo");

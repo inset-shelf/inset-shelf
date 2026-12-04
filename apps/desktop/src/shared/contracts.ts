@@ -18,6 +18,7 @@ import {
   DESCRIPTION_MAX,
   DueSchema,
   ArchiveWindowOpSchema,
+  ATTACHMENTS_MAX,
   ItemIdSchema,
   PinsSchema,
   SECTION_NAME_MAX,
@@ -164,6 +165,8 @@ export type ShelfCommand =
   /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
   | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
+  /** Take Screenshot's keys with the shelf in front: into the note field when it has focus, else straight to the shelf. */
+  | { readonly kind: "takeScreenshot" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
   | { readonly kind: "copy" }
   | { readonly kind: "undo" };
@@ -220,6 +223,45 @@ const tutorialMethods = {
   getTutorial: invoke(z.void(), out<TutorialView>()),
   tutorial: send(TutorialActionSchema),
 } as const;
+
+/** The Description, Next Steps and Due a new note can carry. */
+const CaptureDetailsFields = {
+  description: z.string().max(DESCRIPTION_MAX).optional(),
+  due: DueSchema.nullable().optional(),
+  steps: z
+    .array(z.string().max(STEP_TEXT_MAX))
+    .max(STEPS_MAX)
+    .readonly()
+    .optional(),
+};
+
+const AttachmentIds = z
+  .array(z.string().min(1).max(64))
+  .max(ATTACHMENTS_MAX)
+  .readonly();
+
+/**
+ * The section one note goes to, picked with "#" or the section button: one there is, or one to
+ * make when the note is saved. Null, where it is allowed, is the section new items go to.
+ */
+const NoteSectionSchema = z.union([
+  z.object({ sectionId: SectionIdSchema }),
+  z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+]);
+
+export type NoteSection =
+  | { readonly sectionId: SectionId }
+  | { readonly newSection: string };
+
+/** A note saved from a note field: where it went, so the shelf can offer to show it. */
+export type NoteResult =
+  | {
+      readonly ok: true;
+      readonly itemId: ItemId;
+      readonly sectionId: SectionId;
+      readonly sectionName: string;
+    }
+  | { readonly ok: false; readonly message: string };
 
 /** Pictures and files attached to an item after capture (src/main/attachments.ts). */
 const attachmentMethods = {
@@ -396,6 +438,28 @@ export const shelfContract = defineContract({
         .instanceof(Uint8Array)
         .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES)
     ),
+    /** Take Screenshot in the note field's "+": the shelf hides for the selection, and the picture waits beside the note. */
+    takeScreenshot: invoke(z.void(), out<ComposerAttachResult>()),
+    /** Take Screenshot's keys away from the note field: the picture goes straight to the shelf. */
+    saveScreenshot: send(z.void()),
+    /** Pictures removed from the note field before it was saved. */
+    discardAttachments: send(AttachmentIds),
+    /**
+     * A note from the field at the foot of the shelf that carries details, pictures or its own
+     * section; a plain note goes by `compose`. `reveal`: the shelf shows it, else the page says where it went.
+     */
+    submitNote: invoke(
+      z.object({
+        ...CaptureDetailsFields,
+        attachments: AttachmentIds,
+        /** Typed under the from-here chip: the opening it showed for (ShelfHere.seq). Main gives the note that window's source. */
+        here: z.number().int().optional(),
+        reveal: z.boolean(),
+        section: NoteSectionSchema.nullable(),
+        text: z.string().max(TEXT_MAX),
+      }),
+      out<NoteResult>()
+    ),
   },
   name: "shelf",
 });
@@ -437,10 +501,30 @@ export interface CaptureSelection {
   readonly context: ItemContext | null;
 }
 
+/**
+ * A picture waiting in a composer until its note is saved: main holds the image,
+ * the page shows the thumbnail and names it by `id` when it saves or lets it go.
+ */
+export interface ComposerAttachment {
+  readonly id: string;
+  /** A small `data:` PNG for the strip above the note. */
+  readonly thumbUrl: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+export type ComposerAttachResult =
+  | { readonly ok: true; readonly attachment: ComposerAttachment }
+  | { readonly ok: false; readonly message: string };
+
 /** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
 export interface CaptureDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
+  /** Screenshots and pasted pictures waiting to be saved with the note. */
+  readonly attachments?: readonly ComposerAttachment[];
+  /** The section picked for this note; none for the section new items go to. */
+  readonly section?: NoteSection | null;
 }
 
 /** What the floating Quick Capture window shows. */
@@ -457,7 +541,7 @@ export interface CaptureView {
 }
 
 export type CaptureSubmitResult =
-  | { readonly ok: true; readonly keepOpen?: boolean }
+  | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
 /** A new screenshot on its card beside the shelf. */
@@ -518,24 +602,17 @@ const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
   note: z.string().max(TEXT_MAX).optional(),
-  sectionId: SectionIdSchema.optional(),
+  /** The section picked for this screenshot; none for where new items go. */
+  section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
 });
 
-const CaptureDetailsFields = {
-  description: z.string().max(DESCRIPTION_MAX).optional(),
-  due: DueSchema.nullable().optional(),
-  steps: z
-    .array(z.string().max(STEP_TEXT_MAX))
-    .max(STEPS_MAX)
-    .readonly()
-    .optional(),
-};
-
 /** What the page holds when an action hides it; main keeps it aside for the next open. */
 const CaptureDraftInput = z.object({
+  attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
 });
 
@@ -563,9 +640,23 @@ interface StashDraftCommand {
   readonly request: number;
 }
 
+/** A line for the open page to show under what it holds, as why Double Shift read no selection. */
+interface SayCommand {
+  readonly kind: "say";
+  readonly line: string;
+}
+
+/** Takes back `line` once a later Double Shift read the selection; a line the page shows for another reason stays. */
+interface UnsayCommand {
+  readonly kind: "unsay";
+  readonly line: string;
+}
+
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
 export type CaptureCommand =
   | OpenShelfCommand
+  | SayCommand
+  | UnsayCommand
   | StashDraftCommand
   | CaptureMenuCommand;
 
@@ -579,11 +670,9 @@ export const captureContract = defineContract({
     /** Hidden from the page in preload/capture.ts and exposed only via insetFiles.add. */
     addFiles: invoke(LocalPathsInput, out<ActionResult>()),
     attachFiles: send(CaptureActionInput),
-    /** Creates the section (or picks it if it exists) and makes it active. */
-    createSection: send(
-      z.object({ name: z.string().min(1).max(SECTION_NAME_MAX) })
-    ),
     dismiss: send(Seq),
+    /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
+    putAside: send(CaptureActionInput),
     fitHeight: send(z.number().int().min(80).max(700)),
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
@@ -591,43 +680,33 @@ export const captureContract = defineContract({
     newWindowLink: send(CaptureActionInput),
     /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
     openShelf: send(CaptureActionInput),
+    /** A picture pasted or dropped in: it waits beside the note and is saved with it. */
     pasteImage: invoke(
       z.object({
         bytes: z
           .instanceof(Uint8Array)
           .refine((bytes) => bytes.byteLength <= PASTE_MAX_BYTES),
-        note: z.string().max(TEXT_MAX).optional(),
-        sectionId: SectionIdSchema.optional(),
         seq: Seq,
       }),
-      out<ActionResult>()
+      out<ComposerAttachResult>()
     ),
-    selectSection: send(SectionIdSchema),
     setHasDraft: send(z.boolean()),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
     stashDraft: send(
       z.object({
         draft: CaptureDraftInput,
         request: z.number().int(),
-        sectionId: SectionIdSchema.optional(),
         seq: Seq,
       })
     ),
-    /** Hides the window for the selection; the draft comes back if it is cancelled or fails. */
-    takeScreenshot: invoke(
-      z.object({
-        draft: CaptureDraftInput,
-        note: z.string().max(TEXT_MAX).optional(),
-        sectionId: SectionIdSchema.optional(),
-        seq: Seq,
-      }),
-      out<ActionResult>()
-    ),
+    /** Hides the window for the selection; Quick Capture comes back with the draft, and the screenshot beside it when one was taken. */
+    takeScreenshot: invoke(CaptureActionInput, out<ActionResult>()),
     submit: invoke(
       z.object({
         ...CaptureDetailsFields,
+        attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
-        sectionId: SectionIdSchema,
+        section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
       }),
@@ -683,7 +762,6 @@ export const screenshotContract = defineContract({
     openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    selectSection: send(SectionIdSchema),
     /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
     startDrag: send(ScreenshotSaveInput),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
@@ -753,6 +831,8 @@ export const drawingContract = defineContract({
     /** The open image's PNG, so the page can draw the marks into it without a cross-origin canvas. */
     getImage: invoke(z.void(), out<Uint8Array | null>()),
     getView: invoke(z.void(), out<DrawingView>()),
+    /** A menu opened, or the last one closed: main holds back the menu bar's keys meanwhile. */
+    menuOpen: send(z.boolean()),
     /** Whether the page has marks, so closing it asks before throwing them away. */
     setDirty: send(z.boolean()),
     save: invoke(

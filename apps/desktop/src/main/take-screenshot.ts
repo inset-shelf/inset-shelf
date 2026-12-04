@@ -10,7 +10,9 @@ import { clipboard, shell } from "electron";
 import { z } from "zod";
 
 import type { ClipboardSequence, MarkedItem } from "./clipboard-privacy";
-import { readSnipPng } from "./screenshot-clipboard";
+import type { SequenceReader } from "./clipboard-sequence";
+import { changeMaker, readSnipPng } from "./screenshot-clipboard";
+import type { ClipboardLog } from "./screenshot-clipboard";
 
 const ExitError = z.object({
   code: z.number().int(),
@@ -40,7 +42,8 @@ export interface ScreenshotTakerSeams {
   readonly tempPath: () => string;
   readonly openExternal: (url: string) => Soon<void>;
   readonly clipboard: {
-    readonly sequence: () => Soon<number | null>;
+    /** The clipboard's change count and its latest changes as they were recorded; null when the count can't be read. */
+    readonly changes: () => Soon<ClipboardLog | null>;
     /** The PNG on the clipboard at change `sequence`, or null when it holds none, is private, or moved on. */
     readonly readPng: (sequence: number) => Soon<Uint8Array | null>;
   };
@@ -53,9 +56,21 @@ export interface ScreenshotResult {
   readonly png: Uint8Array | null;
   /** Why it failed, in the tool's own words; empty for a cancel, which is no failure. */
   readonly problem: string;
+  /**
+   * The picture may be no snip of the user's: Windows hands a snip over by
+   * the clipboard and tells of no cancel, and the record of the change that
+   * brought it does not name Snipping Tool (`changeMaker`), so it could be
+   * another program's copy, made after a snip the user cancelled.
+   */
+  readonly doubted: boolean;
 }
 
-const CANCELLED: ScreenshotResult = { png: null, problem: "" };
+const CANCELLED: ScreenshotResult = { doubted: false, png: null, problem: "" };
+
+const failed = (problem: string): ScreenshotResult => ({
+  ...CANCELLED,
+  problem,
+});
 
 export interface ScreenshotTaker {
   readonly take: () => Promise<ScreenshotResult>;
@@ -78,18 +93,20 @@ export const createScreenshotTaker = (
       ]);
 
       if (code === null) {
-        return { png: null, problem: "The screenshot tool could not start." };
+        return failed("The screenshot tool could not start.");
       }
 
       // Esc exits quietly; a tool that can't capture says why on stderr (as when Screen Recording is denied).
       if (code !== 0) {
-        return { png: null, problem: stderr.trim().slice(0, 300) };
+        return failed(stderr.trim().slice(0, 300));
       }
 
       // Cancelling (Esc) writes no file.
       const bytes = await seams.readFile(file);
 
-      return bytes.byteLength === 0 ? CANCELLED : { png: bytes, problem: "" };
+      return bytes.byteLength === 0
+        ? CANCELLED
+        : { doubted: false, png: bytes, problem: "" };
     } catch {
       return CANCELLED;
     } finally {
@@ -102,7 +119,7 @@ export const createScreenshotTaker = (
   };
 
   const takeOnWindows = async (): Promise<ScreenshotResult> => {
-    const before = await seams.clipboard.sequence();
+    const before = await seams.clipboard.changes();
 
     // Without the counter nothing tells the snip's copy from an image that was already there, or copied later.
     if (before === null) {
@@ -113,28 +130,46 @@ export const createScreenshotTaker = (
 
     // The snip comes by the clipboard: a change that carries no image is something else copied meanwhile.
     const start = now();
-    let seen = before;
+    let seen = before.seq;
+    // A picture read before the listener recorded its change. It is kept, since the clipboard may move on, and waits one look for the record, no longer.
+    let held: { readonly seq: number; readonly png: Uint8Array } | null = null;
 
     // Each poll waits for the one before: the clipboard is read in turn, not at once.
     /* oxlint-disable no-await-in-loop */
     while (now() - start < WINDOWS_TIMEOUT_MS) {
       await seams.wait(WINDOWS_POLL_MS);
 
-      const current = await seams.clipboard.sequence();
+      const current = await seams.clipboard.changes();
 
-      if (current !== null && current !== seen) {
-        seen = current;
+      if (current !== null && held !== null) {
+        return {
+          doubted: changeMaker(current, held.seq) !== "snip",
+          png: held.png,
+          problem: "",
+        };
+      }
 
-        const png = await seams.clipboard.readPng(current);
+      if (current !== null && current.seq !== seen) {
+        seen = current.seq;
+
+        const png = await seams.clipboard.readPng(current.seq);
 
         if (png !== null && png.byteLength > 0) {
-          return { png, problem: "" };
+          const maker = changeMaker(current, current.seq);
+
+          if (maker !== "unrecorded") {
+            return { doubted: maker !== "snip", png, problem: "" };
+          }
+
+          held = { png, seq: current.seq };
         }
       }
     }
     /* oxlint-enable no-await-in-loop */
 
-    return CANCELLED;
+    return held === null
+      ? CANCELLED
+      : { doubted: true, png: held.png, problem: "" };
   };
 
   return {
@@ -153,6 +188,19 @@ export const createScreenshotTaker = (
 };
 
 /**
+ * The screenshot to save: one that is doubted only once the user, shown the
+ * picture by `ask`, says it is the snip, and a cancel when they say it is
+ * not. Nothing is asked about any other.
+ */
+export const keepUndoubted = async (
+  taken: ScreenshotResult,
+  ask: (png: Uint8Array) => Promise<boolean>
+): Promise<ScreenshotResult> =>
+  taken.png !== null && taken.doubted && !(await ask(taken.png))
+    ? CANCELLED
+    : taken;
+
+/**
  * The PNG of the snip Quick Capture asked Windows for, while the clipboard
  * holds change `expected`, read as the watcher reads a snip (`readSnipPng`):
  * beside nothing but what Windows adds to every one. Null when it holds
@@ -168,17 +216,19 @@ export const readTakenSnip = async (
   return blob === null ? null : new Uint8Array(await blob.arrayBuffer());
 };
 
-/** The app's own taker, on the real platform. */
-export const screenshotTaker = (sequence: ClipboardSequence): ScreenshotTaker =>
+/** The app's own taker, on the real platform, with the clipboard's counter and its recorded changes read by `reader`. */
+export const screenshotTaker = (
+  reader: Pick<SequenceReader, "changes" | "read">
+): ScreenshotTaker =>
   createScreenshotTaker({
     clipboard: {
+      changes: reader.changes,
       readPng: async (expected) =>
         await readTakenSnip(
           expected,
           async () => await clipboard.read(),
-          sequence
+          reader.read
         ),
-      sequence,
     },
     openExternal: async (url) => {
       await shell.openExternal(url);

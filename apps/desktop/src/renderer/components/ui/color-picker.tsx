@@ -8,21 +8,26 @@ import { Input } from "@/components/ui/input";
 
 const HEX = /^#?[\da-f]{6}$/iu;
 
-/** A saturation square and hue strip, with the colour as a hex field below. `onChange` gets lowercase `#rrggbb`, or null while the field holds something that isn't a colour. */
+/** A saturation square and hue strip, with the colour as a hex field below and `fieldEnd` beside it. `onChange` gets lowercase `#rrggbb`, or null while the field holds something that isn't a colour. */
 function ColorPicker({
   className,
+  fieldEnd,
+  invalid,
   onChange,
   value,
   ...props
 }: Omit<React.ComponentProps<"div">, "onChange"> & {
   value: string;
+  /** The field holds text that isn't a colour; once this is false again, the field shows `value`. */
+  invalid: boolean;
   onChange: (hex: string | null) => void;
+  fieldEnd?: React.ReactNode;
 }) {
   const [text, setText] = React.useState(value);
   const [shown, setShown] = React.useState(value);
 
-  // A colour set from outside (the drawing's ink after a theme change) replaces the field's text.
-  if (value !== shown) {
+  // A colour set from outside (the drawing's ink after a theme change, a saved colour) replaces the field's text, even the same colour over text that isn't one.
+  if (value !== shown || (!invalid && !HEX.test(text))) {
     setShown(value);
     setText(value);
   }
@@ -41,11 +46,6 @@ function ColorPicker({
         }}
       />
       <div className="flex shrink-0 items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="ring-foreground/10 size-8 shrink-0 rounded-md bg-(--color) ring-1 ring-inset"
-          style={{ "--color": value }}
-        />
         <Input
           aria-invalid={!HEX.test(text)}
           aria-label="Hex colour"
@@ -62,6 +62,7 @@ function ColorPicker({
           spellCheck={false}
           value={text}
         />
+        {fieldEnd}
       </div>
     </div>
   );
