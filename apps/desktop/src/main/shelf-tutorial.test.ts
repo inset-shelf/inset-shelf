@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -255,52 +256,114 @@ const firstRunTutorial = (
     title: "",
   });
 
+/** A first run whose tutorial record never saved, after it added the examples. */
+const failedFirstRun = async (
+  controller: ReturnType<typeof savingShelf>
+): Promise<void> => {
+  const failed = firstRunTutorial(
+    controller,
+    {
+      read: async () => await Promise.resolve(null),
+      write: async () => {
+        await Promise.reject(new Error("The disk is full."));
+      },
+    },
+    "DoubleShift"
+  );
+
+  await failed.load();
+  await failed.settled();
+};
+
+/** The next launch, still the first run, with other capture keys chosen in setup since. */
+const resumedFirstRun = async (
+  controller: ReturnType<typeof savingShelf>
+): Promise<ReturnType<typeof firstRunTutorial>> => {
+  let saved: TutorialRecord | null = null;
+
+  const resumed = firstRunTutorial(
+    controller,
+    {
+      read: async () => await Promise.resolve(saved),
+      write: async (next) => {
+        saved = next;
+        await Promise.resolve();
+      },
+    },
+    "DoubleControl"
+  );
+
+  await resumed.load();
+
+  return resumed;
+};
+
+const removeExamples = async (
+  tutorial: ReturnType<typeof firstRunTutorial>
+): Promise<void> => {
+  tutorial.act("shelf", { kind: "removeExamples" });
+  await tutorial.settled();
+};
+
+const texts = (controller: ReturnType<typeof savingShelf>) =>
+  controller.snapshot().doc.items.map((item) => item.text);
+
 describe(shelfTutorialExamples, () => {
   it("adds the examples once when the tutorial's record failed to save, and removes them all", async () => {
     const controller = savingShelf();
 
-    const texts = () =>
-      controller.snapshot().doc.items.map((item) => item.text);
+    await failedFirstRun(controller);
 
-    const failed = firstRunTutorial(
-      controller,
-      {
-        read: async () => await Promise.resolve(null),
-        write: async () => {
-          await Promise.reject(new Error("The disk is full."));
-        },
-      },
-      "DoubleShift"
-    );
+    const added = texts(controller);
+    const resumed = await resumedFirstRun(controller);
 
-    await failed.load();
-    await failed.settled();
+    expect([added.length, texts(controller)]).toStrictEqual([4, added]);
 
-    const added = texts();
+    await removeExamples(resumed);
 
-    // The next launch is still the first run, with other capture keys chosen in setup since.
-    let saved: TutorialRecord | null = null;
+    expect(texts(controller)).toStrictEqual([]);
+  });
 
-    const resumed = firstRunTutorial(
-      controller,
-      {
-        read: async () => await Promise.resolve(saved),
-        write: async (next) => {
-          saved = next;
-          await Promise.resolve();
-        },
-      },
-      "DoubleControl"
-    );
+  it("keeps a note the user wrote in an example's words", async () => {
+    const controller = savingShelf();
 
-    await resumed.load();
+    await failedFirstRun(controller);
 
-    expect([added.length, texts()]).toStrictEqual([4, added]);
+    const [, checkMeOff] = texts(controller);
 
-    resumed.act("shelf", { kind: "removeExamples" });
-    await resumed.settled();
+    controller.apply({
+      context: null,
+      html: null,
+      text: checkMeOff ?? "",
+      type: "addText",
+      via: "typed",
+    });
 
-    expect(texts()).toStrictEqual([]);
+    await removeExamples(await resumedFirstRun(controller));
+
+    expect(texts(controller)).toStrictEqual([checkMeOff]);
+  });
+
+  it("removes an example the user edited", async () => {
+    const controller = savingShelf();
+
+    await failedFirstRun(controller);
+
+    const [first] = controller.snapshot().doc.items;
+
+    controller.apply({
+      id: first?.id ?? ItemIdSchema.parse(randomUUID()),
+      text: "My own words now",
+      type: "editText",
+    });
+
+    const resumed = await resumedFirstRun(controller);
+
+    expect(texts(controller)).toHaveLength(4);
+
+    await removeExamples(resumed);
+
+    expect(texts(controller)).toStrictEqual([]);
   });
 });
 
