@@ -8,7 +8,11 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
-import type { ScreenshotView, ShotPlaced } from "@shared/contracts";
+import type {
+  NoteSection,
+  ScreenshotView,
+  ShotPlaced,
+} from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -319,6 +323,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
   const [held, setHeld] = useState(false);
   const [text, setText] = useState("");
+  // The section this screenshot goes to, picked with "#" or the section button; null for the default.
+  const [noteSection, setNoteSection] = useState<NoteSection | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
@@ -343,8 +349,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const draft = cardCaption(text);
 
   useEffect(() => {
-    api.draft({ note: draft, sectionId: view.activeSectionId, seq });
-  }, [draft, seq, view.activeSectionId]);
+    api.draft({ note: draft, section: noteSection, seq });
+  }, [draft, noteSection, seq]);
 
   useEffect(() => {
     const onFocus = (): void => {
@@ -372,7 +378,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     if (!saving && !locked) {
       api.addToShelf({
         note: cardCaption(note),
-        sectionId: view.activeSectionId,
+        section: noteSection,
         seq,
       });
     }
@@ -399,7 +405,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         inert={locked}
       >
         <QuickCaptureComposer
-          activeSectionId={view.activeSectionId}
+          defaultSectionId={view.activeSectionId}
           addActions={{
             attachFiles: () => {
               api.attachFiles(seq);
@@ -411,7 +417,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               api.newWindowLink(seq);
             },
           }}
-          allowSectionCommand={false}
           ariaLabel="Caption for screenshot"
           autoFocus
           canSubmitEmpty
@@ -430,9 +435,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           onOpenShelf={() => {
             api.openShelf(seq);
           }}
-          onSelectSection={(id) => {
-            api.selectSection(id);
-          }}
+          noteSection={noteSection}
+          onNoteSectionChange={setNoteSection}
           onSubmit={(markdown) => {
             addToShelf(markdown);
           }}
@@ -512,7 +516,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               event.preventDefault();
               api.startDrag({
                 note: cardCaption(text),
-                sectionId: view.activeSectionId,
+                section: noteSection,
                 seq,
               });
             }}
@@ -568,7 +572,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               onClick={() => {
                 api.annotate({
                   note: cardCaption(text),
-                  sectionId: view.activeSectionId,
+                  section: noteSection,
                   seq,
                 });
               }}

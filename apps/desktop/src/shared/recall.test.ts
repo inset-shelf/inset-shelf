@@ -696,15 +696,16 @@ describe(typedNote, () => {
     ).toBeNull();
   });
 
-  it("still makes a section from “# Name” under the chip", () => {
+  it("keeps “# Name” under the chip as a note from that window, not a section", () => {
     const after = typed(
       doc,
       { here: 4, text: "# Review", type: "compose" },
       opening(doc)
     );
 
-    expect(after.item).toBeUndefined();
-    expect(after.doc.sections.map((section) => section.name)).toContain(
+    expect(after.item?.text).toBe("# Review");
+    expect(after.item?.context).toStrictEqual(PR);
+    expect(after.doc.sections.map((section) => section.name)).not.toContain(
       "Review"
     );
   });

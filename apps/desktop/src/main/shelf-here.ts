@@ -108,6 +108,9 @@ export const createShelfHere = (deps: {
     /** What the shelf is told is from here. */
     here: (): ShelfHere | null =>
       opening === null ? null : hereWith(opening, deps.doc()),
+    /** The source a note typed under the chip shown for `here` goes with; null once that chip is gone. */
+    contextFor: (here: number | undefined): ItemContext | null =>
+      opening !== null && here === opening.here.seq ? opening.context : null,
     /** A composer request as main carries it out under this opening. */
     typed: (
       op: Extract<ShelfOp, { readonly type: "compose" }>

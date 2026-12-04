@@ -13,6 +13,8 @@ With nothing selected, Shift twice opens an empty Quick Capture. Press **Esc** t
 
 Select files in Finder or File Explorer and tap **Shift** twice to add them to the shelf. Files captured together share an item, up to 12 per item. A notice says how many files were added.
 
+The **+** in Quick Capture attaches files, takes a screenshot, and adds a description, next steps or a due date. A screenshot or a pasted image waits beside the note, so you can add words, details or more screenshots first. **Save** then makes one item that holds the note and every picture. Type `#` to choose the section for this note, or click the section button at the top (`⇧⇥` twice from the note reaches it). The choice is for this note only.
+
 - The app sends `⌘C` (`Ctrl+Insert` on Windows) to the app in front to copy your selection, then tries to restore your clipboard. Clipboard history tools may still record the copy.
 - In a Windows app that ignores `Ctrl+Insert`, Double Shift behaves as it does with no selection.
 - In VS Code, Cursor and some other editors, copying with nothing selected copies the whole line, so double Shift captures that line.
@@ -36,7 +38,7 @@ Screenshot cards are off for a new install. Turn them on with **Show new screens
 
 ## Drawings and numbered pins
 
-**File > New Drawing…** (`⌥⌘N`, or **+** in the note field) opens a drawing window with pen, line, arrow, rectangle, ellipse and text tools. The tick at the end of its toolbar (**Save**, `⌘↩`) makes an item with the drawing attached. **Copy and Save** also puts it on the clipboard. The last swatch after the five inks, **Custom Colour**, opens a picker for any colour for the selected marks or the next one: drag or type a hex code, then press `Return` or click away to keep it, or press `Esc` to cancel.
+**File > New Drawing…** (`⌥⌘N`, or **+** in the note field) opens a drawing window with pen, line, arrow, rectangle, ellipse and text tools. The tick at the end of its toolbar (**Save**, `⌘↩`) makes an item with the drawing attached. **Copy and Save** also puts it on the clipboard. The last swatch, **Custom Colour**, opens a picker for any colour for the selected marks or the next one: drag or type a hex code, then press `Return` or click away to keep it, or press `Esc` to cancel. To keep a colour for later, click the bookmark beside the hex code (**Save Colour**): it joins the toolbar, beside the five inks. Saved colours are shared with the shelf's colour menu, up to three. To let one go, pick it in the picker and click the bookmark again (**Remove from Saved**), or right-click it in the toolbar and choose **Remove from Saved**.
 
 Save or discard unsaved marks before opening another drawing. The drawing window shows the reason if a save fails.
 
@@ -50,10 +52,12 @@ Pins stay editable beside the image. Name them in the item's details, in the fie
 
 ## Files and pasted images
 
-To make new items, drop files on an empty part of the list or on a closed row. You can also paste files or an image while the list is open, or choose **Attach Files** from the **+** in the note field. Files added together share an item. The shelf starts a new item after every 12 files. A notice confirms what was saved and names any files the shelf couldn't add.
+To make new items, drop files on an empty part of the list, on a closed row or on the note field. A note you are typing stays as it is. You can also paste files or an image while the list is open, or choose **Attach Files** from the **+** in the note field. Files added together share an item. The shelf starts a new item after every 12 files. A notice confirms what was saved and names any files the shelf couldn't add.
 
 Drag an item's words or an attachment into another app. To add files to an item you already have, see [Attachments](/docs/attachments).
 
 ## Notes and prompts
 
 Type into the note field at the bottom of the shelf and press `Return` or `⌘↩`. Notes use Markdown. Bold, italic, inline code, lists, quotes, and links format as you type. `⇧↩` starts a new line or list entry. Press it on an empty list entry to leave the list.
+
+The note field has the same **+** as Quick Capture. **Take Screenshot** puts the picture beside the note until you press `Return`, and the note is saved as one item with its pictures attached. **Description**, **Next Steps** and **Due Date** are saved with the note. Type `#` and pick a section to put this note there. It shows as a chip at the start of the field, and `✕` or `⌫` at the start of the note takes it off. The shelf stays where you are, and the notice that follows can show you the note. A `#` you don't pick from the list stays in the text.

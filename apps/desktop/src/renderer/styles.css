@@ -386,7 +386,7 @@ html[data-platform="mac"]:not(.dark) .archive-window {
 [data-slot="color-picker"] .react-colorful {
   width: 100%;
   height: auto;
-  min-height: 5rem;
+  min-height: 4.5rem;
   flex: 0 1 10rem;
   gap: 0.625rem;
 }
