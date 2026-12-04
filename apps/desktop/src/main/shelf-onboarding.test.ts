@@ -255,6 +255,23 @@ describe(createShelfSetup, () => {
 /** Setup's record in this data folder. */
 const recordIn = (dir: string): string => path.join(dir, "onboarding.json");
 
+/** Setup's record on disk. Setup saves a page without waiting, so `settled` waits for the last save before the folder goes. */
+const diskStore = (dir: string) => {
+  const store = createOnboardingStore(recordIn(dir), nodeStoreFs);
+  let last = Promise.resolve();
+
+  return {
+    read: store.read,
+    settled: async () => {
+      await last;
+    },
+    write: async (next: OnboardingRecord) => {
+      last = store.write(next);
+      await last;
+    },
+  };
+};
+
 describe(firstRun, () => {
   const folders: string[] = [];
 
@@ -328,11 +345,12 @@ describe(firstRun, () => {
         now: () => new Date(),
       });
 
-      const store = createOnboardingStore(recordIn(dir), nodeStoreFs);
+      const store = diskStore(dir);
       const first = await firstRun(dir, store);
       const onboarding = flow(platform, store, !first);
 
       await expect(onboarding.launch()).resolves.toBeTruthy();
+      await store.settled();
       expect([first, onboarding.view().step]).toStrictEqual([
         true,
         { kind: "welcome" },
