@@ -4,7 +4,6 @@ import { followFocus, iconClick, trayMenu, trayTooltip } from "./tray-menu";
 import type { FrontKind, TrayItem, TrayModel } from "./tray-menu";
 
 const base: TrayModel = {
-  floatOnTop: null,
   mac: true,
   setUpPermissions: false,
   shelfVisible: false,
@@ -31,23 +30,6 @@ const names = (items: readonly TrayItem[]): string[] =>
   });
 
 describe(trayMenu, () => {
-  it("shows Float on Top as a checkbox when given its state (macOS)", () => {
-    const entries = trayMenu({ ...base, floatOnTop: true });
-
-    expect([
-      entries.find((item) => item.kind === "check"),
-      trayMenu(base).some((item) => item.kind === "check"),
-    ]).toStrictEqual([
-      {
-        action: "toggleFloatOnTop",
-        checked: true,
-        kind: "check",
-        label: "Float on Top",
-      },
-      false,
-    ]);
-  });
-
   it("lists the app's actions, the version and its update, then About and Quit", () => {
     expect(names(trayMenu(base))).toStrictEqual([
       "Show Inset Shelf",

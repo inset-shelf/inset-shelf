@@ -67,7 +67,6 @@ const windowsTray = () => {
     click: ignore,
     iconPath: () => "tray.png",
     model: () => ({
-      floatOnTop: null,
       keys: {
         settings: "CommandOrControl+,",
         shortcuts: "CommandOrControl+/",

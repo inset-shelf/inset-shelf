@@ -65,11 +65,13 @@ const openOf = (item: ShelfItem) =>
   );
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
+  it("starts a section, holds Float on Top and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "New Section",
       "---",
       "Archive",
+      "---",
+      "Float on Top",
       "---",
       "Settings",
       "Help",
@@ -77,7 +79,7 @@ describe(shelfMenu, () => {
   });
 
   it("holds Float on Top and the tutorial too where there is no menu bar", () => {
-    const entries = shelfMenu({ floatOnTop: true });
+    const entries = shelfMenu({ floatOnTop: true, menuBar: false });
 
     expect(labels(entries)).toStrictEqual([
       "New Section",
@@ -100,7 +102,10 @@ describe(shelfMenu, () => {
   });
 
   it("opens the docs from Help on every system", () => {
-    for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
+    for (const entries of [
+      shelfMenu(),
+      shelfMenu({ floatOnTop: false, menuBar: false }),
+    ]) {
       expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
     }
   });
@@ -805,7 +810,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(
@@ -829,7 +838,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("shows Keyboard Shortcuts for a / that needs Shift, as Ctrl+Shift+7 types it on a German layout", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(

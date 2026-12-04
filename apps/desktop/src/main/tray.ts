@@ -45,17 +45,6 @@ const toMenuItem = (
     return { role: item.role };
   }
 
-  if (item.kind === "check") {
-    return {
-      checked: item.checked,
-      click: () => {
-        run(item.action);
-      },
-      label: item.label,
-      type: "checkbox",
-    };
-  }
-
   return {
     accelerator: item.accelerator,
     click: () => {
