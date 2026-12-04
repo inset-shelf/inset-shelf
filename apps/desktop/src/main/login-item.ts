@@ -43,26 +43,37 @@ export const createLoginItem = (
   };
 };
 
-/** Remembers, beside the app's data, that the one-time repair below has run. */
+/** Remembers, beside the app's data, that the one-time question below was settled. */
 export interface RepairMark {
   readonly done: () => Promise<boolean>;
   readonly markDone: () => Promise<void>;
 }
 
+/** The text of the one-time question, Turn On first. */
+export const LOGIN_ITEM_QUESTION = {
+  buttons: ["Turn On", "Keep Off"],
+  detail:
+    "Startup apps in Windows has Inset Shelf turned off, so it doesn't open when you sign in. Earlier versions showed Open at Login as on anyway. You can change this later in Settings.",
+  message: "Open Inset Shelf when you sign in?",
+} as const;
+
 /**
- * Once per install, turns back on a Windows login item that this executable
- * registered but Startup apps turned off. Before the switch read
- * `executableWillLaunchAtLogin`, it showed On for such an item, so a user who
- * chose Open at Login had no way to see that Windows skipped the app.
+ * Once per install, on Windows, asks whether to turn back on a login item that
+ * this executable registered but Startup apps turned off. Before the switch
+ * read `executableWillLaunchAtLogin`, it showed On for such an item, so a user
+ * who chose Open at Login had no way to see that Windows skipped the app.
  *
- * It runs only once: a user who turns the app off in Startup apps after it is
- * left alone. The mark is written first, so a failed write skips the repair
- * rather than repeating it at every start. True when it turned the item on.
+ * The registry can't tell that user from one who turned the app off in Startup
+ * apps on purpose, so it asks rather than turning the item on: nothing changes
+ * unless the user answers Turn On. It asks once: the mark is written first, so
+ * a failed write skips the question rather than repeating it at every start.
+ * True when it turned the item on.
  */
-export const repairLoginItemOnce = async (
+export const offerLoginItemRepairOnce = async (
   app: LoginItemApp,
   platform: NodeJS.Platform,
-  mark: RepairMark
+  mark: RepairMark,
+  ask: () => Promise<boolean>
 ): Promise<boolean> => {
   if (platform !== "win32" || (await mark.done())) {
     return false;
@@ -77,6 +88,10 @@ export const repairLoginItemOnce = async (
   const settings = app.getLoginItemSettings();
 
   if (!settings.openAtLogin || settings.executableWillLaunchAtLogin) {
+    return false;
+  }
+
+  if (!(await ask())) {
     return false;
   }
 

@@ -182,7 +182,11 @@ import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
-import { createLoginItem, repairLoginItemOnce } from "./login-item";
+import {
+  createLoginItem,
+  LOGIN_ITEM_QUESTION,
+  offerLoginItemRepairOnce,
+} from "./login-item";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -5184,15 +5188,33 @@ const start = async (): Promise<void> => {
   placeIcon(settings.current().iconIn);
 
   const loginItem = createLoginItem(app, process.platform);
-  const loginRepairMark = path.join(dataDir, "login-item-repaired");
+  const loginRepairMark = path.join(dataDir, "login-item-asked");
 
-  // A failed check or write leaves Open at Login as it was; the app still starts.
-  await repairLoginItemOnce(app, process.platform, {
-    done: async () => await exists(loginRepairMark),
-    markDone: async () => {
-      await writeFile(loginRepairMark, "");
+  // Not awaited: the question mustn't hold up startup. A failed check or write
+  // leaves Open at Login as it was.
+  void offerLoginItemRepairOnce(
+    app,
+    process.platform,
+    {
+      done: async () => await exists(loginRepairMark),
+      markDone: async () => {
+        await writeFile(loginRepairMark, "");
+      },
     },
-  }).catch(ignore);
+    async () => {
+      const { response } = await dialog.showMessageBox({
+        buttons: [...LOGIN_ITEM_QUESTION.buttons],
+        cancelId: 1,
+        defaultId: 0,
+        detail: LOGIN_ITEM_QUESTION.detail,
+        message: LOGIN_ITEM_QUESTION.message,
+        noLink: true,
+        type: "question",
+      });
+
+      return response === 0;
+    }
+  ).catch(ignore);
 
   const settingsView = (): SettingsView => ({
     channelCanChange: channelCanChange(updater.state(), {
