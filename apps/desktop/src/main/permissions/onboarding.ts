@@ -334,7 +334,10 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
 
       if (decision.kind === "none") {
         settled = true;
-        endedAs = saved?.status === "skipped" ? "skipped" : "finished";
+        endedAs =
+          saved !== null && saved !== "unreadable" && saved.status === "skipped"
+            ? "skipped"
+            : "finished";
 
         return false;
       }

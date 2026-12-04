@@ -54,7 +54,9 @@ const memory = (initial?: string) => {
   return {
     readFile: async () => {
       if (text === undefined) {
-        throw new Error("ENOENT");
+        throw Object.assign(new Error("ENOENT: no such file or directory"), {
+          code: "ENOENT",
+        });
       }
 
       return await Promise.resolve(text);
@@ -137,6 +139,19 @@ describe(decideLaunch, () => {
       write: record("active", WELCOME),
     });
   });
+
+  it.each([
+    { mac: true, outsideMac: false },
+    { mac: false, outsideMac: false },
+    { mac: false, outsideMac: true },
+  ])(
+    "leaves a record it can't read as it is, and shows nothing: %j",
+    (where) => {
+      expect(
+        launch({ ...where, ranBefore: true, saved: "unreadable" })
+      ).toStrictEqual({ kind: "none", write: null });
+    }
+  );
 
   it("does nothing on Windows but set the first-run flag", () => {
     expect(launch({ mac: false })).toStrictEqual({
@@ -347,19 +362,42 @@ describe(createOnboardingStore, () => {
     await expect(store.read()).resolves.toStrictEqual(saved);
   });
 
-  it("reads a missing or damaged file as no record", async () => {
+  it("reads a missing file as no record", async () => {
     await expect(
       createOnboardingStore("/f", memory()).read()
     ).resolves.toBeNull();
+  });
+
+  it.each([
+    ["damaged", "{nope"],
+    ["of an unknown status", '{"status":"lost","version":2}'],
+    [
+      "from a newer build, on a page this one doesn't have",
+      '{"status":"active","step":{"kind":"app","id":"capture-keys"},"version":2}',
+    ],
+  ])("reads a file that is %s as unreadable", async (_why, text) => {
     await expect(
-      createOnboardingStore("/f", memory("{nope")).read()
-    ).resolves.toBeNull();
-    await expect(
-      createOnboardingStore(
-        "/f",
-        memory('{"status":"lost","version":2}')
-      ).read()
-    ).resolves.toBeNull();
+      createOnboardingStore("/f", memory(text)).read()
+    ).resolves.toBe("unreadable");
+  });
+
+  it("reads a file it isn't allowed to open as unreadable", async () => {
+    const store = createOnboardingStore("/f", {
+      readFile: async () => {
+        await Promise.reject(
+          Object.assign(new Error("EACCES: permission denied"), {
+            code: "EACCES",
+          })
+        );
+
+        return "";
+      },
+      writeAtomic: async () => {
+        await Promise.resolve();
+      },
+    });
+
+    await expect(store.read()).resolves.toBe("unreadable");
   });
 
   it("reads a record from before the flow became three pages as no record", async () => {

@@ -220,9 +220,14 @@ export const shelfSpotlight = (mac: boolean): readonly SpotlightStep[] => {
 };
 
 export interface ExampleItem {
+  /** The same on every install: the shelf file itself marks an example, whatever its words become. */
+  readonly id: ItemId;
   readonly text: string;
   readonly context: ItemContext | null;
 }
+
+const exampleId = (n: number): ItemId =>
+  ItemIdSchema.parse(`e8a30000-0000-4000-8000-00000000000${n}`);
 
 /** The first run's example items, oldest first: each one is itself a thing to try. */
 export const shelfExamples = (
@@ -234,6 +239,7 @@ export const shelfExamples = (
   return [
     {
       context: null,
+      id: exampleId(1),
       text:
         keys.capture === null
           ? "Select any text in another app and save it here with the keys you choose in Keyboard Shortcuts"
@@ -241,10 +247,12 @@ export const shelfExamples = (
     },
     {
       context: null,
+      id: exampleId(2),
       text: "Check me off: click the circle or press Space",
     },
     {
       context: null,
+      id: exampleId(3),
       text: `Copy me back with ${keys.copy}, or drag me into another app`,
     },
     {
@@ -255,23 +263,16 @@ export const shelfExamples = (
         title: "Inset Shelf user guide",
         url: HELP_URL,
       },
+      id: exampleId(4),
       text: "Saved from a web page: the line below says where, and opens it again",
     },
   ];
 };
 
-/** The examples' words whatever keys they name, so a later launch finds the ones already added. */
-const EXAMPLE_WORDS: readonly RegExp[] = [
-  /^Select any text in another app and .+ (?:to save it here|in Keyboard Shortcuts)$/u,
-  /^Check me off: click the circle or press Space$/u,
-  /^Copy me back with .+, or drag me into another app$/u,
-  /^Saved from a web page: the line below says where, and opens it again$/u,
-];
-
 /**
  * The tutorial's examples on Inset Shelf. A first run whose tutorial record
  * failed to save comes back to `seed`: the examples it added are found on
- * the shelf and tracked again, never added twice.
+ * the shelf by their ids and tracked again, never added twice.
  */
 export const shelfTutorialExamples = (deps: {
   readonly controller: Pick<
@@ -301,21 +302,21 @@ export const shelfTutorialExamples = (deps: {
         },
       }),
     seed: () => {
-      const added = controller
-        .snapshot()
-        .doc.items.filter((item) =>
-          EXAMPLE_WORDS.some((words) => words.test(item.text))
-        )
-        .map((item) => item.id);
+      const examples = deps.examples();
+
+      const added = examples
+        .filter((example) => controller.item(example.id) !== undefined)
+        .map((example) => example.id);
 
       if (added.length > 0) {
         return added;
       }
 
-      return deps.examples().flatMap((example) => {
+      return examples.flatMap((example) => {
         const id = controller.apply({
           context: example.context,
           html: null,
+          id: example.id,
           text: example.text,
           type: "addText",
           via: "typed",

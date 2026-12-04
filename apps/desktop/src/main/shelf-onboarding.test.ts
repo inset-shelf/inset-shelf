@@ -601,4 +601,76 @@ describe(firstRun, () => {
       ]);
     }
   );
+
+  it.each(PLATFORMS)(
+    "opens on Welcome on %s after a first launch whose first save of setup's record failed, then stopped",
+    async (platform) => {
+      const dir = dataFolder([]);
+      let failures = 1;
+
+      // The first launch: setup's first save fails once, the shelf store makes attachments/, then the app stops.
+      await expect(
+        firstRun(
+          dir,
+          createOnboardingStore(recordIn(dir), {
+            ...nodeStoreFs,
+            writeAtomic: async (file, data) => {
+              if (failures > 0) {
+                failures -= 1;
+                throw new Error("EPERM: operation not permitted, rename");
+              }
+
+              await nodeStoreFs.writeAtomic(file, data);
+            },
+          })
+        )
+      ).resolves.toBeTruthy();
+      await openShelfStore(dir, {
+        fs: nodeStoreFs,
+        newSectionId: () => SectionIdSchema.parse(randomUUID()),
+        now: () => new Date(),
+      });
+
+      const store = diskStore(dir);
+      const first = await firstRun(dir, store);
+      const onboarding = flow(platform, store, !first);
+
+      await expect(onboarding.launch()).resolves.toBeTruthy();
+      await store.settled();
+      expect([first, onboarding.view().step]).toStrictEqual([
+        true,
+        { kind: "welcome" },
+      ]);
+    }
+  );
+
+  it.each(PLATFORMS)(
+    "leaves a newer build's record as it is on %s, and isn't a first run",
+    async (platform) => {
+      const dir = dataFolder(["attachments/"]);
+
+      const newer = `${JSON.stringify(
+        {
+          status: "active",
+          step: { id: "capture-keys", kind: "app" },
+          version: 2,
+        },
+        null,
+        2
+      )}\n`;
+
+      writeFileSync(recordIn(dir), newer);
+
+      const store = diskStore(dir);
+      const first = await firstRun(dir, store);
+      const onboarding = flow(platform, store, !first);
+
+      await expect(onboarding.launch()).resolves.toBeFalsy();
+      await store.settled();
+      expect([first, readFileSync(recordIn(dir), "utf-8")]).toStrictEqual([
+        false,
+        newer,
+      ]);
+    }
+  );
 });

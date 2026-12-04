@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { fakeMac } from "./fakes";
 import { ACCESS, DONE, record, WELCOME } from "./flow";
-import type { OnboardingRecord } from "./flow";
+import type { OnboardingRecord, SavedRecord } from "./flow";
 import { ADVANCE_MS, createOnboarding } from "./onboarding";
 import type { Closed, OnboardingDeps, Presentation } from "./onboarding";
 import { createPoller, FAST_POLL_MS } from "./poller";
 import { createPermissionChecks, PANE_URLS } from "./system";
 
-const memoryStore = (initial: OnboardingRecord | null = null) => {
+const memoryStore = (initial: SavedRecord = null) => {
   let saved = initial;
 
   return {
@@ -490,6 +490,24 @@ describe(createOnboarding, () => {
 
     await expect(setUp({ store }).onboarding.launch()).resolves.toBeFalsy();
   });
+
+  it.each([true, false])(
+    "leaves a record it can't read as it is and shows nothing, on macOS: %s",
+    async (isMac) => {
+      const { onboarding, store } = setUp({
+        isMac,
+        outsideMac: true,
+        store: memoryStore("unreadable"),
+      });
+
+      await expect(onboarding.launch()).resolves.toBeFalsy();
+
+      expect([store.saved(), onboarding.settled()]).toStrictEqual([
+        "unreadable",
+        true,
+      ]);
+    }
+  );
 
   it("stays quiet on an install that ran before it existed", async () => {
     const { onboarding, store } = setUp({ ranBefore: true });
