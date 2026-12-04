@@ -236,6 +236,7 @@ import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
+  createShelfSetup,
   osMajor,
   SHELF_PERMISSIONS,
   SHELF_HANDOFF,
@@ -3203,6 +3204,19 @@ const start = async (): Promise<void> => {
   // Set once the onboarding's IPC server exists.
   let showOnboardingView: (view: OnboardingView) => void = ignore;
 
+  const loginItem = createLoginItem(app, process.platform);
+
+  // Open at Login on setup's Done and in Settings: one login item, and both windows show each change.
+  const setup = createShelfSetup({
+    loginItem,
+    onChange: () => {
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      onboardingServer.emit("setup", setup.view());
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      settingsServer.emit("view", settingsView());
+    },
+  });
+
   const onboarding = createOnboarding({
     appName: PRODUCT_NAME,
     checks: permissions,
@@ -3229,6 +3243,8 @@ const start = async (): Promise<void> => {
       showOnboardingView(view);
     },
     osMajor: macVersion,
+    // Windows gets setup too, with nothing to allow: Done offers Open at Login.
+    outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: (on) => {
       // oxlint-disable-next-line no-use-before-define -- the poll reads the onboarding in turn.
@@ -3292,11 +3308,13 @@ const start = async (): Promise<void> => {
       back: onboarding.back,
       finish: onboarding.finish,
       fitHeight: onboardingWindow.fitHeight,
+      getSetup: setup.view,
       getView: onboarding.view,
       next: onboarding.next,
       reopen: () => {
         void onboarding.reopen();
       },
+      setOpenAtLogin: setup.setOpenAtLogin,
       skip: onboarding.skip,
       startDrag: appTile.drag,
     },
@@ -5183,7 +5201,6 @@ const start = async (): Promise<void> => {
 
   placeIcon(settings.current().iconIn);
 
-  const loginItem = createLoginItem(app, process.platform);
   const loginRepairMark = path.join(dataDir, "login-item-repaired");
 
   // A failed check or write leaves Open at Login as it was; the app still starts.
@@ -5233,10 +5250,7 @@ const start = async (): Promise<void> => {
         // The folder itself, never a file in it: opening a file would hand it to another app.
         shell.openPath(dataDir).catch(ignore);
       },
-      setOpenAtLogin: (on) => {
-        loginItem.setOpensAtLogin(on);
-        settingsServer.emit("view", settingsView());
-      },
+      setOpenAtLogin: setup.setOpenAtLogin,
       setTips: (on) => {
         tutorial.setTips(on);
         settingsServer.emit("view", settingsView());

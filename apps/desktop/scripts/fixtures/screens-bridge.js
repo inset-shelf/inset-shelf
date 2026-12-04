@@ -601,16 +601,24 @@ if (page === "picker") {
 }
 
 if (page === "onboarding") {
+  // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
+  let setup = data.setup ?? { openAtLogin: false };
+
   globalThis.insetOnboarding = withFallback(
     {
       allow: logged("allow", nothing),
       back: logged("back", nothing),
       finish: logged("finish", nothing),
       fitHeight: nothing,
+      getSetup: () => Promise.resolve(setup),
       getView: resolved(data.view),
       next: logged("next", nothing),
       on,
       reopen: logged("reopen", nothing),
+      setOpenAtLogin: logged("setOpenAtLogin", (openAtLogin) => {
+        setup = { ...setup, openAtLogin };
+        globalThis.__emit("setup", setup);
+      }),
       skip: logged("skip", nothing),
       startDrag: logged("startDrag", nothing),
     },

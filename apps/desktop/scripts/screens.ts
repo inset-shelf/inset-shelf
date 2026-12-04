@@ -853,6 +853,14 @@ const onboardingView = (
 const NOTHING_ALLOWED = { accessibility: "allow", screen: "allow" } as const;
 const ALL_ALLOWED = { accessibility: "allowed", screen: "allowed" } as const;
 
+/** Setup on Windows: nothing to allow, so Welcome and Done. */
+const windowsOnboardingView = (current: "welcome" | "done") => ({
+  ...onboardingView(current, ALL_ALLOWED, ["welcome", "done"]),
+  focus: null,
+  permissions: [],
+  tile: null,
+});
+
 const PageHeightSchema = z.number();
 
 /** The window takes the page's height: so does the shot, which then shows what the user sees. */
@@ -1751,6 +1759,23 @@ const calls = async (page: Page, from = 0) => {
   );
 
   return all.slice(from);
+};
+
+/** Done's Open at Login switch shows `on`, and main heard exactly `sent`. */
+const openAtLoginIs = async (
+  page: Page,
+  on: boolean,
+  sent: readonly { readonly arg: boolean; readonly call: string }[]
+): Promise<string | null> => {
+  const shown = await page
+    .getByRole("switch", { name: "Open at Login" })
+    .isChecked();
+
+  const heard = await calls(page);
+
+  return shown === on && isDeepStrictEqual(heard, sent)
+    ? null
+    : `Open at Login must show ${on ? "on" : "off"} and change only on a click (shows ${shown ? "on" : "off"}, sent ${JSON.stringify(heard)})`;
 };
 
 /** The tutorial actions the page sent, each kind and id once: a page asks again until main answers. */
@@ -21130,7 +21155,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
@@ -21147,7 +21172,7 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 340),
+        async (on) => await compact(on, 420),
         async (on) =>
           await showsText(on, "Allow Accessibility to use Double Shift."),
       ]),
@@ -21158,12 +21183,62 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED, ["welcome", "done"]) },
     name: "onboarding-done-nothing-missing",
     page: "onboarding",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 300),
+        async (on) => await dotsMatch(on, 2, "Step 1 of 2"),
+        async (on) =>
+          (await on.getByText(/macOS/u).count()) === 0
+            ? null
+            : "Welcome on Windows must not mention macOS",
+      ]),
+    data: { view: windowsOnboardingView("welcome") },
+    name: "onboarding-welcome-nothing-to-allow",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // An earlier choice shows as it is, and setup sends nothing until the switch is clicked.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await openAtLoginIs(on, true, []),
+      ]),
+    data: {
+      setup: { openAtLogin: true },
+      view: onboardingView("done", ALL_ALLOWED),
+    },
+    name: "onboarding-done-open-at-login",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
+        async (on) =>
+          await openAtLoginIs(on, true, [
+            { arg: true, call: "setOpenAtLogin" },
+          ]),
+      ]),
+    data: {
+      setup: { openAtLogin: false },
+      view: windowsOnboardingView("done"),
+    },
+    name: "onboarding-done-open-at-login-click",
+    page: "onboarding",
+    platforms: ["windows"],
   },
   {
     act: async (page) => {

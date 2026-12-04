@@ -1,5 +1,7 @@
+import type { SetupView } from "@shared/contracts";
 import type { HandOff } from "@shared/onboarding";
 
+import type { LoginItem } from "./login-item";
 import type { PermissionEntry } from "./permissions/onboarding";
 
 /**
@@ -40,3 +42,26 @@ export const osMajor = (version: string): number => {
 
   return Number.isFinite(major) ? major : 0;
 };
+
+export interface ShelfSetup {
+  readonly view: () => SetupView;
+  readonly setOpenAtLogin: (on: boolean) => void;
+}
+
+/**
+ * Inset Shelf's own choices in setup, on macOS and Windows. Each shows the
+ * setting as the system has it and changes it only when the user does, so
+ * skipping setup or coming back to it leaves an earlier choice alone.
+ */
+export const createShelfSetup = (deps: {
+  /** The login item Settings › Open at Login reads and changes. */
+  readonly loginItem: LoginItem;
+  /** A choice changed: setup and Settings show it. */
+  readonly onChange: () => void;
+}): ShelfSetup => ({
+  setOpenAtLogin: (on) => {
+    deps.loginItem.setOpensAtLogin(on);
+    deps.onChange();
+  },
+  view: () => ({ openAtLogin: deps.loginItem.opensAtLogin() }),
+});
