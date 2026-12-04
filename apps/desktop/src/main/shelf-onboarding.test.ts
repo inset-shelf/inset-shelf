@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +13,7 @@ import { CAPTURE_KEYS_STEP } from "@shared/contracts";
 import type { ActionResult, SetupCaptureKeys } from "@shared/contracts";
 import { changeShortcut, resolveShortcuts } from "@shared/keybindings";
 import type { ShortcutOverrides } from "@shared/keybindings";
+import { SectionIdSchema } from "@shared/shelf";
 import type { Settings } from "electron";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -24,7 +26,7 @@ import { createOnboardingStore } from "./permissions/store";
 import type { OnboardingStore } from "./permissions/store";
 import {
   createShelfSetup,
-  ranBefore,
+  firstRun,
   SHELF_HANDOFF,
   SHELF_PERMISSIONS,
   SHELF_STEPS,
@@ -32,7 +34,7 @@ import {
   shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import type { KeyMonitorState, ShelfSetup } from "./shelf-onboarding";
-import { nodeStoreFs } from "./shelf-store";
+import { nodeStoreFs, openShelfStore } from "./shelf-store";
 
 type Platform = "darwin" | "win32";
 
@@ -494,7 +496,27 @@ describe(createShelfSetup, () => {
   );
 });
 
-describe(ranBefore, () => {
+/** Setup's record in this data folder. */
+const recordIn = (dir: string): string => path.join(dir, "onboarding.json");
+
+/** Setup's record on disk. Setup saves a page without waiting, so `settled` waits for the last save before the folder goes. */
+const diskStore = (dir: string) => {
+  const store = createOnboardingStore(recordIn(dir), nodeStoreFs);
+  let last = Promise.resolve();
+
+  return {
+    read: store.read,
+    settled: async () => {
+      await last;
+    },
+    write: async (next: OnboardingRecord) => {
+      last = store.write(next);
+      await last;
+    },
+  };
+};
+
+describe(firstRun, () => {
   const folders: string[] = [];
 
   /** A data folder holding these files, and these folders when a name ends in /. */
@@ -521,32 +543,62 @@ describe(ranBefore, () => {
   });
 
   it.each([
-    [[], false],
+    [[], true],
     // Electron's own files appear on any launch, a first one included.
-    [["Local State", "Preferences", "Cache/"], false],
+    [["Local State", "Preferences", "Cache/"], true],
     // A build from before setup made attachments at launch and wrote the rest only on a change.
-    [["attachments/"], true],
-    [["shelf.json.prev"], true],
-    [["updater.log"], true],
-    [["shelf.json"], true],
-    [["settings.json"], true],
-  ] as const)("finds an earlier install in %j: %s", async (names, found) => {
-    await expect(ranBefore(dataFolder(names))).resolves.toBe(found);
-  });
+    [["attachments/"], false],
+    [["shelf.json.prev"], false],
+    [["updater.log"], false],
+    [["shelf.json"], false],
+    [["settings.json"], false],
+  ] as const)(
+    "takes a data folder holding %j, and no setup record, as a first run: %s",
+    async (names, first) => {
+      const dir = dataFolder(names);
+
+      await expect(
+        firstRun(dir, createOnboardingStore(recordIn(dir), nodeStoreFs))
+      ).resolves.toBe(first);
+    }
+  );
 
   it("doesn't show setup on Windows to a profile from before setup existed", async () => {
     const dir = dataFolder(["attachments/"]);
-    const file = path.join(dir, "onboarding.json");
-
-    const onboarding = flow(
-      "win32",
-      createOnboardingStore(file, nodeStoreFs),
-      await ranBefore(dir)
-    );
+    const store = createOnboardingStore(recordIn(dir), nodeStoreFs);
+    const onboarding = flow("win32", store, !(await firstRun(dir, store)));
 
     await expect(onboarding.launch()).resolves.toBeFalsy();
-    expect(JSON.parse(readFileSync(file, "utf-8"))).toStrictEqual(
+    expect(JSON.parse(readFileSync(recordIn(dir), "utf-8"))).toStrictEqual(
       record("finished", { kind: "done" })
     );
   });
+
+  it.each(PLATFORMS)(
+    "opens on Welcome on %s after a first launch that stopped once the shelf's files were made, before setup showed",
+    async (platform) => {
+      const dir = dataFolder([]);
+
+      // The first launch: the shelf store makes attachments/, then the app stops.
+      await expect(
+        firstRun(dir, createOnboardingStore(recordIn(dir), nodeStoreFs))
+      ).resolves.toBeTruthy();
+      await openShelfStore(dir, {
+        fs: nodeStoreFs,
+        newSectionId: () => SectionIdSchema.parse(randomUUID()),
+        now: () => new Date(),
+      });
+
+      const store = diskStore(dir);
+      const first = await firstRun(dir, store);
+      const onboarding = flow(platform, store, !first);
+
+      await expect(onboarding.launch()).resolves.toBeTruthy();
+      await store.settled();
+      expect([first, onboarding.view().step]).toStrictEqual([
+        true,
+        { kind: "welcome" },
+      ]);
+    }
+  );
 });

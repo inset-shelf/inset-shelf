@@ -238,8 +238,8 @@ import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
   createShelfSetup,
+  firstRun,
   osMajor,
-  ranBefore,
   SHELF_PERMISSIONS,
   SHELF_STEPS,
   SHELF_HANDOFF,
@@ -768,8 +768,13 @@ const start = async (): Promise<void> => {
 
   const dataDir = app.getPath("userData");
 
-  // Read before the stores below create their files: an install from before the onboarding existed.
-  const installedBefore = await ranBefore(dataDir);
+  const onboardingStore = createOnboardingStore(
+    path.join(dataDir, "onboarding.json"),
+    nodeStoreFs
+  );
+
+  // Decided before the stores below create their files, which an install from before setup has too.
+  const isFirstRun = await firstRun(dataDir, onboardingStore);
 
   const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
 
@@ -870,7 +875,7 @@ const start = async (): Promise<void> => {
           return id === null ? [] : [id];
         }),
     },
-    firstRun: async () => await Promise.resolve(!installedBefore),
+    firstRun: async () => await Promise.resolve(isFirstRun),
     hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
@@ -3306,15 +3311,12 @@ const start = async (): Promise<void> => {
         exitNow();
       });
     },
-    ranBefore: async () => await Promise.resolve(installedBefore),
+    ranBefore: async () => await Promise.resolve(!isFirstRun),
     relaunch: () => {
       app.relaunch();
     },
     setTimer,
-    store: createOnboardingStore(
-      path.join(dataDir, "onboarding.json"),
-      nodeStoreFs
-    ),
+    store: onboardingStore,
     tagline: SHELF_TAGLINE,
     tile: appTile.view,
     warn: (message) => {

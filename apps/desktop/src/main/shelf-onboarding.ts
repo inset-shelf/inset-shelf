@@ -14,7 +14,9 @@ import { tapOf } from "@shared/keybindings";
 import type { HandOff, OnboardingStep } from "@shared/onboarding";
 
 import type { LoginItem } from "./login-item";
+import { record, WELCOME } from "./permissions/flow";
 import type { Onboarding, PermissionEntry } from "./permissions/onboarding";
+import type { OnboardingStore } from "./permissions/store";
 
 /**
  * Inset Shelf's words for the permission onboarding (src/main/permissions/):
@@ -61,11 +63,7 @@ const EARLIER_DATA = [
   "updater.log",
 ];
 
-/**
- * Inset Shelf ran in this data folder before, so setup marks itself done
- * without showing. Read before the stores create their files.
- */
-export const ranBefore = async (dataDir: string): Promise<boolean> => {
+const ranBefore = async (dataDir: string): Promise<boolean> => {
   const found = await Promise.all(
     EARLIER_DATA.map(async (name) => {
       try {
@@ -79,6 +77,35 @@ export const ranBefore = async (dataDir: string): Promise<boolean> => {
   );
 
   return found.includes(true);
+};
+
+/**
+ * Whether this is Inset Shelf's first run in this data folder. Decided
+ * before any store makes its files, and kept in setup's record at once, so
+ * a first launch that stops before setup shows still opens on Welcome next
+ * time. A first run lasts until setup moves past Welcome.
+ */
+export const firstRun = async (
+  dataDir: string,
+  store: OnboardingStore
+): Promise<boolean> => {
+  const saved = await store.read();
+
+  if (saved !== null) {
+    return saved.status === "active" && saved.step.kind === "welcome";
+  }
+
+  if (await ranBefore(dataDir)) {
+    return false;
+  }
+
+  try {
+    await store.write(record("active", WELCOME));
+  } catch {
+    // Setup writes its record again when it launches.
+  }
+
+  return true;
 };
 
 /** The macOS major version, for list names macOS 27 changed. */
