@@ -1752,6 +1752,19 @@ const highlighted = async (palette: Locator): Promise<string> =>
     .locator('[role=option][aria-selected="true"]')
     .getAttribute("data-value")) ?? "";
 
+/** Whether the palette's field names the row the keyboard is on as its active descendant. */
+const pointsAtHighlight = async (palette: Locator): Promise<boolean> => {
+  const active = await palette
+    .getByRole("combobox")
+    .getAttribute("aria-activedescendant");
+
+  const row = await palette
+    .locator('[role=option][aria-selected="true"]')
+    .getAttribute("id");
+
+  return active !== null && active === row;
+};
+
 /**
  * ⌘K's palette is a combobox over a listbox, its field taking the keyboard.
  * The shelf's actions show the user's own keys (New Note's are changed in
@@ -1768,6 +1781,23 @@ const paletteOpenCheck = async (page: Page): Promise<string | null> => {
 
   if ((await palette.getByRole("listbox").count()) !== 1) {
     return "the palette has no listbox";
+  }
+
+  // The field is named by the label it points at.
+  const label = await field.evaluate((node) =>
+    document
+      .querySelector(
+        `#${CSS.escape(node.getAttribute("aria-labelledby") ?? "")}`
+      )
+      ?.textContent?.trim()
+  );
+
+  if (label !== "Find an item or action") {
+    return `the label the field points at says ${JSON.stringify(label)}`;
+  }
+
+  if (!(await pointsAtHighlight(palette))) {
+    return "the field doesn't point at the row the keyboard is on";
   }
 
   const newNote = await palette
@@ -1822,6 +1852,10 @@ const paletteKeysCheck = async (page: Page): Promise<string | null> => {
 
   if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
     return `typing "movers for monday" highlights ${await highlighted(palette)}`;
+  }
+
+  if (!(await pointsAtHighlight(palette))) {
+    return "after a search, the field doesn't point at the row the keyboard is on";
   }
 
   await page.keyboard.press("Enter");

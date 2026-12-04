@@ -17,6 +17,8 @@ import { matchActions, matchItems, paletteActions } from "./palette";
 import type { PaletteChoice, PaletteContext, PaletteGroup } from "./palette";
 import { Excerpt } from "./toast-parts";
 
+const SEARCH_LABEL = "Find an item or action";
+
 /** Whether focus is going into the palette, which gives it back where it was: an edit there goes on. */
 export const intoPalette = (next: EventTarget | null): boolean =>
   next instanceof Element && next.closest("[data-command-palette]") !== null;
@@ -64,9 +66,8 @@ const PaletteResults = ({
   return (
     <>
       <CommandInput
-        aria-label="Find an item or action"
         onValueChange={setQuery}
-        placeholder="Find an item or action"
+        placeholder={SEARCH_LABEL}
         value={query}
       />
       <CommandList className="max-h-[min(24rem,calc(100vh-6rem))]">
@@ -129,7 +130,12 @@ export const CommandPalette = ({
     open={open}
     title="Command Palette"
   >
-    <Command data-command-palette loop shouldFilter={false}>
+    <Command
+      data-command-palette
+      label={SEARCH_LABEL}
+      loop
+      shouldFilter={false}
+    >
       <PaletteResults {...results} />
     </Command>
   </CommandDialog>

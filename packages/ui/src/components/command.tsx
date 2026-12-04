@@ -2,7 +2,7 @@
 
 import { SearchIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { cn } from "cn";
 import * as React from "react";
 
@@ -72,10 +72,28 @@ function CommandInput({
   className,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
+  const input = React.useRef<HTMLInputElement>(null);
+  const highlighted = useCommandState((state) => state.value);
+
+  // cmdk names the highlighted row only after an arrow key, so the row it highlights on its own, when it opens or after a search, is named here.
+  React.useLayoutEffect(() => {
+    const field = input.current;
+    const row = field
+      ?.closest("[cmdk-root]")
+      ?.querySelector(`[cmdk-item][data-value="${CSS.escape(highlighted)}"]`);
+
+    if (row?.id) {
+      field?.setAttribute("aria-activedescendant", row.id);
+    } else {
+      field?.removeAttribute("aria-activedescendant");
+    }
+  }, [highlighted]);
+
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
       <InputGroup className="border-input/30 bg-input/30 h-8! rounded-lg! shadow-none! *:data-[slot=input-group-addon]:pl-2!">
         <CommandPrimitive.Input
+          ref={input}
           data-slot="command-input"
           className={cn(
             "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
