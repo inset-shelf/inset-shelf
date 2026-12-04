@@ -640,9 +640,23 @@ interface StashDraftCommand {
   readonly request: number;
 }
 
+/** A line for the open page to show under what it holds, as why Double Shift read no selection. */
+interface SayCommand {
+  readonly kind: "say";
+  readonly line: string;
+}
+
+/** Takes back `line` once a later Double Shift read the selection; a line the page shows for another reason stays. */
+interface UnsayCommand {
+  readonly kind: "unsay";
+  readonly line: string;
+}
+
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
 export type CaptureCommand =
   | OpenShelfCommand
+  | SayCommand
+  | UnsayCommand
   | StashDraftCommand
   | CaptureMenuCommand;
 
@@ -817,6 +831,8 @@ export const drawingContract = defineContract({
     /** The open image's PNG, so the page can draw the marks into it without a cross-origin canvas. */
     getImage: invoke(z.void(), out<Uint8Array | null>()),
     getView: invoke(z.void(), out<DrawingView>()),
+    /** A menu opened, or the last one closed: main holds back the menu bar's keys meanwhile. */
+    menuOpen: send(z.boolean()),
     /** Whether the page has marks, so closing it asks before throwing them away. */
     setDirty: send(z.boolean()),
     save: invoke(

@@ -20,6 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { onMenusOpen } from "@/lib/menu-keys";
 import { drawingBridge } from "@/shared/bridge";
 import { Clamp } from "@/shared/clamp";
 import { useLocalKeys } from "@/shared/keys";
@@ -74,6 +75,10 @@ import { Toolbar } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
+
+onMenusOpen((open) => {
+  api.menuOpen(open);
+});
 
 const tutorialSource = {
   load: async () => await api.getTutorial(),
@@ -350,15 +355,15 @@ const Editor = ({
     }
   };
 
-  // The custom colour picker has focus while it is open; the selection it colours stays.
-  const pickingColor = useRef(false);
+  // The custom colour picker, or a saved colour's menu, has focus while it is open; the selection it colours stays.
+  const overlayOpen = useRef(false);
 
   // Focus leaving the page and its toolbar, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
     const letGo = (): void => {
-      if (!pickingColor.current) {
+      if (!overlayOpen.current) {
         setSelection(NOTHING);
       }
     };
@@ -838,12 +843,12 @@ const Editor = ({
             onCopyAndSave={() => {
               void save(true, toSave);
             }}
-            onPickColor={() => {
-              pickingColor.current = true;
-              closeText(true);
+            onOverlayClose={() => {
+              overlayOpen.current = false;
             }}
-            onPickedColor={() => {
-              pickingColor.current = false;
+            onOverlayOpen={() => {
+              overlayOpen.current = true;
+              closeText(true);
             }}
             onRedo={() => {
               historyStep("redo");

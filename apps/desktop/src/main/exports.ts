@@ -17,6 +17,8 @@ import { nativeImage } from "electron";
 import type { NativeImage } from "electron";
 
 import { containedPath } from "./contained-path";
+import { nameRoomIn } from "./name-fit";
+import type { NameRoom } from "./name-fit";
 import { onDisk } from "./on-disk";
 import { drawPinMarks } from "./pin-mark";
 import { FsErrorSchema } from "./save-error";
@@ -94,7 +96,10 @@ const DRAGS = "Inset Shelf";
 const CLIPBOARD = "Inset Shelf Clipboard";
 
 /** Dragged copies wait here for the drop, which can finish after startDrag returns. */
-export const createDragStaging = (tempDir: string) => {
+export const createDragStaging = (
+  tempDir: string,
+  platform: NodeJS.Platform = process.platform
+) => {
   const root = path.join(tempDir, DRAGS);
 
   /** The folder for an item and the file in it; both must stay inside the staging folder. */
@@ -119,6 +124,8 @@ export const createDragStaging = (tempDir: string) => {
         rmSync(folder, { force: true, recursive: true });
       }
     },
+    /** What a file's name must fit in to be staged for item `id`. */
+    room: (id: string): NameRoom => nameRoomIn(path.join(root, id), platform),
     copy: (id: string, name: string, from: string): string => {
       const { file, folder } = target(id, name);
 
@@ -166,7 +173,10 @@ const removeFolder = async (folder: string): Promise<void> => {
  * later copy takes their place, through an annotation save, a removal and
  * quitting. A paste of them into another entry is no drag back, either.
  */
-export const createClipboardStaging = (tempDir: string) => {
+export const createClipboardStaging = (
+  tempDir: string,
+  platform: NodeJS.Platform = process.platform
+) => {
   const root = path.join(tempDir, CLIPBOARD);
   // Copies still staging their files, by the order they started in.
   const staging = new Map<string, number>();
@@ -206,6 +216,8 @@ export const createClipboardStaging = (tempDir: string) => {
 
       return folder;
     },
+    /** What a file's name must fit in to be staged in a copy's `folder`. */
+    room: (folder: string): NameRoom => nameRoomIn(folder, platform),
     copy: async (folder: string, name: string, from: string) => {
       const file = path.join(folder, name);
 

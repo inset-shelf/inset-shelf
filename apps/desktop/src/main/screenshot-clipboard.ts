@@ -139,6 +139,40 @@ export const isSnip = (change: ClipboardChange): boolean =>
   change.owner !== null && SNIPPING_TOOL.test(change.owner);
 
 /**
+ * The Windows clipboard's count now, and its latest changes as the counter's
+ * helper recorded them when Windows told of each, oldest first. `changes` is
+ * null when nothing recorded them: the listener could not start, or its
+ * answer can't be read.
+ */
+export interface ClipboardLog {
+  readonly seq: number;
+  readonly changes: readonly ClipboardChange[] | null;
+}
+
+/**
+ * Who made change `seq`, by its own record: `snip` when it is Snipping
+ * Tool's, which a snip's picture always is, `unrecorded` while the listener
+ * has not told of it, and `other` for any other owner or none, and for
+ * every change when nothing recorded them.
+ */
+export const changeMaker = (
+  { changes }: ClipboardLog,
+  seq: number
+): "snip" | "other" | "unrecorded" => {
+  if (changes === null) {
+    return "other";
+  }
+
+  const change = changes.find((recorded) => recorded.seq === seq);
+
+  if (change === undefined) {
+    return "unrecorded";
+  }
+
+  return isSnip(change) ? "snip" : "other";
+};
+
+/**
  * Takes each snip's image off the clipboard, from the Windows helper's lines.
  * The helper names a change's owner when Windows reports the change; `read`
  * gives the image of change `seq` only while the clipboard still holds that

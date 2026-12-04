@@ -140,6 +140,7 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updatePromptText,
 } from "./automatic-update-check";
+import { askInFront, boxDesk } from "./box-owner";
 import { nextStash, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 import { createCaptureWindow } from "./capture-window";
@@ -148,6 +149,7 @@ import { gatedLookups } from "./chat-lookups";
 import { ClipboardChangedError } from "./clipboard-changed";
 import {
   clipboardContent,
+  datalessClipboard,
   holdsAgainIn,
   readableClipboard,
   sameClipboard,
@@ -220,7 +222,14 @@ import { createScreenshotWatcher } from "./screenshot-watcher";
 import { createScreenshotWindow } from "./screenshot-window";
 import { captureSelection } from "./selection";
 import type { CopiedSelection, SelectionResult } from "./selection";
-import { selectionProblem, warningToUser } from "./selection-problem";
+import {
+  bannerAfter,
+  captureLine,
+  selectionBanner,
+  selectionProblem,
+  selectionUnread,
+  warningToUser,
+} from "./selection-problem";
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
@@ -250,8 +259,7 @@ import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
-import { screenshotTaker } from "./take-screenshot";
-import type { ScreenshotResult } from "./take-screenshot";
+import { keepUndoubted, screenshotTaker } from "./take-screenshot";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -310,6 +318,7 @@ const selectionEvent = (result: SelectionResult) => ({
   restored: result.restored,
   text: result.kind === "text" ? result.text : "",
   unchecked: result.unchecked,
+  unreadable: result.kind === "unreadable",
 });
 
 /** Double Shift needs Accessibility on macOS only. */
@@ -661,8 +670,14 @@ const exists = async (file: string): Promise<boolean> => {
   }
 };
 
-/** Shows the picture the clipboard gave for a Windows snip and asks whether it is the one just taken. */
-const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
+/**
+ * Shows the picture the clipboard gave for a Windows snip and asks whether
+ * it is the one just taken, in a box that has the keyboard (`askInFront`).
+ */
+const confirmSnip = async (
+  png: Uint8Array,
+  nudge: () => void
+): Promise<boolean> => {
   const picture = nativeImage.createFromBuffer(Buffer.from(png));
 
   if (picture.isEmpty()) {
@@ -671,30 +686,24 @@ const confirmSnip = async (png: Uint8Array): Promise<boolean> => {
 
   const { width } = picture.getSize();
 
-  const { response } = await dialog.showMessageBox({
-    buttons: ["Save", "Discard"],
-    cancelId: 1,
-    defaultId: 0,
-    detail:
-      "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
-    icon: width > 400 ? picture.resize({ width: 400 }) : picture,
-    message: "Save this screenshot?",
-    noLink: true,
-    type: "question",
-  });
+  const { response } = await askInFront(
+    boxDesk(nudge),
+    async (owner) =>
+      await dialog.showMessageBox(owner, {
+        buttons: ["Save", "Discard"],
+        cancelId: 1,
+        defaultId: 0,
+        detail:
+          "The clipboard changed while the snip was open. Save this picture only if it is the one you just snipped.",
+        icon: width > 400 ? picture.resize({ width: 400 }) : picture,
+        message: "Save this screenshot?",
+        noLink: true,
+        type: "question",
+      })
+  );
 
   return response === 0;
 };
-
-/** What the snip gave, or null: Windows hands it over by the clipboard, where another copy made meanwhile looks the same, so the user confirms it. */
-const keepConfirmed = async (
-  taken: ScreenshotResult
-): Promise<ScreenshotResult> =>
-  taken.png !== null &&
-  process.platform === "win32" &&
-  !(await confirmSnip(taken.png))
-    ? { png: null, problem: "" }
-    : taken;
 
 /** A picture to wait beside a note, with a thumbnail small enough to send to the page. */
 const pendingShot = (
@@ -1082,6 +1091,8 @@ const start = async (): Promise<void> => {
     url: pageUrl("drawing"),
   });
 
+  menus.watch(drawing.webContents, drawing.dialogParent);
+
   // Set once the IPC servers exist; nothing can quit before then.
   let askPageToSettle: (seq: number) => void = ignore;
   // Set once the onboarding exists.
@@ -1283,10 +1294,13 @@ const start = async (): Promise<void> => {
   menus.watch(screenshotCard.webContents, screenshotCard.dialogParent);
 
   let captureContents: WebContents | null = null;
+  const keyMonitor = createKeyMonitor();
 
   const captureWindow = createCaptureWindow({
     hasOtherVisibleWindow: () =>
       hasOtherVisibleWindow(captureContents ?? undefined),
+    // Only Windows ties the keyboard to the last input.
+    nudge: isMac ? ignore : keyMonitor.nudge,
     preload: preloadPath("capture"),
     url: pageUrl("capture"),
   });
@@ -1712,9 +1726,11 @@ const start = async (): Promise<void> => {
     return notice;
   };
 
-  const keyMonitor = createKeyMonitor();
-
   let capturingSelection = false;
+  // The banner the last Double Shift set: a later tap clears only that one.
+  let selectionBannerSet: string | null = null;
+  // The line the last unread Double Shift showed in Quick Capture: a later tap that reads the selection takes it back.
+  let captureLineSaid: string | null = null;
 
   // Set once the shelf's IPC server exists; menus built before then only reach it later.
   let sendCommand: ((command: ShelfCommand) => void) | null = null;
@@ -1798,7 +1814,7 @@ const start = async (): Promise<void> => {
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
-    e2eLog("captureShown");
+    e2eLog("captureShown", { line: error });
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
@@ -1923,7 +1939,7 @@ const start = async (): Promise<void> => {
     return id;
   };
 
-  const takeScreenshots = screenshotTaker(clipboardSequence.read);
+  const takeScreenshots = screenshotTaker(clipboardSequence);
   let screenshotInFlight = false;
 
   /** The draft is never lost: it waits in the stash, and comes back now unless a capture is already open. */
@@ -1978,8 +1994,9 @@ const start = async (): Promise<void> => {
       captureWindow.hide({ returnFocus: false });
       shelf.hide();
 
-      const { png, problem } = await keepConfirmed(
-        await takeScreenshots.take()
+      const { png, problem } = await keepUndoubted(
+        await takeScreenshots.take(),
+        async (doubted) => await confirmSnip(doubted, keyMonitor.nudge)
       );
 
       const image =
@@ -2295,6 +2312,27 @@ const start = async (): Promise<void> => {
     return screenshotCard.isFocused();
   };
 
+  /** Quick Capture says why the selection wasn't read: in the page it shows, keeping what it holds, or opening empty. */
+  const sayInCapture = (said: ReturnType<typeof captureLine>): void => {
+    captureLineSaid = said?.line ?? null;
+
+    if (said?.shown === "inPlace") {
+      captureWindow.focus();
+      sendCaptureCommand?.({ kind: "say", line: said.line });
+      e2eLog("captureSaid", { line: said.line });
+    } else {
+      openCapture(null, said?.line);
+    }
+  };
+
+  /** A tap that read the selection: an open Quick Capture keeping its draft would still say the last tap's line, as if this one failed too. */
+  const takeBackCaptureLine = (): void => {
+    if (captureLineSaid !== null) {
+      sendCaptureCommand?.({ kind: "unsay", line: captureLineSaid });
+      captureLineSaid = null;
+    }
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
@@ -2314,6 +2352,7 @@ const start = async (): Promise<void> => {
       const capture = captureSelection({
         copy: keyMonitor.copy,
         content: clipboardContent,
+        dataless: datalessClipboard,
         front: frontWindowId,
         unchanged: stillHolds,
         holds: holdsAgainIn,
@@ -2349,23 +2388,31 @@ const start = async (): Promise<void> => {
 
       const problem = selectionProblem(result);
 
-      if (
+      // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
+      const toldByNotice =
         result.kind === "concealed" ||
         result.kind === "unverified" ||
-        result.kind === "moved"
-      ) {
-        // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
-        controller.setStatus({ problem: null });
+        result.kind === "moved";
 
+      const ownBanner = toldByNotice
+        ? null
+        : selectionBanner(result, shelf.isVisible());
+
+      controller.setStatus({
+        problem: bannerAfter(
+          ownBanner,
+          controller.view().status.problem,
+          selectionBannerSet
+        ),
+      });
+      selectionBannerSet = ownBanner;
+
+      if (toldByNotice) {
         if (problem !== null) {
           notify(problem, "failed");
         }
 
         return;
-      }
-
-      if (problem !== null) {
-        controller.setStatus({ problem });
       }
 
       /** With the shelf hidden its banner is out of sight, so the warning goes to the user as a notice, sent last so it stays showing. */
@@ -2377,9 +2424,20 @@ const start = async (): Promise<void> => {
         }
       };
 
-      if (result.kind === "busy" || result.kind === "superseded") {
+      if (selectionUnread(result)) {
+        // Never a dead shortcut: Quick Capture says the selection wasn't read, opening empty or keeping what it holds.
+        const said = captureLine(result, captureWindow.isVisible());
+
+        sayInCapture(said);
+
         return;
       }
+
+      if (result.kind === "superseded") {
+        return;
+      }
+
+      takeBackCaptureLine();
 
       if (result.kind === "none") {
         // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
@@ -2661,10 +2719,10 @@ const start = async (): Promise<void> => {
   /** A named copy of an item's attachment, staged under the item so deleting the item clears it: a file as itself, a picture as a PNG with its pins drawn in, and that picture small, to drag. */
   const stageAttachment = (
     id: ItemId,
-    attachment: Attachment,
-    name: string
+    attachment: Attachment
   ): { readonly file: string; readonly icon: NativeImage | null } | null => {
     const folder = path.join(id, attachment.id);
+    const name = attachedFileName(attachment, staging.room(folder));
 
     if (attachment.kind === "file") {
       const stored = store.attachmentPath(attachment.file.stored);
@@ -2733,6 +2791,7 @@ const start = async (): Promise<void> => {
     },
     staging: {
       open: clipboardStaging.open,
+      room: clipboardStaging.room,
       settle: clipboardStaging.settle,
       stage: async (folder, attachment, name) => {
         if (attachment.kind === "file") {
@@ -3263,6 +3322,9 @@ const start = async (): Promise<void> => {
       getImage: async () => await drawingSaves.image(),
       getTutorial: () => tutorial.view("drawing"),
       getView: () => drawing.view(),
+      menuOpen: (open) => {
+        menus.set(drawing.webContents, open);
+      },
       setDirty: (dirty) => {
         drawing.setDirty(dirty);
         drawingSaves.changed();
@@ -3470,10 +3532,7 @@ const start = async (): Promise<void> => {
     let staged: ReturnType<typeof stageAttachment> = null;
 
     try {
-      staged =
-        attachment === null
-          ? null
-          : stageAttachment(id, attachment, attachedFileName(attachment));
+      staged = attachment === null ? null : stageAttachment(id, attachment);
     } catch (error) {
       console.warn("Could not stage the dragged file.", error);
     }
