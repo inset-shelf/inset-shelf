@@ -21241,6 +21241,47 @@ const SCENES: readonly Scene[] = [
     platforms: ["windows"],
   },
   {
+    // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const onDone = await openAtLoginIs(page, false, []);
+
+      if (onDone !== null) {
+        return `on reaching Done: ${onDone}`;
+      }
+
+      // Back from Startup apps, which turned it on again.
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+      await page.waitForTimeout(100);
+
+      const onFocus = await openAtLoginIs(page, true, []);
+
+      if (onFocus !== null) {
+        return `on coming back to the window: ${onFocus}`;
+      }
+
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-changed-outside",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
     act: async (page) => {
       await page.evaluate(() => {
         if (document.activeElement instanceof HTMLElement) {

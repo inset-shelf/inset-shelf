@@ -604,6 +604,11 @@ if (page === "onboarding") {
   // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
   let setup = data.setup ?? { openAtLogin: false };
 
+  /** The system changes a choice outside the app, as Startup apps can: nothing is pushed. */
+  globalThis.__changeSetup = (change) => {
+    setup = { ...setup, ...change };
+  };
+
   globalThis.insetOnboarding = withFallback(
     {
       allow: logged("allow", nothing),
