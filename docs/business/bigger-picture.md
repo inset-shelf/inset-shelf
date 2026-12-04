@@ -1,6 +1,7 @@
 # Inset: the bigger picture
 
 **Status:** proposal for discussion between Lorin and Levin, December 2026
+
 **Decision it feeds:** what Inset is for, what it is not for, and how every feature, issue and website line is judged against that.
 
 ## Why this document exists
@@ -70,33 +71,39 @@ Inset sits in a gap between a clipboard manager (too dumb, keeps everything) and
 Lorin's questions, plus the ones they lead to. Grouped so each group can be decided on its own.
 
 **A. Identity**
+
 1. What job does a person hire Inset for? In one sentence, without the word "productivity".
 2. Is Inset a complete workflow, a capture tool, a context tool, or a bridge to other tools?
 3. What is the lifespan of a thing on the shelf: minutes, days, or forever?
 4. What does "done" mean for the shelf as a whole? Is a full shelf success or failure?
 
 **B. Tasks and where they go**
+
 5. What happens to captured tasks? Do they stay, get exported, or both?
 6. If we export, to what, and does that break "uploads nothing"?
 7. Should we have our own task workflow at all? If so, where does it stop?
 8. What do we do with things nobody acts on?
 
 **C. Users and customisation**
+
 9. Who is the first user we design for: developers working with AI tools, knowledge workers in general, or teams whose IT has to approve tools?
 10. How much should people customise? Sections, fields, shortcuts, views, rules?
 11. How does Inset fit into a workflow people already have, instead of asking them to adopt ours?
 
 **D. Differentiation**
+
 12. What is our USP, and can a big player copy it in a release?
 13. Source and recall are our most distinctive features but scored 4 of 10. Do we fix, demote or drop them?
 14. Is local-only a feature we market, or just a constraint?
 15. What is our position toward AI tools: neutral, a feeder, or built on them?
 
 **E. Proof**
+
 16. How do we know Inset actually improves anything, when we collect no analytics?
 17. What is the one number we want to move?
 
 **F. Focus and business**
+
 18. What do we say no to, explicitly?
 19. How does every new issue get checked against the answer?
 20. Is there a business model, and does it change any of the above?
@@ -379,7 +386,7 @@ Headline candidates, none of which claim saved time:
 - "Loose ends, beside your work."
 - "Catch it beside the window you're in. Clear it when you're done."
 
-Subhead direction: *Select anything and tap Shift twice. Inset keeps it next to your work, remembers where it came from, and hands it to your task app when it's bigger than a moment. Nothing leaves your computer.*
+Subhead direction: _Select anything and tap Shift twice. Inset keeps it next to your work, remembers where it came from, and hands it to your task app when it's bigger than a moment. Nothing leaves your computer._
 
 ---
 
