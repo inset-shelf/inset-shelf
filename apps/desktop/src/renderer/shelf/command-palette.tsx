@@ -38,7 +38,7 @@ const PaletteResults = ({
   const [query, setQuery] = useState("");
 
   const { shelf, target } = paletteActions(context);
-  const items = matchItems(context.doc, query, now, home);
+  const items = matchItems(context, query, now, home);
 
   const group = (found: PaletteGroup | null) =>
     found === null ? null : (

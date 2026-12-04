@@ -36,6 +36,7 @@ const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
   chatLookups: false,
   doc,
   editors: CODE_EDITORS,
+  here: [],
   keys: resolveShortcuts({}, true),
   mac: true,
   picked: [],
@@ -139,6 +140,16 @@ describe(paletteActions, () => {
     });
   });
 
+  it("offers one picked item's own actions, as for a selected one", () => {
+    const groups = paletteActions(context({ picked: [marco] }));
+
+    expect(groups.target?.heading).toBe("Selected Item");
+    expect(find(groups, "Delete")?.run).toStrictEqual({
+      choice: { id: marco.id, kind: "remove" },
+      kind: "menu",
+    });
+  });
+
   it("acts on every picked item when several are picked", () => {
     const groups = paletteActions(context({ picked: [marco, movers] }));
 
@@ -214,13 +225,22 @@ describe(matchItems, () => {
 
   it("finds items across sections with the shelf's own search, naming each one's section", () => {
     expect(
-      matchItems(doc, "", now, null).map(
+      matchItems(context(), "", now, null).map(
         ({ item, section }) => `${item.text} · ${section}`
       )
     ).toStrictEqual(["Call Marco · Inbox", "Book the movers · Later"]);
     expect(
-      matchItems(doc, "movers", now, null).map(({ item }) => item.id)
+      matchItems(context(), "movers", now, null).map(({ item }) => item.id)
     ).toStrictEqual([movers.id]);
+  });
+
+  it("keeps only the items from the window beside the shelf for from:here, as the list does", () => {
+    expect(
+      matchItems(context({ here: [movers.id] }), "from:here", now, null).map(
+        ({ item }) => item.id
+      )
+    ).toStrictEqual([movers.id]);
+    expect(matchItems(context(), "from:here", now, null)).toStrictEqual([]);
   });
 
   it("leaves archived items in the Archive", () => {
@@ -230,7 +250,9 @@ describe(matchItems, () => {
     };
 
     expect(
-      matchItems(archived, "marco", now, null).map(({ item }) => item.id)
+      matchItems(context({ doc: archived }), "marco", now, null).map(
+        ({ item }) => item.id
+      )
     ).toStrictEqual([]);
   });
 });

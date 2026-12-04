@@ -20580,6 +20580,44 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // Take Screenshot from the palette, opened while a note is being written, goes into that note as ⇧⌘P does.
+    check: async (page) => {
+      const note = page.getByRole("textbox", { name: /^New note in/u });
+
+      await note.click();
+      await page.keyboard.type("Call the caretaker");
+      await openPalette(page);
+      await page.keyboard.type("screenshot");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+
+      return (await page.getByRole("img", { name: /^Picture 1/u }).count()) > 0
+        ? null
+        : "Take Screenshot from the palette didn't go into the note being written";
+    },
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-palette-note-screenshot",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // The window losing focus closes the palette, as it closes a menu: to a file dialog, the drawing window or another app.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate("window.dispatchEvent(new Event('blur'))");
+      await paletteClosed(page);
+
+      return null;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-blur",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     check: paletteFromMenuCheck,
     data: { view: shelfView() },
     name: "shelf-palette-from-menu",

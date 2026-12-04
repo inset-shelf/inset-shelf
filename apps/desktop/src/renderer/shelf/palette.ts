@@ -1,10 +1,11 @@
 import type { CodeEditor } from "@shared/code-editors";
 import type { DetailField, ShelfCommand } from "@shared/contracts";
+import { parseSearch } from "@shared/due";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { itemMenu, pickedMenu, shelfMenu } from "@shared/menus";
 import type { MenuChoice, MenuEntry } from "@shared/menus";
 import { groupItems, isArchived } from "@shared/shelf";
-import type { ShelfDoc, ShelfItem } from "@shared/shelf";
+import type { ItemId, ShelfDoc, ShelfItem } from "@shared/shelf";
 
 /**
  * What a palette action runs: a menu choice or a menu-bar command, as the
@@ -50,6 +51,8 @@ export interface PaletteContext {
   readonly windowMenu: { readonly floatOnTop: boolean } | null;
   readonly editors: readonly CodeEditor[];
   readonly chatLookups: boolean;
+  /** The open items from the window the shelf opened beside, which `from:here` keeps. */
+  readonly here: readonly ItemId[];
 }
 
 /** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
@@ -178,9 +181,9 @@ const LISTED_ELSEWHERE = new Set<MenuChoice["kind"]>([
   "newSection",
 ]);
 
-/** The picked items' actions when several are picked, else the selected item's; null with neither. */
+/** The picked items' actions when several are picked, else the one item's in hand; null with none. */
 const targetGroup = (context: PaletteContext): PaletteGroup | null => {
-  const { doc, keys, picked, selected } = context;
+  const { doc, keys, picked } = context;
 
   if (picked.length > 1) {
     return {
@@ -189,12 +192,14 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
     };
   }
 
-  if (selected === null) {
+  const item = context.selected ?? picked[0] ?? null;
+
+  if (item === null) {
     return null;
   }
 
   const menu = itemMenu(
-    selected,
+    item,
     doc,
     context.mac,
     "row",
@@ -258,13 +263,20 @@ export interface PaletteItem {
   readonly section: string;
 }
 
-/** The open items the shelf's own search finds for the query, across every section, in shelf order. */
+/** The open items the shelf's own search finds for the query, across every section, in shelf order; `from:here` keeps `here`'s. */
 export const matchItems = (
-  doc: ShelfDoc,
+  { doc, here }: PaletteContext,
   query: string,
   now: Date,
   home: string | null
-): readonly PaletteItem[] =>
-  groupItems(doc, query, now, null, home).flatMap((group) =>
-    group.items.map((item) => ({ item, section: group.section.name }))
+): readonly PaletteItem[] => {
+  const fromHere = parseSearch(query).here;
+
+  return groupItems(doc, query, now, null, home).flatMap((group) =>
+    group.items.flatMap((item) =>
+      fromHere && !here.includes(item.id)
+        ? []
+        : [{ item, section: group.section.name }]
+    )
   );
+};

@@ -220,6 +220,7 @@ const paletteContext = (
   chatLookups: view.chatLookups ?? false,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
+  here: view.here?.ids ?? [],
   keys,
   mac: isMac,
   picked,
@@ -1792,10 +1793,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     const choice = paletteChoice.current;
 
     paletteChoice.current = null;
+    // Focus goes back first, so a choice that reads it (Take Screenshot into the note being written) acts where the palette opened.
+    returnFocus({ opener: paletteReturn.current, owner: null });
 
     if (choice === null) {
-      returnFocus({ opener: paletteReturn.current, owner: null });
-    } else if (choice.kind === "item") {
+      return;
+    }
+
+    if (choice.kind === "item") {
       openFromPalette(choice.id);
     } else if (choice.run.kind === "menu") {
       choose(choice.run.choice);
@@ -2126,6 +2131,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   });
 
   useEffect(() => api.on("command", onCommand), []);
+
+  // Like a menu, the palette closes when the window loses focus: to the file dialog or the drawing main opens on their keys, or to another app.
+  useEffect(() => {
+    const close = (): void => {
+      setPaletteOpen(false);
+    };
+
+    window.addEventListener("blur", close);
+
+    return () => {
+      window.removeEventListener("blur", close);
+    };
+  }, []);
 
   // Show is pressed long after its notice came: the item is found as the shelf holds it now, and one deleted or archived since leaves the shelf as it is.
   const onShow = useEffectEvent((id: ItemId) => {
