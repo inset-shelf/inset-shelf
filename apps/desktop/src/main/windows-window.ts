@@ -214,14 +214,15 @@ $q = [Console]::In.ReadToEnd() | ConvertFrom-Json
 
 /**
  * Reads what a browser window shows, breadth first through its UI
- * Automation tree: the address of its page (the first Document, whose value
- * Chromium and Firefox give as the page's whole address), and its address
+ * Automation tree: the addresses of its pages (each Document's value, which
+ * Chromium and Firefox give as the page's whole address; Chrome's Split View
+ * has two), and its address
  * bar (Firefox's urlbar-input, else the first Edit outside any page, as
  * Chromium's), never a field on the page. Also the command line of the
  * window's process.
  */
 const ORIGIN_SCRIPT = `${PRELUDE}
-$page = ''
+$pages = @()
 $bar = ''
 $cmd = ''
 function ValueOf($element) {
@@ -241,12 +242,13 @@ if ($q.browser) {
   if ($root) { $queue.Enqueue($root) }
   $seen = 0
   $firstEdit = ''
-  while ($queue.Count -gt 0 -and $seen -lt 2000 -and ($page -eq '' -or $bar -eq '')) {
+  while ($queue.Count -gt 0 -and $seen -lt 2000) {
     $element = $queue.Dequeue()
     $seen++
     $type = $element.Current.ControlType
     if ($type -eq $types::Document) {
-      if ($page -eq '') { $page = ValueOf $element }
+      $value = ValueOf $element
+      if ($value -ne '' -and $pages.Count -lt 4) { $pages += $value }
       continue
     }
     if ($bar -eq '' -and $element.Current.AutomationId -eq 'urlbar-input') {
@@ -265,7 +267,7 @@ if ($q.browser) {
 }
 $process = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + [int]$q.pid)
 if ($process) { $cmd = [string]$process.CommandLine }
-[Console]::Out.Write((@{ page = [string]$page; bar = [string]$bar; commandLine = $cmd } | ConvertTo-Json -Compress))
+[Console]::Out.Write((@{ pages = @($pages); bar = [string]$bar; commandLine = $cmd } | ConvertTo-Json -Compress))
 `;
 
 /**
@@ -375,7 +377,7 @@ const runScript = async (
 const OriginAnswerSchema = z.object({
   bar: z.string().max(4000).catch(""),
   commandLine: z.string().max(32_768).catch(""),
-  page: z.string().max(4000).catch(""),
+  pages: z.array(z.string().max(4000)).max(4).catch([]),
 });
 
 export interface WindowsOrigin {
@@ -385,10 +387,45 @@ export interface WindowsOrigin {
 
 const NONE: WindowsOrigin = { document: null, url: null };
 
+/** An address as the address bar may show it: no scheme, no "www.", no trailing slash. */
+const barForm = (address: string): string =>
+  address
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//u, "")
+    .replace(/^www\./u, "")
+    .replace(/\/$/u, "");
+
 /**
- * What the script read, as a link's page and file: the page's own address
- * first, then the address bar when it names its scheme; a local file the
- * browser shows (a PDF) when it is one; else the file the app was opened with.
+ * The page the window has active: its one page, or, where it shows two
+ * (Chrome's Split View), the one the address bar names. Null where that
+ * can't be told.
+ */
+export const activePage = (
+  pages: readonly string[],
+  bar: string
+): string | null => {
+  const distinct = [...new Set(pages.map((page) => page.trim()))].filter(
+    (page) => page !== ""
+  );
+
+  if (distinct.length <= 1) {
+    return distinct[0] ?? null;
+  }
+
+  const named = distinct.filter(
+    (page) => bar.trim() !== "" && barForm(page) === barForm(bar)
+  );
+
+  return named.length === 1 ? (named[0] ?? null) : null;
+};
+
+/**
+ * What the script read, as a link's page and file. The active page's own
+ * address comes first, as a web page or a local file (a PDF); the address
+ * bar, which can hold an address being typed, only where no page could be
+ * read, and only when it names its scheme. Else the file the app was opened
+ * with.
  */
 export const originFrom = async (
   answer: z.infer<typeof OriginAnswerSchema>,
@@ -396,20 +433,20 @@ export const originFrom = async (
   browser: boolean,
   isFile: (file: string) => Promise<boolean> = isFileOnDisk
 ): Promise<WindowsOrigin> => {
-  const url = browser
-    ? (reportedPage(answer.page) ?? reportedPage(answer.bar))
-    : null;
+  if (browser) {
+    const page = activePage(answer.pages, answer.bar);
+    const shown = page ?? (answer.pages.length === 0 ? answer.bar : "");
+    const url = reportedPage(shown);
 
-  if (url !== null) {
-    return { document: null, url };
-  }
+    if (url !== null) {
+      return { document: null, url };
+    }
 
-  const shown = browser
-    ? (reportedFile(answer.page) ?? reportedFile(answer.bar))
-    : null;
+    const file = reportedFile(shown);
 
-  if (shown !== null && (await isFile(shown))) {
-    return { document: shown, url: null };
+    if (file !== null && (await isFile(file))) {
+      return { document: file, url: null };
+    }
   }
 
   return {

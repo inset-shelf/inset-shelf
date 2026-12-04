@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  activePage,
   commandLineArgs,
   commandLineDocument,
   isBrowserApp,
@@ -62,6 +63,26 @@ describe(reportedFile, () => {
 
 const exists = async (): Promise<boolean> => await Promise.resolve(true);
 
+describe(activePage, () => {
+  const split = ["https://a.example/one", "https://www.b.example/two/"];
+
+  it("takes a window's one page", () => {
+    expect(activePage(["https://a.example/"], "")).toBe("https://a.example/");
+  });
+
+  it("takes the split pane the address bar names", () => {
+    expect(activePage(split, "b.example/two")).toBe(
+      "https://www.b.example/two/"
+    );
+    expect(activePage(split, "a.example/one")).toBe("https://a.example/one");
+  });
+
+  it("takes neither pane where the address bar names neither", () => {
+    expect(activePage(split, "")).toBeNull();
+    expect(activePage(split, "c.example")).toBeNull();
+  });
+});
+
 describe(originFrom, () => {
   it("takes the page's own address before the address bar", async () => {
     await expect(
@@ -69,7 +90,7 @@ describe(originFrom, () => {
         {
           bar: "localhost:3000",
           commandLine: "chrome.exe",
-          page: "http://localhost:3000/",
+          pages: ["http://localhost:3000/"],
         },
         "App",
         true,
@@ -84,7 +105,7 @@ describe(originFrom, () => {
         {
           bar: "",
           commandLine: '"C:\\Apps\\chrome.exe" --profile-directory=Default',
-          page: "file:///C:/Docs/plan.pdf",
+          pages: ["file:///C:/Docs/plan.pdf"],
         },
         "plan.pdf",
         true,
@@ -93,10 +114,36 @@ describe(originFrom, () => {
     ).resolves.toStrictEqual({ document: "C:\\Docs\\plan.pdf", url: null });
   });
 
+  it("keeps a PDF the page shows over an address being typed", async () => {
+    await expect(
+      originFrom(
+        {
+          bar: "https://example.com/",
+          commandLine: "chrome.exe",
+          pages: ["file:///C:/Docs/plan.pdf"],
+        },
+        "plan.pdf",
+        true,
+        exists
+      )
+    ).resolves.toStrictEqual({ document: "C:\\Docs\\plan.pdf", url: null });
+  });
+
+  it("falls back to the address bar only where no page was read", async () => {
+    await expect(
+      originFrom(
+        { bar: "https://example.com/a", commandLine: "chrome.exe", pages: [] },
+        "A",
+        true,
+        exists
+      )
+    ).resolves.toStrictEqual({ document: null, url: "https://example.com/a" });
+  });
+
   it("reads no page from an app that isn't a browser", async () => {
     await expect(
       originFrom(
-        { bar: "https://example.com/", commandLine: "app.exe", page: "" },
+        { bar: "https://example.com/", commandLine: "app.exe", pages: [] },
         "App",
         false,
         exists
