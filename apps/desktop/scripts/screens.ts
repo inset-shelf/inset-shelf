@@ -822,7 +822,7 @@ const onboardingView = (
       "Inset Shelf works without the permissions you skipped. Set Up Permissions… in the Inset Shelf menu or the menu bar icon’s menu asks again.",
     ready:
       "Inset Shelf is ready. A short Getting started list on the shelf shows the rest.",
-    showAround: "Show Me Around",
+    showAround: null,
     start: "Start Using Inset Shelf",
   },
   permissions: [
@@ -1145,12 +1145,10 @@ const tutorialView = (options: {
       options.whatsNew === undefined
         ? null
         : {
-            collapsed: false,
             releases:
               options.whatsNew === "one"
                 ? WHATS_NEW_RELEASES.slice(0, 1)
                 : WHATS_NEW_RELEASES,
-            request: 0,
             title: "What’s new",
             tour: true,
           },
@@ -14066,11 +14064,9 @@ const macMenuKeys = async () => {
       selectSection: ignore,
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
-      showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,
       undo: ignore,
-      whatsNew: ignore,
     }
   );
 
@@ -21125,20 +21121,15 @@ const SCENES: readonly Scene[] = [
     page: "onboarding",
   },
   {
-    act: async (page) => {
-      await page.getByRole("button", { name: "Show Me Around" }).click();
-    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await compact(on, 300),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
-          isDeepStrictEqual(await calls(on), [
-            { arg: "showAround", call: "finish" },
-          ])
+          (await on.getByRole("button").count()) === 2
             ? null
-            : "Show Me Around must hand over to the walkthrough",
+            : "Done must hand over with Start Using Inset Shelf alone, beside Back",
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED) },
     name: "onboarding-done",
@@ -21210,23 +21201,15 @@ const SCENES: readonly Scene[] = [
     page: "picker",
   },
   {
-    // After an update: What's new takes the checklist's place until it is closed.
+    // After an update: a quiet badge in the header, and the checklist stays where it was.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "What’s new"),
-        async (on) => await showsText(on, "· 0.2.0"),
-        async (on) => await showsText(on, "Show Me"),
-        async (on) => await showsText(on, "All Releases"),
-        // Fixes and security changes fold away under what's new.
-        async (on) => await showsText(on, "Also 2 security changes"),
+        async (on) => await shows(on, "button", "What’s new in 0.2.0"),
+        async (on) => await showsText(on, "Getting started"),
         async (on) =>
-          (await on.getByText("Safer Double Shift").isVisible())
-            ? "folded security changes must stay hidden until opened"
-            : null,
-        async (on) =>
-          (await on.getByText("Getting started").count()) === 0
+          (await on.getByText("Updates when you choose").count()) === 0
             ? null
-            : "the checklist must wait while What’s new shows",
+            : "the changes must wait in the badge until it is opened",
       ]),
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
@@ -21237,88 +21220,95 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Help › What's New during a search: the search clears, so the card shows at once.
+    // The badge opens the changes; they count as seen only once closed again.
     act: async (page) => {
-      await page.getByPlaceholder("Search or due:today").fill("zzz");
-      await page.waitForTimeout(150);
-
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
-
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
     },
     check: async (page) =>
       await firstProblem(page, [
+        async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Updates when you choose"),
+        async (on) => await showsText(on, "Show Me"),
+        async (on) => await showsText(on, "All Releases"),
+        // Fixes and security changes fold away under what's new.
+        async (on) => await showsText(on, "Also 2 security changes"),
         async (on) =>
-          (await on.getByPlaceholder("Search or due:today").inputValue()) === ""
+          (await on.getByText("Safer Double Shift").isVisible())
+            ? "folded security changes must stay hidden until opened"
+            : null,
+        async (on) => {
+          const asked = await tutorialAsks(on);
+
+          return asked.length === 0
             ? null
-            : "asking for What’s New must clear the search",
+            : `opening the badge must not count as seen yet (${asked.join(", ")})`;
+        },
       ]),
     data: {
-      tutorial: tutorialView({ checklist: false }),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
       view: shelfView(EXAMPLE_DOC),
     },
-    name: "tutorial-whats-new-from-search",
+    name: "tutorial-whats-new-open",
     page: "shelf",
   },
-  ...([false, true] as const).map((fromDetails) => ({
-    // Help › What's New with the card up but scrolled past (and an item's details open): the card comes back into view.
-    act: async (page: Page) => {
-      await page.evaluate(
-        "{ const list = document.querySelector('.shelf-list'); list.scrollTop = list.scrollHeight; }"
-      );
+  {
+    // Escape closes the changes, which clears the badge, and leaves the shelf up.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("[role=dialog]", { state: "detached" });
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
 
-      if (fromDetails) {
-        await details(page, 10);
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `closing the changes must count them as seen (${asked.join(", ")})`;
       }
 
-      await page.waitForTimeout(150);
-
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
-
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(400);
-    },
-    check: async (page: Page) => {
-      const seen = z
-        .object({ inside: z.boolean(), scrolled: z.number() })
-        .parse(
-          await page.evaluate(`(() => {
-            const list = document.querySelector(".shelf-list:not([data-details])");
-            const card = document.querySelector("[data-coach='whats-new']");
-            if (list === null || card === null) return { inside: false, scrolled: -1 };
-            const box = card.getBoundingClientRect();
-            const view = list.getBoundingClientRect();
-            return { inside: box.top >= view.top - 1 && box.top < view.bottom, scrolled: list.scrollTop };
-          })()`)
-        );
-
-      return seen.inside
-        ? null
-        : `the What’s new card must be in view after the menu asks for it (list at ${seen.scrolled})`;
+      return sent.some((each) => each.call === "hide")
+        ? "Escape must close the changes, not hide the shelf"
+        : null;
     },
     data: {
-      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
-      view: shelfView(),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
     },
-    name: fromDetails
-      ? "tutorial-whats-new-from-details"
-      : "tutorial-whats-new-scrolled-past",
-    page: "shelf" as const,
-  })),
+    name: "tutorial-whats-new-seen",
+    page: "shelf",
+  },
+  {
+    // Show Me walks the new controls; main counts the changes as seen with it.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.getByRole("button", { name: "Show Me" }).click();
+    },
+    check: async (page) => {
+      const asked = await tutorialAsks(page);
+
+      return asked[0] === JSON.stringify({ kind: "whatsNewTour" })
+        ? null
+        : `Show Me must ask for the walk first (${asked.join(", ")})`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-show-me",
+    page: "shelf",
+  },
   {
     // Releases skipped: one list for all of them, the range in the header.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "What’s new in 0.1.22–0.2.0" })
+        .click();
+      await page.waitForSelector("[role=dialog]");
+    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "· 0.1.22–0.2.0"),
@@ -21747,51 +21737,6 @@ const SCENES: readonly Scene[] = [
     },
     name: "tutorial-inside-tip-pointed-at",
     page: "shelf",
-  },
-  {
-    // Started from the ⋯ menu, as on Windows: its item is gone when the walk ends, so focus goes back to the ⋯ button.
-    act: async (page) => {
-      await page.locator("[data-coach='shelf-menu']").click();
-      await page.getByRole("menuitem", { name: "Show Me Around" }).click();
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true, spotlight: 1 }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]");
-      await page.waitForTimeout(400);
-      await page.keyboard.press("Escape");
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]", {
-        state: "detached",
-      });
-      await page.waitForTimeout(200);
-    },
-    check: async (page) => {
-      const label = z
-        .string()
-        .nullable()
-        .parse(
-          await page.evaluate(() => {
-            const active = document.activeElement;
-
-            return active instanceof HTMLElement
-              ? (active.dataset.coach ?? null)
-              : null;
-          })
-        );
-
-      return label === "shelf-menu"
-        ? null
-        : `focus must go back to the ⋯ button that opened the walk, not ${label ?? "the page"}`;
-    },
-    data: {
-      tutorial: tutorialView({ examples: true }),
-      view: shelfView(EXAMPLE_DOC),
-    },
-    name: "tutorial-walk-from-menu-focus",
-    page: "shelf",
-    platforms: ["windows"],
   },
   {
     act: async (page) => {

@@ -59,7 +59,7 @@ import { Checklist } from "@/tutorial/checklist";
 import { HintLayer } from "@/tutorial/hint-layer";
 import { Spotlight } from "@/tutorial/spotlight";
 import { useTutorial } from "@/tutorial/use-tutorial";
-import { WhatsNew } from "@/tutorial/whats-new";
+import { WhatsNewBadge } from "@/tutorial/whats-new";
 
 import { noteFieldTakesKeyboard } from "./arrival";
 import type { Arrival, KeyboardPlace } from "./arrival";
@@ -164,38 +164,21 @@ const endWalk = (): void => {
   api.tutorial({ kind: "spotlightDone" });
 };
 
-/** A tutorial card, What's new or Getting started, is at the top of the list. */
-const hasTutorialCard = (view: TutorialView): boolean =>
-  view.checklist !== null || view.whatsNew !== null;
+const openChangelog = (): void => {
+  api.openChangelog();
+};
 
-/** What's new, else Getting started, at the top of the list, out of the way of a search. */
+/** Getting started at the top of the list, out of the way of a search. */
 const ShelfChecklist = ({
   hidden,
   view,
 }: {
   readonly view: TutorialView;
   readonly hidden: boolean;
-}) => {
-  if (hidden) {
-    return null;
-  }
-
-  if (view.whatsNew !== null) {
-    return (
-      <WhatsNew
-        act={actTutorial}
-        onAllReleases={() => {
-          api.openChangelog();
-        }}
-        view={view.whatsNew}
-      />
-    );
-  }
-
-  return view.checklist === null ? null : (
+}) =>
+  hidden || view.checklist === null ? null : (
     <Checklist act={actTutorial} view={view.checklist} />
   );
-};
 
 const reveal = (id: ItemId): void => {
   requestAnimationFrame(() => {
@@ -214,8 +197,6 @@ type MainChoice = Extract<
       | "setFloatOnTop"
       | "openHelp"
       | "gettingStarted"
-      | "showMeAround"
-      | "whatsNew"
       | "changelog";
   }
 >;
@@ -226,8 +207,6 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "openHelp",
   "openSettings",
   "setFloatOnTop",
-  "showMeAround",
-  "whatsNew",
 ]);
 
 const isMainChoice = (choice: MenuChoice): choice is MainChoice =>
@@ -255,18 +234,8 @@ const chooseInMain = (choice: MainChoice): void => {
       break;
     }
 
-    case "showMeAround": {
-      api.showMeAround();
-      break;
-    }
-
-    case "whatsNew": {
-      api.whatsNew();
-      break;
-    }
-
     case "changelog": {
-      api.openChangelog();
+      openChangelog();
       break;
     }
 
@@ -1022,7 +991,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [focus]);
 
-  const hasChecklist = hasTutorialCard(tutorial);
+  const hasChecklist = tutorial.checklist !== null;
   // An item made now comes into view. The items the shelf opens with are
   // not new, so the first paint leaves the list where it starts (on the
   // checklist while it shows), and so does deleting or moving the newest
@@ -1066,34 +1035,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     details.close();
   };
 
-  // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
+  // A release's walk starts on the list as it is: details close, and an open menu or search with it.
   const walked = useRef<number | null>(null);
-  // Help › What's New shows the card at once, as the walkthrough does: out of a search or details.
-  const askedNotes = useRef(0);
 
   const onTutorial = useEffectEvent((next: TutorialView) => {
     const seq = next.spotlight?.seq ?? null;
-    const request = next.whatsNew?.request ?? 0;
-    const walk = seq !== null && seq !== walked.current;
-    const notes = request > askedNotes.current;
 
-    walked.current = seq ?? walked.current;
-    askedNotes.current = Math.max(askedNotes.current, request);
-
-    if (walk || notes) {
+    if (seq !== null && seq !== walked.current) {
       closeDetails();
       setOpenMenu(null);
       setQuery("");
     }
 
-    // The card may be up already, scrolled past: back to the top, after details closing puts the list back where it was.
-    if (notes) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          listRef.current?.scrollTo({ top: 0 });
-        });
-      });
-    }
+    walked.current = seq ?? walked.current;
   });
 
   useEffect(() => api.on("tutorial", onTutorial), []);
@@ -2338,6 +2292,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             }}
             query={query}
           />
+          {tutorial.whatsNew === null ? null : (
+            <WhatsNewBadge
+              act={actTutorial}
+              onAllReleases={openChangelog}
+              view={tutorial.whatsNew}
+            />
+          )}
           <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
             <HeaderButton
               icon={MoreHorizontalIcon}
