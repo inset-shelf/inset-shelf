@@ -8,6 +8,7 @@ import {
   detailOps,
   hasDetails,
   mergeDescription,
+  noteSteps,
 } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import type { CodePlace } from "@shared/code-place";
@@ -2245,7 +2246,12 @@ const start = async (): Promise<void> => {
     readonly sectionId: SectionId | undefined;
     readonly text: string;
   }): Promise<ItemId | null> => {
-    const note = text.trim().slice(0, TEXT_MAX);
+    // Checklist lines in the note become its Next Steps; with no pictures, the note keeps some words.
+    const typed = noteSteps(text.trim(), details, {
+      needsWords: shots.length === 0,
+    });
+
+    const note = typed.text.slice(0, TEXT_MAX);
     const stored: Attachment[] = [];
 
     for (const shot of shots.slice(0, ATTACHMENTS_MAX)) {
@@ -2279,7 +2285,7 @@ const start = async (): Promise<void> => {
       return null;
     }
 
-    for (const op of detailOps(id, details, randomUUID)) {
+    for (const op of detailOps(id, details, randomUUID, typed.steps)) {
       controller.apply(op);
     }
 
@@ -3892,6 +3898,7 @@ const start = async (): Promise<void> => {
         description,
         due,
         here,
+        keepBullets,
         reveal,
         section,
         steps,
@@ -3902,7 +3909,7 @@ const start = async (): Promise<void> => {
 
         const id = await saveComposed({
           context: shelfHere.contextFor(here),
-          details: { description, due, steps },
+          details: { description, due, keepBullets, steps },
           sectionId,
           shots,
           text,
@@ -4216,6 +4223,7 @@ const start = async (): Promise<void> => {
     attachments: waiting = [],
     description,
     due,
+    keepBullets,
     keepSelection,
     section,
     seq,
@@ -4236,9 +4244,16 @@ const start = async (): Promise<void> => {
       const { selection } = pendingCapture;
       const sectionId = noteSectionId(section);
 
+      // The typed note is the description here; its checklist lines still become steps.
+      const typed = noteSteps(
+        text,
+        { keepBullets, steps },
+        { needsWords: false }
+      );
+
       const id = controller.apply({
         context: selection.context,
-        description: mergeDescription(text, description ?? ""),
+        description: mergeDescription(typed.text, description ?? ""),
         html: selection.html,
         sectionId,
         text: selection.text,
@@ -4248,7 +4263,12 @@ const start = async (): Promise<void> => {
 
       // The explicit Description already went into the merged one.
       if (id !== null) {
-        for (const op of detailOps(id, { due, steps }, randomUUID)) {
+        for (const op of detailOps(
+          id,
+          { due, steps },
+          randomUUID,
+          typed.steps
+        )) {
           controller.apply(op);
         }
       }
@@ -4309,7 +4329,7 @@ const start = async (): Promise<void> => {
     const sectionId = noteSectionId(section);
 
     const id = await saveComposed({
-      details: { description, due, steps },
+      details: { description, due, keepBullets, steps },
       sectionId,
       shots,
       text: note,
