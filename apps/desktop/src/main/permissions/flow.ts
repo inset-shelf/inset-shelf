@@ -105,10 +105,12 @@ export type LaunchDecision =
  * marked done without showing it, since the app's banners already cover
  * a missing permission; a flow left active, by a quit or the reopen
  * Screen Recording asks for, goes on where it was. Elsewhere it only sets
- * the flag.
+ * the flag, unless the app shows the flow outside macOS too.
  */
 export const decideLaunch = (input: {
   readonly mac: boolean;
+  /** Outside macOS the flow still shows on a first run, with nothing to allow. */
+  readonly outsideMac: boolean;
   readonly saved: OnboardingRecord | null;
   readonly ranBefore: boolean;
   readonly config: FlowConfig;
@@ -116,7 +118,7 @@ export const decideLaunch = (input: {
 }): LaunchDecision => {
   const { saved } = input;
 
-  if (!input.mac) {
+  if (!input.mac && !input.outsideMac) {
     return {
       kind: "none",
       write: saved === null ? record("finished", DONE) : null,

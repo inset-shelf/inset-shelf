@@ -35,6 +35,7 @@ const launch = (
     config: SHELF,
     granted: grantedOnly(),
     mac: true,
+    outsideMac: false,
     ranBefore: false,
     saved: null,
     ...input,
@@ -125,6 +126,36 @@ describe(decideLaunch, () => {
     ).toStrictEqual({ kind: "none", write: null });
   });
 
+  it("shows Welcome on a first run outside macOS when the app asks for it, with nothing to allow", () => {
+    const windows = {
+      config: { permissions: [] },
+      mac: false,
+      outsideMac: true,
+    };
+
+    expect(launch(windows)).toStrictEqual({
+      advance: false,
+      kind: "show",
+      step: WELCOME,
+      write: record("active", WELCOME),
+    });
+    expect(launch({ ...windows, ranBefore: true })).toStrictEqual({
+      kind: "none",
+      write: record("finished", DONE),
+    });
+    expect(
+      launch({ ...windows, saved: record("finished", DONE) })
+    ).toStrictEqual({ kind: "none", write: null });
+    expect(
+      launch({ ...windows, saved: record("active", ACCESS) })
+    ).toStrictEqual({
+      advance: false,
+      kind: "show",
+      step: WELCOME,
+      write: record("active", WELCOME),
+    });
+  });
+
   it("marks an install from before the flow as done without showing it", () => {
     expect(launch({ ranBefore: true })).toStrictEqual({
       kind: "none",
@@ -171,6 +202,7 @@ describe(decideLaunch, () => {
         config: { permissions: [] },
         granted: grantedOnly(),
         mac: true,
+        outsideMac: false,
         ranBefore: false,
         saved: record("active", ACCESS),
       })

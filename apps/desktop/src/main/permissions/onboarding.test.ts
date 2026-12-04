@@ -54,6 +54,7 @@ const setUp = (
     readonly store?: ReturnType<typeof memoryStore>;
     readonly ranBefore?: boolean;
     readonly isMac?: boolean;
+    readonly outsideMac?: boolean;
   } = {}
 ) => {
   const mac = options.mac ?? fakeMac();
@@ -87,6 +88,7 @@ const setUp = (
       start: "Start Using Inset Shelf",
     },
     mac: options.isMac ?? true,
+    outsideMac: options.outsideMac,
     onClosed: (how) => {
       events.push(how);
     },
@@ -208,6 +210,43 @@ describe(createOnboarding, () => {
       open: false,
       saved: record("finished", DONE),
       settled: true,
+    });
+  });
+
+  it("shows Welcome and Done outside macOS when the app asks for it, and asks for nothing", async () => {
+    const { events, mac, now, onboarding, store } = setUp({
+      isMac: false,
+      outsideMac: true,
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+
+    expect(now()).toStrictEqual({
+      fast: false,
+      focus: null,
+      open: true,
+      presented: CENTERED,
+      rows: {},
+      step: "welcome",
+      steps: ["welcome", "done"],
+    });
+
+    onboarding.allow("accessibility");
+    onboarding.open("screen");
+    onboarding.next();
+
+    expect(now().step).toBe("done");
+
+    onboarding.finish("start");
+
+    expect({
+      calls: mac.calls,
+      events,
+      saved: store.saved(),
+    }).toStrictEqual({
+      calls: [],
+      events: ["hide", "ended", "start"],
+      saved: record("finished", DONE),
     });
   });
 
