@@ -171,7 +171,8 @@ export const MarkdownField = ({
   readonly headingRules?: boolean;
   /** False: `value` only starts the field, and a later one (main's echo of the edit) leaves what is typed alone. */
   readonly followValue?: boolean;
-  readonly onBlur?: (markdown: string) => void;
+  /** With where focus is going, if anywhere in the page. */
+  readonly onBlur?: (markdown: string, next: EventTarget | null) => void;
   readonly ref?: Ref<MarkdownFieldHandle>;
 }) => {
   // ProseMirror's key handler is set up once; it reads the newest callbacks from here.
@@ -269,12 +270,12 @@ export const MarkdownField = ({
     onCreate: ({ editor: current }) => {
       opened.current = { doc: current.state.doc, markdown: value };
     },
-    onBlur: ({ editor: current }) => {
+    onBlur: ({ editor: current, event }) => {
       if (focusedEditor === current) {
         focusedEditor = null;
       }
 
-      latest.current.onBlur?.(toMarkdown(current));
+      latest.current.onBlur?.(toMarkdown(current), event.relatedTarget);
     },
     onFocus: ({ editor: current }) => {
       focusedEditor = current;

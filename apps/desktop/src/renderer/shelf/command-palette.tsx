@@ -17,6 +17,10 @@ import { matchActions, matchItems, paletteActions } from "./palette";
 import type { PaletteChoice, PaletteContext, PaletteGroup } from "./palette";
 import { Excerpt } from "./toast-parts";
 
+/** Whether focus is going into the palette, which gives it back where it was: an edit there goes on. */
+export const intoPalette = (next: EventTarget | null): boolean =>
+  next instanceof Element && next.closest("[data-command-palette]") !== null;
+
 /** The field and its results: mounted only while the palette shows, so a closed palette computes nothing and opens empty. */
 const PaletteResults = ({
   context,
@@ -125,7 +129,7 @@ export const CommandPalette = ({
     open={open}
     title="Command Palette"
   >
-    <Command loop shouldFilter={false}>
+    <Command data-command-palette loop shouldFilter={false}>
       <PaletteResults {...results} />
     </Command>
   </CommandDialog>

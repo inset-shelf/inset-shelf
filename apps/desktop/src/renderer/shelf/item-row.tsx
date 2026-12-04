@@ -81,6 +81,7 @@ import { NotSavedLine } from "./banners";
 import { cardClick, opensCard } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
+import { intoPalette } from "./command-palette";
 import { liveEdits } from "./drafts";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import { badgeNodes, PinLegend, StepChecklist, WindowStrip } from "./item-meta";
@@ -665,7 +666,12 @@ export const TextEditor = ({
         backToWords();
       },
     },
-    onBlur: finish,
+    // The palette gives focus back when it closes, so the edit goes on there.
+    onBlur: (markdown: string, next: EventTarget | null) => {
+      if (!intoPalette(next)) {
+        finish(markdown);
+      }
+    },
     onChange: (markdown: string) => {
       edit().change(markdown);
     },

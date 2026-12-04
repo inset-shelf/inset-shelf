@@ -1966,6 +1966,41 @@ const palettePickedOneCheck =
       : `${label} on the picked item didn't open its details on that field`;
   };
 
+/** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit. */
+const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+
+  const words = async () =>
+    String(
+      await page.evaluate("document.activeElement?.textContent ?? ''")
+    ).trim();
+
+  const before = await words();
+
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  if (
+    (await item(page, ENTRY_A)
+      .getByRole("textbox", { name: "Edit item" })
+      .count()) === 0
+  ) {
+    return "the item's editor closed while the palette was open";
+  }
+
+  await page.keyboard.type("Z");
+
+  const after = await words();
+  const want = `${before.slice(0, -2)}Z${before.slice(-2)}`;
+
+  return after === want
+    ? null
+    : `typing after Escape gave ${JSON.stringify(after)}, not ${JSON.stringify(want)}`;
+};
+
 /** A menu-bar command pressed while the palette fades out waits for focus to come back: Take Screenshot still goes into the note being written. */
 const paletteFadeCommandCheck = async (page: Page): Promise<string | null> => {
   await page.getByRole("textbox", { name: /^New note in/u }).click();
@@ -20792,6 +20827,13 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
+  {
+    check: paletteEditEscapeCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-edit-escape",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
   {
     check: paletteFadeCommandCheck,
     data: {
