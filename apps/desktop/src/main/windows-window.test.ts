@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   activePage,
+  barForm,
   commandLineArgs,
   commandLineDocument,
   isBrowserApp,
@@ -71,10 +72,29 @@ describe(activePage, () => {
   });
 
   it("takes the split pane the address bar names", () => {
-    expect(activePage(split, "b.example/two")).toBe(
+    expect(activePage(split, "b.example/two/")).toBe(
       "https://www.b.example/two/"
     );
     expect(activePage(split, "a.example/one")).toBe("https://a.example/one");
+  });
+
+  it("matches the decoded address and the drive path Chromium shows", () => {
+    const wiki = "https://fr.wikipedia.org/wiki/Caf%C3%A9";
+    const pdf = "file:///C:/Docs/plan.pdf";
+
+    expect(activePage([wiki, pdf], "fr.wikipedia.org/wiki/Café")).toBe(wiki);
+    expect(activePage([wiki, pdf], "C:/Docs/plan.pdf")).toBe(pdf);
+  });
+
+  it("keeps a path's trailing slash and its query apart", () => {
+    expect(barForm("https://a.example/")).toBe("a.example");
+    expect(barForm("https://a.example/docs/")).toBe("a.example/docs/");
+    expect(
+      activePage(
+        ["https://a.example/?q=1", "https://a.example/?q=2"],
+        "a.example/?q=2"
+      )
+    ).toBe("https://a.example/?q=2");
   });
 
   it("takes neither pane where the address bar names neither", () => {

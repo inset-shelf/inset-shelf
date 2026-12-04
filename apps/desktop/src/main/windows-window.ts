@@ -387,14 +387,33 @@ export interface WindowsOrigin {
 
 const NONE: WindowsOrigin = { document: null, url: null };
 
-/** An address as the address bar may show it: no scheme, no "www.", no trailing slash. */
-const barForm = (address: string): string =>
-  address
-    .trim()
-    .toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//u, "")
-    .replace(/^www\./u, "")
-    .replace(/\/$/u, "");
+/** `text` with its %-escapes decoded, as Chromium's address bar shows them; as it is where they don't decode. */
+const decoded = (text: string): string => {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * An address as the address bar shows it: decoded ("Café", not "Caf%C3%A9"),
+ * with no scheme and no "www.", a file as its drive path with forward
+ * slashes, and no trailing slash after a bare host (the only one Chromium
+ * leaves out). The path and query are kept as they are otherwise.
+ */
+export const barForm = (address: string): string => {
+  const text = decoded(address.trim()).replaceAll("\\", "/");
+  const file = /^file:\/\/\/(?<drive>[a-z]:\/.*)$/iu.exec(text);
+
+  const shown =
+    file?.groups?.drive ??
+    text.replace(/^[a-z][a-z0-9+.-]*:\/\//iu, "").replace(/^www\./iu, "");
+
+  const bareHost = /^[^/?#]+\/$/u.test(shown);
+
+  return (bareHost ? shown.slice(0, -1) : shown).toLowerCase();
+};
 
 /**
  * The page the window has active: its one page, or, where it shows two
