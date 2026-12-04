@@ -14,9 +14,9 @@ On macOS that opens its page, shows its file with **Show in Finder**, or uses **
 
 On Windows, reopening tries these in order:
 
-1. If the window is still open (same app and title), it comes to the front.
-2. If it showed a web page, the page opens in your default browser. The picker reads the address from the browser's address bar when you link the window.
-3. If it was opened with a file, **Show in Explorer** selects that file.
+1. If the window is still open (same app and title), it comes to the front. When two open windows look alike, the shelf can't tell them apart and goes on to the next step.
+2. If it showed a web page, the page opens in your default browser. The address is read from the browser when you link the window. If the browser hides whether the page is `http` or `https`, no page is kept.
+3. If it showed a file, such as a PDF in the browser or a document its app was opened with, **Show in Explorer** selects that file.
 4. Otherwise **Show in Explorer** shows the app's own file, which is never run. A window whose app file couldn't be read has no reopen action.
 
 The button names what happens when the window is closed, so a browser window still says **Open page** even though an open one just comes to the front. If there are several windows, **Reopen all** reopens each one in turn.

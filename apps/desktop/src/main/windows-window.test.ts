@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  addressBarPage,
   commandLineArgs,
   commandLineDocument,
   isBrowserApp,
   matchingWindow,
+  originFrom,
+  reportedFile,
+  reportedPage,
+  titleShowsName,
 } from "./windows-window";
 
 describe(isBrowserApp, () => {
@@ -21,30 +24,84 @@ describe(isBrowserApp, () => {
   });
 });
 
-describe(addressBarPage, () => {
-  it("reads Chromium's address without its scheme as https", () => {
-    expect(addressBarPage("github.com/levinbaenninger/inset-shelf")).toBe(
-      "https://github.com/levinbaenninger/inset-shelf"
-    );
-  });
-
-  it("keeps an address with its scheme", () => {
-    expect(addressBarPage("http://localhost:3000/a")).toBe(
+describe(reportedPage, () => {
+  it("keeps an address with its own scheme, http or https", () => {
+    expect(reportedPage("http://localhost:3000/a")).toBe(
       "http://localhost:3000/a"
     );
-    expect(addressBarPage("localhost:3000")).toBe("https://localhost:3000/");
+    expect(reportedPage("https://github.com/levinbaenninger")).toBe(
+      "https://github.com/levinbaenninger"
+    );
   });
 
-  it("drops a search, a bare word and other schemes", () => {
-    expect(addressBarPage("how to link windows")).toBeNull();
-    expect(addressBarPage("notes")).toBeNull();
-    expect(addressBarPage("file:///C:/x.txt")).toBeNull();
-    expect(addressBarPage("about:blank")).toBeNull();
-    expect(addressBarPage("mailto:anna@example.com")).toBeNull();
+  it("drops an address whose scheme Chromium left out, since http and https look alike", () => {
+    expect(reportedPage("localhost:3000")).toBeNull();
+    expect(reportedPage("github.com/levinbaenninger")).toBeNull();
   });
 
-  it("drops an empty bar", () => {
-    expect(addressBarPage("")).toBeNull();
+  it("drops a search and other schemes", () => {
+    expect(reportedPage("how to link windows")).toBeNull();
+    expect(reportedPage("about:blank")).toBeNull();
+    expect(reportedPage("file:///C:/x.pdf")).toBeNull();
+    expect(reportedPage("")).toBeNull();
+  });
+});
+
+describe(reportedFile, () => {
+  it("reads a local file a browser shows", () => {
+    expect(reportedFile("file:///C:/Users/Anna/My%20plan.pdf")).toBe(
+      "C:\\Users\\Anna\\My plan.pdf"
+    );
+  });
+
+  it("drops a page and a network share", () => {
+    expect(reportedFile("https://example.com/a.pdf")).toBeNull();
+    expect(reportedFile("file://server/share/a.pdf")).toBeNull();
+  });
+});
+
+const exists = async (): Promise<boolean> => await Promise.resolve(true);
+
+describe(originFrom, () => {
+  it("takes the page's own address before the address bar", async () => {
+    await expect(
+      originFrom(
+        {
+          bar: "localhost:3000",
+          commandLine: "chrome.exe",
+          page: "http://localhost:3000/",
+        },
+        "App",
+        true,
+        exists
+      )
+    ).resolves.toStrictEqual({ document: null, url: "http://localhost:3000/" });
+  });
+
+  it("keeps a PDF the browser shows as the window's file", async () => {
+    await expect(
+      originFrom(
+        {
+          bar: "",
+          commandLine: '"C:\\Apps\\chrome.exe" --profile-directory=Default',
+          page: "file:///C:/Docs/plan.pdf",
+        },
+        "plan.pdf",
+        true,
+        exists
+      )
+    ).resolves.toStrictEqual({ document: "C:\\Docs\\plan.pdf", url: null });
+  });
+
+  it("reads no page from an app that isn't a browser", async () => {
+    await expect(
+      originFrom(
+        { bar: "https://example.com/", commandLine: "app.exe", page: "" },
+        "App",
+        false,
+        exists
+      )
+    ).resolves.toStrictEqual({ document: null, url: null });
   });
 });
 
@@ -62,7 +119,15 @@ describe(commandLineArgs, () => {
   });
 });
 
-const exists = async (): Promise<boolean> => await Promise.resolve(true);
+describe(titleShowsName, () => {
+  it("finds a whole name, not the end of a longer one", () => {
+    expect(titleShowsName("test-plan.txt - Editor", "plan.txt")).toBeFalsy();
+    expect(
+      titleShowsName("test-plan.txt - Editor", "test-plan.txt")
+    ).toBeTruthy();
+    expect(titleShowsName("*plan.txt - Notepad", "plan.txt")).toBeTruthy();
+  });
+});
 
 describe(commandLineDocument, () => {
   it("takes the file the title names", async () => {
@@ -85,6 +150,16 @@ describe(commandLineDocument, () => {
     ).resolves.toBeNull();
     await expect(
       commandLineDocument('"C:\\Apps\\editor.exe"', "editor.exe", exists)
+    ).resolves.toBeNull();
+  });
+
+  it("takes no file where two arguments fit", async () => {
+    await expect(
+      commandLineDocument(
+        'editor.exe "C:\\a\\plan.txt" "D:\\b\\plan.txt"',
+        "plan.txt - Editor",
+        exists
+      )
     ).resolves.toBeNull();
   });
 
@@ -138,6 +213,26 @@ describe(matchingWindow, () => {
         title: "a.txt - Notepad",
       })?.id
     ).toBe(1);
+  });
+
+  it("finds nothing where two windows look alike", () => {
+    expect(
+      matchingWindow(
+        [
+          ...listed,
+          {
+            id: 3,
+            owner: { name: "Notepad", path: "C:\\Windows\\notepad.exe" },
+            title: "plan.txt - Notepad",
+          },
+        ],
+        {
+          app: "Notepad",
+          appPath: "C:\\Windows\\notepad.exe",
+          title: "plan.txt - Notepad",
+        }
+      )
+    ).toBeNull();
   });
 
   it("finds nothing once the window is closed or retitled", () => {

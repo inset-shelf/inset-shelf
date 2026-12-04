@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { stat } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { isLocalAbsolutePath } from "@shared/local-path";
 import { fitText, WINDOW_TITLE_MAX } from "@shared/shelf";
@@ -38,38 +39,48 @@ export const isBrowserApp = (appPath: string | null): boolean =>
   appPath !== null && BROWSERS.has(path.win32.basename(appPath).toLowerCase());
 
 const MAX_URL = 2000;
+const MAX_PATH = 1024;
 
 /**
- * The page an address bar shows, as a link. Chromium leaves out "https://"
- * while the bar isn't focused, so an address without a scheme is read as
- * https. Words typed into the bar (a search, anything with a space) and
- * anything but http and https are no page.
+ * A page address as the browser reported it, only with its own http or
+ * https scheme. Chromium's address bar leaves out "http://" as well as
+ * "https://", so an address without a scheme can't be told apart and is no
+ * page. Words typed into the bar (a search, anything with a space) are none
+ * either.
  */
-export const addressBarPage = (raw: string): string | null => {
+export const reportedPage = (raw: string): string | null => {
   const text = raw.trim();
 
-  if (text === "" || text.length > MAX_URL || /\s/u.test(text)) {
+  if (
+    text === "" ||
+    text.length > MAX_URL ||
+    /\s/u.test(text) ||
+    !/^https?:\/\//iu.test(text)
+  ) {
     return null;
   }
-
-  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(text);
-
-  // "mailto:…", "javascript:…": a scheme without "//". A host and port ("localhost:3000") is still a page.
-  if (!hasScheme && /^[a-z][a-z0-9+.-]*:(?!\d)/iu.test(text)) {
-    return null;
-  }
-
-  const withScheme = hasScheme ? text : `https://${text}`;
 
   try {
-    const url = new URL(withScheme);
-    const web = url.protocol === "http:" || url.protocol === "https:";
+    const url = new URL(text);
 
-    // Without a scheme, only something that names a host: "notes" alone is a word, not a site.
-    const host =
-      hasScheme || url.hostname.includes(".") || url.hostname === "localhost";
+    return url.href.length <= MAX_URL ? url.href : null;
+  } catch {
+    return null;
+  }
+};
 
-    return web && host && url.href.length <= MAX_URL ? url.href : null;
+/** A local file a browser shows, such as a PDF, from its file:// address; null for anything else. */
+export const reportedFile = (raw: string): string | null => {
+  const text = raw.trim();
+
+  if (!/^file:\/\//iu.test(text)) {
+    return null;
+  }
+
+  try {
+    const file = fileURLToPath(text, { windows: true });
+
+    return file.length <= MAX_PATH && isLocalAbsolutePath(file) ? file : null;
   } catch {
     return null;
   }
@@ -105,51 +116,92 @@ export const commandLineArgs = (line: string): readonly string[] => {
   return args;
 };
 
-const MAX_PATH = 1024;
+/** Characters that can stand right before a file's name in a title: none of a name's own, so "test-plan.txt" never shows "plan.txt". */
+const BEFORE_NAME = new Set([
+  " ",
+  "\t",
+  '"',
+  "'",
+  "(",
+  "[",
+  "*",
+  "•",
+  "\\",
+  "/",
+]);
+
+/** Whether a title shows `name` whole: at its start or after a separator, and at its end or before a space or bracket. */
+export const titleShowsName = (title: string, name: string): boolean => {
+  const shown = title.toLowerCase();
+  const wanted = name.toLowerCase();
+
+  for (
+    let at = shown.indexOf(wanted);
+    at !== -1;
+    at = shown.indexOf(wanted, at + 1)
+  ) {
+    const before = at === 0 ? " " : shown.charAt(at - 1);
+    const after = shown.charAt(at + wanted.length);
+
+    if (
+      BEFORE_NAME.has(before) &&
+      (after === "" || [" ", "\t", '"', "'", ")", "]", "*"].includes(after))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const isFileOnDisk = async (file: string): Promise<boolean> => {
+  try {
+    const found = await stat(file);
+
+    return found.isFile();
+  } catch {
+    return false;
+  }
+};
 
 /**
- * The file a window was opened with: an argument of its app's command line
- * that is an absolute local path, whose name the window's title shows, and
- * that is a file. Editors that open files in a running window (VS Code,
- * most of Office once open) have none, and give nothing.
+ * The file a window was opened with: the one argument of its app's command
+ * line that is an absolute local path, whose whole name the window's title
+ * shows, and that is a file. Where two arguments fit, it can't be told which
+ * the window shows, so there is none. Editors that open files in a running
+ * window (VS Code, most of Office once open) have none, and give nothing.
  */
 export const commandLineDocument = async (
   commandLine: string,
   title: string | null,
-  isFile: (file: string) => Promise<boolean> = async (file) => {
-    try {
-      const found = await stat(file);
-
-      return found.isFile();
-    } catch {
-      return false;
-    }
-  }
+  isFile: (file: string) => Promise<boolean> = isFileOnDisk
 ): Promise<string | null> => {
   if (title === null || title.trim() === "") {
     return null;
   }
 
-  const shown = title.toLowerCase();
-
   // The first argument is the app itself.
-  for (const arg of commandLineArgs(commandLine).slice(1)) {
-    const name = path.win32.basename(arg).toLowerCase();
+  const named = commandLineArgs(commandLine)
+    .slice(1)
+    .filter((arg) => {
+      const name = path.win32.basename(arg);
 
-    if (
-      arg.length <= MAX_PATH &&
-      !arg.startsWith("-") &&
-      isLocalAbsolutePath(arg) &&
-      name !== "" &&
-      shown.includes(name) &&
-      // oxlint-disable-next-line no-await-in-loop -- the arguments are few, and the first that fits ends the search.
-      (await isFile(arg))
-    ) {
-      return arg;
-    }
-  }
+      return (
+        arg.length <= MAX_PATH &&
+        !arg.startsWith("-") &&
+        isLocalAbsolutePath(arg) &&
+        name !== "" &&
+        titleShowsName(title, name)
+      );
+    });
 
-  return null;
+  const checked = await Promise.all(
+    named.map(async (arg) => ((await isFile(arg)) ? [arg] : []))
+  );
+
+  const files = checked.flat();
+
+  return files.length === 1 ? (files[0] ?? null) : null;
 };
 
 /** What every script starts with: UTF-8 both ways, so names in any script survive, and errors kept quiet. */
@@ -161,13 +213,24 @@ $q = [Console]::In.ReadToEnd() | ConvertFrom-Json
 `;
 
 /**
- * Reads the first address bar of a browser window, breadth first through
- * its UI Automation tree, never into a page (a Document), so a field on the
- * page is never taken for it; and the command line of the window's process.
+ * Reads what a browser window shows, breadth first through its UI
+ * Automation tree: the address of its page (the first Document, whose value
+ * Chromium and Firefox give as the page's whole address), and its address
+ * bar (Firefox's urlbar-input, else the first Edit outside any page, as
+ * Chromium's), never a field on the page. Also the command line of the
+ * window's process.
  */
 const ORIGIN_SCRIPT = `${PRELUDE}
-$url = ''
+$page = ''
+$bar = ''
 $cmd = ''
+function ValueOf($element) {
+  $pattern = $null
+  if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+    return [string]$pattern.Current.Value
+  }
+  return ''
+}
 if ($q.browser) {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
@@ -177,28 +240,32 @@ if ($q.browser) {
   $queue = New-Object System.Collections.Queue
   if ($root) { $queue.Enqueue($root) }
   $seen = 0
-  while ($queue.Count -gt 0 -and $seen -lt 1500 -and $url -eq '') {
+  $firstEdit = ''
+  while ($queue.Count -gt 0 -and $seen -lt 2000 -and ($page -eq '' -or $bar -eq '')) {
     $element = $queue.Dequeue()
     $seen++
     $type = $element.Current.ControlType
-    if ($type -eq $types::Edit) {
-      $pattern = $null
-      if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-        $url = [string]$pattern.Current.Value
-      }
+    if ($type -eq $types::Document) {
+      if ($page -eq '') { $page = ValueOf $element }
       continue
     }
-    if ($type -eq $types::Document) { continue }
+    if ($bar -eq '' -and $element.Current.AutomationId -eq 'urlbar-input') {
+      $bar = ValueOf $element
+    }
+    if ($firstEdit -eq '' -and $type -eq $types::Edit) {
+      $firstEdit = ValueOf $element
+    }
     $child = $walker.GetFirstChild($element)
     while ($child) {
       $queue.Enqueue($child)
       $child = $walker.GetNextSibling($child)
     }
   }
+  if ($bar -eq '') { $bar = $firstEdit }
 }
 $process = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + [int]$q.pid)
 if ($process) { $cmd = [string]$process.CommandLine }
-[Console]::Out.Write((@{ url = [string]$url; commandLine = $cmd } | ConvertTo-Json -Compress))
+[Console]::Out.Write((@{ page = [string]$page; bar = [string]$bar; commandLine = $cmd } | ConvertTo-Json -Compress))
 `;
 
 /**
@@ -306,8 +373,9 @@ const runScript = async (
 };
 
 const OriginAnswerSchema = z.object({
+  bar: z.string().max(4000).catch(""),
   commandLine: z.string().max(32_768).catch(""),
-  url: z.string().max(4000).catch(""),
+  page: z.string().max(4000).catch(""),
 });
 
 export interface WindowsOrigin {
@@ -316,6 +384,39 @@ export interface WindowsOrigin {
 }
 
 const NONE: WindowsOrigin = { document: null, url: null };
+
+/**
+ * What the script read, as a link's page and file: the page's own address
+ * first, then the address bar when it names its scheme; a local file the
+ * browser shows (a PDF) when it is one; else the file the app was opened with.
+ */
+export const originFrom = async (
+  answer: z.infer<typeof OriginAnswerSchema>,
+  title: string | null,
+  browser: boolean,
+  isFile: (file: string) => Promise<boolean> = isFileOnDisk
+): Promise<WindowsOrigin> => {
+  const url = browser
+    ? (reportedPage(answer.page) ?? reportedPage(answer.bar))
+    : null;
+
+  if (url !== null) {
+    return { document: null, url };
+  }
+
+  const shown = browser
+    ? (reportedFile(answer.page) ?? reportedFile(answer.bar))
+    : null;
+
+  if (shown !== null && (await isFile(shown))) {
+    return { document: shown, url: null };
+  }
+
+  return {
+    document: await commandLineDocument(answer.commandLine, title, isFile),
+    url: null,
+  };
+};
 
 /** The page a browser window shows and the file an app window was opened with; nothing where neither can be read. */
 export const readWindowsOrigin = async (window: {
@@ -338,16 +439,8 @@ export const readWindowsOrigin = async (window: {
 
   try {
     const answer = OriginAnswerSchema.parse(JSON.parse(output));
-    const url = browser ? addressBarPage(answer.url) : null;
 
-    return {
-      // A page is what a browser window reopens to; its command line names no file of the user's.
-      document:
-        url === null
-          ? await commandLineDocument(answer.commandLine, window.title)
-          : null,
-      url,
-    };
+    return await originFrom(answer, window.title, browser);
   } catch {
     return NONE;
   }
@@ -361,8 +454,8 @@ export interface OpenWindow {
 }
 
 /**
- * The open window a link was made from: the same app (its file, else its
- * name) and the same title, as the link keeps it.
+ * The open window a link was made from: the one window of the same app (its
+ * file, else its name) with the same title, as the link keeps it.
  */
 export const matchingWindow = <Listed extends OpenWindow>(
   listed: readonly Listed[],
@@ -372,20 +465,21 @@ export const matchingWindow = <Listed extends OpenWindow>(
     return null;
   }
 
-  return (
-    listed.find((window) => {
-      const sameApp =
-        link.appPath === null
-          ? link.app !== null && window.owner.name === link.app
-          : window.owner.path.toLowerCase() === link.appPath.toLowerCase();
+  const found = listed.filter((window) => {
+    const sameApp =
+      link.appPath === null
+        ? link.app !== null && window.owner.name === link.app
+        : window.owner.path.toLowerCase() === link.appPath.toLowerCase();
 
-      return (
-        sameApp &&
-        window.title.trim() !== "" &&
-        fitText(window.title.trim(), WINDOW_TITLE_MAX) === link.title
-      );
-    }) ?? null
-  );
+    return (
+      sameApp &&
+      window.title.trim() !== "" &&
+      fitText(window.title.trim(), WINDOW_TITLE_MAX) === link.title
+    );
+  });
+
+  // Two alike (the same file name in two folders) can't be told apart: the saved page or file is used instead.
+  return found.length === 1 ? (found[0] ?? null) : null;
 };
 
 /**

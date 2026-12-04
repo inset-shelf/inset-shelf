@@ -117,11 +117,12 @@ const Privacy = () => (
       </li>
       <li>
         <strong>Window links (Windows).</strong> When you link a window, the app
-        reads a browser window&apos;s address bar through Windows UI Automation,
-        and the command line of the window&apos;s program to find the file it
-        was opened with. Only the page address and file path are kept, with the
-        link. To reopen a linked window, the app looks for it among the open
-        windows by its program and title, and brings it to the front.
+        reads a browser window&apos;s page address through Windows UI
+        Automation, and the command line of the window&apos;s program to find
+        the file it was opened with. Only the page address and file path are
+        kept, with the link. To reopen a linked window, the app looks for it
+        among the open windows by its program and title, and brings it to the
+        front.
       </li>
       <li>
         <strong>Desktop and Documents folders (macOS).</strong> Only for
