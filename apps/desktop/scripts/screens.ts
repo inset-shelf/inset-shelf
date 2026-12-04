@@ -827,11 +827,11 @@ const onboardingView = (
   },
   permissions: [
     {
-      features: ["Double Shift"],
+      features: ["your capture shortcut"],
       id: "accessibility",
       listName: "Accessibility",
       purpose:
-        "Notices Double Shift and reads the page address of what you save.",
+        "Notices your capture shortcut and reads the page address of what you save.",
       state: rows.accessibility,
       title: "Accessibility",
     },
@@ -21194,7 +21194,10 @@ const SCENES: readonly Scene[] = [
       await firstProblem(page, [
         async (on) => await compact(on, 420),
         async (on) =>
-          await showsText(on, "Allow Accessibility to use Double Shift."),
+          await showsText(
+            on,
+            "Allow Accessibility to use your capture shortcut."
+          ),
       ]),
     data: { view: onboardingView("done", NOTHING_ALLOWED) },
     name: "onboarding-done-skipped",
