@@ -437,6 +437,7 @@ if (page === "shelf") {
       hide: () => {
         globalThis.__hides += 1;
       },
+      openChangelog: logged("openChangelog", nothing),
       copy: logged("copy", copied),
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),

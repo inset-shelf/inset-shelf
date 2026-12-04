@@ -2277,6 +2277,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
         <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
           <SearchBar
+            crowded={tutorial.whatsNew !== null}
             here={view.here}
             inputRef={searchRef}
             onChange={setQuery}
@@ -2296,6 +2297,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             <WhatsNewBadge
               act={actTutorial}
               onAllReleases={openChangelog}
+              returnFocusTo="shelf-menu"
               view={tutorial.whatsNew}
             />
           )}
@@ -2488,7 +2490,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
       <HintLayer act={actTutorial} view={tutorial} />
-      <Spotlight onDone={endWalk} run={tutorial.spotlight} />
+      <Spotlight
+        onDone={endWalk}
+        returnFocusTo="shelf-menu"
+        run={tutorial.spotlight}
+      />
       <ShelfToaster raised={!inDetails} />
       <Composer
         activeSectionId={doc.activeSectionId}

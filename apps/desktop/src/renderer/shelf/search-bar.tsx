@@ -168,7 +168,7 @@ const FilterMenu = ({
   );
 };
 
-/** The search field's own width, in px, from which the full placeholder fits beside the from-here chip. */
+/** The search field's own width, in px, from which the full placeholder fits beside the from-here chip or the What's new badge. */
 const ROOMY_FIELD = 330;
 
 /** Whether the field is that wide, read from the field itself: what else shares its row doesn't matter. */
@@ -245,6 +245,7 @@ export const DueSuggestions = ({
  * ↓ goes on to the results.
  */
 export const SearchBar = ({
+  crowded = false,
   here,
   inputRef,
   onChange,
@@ -260,10 +261,12 @@ export const SearchBar = ({
   readonly inputRef: RefObject<HTMLInputElement | null>;
   /** Recall: the open items from the window the shelf opened beside. */
   readonly here?: ShelfHere | null;
+  /** Something else shares the header, such as the What's new badge, and narrows the field. */
+  readonly crowded?: boolean;
 }) => {
   const chip = here !== null && here !== undefined && here.ids.length > 0;
   const field = useRef<HTMLDivElement>(null);
-  // Beside the from-here chip in a narrower field, the placeholder is one word, never cut.
+  // Beside the from-here chip or the badge in a narrower field, the placeholder is one word, never cut.
   const wide = useRoomy(field);
   const { due, here: fromHere } = parseSearch(query);
   const find = keysText(useShortcuts().find);
@@ -319,7 +322,9 @@ export const SearchBar = ({
             }
           }
         }}
-        placeholder={chip && !wide ? "Search" : "Search or due:today"}
+        placeholder={
+          (chip || crowded) && !wide ? "Search" : "Search or due:today"
+        }
         ref={inputRef}
         title={find === null ? "Search" : `Search (${find})`}
         type="text"

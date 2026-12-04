@@ -61,15 +61,16 @@ export const leavesRowAlone = (event: KeyboardEvent): boolean =>
   (event.key === "Backspace" || event.key === "Delete") &&
   isInlineControl(event.target);
 
-/** An open menu handles its own keys, typing included. */
-const inMenu = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest("[role=menu]") !== null;
+/** An open menu, popover or dialog handles its own keys, typing included: Return presses, ↓ scrolls, A is just a key. */
+const inLayer = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("[role=menu], [role=dialog], [role=alertdialog]") !== null;
 
 const actionFor = (
   event: KeyboardEvent,
   actions: ShelfKeyActions
 ): (() => void) | null => {
-  if (isTextField(event.target) || inMenu(event.target) || commandKey(event)) {
+  if (isTextField(event.target) || inLayer(event.target) || commandKey(event)) {
     return null;
   }
 

@@ -1103,6 +1103,16 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** 0.2.0 with seven new features: five show, the other two wait behind "+2 more". */
+const MANY_FEATURES_RELEASE = {
+  changes: Array.from({ length: 7 }, (_, index) => ({
+    kind: "feature",
+    text: `What feature ${index + 1} does.`,
+    title: `Feature ${index + 1}`,
+  })),
+  version: "0.2.0",
+};
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -1111,7 +1121,8 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several";
+  /** many: one release with more new features than the badge lists. */
+  readonly whatsNew?: "one" | "several" | "many";
 }) => {
   const done = options.done ?? 0;
 
@@ -1145,10 +1156,11 @@ const tutorialView = (options: {
       options.whatsNew === undefined
         ? null
         : {
-            releases:
-              options.whatsNew === "one"
-                ? WHATS_NEW_RELEASES.slice(0, 1)
-                : WHATS_NEW_RELEASES,
+            releases: {
+              many: [MANY_FEATURES_RELEASE],
+              one: WHATS_NEW_RELEASES.slice(0, 1),
+              several: WHATS_NEW_RELEASES,
+            }[options.whatsNew],
             title: "What’s new",
             tour: true,
           },
@@ -21253,11 +21265,16 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Escape closes the changes, which clears the badge, and leaves the shelf up.
+    // Escape closes the changes, which clears the badge, and leaves the shelf up, with focus on ⋯ in the badge's place.
     act: async (page) => {
-      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
       await page.waitForSelector("[role=dialog]");
       await page.keyboard.press("Escape");
+      // Main answers at once, so the badge goes while its changes are still on their way out.
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
+      );
       await page.waitForSelector("[role=dialog]", { state: "detached" });
     },
     check: async (page) => {
@@ -21269,9 +21286,15 @@ const SCENES: readonly Scene[] = [
         return `closing the changes must count them as seen (${asked.join(", ")})`;
       }
 
-      return (await hides(page)) === 0
+      if ((await hides(page)) !== 0) {
+        return "Escape must close the changes, not hide the shelf";
+      }
+
+      const label = await focusedLabel(page);
+
+      return label === "More"
         ? null
-        : "Escape must close the changes, not hide the shelf";
+        : `once the badge goes, focus must land on More, not ${label === "" ? "the page" : label}`;
     },
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
@@ -21322,6 +21345,163 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new-several",
+    page: "shelf",
+  },
+  {
+    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick.
+    act: async (page) => {
+      await page
+        .getByText("Check me off: click the circle or press Space", {
+          exact: true,
+        })
+        .click();
+      // From the keyboard, as a click elsewhere lets go of the pick.
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+    },
+    check: async (page) => {
+      const picked = await selectedRow(page);
+
+      for (const key of ["a", "ArrowDown"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one key after another.
+        await page.keyboard.press(key);
+      }
+
+      await page.waitForTimeout(300);
+
+      const archived = await archivedRows(page);
+      const stillPicked = await selectedRow(page);
+
+      if (archived.length > 0) {
+        return `A in the changes archived ${archived.join(", ")}`;
+      }
+
+      return picked !== null && stillPicked === picked
+        ? null
+        : `↓ in the changes moved the shelf's pick from ${picked ?? "nothing"} to ${stillPicked ?? "nothing"}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-keys",
+    page: "shelf",
+  },
+  {
+    // All Releases hands off to the Changelog: the changes close and count as seen, so the badge doesn't come back.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "All Releases" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "All Releases must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-all-releases",
+    page: "shelf",
+  },
+  {
+    // "+N more" hands off to the Changelog the same way.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "+2 more" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "+2 more must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "many" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-more",
+    page: "shelf",
+  },
+  {
+    // When the walk Show Me started ends, focus lands on ⋯: the badge it started from is gone.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+      await page.keyboard.press("Enter");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2, spotlight: 1 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]");
+      await page.keyboard.press("Escape");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]", {
+        state: "detached",
+      });
+    },
+    check: async (page) => {
+      const label = await focusedLabel(page);
+
+      return label === "More"
+        ? null
+        : `when the walk ends, focus must land on More, not ${label === "" ? "the page" : label}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-walk-focus",
+    page: "shelf",
+  },
+  {
+    // Beside the badge, the search field's placeholder is one word, never cut.
+    check: async (page) => {
+      const placeholder = await page
+        .getByRole("textbox", { name: "Search the shelf" })
+        .getAttribute("placeholder");
+
+      return placeholder === "Search"
+        ? null
+        : `beside the badge the placeholder must be "Search", not ${JSON.stringify(placeholder)}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-search",
     page: "shelf",
   },
   {
@@ -21654,7 +21834,7 @@ const SCENES: readonly Scene[] = [
 
       return label === "Back to the list"
         ? null
-        : `Got it must give focus back to the control that had it, not ${label ?? "the page"}`;
+        : `Got it must give focus back to the control that had it, not ${label === "" ? "the page" : label}`;
     },
     data: {
       tutorial: tutorialView({
