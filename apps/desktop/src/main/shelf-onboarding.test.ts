@@ -1,3 +1,7 @@
+import { CAPTURE_KEYS_STEP } from "@shared/contracts";
+import type { ActionResult, SetupCaptureKeys } from "@shared/contracts";
+import { changeShortcut, resolveShortcuts } from "@shared/keybindings";
+import type { ShortcutOverrides } from "@shared/keybindings";
 import type { Settings } from "electron";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -9,6 +13,7 @@ import {
   createShelfSetup,
   SHELF_HANDOFF,
   SHELF_PERMISSIONS,
+  SHELF_STEPS,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
 
@@ -50,17 +55,40 @@ const fakeSystem = (initial: {
   return { app, written };
 };
 
-/** Setup as the app wires it, beside the Settings window's own reading of the login item. */
+/** Setup as the app wires it: Settings' reading of the login item, and Keyboard Shortcuts' saved keys and checks. */
 const setUp = (
   platform: Platform,
-  system = fakeSystem({ registered: false })
+  options: {
+    readonly system?: ReturnType<typeof fakeSystem>;
+    readonly shortcuts?: ShortcutOverrides;
+    readonly listening?: boolean;
+  } = {}
 ) => {
+  const system = options.system ?? fakeSystem({ registered: false });
+  const mac = platform === "darwin";
+  let shortcuts = options.shortcuts ?? {};
+  let listening = options.listening ?? true;
+  let onPage = true;
   let changes = 0;
 
   const setup = createShelfSetup({
+    captureKeys: () => resolveShortcuts(shortcuts, mac).captureSelection,
+    listening: () => listening,
     loginItem: createLoginItem(system.app, platform),
+    onCaptureKeysPage: () => onPage,
     onChange: () => {
       changes += 1;
+    },
+    saveCaptureKeys: async (keys: SetupCaptureKeys): Promise<ActionResult> => {
+      const change = changeShortcut(shortcuts, "captureSelection", keys, mac);
+
+      if (!change.ok) {
+        return { message: change.message, ok: false };
+      }
+
+      ({ overrides: shortcuts } = change);
+
+      return await Promise.resolve({ ok: true });
     },
   });
 
@@ -68,8 +96,16 @@ const setUp = (
 
   return {
     changes: () => changes,
+    /** The setup window is in front on the capture keys page (true), or not. */
+    onPage: (on: boolean) => {
+      onPage = on;
+    },
     settingsShows: () => settings.opensAtLogin(),
+    setListening: (on: boolean) => {
+      listening = on;
+    },
     setup,
+    shortcuts: () => shortcuts,
     written: system.written,
   };
 };
@@ -91,6 +127,7 @@ const firstRun = (platform: Platform) => {
     onEnded: () => {},
     onView: () => {},
     osMajor: 26,
+    appSteps: SHELF_STEPS,
     outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: () => {},
@@ -117,7 +154,7 @@ describe(createShelfSetup, () => {
     (platform) => {
       const { changes, settingsShows, setup } = setUp(platform);
 
-      expect(setup.view()).toStrictEqual({ openAtLogin: false });
+      expect(setup.view().openAtLogin).toBeFalsy();
 
       setup.setOpenAtLogin(true);
 
@@ -137,12 +174,11 @@ describe(createShelfSetup, () => {
   );
 
   it("shows Off on Windows for an entry Startup apps turned off, and On once turned on again", () => {
-    const { settingsShows, setup } = setUp(
-      "win32",
-      fakeSystem({ approved: false, registered: true })
-    );
+    const { settingsShows, setup } = setUp("win32", {
+      system: fakeSystem({ approved: false, registered: true }),
+    });
 
-    expect(setup.view()).toStrictEqual({ openAtLogin: false });
+    expect(setup.view().openAtLogin).toBeFalsy();
 
     setup.setOpenAtLogin(true);
 
@@ -153,18 +189,28 @@ describe(createShelfSetup, () => {
   });
 
   it.each(PLATFORMS)(
-    "keeps an earlier choice on %s when setup is skipped, finished or opened again",
+    "keeps earlier choices on %s when setup is skipped, finished or opened again",
     async (platform) => {
-      const { settingsShows, setup, written } = setUp(
-        platform,
-        fakeSystem({ registered: true })
-      );
+      const earlier = { captureSelection: "DoubleAlt" };
+
+      const { settingsShows, setup, shortcuts, written } = setUp(platform, {
+        shortcuts: earlier,
+        system: fakeSystem({ registered: true }),
+      });
 
       const onboarding = firstRun(platform);
 
       await expect(onboarding.launch()).resolves.toBeTruthy();
-      expect(setup.view()).toStrictEqual({ openAtLogin: true });
+      expect(setup.view()).toMatchObject({
+        captureKeys: "DoubleAlt",
+        openAtLogin: true,
+      });
 
+      onboarding.next();
+      expect(onboarding.view().step).toStrictEqual({
+        id: CAPTURE_KEYS_STEP,
+        kind: "app",
+      });
       onboarding.skip();
       // Set Up Permissions… on macOS comes back to the flow; elsewhere it stays closed.
       onboarding.open();
@@ -175,10 +221,17 @@ describe(createShelfSetup, () => {
 
       expect({
         setup: setup.view(),
+        shortcuts: shortcuts(),
         shows: settingsShows(),
         written,
       }).toStrictEqual({
-        setup: { openAtLogin: true },
+        setup: {
+          captureKeys: "DoubleAlt",
+          captureReady: true,
+          openAtLogin: true,
+          practiced: 0,
+        },
+        shortcuts: earlier,
         shows: true,
         written: [],
       });
@@ -189,12 +242,126 @@ describe(createShelfSetup, () => {
     "shows a choice made in Settings, as the system has it, on %s",
     (platform) => {
       const system = fakeSystem({ registered: false });
-      const { setup } = setUp(platform, system);
+      const { setup } = setUp(platform, { system });
 
       // Settings' switch, through its own reading of the login item.
       createLoginItem(system.app, platform).setOpensAtLogin(true);
 
-      expect(setup.view()).toStrictEqual({ openAtLogin: true });
+      expect(setup.view().openAtLogin).toBeTruthy();
     }
   );
+
+  it.each(PLATFORMS)(
+    "keeps Double Shift until other keys are chosen, and saves them as Keyboard Shortcuts does on %s",
+    async (platform) => {
+      const { setup, shortcuts } = setUp(platform);
+
+      expect(setup.view().captureKeys).toBe("DoubleShift");
+
+      await expect(
+        setup.chooseCaptureKeys("DoubleControl")
+      ).resolves.toStrictEqual({
+        ok: true,
+      });
+      expect([setup.view().captureKeys, shortcuts()]).toStrictEqual([
+        "DoubleControl",
+        { captureSelection: "DoubleControl" },
+      ]);
+
+      await setup.chooseCaptureKeys("DoubleAlt");
+      await setup.chooseCaptureKeys("DoubleShift");
+
+      // The default is kept as no change at all.
+      expect([setup.view().captureKeys, shortcuts()]).toStrictEqual([
+        "DoubleShift",
+        {},
+      ]);
+    }
+  );
+
+  it.each([
+    ["darwin", "⌃ ⌃ is already used by Show or hide the shelf."],
+    ["win32", "Ctrl Ctrl is already used by Show or hide the shelf."],
+  ] as const)(
+    "refuses keys another shortcut has on %s, and keeps the ones before",
+    async (platform, message) => {
+      const earlier = { toggleShelf: "DoubleControl" };
+      const { setup, shortcuts } = setUp(platform, { shortcuts: earlier });
+
+      await expect(
+        setup.chooseCaptureKeys("DoubleControl")
+      ).resolves.toStrictEqual({
+        message,
+        ok: false,
+      });
+      expect([setup.view().captureKeys, shortcuts()]).toStrictEqual([
+        "DoubleShift",
+        earlier,
+      ]);
+    }
+  );
+
+  it("catches the capture keys while the practice field has focus on the page, and nothing else", () => {
+    const { onPage, setup } = setUp("win32");
+
+    // Before practice, as in setup opened again after a quit: capture as usual.
+    expect(setup.catchCapture()).toBeFalsy();
+
+    setup.practice(true);
+
+    expect([setup.catchCapture(), setup.catchCapture()]).toStrictEqual([
+      true,
+      true,
+    ]);
+    expect(setup.view().practiced).toBe(2);
+
+    // Another window in front, or setup closed or on another page: capture works again at once.
+    onPage(false);
+
+    expect(setup.catchCapture()).toBeFalsy();
+
+    onPage(true);
+    setup.practice(false);
+
+    expect([setup.catchCapture(), setup.view().practiced]).toStrictEqual([
+      false,
+      2,
+    ]);
+  });
+
+  it("starts practice over when other keys are chosen, and not when they are refused", async () => {
+    const { setup } = setUp("darwin", {
+      shortcuts: { toggleShelf: "DoubleAlt" },
+    });
+
+    setup.practice(true);
+    setup.catchCapture();
+    await setup.chooseCaptureKeys("DoubleAlt");
+
+    expect(setup.view().practiced).toBe(1);
+
+    await setup.chooseCaptureKeys("DoubleControl");
+
+    expect(setup.view().practiced).toBe(0);
+  });
+
+  it("says a double tap can't fire on macOS until Accessibility is allowed, and other keys can", () => {
+    const { setListening, setup } = setUp("darwin", { listening: false });
+
+    expect(setup.view().captureReady).toBeFalsy();
+
+    setListening(true);
+
+    expect(setup.view().captureReady).toBeTruthy();
+
+    const other = setUp("darwin", {
+      listening: false,
+      shortcuts: { captureSelection: "Control+Alt+Space" },
+    });
+
+    expect(other.setup.view()).toMatchObject({
+      captureKeys: "Control+Alt+Space",
+      captureReady: true,
+    });
+  });
 });

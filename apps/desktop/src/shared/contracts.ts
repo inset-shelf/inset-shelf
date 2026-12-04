@@ -937,9 +937,27 @@ export const pickerContract = defineContract({
 
 export type PickerContract = typeof pickerContract;
 
+/** Setup's own page after Allow access, by its step id: the capture keys. */
+export const CAPTURE_KEYS_STEP = "captureKeys";
+
+/** The capture keys setup offers: Double Shift, or Double Ctrl or Double Alt (⌥) where another app answers to it. */
+export const SetupCaptureKeysSchema = z.enum([
+  "DoubleShift",
+  "DoubleControl",
+  "DoubleAlt",
+]);
+
+export type SetupCaptureKeys = z.output<typeof SetupCaptureKeysSchema>;
+
 /** Inset Shelf's own choices in setup, read from the system each time, as Settings reads them. */
 export interface SetupView {
   readonly openAtLogin: boolean;
+  /** Save the selection's keys, as Keyboard Shortcuts has them: a double tap such as "DoubleShift", other keys, or null. */
+  readonly captureKeys: string | null;
+  /** The keys can fire now: a double tap needs Accessibility on macOS. */
+  readonly captureReady: boolean;
+  /** How often the practice field caught the keys since they were chosen. */
+  readonly practiced: number;
 }
 
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */
@@ -951,6 +969,8 @@ export const onboardingContract = defineContract({
     allow: send(PermissionIdSchema),
     /** Back, or ←. */
     back: send(z.void()),
+    /** The capture keys page: saved through Keyboard Shortcuts' checks, or refused with why. */
+    chooseCaptureKeys: invoke(SetupCaptureKeysSchema, out<ActionResult>()),
     /** Done's buttons: start using the app, or start with the walkthrough. */
     finish: send(HandOffChoiceSchema),
     /** The page's height, so the window fits it without empty space. */
@@ -959,6 +979,8 @@ export const onboardingContract = defineContract({
     getView: invoke(z.void(), out<OnboardingView>()),
     /** Get Started, Continue, →, or Not now on Allow access. */
     next: send(z.void()),
+    /** The practice field has focus: the capture keys are caught there, and nothing is saved. */
+    practice: send(z.boolean()),
     /** Reopen to finish, for Screen Recording. */
     reopen: send(z.void()),
     /** Done's Open at Login switch: the login item Settings changes too. */

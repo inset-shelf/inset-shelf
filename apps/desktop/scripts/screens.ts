@@ -861,6 +861,26 @@ const windowsOnboardingView = (current: "welcome" | "done") => ({
   tile: null,
 });
 
+/** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
+const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
+
+const captureKeysView = (platform: Platform) => {
+  const before =
+    platform === "macos"
+      ? onboardingView("welcome", ALL_ALLOWED)
+      : windowsOnboardingView("welcome");
+
+  return {
+    ...before,
+    step: CAPTURE_KEYS_PAGE,
+    steps: [
+      ...before.steps.filter((each) => each.kind !== "done"),
+      CAPTURE_KEYS_PAGE,
+      { kind: "done" },
+    ],
+  };
+};
+
 const PageHeightSchema = z.number();
 
 /** The window takes the page's height: so does the shot, which then shows what the user sees. */
@@ -21239,6 +21259,120 @@ const SCENES: readonly Scene[] = [
     name: "onboarding-done-open-at-login-click",
     page: "onboarding",
     platforms: ["windows"],
+  },
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    act: async (page) => {
+      await page
+        .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+        .click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 520),
+        async (on) =>
+          await dotsMatch(
+            on,
+            platform === "macos" ? 4 : 3,
+            platform === "macos" ? "Step 3 of 4" : "Step 2 of 3"
+          ),
+        async (on) => await shows(on, "button", "Continue"),
+        async (on) =>
+          (await on.getByRole("button", { name: "Not now" }).count()) === 0
+            ? null
+            : "the capture keys page must offer Continue only: its choice is already made",
+        async (on) =>
+          (await on
+            .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+            .isChecked())
+            ? null
+            : "the chosen keys must show as chosen once main saves them",
+        async (on) =>
+          (await on
+            .getByText(/Search Everywhere in IntelliJ IDEA/u)
+            .isVisible())
+            ? null
+            : "the page must name IntelliJ IDEA's Search Everywhere",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "DoubleControl", call: "chooseCaptureKeys" },
+          ])
+            ? null
+            : `a choice must go to main as it is made (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: captureKeysView(platform) },
+    name: "onboarding-capture-keys",
+    page: "onboarding",
+    platforms: [platform],
+  })),
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Practice field" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "Inset Shelf noticed ⇧ ⇧. Nothing was saved."),
+        async (on) =>
+          (await on.getByPlaceholder("Now tap ⇧ twice.").isVisible())
+            ? null
+            : "the focused practice field must say what to do",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [{ arg: true, call: "practice" }])
+            ? null
+            : `focusing the practice field must start practice, and nothing else (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { setup: { practiced: 1 }, view: captureKeysView("macos") },
+    name: "onboarding-capture-keys-practiced",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("radio", { name: /^Double Ctrl/u }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("alert").textContent()) ===
+          "Ctrl Ctrl is already used by Show or hide the shelf."
+            ? null
+            : "a refused choice must say why",
+        async (on) =>
+          (await on.getByRole("radio", { name: /^Double Shift/u }).isChecked())
+            ? null
+            : "a refused choice must leave the keys as they were",
+      ]),
+    data: {
+      captureRefused: "Ctrl Ctrl is already used by Show or hide the shelf.",
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-refused",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Allow Accessibility" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "⇧ ⇧ works once Inset Shelf has Accessibility."),
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Practice field" })
+            .count()) === 0
+            ? null
+            : "without Accessibility there is nothing to practice",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "accessibility", call: "allow" },
+          ])
+            ? null
+            : "Allow Accessibility must ask main for it",
+      ]),
+    data: { setup: { captureReady: false }, view: captureKeysView("macos") },
+    name: "onboarding-capture-keys-no-accessibility",
+    page: "onboarding",
   },
   {
     // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.

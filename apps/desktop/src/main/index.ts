@@ -13,6 +13,7 @@ import type { CaptureDetails } from "@shared/capture-details";
 import type { CodePlace } from "@shared/code-place";
 import {
   archiveContract,
+  CAPTURE_KEYS_STEP,
   captureContract,
   changelogContract,
   drawingContract,
@@ -239,6 +240,7 @@ import {
   createShelfSetup,
   osMajor,
   SHELF_PERMISSIONS,
+  SHELF_STEPS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
@@ -2498,6 +2500,13 @@ const start = async (): Promise<void> => {
     {
       captureSelection: () => {
         e2eLog("captureKeys");
+
+        // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
+        if (setup.catchCapture()) {
+          // Practice on setup's capture keys page: nothing is copied or saved.
+          return;
+        }
+
         void (async () => {
           await keyMonitor.released(1000);
           await onDoubleTap();
@@ -2629,6 +2638,9 @@ const start = async (): Promise<void> => {
 
   let keysRunning = false;
 
+  // Set once the onboarding's IPC server exists: the poll below starts the keys before it does.
+  let showSetup: () => void = ignore;
+
   /** Double Shift starts once Accessibility is granted. */
   const startKeys = (): void => {
     if (keysRunning || !permissions.granted("accessibility")) {
@@ -2640,6 +2652,8 @@ const start = async (): Promise<void> => {
 
     if (keysRunning) {
       e2eLog("keysReady");
+      // The capture keys page can offer practice now.
+      showSetup();
     }
   };
 
@@ -3206,19 +3220,42 @@ const start = async (): Promise<void> => {
 
   const loginItem = createLoginItem(app, process.platform);
 
-  // Open at Login on setup's Done and in Settings: one login item, and both windows show each change.
+  // Setup's own choices. Open at Login is one login item with Settings, and both windows show each change.
   const setup = createShelfSetup({
+    captureKeys: () => currentShortcuts().captureSelection,
+    listening: () => keysRunning,
     loginItem,
+    onCaptureKeysPage: () => {
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      if (!onboardingWindow.isFocused() || !onboarding.isOpen()) {
+        return false;
+      }
+
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      const { step } = onboarding.view();
+
+      return step.kind === "app" && step.id === CAPTURE_KEYS_STEP;
+    },
     onChange: () => {
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       onboardingServer.emit("setup", setup.view());
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       settingsServer.emit("view", settingsView());
     },
+    saveCaptureKeys: async (keys) =>
+      await saveShortcuts(
+        changeShortcut(
+          settings.current().shortcuts,
+          "captureSelection",
+          keys,
+          isMac
+        )
+      ),
   });
 
   const onboarding = createOnboarding({
     appName: PRODUCT_NAME,
+    appSteps: SHELF_STEPS,
     checks: permissions,
     mac: isMac,
     handOff: SHELF_HANDOFF,
@@ -3243,7 +3280,7 @@ const start = async (): Promise<void> => {
       showOnboardingView(view);
     },
     osMajor: macVersion,
-    // Windows gets setup too, with nothing to allow: Done offers Open at Login.
+    // Windows gets setup too, with nothing to allow.
     outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: (on) => {
@@ -3306,11 +3343,13 @@ const start = async (): Promise<void> => {
     {
       allow: onboarding.allow,
       back: onboarding.back,
+      chooseCaptureKeys: setup.chooseCaptureKeys,
       finish: onboarding.finish,
       fitHeight: onboardingWindow.fitHeight,
       getSetup: setup.view,
       getView: onboarding.view,
       next: onboarding.next,
+      practice: setup.practice,
       reopen: () => {
         void onboarding.reopen();
       },
@@ -3328,6 +3367,10 @@ const start = async (): Promise<void> => {
 
   showOnboardingView = (view) => {
     onboardingServer.emit("view", view);
+  };
+
+  showSetup = () => {
+    onboardingServer.emit("setup", setup.view());
   };
 
   const drawingServer = serveContract(
@@ -4925,6 +4968,7 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshFloatingViews();
     shelfServer.emit("shortcuts", shortcutsView());
+    showSetup();
   };
 
   updater.subscribe((next, previous) => {

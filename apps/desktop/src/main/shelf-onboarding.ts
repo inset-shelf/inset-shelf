@@ -1,4 +1,10 @@
-import type { SetupView } from "@shared/contracts";
+import { CAPTURE_KEYS_STEP } from "@shared/contracts";
+import type {
+  ActionResult,
+  SetupCaptureKeys,
+  SetupView,
+} from "@shared/contracts";
+import { tapOf } from "@shared/keybindings";
 import type { HandOff } from "@shared/onboarding";
 
 import type { LoginItem } from "./login-item";
@@ -43,9 +49,21 @@ export const osMajor = (version: string): number => {
   return Number.isFinite(major) ? major : 0;
 };
 
+/** Setup's own pages, after Allow access: the capture keys, and a field to practice them. */
+export const SHELF_STEPS = [CAPTURE_KEYS_STEP];
+
 export interface ShelfSetup {
   readonly view: () => SetupView;
   readonly setOpenAtLogin: (on: boolean) => void;
+  readonly chooseCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
+  /** The practice field gained (true) or lost focus. */
+  readonly practice: (on: boolean) => void;
+  /**
+   * The capture keys fired. True when the practice field caught them, so
+   * nothing is copied or saved. Read as they fire: once setup leaves the
+   * page or the window, capture works again.
+   */
+  readonly catchCapture: () => boolean;
 }
 
 /**
@@ -56,12 +74,60 @@ export interface ShelfSetup {
 export const createShelfSetup = (deps: {
   /** The login item Settings › Open at Login reads and changes. */
   readonly loginItem: LoginItem;
+  /** Save the selection's keys, as Keyboard Shortcuts has them now. */
+  readonly captureKeys: () => string | null;
+  /** Keyboard Shortcuts' own save, with its checks: the keys may be refused. */
+  readonly saveCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
+  /** The key monitor runs, so a double tap can fire. */
+  readonly listening: () => boolean;
+  /** The setup window is in front, on the capture keys page. */
+  readonly onCaptureKeysPage: () => boolean;
   /** A choice changed: setup and Settings show it. */
   readonly onChange: () => void;
-}): ShelfSetup => ({
-  setOpenAtLogin: (on) => {
-    deps.loginItem.setOpensAtLogin(on);
-    deps.onChange();
-  },
-  view: () => ({ openAtLogin: deps.loginItem.opensAtLogin() }),
-});
+}): ShelfSetup => {
+  let practicing = false;
+  let practiced = 0;
+
+  return {
+    catchCapture: () => {
+      if (!practicing || !deps.onCaptureKeysPage()) {
+        return false;
+      }
+
+      practiced += 1;
+      deps.onChange();
+
+      return true;
+    },
+    chooseCaptureKeys: async (keys) => {
+      const result = await deps.saveCaptureKeys(keys);
+
+      if (result.ok) {
+        practiced = 0;
+        deps.onChange();
+      }
+
+      return result;
+    },
+    practice: (on) => {
+      practicing = on;
+    },
+    setOpenAtLogin: (on) => {
+      deps.loginItem.setOpensAtLogin(on);
+      deps.onChange();
+    },
+    view: () => {
+      const captureKeys = deps.captureKeys();
+
+      return {
+        captureKeys,
+        // Other keys are registered with the system, which needs no monitor.
+        captureReady:
+          captureKeys !== null &&
+          (tapOf(captureKeys) === null || deps.listening()),
+        openAtLogin: deps.loginItem.opensAtLogin(),
+        practiced,
+      };
+    },
+  };
+};
