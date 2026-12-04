@@ -949,13 +949,19 @@ export const SetupCaptureKeysSchema = z.enum([
 
 export type SetupCaptureKeys = z.output<typeof SetupCaptureKeysSchema>;
 
+/**
+ * Whether the capture keys can fire now: a double tap waits for
+ * Accessibility on macOS, and keys another app holds, or a key monitor that
+ * failed to start, are unavailable.
+ */
+export type SetupCapture = "ready" | "needsAccessibility" | "unavailable";
+
 /** Inset Shelf's own choices in setup, read from the system each time, as Settings reads them. */
 export interface SetupView {
   readonly openAtLogin: boolean;
   /** Save the selection's keys, as Keyboard Shortcuts has them: a double tap such as "DoubleShift", other keys, or null. */
   readonly captureKeys: string | null;
-  /** The keys can fire now: a double tap needs Accessibility on macOS. */
-  readonly captureReady: boolean;
+  readonly capture: SetupCapture;
   /** How often the practice field caught the keys since they were chosen. */
   readonly practiced: number;
 }

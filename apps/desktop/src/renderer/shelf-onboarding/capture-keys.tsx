@@ -30,6 +30,9 @@ const howToPress = (keys: string): string => {
     : `tap ${text.split(" ")[0] ?? text} twice`;
 };
 
+const NOTE =
+  "border-foreground/10 bg-background/40 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm";
+
 const ROW =
   "flex min-h-10 items-center gap-3 px-3 py-2 text-sm has-[input:focus-visible]:bg-foreground/5";
 
@@ -107,7 +110,7 @@ export const CaptureKeys = ({
       )}
       {keys === null ? null : (
         <div className="flex flex-col gap-1.5">
-          {setup.captureReady ? (
+          {setup.capture === "ready" ? (
             <>
               <Input
                 aria-label="Practice field"
@@ -134,8 +137,9 @@ export const CaptureKeys = ({
                 whether another app answers to them too.
               </p>
             </>
-          ) : (
-            <div className="border-foreground/10 bg-background/40 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm">
+          ) : null}
+          {setup.capture === "needsAccessibility" ? (
+            <div className={NOTE}>
               <p>
                 {bindingText(keys, isMac)} works once Inset Shelf has
                 Accessibility.
@@ -144,7 +148,14 @@ export const CaptureKeys = ({
                 Allow Accessibility
               </Button>
             </div>
-          )}
+          ) : null}
+          {setup.capture === "unavailable" ? (
+            <output className={NOTE}>
+              {bindingText(keys, isMac)} isn’t available right now. Choose other
+              keys above, or set your own in Keyboard Shortcuts (
+              {isMac ? "⌘/" : "Ctrl+/"}).
+            </output>
+          ) : null}
         </div>
       )}
     </>

@@ -2637,6 +2637,8 @@ const start = async (): Promise<void> => {
   recall.sync();
 
   let keysRunning = false;
+  // The monitor was started and didn't run: the native hook failed.
+  let keysFailed = false;
 
   // Set once the onboarding's IPC server exists: the poll below starts the keys before it does.
   let showSetup: () => void = ignore;
@@ -2648,6 +2650,7 @@ const start = async (): Promise<void> => {
     }
 
     keysRunning = keyMonitor.start();
+    keysFailed = !keysRunning;
     controller.setStatus({ keys: keyPermission(keysRunning, true) });
 
     if (keysRunning) {
@@ -3223,7 +3226,13 @@ const start = async (): Promise<void> => {
   // Setup's own choices. Open at Login is one login item with Settings, and both windows show each change.
   const setup = createShelfSetup({
     captureKeys: () => currentShortcuts().captureSelection,
-    listening: () => keysRunning,
+    keyMonitor: () => {
+      if (keysRunning) {
+        return "running";
+      }
+
+      return keysFailed ? "failed" : "waiting";
+    },
     loginItem,
     onCaptureKeysPage: () => {
       // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
@@ -3236,12 +3245,14 @@ const start = async (): Promise<void> => {
 
       return step.kind === "app" && step.id === CAPTURE_KEYS_STEP;
     },
+    onLeave: onboardingWindow.onLeave,
     onChange: () => {
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       onboardingServer.emit("setup", setup.view());
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       settingsServer.emit("view", settingsView());
     },
+    registered: () => !globalKeys.unavailable().includes("captureSelection"),
     saveCaptureKeys: async (keys) =>
       await saveShortcuts(
         changeShortcut(
@@ -3277,6 +3288,7 @@ const start = async (): Promise<void> => {
       startScreenshots();
     },
     onView: (view) => {
+      setup.pageShown(view.step);
       showOnboardingView(view);
     },
     osMajor: macVersion,

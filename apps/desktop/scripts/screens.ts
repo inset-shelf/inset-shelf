@@ -21370,9 +21370,41 @@ const SCENES: readonly Scene[] = [
             ? null
             : "Allow Accessibility must ask main for it",
       ]),
-    data: { setup: { captureReady: false }, view: captureKeysView("macos") },
+    data: {
+      setup: { capture: "needsAccessibility" },
+      view: captureKeysView("macos"),
+    },
     name: "onboarding-capture-keys-no-accessibility",
     page: "onboarding",
+  },
+  {
+    // Own keys another app took before Inset Shelf started: nothing to practice, and no Accessibility to ask for.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("status")
+            .filter({ hasText: "isn’t available right now" })
+            .textContent()) ===
+          "Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts (Ctrl+/)."
+            ? null
+            : "unavailable keys must say so and how to pick others",
+        async (on) =>
+          (await on.getByRole("textbox", { name: "Practice field" }).count()) +
+            (await on
+              .getByRole("button", { name: "Allow Accessibility" })
+              .count()) ===
+          0
+            ? null
+            : "unavailable keys offer no practice field and no Allow Accessibility",
+      ]),
+    data: {
+      setup: { capture: "unavailable", captureKeys: "Control+Alt+Space" },
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-unavailable",
+    page: "onboarding",
+    platforms: ["windows"],
   },
   {
     // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.

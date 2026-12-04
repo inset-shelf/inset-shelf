@@ -5,12 +5,13 @@ import { CAPTURE_KEYS_STEP } from "@shared/contracts";
 import type {
   ActionResult,
   OnboardingContract,
+  SetupCapture,
   SetupCaptureKeys,
   SetupView,
 } from "@shared/contracts";
 import type { Handlers } from "@shared/ipc";
 import { tapOf } from "@shared/keybindings";
-import type { HandOff } from "@shared/onboarding";
+import type { HandOff, OnboardingStep } from "@shared/onboarding";
 
 import type { LoginItem } from "./login-item";
 import type { Onboarding, PermissionEntry } from "./permissions/onboarding";
@@ -102,7 +103,12 @@ export interface ShelfSetup {
    * page or the window, capture works again.
    */
   readonly catchCapture: () => boolean;
+  /** Setup shows this page: practice ends on any other. */
+  readonly pageShown: (step: OnboardingStep) => void;
 }
+
+/** The key monitor that hears double taps: running, waiting for macOS Accessibility, or failed to start. */
+export type KeyMonitorState = "running" | "waiting" | "failed";
 
 /**
  * Inset Shelf's own choices in setup, on macOS and Windows. Each shows the
@@ -116,23 +122,51 @@ export const createShelfSetup = (deps: {
   readonly captureKeys: () => string | null;
   /** Keyboard Shortcuts' own save, with its checks: the keys may be refused. */
   readonly saveCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
-  /** The key monitor runs, so a double tap can fire. */
-  readonly listening: () => boolean;
+  readonly keyMonitor: () => KeyMonitorState;
+  /** The system took the selection's key combination; false when another app holds it. */
+  readonly registered: () => boolean;
   /** The setup window is in front, on the capture keys page. */
   readonly onCaptureKeysPage: () => boolean;
+  /** The page lost the keyboard or went away: the window's blur or hide, a reload, or a crashed renderer. */
+  readonly onLeave: (listener: () => void) => void;
   /** A choice changed: setup and Settings show it. */
   readonly onChange: () => void;
 }): ShelfSetup => {
   let practicing = false;
-  let practiced = 0;
+  // The keys the practice field caught, and how often: a change of keys elsewhere doesn't count as noticed.
+  let caught: { readonly keys: string; readonly count: number } | null = null;
+
+  deps.onLeave(() => {
+    practicing = false;
+  });
+
+  const capture = (keys: string | null): SetupCapture => {
+    if (keys === null) {
+      return "unavailable";
+    }
+
+    if (tapOf(keys) === null) {
+      return deps.registered() ? "ready" : "unavailable";
+    }
+
+    const monitor = deps.keyMonitor();
+
+    if (monitor === "running") {
+      return "ready";
+    }
+
+    return monitor === "waiting" ? "needsAccessibility" : "unavailable";
+  };
 
   return {
     catchCapture: () => {
-      if (!practicing || !deps.onCaptureKeysPage()) {
+      const keys = deps.captureKeys();
+
+      if (!practicing || keys === null || !deps.onCaptureKeysPage()) {
         return false;
       }
 
-      practiced += 1;
+      caught = { count: caught?.keys === keys ? caught.count + 1 : 1, keys };
       deps.onChange();
 
       return true;
@@ -141,14 +175,20 @@ export const createShelfSetup = (deps: {
       const result = await deps.saveCaptureKeys(keys);
 
       if (result.ok) {
-        practiced = 0;
+        caught = null;
         deps.onChange();
       }
 
       return result;
     },
+    pageShown: (step) => {
+      if (step.kind !== "app" || step.id !== CAPTURE_KEYS_STEP) {
+        practicing = false;
+      }
+    },
     practice: (on) => {
-      practicing = on;
+      // A focus that arrives after the page or window was left doesn't count.
+      practicing = on && deps.onCaptureKeysPage();
     },
     setOpenAtLogin: (on) => {
       deps.loginItem.setOpensAtLogin(on);
@@ -158,13 +198,10 @@ export const createShelfSetup = (deps: {
       const captureKeys = deps.captureKeys();
 
       return {
+        capture: capture(captureKeys),
         captureKeys,
-        // Other keys are registered with the system, which needs no monitor.
-        captureReady:
-          captureKeys !== null &&
-          (tapOf(captureKeys) === null || deps.listening()),
         openAtLogin: deps.loginItem.opensAtLogin(),
-        practiced,
+        practiced: caught?.keys === captureKeys ? caught.count : 0,
       };
     },
   };

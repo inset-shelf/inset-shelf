@@ -31,7 +31,7 @@ import {
   SHELF_TAGLINE,
   shelfOnboardingHandlers,
 } from "./shelf-onboarding";
-import type { ShelfSetup } from "./shelf-onboarding";
+import type { KeyMonitorState, ShelfSetup } from "./shelf-onboarding";
 import { nodeStoreFs } from "./shelf-store";
 
 type Platform = "darwin" | "win32";
@@ -78,24 +78,30 @@ const setUp = (
   options: {
     readonly system?: ReturnType<typeof fakeSystem>;
     readonly shortcuts?: ShortcutOverrides;
-    readonly listening?: boolean;
+    readonly keyMonitor?: KeyMonitorState;
+    readonly registered?: boolean;
   } = {}
 ) => {
   const system = options.system ?? fakeSystem({ registered: false });
   const mac = platform === "darwin";
   let shortcuts = options.shortcuts ?? {};
-  let listening = options.listening ?? true;
+  const keyMonitor = options.keyMonitor ?? "running";
   let onPage = true;
   let changes = 0;
+  const leave: (() => void)[] = [];
 
   const setup = createShelfSetup({
     captureKeys: () => resolveShortcuts(shortcuts, mac).captureSelection,
-    listening: () => listening,
+    keyMonitor: () => keyMonitor,
     loginItem: createLoginItem(system.app, platform),
     onCaptureKeysPage: () => onPage,
     onChange: () => {
       changes += 1;
     },
+    onLeave: (listener) => {
+      leave.push(listener);
+    },
+    registered: () => options.registered ?? true,
     saveCaptureKeys: async (keys: SetupCaptureKeys): Promise<ActionResult> => {
       const change = changeShortcut(shortcuts, "captureSelection", keys, mac);
 
@@ -113,14 +119,21 @@ const setUp = (
 
   return {
     changes: () => changes,
+    /** Keyboard Shortcuts saves other keys while setup is open. */
+    changeShortcuts: (next: ShortcutOverrides) => {
+      shortcuts = next;
+    },
+    /** The setup window lost the keyboard, or its page went away. */
+    leave: () => {
+      for (const listener of leave) {
+        listener();
+      }
+    },
     /** The setup window is in front on the capture keys page (true), or not. */
     onPage: (on: boolean) => {
       onPage = on;
     },
     settingsShows: () => settings.opensAtLogin(),
-    setListening: (on: boolean) => {
-      listening = on;
-    },
     setup,
     shortcuts: () => shortcuts,
     written: system.written,
@@ -262,7 +275,7 @@ describe(createShelfSetup, () => {
       await store.write(record("active", WELCOME));
       const resumed = served(platform, setup, store);
 
-      await expect(resumed.onboarding.launch()).resolves.toBeTruthy();
+      await resumed.onboarding.launch();
       resumed.handlers.next();
       resumed.handlers.next();
       expect(resumed.onboarding.view().step).toStrictEqual({ kind: "done" });
@@ -282,8 +295,8 @@ describe(createShelfSetup, () => {
       }).toStrictEqual({
         saved: "finished",
         setup: {
+          capture: "ready",
           captureKeys: "DoubleAlt",
-          captureReady: true,
           openAtLogin: true,
           practiced: 0,
         },
@@ -400,25 +413,85 @@ describe(createShelfSetup, () => {
     expect(setup.view().practiced).toBe(0);
   });
 
-  it("says a double tap can't fire on macOS until Accessibility is allowed, and other keys can", () => {
-    const { setListening, setup } = setUp("darwin", { listening: false });
+  it("ends practice when the page loses the keyboard or goes away, or setup shows another page", () => {
+    const { leave, onPage, setup } = setUp("win32");
 
-    expect(setup.view().captureReady).toBeFalsy();
+    setup.practice(true);
+    leave();
 
-    setListening(true);
+    // Back in front on the page, before the field has focus again.
+    expect(setup.catchCapture()).toBeFalsy();
 
-    expect(setup.view().captureReady).toBeTruthy();
+    setup.practice(true);
+    setup.pageShown({ kind: "done" });
+    setup.pageShown({ id: CAPTURE_KEYS_STEP, kind: "app" });
 
-    const other = setUp("darwin", {
-      listening: false,
-      shortcuts: { captureSelection: "Control+Alt+Space" },
-    });
+    expect(setup.catchCapture()).toBeFalsy();
 
-    expect(other.setup.view()).toMatchObject({
-      captureKeys: "Control+Alt+Space",
-      captureReady: true,
-    });
+    // A focus that arrives once the window or page was left doesn't start practice.
+    onPage(false);
+    setup.practice(true);
+    onPage(true);
+
+    expect(setup.catchCapture()).toBeFalsy();
   });
+
+  it("says it noticed only the keys that fired, not keys saved since in Keyboard Shortcuts", () => {
+    const { changeShortcuts, setup } = setUp("win32");
+
+    setup.practice(true);
+    setup.catchCapture();
+
+    expect(setup.view()).toMatchObject({
+      captureKeys: "DoubleShift",
+      practiced: 1,
+    });
+
+    changeShortcuts({ captureSelection: "DoubleControl" });
+
+    expect(setup.view()).toMatchObject({
+      captureKeys: "DoubleControl",
+      practiced: 0,
+    });
+
+    setup.catchCapture();
+
+    expect(setup.view().practiced).toBe(1);
+  });
+
+  it.each([
+    ["darwin", "waiting", "needsAccessibility"],
+    ["darwin", "running", "ready"],
+    ["darwin", "failed", "unavailable"],
+    ["win32", "running", "ready"],
+    ["win32", "failed", "unavailable"],
+  ] as const)(
+    "on %s, a double tap with the key monitor %s is %s",
+    (platform, keyMonitor, capture) => {
+      expect(setUp(platform, { keyMonitor }).setup.view().capture).toBe(
+        capture
+      );
+    }
+  );
+
+  it.each([
+    [true, "ready"],
+    [false, "unavailable"],
+  ] as const)(
+    "own keys the system registered (%s) are %s, whatever the key monitor",
+    (registered, capture) => {
+      const { setup } = setUp("darwin", {
+        keyMonitor: "waiting",
+        registered,
+        shortcuts: { captureSelection: "Control+Alt+Space" },
+      });
+
+      expect(setup.view()).toMatchObject({
+        capture,
+        captureKeys: "Control+Alt+Space",
+      });
+    }
+  );
 });
 
 describe(ranBefore, () => {

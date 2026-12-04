@@ -604,8 +604,8 @@ if (page === "onboarding") {
   // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
   // `captureRefused`: main refuses every capture keys choice with this message.
   let setup = {
+    capture: "ready",
     captureKeys: "DoubleShift",
-    captureReady: true,
     openAtLogin: false,
     practiced: 0,
     ...data.setup,
