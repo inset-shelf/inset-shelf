@@ -199,7 +199,7 @@ const PILL =
   "bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150";
 
 const Divider = () => (
-  <div aria-hidden className="bg-border mx-1 h-5 w-px max-[720px]:mx-0.5" />
+  <div aria-hidden className="bg-border mx-1 h-5 w-px max-[760px]:mx-0.5" />
 );
 
 /** Inks, strokes and sizes restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
@@ -552,10 +552,10 @@ export const Toolbar = ({
   return (
     <div
       aria-label="Drawing tools"
-      // In a window near its smallest (600 wide) the buttons draw smaller, so every tool still fits on one line.
+      // Below 760 wide, where the widest toolbar (three saved colours, both size buttons) would reach the edges, the buttons draw smaller, so every tool still fits on one line.
       className={cn(
         PILL,
-        "max-[720px]:gap-0 max-[720px]:[&>[data-swatch]]:w-5.5 max-[720px]:[&>button]:size-6.5"
+        "max-[760px]:gap-0 max-[760px]:[&>[data-swatch]]:w-5.5 max-[760px]:[&>button]:size-6.5"
       )}
       role="toolbar"
     >

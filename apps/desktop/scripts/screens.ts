@@ -23552,7 +23552,7 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600, and the window's least width with three saved colours. Extra Bold thickens only the box, one ⌘Z step.
-  ...[1040, 960, 680, 600].map((width): Scene => ({
+  ...[1040, 960, 760, 680, 600].map((width): Scene => ({
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -23640,7 +23640,7 @@ const SCENES: readonly Scene[] = [
     width,
   })),
   {
-    // Review: widening the window past 1000 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    // Review: widening the window past 1040 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -23649,7 +23649,7 @@ const SCENES: readonly Scene[] = [
     check: async (page) => {
       await page.setViewportSize({
         height: page.viewportSize()?.height ?? 560,
-        width: 1000,
+        width: 1040,
       });
       await page.waitForTimeout(200);
 
@@ -23672,10 +23672,10 @@ const SCENES: readonly Scene[] = [
       const problems = [
         zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
           ? null
-          : `at 1000 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+          : `at 1040 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
         focusedOn === "Zoom In" && selected === 1
           ? null
-          : `crossing 1000 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+          : `crossing 1040 left focus on ${String(focusedOn)} and ${selected} marks selected`,
         after > before ? null : `Return then zoomed ${before}% to ${after}%`,
       ].filter((problem) => problem !== null);
 
@@ -23684,7 +23684,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-zoom-crossing",
     page: "drawing",
-    width: 999,
+    width: 1039,
   },
   {
     // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.

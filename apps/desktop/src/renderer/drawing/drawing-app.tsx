@@ -279,8 +279,8 @@ const firstTool = (opened: DrawingOpened): Tool => {
 /** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
 const FIT_PADDING = 64;
 
-/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest: three saved colours, and both the stroke and the text size buttons. */
-const ZOOM_BESIDE_TOOLBAR_MIN = 1000;
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (725 px: three saved colours, and both the stroke and the text size buttons). */
+const ZOOM_BESIDE_TOOLBAR_MIN = 1040;
 
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
