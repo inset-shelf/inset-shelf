@@ -22,17 +22,6 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
-        kind: "improvement",
-        text: "Missed a few updates? What’s new lists their changes together, newest first, with All Releases for the rest.",
-        title: "Skipped updates combined",
-      },
-    ],
-    spotlight: [],
-    version: "0.5.1",
-  },
-  {
-    changes: [
-      {
         kind: "feature",
         text: mac
           ? "Tap Shift twice in another app to open Quick Capture with your selected text, or start from a blank note. Add a description, next steps or a due date, then press Return to save. Select files in Finder and tap Shift twice to save them directly."
