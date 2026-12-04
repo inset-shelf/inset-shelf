@@ -616,6 +616,37 @@ if (page === "onboarding") {
     setup = { ...setup, ...change };
   };
 
+  // While held, reads of the choices wait for `__releaseSetup()`, then answer as the system has them by then.
+  let heldReads = null;
+
+  globalThis.__holdSetup = () => {
+    heldReads = [];
+  };
+
+  globalThis.__releaseSetup = () => {
+    const waiting = heldReads ?? [];
+
+    heldReads = null;
+
+    for (const answer of waiting) {
+      answer();
+    }
+  };
+
+  const readSetup = () => {
+    if (heldReads === null) {
+      return Promise.resolve(setup);
+    }
+
+    const { promise, resolve } = Promise.withResolvers();
+
+    heldReads.push(() => {
+      resolve(setup);
+    });
+
+    return promise;
+  };
+
   globalThis.insetOnboarding = withFallback(
     {
       allow: logged("allow", nothing),
@@ -632,7 +663,7 @@ if (page === "onboarding") {
       }),
       finish: logged("finish", nothing),
       fitHeight: nothing,
-      getSetup: () => Promise.resolve(setup),
+      getSetup: readSetup,
       getView: resolved(data.view),
       next: logged("next", nothing),
       on,

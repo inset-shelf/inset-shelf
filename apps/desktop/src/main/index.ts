@@ -239,10 +239,12 @@ import { createShelfHere } from "./shelf-here";
 import {
   createShelfSetup,
   osMajor,
+  ranBefore,
   SHELF_PERMISSIONS,
   SHELF_STEPS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
+  shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
@@ -767,9 +769,7 @@ const start = async (): Promise<void> => {
   const dataDir = app.getPath("userData");
 
   // Read before the stores below create their files: an install from before the onboarding existed.
-  const ranBefore =
-    (await exists(path.join(dataDir, "shelf.json"))) ||
-    (await exists(path.join(dataDir, "settings.json")));
+  const installedBefore = await ranBefore(dataDir);
 
   const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
 
@@ -870,7 +870,7 @@ const start = async (): Promise<void> => {
           return id === null ? [] : [id];
         }),
     },
-    firstRun: async () => await Promise.resolve(!ranBefore),
+    firstRun: async () => await Promise.resolve(!installedBefore),
     hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
@@ -3294,7 +3294,7 @@ const start = async (): Promise<void> => {
         exitNow();
       });
     },
-    ranBefore: async () => await Promise.resolve(ranBefore),
+    ranBefore: async () => await Promise.resolve(installedBefore),
     relaunch: () => {
       app.relaunch();
     },
@@ -3340,23 +3340,12 @@ const start = async (): Promise<void> => {
 
   const onboardingServer = serveContract(
     onboardingContract,
-    {
-      allow: onboarding.allow,
-      back: onboarding.back,
-      chooseCaptureKeys: setup.chooseCaptureKeys,
-      finish: onboarding.finish,
+    shelfOnboardingHandlers({
       fitHeight: onboardingWindow.fitHeight,
-      getSetup: setup.view,
-      getView: onboarding.view,
-      next: onboarding.next,
-      practice: setup.practice,
-      reopen: () => {
-        void onboarding.reopen();
-      },
-      setOpenAtLogin: setup.setOpenAtLogin,
-      skip: onboarding.skip,
+      onboarding,
+      setup,
       startDrag: appTile.drag,
-    },
+    }),
     {
       appOrigin: appOrigin(),
       ipc: ipcMain,

@@ -21416,6 +21416,68 @@ const SCENES: readonly Scene[] = [
     platforms: ["windows"],
   },
   {
+    // A slow read of the login item: the switch waits for it, so a click can't act on the value from before.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const toggle = page.getByRole("switch", { name: "Open at Login" });
+
+      /** While the read is out the switch takes no click; once it lands, it shows `on` and is free again. */
+      const waitsForRead = async (on: boolean, when: string) => {
+        if (!(await toggle.isDisabled())) {
+          return `${when}: the switch must wait for the login item`;
+        }
+
+        await toggle.click({ force: true });
+        await page.evaluate("globalThis.__releaseSetup()");
+        await page.waitForTimeout(100);
+
+        if (await toggle.isDisabled()) {
+          return `${when}: the switch must be free once the login item is read`;
+        }
+
+        const shown = await openAtLoginIs(page, on, []);
+
+        return shown === null ? null : `${when}: ${shown}`;
+      };
+
+      const onDone = await waitsForRead(false, "on reaching Done");
+
+      if (onDone !== null) {
+        return onDone;
+      }
+
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+
+      const onFocus = await waitsForRead(true, "on coming back to the window");
+
+      if (onFocus !== null) {
+        return onFocus;
+      }
+
+      await toggle.click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-slow-read",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
     act: async (page) => {
       await page.evaluate(() => {
         if (document.activeElement instanceof HTMLElement) {

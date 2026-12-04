@@ -1,14 +1,19 @@
+import { access } from "node:fs/promises";
+import path from "node:path";
+
 import { CAPTURE_KEYS_STEP } from "@shared/contracts";
 import type {
   ActionResult,
+  OnboardingContract,
   SetupCaptureKeys,
   SetupView,
 } from "@shared/contracts";
+import type { Handlers } from "@shared/ipc";
 import { tapOf } from "@shared/keybindings";
 import type { HandOff } from "@shared/onboarding";
 
 import type { LoginItem } from "./login-item";
-import type { PermissionEntry } from "./permissions/onboarding";
+import type { Onboarding, PermissionEntry } from "./permissions/onboarding";
 
 /**
  * Inset Shelf's words for the permission onboarding (src/main/permissions/):
@@ -41,6 +46,39 @@ export const SHELF_PERMISSIONS: readonly PermissionEntry[] = [
     purpose: "Shows window titles and lets you link windows.",
   },
 ];
+
+/**
+ * What Inset Shelf keeps in its data folder. Builds from before setup
+ * existed made `attachments` at every launch, but wrote the JSON files
+ * only on a change, so a folder with `attachments` alone ran before.
+ */
+const EARLIER_DATA = [
+  "attachments",
+  "settings.json",
+  "shelf.json",
+  "shelf.json.prev",
+  "updater.log",
+];
+
+/**
+ * Inset Shelf ran in this data folder before, so setup marks itself done
+ * without showing. Read before the stores create their files.
+ */
+export const ranBefore = async (dataDir: string): Promise<boolean> => {
+  const found = await Promise.all(
+    EARLIER_DATA.map(async (name) => {
+      try {
+        await access(path.join(dataDir, name));
+
+        return true;
+      } catch {
+        return false;
+      }
+    })
+  );
+
+  return found.includes(true);
+};
 
 /** The macOS major version, for list names macOS 27 changed. */
 export const osMajor = (version: string): number => {
@@ -131,3 +169,27 @@ export const createShelfSetup = (deps: {
     },
   };
 };
+
+/** What the setup window may ask main for: the flow's own buttons, and Inset Shelf's choices. */
+export const shelfOnboardingHandlers = (deps: {
+  readonly onboarding: Onboarding;
+  readonly setup: ShelfSetup;
+  readonly fitHeight: (height: number) => void;
+  readonly startDrag: () => void;
+}): Handlers<OnboardingContract> => ({
+  allow: deps.onboarding.allow,
+  back: deps.onboarding.back,
+  chooseCaptureKeys: deps.setup.chooseCaptureKeys,
+  finish: deps.onboarding.finish,
+  fitHeight: deps.fitHeight,
+  getSetup: deps.setup.view,
+  getView: deps.onboarding.view,
+  next: deps.onboarding.next,
+  practice: deps.setup.practice,
+  reopen: () => {
+    void deps.onboarding.reopen();
+  },
+  setOpenAtLogin: deps.setup.setOpenAtLogin,
+  skip: deps.onboarding.skip,
+  startDrag: deps.startDrag,
+});
