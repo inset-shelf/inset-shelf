@@ -233,7 +233,7 @@ describe(decideLaunch, () => {
     ).toMatchObject({ advance: false, kind: "show", step: ACCESS });
   });
 
-  it("goes on at the app's page it was left on, and starts over when the page is gone", () => {
+  it("goes on at the app's page it was left on, and leaves a page this build doesn't have as it is", () => {
     expect(
       launch({ config: WITH_KEYS, saved: record("active", KEYS) })
     ).toStrictEqual({ advance: false, kind: "show", step: KEYS, write: null });
@@ -242,7 +242,7 @@ describe(decideLaunch, () => {
         config: WITH_KEYS,
         saved: record("active", { id: "gone", kind: "app" }),
       })
-    ).toMatchObject({ kind: "show", step: WELCOME });
+    ).toStrictEqual({ kind: "none", write: null });
   });
 
   it("starts over at Welcome when the saved page isn't part of this flow", () => {
@@ -372,8 +372,8 @@ describe(createOnboardingStore, () => {
     ["damaged", "{nope"],
     ["of an unknown status", '{"status":"lost","version":2}'],
     [
-      "from a newer build, on a page this one doesn't have",
-      '{"status":"active","step":{"kind":"app","id":"capture-keys"},"version":2}',
+      "from a newer build, on a kind of page this one doesn't have",
+      '{"status":"active","step":{"kind":"quiz"},"version":2}',
     ],
   ])("reads a file that is %s as unreadable", async (_why, text) => {
     await expect(

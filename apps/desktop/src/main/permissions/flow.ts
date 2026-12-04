@@ -154,6 +154,11 @@ export const decideLaunch = (input: {
     return { kind: "none", write: null };
   }
 
+  // An app page this build doesn't have, perhaps a newer build's: the record stays as it is.
+  if (saved.step.kind === "app" && !inFlow(input.config, saved.step)) {
+    return { kind: "none", write: null };
+  }
+
   if (!inFlow(input.config, saved.step)) {
     return {
       advance: false,
