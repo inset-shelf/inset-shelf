@@ -1,4 +1,5 @@
 import type { ShelfHere } from "@shared/contracts";
+import type { Rect } from "@shared/geometry";
 import {
   hereOf,
   hereWith,
@@ -36,6 +37,8 @@ export const createShelfHere = (deps: {
   readonly visible: () => boolean;
   /** What is from here changed while the shelf shows. */
   readonly changed: () => void;
+  /** Another window came to the front while the shelf shows: Snap Back Beside Window docks beside it. */
+  readonly arrived?: (bounds: Rect<"screen">) => void;
 }) => {
   let opening: Opening | null = null;
   let seq = 0;
@@ -60,7 +63,11 @@ export const createShelfHere = (deps: {
   const watch = createFrontWatch({
     allowed: deps.visible,
     idleSeconds: deps.idleSeconds,
-    onArrived: ({ source }) => {
+    onArrived: ({ bounds, source }) => {
+      if (bounds !== null) {
+        deps.arrived?.(bounds);
+      }
+
       const before = opening;
 
       // Still the window the opening names: it keeps its chip, and a note typed under it.

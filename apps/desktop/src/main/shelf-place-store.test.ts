@@ -64,6 +64,19 @@ describe(openShelfPlaceStore, () => {
   });
 });
 
+describe("a quit after Snap Back", () => {
+  it("waits for the place to be let go of on disk", async () => {
+    const fs = memoryFs({});
+    const store = await openShelfPlaceStore("/data", fs);
+
+    void store.save(rect(40, 60, 360, 600));
+    void store.save(null);
+    await store.settled();
+
+    await expect(reopened(fs)).resolves.toBeNull();
+  });
+});
+
 describe(readShelfPlace, () => {
   it.each([
     ["damaged JSON", "{"],

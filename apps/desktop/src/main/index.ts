@@ -1001,6 +1001,9 @@ const start = async (): Promise<void> => {
   let emitShelfView: () => void = ignore;
 
   const shelfHere = createShelfHere({
+    arrived: (bounds) => {
+      lastTarget = bounds;
+    },
     changed: () => {
       emitShelfView();
     },
@@ -3000,7 +3003,7 @@ const start = async (): Promise<void> => {
     controller.setStatus({ floatOnTop: on });
   };
 
-  /** Snap Back Beside Window: the shelf the user dragged docks to the window it last opened beside. */
+  /** Snap Back Beside Window: the shelf the user dragged docks beside the last window in front of it, other than Inset's own. */
   const snapBack = (): void => {
     shelf.snapBack(lastTarget);
   };
@@ -3128,7 +3131,12 @@ const start = async (): Promise<void> => {
 
       return NATIVE_ANSWERS[response] ?? "cancel";
     },
-    flush: controller.flush,
+    // The shelf's place goes to disk before the quit too, so a Snap Back just chosen holds on the next launch.
+    flush: async () => {
+      await shelfPlace.settled();
+
+      return await controller.flush();
+    },
     pageDrafts: pageSettle.drafts,
     prompt: (quitPrompt) => {
       controller.setStatus({ quitPrompt });

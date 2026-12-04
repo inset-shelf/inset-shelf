@@ -41,6 +41,8 @@ export interface ShelfPlaceStore {
   readonly initial: Rect<"screen"> | null;
   /** Keeps the shelf's place for the next launch; null lets go of it. A failed write keeps it for this run only. */
   readonly save: (place: Rect<"screen"> | null) => Promise<void>;
+  /** Resolves once every save begun has reached the disk or failed: a quit waits for it. */
+  readonly settled: () => Promise<void>;
 }
 
 /** Where the user dragged the shelf, kept in shelf-place.json beside the shelf so it opens there after a restart. */
@@ -80,6 +82,9 @@ export const openShelfPlaceStore = async (
 
       queue = write.catch((): void => undefined);
       await write;
+    },
+    settled: async () => {
+      await queue;
     },
   };
 };

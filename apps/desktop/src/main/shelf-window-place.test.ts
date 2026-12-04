@@ -248,6 +248,39 @@ describe.each(PLATFORMS)("the shelf on %s", (_name, platform, rounding) => {
     );
   });
 
+  it("goes back to where it was left once a screen it was moved off for returns", async () => {
+    const { places, shelf } = await shelfOn(platform, rounding);
+
+    shelf.show(editor);
+    drag(1000, 60);
+    shelf.hide();
+    fake.workArea = { height: 875, width: 1200, x: 0, y: 25 };
+    shelf.show(editor);
+
+    expect(shelf.bounds()).toMatchObject({ x: 1200 - 340 + rounding });
+
+    shelf.hide();
+    fake.workArea = { height: 875, width: 1440, x: 0, y: 25 };
+    shelf.show(editor);
+
+    expect(shelf.bounds()).toMatchObject({ x: 1000 + rounding, y: 60 });
+    expect(places).toStrictEqual([rect(1000, 60, 340, 620)]);
+  });
+
+  it("does not take a late report of its own placing for a drag", async () => {
+    const { places, shelf } = await shelfOn(platform, rounding);
+
+    shelf.show(editor);
+    drag(1000, 60);
+    shelf.hide();
+    fake.workArea = { height: 875, width: 1200, x: 0, y: 25 };
+    shelf.show(editor);
+    // Electron says the window moved only after setBounds returned.
+    fake.window?.emit("moved");
+
+    expect(places).toStrictEqual([rect(1000, 60, 340, 620)]);
+  });
+
   it("tells where the shelf was left after each drag, and lets go on snap back", async () => {
     const { places, shelf } = await shelfOn(platform, rounding);
 

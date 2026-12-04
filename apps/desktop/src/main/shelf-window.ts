@@ -100,10 +100,12 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let onHeldChanged: (place: Rect<"screen"> | null) => void = ignore;
   /** Where Inset last put the window; a move away from it is the user's drag. */
   let placed: Rect<"screen"> | null = null;
-  /** The user dragged the shelf: it opens where they left it, at the size they left it. */
   /** Inset is moving the window itself. */
   let placing = false;
-  let held = options.heldPlace !== undefined && options.heldPlace !== null;
+  /** Where and how large the user left the shelf; each show fits this, not a fitted copy, to the screens there are. */
+  let heldRect: Rect<"screen"> | null = options.heldPlace ?? null;
+  /** The user dragged the shelf: it opens where they left it, at the size they left it. */
+  let held = heldRect !== null;
 
   const window = new BrowserWindow({
     backgroundColor: ownsCorners ? "#00000000" : undefined,
@@ -161,7 +163,16 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     placed = toRect(window.getBounds());
   };
 
+  const hold = (bounds: Rect<"screen">): void => {
+    held = true;
+    heldRect = bounds;
+    placed = bounds;
+    onHeldChanged(bounds);
+  };
+
   const letGo = (): void => {
+    heldRect = null;
+
     if (held) {
       held = false;
       onHeldChanged(null);
@@ -176,24 +187,28 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
     const now = toRect(window.getBounds());
 
-    if (held || draggedFrom(placed, now)) {
-      held = true;
-      placed = now;
-      onHeldChanged(now);
+    // Electron can report Inset's own placing after it returns: that lands where Inset put the window.
+    if (draggedFrom(placed, now)) {
+      hold(now);
     }
   });
 
   // A shelf left where the user dragged it keeps the size they give it too.
   window.on("resized", () => {
-    if (held && !placing && window.isVisible()) {
-      placed = toRect(window.getBounds());
-      onHeldChanged(placed);
+    if (!held || placing || !window.isVisible() || placed === null) {
+      return;
+    }
+
+    const now = toRect(window.getBounds());
+
+    if (now.width !== placed.width || now.height !== placed.height) {
+      hold(now);
     }
   });
 
   /** Where the shelf left by the user shows again: there, whole on a screen that is still connected. */
   const heldPlace = (): Rectangle => {
-    const bounds = toRect(window.getBounds());
+    const bounds = heldRect ?? toRect(window.getBounds());
 
     return keepInside(
       bounds,
