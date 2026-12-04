@@ -21261,7 +21261,6 @@ const SCENES: readonly Scene[] = [
       await page.waitForSelector("[role=dialog]", { state: "detached" });
     },
     check: async (page) => {
-      const sent = await calls(page);
       const asked = await tutorialAsks(page);
 
       if (
@@ -21270,9 +21269,9 @@ const SCENES: readonly Scene[] = [
         return `closing the changes must count them as seen (${asked.join(", ")})`;
       }
 
-      return sent.some((each) => each.call === "hide")
-        ? "Escape must close the changes, not hide the shelf"
-        : null;
+      return (await hides(page)) === 0
+        ? null
+        : "Escape must close the changes, not hide the shelf";
     },
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
