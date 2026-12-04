@@ -17,6 +17,11 @@ import { compareVersions, releaseBefore, releasesBetween } from "./versions";
  * request. `seed` returns their ids.
  */
 export interface TutorialExamples {
+  /**
+   * Adds the example items and returns their ids. A first run whose record
+   * failed to save calls it again at the next launch: return the examples
+   * already there then, so none is added twice and each can be removed.
+   */
   readonly seed: () => readonly string[];
   /**
    * Removes the example items; resolves with the ids it did remove. One it
