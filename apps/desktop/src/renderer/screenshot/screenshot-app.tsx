@@ -434,7 +434,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           autoFocus
           canSubmitEmpty
           className="flex min-h-0 flex-1 flex-col"
-          fieldEnd={sourceChip.chip}
+          underField={sourceChip.chip}
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
           footerHint={locked ? NO_CAPTION : undefined}

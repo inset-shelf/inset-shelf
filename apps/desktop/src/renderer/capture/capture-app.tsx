@@ -460,7 +460,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           sourceChip.shown,
           windows.length > 0,
         ].some(Boolean)}
-        fieldEnd={sourceChip.chip}
+        underField={sourceChip.chip}
         editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
         fieldRef={fieldRef}
         headerExtra={
