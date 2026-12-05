@@ -207,7 +207,7 @@ const LISTED_ELSEWHERE = new Set<MenuChoice["kind"]>([
   "newSection",
 ]);
 
-/** The item's whose details show, else the picked items' when several are picked, else the one item's in hand; null with none. */
+/** The actions for the item whose details show, else for the picked items when several are picked, else for the one item in hand; null with none. */
 const targetGroup = (context: PaletteContext): PaletteGroup | null => {
   const { details, doc, keys, picked } = context;
 
