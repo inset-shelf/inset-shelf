@@ -2123,12 +2123,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       field.commands.undo();
     } else if (stepRemoved === null && inTextContext()) {
       api.nativeEdit("undo");
-    } else if (undoNewest() === "details") {
-      if (stepRemoved !== null) {
-        delete stepRemoved.dataset.stepRemoved;
-      }
+    } else {
+      const undone = undoNewest();
 
-      noticeToast("Put back");
+      if (undone === "details") {
+        if (stepRemoved !== null) {
+          delete stepRemoved.dataset.stepRemoved;
+        }
+
+        noticeToast("Put back");
+      } else if (undone === null && stepRemoved !== null) {
+        api.nativeEdit("undo");
+      }
     }
   };
 
@@ -2560,7 +2566,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           onStopEditing={() => {
             setEditingId(null);
           }}
-          onUndo={() => undoNewest() === "details"}
+          onUndo={() => undoNewest() !== "shelf"}
           onUndoable={(entry) => {
             details.pushUndo(entry);
 

@@ -141,7 +141,7 @@ export interface DetailsProps {
   readonly onBack: () => void;
   readonly onApply: (op: ShelfOp) => void;
   readonly onUndoable: (undo: DetailsUndo) => void;
-  /** ⌘Z: the newest Undo goes, here or on the shelf; true when it was the last removed step or window, or a pin's label, that came back. */
+  /** ⌘Z: the newest Undo goes, here or on the shelf; false when the shelf's went before the last removed step or window, or a pin's label, here. */
   readonly onUndo: () => boolean;
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
