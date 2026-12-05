@@ -2146,10 +2146,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   };
 
   const runHeld = useEffectEvent((next: PaletteChoice) => {
+    if (status.quitPrompt !== null) {
+      paletteEvent({ kind: "drop" });
+
+      return;
+    }
+
     // A held reopen opens the palette, which must come after this one has gone.
     paletteEvent({ kind: "ran" });
     runPaletteChoice(next);
   });
+
+  const quitAsked = status.quitPrompt !== null;
+
+  // The quit prompt holds the shelf, as it does commands from main: the palette closes, and what it held never runs.
+  useEffect(() => {
+    if (quitAsked) {
+      paletteEvent({ kind: "drop" });
+    }
+  }, [quitAsked]);
 
   const toRun = palette.phase === "running" ? palette.held : null;
 

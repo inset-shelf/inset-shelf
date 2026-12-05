@@ -2191,6 +2191,36 @@ const paletteFadeFieldCheck = async (page: Page): Promise<string | null> => {
     : `Add Description pressed during the fade opened details on ${opened}, not the chosen item`;
 };
 
+/** The quit prompt arriving while the palette fades drops what was chosen: New Drawing doesn't reach main. */
+const paletteQuitDuringFadeCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("new drawing");
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Enter");
+  await page.evaluate(
+    `globalThis.__emit("view", ${JSON.stringify({
+      ...shelfView(),
+      status: {
+        ...STATUS,
+        quitPrompt: { count: 2, message: SAVE_FAILED, state: "asking" },
+        saveError: SAVE_FAILED,
+      },
+    })})`
+  );
+  await paletteClosed(page);
+  await page.waitForTimeout(150);
+
+  const sent = await calls(page, before);
+
+  return sent.some((call) => call.call === "newDrawing")
+    ? "New Drawing chosen before the quit prompt came still asked main for a drawing"
+    : null;
+};
+
 /** Asked for again during the fade, the palette stays closed when the window loses focus or main shows an item meanwhile. */
 const paletteReopenDismissedCheck =
   (dismiss: (page: Page) => Promise<void>) =>
@@ -20982,15 +21012,18 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
-  ...([["shelf-palette-fade-field", paletteFadeFieldCheck]] as const).map(
-    ([name, check]): Scene => ({
-      check,
-      data: { view: shelfView() },
-      name,
-      page: "shelf",
-      platforms: ["macos", "windows"],
-    })
-  ),
+  ...(
+    [
+      ["shelf-palette-fade-field", paletteFadeFieldCheck],
+      ["shelf-palette-quit-during-fade", paletteQuitDuringFadeCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");

@@ -35,7 +35,9 @@ export type PaletteEvent =
   /** It has faded out and focus is back: what it held starts to run. */
   | { readonly kind: "closed" }
   /** The first choice it held has run. */
-  | { readonly kind: "ran" };
+  | { readonly kind: "ran" }
+  /** The quit prompt came: the palette closes, and nothing it held runs. */
+  | { readonly kind: "drop" };
 
 export const PALETTE_CLOSED: PaletteState = { phase: "closed" };
 
@@ -88,6 +90,12 @@ export const paletteStep = (
   state: PaletteState,
   event: PaletteEvent
 ): PaletteState => {
+  if (event.kind === "drop") {
+    return state.phase === "running" || state.phase === "closed"
+      ? PALETTE_CLOSED
+      : { held: [], origin: state.origin, phase: "closing" };
+  }
+
   if (state.phase === "closed") {
     return event.kind === "toggle"
       ? { origin: event.origin, phase: "open" }

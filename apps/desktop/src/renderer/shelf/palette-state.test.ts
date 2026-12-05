@@ -127,4 +127,20 @@ describe(paletteStep, () => {
   it("doesn't open again when the window loses focus or main shows an item after it was asked for during the fade", () => {
     expect(held(steps(toggle, dismiss, toggle, dismiss))).toStrictEqual([]);
   });
+
+  it("closes and runs nothing it held when the quit prompt comes", () => {
+    const drop: PaletteEvent = { kind: "drop" };
+    const chosen = steps(toggle, { choice: shortcuts, kind: "close" });
+
+    expect(steps(toggle, drop)).toStrictEqual({
+      held: [],
+      origin,
+      phase: "closing",
+    });
+    expect(held(paletteStep(chosen, drop))).toStrictEqual([]);
+    expect(paletteStep(paletteStep(chosen, { kind: "closed" }), drop)).toBe(
+      PALETTE_CLOSED
+    );
+    expect(paletteStep(PALETTE_CLOSED, drop)).toBe(PALETTE_CLOSED);
+  });
 });
