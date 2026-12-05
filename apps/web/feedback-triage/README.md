@@ -23,6 +23,7 @@ Entries are never deleted; the inbox keeps each one with its theme and linked is
 
 - The Pullfrog GitHub App must have access to this repository. Its model and key come from the Pullfrog console (the same as for `inset-shelf`), so the repository holds no model key.
 - The OpenAI credential in the Pullfrog console must be covered by OpenAI's business terms: a ChatGPT Business or Enterprise plan (the team uses Business), or an OpenAI API key. The privacy page promises no training and limited retention under those terms. A personal ChatGPT Plus or Pro sign-in doesn't guarantee that, so never connect one, and keep _Improve the model for everyone_ off in the workspace.
+- Settings → Actions → General → **Artifact and log retention: 7 days.** A digest run's logs and artifacts hold the feedback (Pullfrog logs its tool calls and its output, and the post job's input is the digest), so they expire after a week. A deletion request is complete once the inbox row and any digest issue are handled and a week has passed.
 
 Secrets:
 

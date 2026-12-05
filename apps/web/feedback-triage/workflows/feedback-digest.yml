@@ -145,6 +145,8 @@ jobs:
       # masks, and Pullfrog's masks match parts of the digest. Not an env var
       # either: a large digest is over Linux's limit for one variable. The
       # result is one line of JSON, so it can't end the quoted heredoc early.
+      # The run log shows it, as it already shows Pullfrog's own output; the
+      # repository keeps logs and artifacts for 7 days (see README.md).
       - name: Save the agent's digest
         run: |
           cat > digest.json <<'INSET_DIGEST_END'
