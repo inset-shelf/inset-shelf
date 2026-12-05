@@ -18251,7 +18251,7 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // A new drawing's view and its check-off reach the shelf before it has drawn the drawing's item: the check-off still offers Undo.
+    // A new drawing's view and its check-off reach the shelf before it has drawn the drawing's item: the check-off still offers Undo, which brings the drawing back to the open list.
     act: async (page) => {
       const view = shelfView();
 
@@ -18260,7 +18260,7 @@ const DONE_ROW_SCENES: readonly Scene[] = [
       );
 
       await page.evaluate(
-        `globalThis.__emit("view", ${JSON.stringify({
+        `globalThis.__mainView(${JSON.stringify({
           ...view,
           doc: { ...view.doc, items: [...view.doc.items, ...drawn] },
         })}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(90)])});`
@@ -18277,13 +18277,16 @@ const DONE_ROW_SCENES: readonly Scene[] = [
       }
 
       await undo.click();
-      await page.waitForTimeout(200);
+      await item(page, 90)
+        .waitFor({ timeout: 1000 })
+        .catch(() => null);
 
-      const ops = await applied(page);
+      const open = await shownIds(page, "Office move");
+      const folded = await doneRow(page, 1).getAttribute("aria-expanded");
 
-      return isDeepStrictEqual(ops, [{ id: uuid(90), type: "toggleDone" }])
+      return open.includes(uuid(90)) && folded === "false"
         ? null
-        : `Undo on the new drawing's check-off sent ${JSON.stringify(ops)}; it should open the drawing's item again`;
+        : `Undo on the new drawing's check-off left the open list ${JSON.stringify(open)}; the drawing's item should be back in it`;
     },
     data: { view: shelfView() },
     name: "shelf-done-drawing-new",
@@ -18330,6 +18333,137 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-done-drawing-overlap",
+    page: "shelf",
+  },
+  {
+    // Space held to check off one item, then another item's menu opened with Archive focused: the held Space's repeats and release choose nothing in it.
+    act: async (page) => {
+      await select(page, 12);
+      await page.keyboard.down(" ");
+      await doneRow(page, 2).waitFor();
+      await item(page, 10).getByRole("button", { name: "More" }).click();
+      await page.getByRole("menuitem", { name: /^Archive/u }).focus();
+      await page.keyboard.down(" ");
+      await page.keyboard.down(" ");
+      await page.keyboard.up(" ");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(12), type: "toggleDone" }])
+        ? null
+        : `holding Space into another item's menu sent ${JSON.stringify(ops)}; it should check off only the item it began on`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-space-held-menu",
+    page: "shelf",
+  },
+  {
+    // A and B checked off together, A opened again by hand: ⌘Z in A's details leaves B checked, as that Undo no longer holds A.
+    act: async (page) => {
+      await select(page, 12);
+      await item(page, 13)
+        .locator("button:not([role=checkbox])")
+        .first()
+        .click({ modifiers: ["Meta"] });
+      await page.keyboard.press("Space");
+      await doneRow(page, 3).waitFor();
+      await doneRow(page, 3).click();
+      await rowCheck(page, 12).click();
+      await doneRow(page, 2).waitFor();
+      await details(page, 12);
+      await page.evaluate(`globalThis.__emit("command", { kind: "undo" })`);
+      await page.waitForTimeout(250);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+      const sent = ops.map((op) => op.id);
+
+      return isDeepStrictEqual(
+        sent,
+        [12, 13, 12].map((n) => uuid(n))
+      )
+        ? null
+        : `⌘Z in the details of an item opened again by hand sent ${JSON.stringify(sent.slice(3))}; it should open no other item`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-details-undo-reopened",
+    page: "shelf",
+  },
+  {
+    // A check-off whose view main hasn't sent yet: an Undo pressed as soon as it shows opens the item again, and it stays open.
+    act: async (page) => {
+      const undo = page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .getByRole("button", { name: "Undo" });
+
+      await rowCheck(page, 12).click();
+      await page.waitForTimeout(150);
+
+      if ((await undo.count()) > 0) {
+        await undo.click();
+        await page.waitForTimeout(150);
+      }
+
+      await page.evaluate("globalThis.__releaseViews()");
+      await page.waitForTimeout(300);
+
+      if ((await undo.count()) > 0) {
+        await undo.click();
+        await page.waitForTimeout(150);
+      }
+
+      await page.evaluate("globalThis.__releaseViews()");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+      const open = await shownIds(page, "Office move");
+
+      return isDeepStrictEqual(ops, [
+        { id: uuid(12), type: "toggleDone" },
+        { id: uuid(12), type: "toggleDone" },
+      ]) && open.includes(uuid(12))
+        ? null
+        : `an Undo pressed as the check-off showed sent ${JSON.stringify(ops)} and left the item ${open.includes(uuid(12)) ? "open" : "checked off"}`;
+    },
+    data: { echo: "held", view: shelfView() },
+    name: "shelf-done-undo-unseen",
+    page: "shelf",
+  },
+  {
+    // Words typed in step 1, step 2 removed and put back by its notice's Undo: ⌘Z back in step 1 undoes the words.
+    act: async (page) => {
+      const mod = await commandKey(page);
+      const first = page.getByRole("textbox", { name: "Step 1" });
+
+      await details(page, 14);
+      await first.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" soon");
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Step removed" })
+        .getByRole("button", { name: "Undo" })
+        .click();
+      await page.getByRole("textbox", { name: "Step 3" }).waitFor();
+      await first.click();
+      await page.keyboard.press("End");
+      await page.keyboard.press(`${mod}+z`);
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const words = await page
+        .getByRole("textbox", { name: "Step 1" })
+        .inputValue();
+
+      return words.endsWith(" soon")
+        ? `⌘Z in step 1 after its neighbour came back left its words "${words}"; it should undo the typing`
+        : null;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-step-text-undo",
     page: "shelf",
   },
 ];

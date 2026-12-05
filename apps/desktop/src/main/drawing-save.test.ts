@@ -1590,4 +1590,30 @@ describe("Copy and Save in the drawing window", () => {
 
     expect(offered).toStrictEqual([[drawing.id], [drawing.id]]);
   });
+
+  it("leaves the shelf's keyboard where it is when Copy and Save checked the drawing off, and brings a drawing left open into view", async () => {
+    const app = await setup(dir);
+    const focused: string[] = [];
+
+    const saves = savesReading(app, {
+      copies: {
+        copy: checking,
+        copyOwnPicture: async (_picture, copied) => await checking(copied),
+        copyPicture: async () => await Promise.resolve({ ok: true }),
+      },
+      focus: (id) => {
+        focused.push(id);
+      },
+    });
+
+    saves.open({ kind: "new" });
+    await saves.save(copying);
+    saves.open({ kind: "new" });
+    await saves.save({ ...copying, copy: false });
+    await app.controller.flush();
+
+    const kept = app.controller.view().doc.items.at(-1)?.id;
+
+    expect(focused).toStrictEqual([kept]);
+  });
 });

@@ -402,9 +402,10 @@ if (page === "shelf") {
 
   /**
    * `copyCompletes`: main checks off the open items a copy took, as Mark as
-   * done when copied does. Its view arrives, and the shelf draws it, before
-   * the copy's answer names them, as over IPC. `"held"` waits for the
-   * scene's `__finishCopy()` before either.
+   * done when copied does. Its view is sent before the copy's answer names
+   * them, as over IPC, and the answer lands before the shelf has drawn that
+   * view, which IPC doesn't rule out. `"held"` waits for the scene's
+   * `__finishCopy()` before either.
    */
   const completing =
     data.copyCompletes === undefined
@@ -427,13 +428,9 @@ if (page === "shelf") {
 
               view = { ...view, doc };
               echo(view);
-              setTimeout(() => {
-                resolve(
-                  completed.length === 0
-                    ? { ok: true }
-                    : { completed, ok: true }
-                );
-              }, 50);
+              resolve(
+                completed.length === 0 ? { ok: true } : { completed, ok: true }
+              );
             };
 
             if (data.copyCompletes === "held") {
