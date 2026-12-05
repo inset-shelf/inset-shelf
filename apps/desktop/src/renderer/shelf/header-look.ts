@@ -74,13 +74,22 @@ const searchNeed = (query: string): SearchNeed => {
   return parseSearch(query).here ? "fromHereAndWords" : "words";
 };
 
-/** The words the field must show whole: its placeholder while empty, from:here while it filters by it, and room for "Search" while other words are typed. */
-const wordsToShow = (look: HeaderLook, need: SearchNeed): string => {
+/** from:here as it was typed: the search reads it in any case, and capitals are wider. */
+const hereAsTyped = (query: string): string =>
+  query.split(/\s+/u).find((word) => word.toLocaleLowerCase() === FROM_HERE) ??
+  FROM_HERE;
+
+/** The words the field must show whole: its placeholder while empty, from:here as typed while it filters by it, and room for "Search" while other words are typed. */
+const wordsToShow = (
+  look: HeaderLook,
+  need: SearchNeed,
+  hereWord: string
+): string => {
   if (need === "empty") {
     return look.placeholder;
   }
 
-  return need === "words" ? SHORT_PLACEHOLDER : FROM_HERE;
+  return need === "words" ? SHORT_PLACEHOLDER : hereWord;
 };
 
 let pen: CanvasRenderingContext2D | null = null;
@@ -139,6 +148,7 @@ export const useHeaderLook = (
 ): HeaderLook => {
   const [look, setLook] = useState<HeaderLook>(ROOMIEST);
   const need = searchNeed(query);
+  const hereWord = hereAsTyped(query);
   const count = here?.ids.length ?? 0;
   const badge = whatsNew?.title ?? null;
 
@@ -154,7 +164,7 @@ export const useHeaderLook = (
       LOOKS.find((each) => {
         show(bar, each);
 
-        return fits(field, wordsToShow(each, need));
+        return fits(field, wordsToShow(each, need, hereWord));
       }) ?? MOST_COMPACT;
 
     show(bar, chosen);
@@ -165,7 +175,7 @@ export const useHeaderLook = (
     // oxlint-disable-next-line react/set-state-in-effect -- a layout measurement, not derived state.
     fit();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what the field must show and what shares the header ask for a new measurement; more words typed don't.
-  }, [badge, count, need]);
+  }, [badge, count, need, hereWord]);
 
   useLayoutEffect(() => {
     const bar = header.current;

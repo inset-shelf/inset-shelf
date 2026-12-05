@@ -7694,10 +7694,11 @@ const fieldAtWidth = async (page: Page) =>
 
         const style = getComputedStyle(input);
 
-        // A search with other words needs room for from:here whole: the field scrolls to it as it is typed or pressed.
-        const typed = input.value.split(" ").includes("from:here")
-          ? "from:here"
-          : input.value;
+        // A search with other words needs room for from:here whole, as it was typed: the field scrolls to it as it is typed or pressed.
+        const typed =
+          input.value
+            .split(" ")
+            .find((word) => word.toLowerCase() === "from:here") ?? input.value;
 
         const words = input.value === "" ? input.placeholder : typed;
 
@@ -21837,7 +21838,7 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
+    // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, from:here typed in capitals, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
     check: async (page) => {
       const layouts = [
         { badge: true, count: 2, pressed: false, typed: "" },
@@ -21846,6 +21847,8 @@ const SCENES: readonly Scene[] = [
         // With other words in the search, Clear Search shows beside the pressed chip.
         { badge: true, count: 2, pressed: true, typed: "due:today" },
         { badge: true, count: 12, pressed: true, typed: "due:today" },
+        // Typed in capitals, from:here is wider, and the field still shows it whole.
+        { badge: true, count: 12, pressed: true, typed: "FROM:HERE" },
         { badge: false, count: 2, pressed: false, typed: "" },
         { badge: false, count: 12, pressed: false, typed: "" },
         { badge: true, count: 0, pressed: false, typed: "" },
@@ -21866,7 +21869,8 @@ const SCENES: readonly Scene[] = [
         // oxlint-disable-next-line no-await-in-loop -- one layout after another.
         await page.getByRole("textbox", { name: SEARCH_FIELD }).fill(typed);
 
-        if (pressed) {
+        // Typed, from:here presses the chip itself.
+        if (pressed && !typed.toLowerCase().includes("from:here")) {
           // oxlint-disable-next-line no-await-in-loop -- one layout after another.
           await page
             .getByRole("button", { name: `Show the ${count} items from here` })
