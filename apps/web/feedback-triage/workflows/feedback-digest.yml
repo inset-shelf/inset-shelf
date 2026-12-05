@@ -2,9 +2,11 @@
 # inset-shelf: that repository and its Actions logs are public.
 #
 # The agent is Pullfrog, with the model key set in the Pullfrog console, so this
-# repository holds no model key. Its job gets no secret and no write token,
-# and the agent has no shell and can't push: it reads work/ and returns the
-# digest as structured output, which post-digest.mjs checks before acting on it.
+# repository holds no model key. Its job gets no secret and no write token:
+# GH_TOKEN hands Pullfrog this job's read-only token, so its GitHub tools can't
+# comment, open issues or push either. The agent has no shell; it reads work/
+# and returns the digest as structured output, which post-digest.mjs checks
+# before acting on it.
 name: Feedback digest
 on:
   schedule:
@@ -52,7 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Pullfrog signs in with OIDC; it doesn't use this job's GITHUB_TOKEN.
+      issues: read
+      # Pullfrog signs in to its own service with OIDC.
       id-token: write
     outputs:
       digest: ${{ steps.triage.outputs.result }}
@@ -67,6 +70,11 @@ jobs:
       - name: Group feedback into themes
         id: triage
         uses: pullfrog/pullfrog@00ef3986c7a9f5e09f94345df46d2e7856cfff68 # v0.1.153
+        env:
+          # With GH_TOKEN set, Pullfrog uses it for git and all its GitHub tools
+          # instead of minting its own App token with issue and comment rights.
+          # This job's token can only read, so publishing stays in the post job.
+          GH_TOKEN: ${{ github.token }}
         with:
           prompt_file: prompt.md
           # The privacy page names OpenAI as the model provider; change both together.
@@ -83,27 +91,51 @@ jobs:
               "properties": {
                 "themes": {
                   "type": "array",
+                  "maxItems": 12,
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
                     "required": ["title", "summary", "entryIds", "proposal"],
                     "properties": {
-                      "title": { "type": "string", "maxLength": 120 },
-                      "summary": { "type": "string", "maxLength": 1000 },
-                      "entryIds": { "type": "array", "items": { "type": "string" } },
+                      "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                      "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                      "entryIds": { "type": "array", "minItems": 1, "items": { "type": "string" } },
                       "proposal": {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {
-                          "kind": { "enum": ["new-issue", "comment", "ignore"] },
-                          "issue": { "type": "integer" },
-                          "title": { "type": "string", "maxLength": 120 },
-                          "body": { "type": "string", "maxLength": 6000 },
-                          "type": { "enum": ["Feature", "Bug", "Task"] },
-                          "labels": { "type": "array", "items": { "type": "string" } },
-                          "priority": { "enum": ["High", "Medium", "Low"] },
-                          "effort": { "enum": ["High", "Medium", "Low"] }
-                        }
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "title", "body", "type", "labels", "priority", "effort"],
+                            "properties": {
+                              "kind": { "const": "new-issue" },
+                              "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                              "body": { "type": "string", "minLength": 1, "maxLength": 6000 },
+                              "type": { "enum": ["Feature", "Bug", "Task"] },
+                              "labels": {
+                                "type": "array",
+                                "items": { "enum": ["enhancement", "bug", "documentation", "accessibility"] }
+                              },
+                              "priority": { "enum": ["High", "Medium", "Low"] },
+                              "effort": { "enum": ["High", "Medium", "Low"] }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "issue", "body"],
+                            "properties": {
+                              "kind": { "const": "comment" },
+                              "issue": { "type": "integer", "minimum": 1 },
+                              "body": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind"],
+                            "properties": { "kind": { "const": "ignore" } }
+                          }
+                        ]
                       }
                     }
                   }

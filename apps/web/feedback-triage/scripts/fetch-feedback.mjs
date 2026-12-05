@@ -1,16 +1,23 @@
-// Writes every inbox entry triage hasn't seen yet (status new) to work/new.json,
-// and the target repo's open issues to work/issues.json, for the agent to read.
+// Writes up to MAX_ENTRIES inbox entries triage hasn't seen yet (status new),
+// oldest first, to work/new.json; the rest stay new for the next run. The cap
+// keeps the agent's digest small enough to hand from job to job (a step's
+// environment variable holds at most 128 KB on Linux). Also writes the target
+// repo's open issues to work/issues.json, for the agent to read.
 import { mkdirSync, writeFileSync } from "node:fs";
 
 import { config, github, inbox, need } from "./lib.mjs";
 
 mkdirSync("work", { recursive: true });
 
+const MAX_ENTRIES = 300;
+
 const entries = [];
 let after = 0;
 
-for (;;) {
-  const page = await inbox(`?status=new&limit=500&after=${after}`);
+while (entries.length < MAX_ENTRIES) {
+  const page = await inbox(
+    `?status=new&limit=${MAX_ENTRIES - entries.length}&after=${after}`
+  );
   entries.push(...page.entries);
 
   if (page.next === null) {

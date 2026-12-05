@@ -53,4 +53,4 @@ Return the digest as your structured output with `set_output`, in this shape. Do
 }
 ```
 
-Use only ids from `work/new.json`. Entries you can't place may be left out; the next run sees them again.
+Return at most 12 themes; merge smaller ones or leave their entries out. Comment bodies stay under 4,000 characters, issue bodies under 6,000. Use only ids from `work/new.json`. Entries you can't place may be left out; the next run sees them again.
