@@ -62,6 +62,8 @@ export interface AppMenuActions {
   readonly openArchive: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
+  /** Help › Send Feedback…: the feedback page, in the browser. */
+  readonly sendFeedback: () => void;
   readonly checkForUpdates: () => void;
   readonly downloadUpdate: () => void;
   readonly restartToUpdate: () => void;
@@ -377,6 +379,7 @@ export const appMenuTemplate = (
       { click: actions.changelog, label: "Changelog" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },
+      { click: actions.sendFeedback, label: "Send Feedback…" },
       // Elsewhere About is part of Settings instead of a system message box.
       ...(mac
         ? []

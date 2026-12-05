@@ -205,7 +205,7 @@ const reveal = (id: ItemId): void => {
   });
 };
 
-/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top and Help. */
+/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top, Help and Send Feedback. */
 type MainChoice = Extract<
   MenuChoice,
   {
@@ -216,7 +216,8 @@ type MainChoice = Extract<
       | "gettingStarted"
       | "showMeAround"
       | "whatsNew"
-      | "changelog";
+      | "changelog"
+      | "sendFeedback";
   }
 >;
 
@@ -225,6 +226,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "gettingStarted",
   "openHelp",
   "openSettings",
+  "sendFeedback",
   "setFloatOnTop",
   "showMeAround",
   "whatsNew",
@@ -267,6 +269,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "changelog": {
       api.openChangelog();
+      break;
+    }
+
+    case "sendFeedback": {
+      api.sendFeedback();
       break;
     }
 

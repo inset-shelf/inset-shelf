@@ -50,6 +50,8 @@ export type MenuChoice =
   | { readonly kind: "whatsNew" }
   /** Every release's changes, in the Changelog window (Windows, where there is no Help menu). */
   | { readonly kind: "changelog" }
+  /** The feedback page in the browser, with the app's version filled in (Windows, where there is no Help menu). */
+  | { readonly kind: "sendFeedback" }
   | { readonly kind: "copy"; readonly id: ItemId }
   | { readonly kind: "copyWithLink"; readonly id: ItemId }
   /** The window title, app and address an item came from, whole, as text. */
@@ -199,6 +201,16 @@ export const shelfMenu = (
     kind: "choice",
     label: "Help",
   },
+  ...(windowMenu === null
+    ? []
+    : [
+        {
+          choice: { kind: "sendFeedback" },
+          enabled: true,
+          kind: "choice",
+          label: "Send Feedback…",
+        } as const,
+      ]),
 ];
 
 /** A section's ⋯ and right-click: new items here, rename, clear checked items, delete. */

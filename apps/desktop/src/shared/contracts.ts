@@ -343,6 +343,8 @@ export const shelfContract = defineContract({
     whatsNew: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
+    /** Send Feedback… in the ⋯ menu (Windows): the feedback page, in the browser. */
+    sendFeedback: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.

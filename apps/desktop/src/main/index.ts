@@ -68,7 +68,7 @@ import type {
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { effectiveUpdateChannel } from "@shared/settings";
-import type { IconPlace, SettingsView } from "@shared/settings";
+import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -178,6 +178,7 @@ import {
   createShotStaging,
   exportImage,
 } from "./exports";
+import { feedbackUrl } from "./feedback-link";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
@@ -305,6 +306,18 @@ const isMac = process.platform === "darwin";
 
 const openHelp = (): void => {
   void shell.openExternal(HELP_URL);
+};
+
+/** Send Feedback…: the feedback page in the browser, with the version, OS and channel filled in. */
+const openFeedback = (channel: UpdateChannel): void => {
+  void shell.openExternal(
+    feedbackUrl({
+      channel,
+      platform: process.platform,
+      systemVersion: process.getSystemVersion(),
+      version: app.getVersion(),
+    })
+  );
 };
 
 const delay = async (ms: number): Promise<void> => {
@@ -3945,6 +3958,9 @@ const start = async (): Promise<void> => {
       openChangelog: () => {
         changelogWindow.open();
       },
+      sendFeedback: () => {
+        openFeedback(updateChannel());
+      },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
       },
@@ -4829,6 +4845,9 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "newSection" });
             },
             openHelp,
+            sendFeedback: () => {
+              openFeedback(updateChannel());
+            },
             selectSection: (id) => {
               controller.apply({ id, type: "selectSection" });
             },
@@ -5122,6 +5141,11 @@ const start = async (): Promise<void> => {
 
       case "changelog": {
         changelogWindow.open();
+        break;
+      }
+
+      case "sendFeedback": {
+        openFeedback(updateChannel());
         break;
       }
 
