@@ -73,14 +73,7 @@ describe(paletteStep, () => {
       phase: "running",
     });
     expect(
-      steps(
-        toggle,
-        { choice: shortcuts, kind: "close" },
-        { kind: "closed" },
-        {
-          kind: "ran",
-        }
-      )
+      paletteStep(paletteStep(gone, { kind: "ran" }), { kind: "ran" })
     ).toBe(PALETTE_CLOSED);
     expect(steps(toggle, dismiss, { kind: "closed" })).toBe(PALETTE_CLOSED);
   });
