@@ -2203,6 +2203,30 @@ const paletteFromDetailsCheck = async (page: Page): Promise<string | null> => {
     : `choosing B over A's details left the keyboard on ${JSON.stringify(focus)}`;
 };
 
+/** An item whose words were edited out of the search, chosen in the palette by its new words, stays shown with the keyboard. */
+const paletteEditedOutOfSearchCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+  // Its new words reach the shelf, and the palette, after the live edit's pause.
+  await page.waitForTimeout(500);
+  await runInPalette(page, "pack the crates");
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the item chosen by its new words left the list";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the item chosen by its new words doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
 /** The quit prompt arriving while the palette fades drops what was chosen: New Drawing doesn't reach main. */
 const paletteQuitDuringFadeCheck = async (
   page: Page
@@ -21028,6 +21052,7 @@ const SCENES: readonly Scene[] = [
     [
       ["shelf-palette-fade-field", paletteFadeFieldCheck],
       ["shelf-palette-from-details", paletteFromDetailsCheck],
+      ["shelf-palette-edited-out-of-search", paletteEditedOutOfSearchCheck],
       ["shelf-palette-quit-during-fade", paletteQuitDuringFadeCheck],
     ] as const
   ).map(([name, check]): Scene => ({

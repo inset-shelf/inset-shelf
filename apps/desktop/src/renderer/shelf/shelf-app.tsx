@@ -1774,7 +1774,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     setOpen(item.sectionId, true);
 
-    if (!groups.some((group) => group.items.some((shown) => shown.id === id))) {
+    // Choosing ends any edit, and an edited item shown only while it is typed in leaves the results then.
+    const kept = fromHere(groupItems(doc, query, now, null, view.home ?? null));
+
+    if (!kept.some((group) => group.items.some((shown) => shown.id === id))) {
       setQuery("");
     }
 
