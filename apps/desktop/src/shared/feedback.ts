@@ -74,7 +74,8 @@ const longestFit = (text: string, fits: (text: string) => boolean): number => {
     }
   }
 
-  return low;
+  // Never split an emoji or other pair of UTF-16 halves.
+  return /[\uD800-\uDBFF]$/u.test(text.slice(0, low)) ? low - 1 : low;
 };
 
 /**

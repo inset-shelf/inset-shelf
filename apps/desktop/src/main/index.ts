@@ -1160,35 +1160,49 @@ const start = async (): Promise<void> => {
    * the form, which the person sends. They count as sent only once the browser
    * has opened; the rest wait for the next Send.
    */
+  const handOffFeedback = async (): Promise<void> => {
+    const context = feedbackContext(updateChannel());
+    const batch = feedback.nextBatch(fitsFeedbackUrl(context));
+
+    try {
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.text }));
+    } catch (error) {
+      logRejected("sendFeedback", String(error));
+      toast.send({
+        title:
+          "The feedback page could not open. Your notes are still waiting.",
+        tone: "failed",
+        type: "notified",
+      });
+
+      return;
+    }
+
+    try {
+      await feedback.markSent(batch);
+    } catch (error) {
+      // The form has them; at worst they show again at the next Send.
+      logRejected("sendFeedback", String(error));
+    }
+
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+  };
+
+  let feedbackSending = false;
+
   const sendFeedback = (): void => {
+    // One handoff at a time, so two quick Sends can't put the same notes in two forms.
+    if (feedbackSending) {
+      return;
+    }
+
+    feedbackSending = true;
     void (async () => {
-      const context = feedbackContext(updateChannel());
-      const batch = feedback.nextBatch(fitsFeedbackUrl(context));
-
       try {
-        await shell.openExternal(
-          feedbackUrl({ ...context, notes: batch.text })
-        );
-      } catch (error) {
-        logRejected("sendFeedback", String(error));
-        toast.send({
-          title:
-            "The feedback page could not open. Your notes are still waiting.",
-          tone: "failed",
-          type: "notified",
-        });
-
-        return;
+        await handOffFeedback();
+      } finally {
+        feedbackSending = false;
       }
-
-      try {
-        await feedback.markSent(batch);
-      } catch (error) {
-        // The form has them; at worst they show again at the next Send.
-        logRejected("sendFeedback", String(error));
-      }
-
-      controller.setStatus({ feedbackCount: feedback.pending().length });
     })();
   };
 
@@ -4363,8 +4377,11 @@ const start = async (): Promise<void> => {
       return { message: problem, ok: false };
     }
 
-    endCapture();
-    captureWindow.hide({ returnFocus: true });
+    // A new capture may have opened while this one was saving; leave that one be.
+    if (pendingCapture?.seq === seq) {
+      endCapture();
+      captureWindow.hide({ returnFocus: true });
+    }
 
     return { ok: true };
   };

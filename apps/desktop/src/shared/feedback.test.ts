@@ -59,6 +59,14 @@ describe(feedbackBatch, () => {
     });
   });
 
+  it("never cuts an emoji in half", () => {
+    expect(feedbackBatch([note("a", "ab😀cd")], upTo(3))).toStrictEqual({
+      ids: ["a"],
+      rest: "😀cd",
+      text: "ab",
+    });
+  });
+
   it("sends nothing when nothing waits or nothing fits", () => {
     expect([
       feedbackBatch([], upTo(10)),
