@@ -17,8 +17,6 @@ const ticked = [...digest.body.matchAll(/^- \[[xX]\] <!-- p:(\d+) -->/gmu)].map(
 const codesLine = (codes) =>
   codes.length > 0 ? `\n\nFeedback codes: ${codes.join(", ")}` : "";
 
-const done = [];
-
 // Progress is saved into the digest after every write, so a retry after a
 // failure resumes where it stopped instead of opening a second issue or comment.
 const prefix = digest.body.slice(0, digest.body.indexOf("<!-- digest-data:"));
@@ -38,6 +36,9 @@ for (const index of ticked) {
   if (theme === undefined || theme.applied === true) {
     continue;
   }
+
+  // A proposal whose public write went through but whose checkpoint failed
+  // can't be detected here; that window is one PATCH long.
 
   const { proposal } = theme;
   theme.progress ??= {};
@@ -60,7 +61,7 @@ for (const index of ticked) {
     }
 
     if (progress.fields !== true) {
-      // PUT replaces the values, so repeating it after a failure is harmless.
+      // POST sets only these two fields and leaves any others on the issue alone.
       await github(
         target,
         `repos/${config.targetRepo}/issues/${progress.issue}/issue-field-values`,
@@ -74,7 +75,7 @@ for (const index of ticked) {
               { field_id: config.issueFields.Effort, value: proposal.effort },
             ],
           }),
-          method: "PUT",
+          method: "POST",
         }
       );
       progress.fields = true;
@@ -82,7 +83,7 @@ for (const index of ticked) {
     }
 
     progress.link = `${config.targetRepo}#${progress.issue}`;
-    done.push(`- Opened ${progress.url} (${theme.title})`);
+    progress.line = `- Opened ${progress.url} (${theme.title})`;
   } else if (proposal.kind === "comment") {
     if (progress.url === undefined) {
       const comment = await github(
@@ -100,9 +101,9 @@ for (const index of ticked) {
     }
 
     progress.link = `${config.targetRepo}#${proposal.issue}`;
-    done.push(`- Commented ${progress.url} (${theme.title})`);
+    progress.line = `- Commented ${progress.url} (${theme.title})`;
   } else {
-    done.push(`- Ignored: ${theme.title}`);
+    progress.line = `- Ignored: ${theme.title}`;
   }
 
   // Setting the same status again is harmless, so this step needs no checkpoint of its own.
@@ -120,9 +121,25 @@ for (const index of ticked) {
   await save();
 }
 
+// Report every applied proposal whose result hasn't reached the digest yet,
+// including ones from an earlier run whose reply failed.
+const done = themes
+  .filter(
+    (theme) => theme.applied === true && theme.progress?.reported !== true
+  )
+  .map((theme) => theme.progress.line);
+
 await github(token, `repos/${repo}/issues/${number}/comments`, {
   body: JSON.stringify({
     body: done.length === 0 ? "Nothing new was ticked." : done.join("\n"),
   }),
   method: "POST",
 });
+
+for (const theme of themes) {
+  if (theme.applied === true) {
+    theme.progress.reported = true;
+  }
+}
+
+await save();

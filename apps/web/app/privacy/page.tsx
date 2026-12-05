@@ -88,12 +88,16 @@ const Privacy = () => (
         Twice a week, an automated job in a private GitHub repository of the
         team (GitHub, Inc.) reads new feedback and sends it to Anthropic’s
         Claude API (Anthropic, PBC, United States) to group similar notes and
-        suggest what to do about them. Anthropic processes it for that request
-        only, under its{" "}
+        suggest what to do about them. Anthropic handles it under its{" "}
         <a href="https://www.anthropic.com/legal/commercial-terms">
           commercial terms
         </a>
-        , which don’t let Anthropic train its models on it. The resulting
+        , which don’t let it train its models on it, and keeps it for a limited
+        time as its{" "}
+        <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">
+          retention policy
+        </a>{" "}
+        describes, longer only for abuse checks or legal reasons. The resulting
         summary stays in that private repository; nothing is published at this
         step.
       </li>
