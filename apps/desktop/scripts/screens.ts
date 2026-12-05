@@ -1957,12 +1957,13 @@ const runInPalette = async (page: Page, label: string): Promise<void> => {
   await paletteClosed(page);
 };
 
-/** ⌘-click, or Ctrl-click on Windows, picks one row. */
+/** ⌘-click, or Ctrl-click on Windows, picks one row. Chromium on the macOS host makes a real Ctrl-click a right-click, so Windows' is dispatched. */
 const pickOne = async (page: Page, n: number): Promise<void> => {
-  await item(page, n)
-    .locator("button:not([role=checkbox])")
-    .first()
-    .click({ modifiers: [(await isMacPage(page)) ? "Meta" : "Control"] });
+  const card = item(page, n).locator("button:not([role=checkbox])").first();
+
+  await ((await isMacPage(page))
+    ? card.click({ modifiers: ["Meta"] })
+    : card.dispatchEvent("click", { ctrlKey: true }));
 };
 
 /**
