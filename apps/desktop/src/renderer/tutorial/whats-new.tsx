@@ -7,6 +7,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 import { coach, findAnchor } from "./anchors";
 import { ReleaseChanges } from "./release-changes";
@@ -83,19 +88,23 @@ export const WhatsNewBadge = ({
       }}
       open={open}
     >
-      <PopoverTrigger asChild>
-        <Button
-          aria-label={`${view.title} in ${range}`}
-          size="xs"
-          title={`${view.title} in ${range}`}
-          variant="quiet"
-          {...coach("whats-new")}
-          {...{ [BADGE_ATTRIBUTE]: "" }}
-        >
-          <span aria-hidden className="bg-primary size-1.5 rounded-full" />
-          <span className={labelClassName}>{view.title}</span>
-        </Button>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              aria-label={`${view.title} in ${range}`}
+              size="xs"
+              variant="quiet"
+              {...coach("whats-new")}
+              {...{ [BADGE_ATTRIBUTE]: "" }}
+            >
+              <span aria-hidden className="bg-primary size-1.5 rounded-full" />
+              <span className={labelClassName}>{view.title}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{`${view.title} in ${range}`}</TooltipContent>
+      </Tooltip>
       <PopoverContent
         align="end"
         aria-label={view.title}
