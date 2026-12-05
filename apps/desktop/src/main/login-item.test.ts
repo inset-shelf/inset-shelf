@@ -1,7 +1,7 @@
 import type { LoginItemSettings, Settings } from "electron";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createLoginItem, repairLoginItemOnce } from "./login-item";
+import { createLoginItem, offerLoginItemRepairOnce } from "./login-item";
 
 const settings = (
   change: Partial<LoginItemSettings> = {}
@@ -93,34 +93,79 @@ const turnedOff = settings({
   openAtLogin: true,
 });
 
-describe(repairLoginItemOnce, () => {
-  it("turns a registered item Startup apps turned off back on, once", async () => {
+const fakeAsk = (answer: boolean) => {
+  const state = { asked: 0 };
+
+  return {
+    ask: async () => {
+      await Promise.resolve();
+      state.asked += 1;
+
+      return answer;
+    },
+    state,
+  };
+};
+
+describe(offerLoginItemRepairOnce, () => {
+  it("turns a registered item Startup apps turned off back on when the user agrees, once", async () => {
     const { app, written } = fakeApp(turnedOff);
     const { mark, state } = fakeMark();
+    const { ask, state: asked } = fakeAsk(true);
 
-    await expect(repairLoginItemOnce(app, "win32", mark)).resolves.toBeTruthy();
-    await expect(repairLoginItemOnce(app, "win32", mark)).resolves.toBeFalsy();
+    await expect(
+      offerLoginItemRepairOnce(app, "win32", mark, ask)
+    ).resolves.toBeTruthy();
+    await expect(
+      offerLoginItemRepairOnce(app, "win32", mark, ask)
+    ).resolves.toBeFalsy();
 
     expect(written).toStrictEqual([{ openAtLogin: true }]);
     expect(state.writes).toBe(1);
+    expect(asked.asked).toBe(1);
   });
 
-  it("leaves an item alone once the repair has run", async () => {
+  it("leaves the item off when the user keeps it off, and doesn't ask again", async () => {
     const { app, written } = fakeApp(turnedOff);
+    const { mark } = fakeMark();
+    const { ask, state: asked } = fakeAsk(false);
 
     await expect(
-      repairLoginItemOnce(app, "win32", fakeMark({ done: true }).mark)
+      offerLoginItemRepairOnce(app, "win32", mark, ask)
     ).resolves.toBeFalsy();
+    await expect(
+      offerLoginItemRepairOnce(app, "win32", mark, ask)
+    ).resolves.toBeFalsy();
+
     expect(written).toStrictEqual([]);
+    expect(asked.asked).toBe(1);
   });
 
-  it("skips the repair when the mark can't be written", async () => {
+  it("doesn't ask once marked", async () => {
     const { app, written } = fakeApp(turnedOff);
+    const { ask, state: asked } = fakeAsk(true);
 
     await expect(
-      repairLoginItemOnce(app, "win32", fakeMark({ failWrite: true }).mark)
+      offerLoginItemRepairOnce(app, "win32", fakeMark({ done: true }).mark, ask)
     ).resolves.toBeFalsy();
     expect(written).toStrictEqual([]);
+    expect(asked.asked).toBe(0);
+  });
+
+  it("doesn't ask when the mark can't be written", async () => {
+    const { app, written } = fakeApp(turnedOff);
+    const { ask, state: asked } = fakeAsk(true);
+
+    await expect(
+      offerLoginItemRepairOnce(
+        app,
+        "win32",
+        fakeMark({ failWrite: true }).mark,
+        ask
+      )
+    ).resolves.toBeFalsy();
+    expect(written).toStrictEqual([]);
+    expect(asked.asked).toBe(0);
   });
 
   it.each([
@@ -129,21 +174,29 @@ describe(repairLoginItemOnce, () => {
       "an enabled item",
       settings({ executableWillLaunchAtLogin: true, openAtLogin: true }),
     ],
-  ])("changes nothing for %s, and marks it done", async (_name, current) => {
+  ])("doesn't ask for %s, and marks it done", async (_name, current) => {
     const { app, written } = fakeApp(current);
     const { mark, state } = fakeMark();
+    const { ask, state: asked } = fakeAsk(true);
 
-    await expect(repairLoginItemOnce(app, "win32", mark)).resolves.toBeFalsy();
+    await expect(
+      offerLoginItemRepairOnce(app, "win32", mark, ask)
+    ).resolves.toBeFalsy();
     expect(written).toStrictEqual([]);
+    expect(asked.asked).toBe(0);
     expect(state.done).toBeTruthy();
   });
 
   it("does nothing on macOS", async () => {
     const { app, written } = fakeApp(turnedOff);
     const { mark, state } = fakeMark();
+    const { ask, state: asked } = fakeAsk(true);
 
-    await expect(repairLoginItemOnce(app, "darwin", mark)).resolves.toBeFalsy();
+    await expect(
+      offerLoginItemRepairOnce(app, "darwin", mark, ask)
+    ).resolves.toBeFalsy();
     expect(written).toStrictEqual([]);
     expect(state.writes).toBe(0);
+    expect(asked.asked).toBe(0);
   });
 });
