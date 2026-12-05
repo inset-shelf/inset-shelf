@@ -21074,6 +21074,49 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // New Note closes the sheet while it records a shortcut: recording ends with it, so the note field gets its keys and Backspace removes no shortcut.
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "newNote").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.keyboard.type("Callx");
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const changed = sent.filter(
+        (each) => each.call === "setShortcut" || each.call === "resetShortcut"
+      );
+
+      if (changed.length > 0) {
+        return `the note field's keys changed a shortcut: ${JSON.stringify(changed)}`;
+      }
+
+      const recording = sent
+        .filter((each) => each.call === "recordingShortcut")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(recording, [true, false])) {
+        return `recording told main ${JSON.stringify(recording)}`;
+      }
+
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      return typed.trim() === "Call"
+        ? null
+        : `the note field must have “Call”, not ${JSON.stringify(typed)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-new-note-while-recording",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     // A global shortcut takes a double tap: Control twice for Save the selection.
     act: async (page) => {
       await openShortcuts(page);
