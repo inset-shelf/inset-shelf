@@ -245,7 +245,12 @@ const paletteContext = (
   mac: isMac,
   picked,
   selected: selected ?? null,
-  windowMenu: isMac ? null : { floatOnTop: view.status.floatOnTop },
+  windowMenu: isMac
+    ? null
+    : {
+        feedbackCount: view.status.feedbackCount,
+        floatOnTop: view.status.floatOnTop,
+      },
 });
 
 /** The palette while it is open, on the items in hand; each opening mounts it anew. */
@@ -288,7 +293,7 @@ const ShelfPalette = ({
     />
   );
 
-/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top and Help. */
+/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top, Help and Send Feedback. */
 type MainChoice = Extract<
   MenuChoice,
   {
@@ -299,7 +304,8 @@ type MainChoice = Extract<
       | "gettingStarted"
       | "showMeAround"
       | "whatsNew"
-      | "changelog";
+      | "changelog"
+      | "sendFeedback";
   }
 >;
 
@@ -308,6 +314,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "gettingStarted",
   "openHelp",
   "openSettings",
+  "sendFeedback",
   "setFloatOnTop",
   "showMeAround",
   "whatsNew",
@@ -350,6 +357,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "changelog": {
       api.openChangelog();
+      break;
+    }
+
+    case "sendFeedback": {
+      api.sendFeedback();
       break;
     }
 
@@ -2941,7 +2953,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             }}
             query={query}
           />
-          <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
+          <ShelfMenu
+            feedbackCount={status.feedbackCount}
+            floatOnTop={status.floatOnTop}
+            onChoose={choose}
+          >
             <HeaderButton
               data-keeps-selection
               icon={MoreHorizontalIcon}
@@ -3131,6 +3147,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       </div>
       <PointerMenu
         doc={doc}
+        feedbackCount={status.feedbackCount}
         floatOnTop={status.floatOnTop}
         isOpener={isMenuOpener}
         menu={openMenu}

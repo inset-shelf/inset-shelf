@@ -43,6 +43,7 @@ const actions: AppMenuActions = {
   newSection: vi.fn<() => void>(),
   openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
+  sendFeedback: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
   setFloatOnTop: vi.fn<(on: boolean) => void>(),

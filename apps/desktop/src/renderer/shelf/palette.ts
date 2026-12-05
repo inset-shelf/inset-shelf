@@ -59,7 +59,10 @@ export interface PaletteContext {
   /** Items picked together; with several, the palette acts on them instead. */
   readonly picked: readonly ShelfItem[];
   /** Where there is no menu bar, the shelf's menu holds Float on Top and the tutorial. */
-  readonly windowMenu: { readonly floatOnTop: boolean } | null;
+  readonly windowMenu: {
+    readonly floatOnTop: boolean;
+    readonly feedbackCount?: number;
+  } | null;
   readonly editors: readonly CodeEditor[];
   readonly chatLookups: boolean;
   /** The open items from the window the shelf opened beside, which `from:here` keeps. */

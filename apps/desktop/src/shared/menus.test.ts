@@ -94,6 +94,7 @@ describe(shelfMenu, () => {
       "What’s New",
       "Changelog",
       "Help",
+      "Send Feedback…",
     ]);
     expect(entries[5]).toMatchObject({
       checked: true,
@@ -135,8 +136,18 @@ describe(shelfMenu, () => {
 
   it("opens the docs from Help on every system", () => {
     for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
-      expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+      expect(entries).toContainEqual(
+        expect.objectContaining({ choice: { kind: "openHelp" } })
+      );
     }
+  });
+
+  it("offers Send Feedback last, only without a menu bar", () => {
+    expect(shelfMenu({ floatOnTop: false }).at(-1)).toMatchObject({
+      choice: { kind: "sendFeedback" },
+      label: "Send Feedback…",
+    });
+    expect(shelfMenu().at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
   });
 });
 

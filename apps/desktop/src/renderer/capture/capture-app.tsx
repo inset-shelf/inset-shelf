@@ -484,6 +484,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
         }}
+        allowFeedback
         noteSection={noteSection}
         onNoteSectionChange={setNoteSection}
         onSubmit={(markdown) => {

@@ -1,4 +1,5 @@
 import type { DetailField, ItemAction } from "@shared/contracts";
+import { sendFeedbackLabel } from "@shared/feedback";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { isArchived } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
@@ -26,6 +27,8 @@ export interface AppMenuState {
   readonly update: UpdateState;
   /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
   readonly keys: ShortcutMap;
+  /** "#feedback" notes waiting for Send Feedback…. */
+  readonly feedbackCount?: number;
 }
 
 export interface AppMenuActions {
@@ -63,6 +66,8 @@ export interface AppMenuActions {
   readonly openArchive: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
+  /** Help › Send Feedback…: the feedback page, in the browser. */
+  readonly sendFeedback: () => void;
   readonly checkForUpdates: () => void;
   readonly downloadUpdate: () => void;
   readonly restartToUpdate: () => void;
@@ -383,6 +388,10 @@ export const appMenuTemplate = (
       { click: actions.changelog, label: "Changelog" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },
+      {
+        click: actions.sendFeedback,
+        label: sendFeedbackLabel(state.feedbackCount ?? 0),
+      },
       // Elsewhere About is part of Settings instead of a system message box.
       ...(mac
         ? []

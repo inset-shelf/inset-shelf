@@ -41,6 +41,7 @@ describe(trayMenu, () => {
       "Show Me Around",
       "What’s New",
       "Changelog",
+      "Send Feedback…",
       "---",
       "(Version 0.1.900)",
       "Check for Updates…",

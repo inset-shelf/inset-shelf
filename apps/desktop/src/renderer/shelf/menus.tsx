@@ -643,19 +643,21 @@ export interface OpenMenu extends MenuAnchor {
 }
 
 /** Without a menu bar, the shelf's own menu holds Float on Top and Help. */
-const windowMenu = (floatOnTop: boolean) => (isMac ? null : { floatOnTop });
+const windowMenu = (floatOnTop: boolean, feedbackCount: number) =>
+  isMac ? null : { feedbackCount, floatOnTop };
 
 /** The entries for a target, or null once it is gone. */
 const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
+  feedbackCount: number,
   keys: ShortcutMap,
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop), keys);
+    return shelfMenu(windowMenu(floatOnTop, feedbackCount), keys);
   }
 
   if (target.kind === "items") {
@@ -688,6 +690,7 @@ const entriesFor = (
  */
 export const PointerMenu = ({
   doc,
+  feedbackCount = 0,
   floatOnTop,
   isOpener,
   menu,
@@ -698,6 +701,8 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
   readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
@@ -712,7 +717,15 @@ export const PointerMenu = ({
   const entries =
     menu === null
       ? null
-      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
+      : entriesFor(
+          menu.target,
+          doc,
+          floatOnTop,
+          feedbackCount,
+          keys,
+          editors,
+          chatLookups
+        );
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -791,11 +804,14 @@ export const PointerMenu = ({
  */
 export const ShelfMenu = ({
   children,
+  feedbackCount = 0,
   floatOnTop,
   onChoose,
 }: {
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
@@ -806,7 +822,7 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        entries={shelfMenu(windowMenu(floatOnTop, feedbackCount), keys)}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {

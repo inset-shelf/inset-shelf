@@ -23566,6 +23566,78 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
+    act: async (page) => {
+      // "#fe" offers Add as Feedback, with the bug and the line on what sending means.
+      await page.keyboard.type("Quick Capture opens slowly #fe");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+    },
+    data: { view: captureView() },
+    name: "capture-hash-feedback",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.type("Quick Capture opens slowly #feedback");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Feedback" })
+        .waitFor();
+    },
+    check: async (page) => {
+      // ↩ on "#feedback" picks it, not a new section; the next ↩ saves it as feedback.
+      const label = await page
+        .getByRole("button", { name: "Save Feedback" })
+        .count();
+
+      await page.keyboard.press("Enter");
+
+      const sent = await submitted(page);
+
+      return label === 1 &&
+        isDeepStrictEqual(sent?.section, { feedback: true }) &&
+        sent?.text.trim() === "Quick Capture opens slowly"
+        ? null
+        : `#feedback must pick Add as Feedback and save the words as feedback (${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-feedback-pick",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // "#f" with a Finance section: the section stays the first choice, and Add as Feedback follows it.
+      await page.keyboard.type("Pay rent #f");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+
+      const names = await page
+        .getByRole("group", { name: "Section suggestions" })
+        .getByRole("button")
+        .allTextContents();
+
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Finance" })
+        .waitFor();
+
+      return names[0] === "Finance" && names[1]?.startsWith("Add as Feedback")
+        ? null
+        : `“#f” must list Finance before Add as Feedback and pick it on ↩ (${JSON.stringify(names)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        activeSectionId: INBOX,
+        sections: [
+          { id: INBOX, name: "Inbox" },
+          { id: uuid(1001), name: "Finance" },
+        ],
+      },
+    },
+    name: "capture-hash-feedback-after-section",
+    page: "capture",
+  },
+  {
     check: async (page) => {
       // A "#" that matches no section closes at the space and stays in the words.
       await page.keyboard.type("#123 fails on Safari");

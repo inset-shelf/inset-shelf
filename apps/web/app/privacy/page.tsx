@@ -10,13 +10,13 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="1 December 2026">
+  <LegalPage title="Privacy" updated="5 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
       Protection (revDSG). The short version: the website has no cookies, no
-      analytics and no tracking, and the app keeps your items on your own
-      computer.
+      analytics and no tracking, the app keeps your items on your own computer,
+      and feedback is stored only when you send it yourself.
     </p>
 
     <h2>Who is responsible</h2>
@@ -48,11 +48,68 @@ const Privacy = () => (
         site. What you type is not sent anywhere.
       </li>
       <li>
+        The <a href="#feedback">feedback page</a> is the exception: it loads
+        Cloudflare Turnstile and keeps what you send. See below.
+      </li>
+      <li>
         The shelf at the top of the home page works in your browser tab only.
         When you tap Shift twice, it reads the text you selected and shows it
         there; nothing is sent or stored, and it is gone when you reload. The
         Copy with Details button writes its sample text to your clipboard only
         when you click it.
+      </li>
+    </ul>
+
+    <h2 id="feedback">Feedback you send</h2>
+    <p>
+      The <a href="/feedback">feedback page</a> is the one part of this site
+      that keeps what you send. When you press Send Feedback, it stores the face
+      you picked, the text you wrote and, if you came from the app, the app’s
+      version, your system’s version, your update channel and any feedback codes
+      the app added. It stores no name, no email and no IP address. The app adds
+      nothing from your shelf, and sends nothing itself: it only opens the page.
+    </p>
+    <ul>
+      <li>
+        The feedback is stored in a database at Cloudflare (Cloudflare D1), next
+        to this site.
+      </li>
+      <li>
+        Before it is stored, Cloudflare Turnstile checks that a person, not a
+        bot, sent it. The page loads Turnstile from{" "}
+        <code>challenges.cloudflare.com</code>, which processes your IP address
+        and details about your browser for that check under Cloudflare’s{" "}
+        <a href="https://www.cloudflare.com/turnstile-privacy-policy/">
+          Turnstile privacy addendum
+        </a>
+        .
+      </li>
+      <li>
+        Twice a week, an automated job in a private GitHub repository of the
+        team (GitHub, Inc.) reads new feedback and has an AI agent group similar
+        notes and suggest what to do about them. The agent is{" "}
+        <a href="https://pullfrog.com/privacy">Pullfrog</a> (Pullfrog, Inc.,
+        United States), which sends the feedback to OpenAI (OpenAI, L.L.C.,
+        United States) under the team’s business plan. Neither may train models
+        on it; OpenAI keeps it for a limited time as its{" "}
+        <a href="https://openai.com/enterprise-privacy/">
+          business data policy
+        </a>{" "}
+        describes, longer only for abuse checks or legal reasons. The resulting
+        summary stays in that private repository; nothing is published at this
+        step.
+      </li>
+      <li>
+        Only after the team has read those suggestions and approved them can a
+        summary of what many people wrote, without your text, become a public
+        issue on GitHub. Your own words are quoted there only if they are
+        harmless and needed.
+      </li>
+      <li>
+        Feedback is kept with no end date, so we can follow how it changes from
+        version to version. To have yours deleted, write to{" "}
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with roughly
+        when you sent it and what it said.
       </li>
     </ul>
 
@@ -162,6 +219,18 @@ const Privacy = () => (
         <strong>Links you open.</strong> Opening an item’s page or a link in a
         note hands it to your browser or to the app it belongs to.
       </li>
+      <li>
+        <strong>Send Feedback.</strong> Opens the{" "}
+        <a href="#feedback">feedback page</a> in your browser with the app’s
+        version, your system’s version and your update channel in its address.
+        The notes you marked <code>#feedback</code> go after the <code>#</code>{" "}
+        in that address, a part your browser never sends to a server; the page
+        fills them into the form, removes them from the address and keeps them
+        only in that browser tab until you send them or close it. Those notes
+        are kept in <code>feedback.json</code> next to the shelf, also after
+        they were put into the form. The app sends nothing itself; the page
+        sends your feedback only when you press Send Feedback there.
+      </li>
     </ul>
 
     <p>
@@ -173,11 +242,11 @@ const Privacy = () => (
     <h2>Your rights</h2>
     <p>
       Under the revDSG you can ask what data about you is processed, and have it
-      corrected or deleted. This website keeps no data about you itself; for the
-      request logs, Cloudflare is the place to ask. To delete everything the app
-      stored, quit it and delete its folder named above, with these copies.
-      Write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with any
-      request.
+      corrected or deleted. This website keeps no data about you itself apart
+      from feedback you sent; for the request logs, Cloudflare is the place to
+      ask. To delete everything the app stored, quit it and delete its folder
+      named above, with these copies. Write to{" "}
+      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with any request.
     </p>
 
     <h2>Changes</h2>

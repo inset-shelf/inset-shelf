@@ -1,0 +1,186 @@
+# Copy to .github/workflows/ in the private inset-feedback repository, never into
+# inset-shelf: that repository and its Actions logs are public.
+#
+# The agent is Pullfrog, with the model key set in the Pullfrog console, so this
+# repository holds no model key. Its job gets no secret and no write token:
+# GH_TOKEN hands Pullfrog this job's read-only token, so its GitHub tools can't
+# comment, open issues or push either. The agent has no shell; it reads work/
+# and returns the digest as structured output, which post-digest.mjs checks
+# before acting on it.
+name: Feedback digest
+on:
+  schedule:
+    # Monday and Thursday, 06:00 UTC (07:00 in Switzerland in winter).
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: feedback-digest
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      count: ${{ steps.fetch.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Fetch new feedback and open issues
+        id: fetch
+        run: node scripts/fetch-feedback.mjs
+        env:
+          FEEDBACK_INBOX_TOKEN: ${{ secrets.FEEDBACK_INBOX_TOKEN }}
+          # Reading the public repository's open issues needs no extra rights.
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.fetch.outputs.count != '0'
+        with:
+          name: work
+          path: work/
+          retention-days: 7
+
+  triage:
+    needs: fetch
+    if: needs.fetch.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      # Pullfrog signs in to its own service with OIDC.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work
+          path: work/
+      - name: Group feedback into themes
+        id: triage
+        uses: pullfrog/pullfrog@00ef3986c7a9f5e09f94345df46d2e7856cfff68 # v0.1.153
+        env:
+          # With GH_TOKEN set, Pullfrog uses it for git and all its GitHub tools
+          # instead of minting its own App token with issue and comment rights.
+          # This job's token can only read, so publishing stays in the post job.
+          GH_TOKEN: ${{ github.token }}
+        with:
+          prompt_file: prompt.md
+          # The privacy page names OpenAI as the model provider; change both together.
+          model: openai/gpt-sol
+          push: disabled
+          shell: disabled
+          progress_comments: disabled
+          timeout: 20m
+          output_schema: |
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["themes", "noise"],
+              "properties": {
+                "themes": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["title", "summary", "entryIds", "proposal"],
+                    "properties": {
+                      "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                      "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                      "entryIds": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                      "proposal": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "title", "body", "type", "labels", "priority", "effort"],
+                            "properties": {
+                              "kind": { "const": "new-issue" },
+                              "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                              "body": { "type": "string", "minLength": 1, "maxLength": 6000 },
+                              "type": { "enum": ["Feature", "Bug", "Task"] },
+                              "labels": {
+                                "type": "array",
+                                "items": { "enum": ["enhancement", "bug", "documentation", "accessibility"] }
+                              },
+                              "priority": { "enum": ["High", "Medium", "Low"] },
+                              "effort": { "enum": ["High", "Medium", "Low"] }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind", "issue", "body"],
+                            "properties": {
+                              "kind": { "const": "comment" },
+                              "issue": { "type": "integer", "minimum": 1 },
+                              "body": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["kind"],
+                            "properties": { "kind": { "const": "ignore" } }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "noise": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+      # Not a job output: GitHub drops job outputs that contain a value the run
+      # masks, and Pullfrog's masks match parts of the digest. Not an env var
+      # either: a large digest is over Linux's limit for one variable. The
+      # result is one line of JSON, so it can't end the quoted heredoc early.
+      # The run log shows it, as it already shows Pullfrog's own output; the
+      # repository keeps logs and artifacts for 7 days (see README.md).
+      - name: Save the agent's digest
+        run: |
+          cat > digest.json <<'INSET_DIGEST_END'
+          ${{ steps.triage.outputs.result }}
+          INSET_DIGEST_END
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest
+          path: digest.json
+          retention-days: 7
+
+  post:
+    needs: [fetch, triage]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work
+          path: work/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest
+          path: work/
+      - name: Open the digest issue and mark entries in the inbox
+        run: node scripts/post-digest.mjs
+        env:
+          FEEDBACK_INBOX_TOKEN: ${{ secrets.FEEDBACK_INBOX_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
