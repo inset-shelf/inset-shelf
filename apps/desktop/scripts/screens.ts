@@ -17845,6 +17845,7 @@ const DONE_ROW_SCENES: readonly Scene[] = [
   {
     // Select All with one item shown, then Space: that item is checked off, with Undo.
     act: async (page) => {
+      await select(page, 12);
       await page.evaluate(
         `globalThis.__emit("command", { kind: "selectAll" })`
       );

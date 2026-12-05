@@ -801,6 +801,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // Several items picked together (⌘-click, ⇧-click, ⌘A), apart from the one open item.
   const [picked, setPicked] = useState<readonly ItemId[]>([]);
+  // The picks shown, in their order: what the keys, the menus and a drag act on. A pick a Done row or a section folds away is out of their reach.
+  const picks = ids.filter((id) => picked.includes(id));
   const [anchorId, setAnchorId] = useState<ItemId | null>(null);
 
   /** Moves items to the end of a section and says so. */
@@ -822,9 +824,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** Expands a section's Done row, or folds it away with its checked items, which leave the picks. */
+  const foldDone = (sectionId: SectionId, rows: SectionRows): void => {
+    setDoneOpen(sectionId, !rows.doneShown);
+
+    if (rows.doneShown) {
+      setPicked((current) =>
+        current.filter((id) => !rows.done.some((item) => item.id === id))
+      );
+    }
+  };
+
   /** A picked card takes the other picks along. */
   const carriedWith = (id: ItemId): readonly ItemId[] =>
-    picked.includes(id) ? picked : [id];
+    picks.includes(id) ? picks : [id];
 
   // A card dropped on a section moves there, to its end.
   const drag = useItemDrag({
@@ -1104,7 +1117,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   }, [hasChecklist]);
 
   const selected = items.find((item) => item.id === selectedId);
-  const pickedItems = items.filter((item) => picked.includes(item.id));
+  const pickedItems = items.filter((item) => picks.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
 
@@ -1213,7 +1226,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     if (mode === "range") {
       setPicked(rangePick(ids, anchorId ?? selectedId, id));
     } else {
-      setPicked(togglePick(ids, picked, selectedId, id));
+      setPicked(togglePick(ids, picks, selectedId, id));
       setAnchorId(id);
     }
 
@@ -1689,23 +1702,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     focusRowLater(id);
   };
 
-  const onSelected = (run: (id: ItemId) => void): (() => void) | null =>
-    selected === undefined
-      ? null
-      : () => {
-          run(selected.id);
-        };
-
-  /** A key acts on all picked items when there are several, else on the open one. */
+  /** A key acts on all the items chosen when there are several, else on the one: a lone pick, as ⌘A leaves with one item shown, or the open item. */
   const onChosen = (
     one: (id: ItemId) => void,
     many: (list: readonly ShelfItem[]) => void
-  ): (() => void) | null =>
-    pickedItems.length > 1
+  ): (() => void) | null => {
+    const [only, ...more] = chosen;
+
+    if (only === undefined) {
+      return null;
+    }
+
+    return more.length > 0
       ? () => {
-          many(pickedItems);
+          many(chosen);
         }
-      : onSelected(one);
+      : () => {
+          one(only.id);
+        };
+  };
 
   const listKeys = {
     archive: archiveKeyAction(
@@ -1732,7 +1747,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     hide: () => {
       if (inDetails) {
         closeDetails();
-      } else if (picked.length > 0) {
+      } else if (picks.length > 0) {
         unpick();
       } else {
         hideShelf();
@@ -2340,13 +2355,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     attachments: attachmentHandlers,
     contextMenu: (id, anchor) => {
       // On one of several picked items, the menu acts on all of them.
-      const several = picked.length > 1 && picked.includes(id);
+      const several = picks.length > 1 && picks.includes(id);
 
       showMenu(
         {
           ...anchor,
           target: several
-            ? { ids: picked, kind: "items" }
+            ? { ids: picks, kind: "items" }
             : { id, kind: "item", place: "row" },
         },
         id
@@ -2598,7 +2613,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                 key={item.id}
                 notSaved={notSaved.get(item.id)}
                 now={now}
-                picked={picked.includes(item.id)}
+                picked={picks.includes(item.id)}
                 selected={selectedId === item.id}
               />
             );
@@ -2669,10 +2684,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                                   searching
                                     ? null
                                     : () => {
-                                        setDoneOpen(
-                                          group.section.id,
-                                          !rows.doneShown
-                                        );
+                                        foldDone(group.section.id, rows);
                                       }
                                 }
                               />
