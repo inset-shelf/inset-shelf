@@ -309,6 +309,19 @@ describe(handleFeedback, () => {
       expect(second.body.next).toBeNull();
     });
 
+    it("reads an entry stored without a submission as its own submission", async () => {
+      db.raw.exec(
+        "INSERT INTO feedback (id, created_at, notes) VALUES ('old', 'x', 'four')"
+      );
+
+      const { body, status } = await call(get("/api/feedback?after=3"));
+
+      expect(status).toBe(200);
+      expect(
+        body.entries?.map(({ id, submission_id }) => ({ id, submission_id }))
+      ).toStrictEqual([{ id: "old", submission_id: "old" }]);
+    });
+
     it("records triage and filters by it", async () => {
       const triaged = await call(
         post(

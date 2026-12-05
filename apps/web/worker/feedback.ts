@@ -202,28 +202,32 @@ const submit = async (
  * came with (codes are stored as JSON text). Entries from one Send share a
  * submission_id and its face.
  */
-const RowSchema = z.object({
-  app_version: z.string().nullable(),
-  channel: z.string().nullable(),
-  codes: z.string().transform((text) => {
-    try {
-      return CodesSchema.parse(JSON.parse(text));
-    } catch {
-      return [];
-    }
-  }),
-  created_at: z.string(),
-  face: z.string().nullable(),
-  id: z.string(),
-  linked_issue: z.string().nullable(),
-  notes: z.string(),
-  os: z.string().nullable(),
-  seq: z.number(),
-  submission_id: z.string(),
-  theme: z.string().nullable(),
-  triage_status: z.enum(TRIAGE_STATUSES),
-  triaged_at: z.string().nullable(),
-});
+const RowSchema = z
+  .object({
+    app_version: z.string().nullable(),
+    channel: z.string().nullable(),
+    codes: z.string().transform((text) => {
+      try {
+        return CodesSchema.parse(JSON.parse(text));
+      } catch {
+        return [];
+      }
+    }),
+    created_at: z.string(),
+    face: z.string().nullable(),
+    id: z.string(),
+    linked_issue: z.string().nullable(),
+    notes: z.string(),
+    os: z.string().nullable(),
+    seq: z.number(),
+    submission_id: z.string().nullable(),
+    theme: z.string().nullable(),
+    triage_status: z.enum(TRIAGE_STATUSES),
+    triaged_at: z.string().nullable(),
+  })
+  // A row the previous Worker stored after migration 0002 ran, while it was
+  // still live, has no submission: it is one of its own, as 0002 made older rows.
+  .transform((row) => ({ ...row, submission_id: row.submission_id ?? row.id }));
 
 type Entry = z.infer<typeof RowSchema>;
 
