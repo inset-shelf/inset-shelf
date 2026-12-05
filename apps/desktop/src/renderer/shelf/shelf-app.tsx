@@ -84,7 +84,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
-import { liveEdits, wordsTyped } from "./drafts";
+import { leaveWords, liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
 import { HomeFolder, ItemRow } from "./item-row";
@@ -799,6 +799,22 @@ const DetailsNotSaved = ({
     />
   );
 
+/**
+ * The item the search shows whatever it finds: the one being typed in,
+ * whose words may stop matching, or the one the palette went to as it ended
+ * that item's edit, until main's next view brings the words the edit left.
+ */
+const useKeptItem = (editingId: ItemId | null, items: readonly ShelfItem[]) => {
+  // As main showed it when the palette went to it.
+  const [landing, setLanding] = useState<ShelfItem | null>(null);
+
+  if (landing !== null && !items.includes(landing)) {
+    setLanding(null);
+  }
+
+  return { keptId: editingId ?? landing?.id ?? null, setLanding };
+};
+
 /** An item main brings into view, and how. */
 type Shown = Omit<NonNullable<ShelfView["focus"]>, "seq">;
 
@@ -808,10 +824,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const fromHere = useFromHere(view.here, query, setQuery);
   const now = useNow();
   const [editingId, setEditingId] = useState<ItemId | null>(null);
+  const { keptId, setLanding } = useKeptItem(editingId, doc.items);
 
-  // The item being typed in stays shown while its words stop matching the search.
   const groups = fromHere(
-    groupItems(doc, query, now, editingId, view.home ?? null)
+    groupItems(doc, query, now, keptId, view.home ?? null)
   );
 
   const { collapsed, setOpen } = useCollapsedSections();
@@ -1850,11 +1866,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       return;
     }
 
-    // Judged on the words typed in it, which main may not have yet.
-    const words = editingId === id ? wordsTyped(id) : undefined;
+    // The edit ends here, as ⌘↩ ends it. The chosen item is judged on the words its own edit left, which main may not have yet.
+    const left = editingId === null ? undefined : leaveWords(editingId);
+    const words = editingId === id ? left : undefined;
 
     if (!searchShows(words === undefined ? item : { ...item, text: words })) {
       setQuery("");
+    }
+
+    if (words !== undefined && words !== item.text) {
+      setLanding(item);
     }
 
     setOpen(item.sectionId, true);

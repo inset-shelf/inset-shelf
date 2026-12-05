@@ -11265,9 +11265,8 @@ const emptiedJumpLanded = async (
   page: Page,
   { n, original }: EmptiedJump
 ): Promise<string | null> => {
-  const sent = (await applied(page)).filter(
-    (op) => op.type === "editText" && op.id === uuid(n)
-  );
+  const ops = await applied(page);
+  const sent = ops.filter((op) => op.type === "editText" && op.id === uuid(n));
 
   if (sent.at(-1)?.text !== original) {
     return `the emptied item was left saved as ${JSON.stringify(sent.at(-1)?.text)}, not its old words`;
@@ -21646,10 +21645,9 @@ const SCENES: readonly Scene[] = [
       original: CODE_SNIPPET,
       search: "PlaceSource",
     }),
-    data: {
-      ...(held ? { echo: "held" } : {}),
-      view: codeView(snippetMac),
-    },
+    data: held
+      ? { echo: "held", view: codeView(snippetMac) }
+      : { view: codeView(snippetMac) },
     name,
     page: "shelf",
     platforms: ["macos", "windows"],
@@ -21664,7 +21662,7 @@ const SCENES: readonly Scene[] = [
       original: "Book the movers for Monday",
       search: "movers",
     }),
-    data: { ...(held ? { echo: "held" } : {}), view: shelfView() },
+    data: held ? { echo: "held", view: shelfView() } : { view: shelfView() },
     name: `shelf-palette-emptied-note${held ? "-held" : ""}`,
     page: "shelf",
     platforms: ["macos", "windows"],

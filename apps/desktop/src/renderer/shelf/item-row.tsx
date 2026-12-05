@@ -611,7 +611,18 @@ export const TextEditor = ({
     []
   );
 
-  useEffect(() => openWords(item.id, () => live.current?.words()), [item.id]);
+  // A palette choice that ends the edit leaves the field as ⌘↩ does, before it goes: an emptied one takes back the item's words.
+  useEffect(
+    () =>
+      openWords(item.id, () => {
+        const words = cancelled.current ? undefined : live.current?.finish();
+
+        cancelled.current = true;
+
+        return words;
+      }),
+    [item.id]
+  );
 
   const finish = (markdown: string): void => {
     if (cancelled.current) {
