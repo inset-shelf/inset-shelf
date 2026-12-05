@@ -40,6 +40,7 @@ const doc: ShelfDoc = {
 const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
   chatLookups: false,
   composing: false,
+  details: null,
   doc,
   editors: CODE_EDITORS,
   here: [],
@@ -125,6 +126,20 @@ describe(paletteActions, () => {
       accelerator: "CommandOrControl+D",
       run: { field: "description", id: marco.id, kind: "field" },
     });
+  });
+
+  it("offers what the item's menu does in its details while they show, never Details", () => {
+    const groups = paletteActions(
+      context({ details: marco.id, selected: marco })
+    );
+
+    expect(labels(groups.target)).not.toContain("Details");
+    expect(labels(groups.target)).toContain("Delete");
+    expect(
+      labels(
+        paletteActions(context({ details: movers.id, selected: marco })).target
+      )
+    ).toContain("Details");
   });
 
   it("offers Copy with Link only for an item that came from a page", () => {

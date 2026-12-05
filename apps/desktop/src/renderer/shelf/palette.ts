@@ -66,6 +66,8 @@ export interface PaletteContext {
   readonly here: readonly ItemId[];
   /** Whether the palette opened from the note field. */
   readonly composing: boolean;
+  /** The item whose details show, if any: its actions are those of its menu there. */
+  readonly details: ItemId | null;
 }
 
 /** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
@@ -226,7 +228,7 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
     item,
     doc,
     context.mac,
-    "row",
+    context.details === item.id ? "details" : "row",
     keys,
     context.editors,
     context.chatLookups

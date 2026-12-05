@@ -219,10 +219,12 @@ const paletteContext = (
   keys: ShortcutMap,
   picked: readonly ShelfItem[],
   selected: ShelfItem | undefined,
-  origin: PaletteOrigin | null
+  origin: PaletteOrigin | null,
+  details: ShelfItem | undefined
 ): PaletteContext => ({
   chatLookups: view.chatLookups ?? false,
   composing: origin?.composing === true,
+  details: details?.id ?? null,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
   here: view.here?.ids ?? [],
@@ -2764,7 +2766,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           keys,
           pickedItems,
           selected,
-          palette.origin
+          palette.origin,
+          detailsItem
         )}
         home={view.home ?? null}
         now={now}

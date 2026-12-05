@@ -2503,6 +2503,33 @@ const paletteDetailsScrolledCheck = async (
   return (await inView()) ? null : "the chosen item's row is out of view";
 };
 
+/** In an item's details the palette offers what its ⋯ menu does there, not Details: a removed step still comes back with ⌘Z. */
+const paletteDetailsUndoCheck = async (page: Page): Promise<string | null> => {
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("details");
+
+  if (
+    (await palette
+      .getByRole("option", { exact: true, name: /^Details/u })
+      .count()) > 0
+  ) {
+    return "the palette offers Details for the item whose details show";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'undo' })");
+  await page.waitForTimeout(200);
+
+  const steps = await page.getByRole("textbox", { name: /^Step /u }).count();
+
+  return steps === 3 ? null : `Undo after the palette left ${steps} steps`;
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -21327,6 +21354,7 @@ const SCENES: readonly Scene[] = [
           }
         ),
       ],
+      ["shelf-palette-details-undo", paletteDetailsUndoCheck],
     ] as const
   ).map(([name, check]): Scene => ({
     check,
