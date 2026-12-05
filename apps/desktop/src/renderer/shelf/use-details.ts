@@ -109,7 +109,7 @@ export const useDetails = ({
           listRef.current.scrollTop = listScroll.current;
         }
 
-        // Back on the row itself, so Return edits and Space checks off again; on the search when an edit took the row out of its results.
+        // Back on the row itself, so Return opens details and Space checks off again; on the search when an edit took the row out of its results.
         const row = document.querySelector(`[data-item-id="${to ?? id}"]`);
 
         if (
@@ -132,6 +132,8 @@ export const useDetails = ({
         document.activeElement.blur();
       }
 
+      // The word a double-click selected stays behind in the list, where Copy would take it instead of the item.
+      window.getSelection()?.removeAllRanges();
       openId.current = next;
       undoable.current = [];
       setStepsReset(null);

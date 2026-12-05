@@ -103,7 +103,7 @@ export const shortcutSheet = (
     {
       rows: [
         { keys: [k("Up"), k("Down")], label: "Select the item above or below" },
-        { keys: [k("Right")], label: "Show details" },
+        { keys: [k("Right"), k("Enter")], label: "Show details" },
         { keys: [k("Left"), "Esc"], label: "Back to the list" },
         own("find"),
         { keys: [k("Down")], label: "From search, select the first result" },
@@ -118,7 +118,6 @@ export const shortcutSheet = (
     },
     {
       rows: [
-        { keys: [k("Enter")], label: "Edit the words" },
         { keys: ["Space"], label: "Check off" },
         { keys: [k("CommandOrControl+C")], label: "Copy" },
         own("copyDetails"),
@@ -137,6 +136,7 @@ export const shortcutSheet = (
         own("description"),
         own("steps"),
         own("due"),
+        { keys: [k("Enter")], label: "Edit the words, in details" },
         { keys: [k("Enter")], label: "Add a step, in a step" },
         { keys: ["Esc"], label: "Leave a field; Return types in it again" },
         { keys: [k("Backspace")], label: "Remove an empty step" },

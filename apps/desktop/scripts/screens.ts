@@ -1546,6 +1546,16 @@ const select = async (page: Page, n: number): Promise<void> => {
   await item(page, n).locator("button:not([role=checkbox])").first().click();
 };
 
+/** Opens item `n`'s words for typing in its row, as main does for a capture or a new window link: the one way an edit starts there. Its row is selected. */
+const editOnRow = async (page: Page, n: number): Promise<void> => {
+  if ((await item(page, n).getAttribute("aria-current")) !== "true") {
+    await select(page, n);
+  }
+
+  await page.evaluate(`globalThis.__editOnRow(${JSON.stringify(uuid(n))})`);
+  await item(page, n).getByRole("textbox", { name: "Edit item" }).waitFor();
+};
+
 const details = async (page: Page, n: number): Promise<void> => {
   await select(page, n);
   await page.keyboard.press("ArrowRight");
@@ -2661,8 +2671,7 @@ const menuOwnershipCheck = async (page: Page): Promise<string | null> => {
 
 /** Opens entry A's text for editing and types into it, without leaving the field. */
 const typeInEntryA = async (page: Page): Promise<void> => {
-  await select(page, ENTRY_A);
-  await page.keyboard.press("Enter");
+  await editOnRow(page, ENTRY_A);
   await item(page, ENTRY_A)
     .getByRole("textbox", { name: "Edit item" })
     .waitFor();
@@ -3012,8 +3021,7 @@ const keepDraftsAct = async (page: Page): Promise<void> => {
   await page.getByRole("textbox", { name: "Description" }).waitFor();
   await page.keyboard.type(DRAFT_DESCRIPTION);
   await page.getByRole("button", { name: "Back to the list" }).click();
-  await select(page, ROW_B);
-  await page.keyboard.press("Enter");
+  await editOnRow(page, ROW_B);
   await page.waitForFunction(
     "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
   );
@@ -3478,8 +3486,7 @@ const escapeWhileTyping =
     const said = n === WORDED_FILE;
 
     if (where === "row") {
-      await select(page, n);
-      await page.keyboard.press("Enter");
+      await editOnRow(page, n);
     } else {
       await details(page, n);
 
@@ -3533,8 +3540,7 @@ const escapeKeepsCheck = async (page: Page): Promise<string | null> => {
 
 /** Opens the screenshot's words in its row and presses Escape without typing. */
 const escapeUntyped = async (page: Page): Promise<void> => {
-  await select(page, 930);
-  await page.keyboard.press("Enter");
+  await editOnRow(page, 930);
   await page.waitForFunction(
     "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
   );
@@ -5188,30 +5194,17 @@ const caretWord = async (page: Page): Promise<string> =>
     return text.slice(start, end);
   });
 
-/**
- * Notes where item `n`'s words are, and clicks `word` in them: once on the
- * open item, or twice on the closed one, as a user starts editing there.
- */
-const clickToEdit = async (
-  page: Page,
-  n: number,
-  word: string,
-  how: "open and click" | "double-click closed" = "open and click"
-): Promise<void> => {
-  if (how === "open and click") {
-    await select(page, n);
-    await page.waitForTimeout(200);
-  }
+/** Notes where item `n`'s words are on its open row, then opens them for typing there, as main does after a capture. */
+const editInPlace = async (page: Page, n: number): Promise<void> => {
+  await select(page, n);
+  await page.waitForTimeout(200);
 
-  const start = EditStartSchema.parse(await wordsBox(page, uuid(n), word));
+  const start = EditStartSchema.parse(await wordsBox(page, uuid(n), null));
 
   await page.evaluate((box) => {
     Object.assign(globalThis, { __readBox: box });
   }, start.box);
-
-  await (how === "open and click"
-    ? page.mouse.click(start.x, start.y)
-    : page.mouse.dblclick(start.x, start.y));
+  await editOnRow(page, n);
   await page.waitForTimeout(300);
 };
 
@@ -5247,32 +5240,50 @@ const caretAtEnd = async (page: Page): Promise<boolean> =>
   });
 
 /** The words didn't move or change height by more than a pixel once editing started, and the caret is in `word`. */
-const editedInPlace = async (
+/** Item `id`'s details show, with no edit started and no words left selected in the list behind them. */
+const openedDetails = async (
   page: Page,
-  n: number,
-  word: string
+  id: string
 ): Promise<string | null> => {
+  const shown = await page.evaluate(() => ({
+    collapsed: window.getSelection()?.isCollapsed !== false,
+    details: document.querySelector("[data-details]") !== null,
+    editing: document.querySelector("[aria-label='Edit item']") !== null,
+  }));
+
+  const selected = await page
+    .locator(`[data-item-id="${id}"]`)
+    .getAttribute("aria-current");
+
+  if (!shown.details || selected !== "true") {
+    return "the double-click didn't open the item's details";
+  }
+
+  if (shown.editing) {
+    return "the double-click started an edit";
+  }
+
+  return shown.collapsed
+    ? null
+    : "the double-click left words selected in the list, which Copy would copy instead of the item";
+};
+
+const editedInPlace = async (page: Page, n: number): Promise<string | null> => {
   const read = EditBoxSchema.parse(await page.evaluate("globalThis.__readBox"));
 
   const edited = EditStartSchema.safeParse(await wordsBox(page, uuid(n), null));
 
   if (!edited.success || !edited.data.editing) {
-    return "clicking the open item's words started no edit";
+    return "the open item's words never opened for typing";
   }
 
   const moved = (["top", "left", "height"] as const).filter(
     (side) => Math.abs(edited.data.box[side] - read[side]) > 1
   );
 
-  if (moved.length > 0) {
-    return `starting the edit moved the words: ${moved.map((side) => `${side} ${read[side].toFixed(1)} → ${edited.data.box[side].toFixed(1)}`).join(", ")}`;
-  }
-
-  const at = await caretWord(page);
-
-  return at === word
+  return moved.length === 0
     ? null
-    : `the caret landed in “${at}”, not in “${word}”, the word clicked`;
+    : `starting the edit moved the words: ${moved.map((side) => `${side} ${read[side].toFixed(1)} → ${edited.data.box[side].toFixed(1)}`).join(", ")}`;
 };
 
 const SCREENSHOT_VIEW = {
@@ -6742,13 +6753,19 @@ const STRESS_SCENES: readonly Scene[] = (
       width: NARROWEST,
     },
     {
+      // A double-click on a closed item's words opens its details, edits nothing and leaves no word selected, so Copy still copies the item.
       act: async (page) => {
-        await clickToEdit(page, 720, "Monday", "double-click closed");
+        const start = EditStartSchema.parse(
+          await wordsBox(page, uuid(720), "Monday")
+        );
+
+        await page.mouse.dblclick(start.x, start.y);
+        await page.waitForTimeout(300);
       },
-      check: async (page) => await editedInPlace(page, 720, "Monday"),
+      check: async (page) => await openedDetails(page, uuid(720)),
       data: { view: stressView(EDIT_DOC) },
       keepPointer: true,
-      name: "stress-edit-double-click",
+      name: "stress-double-click-details",
     },
     {
       act: async (page) => {
@@ -6772,39 +6789,31 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-edit-link-opens",
     },
     {
+      // Return on the open item opens its details; Return there types in its words, the caret at the end.
       act: async (page) => {
         await focusRowOf(page, 721);
         await page.keyboard.press("Enter");
+        await page.getByRole("button", { name: "Back to the list" }).waitFor();
+        await page.waitForTimeout(150);
+        await page.keyboard.press("Enter");
         await page.waitForTimeout(300);
       },
-      check: async (page) =>
-        (await caretAtEnd(page))
+      check: async (page) => {
+        const typed = await page
+          .locator("[data-details]")
+          .getByRole("textbox", { name: "Edit item" })
+          .count();
+
+        return typed === 1 && (await caretAtEnd(page))
           ? null
-          : "Return on the open item didn't start an edit with the caret at the end",
-      data: { view: stressView(EDIT_DOC) },
-      name: "stress-edit-return-end",
-    },
-    {
-      act: async (page) => {
-        await clickToEdit(page, 720, "movers");
+          : "Return on the open item and then in its details didn't type in its words there, the caret at the end";
       },
-      check: async (page) => await editedInPlace(page, 720, "movers"),
       data: { view: stressView(EDIT_DOC) },
-      keepPointer: true,
-      name: "stress-edit-in-place-line",
+      name: "stress-return-details-edit",
     },
     {
       act: async (page) => {
-        await clickToEdit(page, 721, "Lamps");
-      },
-      check: async (page) => await editedInPlace(page, 721, "Lamps"),
-      data: { view: stressView(EDIT_DOC) },
-      keepPointer: true,
-      name: "stress-edit-in-place-list",
-    },
-    {
-      act: async (page) => {
-        await clickToEdit(page, 722, "button");
+        await editInPlace(page, 722);
       },
       check: async (page) => {
         // The field's tint reaches past the text column by the field inset on both sides, as details' fields do: 6 px past the picture under it. Read first: finding the caret's word ends the edit.
@@ -6821,7 +6830,7 @@ const STRESS_SCENES: readonly Scene[] = (
           return `the edit field runs from ${field.left} to ${field.right}, 6 px past the picture under it, which runs from ${picture.left} to ${picture.right}`;
         }
 
-        return await editedInPlace(page, 722, "button");
+        return await editedInPlace(page, 722);
       },
       data: { view: stressView(EDIT_DOC) },
       keepPointer: true,
@@ -6830,7 +6839,7 @@ const STRESS_SCENES: readonly Scene[] = (
     {
       // Typing starts in a note that wraps five times, at every width: each line still begins with the word it began with as read.
       act: async (page) => {
-        await clickToEdit(page, 723, "budget");
+        await editInPlace(page, 723);
       },
       check: async (page) => {
         const typed = await wrapSweep(page, true);
@@ -6864,7 +6873,7 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-open-wordless-name",
     },
     {
-      // At the narrowest, a click on the long name starts the words' own editor in its place.
+      // At the narrowest, a click on the long name starts the words' own editor in details.
       act: async (page) => {
         await select(page, 714);
         await standIn(item(page, 714)).click();
@@ -6896,7 +6905,7 @@ const STRESS_SCENES: readonly Scene[] = (
       name: "stress-empty-target-section",
     },
     {
-      // In details, one click on the words edits them there, as on the open row.
+      // In details, one click on the words edits them there, the caret where the click was.
       act: async (page) => {
         await details(page, 720);
 
@@ -6959,10 +6968,7 @@ const STRESS_SCENES: readonly Scene[] = (
     {
       // A picture's words being typed end their edit when the keyboard leaves them, as a note's do.
       act: async (page) => {
-        await clickToEdit(page, 722, "button");
-        await item(page, 722)
-          .getByRole("textbox", { name: "Edit item" })
-          .waitFor();
+        await editInPlace(page, 722);
         await page.getByRole("textbox", { name: /^New note in/u }).focus();
         await page.waitForTimeout(250);
       },
@@ -10237,8 +10243,7 @@ const editedTexts = async (page: Page): Promise<readonly string[]> => {
 
 /** The code item open in its field, the caret at the end of its words. */
 const editSnippet = async (page: Page): Promise<void> => {
-  await select(page, 760);
-  await page.keyboard.press("Enter");
+  await editOnRow(page, 760);
   await page.waitForFunction(
     "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
   );
@@ -10379,8 +10384,7 @@ const CODE_SCENES: readonly Scene[] = (
     },
     {
       act: async (page) => {
-        await select(page, 760);
-        await page.keyboard.press("Enter");
+        await editOnRow(page, 760);
         await page.waitForFunction(
           "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
         );
@@ -10940,8 +10944,21 @@ const searchFor = async (page: Page, words: string): Promise<void> => {
 };
 
 /** Return on the selected words edits them, “Monday” becomes “Tuesday”, and Return ends the edit. */
+/** Starts typing in the open item's words: Return in details; on the list, in its row, as main opens them after a capture. */
+const startTyping = async (page: Page): Promise<void> => {
+  if ((await page.locator("[data-details]").count()) > 0) {
+    await page.keyboard.press("Enter");
+
+    return;
+  }
+
+  await page.evaluate(
+    "globalThis.__editOnRow(document.querySelector('[data-item-id][aria-current=true]')?.getAttribute('data-item-id'))"
+  );
+};
+
 const unmatchWords = async (page: Page): Promise<void> => {
-  await page.keyboard.press("Enter");
+  await startTyping(page);
   await page.waitForFunction(
     "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
   );
@@ -11179,8 +11196,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
   {
     // The words edited in the list's row and left with Return: the row keeps the keyboard.
     act: async (page) => {
-      await select(page, 12);
-      await page.keyboard.press("Enter");
+      await editOnRow(page, 12);
       await page.waitForFunction(
         "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
@@ -11202,8 +11218,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
   {
     // A picture's words edited in its row and left with Return: the row keeps the keyboard.
     act: async (page) => {
-      await select(page, 11);
-      await page.keyboard.press("Enter");
+      await editOnRow(page, 11);
       await page.waitForFunction(
         "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
@@ -11311,8 +11326,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
   ).map(({ label, n, what }) => ({
     // Return in a row's ${what}, then Tab before the next frame: the keyboard stays where Tab took it, and the row's handoff doesn't take it back.
     act: async (page: Page) => {
-      await select(page, n);
-      await page.keyboard.press("Enter");
+      await editOnRow(page, n);
       await page.waitForFunction(
         `document.activeElement?.getAttribute('aria-label') === '${label}'`
       );
@@ -11585,7 +11599,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     act: async (page) => {
       await searchFor(page, "pallets");
       await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
+      await startTyping(page);
       await page.waitForFunction(
         "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
@@ -11644,7 +11658,7 @@ const KEEPS_PLACE_SCENES: readonly Scene[] = [
     act: async (page) => {
       await searchFor(page, "pallets");
       await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
+      await startTyping(page);
       await page.waitForFunction(
         "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
       );
@@ -12459,7 +12473,7 @@ const POLISH_SCENES: readonly Scene[] = [
   {
     // A row's words being typed in place, a picture's as a note's: one field, with the radius and inset details' fields have.
     act: async (page) => {
-      await clickToEdit(page, 722, "button");
+      await editInPlace(page, 722);
     },
     check: async (page) => {
       const typedIn = async (n: number): Promise<string | null> => {
@@ -12492,7 +12506,7 @@ const POLISH_SCENES: readonly Scene[] = [
       }
 
       await page.keyboard.press("Escape");
-      await clickToEdit(page, 720, "movers");
+      await editInPlace(page, 720);
 
       return await typedIn(720);
     },
@@ -13976,7 +13990,7 @@ const TRAILING_SCENES: readonly Scene[] = [
     height: KINDS_HEIGHT,
     page: "shelf",
   },
-  // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
+  // Opening a closed picture or file row from its name keeps the keyboard with it: a click opens the row, with the name it was on moved inside; Return opens its details, which take the keyboard.
   ...(["click", "Enter"] as const).flatMap((how) =>
     [1103, 1104].map((n): Scene => ({
       check: async (page) => {
@@ -13992,14 +14006,19 @@ const TRAILING_SCENES: readonly Scene[] = [
         await page.waitForTimeout(200);
 
         const kept = await item(page, n).evaluate(
-          (row) =>
+          (row, toDetails) =>
             row.getAttribute("aria-current") === "true" &&
-            row.contains(document.activeElement)
+            (toDetails
+              ? document.activeElement?.closest("[data-details-view]") !== null
+              : row.contains(document.activeElement)),
+          how === "Enter"
         );
+
+        const where = how === "Enter" ? "its details" : "it";
 
         return kept
           ? null
-          : `a ${how} on row ${n}'s name must open it with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
+          : `a ${how} on row ${n}'s name must open ${where} with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
       },
       data: { view: kindsView() },
       name: `trailing-open-keeps-keyboard-${how.toLowerCase()}-${n}`,
@@ -14166,10 +14185,9 @@ const typeAB = async (page: Page): Promise<void> => {
 const rowCheck = (page: Page, n: number) =>
   item(page, n).getByRole("checkbox").first();
 
-/** Return on a selected row edits its words in place: a text's, or a picture's or file's note. */
+/** A row's words open for typing in place, as after a capture: a text's, or a picture's or file's note. */
 const editRow = async (page: Page, n: number): Promise<void> => {
-  await select(page, n);
-  await page.keyboard.press("Enter");
+  await editOnRow(page, n);
   await page.waitForFunction(
     "document.activeElement instanceof HTMLTextAreaElement || document.activeElement?.isContentEditable === true"
   );
@@ -16253,23 +16271,34 @@ const R12_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // An open file entry with no words reads the file's name, dimmed, as its one line; a click there types the words in their own editor, in the name's place, and saves them as words.
+    // An open file entry with no words reads the file's name, dimmed, as its one line; a click there types the words in details, the name as the editor's placeholder, and saves them as words.
     act: async (page) => {
       await select(page, 1104);
     },
     check: async (page) => {
       const row = item(page, 1104);
-
-      const problem =
-        (await standInProblem(row, "floor-plan-level-3.pdf")) ??
-        (await standInEditProblem(
-          row,
-          "floor-plan-level-3.pdf",
-          row.locator("[data-attachment-strip]")
-        ));
+      const problem = await standInProblem(row, "floor-plan-level-3.pdf");
 
       if (problem !== null) {
         return problem;
+      }
+
+      await standIn(row).click();
+      await page.waitForTimeout(250);
+
+      const label = await focusedLabel(page);
+
+      const placeholder = await page
+        .locator('[data-details] [aria-label="Edit item"] p')
+        .first()
+        .evaluate((element) =>
+          element instanceof HTMLElement
+            ? element.dataset.placeholder
+            : undefined
+        );
+
+      if (label !== "Edit item" || placeholder !== "floor-plan-level-3.pdf") {
+        return `a click on the name put the keyboard in “${label}” with the placeholder “${String(placeholder)}”, not in details' words editor named for the file`;
       }
 
       await page.keyboard.type("Pallets for the move");
@@ -16292,14 +16321,14 @@ const R12_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // At the narrowest, a file name that wraps to two lines: the editor's placeholder wraps as the name did, so the tiles under it stay put.
+    // At the narrowest, a file name that wraps to two lines in details: the editor's placeholder wraps as the name did, so the fields under it stay put.
     act: async (page) => {
-      await select(page, 1104);
+      await details(page, 1104);
     },
     check: async (page) => {
-      const row = item(page, 1104);
+      const box = page.locator("[data-details]");
 
-      const lines = await standIn(row).evaluate(
+      const lines = await standIn(box).evaluate(
         (element) =>
           element.getBoundingClientRect().height /
           Number(getComputedStyle(element).lineHeight.replace("px", ""))
@@ -16310,14 +16339,14 @@ const R12_ROW_SCENES: readonly Scene[] = [
       }
 
       return await standInEditProblem(
-        row,
+        box,
         WRAPPING_FILE,
-        row.locator("[data-attachment-strip]")
+        box.locator(":scope > *").nth(1)
       );
     },
     data: { view: wrappingFileView() },
     height: KINDS_HEIGHT,
-    name: "r12-row-file-no-words-wrapped",
+    name: "r12-details-file-no-words-wrapped",
     page: "shelf",
     width: NARROWEST,
   },
@@ -17088,16 +17117,12 @@ const typedAndKeyed = async (
   return { keyed: await fieldLook(words), typing };
 };
 
-/** The open row's words: the cue where they edit, none on its source line, its badges or a closed row. */
+/** The open row's words read, and are typed in details: pointed at, they show no cue, as its source line, its badges and a closed row's words show none. */
 const editCueRowCheck = async (page: Page): Promise<string | null> => {
   const row = item(page, 10);
-  const words = row.locator("[data-row-note]");
-
-  const editable = await pointedLooks(page, [
-    { at: words, name: "the open row's words" },
-  ]);
 
   const fixed = await pointedLooks(page, [
+    { at: row.locator("[data-row-note]"), name: "the open row's words" },
     { at: row.locator("[data-coach=item-source]"), name: "its source line" },
     { at: row.locator("[data-badges] > *").first(), name: "its first badge" },
     {
@@ -17106,17 +17131,16 @@ const editCueRowCheck = async (page: Page): Promise<string | null> => {
     },
   ]);
 
-  const { keyed, typing } = await typedAndKeyed(
-    page,
-    words,
-    row.getByRole("textbox", { name: "Edit item" })
+  const problems = fixed.flatMap(({ hover, name, rest }) =>
+    hover.background === rest.background &&
+    hover.ring === rest.ring &&
+    hover.border === rest.border &&
+    hover.cursor !== "text"
+      ? []
+      : [
+          `${name} don't edit there, yet pointed at they show the tint ${hover.background}, the ring ${hover.ring}, the border ${hover.border} and a ${hover.cursor} cursor`,
+        ]
   );
-
-  const problems = [
-    ...editCueProblems(typing, editable, fixed),
-    ...typingMoves("the open row", editable[0].rest, typing),
-    ...keyboardCueProblems("the open row's words", keyed, typing),
-  ];
 
   return problems.length === 0 ? null : problems.join("; ");
 };
@@ -17180,303 +17204,38 @@ const editCueDetailsCheck = async (page: Page): Promise<string | null> => {
   return problems.length === 0 ? null : problems.join("; ");
 };
 
-/** An entry with no words: the name standing in for them takes the cue, in the open row and in details. */
+/** An entry with no words: a click on the name standing in for them in the open row types its words in details, where the name takes the cue. */
 const editCueNameCheck = async (page: Page): Promise<string | null> => {
-  const name = item(page, 1102).locator("[data-row-words]");
+  await item(page, 1102).locator("[data-row-words]").click();
 
-  const inRow = await pointedLooks(page, [
-    { at: name, name: "the open row's stand-in name" },
-  ]);
+  const field = page
+    .locator("[data-details]")
+    .getByRole("textbox", { name: "Edit item" });
 
-  await name.click();
+  try {
+    await field.and(page.locator(":focus")).waitFor({ timeout: 2000 });
+  } catch {
+    return "a click on the open row's stand-in name didn't start typing its words in details";
+  }
 
-  const field = item(page, 1102).getByRole("textbox", { name: "Edit item" });
-
-  await field.waitFor();
   await page.mouse.move(1, 1);
 
   const typing = await fieldLook(field);
 
   await page.keyboard.press("Escape");
   await field.waitFor({ state: "detached" });
-  await clickEmptySpace(page);
-  await details(page, 1102);
   await page.getByRole("heading", { name: "Details" }).focus();
 
   const detailsLooks = await pointedLooks(page, [
     { at: detailsWords(page), name: "details' stand-in name" },
   ]);
 
-  const problems = [
-    ...editCueProblems(typing, [...inRow, ...detailsLooks], []),
-    ...typingMoves("the open row's stand-in name", inRow[0].rest, typing),
-  ];
+  const problems = editCueProblems(typing, detailsLooks, []);
 
   return problems.length === 0 ? null : problems.join("; ");
 };
 
-const CueBoxSchema = z
-  .object({
-    /** What keeps part of the box from showing: a mask over it, or a clip it reaches past. */
-    cut: z.array(z.string()),
-    /** Its words fade at a cut. */
-    fades: z.boolean(),
-    height: z.number(),
-    left: z.number(),
-    top: z.number(),
-    width: z.number(),
-  })
-  .nullable();
-
-type CueBox = z.infer<typeof CueBoxSchema>;
-
-/**
- * The box that draws the hairline around `text` now: the nearest box around
- * it in its row with a ring, placed from the row's top so that a scroll moves
- * nothing, and what hides part of it. Null when no box draws one.
- */
-const cueBox = async (text: Locator): Promise<CueBox> => {
-  // Lets the cue's fade finish before it is read.
-  await text.page().waitForTimeout(250);
-
-  return CueBoxSchema.parse(
-    await text.evaluate((element) => {
-      const row = element.closest("li");
-      let cue: Element | null = element;
-
-      while (
-        cue !== null &&
-        cue !== row &&
-        getComputedStyle(cue).boxShadow === "none"
-      ) {
-        cue = cue.parentElement;
-      }
-
-      if (row === null || cue === null || cue === row) {
-        return null;
-      }
-
-      const box = cue.getBoundingClientRect();
-      const cut: string[] = [];
-      let fades = false;
-
-      for (
-        let up: Element | null = element;
-        up !== null && up !== row;
-        up = up.parentElement
-      ) {
-        const style = getComputedStyle(up);
-
-        fades ||= style.maskImage !== "none";
-
-        if (up === cue || up.contains(cue)) {
-          const outer = up.getBoundingClientRect();
-
-          if (style.maskImage !== "none") {
-            cut.push("a mask fades it");
-          }
-
-          if (
-            style.overflowY !== "visible" &&
-            (box.top < outer.top - 0.5 || box.bottom > outer.bottom + 0.5)
-          ) {
-            cut.push("a clip cuts its top or bottom edge");
-          }
-
-          if (
-            style.overflowX !== "visible" &&
-            (box.left < outer.left - 0.5 || box.right > outer.right + 0.5)
-          ) {
-            cut.push("a clip cuts its sides");
-          }
-        }
-      }
-
-      return {
-        cut,
-        fades,
-        height: box.height,
-        left: box.left,
-        top: box.top - row.getBoundingClientRect().top,
-        width: box.width,
-      };
-    })
-  );
-};
-
-const CUE_EDGES = ["left", "top", "width", "height"] as const;
-
-/** What sets the cue's box in one state apart from its box pointed at: no hairline, or other edges. */
-const cueBoxMoves = (
-  name: string,
-  state: string,
-  pointed: CueBox,
-  box: CueBox
-): string[] => {
-  if (pointed === null || box === null) {
-    return box === null ? [`${name} ${state} draws no hairline`] : [];
-  }
-
-  return CUE_EDGES.every((edge) => Math.abs(box[edge] - pointed[edge]) <= 0.5)
-    ? []
-    : [
-        `${name}'s hairline ${state} is ${box.width}×${box.height} at (${box.left}, ${box.top}), not the ${pointed.width}×${pointed.height} at (${pointed.left}, ${pointed.top}) it is pointed at`,
-      ];
-};
-
-/** Captured code in an open row: one box draws the cue pointed at, typed in and with the keyboard on it, so the hairline stays where it is as an edit starts and ends. */
-const editCueCodeCheck = async (page: Page): Promise<string | null> => {
-  const row = item(page, 760);
-  const words = row.locator("[data-row-note]");
-  const field = row.getByRole("textbox", { name: "Edit item" });
-
-  await words.hover();
-
-  const pointed = await cueBox(words.locator("code"));
-
-  await words.click();
-  await field.waitFor();
-  await page.mouse.move(1, 1);
-
-  const typing = await cueBox(field);
-
-  // Return adds a line to code; this saves it and hands the keyboard back to the code.
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await field.waitFor({ state: "detached" });
-  await page.waitForTimeout(150);
-
-  const keyed = await cueBox(words.locator("code"));
-
-  const problems = [
-    ...(pointed === null
-      ? ["the open row's code pointed at draws no hairline"]
-      : []),
-    ...cueBoxMoves("the open row's code", "typed in", pointed, typing),
-    ...cueBoxMoves(
-      "the open row's code",
-      "with the keyboard on it",
-      pointed,
-      keyed
-    ),
-  ];
-
-  return problems.length === 0 ? null : problems.join("; ");
-};
-
-/** What keeps a cue from showing whole around words cut with Show more: no hairline, an edge hidden, or words that no longer fade at the cut. */
-const cutCueProblems = (name: string, state: string, box: CueBox): string[] => {
-  if (box === null) {
-    return [`${name} ${state} draw no hairline`];
-  }
-
-  return [
-    ...box.cut.map((what) => `${name} ${state}: ${what}`),
-    ...(box.fades ? [] : [`${name} ${state} no longer fade at their cut`]),
-  ];
-};
-
-const CUE_CUT_NAME =
-  "Bildschirmfoto der Anmeldeseite mit dem neuen Hinweis zur Anmeldung in zwei Schritten, aufgenommen vor der Freigabe. ".repeat(
-    2
-  );
-
-/** A note of fourteen lines, four over an open row's cap, and a picture without words whose name runs past a name's cap: the open row cuts each, with Show more. */
-const CUE_CUT_DOC = {
-  ...STRESS_DOC,
-  items: [
-    {
-      ...base(728, 30, STRESS_A),
-      html: null,
-      links: [],
-      text: Array.from(
-        { length: 14 },
-        (_, line) => `Zeile ${line + 1} der Notiz`
-      ).join("\n"),
-      via: "typed",
-    },
-    {
-      ...base(729, 20, STRESS_A),
-      ...cameWith(""),
-      attachments: [
-        heldPicture({ image: LOGIN, n: 729, name: CUE_CUT_NAME.trim() }),
-      ],
-      via: "screenshot",
-    },
-  ],
-};
-
-/** Whether a row cuts `what` with Show more. An opening row counts its lines once it has drawn, so the button is waited for. */
-const cutsWithShowMore = async (
-  row: Locator,
-  what: string
-): Promise<boolean> => {
-  try {
-    await row
-      .getByRole("button", { name: `Show more of ${what}` })
-      .waitFor({ timeout: 2000 });
-
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Words cut with Show more show the cue whole, all four edges, around the
- * lines that show, and still fade at the cut: a long note pointed at and
- * with the keyboard on it, and a long name standing in for words.
- */
-const editCueCutCheck = async (page: Page): Promise<string | null> => {
-  const note = item(page, 728);
-  const words = note.locator("[data-row-note]");
-  const text = note.getByText("Zeile 1 der Notiz").first();
-  const field = note.getByRole("textbox", { name: "Edit item" });
-  // On the first line, which shows however much below it is cut.
-  const position = { x: 24, y: 14 };
-
-  if (!(await cutsWithShowMore(note, "the text"))) {
-    return "the scene must hold a note cut with Show more";
-  }
-
-  await words.hover({ position });
-
-  const pointed = await cueBox(text);
-
-  await words.click({ position });
-  // The field takes the keyboard a frame after it shows (markdown-field.tsx); Return before that goes nowhere.
-  await field.and(page.locator(":focus")).waitFor();
-  await page.mouse.move(1, 1);
-  await page.keyboard.press("Enter");
-  await field.waitFor({ state: "detached" });
-  await page.waitForTimeout(150);
-
-  const keyed = await cueBox(text);
-
-  await select(page, 729);
-
-  const named = item(page, 729);
-  const name = named.locator("[data-row-words]");
-
-  if (!(await cutsWithShowMore(named, "the name"))) {
-    return "the scene must hold a name cut with Show more";
-  }
-
-  await name.hover({ position });
-
-  const problems = [
-    ...cutCueProblems("a cut note's words", "pointed at", pointed),
-    ...cutCueProblems("a cut note's words", "with the keyboard on them", keyed),
-    ...cutCueProblems(
-      "a cut name",
-      "pointed at",
-      await cueBox(named.getByText(CUE_CUT_NAME.slice(0, 40)).first())
-    ),
-  ];
-
-  return problems.length === 0 ? null : problems.join("; ");
-};
-
-/** Which text edits in place shows before a click, at the shelf's usual width and its narrowest. */
+/** Which text edits in place shows before a click, at the shelf's usual width and its narrowest: details' words, and none on the open row's. */
 const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
   (width): Scene[] => {
     const narrow = width === 300 ? "-narrow" : "";
@@ -17528,42 +17287,101 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
         platforms: ["macos", "windows"],
         width,
       },
-      {
-        act: async (page) => {
-          await select(page, 760);
-          await item(page, 760).locator("[data-row-note]").hover();
-          await page.waitForTimeout(250);
-        },
-        check: editCueCodeCheck,
-        // Few and short lines: code that shows whole, as its editor shows it.
-        data: { view: codeView({ ...snippetMac, text: codeLines(6) }) },
-        keepPointer: true,
-        layoutCheck: true,
-        name: `edit-cue-code${narrow}`,
-        page: "shelf",
-        platforms: ["macos", "windows"],
-        width,
-      },
-      {
-        act: async (page) => {
-          await select(page, 728);
-          await item(page, 728)
-            .locator("[data-row-note]")
-            .hover({ position: { x: 24, y: 14 } });
-          await page.waitForTimeout(250);
-        },
-        check: editCueCutCheck,
-        data: { view: shelfView(CUE_CUT_DOC) },
-        keepPointer: true,
-        layoutCheck: true,
-        name: `edit-cue-cut${narrow}`,
-        page: "shelf",
-        platforms: ["macos", "windows"],
-        width,
-      },
     ];
   }
 );
+
+/**
+ * Tabs on until `target` has the keyboard, as a person tabbing through the
+ * shelf does; nothing is selected on the way. A row opened just before
+ * brings itself into view a frame later, which the page's fixed clock runs
+ * as a timer: the first Tab waits for it, so it can't scroll the list after.
+ */
+const tabOnto = async (page: Page, target: Locator): Promise<void> => {
+  await page.evaluate(
+    "new Promise((resolve) => requestAnimationFrame(() => resolve(null)))"
+  );
+
+  for (let tab = 0; tab < 60; tab += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
+    await page.keyboard.press("Tab");
+
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const reached = await target.evaluate(
+      (element) => element === document.activeElement
+    );
+
+    if (reached) {
+      return;
+    }
+  }
+
+  throw new Error("Tab never reached the control");
+};
+
+/** Item `n`'s details show after one Return, editing nothing. */
+const returnOpened = async (page: Page, n: number): Promise<string | null> => {
+  const shown = await page.evaluate(() => ({
+    details: document.querySelector("[data-details]") !== null,
+    editing: document.querySelector("[aria-label='Edit item']") !== null,
+  }));
+
+  const selected = await item(page, n).getAttribute("aria-current");
+
+  if (!shown.details || selected !== "true") {
+    return `one Return on item ${n}'s row didn't open its details: details ${shown.details ? "show another item" : "stayed closed"}`;
+  }
+
+  return shown.editing ? "Return started an edit" : null;
+};
+
+/** Whether `text` fades where its row cuts it: a mask on it or a box around it, up to its row. */
+const fadesAtCut = async (text: Locator): Promise<boolean> =>
+  await text.evaluate((element) => {
+    const row = element.closest("li");
+
+    for (
+      let up: Element | null = element;
+      up !== null && up !== row;
+      up = up.parentElement
+    ) {
+      if (getComputedStyle(up).maskImage !== "none") {
+        return true;
+      }
+    }
+
+    return false;
+  });
+
+const CUT_NAME =
+  "Bildschirmfoto der Anmeldeseite mit dem neuen Hinweis zur Anmeldung in zwei Schritten, aufgenommen vor der Freigabe. ".repeat(
+    2
+  );
+
+/** A note of fourteen lines, four over an open row's cap, and a picture without words whose name runs past a name's cap: the open row cuts each, with Show more. */
+const CUT_DOC = {
+  ...STRESS_DOC,
+  items: [
+    {
+      ...base(728, 30, STRESS_A),
+      html: null,
+      links: [],
+      text: Array.from(
+        { length: 14 },
+        (_, line) => `Zeile ${line + 1} der Notiz`
+      ).join("\n"),
+      via: "typed",
+    },
+    {
+      ...base(729, 20, STRESS_A),
+      ...cameWith(""),
+      attachments: [
+        heldPicture({ image: LOGIN, n: 729, name: CUT_NAME.trim() }),
+      ],
+      via: "screenshot",
+    },
+  ],
+};
 
 const SCENES: readonly Scene[] = [
   {
@@ -19143,9 +18961,9 @@ const SCENES: readonly Scene[] = [
         .getByRole("button", { name: "Back to the list" })
         .isVisible();
 
-      return editing === 1 && !reopened
+      return editing === 0 && reopened
         ? null
-        : `Return after Back: editing ${editing}, details reopened ${reopened}`;
+        : `Return after Back: editing ${editing}, details reopened ${reopened}; it should open details again, editing nothing`;
     },
     data: { view: shelfView() },
     name: "shelf-details-back",
@@ -19197,6 +19015,94 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-details-step-removed",
+    page: "shelf",
+  },
+  {
+    // Edit from details' More on the item they show types its words there, and an Undo still on screen puts back the step removed before.
+    act: async (page) => {
+      await details(page, 14);
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await page
+        .locator("[data-details-view]")
+        .getByRole("button", { exact: true, name: "More" })
+        .click();
+      await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
+      await page
+        .locator("[data-details]")
+        .getByRole("textbox", { name: "Edit item" })
+        .waitFor();
+      await page.getByRole("button", { exact: true, name: "Undo" }).click();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const steps = await page
+        .getByRole("textbox", { name: /^Step /u })
+        .count();
+
+      return steps === 3
+        ? null
+        : `Undo after More › Edit in details left ${steps} steps, not the 3 it had before the removal`;
+    },
+    data: { view: shelfView() },
+    name: "edit-in-details-keeps-undo",
+    page: "shelf",
+  },
+  {
+    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once. Tab starts from the row's circle: from the note field it can leave the page.
+    act: async (page) => {
+      await rowCheck(page, 1100).focus();
+      await tabOnto(page, item(page, 1100).locator("[data-row-words]"));
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await returnOpened(page, 1100),
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "return-opens-closed-text",
+    page: "shelf",
+  },
+  {
+    // With another item open, Return on a closed screenshot's picture Tab reached opens that screenshot's details, not the open item's.
+    act: async (page) => {
+      await select(page, 1100);
+      await tabOnto(page, preview(page, 1102));
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => await returnOpened(page, 1102),
+    data: { view: kindsView() },
+    height: KINDS_HEIGHT,
+    name: "return-opens-other-preview",
+    page: "shelf",
+  },
+  {
+    // Read, an open row's long note and the long name standing in for a picture's words fade where Show more cuts them.
+    act: async (page) => {
+      await select(page, 728);
+      await item(page, 728)
+        .getByRole("button", { name: "Show more of the text" })
+        .waitFor();
+    },
+    check: async (page) => {
+      const note = await fadesAtCut(
+        item(page, 728).getByText("Zeile 1 der Notiz").first()
+      );
+
+      await select(page, 729);
+      await item(page, 729)
+        .getByRole("button", { name: "Show more of the name" })
+        .waitFor();
+
+      const name = await fadesAtCut(
+        item(page, 729).getByText(CUT_NAME.slice(0, 40)).first()
+      );
+
+      return note && name
+        ? null
+        : `${note ? "" : "the open row's long note doesn't fade at its cut; "}${name ? "" : "the open row's long stand-in name doesn't fade at its cut"}`;
+    },
+    data: { view: shelfView(CUT_DOC) },
+    name: "read-row-cut-fades",
     page: "shelf",
   },
   {
@@ -20113,8 +20019,7 @@ const SCENES: readonly Scene[] = [
   {
     // One click on Discard changes while A's text is open: the words sent and the ones still waiting both go (red-team round 7).
     act: async (page) => {
-      await select(page, ENTRY_A);
-      await page.keyboard.press("Enter");
+      await editOnRow(page, ENTRY_A);
 
       const field = item(page, ENTRY_A).getByRole("textbox", {
         name: "Edit item",

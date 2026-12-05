@@ -324,6 +324,17 @@ if (page === "shelf") {
       : [...view.notSaved, { id: op.id, undo: known ? "discard" : "delete" }];
   };
 
+  // Main shows an item with its words open for typing, as after a capture or a new window link: the one way an edit starts on the row.
+  let shownSeq = 0;
+
+  globalThis.__editOnRow = (id) => {
+    shownSeq += 1;
+    globalThis.__emit("view", {
+      ...view,
+      focus: { edit: true, id, seq: 1000 + shownSeq },
+    });
+  };
+
   // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
 
