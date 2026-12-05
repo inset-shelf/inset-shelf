@@ -139,7 +139,7 @@ export const useShelfKeys = (
   actions: ShelfKeyActions,
   inDetails: boolean
 ): void => {
-  // A Space that acted, until it is let go: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row.
+  // A Space that acted, until it is let go, whatever keys come between: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row.
   const spaceActed = useRef(false);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -171,7 +171,10 @@ export const useShelfKeys = (
       event.preventDefault();
     }
 
-    spaceActed.current = event.key === " ";
+    if (event.key === " ") {
+      spaceActed.current = true;
+    }
+
     action();
   });
 
