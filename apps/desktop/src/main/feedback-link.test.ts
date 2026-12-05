@@ -16,6 +16,31 @@ describe(feedbackUrl, () => {
     );
   });
 
+  it("adds the feedback notes when there are some", () => {
+    const url = new URL(
+      feedbackUrl({
+        channel: "stable",
+        notes: "Slow capture\n\nLove it",
+        platform: "darwin",
+        systemVersion: "15.2",
+        version: "0.5.0",
+      })
+    );
+
+    expect(url.searchParams.get("notes")).toBe("Slow capture\n\nLove it");
+    expect(
+      new URL(
+        feedbackUrl({
+          channel: "stable",
+          notes: "",
+          platform: "darwin",
+          systemVersion: "15.2",
+          version: "0.5.0",
+        })
+      ).searchParams.has("notes")
+    ).toBeFalsy();
+  });
+
   it("names Windows", () => {
     expect(
       new URL(

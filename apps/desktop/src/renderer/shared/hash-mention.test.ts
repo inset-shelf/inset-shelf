@@ -5,6 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   findHashMention,
   hashSuggestions,
+  optionAt,
+  optionCount,
   stripHashMention,
 } from "./hash-mention";
 
@@ -118,5 +120,37 @@ describe(stripHashMention, () => {
     expect(stripHashMention("line 1\n#wo", { query: "wo", start: 7 })).toBe(
       "line 1"
     );
+  });
+});
+
+describe("Add as Feedback", () => {
+  it("is offered first while the word is on its way to feedback", () => {
+    const result = hashSuggestions("Slow capture #fe", sections, true, true);
+
+    expect(result?.feedback).toBeTruthy();
+    expect(result === null ? null : optionAt(result, 0)).toStrictEqual({
+      kind: "feedback",
+    });
+  });
+
+  it("replaces Create section for #feedback itself", () => {
+    const result = hashSuggestions("#feedback", sections, true, true);
+
+    expect(result === null ? null : optionCount(result)).toBe(1);
+    expect(result?.create).toBeFalsy();
+  });
+
+  it("is not offered where the field doesn't allow it", () => {
+    expect(
+      hashSuggestions("#feedback", sections, true, false)?.feedback
+    ).toBeFalsy();
+  });
+
+  it("counts the feedback row ahead of the sections", () => {
+    const result = hashSuggestions("#f", [...sections], true, true);
+
+    expect(result === null ? null : optionAt(result, 1)).not.toStrictEqual({
+      kind: "feedback",
+    });
   });
 });

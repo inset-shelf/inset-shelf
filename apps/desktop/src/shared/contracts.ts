@@ -56,6 +56,8 @@ export interface ShelfStatus {
   readonly floatOnTop: boolean;
   /** A quit is held because changes couldn't reach the disk; the shelf asks what to do. */
   readonly quitPrompt: QuitPrompt | null;
+  /** Feedback notes waiting for Send Feedback…; the ⋯ shows the count (Windows). */
+  readonly feedbackCount?: number;
 }
 
 /** "retrying" while Retry saves; "stillFailing" once a Retry has failed. */
@@ -250,11 +252,20 @@ const AttachmentIds = z
 const NoteSectionSchema = z.union([
   z.object({ sectionId: SectionIdSchema }),
   z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+  // "#feedback": the note goes to the Inset team's feedback, not the shelf (see shared/feedback.ts).
+  z.object({ feedback: z.literal(true) }),
 ]);
 
 export type NoteSection =
   | { readonly sectionId: SectionId }
-  | { readonly newSection: string };
+  | { readonly newSection: string }
+  | { readonly feedback: true };
+
+/** Whether a note's pick is "#feedback" rather than a section. */
+export const isFeedbackPick = (
+  section: NoteSection | null | undefined
+): section is { readonly feedback: true } =>
+  section !== null && section !== undefined && "feedback" in section;
 
 /** A note saved from a note field: where it went, so the shelf can offer to show it. */
 export type NoteResult =
@@ -264,6 +275,8 @@ export type NoteResult =
       readonly sectionId: SectionId;
       readonly sectionName: string;
     }
+  /** A "#feedback" note: kept for Send Feedback…, not on the shelf. */
+  | { readonly ok: true; readonly feedback: true }
   | { readonly ok: false; readonly message: string };
 
 /** Pictures and files attached to an item after capture (src/main/attachments.ts). */

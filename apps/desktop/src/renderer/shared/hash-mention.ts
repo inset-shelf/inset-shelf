@@ -1,4 +1,5 @@
 import type { SectionSummary } from "@shared/contracts";
+import { FEEDBACK_TAG, isFeedbackQuery } from "@shared/feedback";
 
 import { canCreateSection, filterSections } from "./section-filter";
 
@@ -16,7 +17,41 @@ export interface HashSuggestions {
     readonly section: SectionSummary;
   }[];
   readonly create: boolean;
+  /** "#f…" on its way to "#feedback": Add as Feedback, first in the list. */
+  readonly feedback: boolean;
 }
+
+/** How many choices the list shows: Add as Feedback, the sections, then Create. */
+export const optionCount = (suggestions: HashSuggestions): number =>
+  (suggestions.feedback ? 1 : 0) +
+  suggestions.rows.length +
+  (suggestions.create ? 1 : 0);
+
+/** What the choice at `index` is, in the order the list shows them. */
+export const optionAt = (
+  suggestions: HashSuggestions,
+  index: number
+):
+  | { readonly kind: "feedback" }
+  | { readonly kind: "section"; readonly section: SectionSummary }
+  | { readonly kind: "create" }
+  | null => {
+  const offset = suggestions.feedback ? 1 : 0;
+
+  if (suggestions.feedback && index === 0) {
+    return { kind: "feedback" };
+  }
+
+  const row = suggestions.rows[index - offset];
+
+  if (row !== undefined) {
+    return { kind: "section", section: row.section };
+  }
+
+  return suggestions.create && index === offset + suggestions.rows.length
+    ? { kind: "create" }
+    : null;
+};
 
 // A `#` at the start of a line or after whitespace, optionally followed by non-whitespace text without another `#`.
 const HASH_MENTION = /(?:^|\s)(?<token>#(?:[^\s#][^#]*)?)$/u;
@@ -44,7 +79,8 @@ export const findHashMention = (text: string): HashMention | null => {
 export const hashSuggestions = (
   text: string,
   sections: readonly SectionSummary[],
-  allowCreate: boolean
+  allowCreate: boolean,
+  allowFeedback = false
 ): HashSuggestions | null => {
   const mention = findHashMention(text);
 
@@ -68,14 +104,20 @@ export const hashSuggestions = (
     return aExact - bExact;
   });
 
-  const create =
-    allowCreate && !hasSpace && canCreateSection(sections, mention.query);
+  const feedback = allowFeedback && isFeedbackQuery(mention.query);
 
-  if (rows.length === 0 && !create) {
+  // "#feedback" is Add as Feedback, not a new section of that name.
+  const create =
+    allowCreate &&
+    !hasSpace &&
+    canCreateSection(sections, mention.query) &&
+    !(allowFeedback && mention.query.trim().toLowerCase() === FEEDBACK_TAG);
+
+  if (rows.length === 0 && !create && !feedback) {
     return null;
   }
 
-  return { create, mention, rows };
+  return { create, feedback, mention, rows };
 };
 
 /** Removes the active `#query` token from `text`, trimming spaces right before it. */

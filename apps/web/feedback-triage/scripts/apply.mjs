@@ -19,8 +19,15 @@ const codesLine = (codes) =>
 
 // Progress is saved into the digest after every write, so a retry after a
 // failure resumes where it stopped instead of opening a second issue or comment.
-const prefix = digest.body.slice(0, digest.body.indexOf("<!-- digest-data:"));
+// Each save reads the digest again and keeps its text, so a box ticked while
+// this runs isn't undone; only the embedded data changes.
 const save = async () => {
+  const current = await github(token, `repos/${repo}/issues/${number}`);
+  const prefix = current.body.slice(
+    0,
+    current.body.indexOf("<!-- digest-data:")
+  );
+
   await github(token, `repos/${repo}/issues/${number}`, {
     body: JSON.stringify({ body: `${prefix}${embed({ themes })}` }),
     method: "PATCH",

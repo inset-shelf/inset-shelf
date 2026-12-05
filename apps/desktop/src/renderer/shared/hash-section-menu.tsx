@@ -1,7 +1,12 @@
-import { PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import {
+  Bug01Icon,
+  PlusSignIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
+import { FEEDBACK_HINT } from "@shared/feedback";
 import type { SectionId } from "@shared/shelf";
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -11,6 +16,8 @@ import { PopoverContent } from "@/components/ui/popover";
 import {
   findHashMention,
   hashSuggestions,
+  optionAt,
+  optionCount,
   stripHashMention,
 } from "./hash-mention";
 import type { HashSuggestions } from "./hash-mention";
@@ -28,19 +35,33 @@ const targetElement = (target: EventTarget | null): Element | null => {
   return target instanceof Node ? target.parentElement : null;
 };
 
+/** What a screen reader calls a choice in the list. */
+const optionName = (
+  suggestions: HashSuggestions,
+  option: ReturnType<typeof optionAt>
+): string | null => {
+  if (option === null) {
+    return null;
+  }
+
+  if (option.kind === "section") {
+    return option.section.name;
+  }
+
+  return option.kind === "feedback"
+    ? `Add as feedback. ${FEEDBACK_HINT}`
+    : `Create section ${suggestions.mention.query.trim()}`;
+};
+
 /**
  * What a screen reader hears as the list opens and the highlight moves: the editor keeps focus, so the
  * list's own buttons are never reached, and this says what ↩ would pick.
  */
 const announce = (suggestions: HashSuggestions, highlight: number): string => {
-  const count = suggestions.rows.length + (suggestions.create ? 1 : 0);
-  const row = suggestions.rows[highlight];
+  const count = optionCount(suggestions);
+  const option = optionAt(suggestions, highlight);
 
-  const name =
-    row?.section.name ??
-    (highlight === suggestions.rows.length && suggestions.create
-      ? `Create section ${suggestions.mention.query.trim()}`
-      : null);
+  const name = optionName(suggestions, option);
 
   return name === null
     ? `${count === 1 ? "1 section" : `${count} sections`}. Up and down to choose, Return to pick, Escape to keep the # as text.`
@@ -102,56 +123,91 @@ export const HashSectionPopoverContent = ({
     {suggestions === null ? null : (
       <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">
         <legend className="sr-only">Section suggestions</legend>
-        {suggestions.rows.map(({ section }, position) => (
+        {suggestions.feedback ? (
           <button
-            aria-current={position === highlight ? "true" : undefined}
+            aria-current={highlight === 0 ? "true" : undefined}
             className={cn(
-              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              position === highlight && "bg-accent text-accent-foreground"
+              "flex w-full cursor-default items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+              highlight === 0 && "bg-accent text-accent-foreground"
             )}
-            key={section.id}
             onClick={() => {
-              onPick(position);
+              onPick(0);
             }}
             onMouseDown={(event) => {
               event.preventDefault();
             }}
             onMouseMove={() => {
-              onHighlight(position);
+              onHighlight(0);
             }}
-            ref={position === highlight ? scrollOptionIntoView : undefined}
+            ref={highlight === 0 ? scrollOptionIntoView : undefined}
             tabIndex={-1}
             type="button"
           >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              {section.id === activeSectionId ? (
-                <HugeiconsIcon icon={Tick02Icon} />
-              ) : null}
+            <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+              <HugeiconsIcon icon={Bug01Icon} />
             </span>
-            <span className="min-w-0 flex-1 truncate">{section.name}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">Add as Feedback</span>
+              <span className="text-muted-foreground text-xs text-pretty">
+                {FEEDBACK_HINT}
+              </span>
+            </span>
           </button>
-        ))}
+        ) : null}
+        {suggestions.rows.map(({ section }, row) => {
+          const position = row + (suggestions.feedback ? 1 : 0);
+
+          return (
+            <button
+              aria-current={position === highlight ? "true" : undefined}
+              className={cn(
+                "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+                position === highlight && "bg-accent text-accent-foreground"
+              )}
+              key={section.id}
+              onClick={() => {
+                onPick(position);
+              }}
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              onMouseMove={() => {
+                onHighlight(position);
+              }}
+              ref={position === highlight ? scrollOptionIntoView : undefined}
+              tabIndex={-1}
+              type="button"
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                {section.id === activeSectionId ? (
+                  <HugeiconsIcon icon={Tick02Icon} />
+                ) : null}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{section.name}</span>
+            </button>
+          );
+        })}
         {suggestions.create ? (
           <button
             aria-current={
-              highlight === suggestions.rows.length ? "true" : undefined
+              highlight === optionCount(suggestions) - 1 ? "true" : undefined
             }
             className={cn(
               "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              highlight === suggestions.rows.length &&
+              highlight === optionCount(suggestions) - 1 &&
                 "bg-accent text-accent-foreground"
             )}
             onClick={() => {
-              onPick(suggestions.rows.length);
+              onPick(optionCount(suggestions) - 1);
             }}
             onMouseDown={(event) => {
               event.preventDefault();
             }}
             onMouseMove={() => {
-              onHighlight(suggestions.rows.length);
+              onHighlight(optionCount(suggestions) - 1);
             }}
             ref={
-              highlight === suggestions.rows.length
+              highlight === optionCount(suggestions) - 1
                 ? scrollOptionIntoView
                 : undefined
             }
@@ -182,6 +238,7 @@ const isAcceptKey = (event: KeyboardEvent<HTMLDivElement>): boolean =>
 export const useHashAutocomplete = ({
   enabled,
   onCreateSection,
+  onPickFeedback,
   onPicked,
   onSelectSection,
   onTextChange,
@@ -193,6 +250,8 @@ export const useHashAutocomplete = ({
   readonly sections: readonly SectionSummary[];
   readonly onSelectSection: (id: SectionId) => void;
   readonly onCreateSection?: (name: string) => void;
+  /** "#feedback": the note becomes feedback for the Inset team. Absent where that isn't offered. */
+  readonly onPickFeedback?: () => void;
   readonly onTextChange: (next: string) => void;
   readonly onPicked: () => void;
 }) => {
@@ -202,19 +261,27 @@ export const useHashAutocomplete = ({
   const [dismissedStart, setDismissedStart] = useState<number | null>(null);
 
   const raw = enabled
-    ? hashSuggestions(text, sections, onCreateSection !== undefined)
+    ? hashSuggestions(
+        text,
+        sections,
+        onCreateSection !== undefined,
+        onPickFeedback !== undefined
+      )
     : null;
 
   const suggestions =
     raw !== null && raw.mention.start !== dismissedStart ? raw : null;
 
-  const count =
-    suggestions === null
-      ? 0
-      : suggestions.rows.length + (suggestions.create ? 1 : 0);
+  const count = suggestions === null ? 0 : optionCount(suggestions);
 
   const currentHighlight = Math.min(highlight, Math.max(count - 1, 0));
-  const createOnly = suggestions !== null && suggestions.rows.length === 0;
+
+  // Add as Feedback counts as a real choice: "#feedback" then Return picks it.
+  const createOnly =
+    suggestions !== null &&
+    suggestions.rows.length === 0 &&
+    !suggestions.feedback;
+
   const shownHighlight = createOnly && !chosen ? -1 : currentHighlight;
 
   const choose = (index: number): void => {
@@ -233,14 +300,18 @@ export const useHashAutocomplete = ({
       return;
     }
 
-    const row = suggestions.rows[index];
+    const option = optionAt(suggestions, index);
 
-    if (row !== undefined) {
-      onSelectSection(row.section.id);
-    } else if (suggestions.create && index === suggestions.rows.length) {
-      onCreateSection?.(suggestions.mention.query.trim());
-    } else {
+    if (option === null) {
       return;
+    }
+
+    if (option.kind === "section") {
+      onSelectSection(option.section.id);
+    } else if (option.kind === "feedback") {
+      onPickFeedback?.();
+    } else {
+      onCreateSection?.(suggestions.mention.query.trim());
     }
 
     setHighlight(0);

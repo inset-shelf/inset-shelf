@@ -2624,7 +2624,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             }}
             query={query}
           />
-          <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
+          <ShelfMenu
+            feedbackCount={status.feedbackCount}
+            floatOnTop={status.floatOnTop}
+            onChoose={choose}
+          >
             <HeaderButton
               icon={MoreHorizontalIcon}
               label="More"
@@ -2813,6 +2817,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       </div>
       <PointerMenu
         doc={doc}
+        feedbackCount={status.feedbackCount}
         floatOnTop={status.floatOnTop}
         isOpener={isMenuOpener}
         menu={openMenu}

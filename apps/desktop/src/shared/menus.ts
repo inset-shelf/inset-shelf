@@ -7,6 +7,7 @@ import {
 import type { CodeEditor } from "./code-editors";
 import { tagOf } from "./colors";
 import { openTarget } from "./entry";
+import { sendFeedbackLabel } from "./feedback";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasAttachments, hasDetails, isArchived, sourceLines } from "./shelf";
@@ -129,7 +130,11 @@ const keyOf = (
  * Help menu, the tray) have their own ways in.
  */
 export const shelfMenu = (
-  windowMenu: { readonly floatOnTop: boolean } | null = null,
+  windowMenu: {
+    readonly floatOnTop: boolean;
+    /** Feedback notes waiting to go, shown on Send Feedback…. */
+    readonly feedbackCount?: number;
+  } | null = null,
   keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => [
   {
@@ -208,7 +213,7 @@ export const shelfMenu = (
           choice: { kind: "sendFeedback" },
           enabled: true,
           kind: "choice",
-          label: "Send Feedback…",
+          label: sendFeedbackLabel(windowMenu.feedbackCount ?? 0),
         } as const,
       ]),
 ];

@@ -17,6 +17,7 @@ import {
   captureContract,
   changelogContract,
   drawingContract,
+  isFeedbackPick,
   onboardingContract,
   pickerContract,
   screenshotContract,
@@ -48,6 +49,7 @@ import type {
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
 import { attachmentIn, ENTRY_KIND } from "@shared/entry";
+import { sendFeedbackLabel } from "@shared/feedback";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import {
@@ -179,6 +181,7 @@ import {
   exportImage,
 } from "./exports";
 import { feedbackUrl } from "./feedback-link";
+import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
@@ -308,11 +311,12 @@ const openHelp = (): void => {
   void shell.openExternal(HELP_URL);
 };
 
-/** Send Feedback…: the feedback page in the browser, with the version, OS and channel filled in. */
-const openFeedback = (channel: UpdateChannel): void => {
+/** Send Feedback…: the feedback page in the browser, with the version, OS, channel and notes filled in. */
+const openFeedback = (channel: UpdateChannel, notes: string): void => {
   void shell.openExternal(
     feedbackUrl({
       channel,
+      notes,
       platform: process.platform,
       systemVersion: process.getSystemVersion(),
       version: app.getVersion(),
@@ -790,6 +794,7 @@ const start = async (): Promise<void> => {
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
+  const feedback = await openFeedbackStore(dataDir, nodeStoreFs);
 
   /** The keyboard shortcuts as the user set them, the rest at their defaults. */
   const currentShortcuts = (): ShortcutMap =>
@@ -827,6 +832,7 @@ const start = async (): Promise<void> => {
     save: store.save,
     setTimer,
     status: {
+      feedbackCount: feedback.pending().length,
       floatOnTop: true,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
@@ -944,6 +950,7 @@ const start = async (): Promise<void> => {
     effectiveUpdateChannel(settings.current(), app.getVersion());
 
   const updater = createUpdater(updateChannel);
+
   const automaticCheck = createAutomaticUpdateCheck();
   // An update the hourly check found waits here for the shelf to open.
   const heldOffer = createHeldUpdateOffer();
@@ -1148,6 +1155,39 @@ const start = async (): Promise<void> => {
     },
     url: pageUrl("toast"),
   });
+
+  /** Send Feedback…: the waiting "#feedback" notes go into the form, which the person sends. */
+  const sendFeedback = (): void => {
+    void (async () => {
+      const notes = await feedback.takeBatch().catch(() => "");
+
+      openFeedback(updateChannel(), notes);
+      controller.setStatus({ feedbackCount: feedback.pending().length });
+    })();
+  };
+
+  /**
+   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Pictures
+   * can't go through the form, so they stay behind.
+   */
+  const saveFeedback = async (text: string): Promise<boolean> => {
+    const note = text.trim();
+
+    if (note === "") {
+      return false;
+    }
+
+    await feedback.add(note.slice(0, 10_000));
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+    toast.send({
+      item: null,
+      title: `Saved as feedback · ${sendFeedbackLabel(feedback.pending().length)}`,
+      tone: "done",
+      type: "notified",
+    });
+
+    return true;
+  };
 
   // Bound once the settings server exists.
   let settingsFocused: () => void = ignore;
@@ -2188,7 +2228,8 @@ const start = async (): Promise<void> => {
   ): SectionId => {
     const { doc } = controller.view();
 
-    if (section === null || section === undefined) {
+    // Feedback never reaches the shelf; where it can't be kept apart (a screenshot), it lands as a note would.
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return doc.activeSectionId;
     }
 
@@ -2214,7 +2255,7 @@ const start = async (): Promise<void> => {
   const pickedSectionId = (
     section: NoteSection | null | undefined
   ): SectionId | undefined => {
-    if (section === null || section === undefined) {
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return undefined;
     }
 
@@ -3927,6 +3968,13 @@ const start = async (): Promise<void> => {
         text,
       }): Promise<NoteResult> => {
         const shots = shelfShots.take(waiting);
+
+        if (isFeedbackPick(section)) {
+          return (await saveFeedback(text))
+            ? { feedback: true, ok: true }
+            : { message: "Write a few words to send as feedback.", ok: false };
+        }
+
         const sectionId = noteSectionId(section);
 
         const id = await saveComposed({
@@ -3968,7 +4016,7 @@ const start = async (): Promise<void> => {
         changelogWindow.open();
       },
       sendFeedback: () => {
-        openFeedback(updateChannel());
+        sendFeedback();
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -4242,6 +4290,37 @@ const start = async (): Promise<void> => {
     } else {
       noticeSaved(sectionId, id);
     }
+  };
+
+  /** "#feedback" in Quick Capture: the typed words, or else the selection, wait for Send Feedback…; nothing reaches the shelf. */
+  const submitCaptureFeedback = async ({
+    attachments: waiting = [],
+    keepSelection,
+    seq,
+    text,
+  }: {
+    readonly attachments?: readonly string[];
+    readonly keepSelection: boolean;
+    readonly seq: number;
+    readonly text: string;
+  }): Promise<CaptureSubmitResult> => {
+    if (pendingCapture?.seq !== seq) {
+      return { message: "This capture is no longer active.", ok: false };
+    }
+
+    const selection = pendingCapture.selection?.text ?? "";
+    const words = text.trim() === "" && keepSelection ? selection : text;
+
+    if (words.trim() === "") {
+      return { message: "Write a few words to send as feedback.", ok: false };
+    }
+
+    captureShots.take(waiting);
+    endCapture();
+    captureWindow.hide({ returnFocus: true });
+    await saveFeedback(words);
+
+    return { ok: true };
   };
 
   const submitCapture = async ({
@@ -4519,7 +4598,10 @@ const start = async (): Promise<void> => {
 
         return await shootIntoCapture(draft);
       },
-      submit: submitCapture,
+      submit: async (submission) =>
+        isFeedbackPick(submission.section)
+          ? await submitCaptureFeedback(submission)
+          : await submitCapture(submission),
     },
     {
       appOrigin: appOrigin(),
@@ -4690,6 +4772,7 @@ const start = async (): Promise<void> => {
           item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
+      status.feedbackCount,
       updater.state(),
       currentShortcuts(),
       archiveWindow.isFocused(),
@@ -4707,6 +4790,7 @@ const start = async (): Promise<void> => {
           {
             archiveFocused: archiveWindow.isFocused(),
             doc,
+            feedbackCount: status.feedbackCount,
             floatOnTop: status.floatOnTop,
             keys: currentShortcuts(),
             update: updater.state(),
@@ -4859,7 +4943,7 @@ const start = async (): Promise<void> => {
             },
             openHelp,
             sendFeedback: () => {
-              openFeedback(updateChannel());
+              sendFeedback();
             },
             selectSection: (id) => {
               controller.apply({ id, type: "selectSection" });
@@ -5158,7 +5242,7 @@ const start = async (): Promise<void> => {
       }
 
       case "sendFeedback": {
-        openFeedback(updateChannel());
+        sendFeedback();
         break;
       }
 
@@ -5221,6 +5305,7 @@ const start = async (): Promise<void> => {
               ? null
               : currentShortcuts().toggleShelf,
           },
+          feedbackCount: controller.view().status.feedbackCount,
           update: updater.state(),
           version: app.getVersion(),
         }),
