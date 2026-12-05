@@ -1,4 +1,5 @@
 import { FeedbackFileSchema } from "@shared/feedback";
+import { showReleases } from "@shared/tutorial";
 import { describe, expect, it } from "vite-plus/test";
 
 import { openFeedbackStore } from "./feedback-store";
@@ -48,7 +49,10 @@ describe(openFeedbackStore, () => {
     ]);
     const batch = store.nextBatch(ANY);
 
-    expect(batch.text).toBe("Quick Capture is slow\n\nLove the shelf");
+    expect(batch.notes.map((note) => note.text)).toStrictEqual([
+      "Quick Capture is slow",
+      "Love the shelf",
+    ]);
     // Nothing counts as sent until the form has opened with it.
     expect(store.pending()).toHaveLength(2);
     await store.markSent(batch);
@@ -71,7 +75,7 @@ describe(openFeedbackStore, () => {
     const damaged = await openFeedbackStore("/data", memoryFs("{oops").fs, NOW);
 
     expect([missing.pending(), damaged.pending()]).toStrictEqual([[], []]);
-    expect(missing.nextBatch(ANY).ids).toStrictEqual([]);
+    expect(missing.nextBatch(ANY).notes).toStrictEqual([]);
   });
 
   it("reads the notes a previous run left", async () => {
@@ -95,14 +99,19 @@ describe(openFeedbackStore, () => {
     const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
 
     await store.add("first part second part");
-    const first = store.nextBatch((text) => text.length <= "first part".length);
+
+    const first = store.nextBatch(
+      ([note]) => (note?.text.length ?? 0) <= "first part".length
+    );
 
     await store.markSent(first);
 
     expect(store.pending().map((note) => note.text)).toStrictEqual([
       "second part",
     ]);
-    expect(store.nextBatch(ANY).codes).toStrictEqual(first.codes);
+    expect(store.nextBatch(ANY).notes.map((note) => note.code)).toStrictEqual(
+      first.notes.map((note) => note.code)
+    );
   });
 
   it("gives every note its own code, and knows what it sent with each", async () => {
@@ -112,7 +121,11 @@ describe(openFeedbackStore, () => {
     await store.add("Love the shelf");
     const [slow, love] = store.pending().map((note) => note.code);
 
-    await store.markSent(store.nextBatch((text) => !text.includes("Love")));
+    await store.markSent(
+      store.nextBatch((notes) =>
+        notes.every((note) => note.text !== "Love the shelf")
+      )
+    );
 
     expect(slow).toMatch(/^FB-[A-Z0-9]{6}$/u);
     expect(love).not.toBe(slow);
@@ -121,6 +134,41 @@ describe(openFeedbackStore, () => {
       store.sentWith(love ?? ""),
       store.sentWith("FB-AAAAAA"),
     ]).toStrictEqual(["Quick Capture is slow", undefined, undefined]);
+  });
+
+  it("quotes only the note a shipped change was asked for, when two went in one Send", async () => {
+    const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
+
+    await store.add("Capture is slow");
+    await store.add("Add a dark theme");
+    const batch = store.nextBatch(ANY);
+
+    await store.markSent(batch);
+
+    const theme = batch.notes.find((note) => note.text === "Add a dark theme");
+
+    const [release] = showReleases(
+      [
+        {
+          changes: [
+            {
+              kind: "feature",
+              requestedBy: [theme?.code ?? ""],
+              text: "Inset follows your system's dark mode.",
+              title: "Dark theme",
+            },
+          ],
+          version: "0.6.0",
+        },
+      ],
+      store.sentWith
+    );
+
+    expect(batch.notes).toHaveLength(2);
+    expect(release?.changes[0]?.ask).toStrictEqual({
+      by: "you",
+      notes: ["Add a dark theme"],
+    });
   });
 
   it("gives notes saved before codes a code once, and keeps it", async () => {

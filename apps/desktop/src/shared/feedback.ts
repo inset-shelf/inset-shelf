@@ -71,27 +71,21 @@ export type FeedbackFile = z.infer<typeof FeedbackFileSchema>;
 
 export const EMPTY_FEEDBACK: FeedbackFile = { pending: [], sent: [] };
 
-const SEPARATOR = "\n\n";
+/** One note as Send Feedback's link carries it: its text, and its code beside it. */
+export type BatchNote = Pick<FeedbackNote, "code" | "id" | "text">;
 
 /**
- * The waiting notes that go into one link, oldest first, joined for the form's
- * text field, with each note's code. `rest` is what didn't fit of a single
- * note too long for the link; it stays waiting for the next Send, under the
- * same code.
+ * The waiting notes that go into one link, oldest first, each with its own
+ * code, so the form shows them apart and the inbox keeps them apart. `rest` is
+ * what didn't fit of a single note too long for the link; it stays waiting for
+ * the next Send, under the same code.
  */
 export interface FeedbackBatch {
-  readonly text: string;
-  readonly codes: readonly string[];
-  readonly ids: readonly string[];
+  readonly notes: readonly BatchNote[];
   readonly rest: string;
 }
 
-export const NO_BATCH: FeedbackBatch = {
-  codes: [],
-  ids: [],
-  rest: "",
-  text: "",
-};
+export const NO_BATCH: FeedbackBatch = { notes: [], rest: "" };
 
 /** The longest start of `text` that still fits, found by halving. */
 const longestFit = (text: string, fits: (text: string) => boolean): number => {
@@ -113,51 +107,43 @@ const longestFit = (text: string, fits: (text: string) => boolean): number => {
 };
 
 /**
- * `fits` says whether a text and its codes still fit the link: on Windows a
- * link opened in the browser must stay under about 2,000 characters once
- * encoded.
+ * `fits` says whether these notes still fit the link: on Windows a link opened
+ * in the browser must stay under about 2,000 characters once encoded.
  */
 export const feedbackBatch = (
   pending: readonly FeedbackNote[],
-  fits: (text: string, codes: readonly string[]) => boolean
+  fits: (notes: readonly BatchNote[]) => boolean
 ): FeedbackBatch => {
-  const [first, ...others] = pending;
+  const [first, ...others] = pending.map(({ code, id, text }) => ({
+    code,
+    id,
+    text: text.trim(),
+  }));
 
   if (first === undefined) {
     return NO_BATCH;
   }
 
-  const head = first.text.trim();
-  const codes = [first.code];
-
-  if (!fits(head, codes)) {
-    const cut = longestFit(head, (text) => fits(text, codes));
+  if (!fits([first])) {
+    const cut = longestFit(first.text, (text) => fits([{ ...first, text }]));
 
     return cut === 0
       ? NO_BATCH
       : {
-          codes,
-          ids: [first.id],
-          rest: head.slice(cut).trim(),
-          text: head.slice(0, cut),
+          notes: [{ ...first, text: first.text.slice(0, cut) }],
+          rest: first.text.slice(cut).trim(),
         };
   }
 
-  const ids = [first.id];
-  let text = head;
+  const notes = [first];
 
   for (const note of others) {
-    const next = `${text}${SEPARATOR}${note.text.trim()}`;
-    const nextCodes = [...codes, note.code];
-
-    if (!fits(next, nextCodes)) {
+    if (!fits([...notes, note])) {
       break;
     }
 
-    ids.push(note.id);
-    codes.push(note.code);
-    text = next;
+    notes.push(note);
   }
 
-  return { codes, ids, rest: "", text };
+  return { notes, rest: "" };
 };

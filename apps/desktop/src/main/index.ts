@@ -1167,9 +1167,7 @@ const start = async (): Promise<void> => {
     const batch = feedback.nextBatch(fitsFeedbackUrl(context));
 
     try {
-      await shell.openExternal(
-        feedbackUrl({ ...context, codes: batch.codes, notes: batch.text })
-      );
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.notes }));
     } catch (error) {
       logRejected("sendFeedback", String(error));
       toast.send({

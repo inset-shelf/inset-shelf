@@ -8,6 +8,7 @@ import {
   newFeedbackCode,
 } from "@shared/feedback";
 import type {
+  BatchNote,
   FeedbackBatch,
   FeedbackFile,
   FeedbackNote,
@@ -22,7 +23,7 @@ export interface FeedbackStore {
   readonly add: (text: string) => Promise<void>;
   /** The waiting notes that fit in one link; nothing changes until markSent. */
   readonly nextBatch: (
-    fits: (text: string, codes: readonly string[]) => boolean
+    fits: (notes: readonly BatchNote[]) => boolean
   ) => FeedbackBatch;
   /**
    * Moves a batch to sent once the form has opened with it. Sent notes stay in
@@ -111,36 +112,31 @@ export const openFeedbackStore = async (
       }));
     },
     markSent: async (batch) => {
-      if (batch.ids.length === 0) {
+      if (batch.notes.length === 0) {
         return;
       }
 
       const sentAt = now().toISOString();
-      const cut = batch.rest === "" ? null : batch.ids.at(-1);
+      const taken = new Map(batch.notes.map((note) => [note.id, note.text]));
+      const cut = batch.rest === "" ? null : batch.notes.at(-1)?.id;
 
-      await change((current) => {
-        const taken = current.pending.filter((note) =>
-          batch.ids.includes(note.id)
-        );
+      await change((current) => ({
+        pending: current.pending.flatMap((note) => {
+          if (note.id === cut) {
+            return [{ ...note, text: batch.rest }];
+          }
 
-        return {
-          pending: current.pending.flatMap((note) => {
-            if (note.id === cut) {
-              return [{ ...note, text: batch.rest }];
-            }
+          return taken.has(note.id) ? [] : [note];
+        }),
+        sent: [
+          ...current.sent,
+          ...current.pending.flatMap((note) => {
+            const text = taken.get(note.id);
 
-            return batch.ids.includes(note.id) ? [] : [note];
+            return text === undefined ? [] : [{ ...note, sentAt, text }];
           }),
-          sent: [
-            ...current.sent,
-            ...taken.map((note) => ({
-              ...note,
-              sentAt,
-              text: note.id === cut ? batch.text : note.text,
-            })),
-          ],
-        };
-      });
+        ],
+      }));
     },
     nextBatch: (fits) => feedbackBatch(feedback.pending, fits),
     pending: () => feedback.pending,

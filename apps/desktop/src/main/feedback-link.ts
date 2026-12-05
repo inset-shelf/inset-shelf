@@ -1,3 +1,4 @@
+import type { BatchNote } from "@shared/feedback";
 import type { UpdateChannel } from "@shared/settings";
 
 /**
@@ -13,10 +14,8 @@ export interface FeedbackContext {
   readonly platform: NodeJS.Platform;
   /** process.getSystemVersion(): "15.2" on macOS, "10.0.26100" on Windows. */
   readonly systemVersion: string;
-  /** The "#feedback" notes going with it, for the form's text field; empty for none. */
-  readonly notes?: string;
-  /** The notes' feedback codes, one for each note. */
-  readonly codes?: readonly string[];
+  /** The "#feedback" notes going with it, each with its code, one form field each. */
+  readonly notes?: readonly Pick<BatchNote, "code" | "text">[];
 }
 
 const osName = (platform: NodeJS.Platform): string => {
@@ -37,19 +36,20 @@ export const feedbackUrl = (context: FeedbackContext): string => {
   );
   url.searchParams.set("channel", context.channel);
 
-  // The notes and their codes go after "#": browsers never send that part to
-  // a server, so they reach the Inset team only when the person presses Send
-  // on the page. In the query, a code would sit in the server's logs beside
-  // the person's IP address, and the public release notes list codes.
-  if (context.notes !== undefined && context.notes !== "") {
-    const fragment = new URLSearchParams({ notes: context.notes });
-    const codes = context.codes ?? [];
+  // The notes and their codes go after "#", in pairs (note=…&code=…, each
+  // code after its note): browsers never send that part to a server, so they
+  // reach the Inset team only when the person presses Send on the page. In
+  // the query, a code would sit in the server's logs beside the person's IP
+  // address, and the public release notes list codes.
+  const notes = context.notes ?? [];
 
-    if (codes.length > 0) {
-      fragment.set("codes", codes.join(","));
-    }
-
-    url.hash = fragment.toString();
+  if (notes.length > 0) {
+    url.hash = new URLSearchParams(
+      notes.flatMap(({ code, text }): [string, string][] => [
+        ["note", text],
+        ["code", code],
+      ])
+    ).toString();
   }
 
   return url.toString();
@@ -64,6 +64,6 @@ export const FEEDBACK_URL_LIMIT = 2000;
 
 /** Whether these notes and their codes still fit in the link with this context. */
 export const fitsFeedbackUrl =
-  (context: Omit<FeedbackContext, "notes" | "codes">) =>
-  (notes: string, codes: readonly string[]): boolean =>
-    feedbackUrl({ ...context, codes, notes }).length <= FEEDBACK_URL_LIMIT;
+  (context: Omit<FeedbackContext, "notes">) =>
+  (notes: readonly Pick<BatchNote, "code" | "text">[]): boolean =>
+    feedbackUrl({ ...context, notes }).length <= FEEDBACK_URL_LIMIT;
