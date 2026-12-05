@@ -7,9 +7,10 @@ export interface PaletteOrigin {
 }
 
 /**
- * The palette closed, open, or fading out. While it fades it holds what was
- * chosen and any command pressed meanwhile, to run once focus is back where
- * it opened.
+ * The palette closed, open, fading out, or gone with choices still to run.
+ * While it fades it holds what was chosen and any command pressed meanwhile.
+ * Once focus is back where it opened, they run one at a time, each after the
+ * one before has selected and focused what it chose.
  */
 export type PaletteState =
   | { readonly phase: "closed" }
@@ -18,6 +19,10 @@ export type PaletteState =
       readonly phase: "closing";
       readonly origin: PaletteOrigin;
       readonly held: readonly PaletteChoice[];
+    }
+  | {
+      readonly phase: "running";
+      readonly held: readonly [PaletteChoice, ...PaletteChoice[]];
     };
 
 export type PaletteEvent =
@@ -27,8 +32,10 @@ export type PaletteEvent =
   | { readonly kind: "close"; readonly choice: PaletteChoice | null }
   /** A command to run once the palette has gone, closing it first when open. */
   | { readonly kind: "hold"; readonly choice: PaletteChoice }
-  /** It has faded out and focus is back: what it held runs now. */
-  | { readonly kind: "closed" };
+  /** It has faded out and focus is back: what it held starts to run. */
+  | { readonly kind: "closed" }
+  /** The first choice it held has run. */
+  | { readonly kind: "ran" };
 
 export const PALETTE_CLOSED: PaletteState = { phase: "closed" };
 
@@ -66,6 +73,17 @@ const heldAfter = (
   return event.kind === "close" ? kept : held;
 };
 
+/** Whether the palette, while it shows, opened from the note field: it offers that note's fields. */
+export const paletteComposing = (state: PaletteState): boolean =>
+  (state.phase === "open" || state.phase === "closing") &&
+  state.origin.composing;
+
+/** Choices left to run, or closed when none are. */
+const running = ([next, ...rest]: readonly PaletteChoice[]): PaletteState =>
+  next === undefined
+    ? PALETTE_CLOSED
+    : { held: [next, ...rest], phase: "running" };
+
 export const paletteStep = (
   state: PaletteState,
   event: PaletteEvent
@@ -92,7 +110,28 @@ export const paletteStep = (
     return state;
   }
 
-  return event.kind === "closed"
-    ? PALETTE_CLOSED
+  if (state.phase === "running") {
+    if (event.kind === "closed") {
+      return state;
+    }
+
+    if (event.kind === "ran") {
+      return running(state.held.slice(1));
+    }
+
+    // Gone already, so ⌘K opens it again once what it holds has run.
+    return running(
+      event.kind === "toggle"
+        ? [...state.held, PALETTE_REOPEN]
+        : heldAfter(state.held, event)
+    );
+  }
+
+  if (event.kind === "closed") {
+    return running(state.held);
+  }
+
+  return event.kind === "ran"
+    ? state
     : { ...state, held: heldAfter(state.held, event) };
 };

@@ -95,7 +95,7 @@ import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import type { PaletteChoice, PaletteContext } from "./palette";
-import { PALETTE_CLOSED, paletteStep } from "./palette-state";
+import { PALETTE_CLOSED, paletteComposing, paletteStep } from "./palette-state";
 import type { PaletteOrigin } from "./palette-state";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
@@ -2143,11 +2143,28 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     returnFocus({ opener: palette.origin.returnTo, owner: null });
     paletteEvent({ kind: "closed" });
-
-    for (const choice of palette.held) {
-      runPaletteChoice(choice);
-    }
   };
+
+  const runHeld = useEffectEvent((next: PaletteChoice) => {
+    // A held reopen opens the palette, which must come after this one has gone.
+    paletteEvent({ kind: "ran" });
+    runPaletteChoice(next);
+  });
+
+  const toRun = palette.phase === "running" ? palette.held : null;
+
+  // One held choice a frame, so each runs on what the one before selected, once its focus handoff has had its frame.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (toRun !== null) {
+        runHeld(toRun[0]);
+      }
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [toRun]);
 
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
@@ -2710,7 +2727,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           keys,
           pickedItems,
           selected,
-          palette.phase !== "closed" && palette.origin.composing
+          paletteComposing(palette)
         )}
         home={view.home ?? null}
         now={now}

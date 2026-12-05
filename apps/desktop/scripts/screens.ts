@@ -2172,6 +2172,25 @@ const paletteDraftBeforePickedCheck = async (
     : "Add Description didn't add a description to the note being written";
 };
 
+/** Add Description pressed while the palette fades after choosing B opens B's details, not those of the item selected before. */
+const paletteFadeFieldCheck = async (page: Page): Promise<string | null> => {
+  await select(page, ENTRY_A);
+  await openPalette(page);
+  await page.keyboard.type("upload test fails");
+  await page.keyboard.press("Enter");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'field', field: 'description' })"
+  );
+  await paletteClosed(page);
+  await page.locator("[data-details-view]").waitFor();
+
+  const opened = await detailsId(page);
+
+  return opened === uuid(ROW_B)
+    ? null
+    : `Add Description pressed during the fade opened details on ${opened}, not the chosen item`;
+};
+
 /** Asked for again during the fade, the palette stays closed when the window loses focus or main shows an item meanwhile. */
 const paletteReopenDismissedCheck =
   (dismiss: (page: Page) => Promise<void>) =>
@@ -20963,6 +20982,15 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  ...([["shelf-palette-fade-field", paletteFadeFieldCheck]] as const).map(
+    ([name, check]): Scene => ({
+      check,
+      data: { view: shelfView() },
+      name,
+      page: "shelf",
+      platforms: ["macos", "windows"],
+    })
+  ),
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");

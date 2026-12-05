@@ -54,7 +54,51 @@ describe(paletteStep, () => {
     );
 
     expect(held(fading)).toStrictEqual([shortcuts, screenshot]);
-    expect(paletteStep(fading, { kind: "closed" })).toBe(PALETTE_CLOSED);
+    expect(paletteStep(fading, { kind: "closed" })).toStrictEqual({
+      held: [shortcuts, screenshot],
+      phase: "running",
+    });
+  });
+
+  it("runs what it held one at a time once it has gone, and closes after the last", () => {
+    const gone = steps(
+      toggle,
+      { choice: shortcuts, kind: "close" },
+      { choice: screenshot, kind: "hold" },
+      { kind: "closed" }
+    );
+
+    expect(paletteStep(gone, { kind: "ran" })).toStrictEqual({
+      held: [screenshot],
+      phase: "running",
+    });
+    expect(
+      steps(
+        toggle,
+        { choice: shortcuts, kind: "close" },
+        { kind: "closed" },
+        {
+          kind: "ran",
+        }
+      )
+    ).toBe(PALETTE_CLOSED);
+    expect(steps(toggle, dismiss, { kind: "closed" })).toBe(PALETTE_CLOSED);
+  });
+
+  it("queues a command pressed while what it held runs, and opens again after it when asked", () => {
+    const gone = steps(
+      toggle,
+      { choice: shortcuts, kind: "close" },
+      { kind: "closed" }
+    );
+
+    expect(
+      paletteStep(gone, { choice: screenshot, kind: "hold" })
+    ).toStrictEqual({ held: [shortcuts, screenshot], phase: "running" });
+    expect(paletteStep(gone, toggle)).toStrictEqual({
+      held: [shortcuts, PALETTE_REOPEN],
+      phase: "running",
+    });
   });
 
   it("opens again after a dismissal when asked during the fade, and not when asked twice", () => {
