@@ -2477,6 +2477,45 @@ const paletteDetailsOutOfSearchCheck = async (
     : "with B's details open, the palette offers nothing for B once the search no longer finds it";
 };
 
+/** B, chosen in the palette under a search that finds it, then edited out of it in its details: going back keeps the search. */
+const paletteJumpThenEditCheck = async (page: Page): Promise<string | null> => {
+  await searchRetry(page);
+  await runInPalette(page, "upload test fails");
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+  await page.getByRole("button", { name: "Back to the list" }).click();
+  await page.waitForTimeout(200);
+
+  const { query } = await listed(page);
+
+  return query === "add a retry"
+    ? null
+    : `going back from B's details searched ${JSON.stringify(query)}`;
+};
+
+/** B, chosen in the palette under from:here, then the shelf beside another window: the list keeps from:here, now that window's item. */
+const paletteJumpThenOtherWindowCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await runInPalette(page, "upload test fails");
+
+  const view = hereView(true);
+
+  await page.evaluate(
+    `globalThis.__emit("view", ${JSON.stringify({
+      ...view,
+      here: { ...view.here, ids: [uuid(16)], label: "Mail · Keys", seq: 2 },
+    })})`
+  );
+  await page.waitForTimeout(200);
+
+  const shown = await listed(page);
+
+  return shown.query === "from:here" && isDeepStrictEqual(shown.ids, [uuid(16)])
+    ? null
+    : `beside the other window the list shows ${JSON.stringify(shown)}`;
+};
+
 /** A, scrolled out of view with its details open, chosen in the palette: its row is in view when the list comes back. */
 const paletteDetailsScrolledCheck = async (
   page: Page
@@ -21402,6 +21441,7 @@ const SCENES: readonly Scene[] = [
   ...(
     [
       ["shelf-palette-details-out-of-search", paletteDetailsOutOfSearchCheck],
+      ["shelf-palette-jump-then-edit", paletteJumpThenEditCheck],
     ] as const
   ).map(([name, check]): Scene => ({
     check,
@@ -21410,6 +21450,13 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
+  {
+    check: paletteJumpThenOtherWindowCheck,
+    data: { view: hereView(true) },
+    name: "shelf-palette-jump-then-other-window",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");

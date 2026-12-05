@@ -3,10 +3,11 @@ import type { ItemGroup, ItemId, ShelfItem } from "@shared/shelf";
 import { useState } from "react";
 
 /**
- * The item the palette went to stays shown. Its words can still be on their
- * way to main, so whether the search hides it is judged again as each view
- * comes, and a search that hides it clears. Another search, another item
- * selected, an edit, or the item leaving the shelf ends that.
+ * The item the palette went to stays shown: a search that hides it clears,
+ * judged as the list comes back. Chosen over its own edit, its words can
+ * still be on their way to main, so the judging goes on until the item
+ * changes. Another search, another item selected, an edit, or the item
+ * leaving the shelf ends that.
  */
 export const usePaletteJump = ({
   editingId,
@@ -26,14 +27,19 @@ export const usePaletteJump = ({
   const [jump, setJump] = useState<{
     readonly id: ItemId;
     readonly query: string;
+    /** The item as it was when the choice ended its edit; null when none was open. */
+    readonly edited: ShelfItem | null;
   } | null>(null);
 
   if (jump !== null) {
+    const item = items.find(({ id }) => id === jump.id);
+
     if (
       jump.query !== query ||
       jump.id !== selectedId ||
       editingId !== null ||
-      !items.some((item) => item.id === jump.id && !isArchived(item))
+      item === undefined ||
+      isArchived(item)
     ) {
       setJump(null);
     } else if (
@@ -41,10 +47,19 @@ export const usePaletteJump = ({
     ) {
       setQuery("");
       setJump(null);
+    } else if (item !== jump.edited) {
+      setJump(null);
     }
   }
 
   return (id) => {
-    setJump({ id, query });
+    setJump({
+      edited:
+        editingId === id
+          ? (items.find((item) => item.id === id) ?? null)
+          : null,
+      id,
+      query,
+    });
   };
 };
