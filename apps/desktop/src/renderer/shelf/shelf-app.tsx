@@ -2293,6 +2293,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     []
   );
 
+  // The drawing window's Copy and Save checked items off: their Undo, with the keyboard left where it is.
+  const onCheckedOff = useEffectEvent((checked: readonly ItemId[]) => {
+    checkedOff(
+      doc.items.filter((item) => checked.includes(item.id)),
+      { ...listBefore(), keyboard: null }
+    );
+  });
+
+  useEffect(() => api.on("checkedOff", onCheckedOff), []);
+
   // Coming forward, the shelf is ready for a note unless something else is
   // under way (src/renderer/shelf/arrival.ts). Main says when it showed the
   // shelf; a focus without that is a window closing over the open shelf.

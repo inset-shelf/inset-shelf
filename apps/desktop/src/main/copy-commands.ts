@@ -539,11 +539,9 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         "image/png": pngBlob(exported.png),
       });
 
-      if (result.ok && copied !== null) {
-        deps.onCopied([copied], "item");
-      }
-
-      return result;
+      return result.ok && copied !== null
+        ? withCompleted(result, deps.onCopied([copied], "item"))
+        : result;
     },
     copyPicture: async (id, attachmentId) =>
       await deps.gate.copy([id], (doc) => {

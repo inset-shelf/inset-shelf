@@ -328,6 +328,8 @@ export const shelfContract = defineContract({
     view: event<ShelfView>(),
     /** Main showed the shelf: the page puts the caret in the note field unless something is under way. */
     shown: event<null>(),
+    /** Items a copy the shelf didn't ask for checked off, the drawing window's Copy and Save: the shelf offers their Undo. */
+    checkedOff: event<readonly ItemId[]>(),
     /** The keyboard shortcuts changed, here or by a reset. */
     shortcuts: event<ShortcutsView>(),
     ...tutorialEvents,

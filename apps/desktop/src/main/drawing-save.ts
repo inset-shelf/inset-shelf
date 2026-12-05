@@ -122,6 +122,8 @@ export interface DrawingSaveDeps {
     copied: CopyResult | null,
     saving: Promise<WriteResult> | null
   ) => void;
+  /** Items Copy and Save checked off (Mark as done when copied): the shelf offers their Undo, the keyboard left where it is. */
+  readonly checkedOff: (ids: readonly ItemId[]) => void;
   /** Copies dragged out earlier show the old picture and pins. */
   readonly clearStaging: (id: ItemId) => void;
 }
@@ -638,6 +640,10 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
 
     closeOn(put);
     deps.show(copied, saving);
+
+    if (copied !== null && "completed" in copied) {
+      deps.checkedOff(copied.completed);
+    }
 
     return { ok: true };
   };

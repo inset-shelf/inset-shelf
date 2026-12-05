@@ -995,6 +995,7 @@ const start = async (): Promise<void> => {
   let recalledFrom: ItemContext | null = null;
   // Set once the shelf's IPC server exists.
   let emitShelfView: () => void = ignore;
+  let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
   const shelfHere = createShelfHere({
     changed: () => {
@@ -3081,6 +3082,9 @@ const start = async (): Promise<void> => {
     show: (copied, saving) => {
       void showSaved(copied, saving);
     },
+    checkedOff: (ids) => {
+      emitCheckedOff(ids);
+    },
     store,
     // A new drawing attached to an item.
     newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),
@@ -4602,6 +4606,10 @@ const start = async (): Promise<void> => {
 
   emitShelfView = () => {
     shelfServer.emit("view", pageView());
+  };
+
+  emitCheckedOff = (ids) => {
+    shelfServer.emit("checkedOff", ids);
   };
 
   notify = (message, given, show) => {
