@@ -82,8 +82,13 @@ import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
-import { sectionRows, shownRows, useReopen } from "./done-row";
-import type { SectionRows } from "./done-row";
+import {
+  sectionRows,
+  shownRows,
+  useCompletions,
+  useDoneMoves,
+} from "./done-row";
+import type { ListBefore, SectionRows } from "./done-row";
 import { liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
@@ -744,7 +749,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const firstRun =
     !searching && doc.items.length === 0 && doc.sections.length === 1;
 
-  const reopen = useReopen(doc.items, apply);
+  const completions = useCompletions(doc.items, apply);
 
   // Each section's checked items fold under its Done row, which starts folded.
   const [openDone, setOpenDone] = useState<ReadonlySet<SectionId>>(
@@ -896,6 +901,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const examples = new Set<string>(tutorial.examples);
   const detailsItem = details.item;
   const inDetails = detailsItem !== undefined;
+
+  const { listBefore, move } = useDoneMoves({
+    inDetails,
+    items: doc.items,
+    select: setSelectedId,
+    selected: selectedId,
+    setPicked,
+    shown: ids,
+  });
 
   const dropping = useFileDrops(
     () => drag.draggingOut() || attachDrop.draggingOut(),
@@ -1370,47 +1384,31 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     });
   };
 
-  /** Undo on a check-off: the items open again, and their toast closes. */
-  const undoDone = (list: readonly ItemId[], toastId: string): void => {
-    reopen(list);
+  /** Undo on a check-off: the items it still holds checked open again, and its notice closes. */
+  const undoDone = (completion: string): void => {
+    const before = listBefore();
+    const reopened = completions.undo(completion);
+
+    move({ ...before, done: false, ids: reopened });
     setUndoStack((current) =>
-      current.filter((entry) => entry.toastId !== toastId)
+      current.filter((entry) => entry.toastId !== completion)
     );
-    toast.dismiss(toastId);
+    toast.dismiss(completion);
   };
 
-  /**
-   * Checks items off, or opens them again. A check-off offers Undo, and the
-   * items it folds away under a folded Done row leave the selection and the
-   * picks, as an archive's do.
-   */
-  const setDone = (list: readonly ShelfItem[], done: boolean): void => {
-    const changed = list.filter((item) => item.done !== done);
+  /** A check-off made, by hand or by a copy: a notice with its Undo, and the handoff once its rows have moved. */
+  const checkedOff = (list: readonly ShelfItem[], before: ListBefore): void => {
+    const [first] = list;
 
-    for (const item of changed) {
-      apply({ id: item.id, type: "toggleDone" });
-    }
-
-    const [first] = changed;
-
-    if (!done || first === undefined) {
+    if (first === undefined) {
       return;
     }
 
-    const checked = changed.map((item) => item.id);
-
-    const hidden = changed.flatMap((item) =>
-      searching || openDone.has(item.sectionId) ? [] : [item.id]
-    );
-
-    if (!inDetails && selectedId !== null && hidden.includes(selectedId)) {
-      selectAfterRemoval(hidden);
-    }
-
-    setPicked((current) => current.filter((id) => !hidden.includes(id)));
-
     const toastId = nextShelfToastId("done");
+    const checked = list.map((item) => item.id);
 
+    completions.checked(toastId, checked);
+    move({ ...before, done: true, ids: checked });
     setUndoStack((current) =>
       [...current, { ids: checked, kind: "done" as const, toastId }].slice(
         -UNDO_MAX
@@ -1418,18 +1416,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     );
 
     toast(
-      changed.length === 1 ? (
+      list.length === 1 ? (
         <UndoLine said="Checked off">
           <Excerpt item={first} />
         </UndoLine>
       ) : (
-        `Checked off ${itemCount(changed.length)}`
+        `Checked off ${itemCount(list.length)}`
       ),
       {
         action: {
           label: "Undo",
           onClick: () => {
-            undoDone(checked, toastId);
+            undoDone(toastId);
           },
         },
         duration: UNDO_VISIBLE_MS,
@@ -1441,6 +1439,24 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         },
       }
     );
+  };
+
+  /** Checks items off, with Undo, or opens them again by hand, out of an older Undo's reach. */
+  const setDone = (list: readonly ShelfItem[], done: boolean): void => {
+    const changed = list.filter((item) => item.done !== done);
+    const moved = changed.map((item) => item.id);
+    const before = listBefore();
+
+    for (const id of moved) {
+      apply({ id, type: "toggleDone" });
+    }
+
+    if (done) {
+      checkedOff(changed, before);
+    } else if (moved.length > 0) {
+      completions.opened(moved);
+      move({ ...before, done, ids: moved });
+    }
   };
 
   const toggleDone = (id: ItemId): void => {
@@ -1596,7 +1612,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     if (last.kind === "archive") {
       undoArchive(last.ids, last.toastId);
     } else if (last.kind === "done") {
-      undoDone(last.ids, last.toastId);
+      undoDone(last.toastId);
     } else {
       for (const id of last.ids) {
         apply({ id, type: "undoRemove" });
@@ -2560,6 +2576,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             return (
               <section
                 aria-label={group.section.name}
+                data-section-id={group.section.id}
                 className={cn(
                   "rounded-lg pb-1 transition-colors",
                   drag.overSectionId === group.section.id &&

@@ -3,7 +3,8 @@ import { SectionIdSchema } from "@shared/shelf";
 import type { ShelfItem } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { sectionRows, shownRows } from "./done-row";
+import { handoff, sectionRows, shownRows } from "./done-row";
+import type { DoneMove } from "./done-row";
 
 const section = SectionIdSchema.parse("00000000-0000-4000-8000-000000000001");
 
@@ -23,6 +24,24 @@ const items = [
   entry(3, false),
   entry(4, true),
 ];
+
+const one = entry(1, false).id;
+const two = entry(2, false).id;
+const three = entry(3, false).id;
+
+const checkOff = (
+  ids: readonly ShelfItem["id"][],
+  rest: Partial<DoneMove> = {}
+): DoneMove => ({
+  done: true,
+  ids,
+  keyboard: null,
+  selected: null,
+  shown: [one, two, three],
+  ...rest,
+});
+
+const sectionOf = () => section;
 
 const texts = (list: readonly ShelfItem[]): readonly string[] =>
   list.map(({ text }) => text);
@@ -61,5 +80,67 @@ describe(shownRows, () => {
       "Item 2",
       "Item 4",
     ]);
+  });
+});
+
+describe(handoff, () => {
+  it("opens the next row in place of an open item folded away, with the keyboard on it", () => {
+    expect(
+      handoff(
+        checkOff([two], {
+          keyboard: { on: "row", row: two },
+          selected: two,
+        }),
+        [one, three],
+        sectionOf
+      )
+    ).toStrictEqual({ focus: { on: "row", row: three }, select: three });
+  });
+
+  it("hands a circle's keyboard to the next row's circle and leaves the open item open", () => {
+    expect(
+      handoff(
+        checkOff([two], {
+          keyboard: { on: "check", row: two },
+          selected: one,
+        }),
+        [one, three],
+        sectionOf
+      )
+    ).toStrictEqual({ focus: { on: "check", row: three }, select: undefined });
+  });
+
+  it("gives the keyboard to the Done row when no row is left", () => {
+    expect(
+      handoff(
+        checkOff([one], {
+          keyboard: { on: "row", row: one },
+          selected: one,
+          shown: [one],
+        }),
+        [],
+        sectionOf
+      )
+    ).toStrictEqual({ focus: { doneRow: section }, select: null });
+  });
+
+  it("keeps the keyboard on a row that still shows, under an expanded Done row", () => {
+    expect(
+      handoff(
+        checkOff([two], { keyboard: { on: "check", row: two } }),
+        [one, three, two],
+        sectionOf
+      )
+    ).toStrictEqual({ focus: { on: "check", row: two }, select: undefined });
+  });
+
+  it("leaves the keyboard where it is when no moved row had it, as after an Undo pressed from elsewhere", () => {
+    expect(
+      handoff(
+        { ...checkOff([two]), done: false, shown: [one, three] },
+        [one, two, three],
+        sectionOf
+      )
+    ).toStrictEqual({ focus: null, select: undefined });
   });
 });

@@ -1,5 +1,8 @@
-import type { ItemId, ShelfItem, ShelfOp } from "@shared/shelf";
-import { useLayoutEffect, useRef } from "react";
+import type { ItemId, SectionId, ShelfItem, ShelfOp } from "@shared/shelf";
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { focusRow, focusRowLater } from "./row-look";
+import { selectionAfterRemoval } from "./selection";
 
 /** One section's items as the list shows them: the open ones, then the checked ones under its Done row. Where each is kept doesn't change. */
 export interface SectionRows {
@@ -23,26 +26,247 @@ export const sectionRows = (
 export const shownRows = (rows: SectionRows): readonly ShelfItem[] =>
   rows.doneShown ? [...rows.open, ...rows.done] : rows.open;
 
+/** A row that has the keyboard: on its circle, or anywhere else in it. */
+export interface KeyboardSpot {
+  readonly row: ItemId;
+  readonly on: "check" | "row";
+}
+
+/** Where the keyboard is among the rows shown; null when it is outside them. */
+export const keyboardSpot = (shown: readonly ItemId[]): KeyboardSpot | null => {
+  const active = document.activeElement;
+  const id = active?.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
+  const row = shown.find((each) => each === id);
+
+  return active === null || row === undefined
+    ? null
+    : { on: active.matches("[data-row-check]") ? "check" : "row", row };
+};
+
+/** The list as a check-off or its Undo found it: the rows shown in order, which says where each item stood, the open item, and the keyboard. */
+export interface ListBefore {
+  readonly shown: readonly ItemId[];
+  readonly selected: ItemId | null;
+  readonly keyboard: KeyboardSpot | null;
+}
+
+/** Items checked off (`done`) or opened again, moving between their sections' open lists and Done rows. */
+export interface DoneMove extends ListBefore {
+  readonly ids: readonly ItemId[];
+  readonly done: boolean;
+}
+
+/** Whether the shelf has every moved item where the move sends it: checked off, opened again, or gone. */
+export const arrived = (move: DoneMove, items: readonly ShelfItem[]): boolean =>
+  move.ids.every((id) => {
+    const item = items.find((each) => each.id === id);
+
+    return item === undefined || item.done === move.done;
+  });
+
+/** Where the open item and the keyboard go once moved rows have drawn. */
+export interface Handoff {
+  /** The item that opens in place of one folded away; undefined leaves the selection as it is. */
+  readonly select: ItemId | null | undefined;
+  /** A row's circle or body, a section's Done row, or null to leave the keyboard where it is. */
+  readonly focus: KeyboardSpot | { readonly doneRow: SectionId } | null;
+}
+
 /**
- * Opens checked items again for an Undo pressed long after the render that
- * offered it: only those still checked as the shelf is then, since a check
- * toggles.
+ * Where the open item and the keyboard go after a move, given the rows shown
+ * once it has drawn. An open item folded away hands its place to the next
+ * row shown, as a deletion does. A moved row that had the keyboard keeps it
+ * when it still shows; folded away, it hands the keyboard to the same place
+ * in the next row, or to its Done row when no row is left. The keyboard
+ * anywhere else stays where it is.
  */
-export const useReopen = (
+export const handoff = (
+  move: DoneMove,
+  shownNow: readonly ItemId[],
+  sectionOf: (id: ItemId) => SectionId | undefined
+): Handoff => {
+  const { keyboard, selected } = move;
+  const left = move.shown.filter((id) => !shownNow.includes(id));
+  const next = selectionAfterRemoval(move.shown, left);
+
+  const select =
+    selected !== null && left.includes(selected) ? next : undefined;
+
+  if (keyboard === null || !move.ids.includes(keyboard.row)) {
+    return { focus: null, select };
+  }
+
+  if (!left.includes(keyboard.row)) {
+    return { focus: keyboard, select };
+  }
+
+  if (next !== null) {
+    return { focus: { on: keyboard.on, row: next }, select };
+  }
+
+  const section = sectionOf(keyboard.row);
+
+  return { focus: section === undefined ? null : { doneRow: section }, select };
+};
+
+/**
+ * Each check-off's Undo, by the notice that offers it, read as the shelf is
+ * when it is pressed. An item belongs to the check-off that last checked it:
+ * opened again by hand, or checked off since by a newer one, it is out of
+ * an older Undo's reach.
+ */
+export const useCompletions = (
   items: readonly ShelfItem[],
   apply: (op: ShelfOp) => void
-): ((ids: readonly ItemId[]) => void) => {
+) => {
   const latest = useRef(items);
+  const owners = useRef(new Map<ItemId, string>());
 
   useLayoutEffect(() => {
     latest.current = items;
   });
 
-  return (ids) => {
-    for (const item of latest.current) {
-      if (item.done && ids.includes(item.id)) {
-        apply({ id: item.id, type: "toggleDone" });
+  return {
+    checked: (completion: string, ids: readonly ItemId[]): void => {
+      for (const id of ids) {
+        owners.current.set(id, completion);
       }
+    },
+    opened: (ids: readonly ItemId[]): void => {
+      for (const id of ids) {
+        owners.current.delete(id);
+      }
+    },
+    /** Opens again the items the check-off still holds checked; returns them. */
+    undo: (completion: string): readonly ItemId[] => {
+      const reopened = latest.current.flatMap((item) =>
+        item.done && owners.current.get(item.id) === completion ? [item.id] : []
+      );
+
+      for (const id of reopened) {
+        owners.current.delete(id);
+        apply({ id, type: "toggleDone" });
+      }
+
+      return reopened;
+    },
+  };
+};
+
+/** Gives the keyboard to the place a handoff names, and brings it into view; a row opening now takes it once it has drawn as open. */
+const takeKeyboard = (
+  focus: NonNullable<Handoff["focus"]>,
+  opening: boolean
+): void => {
+  if ("doneRow" in focus) {
+    document
+      .querySelector<HTMLElement>(
+        `[data-section-id="${focus.doneRow}"] [data-done-row]`
+      )
+      ?.focus({ preventScroll: true });
+  } else if (focus.on === "row" && opening) {
+    focusRowLater(focus.row);
+  } else {
+    const row = document.querySelector(`[data-item-id="${focus.row}"]`);
+
+    if (focus.on === "row") {
+      focusRow(row);
+    } else {
+      row
+        ?.querySelector<HTMLElement>("[data-row-check]")
+        ?.focus({ preventScroll: true });
     }
+  }
+
+  if (document.activeElement !== document.body) {
+    document.activeElement?.scrollIntoView({ block: "nearest" });
+  }
+};
+
+/** Where the keyboard goes once moved rows have drawn, and the row it had. */
+interface Landing {
+  readonly focus: NonNullable<Handoff["focus"]>;
+  readonly from: KeyboardSpot | null;
+  readonly reselected: boolean;
+}
+
+/**
+ * Rows a check-off or its Undo moves (`move`), until the shelf has them
+ * where they go: then picks let go of the rows folded away, and `handoff`
+ * alone decides where the open item and the keyboard go. Details keep both.
+ * `listBefore` reads the list as it stands, for an Undo pressed long after
+ * the render that offered it.
+ */
+export const useDoneMoves = ({
+  inDetails,
+  items,
+  select,
+  selected,
+  setPicked,
+  shown,
+}: {
+  readonly items: readonly ShelfItem[];
+  readonly shown: readonly ItemId[];
+  readonly selected: ItemId | null;
+  readonly inDetails: boolean;
+  readonly select: (id: ItemId | null) => void;
+  readonly setPicked: (
+    update: (current: readonly ItemId[]) => readonly ItemId[]
+  ) => void;
+}) => {
+  const standing = useRef({ selected, shown });
+  const [moving, setMoving] = useState<DoneMove | null>(null);
+  const [landing, setLanding] = useState<Landing | null>(null);
+
+  useLayoutEffect(() => {
+    standing.current = { selected, shown };
+  });
+
+  if (moving !== null && arrived(moving, items)) {
+    setMoving(null);
+    setPicked((current) => current.filter((id) => shown.includes(id)));
+
+    const next = handoff(
+      moving,
+      shown,
+      (id) => items.find((item) => item.id === id)?.sectionId
+    );
+
+    const reselected =
+      !inDetails && next.select !== undefined && selected === moving.selected;
+
+    if (reselected) {
+      select(next.select);
+    }
+
+    if (!inDetails && next.focus !== null) {
+      setLanding({ focus: next.focus, from: moving.keyboard, reselected });
+    }
+  }
+
+  // The keyboard lost with a row that moved comes back, and one that moved with its row stays in view; one that went elsewhere since stays there.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+
+    if (landing === null) {
+      return;
+    }
+
+    if (active === null || active === document.body) {
+      takeKeyboard(landing.focus, landing.reselected);
+    } else if (
+      active.closest<HTMLElement>("[data-item-id]")?.dataset.itemId ===
+      landing.from?.row
+    ) {
+      active.scrollIntoView({ block: "nearest" });
+    }
+  }, [landing]);
+
+  return {
+    listBefore: (): ListBefore => ({
+      ...standing.current,
+      keyboard: keyboardSpot(standing.current.shown),
+    }),
+    move: setMoving,
   };
 };
