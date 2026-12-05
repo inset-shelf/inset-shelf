@@ -19,6 +19,19 @@ const codesLine = (codes) =>
 
 const done = [];
 
+// Progress is saved into the digest after every write, so a retry after a
+// failure resumes where it stopped instead of opening a second issue or comment.
+const prefix = digest.body.slice(0, digest.body.indexOf("<!-- digest-data:"));
+const save = async () => {
+  await github(token, `repos/${repo}/issues/${number}`, {
+    body: JSON.stringify({ body: `${prefix}${embed({ themes })}` }),
+    method: "PATCH",
+  });
+};
+
+const notesLine = (theme, more) =>
+  `_${more ? `${theme.count} more` : `From ${theme.count}`} feedback ${theme.count === 1 ? "note" : "notes"} (🙂 ${theme.faces.good} · 😐 ${theme.faces.okay} · 🙁 ${theme.faces.bad})._`;
+
 for (const index of ticked) {
   const theme = themes[index];
 
@@ -27,62 +40,84 @@ for (const index of ticked) {
   }
 
   const { proposal } = theme;
-  let link = null;
+  theme.progress ??= {};
+  const { progress } = theme;
 
   if (proposal.kind === "new-issue") {
-    const issue = await github(target, `repos/${config.targetRepo}/issues`, {
-      body: JSON.stringify({
-        body: `${proposal.body}${codesLine(theme.codes)}\n\n_From ${theme.count} feedback ${theme.count === 1 ? "note" : "notes"} (🙂 ${theme.faces.good} · 😐 ${theme.faces.okay} · 🙁 ${theme.faces.bad})._`,
-        labels: proposal.labels,
-        title: proposal.title,
-        type: proposal.type,
-      }),
-      method: "POST",
-    });
+    if (progress.issue === undefined) {
+      const issue = await github(target, `repos/${config.targetRepo}/issues`, {
+        body: JSON.stringify({
+          body: `${proposal.body}${codesLine(theme.codes)}\n\n${notesLine(theme, false)}`,
+          labels: proposal.labels,
+          title: proposal.title,
+          type: proposal.type,
+        }),
+        method: "POST",
+      });
+      progress.issue = issue.number;
+      progress.url = issue.html_url;
+      await save();
+    }
 
-    await github(
-      target,
-      `repos/${config.targetRepo}/issues/${issue.number}/issue-field-values`,
-      {
-        body: JSON.stringify({
-          issue_field_values: [
-            { field_id: config.issueFields.Priority, value: proposal.priority },
-            { field_id: config.issueFields.Effort, value: proposal.effort },
-          ],
-        }),
-        method: "POST",
-      }
-    );
-    link = `${config.targetRepo}#${issue.number}`;
-    done.push(`- Opened ${issue.html_url} (${theme.title})`);
+    if (progress.fields !== true) {
+      // PUT replaces the values, so repeating it after a failure is harmless.
+      await github(
+        target,
+        `repos/${config.targetRepo}/issues/${progress.issue}/issue-field-values`,
+        {
+          body: JSON.stringify({
+            issue_field_values: [
+              {
+                field_id: config.issueFields.Priority,
+                value: proposal.priority,
+              },
+              { field_id: config.issueFields.Effort, value: proposal.effort },
+            ],
+          }),
+          method: "PUT",
+        }
+      );
+      progress.fields = true;
+      await save();
+    }
+
+    progress.link = `${config.targetRepo}#${progress.issue}`;
+    done.push(`- Opened ${progress.url} (${theme.title})`);
   } else if (proposal.kind === "comment") {
-    const comment = await github(
-      target,
-      `repos/${config.targetRepo}/issues/${proposal.issue}/comments`,
-      {
-        body: JSON.stringify({
-          body: `${proposal.body}${codesLine(theme.codes)}\n\n_${theme.count} more feedback ${theme.count === 1 ? "note" : "notes"} (🙂 ${theme.faces.good} · 😐 ${theme.faces.okay} · 🙁 ${theme.faces.bad})._`,
-        }),
-        method: "POST",
-      }
-    );
-    link = `${config.targetRepo}#${proposal.issue}`;
-    done.push(`- Commented ${comment.html_url} (${theme.title})`);
+    if (progress.url === undefined) {
+      const comment = await github(
+        target,
+        `repos/${config.targetRepo}/issues/${proposal.issue}/comments`,
+        {
+          body: JSON.stringify({
+            body: `${proposal.body}${codesLine(theme.codes)}\n\n${notesLine(theme, true)}`,
+          }),
+          method: "POST",
+        }
+      );
+      progress.url = comment.html_url;
+      await save();
+    }
+
+    progress.link = `${config.targetRepo}#${proposal.issue}`;
+    done.push(`- Commented ${progress.url} (${theme.title})`);
   } else {
     done.push(`- Ignored: ${theme.title}`);
   }
 
+  // Setting the same status again is harmless, so this step needs no checkpoint of its own.
   await inbox("/triage", {
     body: JSON.stringify({
       entries: theme.entryIds.map((id) =>
-        link === null
+        progress.link === undefined
           ? { id, status: "ignored", theme: theme.title }
-          : { id, issue: link, status: "linked", theme: theme.title }
+          : { id, issue: progress.link, status: "linked", theme: theme.title }
       ),
     }),
     method: "POST",
   });
   theme.applied = true;
+  await save();
 }
 
 await github(token, `repos/${repo}/issues/${number}/comments`, {
@@ -90,13 +125,4 @@ await github(token, `repos/${repo}/issues/${number}/comments`, {
     body: done.length === 0 ? "Nothing new was ticked." : done.join("\n"),
   }),
   method: "POST",
-});
-
-// Applied proposals are marked in the embedded data, so a second /apply skips them.
-const marker = digest.body.slice(digest.body.indexOf("<!-- digest-data:"));
-await github(token, `repos/${repo}/issues/${number}`, {
-  body: JSON.stringify({
-    body: digest.body.replace(marker, embed({ themes })),
-  }),
-  method: "PATCH",
 });

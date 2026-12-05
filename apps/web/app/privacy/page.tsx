@@ -72,7 +72,7 @@ const Privacy = () => (
     <ul>
       <li>
         The feedback is stored in a database at Cloudflare (Cloudflare D1), next
-        to this site, and only the Inset Shelf team can read it.
+        to this site.
       </li>
       <li>
         Before it is stored, Cloudflare Turnstile checks that a person, not a
@@ -85,8 +85,22 @@ const Privacy = () => (
         .
       </li>
       <li>
-        A summary of what many people wrote, without your text, can become a
-        public issue on GitHub. Your own words are quoted there only if they are
+        Twice a week, an automated job in a private GitHub repository of the
+        team (GitHub, Inc.) reads new feedback and sends it to Anthropic’s
+        Claude API (Anthropic, PBC, United States) to group similar notes and
+        suggest what to do about them. Anthropic processes it for that request
+        only, under its{" "}
+        <a href="https://www.anthropic.com/legal/commercial-terms">
+          commercial terms
+        </a>
+        , which don’t let Anthropic train its models on it. The resulting
+        summary stays in that private repository; nothing is published at this
+        step.
+      </li>
+      <li>
+        Only after the team has read those suggestions and approved them can a
+        summary of what many people wrote, without your text, become a public
+        issue on GitHub. Your own words are quoted there only if they are
         harmless and needed.
       </li>
       <li>

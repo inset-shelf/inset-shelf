@@ -37,6 +37,8 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The workflow's own token, so the action needs neither the Claude GitHub App nor OIDC.
+          github_token: ${{ github.token }}
           prompt: |
             Follow the instructions in prompt.md. Read work/new.json and work/issues.json, then write work/digest.json.
           # Only reading files and writing the digest: no shell, no network, no GitHub tools.
