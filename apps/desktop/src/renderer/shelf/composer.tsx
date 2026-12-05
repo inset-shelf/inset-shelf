@@ -1,4 +1,5 @@
 import { cn } from "@inset/ui/lib/utils";
+import { noteStepRoom } from "@shared/capture-details";
 import type {
   AddMenuShortcuts,
   ComposerAttachResult,
@@ -9,6 +10,7 @@ import type {
   SectionSummary,
   ShelfHere,
 } from "@shared/contracts";
+import { splitNoteSteps } from "@shared/note-steps";
 import { ATTACHMENTS_MAX } from "@shared/shelf";
 import type { ItemId, SectionId } from "@shared/shelf";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -16,6 +18,7 @@ import type { Ref } from "react";
 
 import { shelfBridge } from "@/shared/bridge";
 import { ComposerDetails } from "@/shared/composer-details";
+import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { coach } from "@/tutorial/anchors";
@@ -254,10 +257,22 @@ export const Composer = ({
   };
 
   const submit = (markdown: string): void => {
-    // Words alone go the quick way, as ever; details, pictures or a section of its own need main.
-    if (!fields.filled && attachments.length === 0 && noteSection === null) {
+    // Words alone go the quick way, as ever; details, checklist lines, pictures or a section of its
+    // own need main, which turns the checklist lines into Next Steps.
+    const checklist =
+      splitNoteSteps(markdown, { bullets: !fields.keepBullets }).steps.length >
+      0;
+
+    if (
+      !fields.filled &&
+      !checklist &&
+      attachments.length === 0 &&
+      noteSection === null
+    ) {
       onSubmit(markdown, from?.seq);
       setText("");
+      // The next note starts afresh, its bullets becoming steps again.
+      fields.handleKeepBulletsChange(false);
 
       return;
     }
@@ -389,6 +404,12 @@ export const Composer = ({
         submitting={submitting || shooting}
         text={text}
       >
+        <NoteStepsHint
+          keepBullets={fields.keepBullets}
+          note={text}
+          onKeepBulletsChange={fields.handleKeepBulletsChange}
+          room={noteStepRoom(fields.details.steps)}
+        />
         {fields.shown ? (
           <div className="px-1">
             <ComposerDetails
