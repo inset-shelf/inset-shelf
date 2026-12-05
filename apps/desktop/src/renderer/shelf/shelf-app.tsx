@@ -2315,11 +2315,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        {/* The look the search field has room for: the from-here chip and the What's new badge read it (header-look.ts). */}
+        {/* The look the search field has room for: the from-here chip, the What's new badge and the field read it (header-look.ts). */}
         <header
           className="drag-region flex h-11 shrink-0 items-center gap-1 px-2"
           data-badge-look={headerLook.badge}
           data-chip-look={headerLook.chip}
+          data-field-look={headerLook.field}
           ref={headerRef}
         >
           <SearchBar

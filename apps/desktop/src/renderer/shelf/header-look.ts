@@ -10,6 +10,7 @@ const SHORT_PLACEHOLDER = "Search";
 const MOST_COMPACT = {
   badge: "dot",
   chip: "count",
+  field: "bare",
   placeholder: SHORT_PLACEHOLDER,
 } as const;
 
@@ -17,14 +18,38 @@ const MOST_COMPACT = {
  * The header's looks, roomiest first. Each gives the search field more room
  * than the one before: the placeholder shortens, then the from-here chip's
  * words ("2 from here", "Here · 2", "2"), then the What's new badge keeps
- * only its dot. The header (shelf-app.tsx) carries the look as
- * `data-chip-look` and `data-badge-look`, which the chip and the badge read.
+ * only its dot, then the field drops its search mark and its buttons close
+ * up, which a search beside the pressed chip and Clear Search needs at the
+ * narrowest shelf. The header (shelf-app.tsx) carries the look as
+ * `data-chip-look`, `data-badge-look` and `data-field-look`, which the chip,
+ * the badge and the field read.
  */
 const LOOKS = [
-  { badge: "words", chip: "words", placeholder: LONG_PLACEHOLDER },
-  { badge: "words", chip: "words", placeholder: SHORT_PLACEHOLDER },
-  { badge: "words", chip: "here", placeholder: SHORT_PLACEHOLDER },
-  { badge: "dot", chip: "here", placeholder: SHORT_PLACEHOLDER },
+  {
+    badge: "words",
+    chip: "words",
+    field: "mark",
+    placeholder: LONG_PLACEHOLDER,
+  },
+  {
+    badge: "words",
+    chip: "words",
+    field: "mark",
+    placeholder: SHORT_PLACEHOLDER,
+  },
+  {
+    badge: "words",
+    chip: "here",
+    field: "mark",
+    placeholder: SHORT_PLACEHOLDER,
+  },
+  { badge: "dot", chip: "here", field: "mark", placeholder: SHORT_PLACEHOLDER },
+  {
+    badge: "dot",
+    chip: "count",
+    field: "mark",
+    placeholder: SHORT_PLACEHOLDER,
+  },
   MOST_COMPACT,
 ] as const;
 
@@ -69,6 +94,7 @@ const fits = (input: HTMLInputElement, words: string): boolean => {
 const show = (header: HTMLElement, look: HeaderLook): void => {
   header.dataset.badgeLook = look.badge;
   header.dataset.chipLook = look.chip;
+  header.dataset.fieldLook = look.field;
 };
 
 /**

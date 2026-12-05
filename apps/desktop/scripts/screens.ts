@@ -7560,10 +7560,12 @@ const chipLook = (label: string): number => {
 const headerLook = (field: {
   readonly badge: string;
   readonly label: string;
+  readonly mark: boolean;
   readonly placeholder: string;
 }) => ({
   badge: BADGE_LOOKS.indexOf(field.badge),
   chip: chipLook(field.label),
+  mark: field.mark ? 0 : 1,
   placeholder: PLACEHOLDERS.indexOf(field.placeholder),
 });
 
@@ -7614,7 +7616,7 @@ const sweepHeader = async (page: Page, layout: string) => {
     const shrinks =
       before === undefined
         ? []
-        : (["badge", "chip", "placeholder"] as const).filter(
+        : (["badge", "chip", "mark", "placeholder"] as const).filter(
             (part) => each.look[part] > before.look[part]
           );
 
@@ -7652,6 +7654,7 @@ const fieldAtWidth = async (page: Page) =>
       badge: z.enum(["none", "dot", "words"]),
       cut: z.string(),
       label: z.string(),
+      mark: z.boolean(),
       placeholder: z.string(),
     })
     .parse(
@@ -7668,12 +7671,19 @@ const fieldAtWidth = async (page: Page) =>
             badge: "none" as const,
             cut: "no field",
             label: "",
+            mark: false,
             placeholder: "",
           };
         }
 
         const style = getComputedStyle(input);
-        const words = input.value === "" ? input.placeholder : input.value;
+
+        // A search with other words needs room for from:here whole: the field scrolls to it as it is typed or pressed.
+        const typed = input.value.split(" ").includes("from:here")
+          ? "from:here"
+          : input.value;
+
+        const words = input.value === "" ? input.placeholder : typed;
 
         // The words as the page draws them, in the field's own type.
         const pen = document.createElement("span");
@@ -7728,6 +7738,10 @@ const fieldAtWidth = async (page: Page) =>
               part.getClientRects().length > 0 ? [part.textContent ?? ""] : []
             )
             .join(""),
+          // The search mark before the field.
+          mark:
+            (group.querySelector("[data-align=inline-start]")?.getClientRects()
+              .length ?? 0) > 0,
           placeholder: input.placeholder,
         };
       })
@@ -21767,18 +21781,21 @@ const SCENES: readonly Scene[] = [
     // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
     check: async (page) => {
       const layouts = [
-        { badge: true, count: 2, pressed: false },
-        { badge: true, count: 12, pressed: false },
-        { badge: true, count: 2, pressed: true },
-        { badge: false, count: 2, pressed: false },
-        { badge: false, count: 12, pressed: false },
-        { badge: true, count: 0, pressed: false },
+        { badge: true, count: 2, pressed: false, typed: "" },
+        { badge: true, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 2, pressed: true, typed: "" },
+        // With other words in the search, Clear Search shows beside the pressed chip.
+        { badge: true, count: 2, pressed: true, typed: "due:today" },
+        { badge: true, count: 12, pressed: true, typed: "due:today" },
+        { badge: false, count: 2, pressed: false, typed: "" },
+        { badge: false, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 0, pressed: false, typed: "" },
       ];
 
       const problems: string[] = [];
 
-      for (const { badge, count, pressed } of layouts) {
-        const layout = `${badge ? "badge" : "no badge"}, ${count === 0 ? "no chip" : `${count} from here${pressed ? " pressed" : ""}`}`;
+      for (const { badge, count, pressed, typed } of layouts) {
+        const layout = `${badge ? "badge" : "no badge"}, ${count === 0 ? "no chip" : `${count} from here${pressed ? " pressed" : ""}`}${typed === "" ? "" : ` after ${typed}`}`;
 
         // oxlint-disable-next-line no-await-in-loop -- one layout after another.
         await page.setViewportSize({ height: 600, width: 440 });
@@ -21788,7 +21805,7 @@ const SCENES: readonly Scene[] = [
           globalThis.__emit("view", ${JSON.stringify(count === 0 ? shelfView() : hereView(false, undefined, count))});
         })()`);
         // oxlint-disable-next-line no-await-in-loop -- one layout after another.
-        await page.getByRole("textbox", { name: SEARCH_FIELD }).fill("");
+        await page.getByRole("textbox", { name: SEARCH_FIELD }).fill(typed);
 
         if (pressed) {
           // oxlint-disable-next-line no-await-in-loop -- one layout after another.

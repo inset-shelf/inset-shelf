@@ -243,7 +243,8 @@ export const SearchBar = ({
       brand
       className="bg-background border-foreground/50 dark:border-foreground/35"
     >
-      <InputGroupAddon>
+      {/* Hidden, not gone, so the field keeps the padding it has beside it. */}
+      <InputGroupAddon className="in-data-[field-look=bare]:hidden">
         <HugeiconsIcon icon={Search01Icon} />
       </InputGroupAddon>
       <InputGroupInput
@@ -292,10 +293,10 @@ export const SearchBar = ({
         type="text"
         value={query}
       />
-      {/* In the header's most compact look its buttons sit closer, so from:here fits beside the pressed chip at the narrowest shelf. */}
+      {/* In the header's compact looks its buttons sit closer, so from:here fits beside the pressed chip, and Clear Search, at the narrowest shelf. */}
       <InputGroupAddon
         align="inline-end"
-        className="in-data-[chip-look=count]:gap-1"
+        className="in-data-[chip-look=count]:gap-1 in-data-[field-look=bare]:gap-0.5 in-data-[field-look=bare]:pr-1"
       >
         {/* The chip keeps the keyboard, so Return on it turns the filter off again. */}
         <FromHereChip here={here} onChange={onChange} query={query} />
