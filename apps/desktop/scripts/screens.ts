@@ -17335,6 +17335,123 @@ const LAST_OPEN_DOC = {
   items: ITEMS.filter((each) => each.id === uuid(12) || each.id === uuid(15)),
 };
 
+/** Main's view once a new drawing, item 90, reaches Office move: checked off by Copy and Save, or open, with main's request to show it. */
+const drawingSavedView = (
+  done: boolean,
+  focus: { readonly id: string; readonly seq: number } | null = null
+): string => {
+  const view = shelfView();
+
+  const drawing = ITEMS.flatMap((each) =>
+    each.id === uuid(12)
+      ? [{ ...each, done, id: uuid(90), via: "drawing" as const }]
+      : []
+  );
+
+  return JSON.stringify({
+    ...view,
+    doc: { ...view.doc, items: [...view.doc.items, ...drawing] },
+    focus,
+  });
+};
+
+/** How far the list is scrolled, details aside. */
+const listTop = async (page: Page): Promise<number> =>
+  z
+    .number()
+    .parse(
+      await page.evaluate(
+        "document.querySelector('.shelf-list:not([data-details])')?.scrollTop ?? -1"
+      )
+    );
+
+/** Fails when a drawing's Copy and Save moved the list off its top: the drawing it checked off folds away with its Undo, out of view. */
+const listStayed = async (page: Page): Promise<string | null> => {
+  const top = await listTop(page);
+
+  const undo = await page
+    .locator("[data-sonner-toast]", { hasText: "Checked off" })
+    .getByRole("button", { name: "Undo" })
+    .count();
+
+  if (undo !== 1) {
+    return `the drawing's check-off shows ${undo} Undo buttons; it should show one`;
+  }
+
+  return top === 0
+    ? null
+    : `the drawing's Copy and Save scrolled the list to ${top}; it should stay where it was`;
+};
+
+/** A short shelf, so the new drawing's row starts out of view. */
+const DRAWING_SAVED_HEIGHT = 360;
+
+/** Copy and Save brings no drawing it checked off into view, with Done expanded or folded; a plain Save still shows its drawing. */
+const DRAWING_SAVED_SCENES: readonly Scene[] = [
+  {
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await page.evaluate(
+        "document.querySelector('.shelf-list:not([data-details])').scrollTop = 0"
+      );
+      await page.evaluate(
+        `globalThis.__mainView(${drawingSavedView(true)}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(90)])});`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: listStayed,
+    data: { view: shelfView() },
+    height: DRAWING_SAVED_HEIGHT,
+    name: "shelf-done-drawing-expanded-stays",
+    page: "shelf",
+  },
+  {
+    // Main's view of the drawing, still open, draws before the copy checks it off.
+    act: async (page) => {
+      await page.evaluate(`globalThis.__mainView(${drawingSavedView(false)})`);
+      await item(page, 90).waitFor();
+      await page.waitForTimeout(150);
+      await page.evaluate(
+        `globalThis.__mainView(${drawingSavedView(true)}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(90)])});`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: listStayed,
+    data: { view: shelfView() },
+    height: DRAWING_SAVED_HEIGHT,
+    name: "shelf-done-drawing-drawn-open",
+    page: "shelf",
+  },
+  {
+    act: async (page) => {
+      await page.evaluate(
+        `globalThis.__mainView(${drawingSavedView(false, { id: uuid(90), seq: 1 })})`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const seen = await item(page, 90).evaluate((row) => {
+        const list = row.closest(".shelf-list")?.getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+
+        return (
+          list !== undefined &&
+          box.top >= list.top - 1 &&
+          box.bottom <= list.bottom + 1
+        );
+      });
+
+      return seen
+        ? null
+        : "a drawing saved without a copy is out of view; Save should show it";
+    },
+    data: { view: shelfView() },
+    height: DRAWING_SAVED_HEIGHT,
+    name: "shelf-done-drawing-saved",
+    page: "shelf",
+  },
+];
+
 /** A section's checked items fold under its Done row (#108): their count, folded, before the click that shows them; a section with none has no Done row. */
 const DONE_ROW_SCENES: readonly Scene[] = [
   {
@@ -18392,8 +18509,8 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // A check-off whose view main hasn't sent yet: an Undo pressed as soon as it shows opens the item again, and it stays open.
-    act: async (page) => {
+    // A check-off whose view main hasn't sent yet offers no Undo; once it shows, its one Undo opens the item again, and it stays open.
+    check: async (page) => {
       const undo = page
         .locator("[data-sonner-toast]", { hasText: "Checked off" })
         .getByRole("button", { name: "Undo" });
@@ -18401,23 +18518,26 @@ const DONE_ROW_SCENES: readonly Scene[] = [
       await rowCheck(page, 12).click();
       await page.waitForTimeout(150);
 
-      if ((await undo.count()) > 0) {
-        await undo.click();
-        await page.waitForTimeout(150);
+      const unseen = await undo.count();
+
+      if (unseen !== 0) {
+        return `${unseen} Undo buttons show before main's view of the check-off; there should be none`;
       }
 
       await page.evaluate("globalThis.__releaseViews()");
       await page.waitForTimeout(300);
 
-      if ((await undo.count()) > 0) {
-        await undo.click();
-        await page.waitForTimeout(150);
+      const shown = await undo.count();
+
+      if (shown !== 1) {
+        return `${shown} Undo buttons show once main's view of the check-off arrived; there should be one`;
       }
 
+      await undo.click();
+      await page.waitForTimeout(150);
       await page.evaluate("globalThis.__releaseViews()");
       await page.waitForTimeout(300);
-    },
-    check: async (page) => {
+
       const ops = await applied(page);
       const open = await shownIds(page, "Office move");
 
@@ -18433,9 +18553,8 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Words typed in step 1, step 2 removed and put back by its notice's Undo: ⌘Z back in step 1 undoes the words.
+    // Words typed in step 1, step 2 removed and put back by its notice's Undo: the step no longer counts as removed, so ⌘Z back in step 1 undoes the words.
     act: async (page) => {
-      const mod = await commandKey(page);
       const first = page.getByRole("textbox", { name: "Step 1" });
 
       await details(page, 14);
@@ -18450,10 +18569,18 @@ const DONE_ROW_SCENES: readonly Scene[] = [
       await page.getByRole("textbox", { name: "Step 3" }).waitFor();
       await first.click();
       await page.keyboard.press("End");
-      await page.keyboard.press(`${mod}+z`);
-      await page.waitForTimeout(150);
     },
     check: async (page) => {
+      const marked = await page.locator("[data-step-removed]").count();
+
+      if (marked > 0) {
+        return "step 2 still counts as removed once its notice's Undo put it back, so ⌘Z in step 1 would reach the shelf's Undo, not the typing";
+      }
+
+      // The textarea's own Undo answers the host's key, whichever platform the page plays.
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(150);
+
       const words = await page
         .getByRole("textbox", { name: "Step 1" })
         .inputValue();
@@ -18466,12 +18593,46 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     name: "shelf-done-step-text-undo",
     page: "shelf",
   },
+  {
+    // In details, Check Off and then a step removed before main's view of the check-off arrives: once both show, ⌘Z puts the step back first, then opens the item.
+    act: async (page) => {
+      await details(page, 14);
+      await page.evaluate(
+        `globalThis.__emit("command", { action: "toggleDone", kind: "item" })`
+      );
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await page.evaluate("globalThis.__releaseViews()");
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await page.getByRole("heading", { name: "Details" }).focus();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) =>
+      await undoneInOrder(
+        page,
+        async () => {
+          await page.evaluate(
+            `globalThis.__emit("command", { kind: "undo" }); globalThis.__releaseViews();`
+          );
+        },
+        "step"
+      ),
+    data: { echo: "held", view: shelfView() },
+    name: "shelf-done-details-undo-order-late",
+    page: "shelf",
+  },
+  ...DRAWING_SAVED_SCENES,
 ];
 
-/** Two ⌘Zs in details after a step was removed and the item checked off: the first opens it again, the second puts the step back. */
+/**
+ * Two ⌘Zs in details after a step was removed and the item checked off: the
+ * newer of the two goes first, then the other.
+ */
 const undoneInOrder = async (
   page: Page,
-  undo: () => Promise<void>
+  undo: () => Promise<void>,
+  newer: "checkOff" | "step" = "checkOff"
 ): Promise<string | null> => {
   const steps = page.getByRole("textbox", { name: /^Step /u });
   const before = await applied(page);
@@ -18490,12 +18651,16 @@ const undoneInOrder = async (
   const first = afterOne.slice(before.length).map((op) => op.type);
   const second = twice.slice(afterOne.length).map((op) => op.type);
 
-  return isDeepStrictEqual(first, ["toggleDone"]) &&
-    afterFirst === 2 &&
-    isDeepStrictEqual(second, ["setSteps"]) &&
+  const expected =
+    newer === "checkOff"
+      ? [["toggleDone"], ["setSteps"]]
+      : [["setSteps"], ["toggleDone"]];
+
+  return isDeepStrictEqual([first, second], expected) &&
+    afterFirst === (newer === "checkOff" ? 2 : 3) &&
     afterSecond === 3
     ? null
-    : `the first ⌘Z sent ${JSON.stringify(first)} with ${afterFirst} steps shown, the second ${JSON.stringify(second)} with ${afterSecond}; the check-off should go first, then the step come back`;
+    : `the first ⌘Z sent ${JSON.stringify(first)} with ${afterFirst} steps shown, the second ${JSON.stringify(second)} with ${afterSecond}; the ${newer === "checkOff" ? "check-off" : "step"} should go first, then the other`;
 };
 
 /**
