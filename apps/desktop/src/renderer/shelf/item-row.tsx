@@ -78,12 +78,11 @@ import {
 } from "./attachment-strip";
 import type { AttachmentHandlers } from "./attachment-strip";
 import { NotSavedLine } from "./banners";
-import { cardClick, opensCard } from "./card-click";
+import { cardClick, opensCard, opensDetails } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { intoPalette } from "./command-palette";
 import { liveEdits, openWords } from "./drafts";
-import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import { badgeNodes, PinLegend, StepChecklist, WindowStrip } from "./item-meta";
 import { KnownEditors } from "./known-editors";
 import type { LiveEdit } from "./live-edits";
@@ -96,7 +95,6 @@ import type { RowActions } from "./row-actions";
 import {
   contextMenuAt,
   DONE,
-  EDITABLE,
   EDITING,
   focusRowOrSearch,
   focusRowOrSearchLater,
@@ -504,7 +502,7 @@ export interface RowHandlers {
   readonly onContextMenu: (anchor: MenuAnchor) => void;
   /** Opens one of the entry's pictures large, from its row, to look at or draw on: a click on the open row's picture, a double-click on a closed row's. */
   readonly onOpenAttachment: (attachmentId: AttachmentId) => void;
-  /** Double-clicking an entry's words edits them. */
+  /** Types the entry's words, in its details: a click on the dimmed name that stands in for them. */
   readonly onEdit: () => void;
   readonly onToggle: () => void;
   readonly onEditText: (text: string) => void;
@@ -516,7 +514,7 @@ export interface RowHandlers {
   /** Ticks a next step in the open row. */
   readonly onToggleStep: (step: Step) => void;
   readonly onReopenWindow: (window: WindowRef) => void;
-  /** The details view (→). */
+  /** The details view: →, Return, a double-click on the row, or its Details. */
   readonly onShowDetails: () => void;
   /** Not saved: saves the shelf again. */
   readonly onRetrySave: () => void;
@@ -637,7 +635,7 @@ export const TextEditor = ({
 
   const handle = useRef<MarkdownFieldHandle>(null);
 
-  // Return and Esc hand the keyboard back to the words, in the row or in details, where Return edits again; a row the edit took out of the search's results hands it to the search.
+  // Return and Esc hand the keyboard back to the words: in details, where Return edits again, or in the row, where it opens details; a row the edit took out of the search's results hands it to the search.
   const backToWords = (): void => {
     const words =
       handle.current?.element()?.closest("[data-item-id], [data-details]") ??
@@ -791,6 +789,7 @@ const TextBody = ({
   onOpenAttachment,
   onOpenLink,
   onSelect,
+  onShowDetails,
   onStopEditing,
   picture,
   selected,
@@ -812,9 +811,9 @@ const TextBody = ({
   | "onOpenAttachment"
   | "onOpenLink"
   | "onSelect"
+  | "onShowDetails"
   | "onStopEditing"
 >) => {
-  const [caretAt, setCaretAt] = useCaretStart<ScreenPoint>(editing);
   const code = isCodeCapture(item, use(KnownEditors));
   const named = !hasWords(item);
   const { text } = item;
@@ -830,9 +829,14 @@ const TextBody = ({
         )}
         data-row-keys
         data-row-words
-        onClick={onSelect}
+        onClick={(event) => {
+          openOnSecondClick(
+            event.currentTarget.closest("[data-item-id]"),
+            onShowDetails
+          );
+          onSelect();
+        }}
         onContextMenu={contextMenuAt(onContextMenu)}
-        onDoubleClick={onEdit}
         type="button"
       >
         {named ? (
@@ -851,7 +855,7 @@ const TextBody = ({
     );
   }
 
-  // What takes the click and the keyboard holds the cut words, so the cue it draws is the box their editor takes (row-look.ts EDITING), around the lines that show.
+  // The words are read here and typed in details, which a double-click or Return opens; the dimmed name that stands in for none types them there at a click.
   const shown = named ? (
     <Clamp
       renderFrame={(name) => (
@@ -861,15 +865,11 @@ const TextBody = ({
             WORDS,
             STAND_IN,
             item.done && "line-through",
-            EDITABLE,
-            "block text-left outline-none"
+            "block cursor-text text-left outline-none"
           )}
           data-row-keys
           data-row-words
-          onClick={() => {
-            setCaretAt(null);
-            onEdit();
-          }}
+          onClick={onEdit}
           tabIndex={-1}
           type="button"
         >
@@ -886,20 +886,11 @@ const TextBody = ({
     <Clamp
       className={code ? cn(CODE_BLOCK, "pt-1.5", item.done && DONE) : undefined}
       renderFrame={(note) => (
-        // Where focus comes back to from details: the row, whose keys are Return and Space. A click on the words edits them there, and their links work.
-        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Return on the row edits it (use-shelf-keys.ts); the click only says where the caret goes.
+        // Where focus comes back to from details: the row, whose keys are Return and Space. Their links work.
         <div
-          className={cn(WORDS, EDITABLE, "outline-none")}
+          className={cn(WORDS, "outline-none")}
           data-row-keys
           data-row-note
-          onClick={(event) => {
-            const point = editPoint(wordsClick(event));
-
-            if (point !== null) {
-              setCaretAt(point);
-              onEdit();
-            }
-          }}
           tabIndex={-1}
         >
           {note}
@@ -926,7 +917,6 @@ const TextBody = ({
     <>
       {editing ? (
         <TextEditor
-          caretAt={caretAt}
           item={item}
           onDone={onStopEditing}
           onHide={onHide}
@@ -1283,12 +1273,12 @@ const previewFace = (
 };
 
 /**
- * A double-click on a closed row's picture opens what its double-click
- * does, if anything. Its first click opens the row, which takes the picture
- * away and can move the rows under the pointer, so the page catches the
- * second click wherever it lands; any other click ends the wait, and one
- * that comes after the selection moved off the row is a first click, with
- * no double-click behind it (second-click.ts).
+ * A double-click on a closed row opens what its double-click does: details,
+ * or on its picture what the picture's does. Its first click opens the row,
+ * which takes its words or picture away and can move the rows under the
+ * pointer, so the page catches the second click wherever it lands; any other
+ * click ends the wait, and one that comes after the selection moved off the
+ * row is a first click, with no double-click behind it (second-click.ts).
  */
 const openOnSecondClick = (
   row: Element | null,
@@ -1542,7 +1532,7 @@ const RowView = (props: RowViewProps) => {
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
-      // A modified click picks instead of opening; caught before the card's own buttons see it. A plain one anywhere on a closed card opens it, as on its words, which take the keyboard first so that it stays in the row.
+      // A modified click picks instead of opening; caught before the card's own buttons see it. A plain one anywhere on a closed card opens it, as on its words, which take the keyboard first so that it stays in the row; a second click makes it a double-click, which opens details.
       onClickCapture={(event) => {
         const toggle = isMac ? event.metaKey : event.ctrlKey;
 
@@ -1554,31 +1544,24 @@ const RowView = (props: RowViewProps) => {
           event.currentTarget
             .querySelector<HTMLElement>("[data-row-words]")
             ?.focus({ preventScroll: true });
+          openOnSecondClick(event.currentTarget, props.onShowDetails);
           props.onSelect();
         }
       }}
       // A text field inside keeps ordinary text dragging.
       {...(editing ? {} : props.dragProps)}
       {...props.dropProps}
-      // An open row has no button of its own: a double-click edits it, a right-click opens its menu.
+      // An open row has no button of its own: a double-click opens its details, a right-click opens its menu.
       onContextMenuCapture={(event) => {
         if (!isTextField(event.target)) {
           contextMenuAt(props.onContextMenu)(event);
           event.stopPropagation();
         }
       }}
-      // A double-click on a link, the row's picture or a tile opens it, and edits nothing.
+      // A double-click on a link, a checkbox, the row's picture, a tile or any other control is that control's own.
       onDoubleClickCapture={(event) => {
-        if (
-          selected &&
-          !editing &&
-          !(
-            event.target instanceof Element &&
-            event.target.closest("a, [data-row-picture], [data-row-tile]") !==
-              null
-          )
-        ) {
-          props.onEdit();
+        if (!editing && opensDetails(cardClick(event, !selected))) {
+          props.onShowDetails();
         }
       }}
     >
@@ -1608,6 +1591,7 @@ const RowView = (props: RowViewProps) => {
           onOpenAttachment={props.onOpenAttachment}
           onOpenLink={props.onOpenLink}
           onSelect={props.onSelect}
+          onShowDetails={props.onShowDetails}
           onStopEditing={props.onStopEditing}
           picture={parts.picture}
           selected={selected}

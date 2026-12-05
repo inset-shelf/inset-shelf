@@ -610,6 +610,15 @@ const toggleMany = (list: readonly ShelfItem[]): void => {
   }
 };
 
+/** The shown item whose row has the keyboard, if any. */
+const rowWithKeyboard = (shown: readonly ItemId[]): ItemId | null => {
+  const row =
+    document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
+      .itemId;
+
+  return shown.find((id) => id === row) ?? null;
+};
+
 /** What the keys and Copy act on: the picked items, else the open one. */
 const chosenItems = (
   pickedItems: readonly ShelfItem[],
@@ -1172,6 +1181,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     details.close();
   };
 
+  /** Edit, from the item's menu or the app's: its words are typed in details. Details already showing it stay open, with what Undo can still put back. */
+  const editInDetails = (id: ItemId): void => {
+    if (detailsItem?.id !== id) {
+      openDetails(id);
+    }
+
+    setEditingId(id);
+  };
+
   // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
   const walked = useRef<number | null>(null);
   // Help › What's New shows the card at once, as the walkthrough does: out of a search or details.
@@ -1331,10 +1349,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
    */
   const selectAfterRemoval = (list: readonly ItemId[]): void => {
     const next = selectionAfterRemoval(ids, list);
-
-    const keyboardRow =
-      document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
-        .itemId;
+    const keyboardRow = rowWithKeyboard(ids);
 
     setSelectedId(next);
 
@@ -1644,7 +1659,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         archiveMany(list.map((item) => item.id));
       })
     ),
-    edit: onSelected(setEditingId),
+    // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
+    enter: () => {
+      const row = rowWithKeyboard(ids);
+
+      if (row === null || pickedItems.length > 1) {
+        detailsFor();
+      } else {
+        openDetails(row);
+      }
+    },
     forward: () => {
       detailsFor();
     },
@@ -1682,9 +1706,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       ...listKeys,
       back: closeDetails,
       // Return in details edits the item they show, which an edit may have taken out of the search's results.
-      edit:
+      enter:
         detailsItem === undefined
-          ? listKeys.edit
+          ? listKeys.enter
           : () => {
               setEditingId(detailsItem.id);
             },
@@ -1795,8 +1819,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "edit": {
-        setSelectedId(choice.id);
-        setEditingId(choice.id);
+        editInDetails(choice.id);
         break;
       }
 
@@ -2033,7 +2056,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         detailsFor();
       },
       edit: () => {
-        setEditingId(id);
+        editInDetails(id);
       },
       linkWindow: () => {
         api.linkWindows(id);
@@ -2438,10 +2461,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     dragAttachment,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
-    edit: (id) => {
-      setSelectedId(id);
-      setEditingId(id);
-    },
+    edit: editInDetails,
     editText: (id, text) => {
       apply({ id, text, type: "editText" });
     },

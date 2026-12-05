@@ -15,9 +15,9 @@ With no search active, the list shows all sections, including empty ones. Click 
 
 ## Open and edit an item
 
-Click anywhere on an item's row to open it. Its checkbox, its source line and **⋯** still do their own thing. Click the open row's words to edit them in place. Click a link in the open row to open it. When an item has no words, its first attachment's name appears dimmed in their place. Click the name in the open row to type there. Text you can edit shows a faint outline when you point at it.
+Click anywhere on an item's row to open it. Its checkbox, its source line and **⋯** still do their own thing. Click a link in the open row to open it. To edit the item, double-click its row or press `Return` on it: that opens [Details](#details), where every part of the item edits in place. A double-click on a link, a checkbox, a picture or a tile still does that control's own thing. When an item has no words, its first attachment's name appears dimmed in their place. Click the name in the open row to type words in Details.
 
-Press `Return` or click elsewhere to finish the edit. If the item had words when you began editing, `Esc` restores them. If you started with an empty field, `Esc` keeps the words you typed and hides the shelf. If you type nothing in an empty field, `Esc` ends the edit and leaves the shelf open. The same keys work in Details.
+Press `Return` or click elsewhere to finish editing the words. If the item had words when you began editing, `Esc` restores them. If you started with an empty field, `Esc` keeps the words you typed and hides the shelf. If you type nothing in an empty field, `Esc` ends the edit and leaves the shelf open. A new screenshot or window link opens on the shelf ready for its words, and the same keys work there.
 
 An open row gives each part its own space.
 
@@ -27,13 +27,19 @@ An open row gives each part its own space.
 
 ## Details
 
-Press `→` or click **Details** at the bottom of the open row to see the whole item. Click the words at the top or the dimmed name in their place to edit the item's words. Use **Add** for a **Description**, **Next steps**, a **Due** date, [linked windows](/docs/linked-windows), or [attachments](/docs/attachments). Click a field's text to edit it. Edits save as you type. When you're done editing, press `←` or `Esc` to return to the list.
+Press `→` or `Return`, double-click the row, or click **Details** at the bottom of the open row to see the whole item. Click the words at the top or the dimmed name in their place to edit the item's words, or press `Return`. Use **Add** for a **Description**, **Next steps**, a **Due** date, [linked windows](/docs/linked-windows), or [attachments](/docs/attachments). Click a field's text to edit it. Edits save as you type. When you're done editing, press `←` or `Esc` to return to the list.
 
 A closed row shows up to three badges for the due date, step progress, linked windows, and pins.
 
 ## Next steps
 
 `⇧⌘S` opens **Next steps** in Details. In a step, `Return` adds the next one and `⌫` in an empty one removes it. `⌘Z` brings back a removed step in Details. A closed row can show progress such as **1/3**.
+
+You can also type steps straight into a new note, in Quick Capture or the note field at the bottom of the shelf. Each line that starts with `- [ ]` becomes an open step, `- [x]` a checked one, and a plain `- ` bullet an open step too. The rest of the note stays as the item's words, and steps from the note come before any you add in the **Next Steps** field. A line under the note says how many lines will become steps. Click **Keep bullets in the note** there to keep plain bullets as note text for this note. Lines with a box still become steps.
+
+- Lines in a fenced code block, indented lines and a bullet with lines nested under it stay in the note.
+- A note of steps and nothing else uses its first step as the item's words too, and keeps every step.
+- After saving, check and edit the steps in Details like any others.
 
 ## Due dates
 
