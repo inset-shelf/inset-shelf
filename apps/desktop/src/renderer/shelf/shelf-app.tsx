@@ -1135,16 +1135,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // not new, so the first paint leaves the list where it starts (on the
   // checklist while it shows), and so does deleting or moving the newest
   // item; an item brought forward by main comes into view through `focus`
-  // above.
+  // above. So does a new drawing, as main asks only when its Copy and Save
+  // didn't check it off.
   const heldItems = useRef<ReadonlySet<ItemId> | null>(null);
 
   useEffect(() => {
     const looked = lookAt(heldItems.current, doc.items);
+    const made = doc.items.find((item) => item.id === looked.made);
 
     heldItems.current = looked.held;
 
-    if (looked.made !== undefined) {
-      reveal(looked.made);
+    if (made !== undefined && made.via !== "drawing") {
+      reveal(made.id);
     }
   }, [doc.items]);
 
