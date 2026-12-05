@@ -127,7 +127,10 @@ export const shortcutSheet = (
         own("nextSection"),
         { keys: ["A"], label: "Archive" },
         { keys: [k("Backspace")], label: "Delete" },
-        { keys: [k("CommandOrControl+Z")], label: "Undo archive or delete" },
+        {
+          keys: [k("CommandOrControl+Z")],
+          label: "Undo check off, archive or delete",
+        },
       ],
       title: "Edit",
     },
