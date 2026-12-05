@@ -40,9 +40,9 @@ export interface PaletteGroup {
   readonly actions: readonly PaletteAction[];
 }
 
-/** The palette's actions: the ones for the items in hand, shown first, then the shelf's own, then the note field's. */
+/** The palette's actions, by what they act on; `paletteGroups` orders them. */
 export interface PaletteActions {
-  /** The note field's, after the shelf's, when the palette opened from it; else null. */
+  /** The note field's when the palette opened from it; else null. */
   readonly draft: PaletteGroup | null;
   /** The picked items' or the selected item's; null with neither. */
   readonly target: PaletteGroup | null;
@@ -239,9 +239,9 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
 };
 
 /**
- * The actions that make sense now: the picked items' or the selected item's
- * first, as their menus offer them, then the shelf's own, then the note
- * field's when the palette opened from it. Each shows the user's keys for it.
+ * The actions that make sense now: the picked items' or the selected item's,
+ * as their menus offer them, the shelf's own, and the note field's when the
+ * palette opened from it. Each shows the user's keys for it.
  */
 export const paletteActions = (context: PaletteContext): PaletteActions => {
   const shelf = [
@@ -271,6 +271,20 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
     target: targetGroup(context),
   };
 };
+
+/**
+ * The groups as the palette lists them: the items in hand's first, then the
+ * shelf's, then the note field's. With an item in hand, the note field's come
+ * before the item's same-named fields instead, as their keys act on the note.
+ */
+export const paletteGroups = ({
+  draft,
+  shelf,
+  target,
+}: PaletteActions): readonly PaletteGroup[] =>
+  (target === null ? [shelf, draft] : [draft, target, shelf]).filter(
+    (group): group is PaletteGroup => group !== null
+  );
 
 /** Whether every word typed is in the label, in any case and order. */
 const labelMatches = (label: string, query: string): boolean => {

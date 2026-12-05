@@ -5,7 +5,12 @@ import { emptyShelf, SectionIdSchema } from "@shared/shelf";
 import type { ShelfDoc, ShelfItem } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { matchActions, matchItems, paletteActions } from "./palette";
+import {
+  matchActions,
+  matchItems,
+  paletteActions,
+  paletteGroups,
+} from "./palette";
 import type { PaletteActions, PaletteContext, PaletteGroup } from "./palette";
 
 const uuid = (n: number): string =>
@@ -230,6 +235,29 @@ describe(paletteActions, () => {
     ].map((action) => action.key);
 
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+const headings = (overrides: Partial<PaletteContext>) =>
+  paletteGroups(paletteActions(context(overrides))).map(
+    (group) => group.heading
+  );
+
+describe(paletteGroups, () => {
+  it("lists the items in hand's actions, then the shelf's, then the note field's", () => {
+    expect(headings({ selected: marco })).toStrictEqual([
+      "Selected Item",
+      "Shelf",
+    ]);
+    expect(headings({ composing: true })).toStrictEqual(["Shelf", "New Note"]);
+  });
+
+  it("puts the note field's first when an item is in hand too, as their keys act on the note", () => {
+    expect(headings({ composing: true, picked: [marco] })).toStrictEqual([
+      "New Note",
+      "Selected Item",
+      "Shelf",
+    ]);
   });
 });
 

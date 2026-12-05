@@ -13,7 +13,12 @@ import { useState } from "react";
 
 import { isMac } from "@/shared/platform";
 
-import { matchActions, matchItems, paletteActions } from "./palette";
+import {
+  matchActions,
+  matchItems,
+  paletteActions,
+  paletteGroups,
+} from "./palette";
 import type { PaletteChoice, PaletteContext, PaletteGroup } from "./palette";
 import { Excerpt } from "./toast-parts";
 
@@ -37,12 +42,12 @@ const PaletteResults = ({
 }) => {
   const [query, setQuery] = useState("");
 
-  const { draft, shelf, target } = paletteActions(context);
+  const groups = paletteGroups(paletteActions(context));
   const items = matchItems(context, query, now, home);
 
   const group = (found: PaletteGroup | null) =>
     found === null ? null : (
-      <CommandGroup heading={found.heading}>
+      <CommandGroup heading={found.heading} key={found.heading}>
         {found.actions.map((action) => (
           <CommandItem
             variant={action.destructive ? "destructive" : "default"}
@@ -72,9 +77,7 @@ const PaletteResults = ({
       />
       <CommandList className="max-h-[min(24rem,calc(100vh-6rem))]">
         <CommandEmpty>No items or actions match</CommandEmpty>
-        {group(matchActions(target, query))}
-        {group(matchActions(shelf, query))}
-        {group(matchActions(draft, query))}
+        {groups.map((found) => group(matchActions(found, query)))}
         {items.length === 0 ? null : (
           <CommandGroup heading="Items">
             {items.map(({ item, section }) => (

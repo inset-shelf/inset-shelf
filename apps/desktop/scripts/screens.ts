@@ -2126,6 +2126,35 @@ const paletteDraftFieldsCheck = async (page: Page): Promise<string | null> => {
     : "Add Description from the palette didn't add a description to the note being written";
 };
 
+/** With a row picked and a note started by its keys, the note's Add Description comes first, as its keys add it to the note. */
+const paletteDraftBeforePickedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await pickOne(page, ROW_B);
+  await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+  await page
+    .getByRole("textbox", { name: /^New note in/u })
+    .and(page.locator(":focus"))
+    .waitFor();
+  await page.keyboard.type("Call the caretaker");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("add description");
+
+  if ((await highlighted(palette)) !== "draft:Add Description") {
+    return `"add description" highlights ${await highlighted(palette)}, not the note's`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  return (await page.getByRole("textbox", { name: "Description" }).count()) ===
+    1 && (await page.locator("[data-details-view]").count()) === 0
+    ? null
+    : "Add Description didn't add a description to the note being written";
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -20893,6 +20922,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  {
+    check: paletteDraftBeforePickedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-draft-before-picked",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+
   {
     act: async (page) => {
       await page.getByRole("button", { exact: true, name: "Add" }).click();
