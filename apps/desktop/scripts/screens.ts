@@ -11248,6 +11248,102 @@ const codeLines = (count: number): string =>
     (_, at) => `${"  ".repeat(at % 3)}step(${at + 1});`
   ).join("\n");
 
+/** What a scene that empties an item's words and then chooses it in the palette works on. */
+interface EmptiedJump {
+  readonly n: number;
+  readonly original: string;
+  /** Words the search finds the item by before its edit. */
+  readonly search: string;
+  /** Opens the item's words field, in its row or in its details. */
+  readonly edit: (page: Page) => Promise<void>;
+  /** Main holds its views until the scene lets them land. */
+  readonly held: boolean;
+}
+
+/** The item is shown, its row has the keyboard, and the last words sent for it are its old ones: null when all hold. */
+const emptiedJumpLanded = async (
+  page: Page,
+  { n, original }: EmptiedJump
+): Promise<string | null> => {
+  const sent = (await applied(page)).filter(
+    (op) => op.type === "editText" && op.id === uuid(n)
+  );
+
+  if (sent.at(-1)?.text !== original) {
+    return `the emptied item was left saved as ${JSON.stringify(sent.at(-1)?.text)}, not its old words`;
+  }
+
+  if (await rowLeft(page, uuid(n))) {
+    return "the chosen item left the list";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(n) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/**
+ * A text-only item, found by its old words: its replacement saved and on
+ * the shelf, then erased, and the item chosen in the palette by the
+ * replacement. Leaving it emptied gives its old words back, as ⌘↩ does; it
+ * stays shown under the search with the keyboard, before main's view of
+ * those words lands and after.
+ */
+const paletteEmptiedCheck =
+  (jump: EmptiedJump) =>
+  async (page: Page): Promise<string | null> => {
+    await page.getByRole("textbox", { name: SEARCH_FIELD }).click();
+    await page.keyboard.type(jump.search);
+    await jump.edit(page);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Pack the crates");
+    // The live edit saves the replacement after its pause, and main's view of it lands.
+    await page.waitForTimeout(500);
+
+    if (jump.held) {
+      await page.evaluate("globalThis.__releaseViews()");
+    }
+
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.press("Backspace");
+
+    const palette = await openPalette(page);
+
+    await page.keyboard.type("pack the crates");
+
+    if ((await highlighted(palette)) !== `item:${uuid(jump.n)}`) {
+      return `setup: "pack the crates" highlights ${await highlighted(palette)}`;
+    }
+
+    await page.keyboard.press("Enter");
+    await paletteClosed(page);
+    await page.waitForTimeout(200);
+
+    const landed = await emptiedJumpLanded(page, jump);
+
+    if (landed !== null || !jump.held) {
+      return landed;
+    }
+
+    await page.evaluate("globalThis.__releaseViews()");
+    await page.waitForTimeout(200);
+
+    const after = await emptiedJumpLanded(page, jump);
+
+    return after === null ? null : `once main's view landed: ${after}`;
+  };
+
+/** Opens the code item's words field in its details. */
+const editSnippetInDetails = async (page: Page): Promise<void> => {
+  await details(page, 760);
+  await page.locator("[data-details-view] code").click();
+  await page.waitForFunction(
+    "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+  );
+};
+
 /**
  * The open code item shows `count` lines under the row's cap of ten: ten or
  * fewer whole, with no Show more; more cut after the tenth, the edge where
@@ -21533,6 +21629,43 @@ const SCENES: readonly Scene[] = [
     check,
     data: { view: shelfView() },
     name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["shelf-palette-emptied-code-row", editSnippet, false],
+      ["shelf-palette-emptied-code-details", editSnippetInDetails, false],
+      ["shelf-palette-emptied-code-row-held", editSnippet, true],
+    ] as const
+  ).map(([name, edit, held]): Scene => ({
+    check: paletteEmptiedCheck({
+      edit,
+      held,
+      n: 760,
+      original: CODE_SNIPPET,
+      search: "PlaceSource",
+    }),
+    data: {
+      ...(held ? { echo: "held" } : {}),
+      view: codeView(snippetMac),
+    },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...[false, true].map((held): Scene => ({
+    check: paletteEmptiedCheck({
+      edit: async (page) => {
+        await editRow(page, ENTRY_A);
+      },
+      held,
+      n: ENTRY_A,
+      original: "Book the movers for Monday",
+      search: "movers",
+    }),
+    data: { ...(held ? { echo: "held" } : {}), view: shelfView() },
+    name: `shelf-palette-emptied-note${held ? "-held" : ""}`,
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
