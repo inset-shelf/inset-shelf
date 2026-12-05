@@ -120,7 +120,8 @@ const show = (header: HTMLElement, look: HeaderLook): void => {
  * the badge or Clear Search take room a fixed width wouldn't know of. Each
  * look is drawn and measured in turn before the frame is painted, whenever
  * the header's width, what the search asks of the field or what shares the
- * header changes. Where none fits, the most compact one stays.
+ * header changes, and once a font loads. Where none fits, the most compact
+ * one stays.
  */
 export const useHeaderLook = (
   header: RefObject<HTMLElement | null>,
@@ -169,16 +170,22 @@ export const useHeaderLook = (
   useLayoutEffect(() => {
     const bar = header.current;
 
-    const observer = new ResizeObserver(() => {
+    const refit = (): void => {
       fit();
-    });
+    };
+
+    const observer = new ResizeObserver(refit);
 
     if (bar !== null) {
       observer.observe(bar);
     }
 
+    // Inter may come after the first measurement, in the fallback type: the words grow, the header doesn't.
+    document.fonts.addEventListener("loadingdone", refit);
+
     return () => {
       observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", refit);
     };
   }, [header]);
 

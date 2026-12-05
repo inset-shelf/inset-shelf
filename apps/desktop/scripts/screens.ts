@@ -1476,7 +1476,20 @@ interface Scene {
   readonly reducedMotion?: boolean;
   /** The page's localStorage as it opens. */
   readonly storage?: Readonly<Record<string, string>>;
+  /** Inter comes only once the scene lets it in (`letInterIn`): until then the page draws in the fallback type. */
+  readonly holdInter?: boolean;
 }
+
+/** What each page that holds Inter back lets it in with. */
+const heldInter = new WeakMap<Page, AbortController>();
+
+/** Lets Inter in on a page whose scene holds it back, and waits until the page draws in it. */
+const letInterIn = async (page: Page): Promise<void> => {
+  heldInter.get(page)?.abort();
+  await page.evaluate(
+    "document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))"
+  );
+};
 
 const AppliedSchema = z.array(
   z.looseObject({
@@ -7633,6 +7646,9 @@ const sweepHeader = async (page: Page, layout: string) => {
 };
 
 const SEARCH_FIELD = "Search the shelf";
+
+/** A shelf wide enough for the header's roomiest look with the badge and the from-here chip. */
+const WIDE = 600;
 
 /** The search, and the items the list shows. */
 const listed = async (page: Page) => {
@@ -21883,6 +21899,80 @@ const SCENES: readonly Scene[] = [
     width: NARROWEST,
   },
   {
+    // Inter arrives after the header was first measured in the fallback type, which is narrower: the header measures again, so the placeholder the fallback had room for isn't cut in Inter.
+    // The act lets Inter in, as the screenshot waits for the page's fonts.
+    act: async (page) => {
+      const held = await page.evaluate(
+        `!document.fonts.check("12px 'Inter Variable'")`
+      );
+
+      // The narrowest width where the fallback type still has room for the long placeholder.
+      let width = WIDE;
+
+      for (let next = WIDE - 1; next >= NARROWEST; next -= 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one width after another.
+        const look = await headerAtWidth(page, next);
+
+        if (look.placeholder === "Search") {
+          break;
+        }
+
+        width = next;
+      }
+
+      const { placeholder } = await headerAtWidth(page, width);
+
+      await letInterIn(page);
+      await page.evaluate(
+        `globalThis.__lateFont = ${JSON.stringify({ held, placeholder, width })}`
+      );
+    },
+    check: async (page) => {
+      const { held, placeholder, width } = z
+        .object({
+          held: z.boolean(),
+          placeholder: z.string(),
+          width: z.number(),
+        })
+        .parse(await page.evaluate("globalThis.__lateFont"));
+
+      if (!held || placeholder !== "Search or due:today") {
+        return `the header must first be measured in the fallback type with the long placeholder at ${WIDE}px: ${JSON.stringify({ held, placeholder })}`;
+      }
+
+      const after = await fieldAtWidth(page);
+
+      if (after.cut !== "") {
+        return `at ${width}px, once Inter came: ${after.cut}`;
+      }
+
+      // The look a fresh measurement in Inter picks.
+      await headerAtWidth(page, width + 1);
+
+      const fresh = await headerAtWidth(page, width);
+
+      const look = {
+        badge: fresh.badge,
+        cut: "",
+        label: fresh.label,
+        mark: fresh.mark,
+        placeholder: fresh.placeholder,
+      };
+
+      return isDeepStrictEqual(after, look)
+        ? null
+        : `at ${width}px the header kept ${JSON.stringify(after)} once Inter came, not ${JSON.stringify(look)}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    holdInter: true,
+    name: "tutorial-whats-new-search-late-font",
+    page: "shelf",
+    width: WIDE,
+  },
+  {
     // At the narrowest shelf the badge is only its dot and the chip its mark and count: the keyboard on either shows its name, as on Filter and ⋯.
     check: async (page) => {
       const field = await fieldAtWidth(page);
@@ -25041,7 +25131,23 @@ const shoot = async (
     await page.addInitScript({ path: LAYOUT });
   }
 
-  await page.goto(`${origin}/${scene.page}.html`);
+  if (scene.holdInter === true) {
+    // Its signal stays up until the scene lets Inter in.
+    const gate = new AbortController();
+
+    heldInter.set(page, gate);
+    await page.route(/inter-.*\.woff2$/u, async (route) => {
+      if (!gate.signal.aborted) {
+        await once(gate.signal, "abort");
+      }
+
+      await route.continue();
+    });
+  }
+
+  await page.goto(`${origin}/${scene.page}.html`, {
+    waitUntil: scene.holdInter === true ? "domcontentloaded" : "load",
+  });
 
   if (platform === "macos") {
     await page.addStyleTag({
@@ -25049,7 +25155,11 @@ const shoot = async (
     });
   }
 
-  await page.waitForLoadState("networkidle");
+  // A held font keeps the network busy until the scene lets it in.
+  if (scene.holdInter !== true) {
+    await page.waitForLoadState("networkidle");
+  }
+
   await page.waitForTimeout(250);
 
   if (scene.act !== undefined) {
