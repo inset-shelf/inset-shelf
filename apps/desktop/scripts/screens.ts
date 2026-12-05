@@ -17291,8 +17291,17 @@ const EDIT_CUE_SCENES: readonly Scene[] = ([360, 300] as const).flatMap(
   }
 );
 
-/** Tabs on until `target` has the keyboard, as a person tabbing through the shelf does; nothing is selected on the way. */
+/**
+ * Tabs on until `target` has the keyboard, as a person tabbing through the
+ * shelf does; nothing is selected on the way. A row opened just before
+ * brings itself into view a frame later, which the page's fixed clock runs
+ * as a timer: the first Tab waits for it, so it can't scroll the list after.
+ */
 const tabOnto = async (page: Page, target: Locator): Promise<void> => {
+  await page.evaluate(
+    "new Promise((resolve) => requestAnimationFrame(() => resolve(null)))"
+  );
+
   for (let tab = 0; tab < 60; tab += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
     await page.keyboard.press("Tab");
@@ -19039,8 +19048,9 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once.
+    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once. Tab starts from the row's circle: from the note field it can leave the page.
     act: async (page) => {
+      await rowCheck(page, 1100).focus();
       await tabOnto(page, item(page, 1100).locator("[data-row-words]"));
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
