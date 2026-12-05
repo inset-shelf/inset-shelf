@@ -14015,7 +14015,7 @@ const TRAILING_SCENES: readonly Scene[] = [
     height: KINDS_HEIGHT,
     page: "shelf",
   },
-  // Opening a closed picture or file row from its name, by a click or Return, keeps the keyboard in the row: the name it was on moves into the open row.
+  // Opening a closed picture or file row from its name keeps the keyboard with it: a click opens the row, with the name it was on moved inside; Return opens its details, which take the keyboard.
   ...(["click", "Enter"] as const).flatMap((how) =>
     [1103, 1104].map((n): Scene => ({
       check: async (page) => {
@@ -14031,14 +14031,19 @@ const TRAILING_SCENES: readonly Scene[] = [
         await page.waitForTimeout(200);
 
         const kept = await item(page, n).evaluate(
-          (row) =>
+          (row, toDetails) =>
             row.getAttribute("aria-current") === "true" &&
-            row.contains(document.activeElement)
+            (toDetails
+              ? document.activeElement?.closest("[data-details-view]") !== null
+              : row.contains(document.activeElement)),
+          how === "Enter"
         );
+
+        const where = how === "Enter" ? "its details" : "it";
 
         return kept
           ? null
-          : `a ${how} on row ${n}'s name must open it with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
+          : `a ${how} on row ${n}'s name must open ${where} with the keyboard inside: the keyboard is on ${await page.evaluate(() => document.activeElement?.tagName ?? "nothing")}`;
       },
       data: { view: kindsView() },
       name: `trailing-open-keeps-keyboard-${how.toLowerCase()}-${n}`,
@@ -17978,8 +17983,17 @@ const DONE_ROW_SCENES: readonly Scene[] = [
   },
 ];
 
-/** Tabs on until `target` has the keyboard, as a person tabbing through the shelf does; nothing is selected on the way. */
+/**
+ * Tabs on until `target` has the keyboard, as a person tabbing through the
+ * shelf does; nothing is selected on the way. A row opened just before
+ * brings itself into view a frame later, which the page's fixed clock runs
+ * as a timer: the first Tab waits for it, so it can't scroll the list after.
+ */
 const tabOnto = async (page: Page, target: Locator): Promise<void> => {
+  await page.evaluate(
+    "new Promise((resolve) => requestAnimationFrame(() => resolve(null)))"
+  );
+
   for (let tab = 0; tab < 60; tab += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
     await page.keyboard.press("Tab");
@@ -19727,8 +19741,9 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once.
+    // Return on a closed row Tab reached, with nothing selected, opens that row's details at once. Tab starts from the row's circle: from the note field it can leave the page.
     act: async (page) => {
+      await rowCheck(page, 1100).focus();
       await tabOnto(page, item(page, 1100).locator("[data-row-words]"));
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
