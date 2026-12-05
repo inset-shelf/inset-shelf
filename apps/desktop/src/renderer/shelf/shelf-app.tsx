@@ -1451,6 +1451,17 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     toast.dismiss(completion);
   };
 
+  /** Check-offs left holding no item lose their Undo, from ⌘Z and their notice. */
+  const forgetCompletions = (emptied: readonly string[]): void => {
+    setUndoStack((current) =>
+      current.filter((entry) => !emptied.includes(entry.toastId))
+    );
+
+    for (const completion of emptied) {
+      toast.dismiss(completion);
+    }
+  };
+
   /** A check-off made, by hand or by a copy: a notice with its Undo, and the handoff once its rows have moved. */
   const checkedOff = (list: readonly ShelfItem[], before: ListBefore): void => {
     const [first] = list;
@@ -1462,7 +1473,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     const toastId = nextShelfToastId("done");
     const checked = list.map((item) => item.id);
 
-    completions.checked(toastId, checked);
+    forgetCompletions(completions.checked(toastId, checked));
     move({ ...before, done: true, ids: checked });
     setUndoStack((current) =>
       [...current, { ids: checked, kind: "done" as const, toastId }].slice(
@@ -1509,7 +1520,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     if (done) {
       checkedOff(changed, before);
     } else if (moved.length > 0) {
-      completions.opened(moved);
+      forgetCompletions(completions.opened(moved));
       move({ ...before, done, ids: moved });
     }
   };

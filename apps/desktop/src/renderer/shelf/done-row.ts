@@ -113,7 +113,8 @@ export const handoff = (
  * Each check-off's Undo, by the notice that offers it, read as the shelf is
  * when it is pressed. An item belongs to the check-off that last checked it:
  * opened again by hand, or checked off since by a newer one, it is out of
- * an older Undo's reach.
+ * an older Undo's reach. A check-off left holding no item has no Undo:
+ * `checked` and `opened` return those they emptied.
  */
 export const useCompletions = (
   items: readonly ShelfItem[],
@@ -126,17 +127,33 @@ export const useCompletions = (
     latest.current = items;
   });
 
+  /** Takes items from the check-offs that held them; returns those left holding none. */
+  const release = (ids: readonly ItemId[]): readonly string[] => {
+    const from = new Set(ids.flatMap((id) => owners.current.get(id) ?? []));
+
+    for (const id of ids) {
+      owners.current.delete(id);
+    }
+
+    const holding = new Set(owners.current.values());
+
+    return [...from].filter((completion) => !holding.has(completion));
+  };
+
   return {
-    checked: (completion: string, ids: readonly ItemId[]): void => {
+    checked: (
+      completion: string,
+      ids: readonly ItemId[]
+    ): readonly string[] => {
+      const emptied = release(ids);
+
       for (const id of ids) {
         owners.current.set(id, completion);
       }
+
+      return emptied;
     },
-    opened: (ids: readonly ItemId[]): void => {
-      for (const id of ids) {
-        owners.current.delete(id);
-      }
-    },
+    opened: release,
     /** Opens again the items the check-off still holds checked; returns them. */
     undo: (completion: string): readonly ItemId[] => {
       const reopened = latest.current.flatMap((item) =>
