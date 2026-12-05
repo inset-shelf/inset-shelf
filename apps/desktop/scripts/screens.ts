@@ -2191,6 +2191,18 @@ const paletteFadeFieldCheck = async (page: Page): Promise<string | null> => {
     : `Add Description pressed during the fade opened details on ${opened}, not the chosen item`;
 };
 
+/** Choosing B in the palette over A's details gives B's row the keyboard. */
+const paletteFromDetailsCheck = async (page: Page): Promise<string | null> => {
+  await details(page, ENTRY_A);
+  await runInPalette(page, "upload test fails");
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ROW_B) && focus.onRow
+    ? null
+    : `choosing B over A's details left the keyboard on ${JSON.stringify(focus)}`;
+};
+
 /** The quit prompt arriving while the palette fades drops what was chosen: New Drawing doesn't reach main. */
 const paletteQuitDuringFadeCheck = async (
   page: Page
@@ -21015,6 +21027,7 @@ const SCENES: readonly Scene[] = [
   ...(
     [
       ["shelf-palette-fade-field", paletteFadeFieldCheck],
+      ["shelf-palette-from-details", paletteFromDetailsCheck],
       ["shelf-palette-quit-during-fade", paletteQuitDuringFadeCheck],
     ] as const
   ).map(([name, check]): Scene => ({
