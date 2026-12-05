@@ -169,7 +169,7 @@ export const useShelfKeys = (
   });
 
   useEffect(() => {
-    // Before anything on the page, a menu's entries included, sees them.
+    // In the capture phase: a held Space's repeats and release stop here, before an open menu's entries see them.
     const heldSpace = (event: KeyboardEvent): void => {
       if (event.key !== " ") {
         return;
