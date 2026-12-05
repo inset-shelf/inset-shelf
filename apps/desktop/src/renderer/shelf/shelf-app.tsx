@@ -594,6 +594,19 @@ const rowWithKeyboard = (shown: readonly ItemId[]): ItemId | null => {
   return shown.find((id) => id === row) ?? null;
 };
 
+/** Whether ⌘Z has a shelf Undo to run: in details, only a check-off of the item they show. */
+const shelfUndoReaches = (
+  stack: readonly ShelfUndoEntry[],
+  canUndo: boolean,
+  detailsItem: ShelfItem | undefined
+): boolean => {
+  const last = stack.at(-1);
+
+  return detailsItem === undefined
+    ? last !== undefined || canUndo
+    : last?.kind === "done" && last.ids.includes(detailsItem.id);
+};
+
 /** What the keys and Copy act on: the picked items, else the open one. */
 const chosenItems = (
   pickedItems: readonly ShelfItem[],
@@ -1116,7 +1129,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [hasChecklist]);
 
-  const selected = items.find((item) => item.id === selectedId);
+  // The item details show, though a folded Done row or a search hides its row: the app's menu and the keys act on it.
+  const selected = detailsItem ?? items.find((item) => item.id === selectedId);
   const pickedItems = items.filter((item) => picks.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
@@ -2061,7 +2075,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     handlers[action]();
   };
 
-  /** ⌘Z: a note field's own history, another field's native one, a removal in details, else the last deletion. */
+  /** ⌘Z: a note field's own history, another field's native one, a removal in details, else the last archive, deletion or check-off. */
   const undoCommand = (): void => {
     const field = editorWithFocus();
 
@@ -2079,7 +2093,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       api.nativeEdit("undo");
     } else if (details.undo()) {
       noticeToast("Put back");
-    } else if ((undoStack.length > 0 || canUndo) && !inDetails) {
+    } else if (shelfUndoReaches(undoStack, canUndo, detailsItem)) {
       undo();
     }
   };
