@@ -812,6 +812,12 @@ export const ShelfMenu = ({
         onClose={() => {
           setOpen(false);
         }}
+        // Focus stays where a choice or a press put it. Left on the page, it goes back to ⋯, so no key acts on the selection and picks ⋯ kept.
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement !== document.body) {
+            event.preventDefault();
+          }
+        }}
         onKey={(choice) => {
           setOpen(false);
           onChoose(choice);

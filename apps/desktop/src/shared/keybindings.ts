@@ -20,6 +20,7 @@ export const SHORTCUT_IDS = [
   "newDrawing",
   "newWindowLink",
   "find",
+  "commandPalette",
   "copyDetails",
   "copyAsList",
   "open",
@@ -57,6 +58,11 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
     default: "DoubleShift",
     label: "Save the selected text or files, or open Quick Capture",
     scope: "global",
+  },
+  commandPalette: {
+    default: "CommandOrControl+K",
+    label: "Command palette",
+    scope: "app",
   },
   copyAsList: {
     default: "Shift+CommandOrControl+C",
@@ -392,6 +398,7 @@ const mapShortcuts = (
 ): ShortcutMap => ({
   attachFiles: pick("attachFiles"),
   captureSelection: pick("captureSelection"),
+  commandPalette: pick("commandPalette"),
   copyAsList: pick("copyAsList"),
   copyDetails: pick("copyDetails"),
   description: pick("description"),
@@ -412,6 +419,9 @@ const mapShortcuts = (
   toggleShelf: pick("toggleShelf"),
 });
 
+/** Shortcuts whose defaults came after people saved their own keys, which may already use them. */
+const NEWER_DEFAULTS = ["attachFiles", "commandPalette"] as const;
+
 /** Each shortcut's keys: the stored ones where they can be used, else the default. */
 export const resolveShortcuts = (
   overrides: ShortcutOverrides,
@@ -419,23 +429,25 @@ export const resolveShortcuts = (
 ): ShortcutMap => {
   const resolved = resolveStored(overrides, mac);
 
-  // Attach Files' default is newer than saved overrides: leave it unassigned
-  // where someone already gave those keys to another action.
-  if (
-    Object.hasOwn(overrides, "attachFiles") ||
-    resolved.attachFiles === null
-  ) {
-    return resolved;
-  }
+  // A newer default stays unassigned where someone already gave its keys to another action.
+  const taken = NEWER_DEFAULTS.filter((id) => {
+    const binding = resolved[id];
 
-  const taken = Object.entries(resolved).some(
-    ([id, binding]) =>
-      id !== "attachFiles" &&
+    return (
+      !Object.hasOwn(overrides, id) &&
       binding !== null &&
-      identity(binding, mac) === identity(resolved.attachFiles ?? "", mac)
-  );
+      SHORTCUT_IDS.some(
+        (other) =>
+          other !== id &&
+          resolved[other] !== null &&
+          identity(resolved[other] ?? "", mac) === identity(binding, mac)
+      )
+    );
+  });
 
-  return taken ? { ...resolved, attachFiles: null } : resolved;
+  return taken.length === 0
+    ? resolved
+    : { ...resolved, ...Object.fromEntries(taken.map((id) => [id, null])) };
 };
 
 const resolveStored = (

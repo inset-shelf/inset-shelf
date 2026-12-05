@@ -110,6 +110,7 @@ const actions: AppMenuActions = {
   copyAsList: vi.fn<() => void>(),
   field: vi.fn<(field: string) => void>(),
   find: vi.fn<() => void>(),
+  commandPalette: vi.fn<() => void>(),
   item: vi.fn<(action: string) => void>(),
   newDrawing: vi.fn<() => void>(),
   newNote: vi.fn<() => void>(),
@@ -172,6 +173,37 @@ describe(menuEntryForKey, () => {
   it("runs the keys the user chose, and no longer the ones they replaced", () => {
     expect(labelFor(press("j", { alt: true, control: true }))).toBe("New Note");
     expect(labelFor(press("n", { control: true }))).toBeUndefined();
+  });
+
+  it("opens the command palette on Ctrl+K, or on the keys the user chose", () => {
+    expect(labelFor(press("k", { control: true }))).toBe("Command Palette…");
+
+    const rebound = toNodes(
+      appMenuTemplate(
+        {
+          archiveFocused: false,
+          doc: emptyShelf(section),
+          floatOnTop: true,
+          keys: resolveShortcuts(
+            {
+              commandPalette: "Shift+CommandOrControl+P",
+              takeScreenshot: null,
+            },
+            false
+          ),
+          setUpPermissions: false,
+          update: { kind: "idle" },
+        },
+        actions,
+        false
+      )
+    );
+
+    expect(
+      menuEntryForKey(rebound, press("P", { control: true, shift: true }))
+        ?.label
+    ).toBe("Command Palette…");
+    expect(menuEntryForKey(rebound, press("k", { control: true }))).toBeNull();
   });
 
   it("runs New Section on Ctrl+Shift+N (item 8)", () => {

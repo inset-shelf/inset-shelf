@@ -20,6 +20,7 @@ import type {
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
 import { cameAsPicture, openTarget } from "@shared/entry";
+import type { ShortcutMap } from "@shared/keybindings";
 import type { MenuChoice } from "@shared/menus";
 import {
   countArchivedMatches,
@@ -30,6 +31,7 @@ import {
 } from "@shared/shelf";
 import type {
   AttachmentId,
+  ItemGroup,
   ItemId,
   SectionId,
   ShelfItem,
@@ -38,8 +40,9 @@ import type {
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -75,26 +78,42 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
+import { CommandPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
-import type { DetailsUndo } from "./details-view";
-import { liveEdits } from "./drafts";
+import type { DetailsUndo, Undone } from "./details-view";
+import {
+  sectionRows,
+  shownRows,
+  useCompletions,
+  useDoneMoves,
+} from "./done-row";
+import type { ListBefore, SectionRows } from "./done-row";
+import { leaveWords, liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
 import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
-import { editorWithFocus } from "./markdown-field";
+import { editorWithFocus, focusKeepingCaret } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
+import type { PaletteChoice, PaletteContext } from "./palette";
+import { PALETTE_CLOSED, paletteStep } from "./palette-state";
+import type {
+  MenuReturn,
+  PaletteEvent,
+  PaletteOrigin,
+  PaletteState,
+} from "./palette-state";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
-import { focusRow, focusRowLater } from "./row-look";
+import { endRowWatch, focusRow, focusRowLater } from "./row-look";
 import {
   DueSuggestions,
   NoMatches,
@@ -102,6 +121,7 @@ import {
   withDueFilter,
 } from "./search-bar";
 import {
+  DoneRow,
   SectionHeader,
   SectionNameField,
   useCollapsedSections,
@@ -115,10 +135,11 @@ import {
 import { ShortcutSheet } from "./shortcut-sheet";
 import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
-import { useDetails } from "./use-details";
+import { nextUndoSeq, useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
+import { useShortcuts } from "./use-shortcuts";
 import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
@@ -204,6 +225,68 @@ const reveal = (id: ItemId): void => {
       ?.scrollIntoView({ block: "nearest" });
   });
 };
+
+/** What the palette's actions depend on: the shelf, the user's keys, and the items in hand. */
+const paletteContext = (
+  view: ShelfView,
+  keys: ShortcutMap,
+  picked: readonly ShelfItem[],
+  selected: ShelfItem | undefined,
+  origin: PaletteOrigin,
+  details: ShelfItem | undefined
+): PaletteContext => ({
+  chatLookups: view.chatLookups ?? false,
+  composing: origin.composing,
+  details: details ?? null,
+  doc: view.doc,
+  editors: view.editors ?? CODE_EDITORS,
+  here: view.here?.ids ?? [],
+  keys,
+  mac: isMac,
+  picked,
+  selected: selected ?? null,
+  windowMenu: isMac ? null : { floatOnTop: view.status.floatOnTop },
+});
+
+/** The palette while it is open, on the items in hand; each opening mounts it anew. */
+const ShelfPalette = ({
+  details,
+  keys,
+  now,
+  onChoose,
+  onClose,
+  palette,
+  picked,
+  selected,
+  view,
+}: {
+  readonly details: ShelfItem | undefined;
+  readonly keys: ShortcutMap;
+  readonly now: Date;
+  readonly onChoose: (choice: PaletteChoice) => void;
+  readonly onClose: () => void;
+  readonly palette: PaletteState;
+  readonly picked: readonly ShelfItem[];
+  readonly selected: ShelfItem | undefined;
+  readonly view: ShelfView;
+}) =>
+  palette.origin === null ? null : (
+    <CommandPalette
+      context={paletteContext(
+        view,
+        keys,
+        picked,
+        selected,
+        palette.origin,
+        details
+      )}
+      home={view.home ?? null}
+      key={palette.turn}
+      now={now}
+      onChoose={onChoose}
+      onClose={onClose}
+    />
+  );
 
 /** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top and Help. */
 type MainChoice = Extract<
@@ -430,11 +513,19 @@ const nextShelfToastId = (prefix: string): string => {
   return `${prefix}-${shelfUndoCounter}`;
 };
 
-interface ShelfUndoEntry {
-  readonly kind: "archive" | "delete";
-  readonly ids: readonly ItemId[];
-  readonly toastId: string;
-}
+/** An archive or deletion puts back its items; a check-off opens those it still holds (useCompletions). */
+type ShelfUndo =
+  | {
+      readonly kind: "archive" | "delete";
+      readonly ids: readonly ItemId[];
+      readonly toastId: string;
+    }
+  | { readonly kind: "done"; readonly toastId: string };
+
+type ShelfUndoEntry = ShelfUndo & {
+  /** Where it falls among every Undo the shelf and details offer (nextUndoSeq). */
+  readonly seq: number;
+};
 
 const ArchiveMatchesLink = ({
   count,
@@ -513,21 +604,22 @@ let refusedToast: string | number | undefined;
  * and a copy that couldn't be made says why and shows nothing as copied.
  * One refused because its changes aren't saved offers Retry, which saves;
  * then it can be copied again. One a newer copy took the place of shows
- * nothing at all: the newer copy says what the clipboard holds.
+ * nothing at all: the newer copy says what the clipboard holds. A copy made
+ * returns the items Mark as done when copied checked off; none made, null.
  */
 const requestCopy = async (
   send: () => Promise<CopyResult>
-): Promise<boolean> => {
+): Promise<readonly ItemId[] | null> => {
   flushEdits();
 
   const outcome = await send();
 
   if (outcome.ok) {
-    return true;
+    return "completed" in outcome ? outcome.completed : [];
   }
 
   if ("superseded" in outcome) {
-    return false;
+    return null;
   }
 
   if (outcome.retrySave === true) {
@@ -550,35 +642,52 @@ const requestCopy = async (
     toast.error(outcome.message, { duration: NOTICE_MS });
   }
 
-  return false;
+  return null;
 };
 
-/** Several items as one numbered list. */
-const copyList = async (list: readonly ShelfItem[]): Promise<void> => {
+/** Several items as one numbered list; returns those the copy checked off. */
+const copyList = async (
+  list: readonly ShelfItem[]
+): Promise<readonly ItemId[]> => {
   if (list.length === 0) {
-    return;
+    return [];
   }
 
   const ids = list.map((item) => item.id);
+  const completed = await requestCopy(async () => await api.copyList(ids));
 
-  if (await requestCopy(async () => await api.copyList(ids))) {
+  if (completed !== null) {
     noticeToast(
       list.length === 1
         ? "Copied as a list"
         : `Copied ${list.length} items as a list`
     );
   }
+
+  return completed ?? [];
 };
 
-/** Checks them all off, or, when all are done, unchecks them all. */
-const toggleMany = (list: readonly ShelfItem[]): void => {
-  const done = !list.every((item) => item.done);
+/** The shown item whose row has the keyboard, if any. */
+const rowWithKeyboard = (shown: readonly ItemId[]): ItemId | null => {
+  const row =
+    document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
+      .itemId;
 
-  for (const item of list) {
-    if (item.done !== done) {
-      apply({ id: item.id, type: "toggleDone" });
-    }
-  }
+  return shown.find((id) => id === row) ?? null;
+};
+
+/** Whether ⌘Z has a shelf Undo to run: in details, only a check-off that still holds the item they show. */
+const shelfUndoReaches = (
+  stack: readonly ShelfUndoEntry[],
+  canUndo: boolean,
+  detailsItem: ShelfItem | undefined,
+  holds: (completion: string, id: ItemId) => boolean
+): boolean => {
+  const last = stack.at(-1);
+
+  return detailsItem === undefined
+    ? last !== undefined || canUndo
+    : last?.kind === "done" && holds(last.toastId, detailsItem.id);
 };
 
 /** What the keys and Copy act on: the picked items, else the open one. */
@@ -649,11 +758,13 @@ const reopenWindow = (id: ItemId, window?: WindowRef): void => {
   api.reopenWindow(window === undefined ? { id } : { id, windowId: window.id });
 };
 
-/** Where focus goes back to when a menu closes: the button that opened it, else the item it belongs to. */
-interface MenuReturn {
-  readonly opener: HTMLElement | null;
-  readonly owner: ItemId | null;
-}
+/** The picks' menu, once a row it acts on folds away or leaves the picks: it closes, as it acts only on rows shown. */
+const outlivesPicks = (
+  menu: OpenMenu | null,
+  picks: readonly ItemId[]
+): boolean =>
+  menu?.target.kind === "items" &&
+  menu.target.ids.some((id) => !picks.includes(id));
 
 /**
  * Puts focus back after a menu has gone, unless a choice or a click already
@@ -669,7 +780,7 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   }
 
   if (opener?.isConnected === true && opener.checkVisibility()) {
-    opener.focus({ preventScroll: true });
+    focusKeepingCaret(opener);
 
     return;
   }
@@ -680,6 +791,58 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   ) {
     focusRow(document.querySelector(`[data-item-id="${owner}"]`));
   }
+};
+
+/** Closes the palette at once, so focus is back where it opened before anything else runs. Only from handlers, never while rendering or opening. */
+const closeNow = (paletteEvent: (event: PaletteEvent) => void): void => {
+  flushSync(() => {
+    paletteEvent({ kind: "close" });
+  });
+};
+
+/**
+ * The palette's state. Closed, it gives focus back where it opened at once.
+ * The quit prompt closes it as it comes, and so does the window losing
+ * focus, as it does a menu: to the file dialog or the drawing main opens on
+ * their keys, or to another app.
+ */
+const usePalette = (quitAsked: boolean) => {
+  const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
+  const shownFrom = useRef<PaletteOrigin | null>(null);
+
+  if (quitAsked && palette.origin !== null) {
+    paletteEvent({ kind: "close" });
+  }
+
+  useEffect(() => {
+    const from = shownFrom.current;
+
+    shownFrom.current = palette.origin;
+
+    if (palette.origin === null && from !== null) {
+      returnFocus(from.returnTo);
+    }
+  }, [palette.origin]);
+
+  useEffect(() => {
+    const close = (): void => {
+      closeNow(paletteEvent);
+    };
+
+    window.addEventListener("blur", close);
+
+    return () => {
+      window.removeEventListener("blur", close);
+    };
+  }, []);
+
+  return {
+    closePalette: () => {
+      closeNow(paletteEvent);
+    },
+    palette,
+    paletteEvent,
+  };
 };
 
 /** Discard changes takes back what details could undo. */
@@ -718,6 +881,22 @@ const DetailsNotSaved = ({
     />
   );
 
+/**
+ * The item the search shows whatever it finds: the one being typed in,
+ * whose words may stop matching, or the one the palette went to as it ended
+ * that item's edit, until main's next view brings the words the edit left.
+ */
+const useKeptItem = (editingId: ItemId | null, items: readonly ShelfItem[]) => {
+  // As main showed it when the palette went to it.
+  const [landing, setLanding] = useState<ShelfItem | null>(null);
+
+  if (landing !== null && !items.includes(landing)) {
+    setLanding(null);
+  }
+
+  return { keptId: editingId ?? landing?.id ?? null, setLanding };
+};
+
 /** An item main brings into view, and how. */
 type Shown = Omit<NonNullable<ShelfView["focus"]>, "seq">;
 
@@ -727,10 +906,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const fromHere = useFromHere(view.here, query, setQuery);
   const now = useNow();
   const [editingId, setEditingId] = useState<ItemId | null>(null);
+  const { keptId, setLanding } = useKeptItem(editingId, doc.items);
 
-  // The item being typed in stays shown while its words stop matching the search.
   const groups = fromHere(
-    groupItems(doc, query, now, editingId, view.home ?? null)
+    groupItems(doc, query, now, keptId, view.home ?? null)
   );
 
   const { collapsed, setOpen } = useCollapsedSections();
@@ -742,8 +921,36 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const firstRun =
     !searching && doc.items.length === 0 && doc.sections.length === 1;
 
+  const completions = useCompletions(doc.items, apply);
+
+  // Each section's checked items fold under its Done row, which starts folded.
+  const [openDone, setOpenDone] = useState<ReadonlySet<SectionId>>(
+    () => new Set()
+  );
+
+  const setDoneOpen = (id: SectionId, open: boolean): void => {
+    setOpenDone((current) => {
+      if (current.has(id) === open) {
+        return current;
+      }
+
+      const next = new Set(current);
+
+      if (open) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+
+      return next;
+    });
+  };
+
+  const rowsOf = (group: ItemGroup): SectionRows =>
+    sectionRows(group.items, openDone.has(group.section.id), searching);
+
   const items = groups.flatMap((group) =>
-    isOpen(group.section.id) ? group.items : []
+    isOpen(group.section.id) ? shownRows(rowsOf(group)) : []
   );
 
   // ↑ and ↓ walk the items in the order they are shown, across sections.
@@ -760,6 +967,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // Several items picked together (⌘-click, ⇧-click, ⌘A), apart from the one open item.
   const [picked, setPicked] = useState<readonly ItemId[]>([]);
+  // The picks shown, in their order: what the keys, the menus and a drag act on. A pick a Done row or a section folds away is out of their reach.
+  const picks = ids.filter((id) => picked.includes(id));
   const [anchorId, setAnchorId] = useState<ItemId | null>(null);
 
   /** Moves items to the end of a section and says so. */
@@ -781,9 +990,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** Expands a section's Done row, or folds it away with its checked items, which leave the picks. */
+  const foldDone = (sectionId: SectionId, rows: SectionRows): void => {
+    setDoneOpen(sectionId, !rows.doneShown);
+
+    if (rows.doneShown) {
+      setPicked((current) =>
+        current.filter((id) => !rows.done.some((item) => item.id === id))
+      );
+    }
+  };
+
   /** A picked card takes the other picks along. */
   const carriedWith = (id: ItemId): readonly ItemId[] =>
-    picked.includes(id) ? picked : [id];
+    picks.includes(id) ? picks : [id];
 
   // A card dropped on a section moves there, to its end.
   const drag = useItemDrag({
@@ -824,9 +1044,23 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [copiedId, setCopiedId] = useExpiringState<ItemId>(COPIED_MS);
   // Recent archives and deletions shown as toasts, newest last, so ⌘Z undoes the latest action.
   const [undoStack, setUndoStack] = useState<readonly ShelfUndoEntry[]>([]);
+
+  /** An Undo for ⌘Z, at its place among every one here and in details: by default newer than all of them. */
+  const rememberUndo = (entry: ShelfUndo, seq = nextUndoSeq()): void => {
+    setUndoStack((current) =>
+      [...current, { ...entry, seq }]
+        .toSorted((a, b) => a.seq - b.seq)
+        .slice(-UNDO_MAX)
+    );
+  };
+
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
+
+  if (outlivesPicks(openMenu, picks)) {
+    setOpenMenu(null);
+  }
 
   const isMenuOpener = (button: Element | null): boolean =>
     pressesOpener(
@@ -867,6 +1101,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const detailsItem = details.item;
   const inDetails = detailsItem !== undefined;
 
+  const { listBefore, move } = useDoneMoves({
+    inDetails,
+    items: doc.items,
+    menuOwner: () => (openMenu === null ? null : menuReturn.current.owner),
+    select: setSelectedId,
+    selected: selectedId,
+    setPicked,
+    shown: ids,
+  });
+
   const dropping = useFileDrops(
     () => drag.draggingOut() || attachDrop.draggingOut(),
     () => details.item ?? null
@@ -885,6 +1129,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   });
 
   const [sheetOpen, setSheetOpen] = useState(false);
+
+  const { closePalette, palette, paletteEvent } = usePalette(
+    status.quitPrompt !== null
+  );
+
+  const keys = useShortcuts();
 
   useSearchHighlight(listRef, query);
 
@@ -932,11 +1182,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(nextShelfToastId("clear"));
 
-    setUndoStack((current) =>
-      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: list, kind: "archive", toastId });
 
     toast(`Archived ${itemCount(list.length)}`, {
       action: {
@@ -989,6 +1235,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     if (item !== undefined) {
       setOpen(item.sectionId, true);
+
+      if (item.done) {
+        setDoneOpen(item.sectionId, true);
+      }
     }
 
     // A search left on from before would hide it.
@@ -1010,6 +1260,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A capture asks main to show its item. A screenshot's leaves open details as they are: its notice offers Show.
   if (focus !== null && focus.seq !== handledFocus) {
     setHandledFocus(focus.seq);
+    // An open palette would cover the item main brings forward.
+    paletteEvent({ kind: "close" });
 
     if (focus.keepDetails !== true || !inDetails) {
       showItem(focus);
@@ -1027,16 +1279,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // not new, so the first paint leaves the list where it starts (on the
   // checklist while it shows), and so does deleting or moving the newest
   // item; an item brought forward by main comes into view through `focus`
-  // above.
+  // above. So does a new drawing, as main asks only when its Copy and Save
+  // didn't check it off.
   const heldItems = useRef<ReadonlySet<ItemId> | null>(null);
 
   useEffect(() => {
     const looked = lookAt(heldItems.current, doc.items);
+    const made = doc.items.find((item) => item.id === looked.made);
 
     heldItems.current = looked.held;
 
-    if (looked.made !== undefined) {
-      reveal(looked.made);
+    if (made !== undefined && made.via !== "drawing") {
+      reveal(made.id);
     }
   }, [doc.items]);
 
@@ -1049,8 +1303,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [hasChecklist]);
 
-  const selected = items.find((item) => item.id === selectedId);
-  const pickedItems = items.filter((item) => picked.includes(item.id));
+  // The item details show, though a folded Done row or a search hides its row: the app's menu and the keys act on it.
+  const selected = detailsItem ?? items.find((item) => item.id === selectedId);
+  const pickedItems = items.filter((item) => picks.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
 
@@ -1062,8 +1317,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   };
 
   const closeDetails = (): void => {
+    // Back on a checked item's row, under its Done row.
+    if (detailsItem?.done === true) {
+      setDoneOpen(detailsItem.sectionId, true);
+    }
+
     setEditingId(null);
     details.close();
+  };
+
+  /** Edit, from the item's menu or the app's: its words are typed in details. Details already showing it stay open, with what Undo can still put back. */
+  const editInDetails = (id: ItemId): void => {
+    if (detailsItem?.id !== id) {
+      openDetails(id);
+    }
+
+    setEditingId(id);
   };
 
   // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
@@ -1119,7 +1388,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** ⇧⌘C: the picked items, else the open items of the section new items go to, leaving out the tutorial's examples. */
   const copyAsList = (): void => {
-    void copyList(
+    void copyItems(
       chosen.length > 0
         ? chosen
         : doc.items.filter(
@@ -1145,17 +1414,31 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     if (mode === "range") {
       setPicked(rangePick(ids, anchorId ?? selectedId, id));
     } else {
-      setPicked(togglePick(ids, picked, selectedId, id));
+      setPicked(togglePick(ids, picks, selectedId, id));
       setAnchorId(id);
     }
 
     setSelectedId(null);
   };
 
+  // Items a copy checks off (Mark as done when copied) fold as a check-off's do, with its Undo and its handoff.
   const copy = async (id: ItemId): Promise<void> => {
-    if (await requestCopy(async () => await api.copy(id))) {
+    const before = listBefore();
+
+    endRowWatch();
+    const completed = await requestCopy(async () => await api.copy(id));
+
+    if (completed !== null) {
       setCopiedId(id);
+      checkedOff(completed, before);
     }
+  };
+
+  const copyItems = async (list: readonly ShelfItem[]): Promise<void> => {
+    const before = listBefore();
+
+    endRowWatch();
+    checkedOff(await copyList(list), before);
   };
 
   /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
@@ -1184,7 +1467,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     id: ItemId,
     kind: "copyDetails" | "copyWithLink" | "copySource"
   ): Promise<void> => {
-    if (await requestCopy(async () => await api[kind](id))) {
+    if ((await requestCopy(async () => await api[kind](id))) !== null) {
       setCopiedId(id);
 
       if (kind === "copyDetails") {
@@ -1225,10 +1508,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
    */
   const selectAfterRemoval = (list: readonly ItemId[]): void => {
     const next = selectionAfterRemoval(ids, list);
-
-    const keyboardRow =
-      document.activeElement?.closest<HTMLElement>("[data-item-id]")?.dataset
-        .itemId;
+    const keyboardRow = rowWithKeyboard(ids);
 
     setSelectedId(next);
 
@@ -1257,11 +1537,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(id);
 
-    setUndoStack((current) =>
-      [...current, { ids: [id], kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: [id], kind: "archive", toastId });
 
     toast(
       <UndoLine said="Archived">
@@ -1302,11 +1578,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(nextShelfToastId("many"));
 
-    setUndoStack((current) =>
-      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: list, kind: "archive", toastId });
 
     toast(`Archived ${itemCount(list.length)}`, {
       action: {
@@ -1325,6 +1597,106 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     });
   };
 
+  /** Undo on a check-off: the items it still holds checked open again, and its notice closes. */
+  const undoDone = (completion: string): void => {
+    const before = listBefore();
+    const reopened = completions.undo(completion);
+
+    move({ ...before, done: false, ids: reopened });
+    setUndoStack((current) =>
+      current.filter((entry) => entry.toastId !== completion)
+    );
+    toast.dismiss(completion);
+  };
+
+  /** Check-offs left holding no item lose their Undo, from ⌘Z and their notice. */
+  const forgetCompletions = (emptied: readonly string[]): void => {
+    setUndoStack((current) =>
+      current.filter((entry) => !emptied.includes(entry.toastId))
+    );
+
+    for (const completion of emptied) {
+      toast.dismiss(completion);
+    }
+  };
+
+  /** Each check-off the shelf now draws checked gets its notice, with Undo, and its place on ⌘Z. */
+  const offerDrawn = (): void => {
+    for (const { completion, items: list, seq } of completions.drawn()) {
+      const [first] = list;
+
+      rememberUndo({ kind: "done", toastId: completion }, seq);
+
+      toast(
+        list.length === 1 && first !== undefined ? (
+          <UndoLine said="Checked off">
+            <Excerpt item={first} />
+          </UndoLine>
+        ) : (
+          `Checked off ${itemCount(list.length)}`
+        ),
+        {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              undoDone(completion);
+            },
+          },
+          duration: UNDO_VISIBLE_MS,
+          id: completion,
+          onAutoClose: () => {
+            setUndoStack((current) =>
+              current.filter((entry) => entry.toastId !== completion)
+            );
+          },
+        }
+      );
+    }
+  };
+
+  /** A check-off made, by hand, by a copy or by the drawing window's Copy and Save: its place on ⌘Z now, the handoff once its rows have moved, and its notice once the shelf draws them checked (offerDrawn). */
+  const checkedOff = (checked: readonly ItemId[], before: ListBefore): void => {
+    if (checked.length === 0) {
+      return;
+    }
+
+    forgetCompletions(
+      completions.checked(nextShelfToastId("done"), checked, nextUndoSeq())
+    );
+    move({ ...before, done: true, ids: checked });
+  };
+
+  /** Checks items off, with Undo, or opens them again by hand, out of an older Undo's reach. */
+  const setDone = (list: readonly ShelfItem[], done: boolean): void => {
+    const changed = list.filter((item) => item.done !== done);
+    const moved = changed.map((item) => item.id);
+    const before = listBefore();
+
+    for (const id of moved) {
+      apply({ id, type: "toggleDone" });
+    }
+
+    if (done) {
+      checkedOff(moved, before);
+    } else if (moved.length > 0) {
+      forgetCompletions(completions.opened(moved));
+      move({ ...before, done, ids: moved });
+    }
+  };
+
+  const toggleDone = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item !== undefined) {
+      setDone([item], !item.done);
+    }
+  };
+
+  /** Checks them all off, or, when all are done, opens them all again. */
+  const toggleMany = (list: readonly ShelfItem[]): void => {
+    setDone(list, !list.every((item) => item.done));
+  };
+
   /** Each deletion gets its own toast, and its Undo puts back that item. */
   const remove = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
@@ -1335,11 +1707,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = deletedToast(id);
 
-    setUndoStack((current) =>
-      [...current, { ids: [id], kind: "delete" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: [id], kind: "delete", toastId });
 
     const said =
       item === undefined ? (
@@ -1385,11 +1753,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       const toastId = deletedToast(nextShelfToastId("many"));
 
-      setUndoStack((current) =>
-        [...current, { ids: list, kind: "delete" as const, toastId }].slice(
-          -UNDO_MAX
-        )
-      );
+      rememberUndo({ ids: list, kind: "delete", toastId });
 
       toast(`Deleted ${list.length} items`, {
         action: {
@@ -1464,6 +1828,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     if (last.kind === "archive") {
       undoArchive(last.ids, last.toastId);
+    } else if (last.kind === "done") {
+      undoDone(last.toastId);
     } else {
       for (const id of last.ids) {
         apply({ id, type: "undoRemove" });
@@ -1512,23 +1878,25 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     focusRowLater(id);
   };
 
-  const onSelected = (run: (id: ItemId) => void): (() => void) | null =>
-    selected === undefined
-      ? null
-      : () => {
-          run(selected.id);
-        };
-
-  /** A key acts on all picked items when there are several, else on the open one. */
+  /** A key acts on all the items chosen when there are several, else on the one: a lone pick, as ⌘A leaves with one item shown, or the open item. */
   const onChosen = (
     one: (id: ItemId) => void,
     many: (list: readonly ShelfItem[]) => void
-  ): (() => void) | null =>
-    pickedItems.length > 1
+  ): (() => void) | null => {
+    const [only, ...more] = chosen;
+
+    if (only === undefined) {
+      return null;
+    }
+
+    return more.length > 0
       ? () => {
-          many(pickedItems);
+          many(chosen);
         }
-      : onSelected(one);
+      : () => {
+          one(only.id);
+        };
+  };
 
   const listKeys = {
     archive: archiveKeyAction(
@@ -1538,7 +1906,16 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         archiveMany(list.map((item) => item.id));
       })
     ),
-    edit: onSelected(setEditingId),
+    // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
+    enter: () => {
+      const row = rowWithKeyboard(ids);
+
+      if (row === null || pickedItems.length > 1) {
+        detailsFor();
+      } else {
+        openDetails(row);
+      }
+    },
     forward: () => {
       detailsFor();
     },
@@ -1546,7 +1923,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     hide: () => {
       if (inDetails) {
         closeDetails();
-      } else if (picked.length > 0) {
+      } else if (picks.length > 0) {
         unpick();
       } else {
         hideShelf();
@@ -1566,9 +1943,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       removeMany(list.map((item) => item.id));
     }),
     startNote: focusComposer,
-    toggleDone: onChosen((id) => {
-      apply({ id, type: "toggleDone" });
-    }, toggleMany),
+    toggleDone: onChosen(toggleDone, toggleMany),
   };
 
   useShelfKeys(
@@ -1576,9 +1951,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       ...listKeys,
       back: closeDetails,
       // Return in details edits the item they show, which an edit may have taken out of the search's results.
-      edit:
+      enter:
         detailsItem === undefined
-          ? listKeys.edit
+          ? listKeys.enter
           : () => {
               setEditingId(detailsItem.id);
             },
@@ -1591,7 +1966,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
    * field, empty space, a section, the header's buttons) lets go of the open
    * item, the picks and any item being edited, so nothing there looks active.
    * A press on empty space while a menu is open only closes the menu, which
-   * gives focus back to its item (Round 4).
+   * gives focus back to its item (Round 4). ⋯ keeps them, so its Command
+   * Palette acts on them as ⌘K's does.
    */
   const onPanelPointerDown = (event: PointerEvent<HTMLElement>): void => {
     const { target } = event;
@@ -1601,7 +1977,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       !(target instanceof Element) ||
       // Menus and dialogs sit in portals, outside the panel.
       !event.currentTarget.contains(target) ||
-      target.closest("[data-item-id], [data-sonner-toaster]") !== null
+      target.closest(
+        "[data-item-id], [data-sonner-toaster], [data-keeps-selection]"
+      ) !== null
     ) {
       return;
     }
@@ -1640,6 +2018,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** A choice in an item's menu. */
   const chooseForItem = (choice: ItemChoice): void => {
+    // Edit for the item being edited: its editor has the keyboard back, as the palette leaves it, and the edit goes on.
+    if (choice.kind === "edit" && choice.id === editingId) {
+      return;
+    }
+
     flushEdits();
 
     switch (choice.kind) {
@@ -1681,13 +2064,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "edit": {
-        setSelectedId(choice.id);
-        setEditingId(choice.id);
+        editInDetails(choice.id);
         break;
       }
 
       case "toggleDone": {
-        apply({ id: choice.id, type: "toggleDone" });
+        toggleDone(choice.id);
         break;
       }
 
@@ -1711,6 +2093,114 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
     }
   };
+
+  /**
+   * Where focus goes back when the palette closes. From a menu, it goes where
+   * the menu would give it back: an item's ⋯ or row, never the hidden anchor
+   * a right-click menu opens at, or the top ⋯.
+   */
+  const paletteReturn = (): MenuReturn => {
+    const active = document.activeElement;
+
+    if (
+      active instanceof HTMLElement &&
+      active.closest("[role=menu]") === null
+    ) {
+      return { opener: active, owner: null };
+    }
+
+    if (openMenu !== null) {
+      return menuReturn.current;
+    }
+
+    const topMenu = document.querySelector<HTMLElement>(
+      '[aria-haspopup="menu"][aria-expanded="true"]'
+    );
+
+    return topMenu === null
+      ? menuReturn.current
+      : { opener: topMenu, owner: null };
+  };
+
+  /** ⌘K or Command Palette in a menu: opens the palette, or closes it, but never over the shortcut sheet, a confirmation or the quit prompt. */
+  const togglePalette = (): void => {
+    if (sheetOpen || confirming !== null || status.quitPrompt !== null) {
+      return;
+    }
+
+    if (palette.origin !== null) {
+      closePalette();
+
+      return;
+    }
+
+    const origin: PaletteOrigin = {
+      composing: composerRef.current?.hasFocus() === true,
+      returnTo: paletteReturn(),
+    };
+
+    // Opening it in a sync flush would move focus before the editor it leaves has kept its caret.
+    paletteEvent({ kind: "toggle", origin });
+  };
+
+  /** Whether the search shows `item`. */
+  const searchShows = (item: ShelfItem): boolean =>
+    fromHere(
+      groupItems({ ...doc, items: [item] }, query, now, null, view.home ?? null)
+    ).some((group) => group.items.length > 0);
+
+  /** An item chosen in the palette: its section opens, a search that hides it clears, and the item opens in the list. */
+  const openFromPalette = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item === undefined || isArchived(item)) {
+      return;
+    }
+
+    // The edit ends here, as ⌘↩ ends it. The chosen item is judged on the words its own edit left, which main may not have yet.
+    const left = editingId === null ? undefined : leaveWords(editingId);
+    const words = editingId === id ? left : undefined;
+
+    if (!searchShows(words === undefined ? item : { ...item, text: words })) {
+      setQuery("");
+    }
+
+    if (words !== undefined && words !== item.text) {
+      setLanding(item);
+    }
+
+    setOpen(item.sectionId, true);
+
+    // A checked item's row is under its Done row.
+    if (item.done) {
+      setDoneOpen(item.sectionId, true);
+    }
+
+    setEditingId(null);
+    setPicked([]);
+    setSelectedId(id);
+
+    // Closing details hands the keyboard to the chosen row itself: a handoff of its own would yield to theirs.
+    if (inDetails) {
+      details.close(id);
+    } else {
+      reveal(id);
+      focusRowLater(id);
+    }
+  };
+
+  /** A field for an item: on its details when they show, else its details open on it. */
+  const fieldFor = (id: ItemId, field: DetailField): void => {
+    if (detailsItem?.id === id) {
+      details.requestField(field);
+    } else {
+      openDetails(id, field);
+    }
+  };
+
+  /** Of the items a menu was opened on, those still shown: it acts on nothing folded away since. */
+  const shownOf = (list: readonly ItemId[]): readonly ItemId[] =>
+    ids.filter((id) => list.includes(id));
 
   const choose = (choice: MenuChoice): void => {
     if (isMainChoice(choice)) {
@@ -1767,28 +2257,33 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "commandPalette": {
+        togglePalette();
+        break;
+      }
+
       case "copyList": {
-        void copyList(doc.items.filter((item) => choice.ids.includes(item.id)));
+        void copyItems(items.filter((item) => choice.ids.includes(item.id)));
         break;
       }
 
       case "toggleMany": {
-        toggleMany(doc.items.filter((item) => choice.ids.includes(item.id)));
+        toggleMany(items.filter((item) => choice.ids.includes(item.id)));
         break;
       }
 
       case "moveMany": {
-        moveItems(choice.ids, choice.sectionId);
+        moveItems(shownOf(choice.ids), choice.sectionId);
         break;
       }
 
       case "archiveMany": {
-        archiveMany(choice.ids);
+        archiveMany(shownOf(choice.ids));
         break;
       }
 
       case "removeMany": {
-        removeMany(choice.ids);
+        removeMany(shownOf(choice.ids));
         break;
       }
 
@@ -1836,7 +2331,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         detailsFor();
       },
       edit: () => {
-        setEditingId(id);
+        editInDetails(id);
       },
       linkWindow: () => {
         api.linkWindows(id);
@@ -1854,33 +2349,66 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         remove(id);
       },
       toggleDone: () => {
-        apply({ id, type: "toggleDone" });
+        toggleDone(id);
       },
     };
 
     handlers[action]();
   };
 
-  /** ⌘Z: a note field's own history, another field's native one, a removal in details, else the last deletion. */
+  /** The newer of a removal in details and the last archive, deletion or check-off ⌘Z reaches; which went, if either. */
+  const undoNewest = (): Undone => {
+    const shelf = shelfUndoReaches(
+      undoStack,
+      canUndo,
+      detailsItem,
+      completions.holds
+    )
+      ? (undoStack.at(-1)?.seq ?? 0)
+      : null;
+
+    const removal = details.lastUndo();
+
+    if (removal !== null && (shelf === null || removal > shelf)) {
+      details.undo();
+
+      return "details";
+    }
+
+    if (shelf === null) {
+      return null;
+    }
+
+    undo();
+
+    return "shelf";
+  };
+
+  /** ⌘Z: a note field's own history, another field's native one, else the newest removal in details, archive, deletion or check-off. */
   const undoCommand = (): void => {
     const field = editorWithFocus();
 
-    // Right after a step was removed, ⌘Z in the steps brings it back (details-view.tsx).
+    // Right after a step was removed, ⌘Z in the steps brings it back (details-view.tsx), once a newer Undo has gone.
     const stepRemoved =
       document.activeElement?.closest<HTMLElement>("[data-step-removed]") ??
       null;
 
     if (field !== null) {
       field.commands.undo();
-    } else if (stepRemoved !== null && details.undo()) {
-      delete stepRemoved.dataset.stepRemoved;
-      noticeToast("Put back");
-    } else if (inTextContext()) {
+    } else if (stepRemoved === null && inTextContext()) {
       api.nativeEdit("undo");
-    } else if (details.undo()) {
-      noticeToast("Put back");
-    } else if ((undoStack.length > 0 || canUndo) && !inDetails) {
-      undo();
+    } else {
+      const undone = undoNewest();
+
+      if (undone === "details") {
+        if (stepRemoved !== null) {
+          delete stepRemoved.dataset.stepRemoved;
+        }
+
+        noticeToast("Put back");
+      } else if (undone === null && stepRemoved !== null) {
+        api.nativeEdit("undo");
+      }
     }
   };
 
@@ -1906,7 +2434,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         setPicked(ids);
       }
     } else if (pickedItems.length > 1) {
-      void copyList(pickedItems);
+      void copyItems(pickedItems);
     } else if (selected !== undefined) {
       void copy(selected.id);
     }
@@ -1959,6 +2487,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "palette": {
+        togglePalette();
+        break;
+      }
+
       case "newNote": {
         closeDetails();
 
@@ -1996,6 +2529,56 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  const runPaletteChoice = (choice: PaletteChoice): void => {
+    if (choice.kind === "item") {
+      openFromPalette(choice.id);
+
+      return;
+    }
+
+    // An action is a key that acts on the row focus went back to, as a menu choice is: the row looks after the keyboard itself.
+    endRowWatch();
+
+    const { run } = choice;
+
+    switch (run.kind) {
+      case "menu": {
+        choose(run.choice);
+        break;
+      }
+
+      case "command": {
+        runCommand(run.command);
+        break;
+      }
+
+      case "main": {
+        api[run.call]();
+        break;
+      }
+
+      case "field": {
+        fieldFor(run.id, run.field);
+        break;
+      }
+
+      case "draftField": {
+        composerRef.current?.addField(run.field);
+        break;
+      }
+
+      case "linkWindow": {
+        flushEdits();
+        api.linkWindows(run.id);
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+  };
+
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
@@ -2005,6 +2588,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     // Keep the menu open while an edit command goes to its colour field.
     if (!(EDITS.has(command.kind) && inMenuField())) {
       setOpenMenu(null);
+    }
+
+    // ⌘K toggles the palette and the open palette's field keeps its edits; any other command closes it first and runs from where it opened.
+    if (
+      command.kind !== "palette" &&
+      !(palette.origin !== null && EDITS.has(command.kind))
+    ) {
+      closePalette();
     }
 
     runCommand(command);
@@ -2059,6 +2650,23 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }),
     []
   );
+
+  // The drawing window's Copy and Save checked items off: they fold as any check-off does, with the keyboard left where it is.
+  const onCheckedOff = useEffectEvent((checked: readonly ItemId[]) => {
+    checkedOff(checked, { ...listBefore(), keyboard: null });
+  });
+
+  useEffect(() => api.on("checkedOff", onCheckedOff), []);
+
+  const onDrawn = useEffectEvent(() => {
+    offerDrawn();
+  });
+
+  // A check-off's Undo waits until main's view has drawn its items checked, which only a committed render shows.
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- ⌘Z's entry is added with the notice, once per check-off.
+    onDrawn();
+  });
 
   // Coming forward, the shelf is ready for a note unless something else is
   // under way (src/renderer/shelf/arrival.ts). Main says when it showed the
@@ -2155,13 +2763,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     attachments: attachmentHandlers,
     contextMenu: (id, anchor) => {
       // On one of several picked items, the menu acts on all of them.
-      const several = picked.length > 1 && picked.includes(id);
+      const several = picks.length > 1 && picks.includes(id);
 
       showMenu(
         {
           ...anchor,
           target: several
-            ? { ids: picked, kind: "items" }
+            ? { ids: picks, kind: "items" }
             : { id, kind: "item", place: "row" },
         },
         id
@@ -2181,10 +2789,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     dragAttachment,
     dragProps: drag.itemProps,
     dropProps: attachDrop.rowProps,
-    edit: (id) => {
-      setSelectedId(id);
-      setEditingId(id);
-    },
+    edit: editInDetails,
     editText: (id, text) => {
       apply({ id, text, type: "editText" });
     },
@@ -2220,9 +2825,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     stopEditing: () => {
       setEditingId(null);
     },
-    toggle: (id) => {
-      apply({ id, type: "toggleDone" });
-    },
+    toggle: toggleDone,
     toggleStep: (id, step) => {
       apply({ id, stepId: step.id, type: "toggleStep" });
     },
@@ -2307,7 +2910,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           onStopEditing={() => {
             setEditingId(null);
           }}
-          onUndo={() => details.undo()}
+          onUndo={undoNewest}
           onUndoable={(entry) => {
             details.pushUndo(entry);
 
@@ -2340,6 +2943,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           />
           <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
             <HeaderButton
+              data-keeps-selection
               icon={MoreHorizontalIcon}
               label="More"
               {...coach("shelf-menu")}
@@ -2404,10 +3008,29 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           {firstRun ? <EmptyShelf /> : null}
           {(firstRun ? [] : groups).map((group) => {
             const open = isOpen(group.section.id);
+            const rows = rowsOf(group);
+
+            const row = (item: ShelfItem) => (
+              <ItemRow
+                actions={rowActions}
+                copied={copiedId === item.id}
+                dragging={drag.draggingId === item.id}
+                dropLook={dropLook(attachDrop.target, item.id)}
+                editing={editingId === item.id}
+                example={examples.has(item.id)}
+                item={item}
+                key={item.id}
+                notSaved={notSaved.get(item.id)}
+                now={now}
+                picked={picks.includes(item.id)}
+                selected={selectedId === item.id}
+              />
+            );
 
             return (
               <section
                 aria-label={group.section.name}
+                data-section-id={group.section.id}
                 className={cn(
                   "rounded-lg pb-1 transition-colors",
                   drag.overSectionId === group.section.id &&
@@ -2455,23 +3078,29 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                   </p>
                 ) : null}
                 {open ? (
+                  // One list, so a row checked off or opened again moves within it and keeps its place on the page.
                   <ul className="flex flex-col gap-1.5">
-                    {group.items.map((item) => (
-                      <ItemRow
-                        actions={rowActions}
-                        copied={copiedId === item.id}
-                        dragging={drag.draggingId === item.id}
-                        dropLook={dropLook(attachDrop.target, item.id)}
-                        editing={editingId === item.id}
-                        example={examples.has(item.id)}
-                        item={item}
-                        key={item.id}
-                        notSaved={notSaved.get(item.id)}
-                        now={now}
-                        picked={picked.includes(item.id)}
-                        selected={selectedId === item.id}
-                      />
-                    ))}
+                    {[
+                      ...rows.open.map(row),
+                      ...(rows.done.length === 0
+                        ? []
+                        : [
+                            <li key="done-row">
+                              <DoneRow
+                                count={rows.done.length}
+                                expanded={rows.doneShown}
+                                onToggle={
+                                  searching
+                                    ? null
+                                    : () => {
+                                        foldDone(group.section.id, rows);
+                                      }
+                                }
+                              />
+                            </li>,
+                          ]),
+                      ...(rows.doneShown ? rows.done.map(row) : []),
+                    ]}
                   </ul>
                 ) : null}
               </section>
@@ -2526,6 +3155,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         prompt={status.quitPrompt}
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
+      <ShelfPalette
+        details={detailsItem}
+        keys={keys}
+        now={now}
+        onChoose={(choice) => {
+          closePalette();
+          runPaletteChoice(choice);
+        }}
+        onClose={closePalette}
+        palette={palette}
+        picked={pickedItems}
+        selected={selected}
+        view={view}
+      />
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />
