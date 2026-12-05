@@ -142,8 +142,8 @@ export const useCompletions = (
 ) => {
   const latest = useRef(items);
   const owners = useRef(new Map<ItemId, string>());
-  // Check-offs whose Undo waits for the shelf to draw their items checked, in the order they were made.
-  const unoffered = useRef(new Set<string>());
+  // Check-offs whose Undo waits for the shelf to draw their items checked, in the order they were made, each with its place on ⌘Z.
+  const unoffered = useRef(new Map<string, number>());
 
   useLayoutEffect(() => {
     latest.current = items;
@@ -168,9 +168,11 @@ export const useCompletions = (
   };
 
   return {
+    /** A check-off made now, `seq` its place on ⌘Z; returns the check-offs left holding none. */
     checked: (
       completion: string,
-      ids: readonly ItemId[]
+      ids: readonly ItemId[],
+      seq: number
     ): readonly string[] => {
       const emptied = release(ids);
 
@@ -178,16 +180,17 @@ export const useCompletions = (
         owners.current.set(id, completion);
       }
 
-      unoffered.current.add(completion);
+      unoffered.current.set(completion, seq);
 
       return emptied;
     },
-    /** The check-offs not yet offered whose items the shelf now draws all checked, each with them; each is returned once. */
+    /** The check-offs not yet offered whose items the shelf now draws all checked, each with them and its place on ⌘Z; each is returned once. */
     drawn: (): readonly {
       readonly completion: string;
       readonly items: readonly ShelfItem[];
+      readonly seq: number;
     }[] => {
-      const ready = [...unoffered.current].flatMap((completion) => {
+      const ready = [...unoffered.current].flatMap(([completion, seq]) => {
         const held = [...owners.current.values()].filter(
           (owner) => owner === completion
         ).length;
@@ -196,7 +199,7 @@ export const useCompletions = (
           (item) => item.done && owners.current.get(item.id) === completion
         );
 
-        return shown.length === held ? [{ completion, items: shown }] : [];
+        return shown.length === held ? [{ completion, items: shown, seq }] : [];
       });
 
       for (const { completion } of ready) {

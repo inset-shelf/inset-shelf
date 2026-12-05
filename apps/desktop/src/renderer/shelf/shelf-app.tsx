@@ -909,11 +909,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // Recent archives and deletions shown as toasts, newest last, so ⌘Z undoes the latest action.
   const [undoStack, setUndoStack] = useState<readonly ShelfUndoEntry[]>([]);
 
-  /** A new Undo for ⌘Z, newer than every one before it here and in details. */
-  const rememberUndo = (entry: ShelfUndo): void => {
-    const seq = nextUndoSeq();
-
-    setUndoStack((current) => [...current, { ...entry, seq }].slice(-UNDO_MAX));
+  /** An Undo for ⌘Z, at its place among every one here and in details: by default newer than all of them. */
+  const rememberUndo = (entry: ShelfUndo, seq = nextUndoSeq()): void => {
+    setUndoStack((current) =>
+      [...current, { ...entry, seq }]
+        .toSorted((a, b) => a.seq - b.seq)
+        .slice(-UNDO_MAX)
+    );
   };
 
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
@@ -1474,10 +1476,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** Each check-off the shelf now draws checked gets its notice, with Undo, and its place on ⌘Z. */
   const offerDrawn = (): void => {
-    for (const { completion, items: list } of completions.drawn()) {
+    for (const { completion, items: list, seq } of completions.drawn()) {
       const [first] = list;
 
-      rememberUndo({ kind: "done", toastId: completion });
+      rememberUndo({ kind: "done", toastId: completion }, seq);
 
       toast(
         list.length === 1 && first !== undefined ? (
@@ -1506,13 +1508,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** A check-off made, by hand, by a copy or by the drawing window's Copy and Save: the handoff once its rows have moved, and its notice once the shelf draws them checked (offerDrawn). */
+  /** A check-off made, by hand, by a copy or by the drawing window's Copy and Save: its place on ⌘Z now, the handoff once its rows have moved, and its notice once the shelf draws them checked (offerDrawn). */
   const checkedOff = (checked: readonly ItemId[], before: ListBefore): void => {
     if (checked.length === 0) {
       return;
     }
 
-    forgetCompletions(completions.checked(nextShelfToastId("done"), checked));
+    forgetCompletions(
+      completions.checked(nextShelfToastId("done"), checked, nextUndoSeq())
+    );
     move({ ...before, done: true, ids: checked });
   };
 
