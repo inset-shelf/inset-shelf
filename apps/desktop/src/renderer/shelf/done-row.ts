@@ -1,5 +1,5 @@
 import type { ItemId, SectionId, ShelfItem, ShelfOp } from "@shared/shelf";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { focusRow, focusRowLater } from "./row-look";
 import { selectionAfterRemoval } from "./selection";
@@ -32,10 +32,27 @@ export interface KeyboardSpot {
   readonly on: "check" | "row";
 }
 
-/** Where the keyboard is among the rows shown; null when it is outside them. */
-export const keyboardSpot = (shown: readonly ItemId[]): KeyboardSpot | null => {
+/** The row an element belongs to: the one it is in, or for an item's open menu, the item's (`menuOwner`). */
+const rowOf = (
+  element: EventTarget | null,
+  menuOwner: ItemId | null
+): string | null => {
+  if (!(element instanceof Element)) {
+    return null;
+  }
+
+  return element.closest("[role=menu]") === null
+    ? (element.closest<HTMLElement>("[data-item-id]")?.dataset.itemId ?? null)
+    : menuOwner;
+};
+
+/** Where the keyboard is among the rows shown, an item's open menu holding it for the item's row; null when it is outside them. */
+const keyboardSpot = (
+  shown: readonly ItemId[],
+  menuOwner: ItemId | null
+): KeyboardSpot | null => {
   const active = document.activeElement;
-  const id = active?.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
+  const id = rowOf(active, menuOwner);
   const row = shown.find((each) => each === id);
 
   return active === null || row === undefined
@@ -43,11 +60,12 @@ export const keyboardSpot = (shown: readonly ItemId[]): KeyboardSpot | null => {
     : { on: active.matches("[data-row-check]") ? "check" : "row", row };
 };
 
-/** The list as a check-off or its Undo found it: the rows shown in order, which says where each item stood, the open item, and the keyboard. */
+/** The list as a check-off or its Undo found it: the rows shown in order, which says where each item stood, the open item, the keyboard, and how many presses and focus moves the page had seen (`input`). */
 export interface ListBefore {
   readonly shown: readonly ItemId[];
   readonly selected: ItemId | null;
   readonly keyboard: KeyboardSpot | null;
+  readonly input: number;
 }
 
 /** Items checked off (`done`) or opened again, moving between their sections' open lists and Done rows. */
@@ -200,10 +218,11 @@ const takeKeyboard = (
   }
 };
 
-/** Where the keyboard goes once moved rows have drawn, and the row it had. */
+/** Where the keyboard goes once moved rows have drawn, the row it had, and the input seen when it had it. */
 interface Landing {
   readonly focus: NonNullable<Handoff["focus"]>;
   readonly from: KeyboardSpot | null;
+  readonly input: number;
   readonly reselected: boolean;
 }
 
@@ -212,11 +231,14 @@ interface Landing {
  * where they go: then picks let go of the rows folded away, and `handoff`
  * alone decides where the open item and the keyboard go. Details keep both.
  * `listBefore` reads the list as it stands, for an Undo pressed long after
- * the render that offered it.
+ * the render that offered it. The keyboard comes back only to a row that
+ * lost it as it folded: a press or focus move since, elsewhere than its row,
+ * was the user taking it away.
  */
 export const useDoneMoves = ({
   inDetails,
   items,
+  menuOwner,
   select,
   selected,
   setPicked,
@@ -226,18 +248,44 @@ export const useDoneMoves = ({
   readonly shown: readonly ItemId[];
   readonly selected: ItemId | null;
   readonly inDetails: boolean;
+  /** The item whose menu is open, which holds the keyboard for its row. */
+  readonly menuOwner: () => ItemId | null;
   readonly select: (id: ItemId | null) => void;
   readonly setPicked: (
     update: (current: readonly ItemId[]) => readonly ItemId[]
   ) => void;
 }) => {
-  const standing = useRef({ selected, shown });
+  const standing = useRef({ menuOwner, selected, shown });
+
+  // The last press or focus move, and the row it went to.
+  const input = useRef<{ readonly seq: number; readonly row: string | null }>({
+    row: null,
+    seq: 0,
+  });
+
   const [moving, setMoving] = useState<DoneMove | null>(null);
   const [landing, setLanding] = useState<Landing | null>(null);
 
   useLayoutEffect(() => {
-    standing.current = { selected, shown };
+    standing.current = { menuOwner, selected, shown };
   });
+
+  useEffect(() => {
+    const seen = (event: Event): void => {
+      input.current = {
+        row: rowOf(event.target, standing.current.menuOwner()),
+        seq: input.current.seq + 1,
+      };
+    };
+
+    document.addEventListener("pointerdown", seen, true);
+    document.addEventListener("focusin", seen, true);
+
+    return () => {
+      document.removeEventListener("pointerdown", seen, true);
+      document.removeEventListener("focusin", seen, true);
+    };
+  }, []);
 
   if (moving !== null && arrived(moving, items)) {
     setMoving(null);
@@ -257,19 +305,32 @@ export const useDoneMoves = ({
     }
 
     if (!inDetails && next.focus !== null) {
-      setLanding({ focus: next.focus, from: moving.keyboard, reselected });
+      setLanding({
+        focus: next.focus,
+        from: moving.keyboard,
+        input: moving.input,
+        reselected,
+      });
     }
   }
 
-  // The keyboard lost with a row that moved comes back, and one that moved with its row stays in view; one that went elsewhere since stays there.
+  // The keyboard lost with a row that moved comes back, also from the menu that held it for the row, and one that moved with its row stays in view; one the user took elsewhere since stays there.
   useLayoutEffect(() => {
     const active = document.activeElement;
 
-    if (landing === null) {
+    if (
+      landing === null ||
+      (input.current.seq > landing.input &&
+        input.current.row !== landing.from?.row)
+    ) {
       return;
     }
 
-    if (active === null || active === document.body) {
+    if (
+      active === null ||
+      active === document.body ||
+      active.closest("[role=menu]") !== null
+    ) {
       takeKeyboard(landing.focus, landing.reselected);
     } else if (
       active.closest<HTMLElement>("[data-item-id]")?.dataset.itemId ===
@@ -281,8 +342,13 @@ export const useDoneMoves = ({
 
   return {
     listBefore: (): ListBefore => ({
-      ...standing.current,
-      keyboard: keyboardSpot(standing.current.shown),
+      input: input.current.seq,
+      keyboard: keyboardSpot(
+        standing.current.shown,
+        standing.current.menuOwner()
+      ),
+      selected: standing.current.selected,
+      shown: standing.current.shown,
     }),
     move: setMoving,
   };

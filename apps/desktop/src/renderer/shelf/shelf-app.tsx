@@ -947,6 +947,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const { listBefore, move } = useDoneMoves({
     inDetails,
     items: doc.items,
+    menuOwner: () => (openMenu === null ? null : menuReturn.current.owner),
     select: setSelectedId,
     selected: selectedId,
     setPicked,

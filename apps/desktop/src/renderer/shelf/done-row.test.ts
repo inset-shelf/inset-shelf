@@ -35,6 +35,7 @@ const checkOff = (
 ): DoneMove => ({
   done: true,
   ids,
+  input: 0,
   keyboard: null,
   selected: null,
   shown: [one, two, three],
