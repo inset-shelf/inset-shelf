@@ -2476,6 +2476,7 @@ const start = async (): Promise<void> => {
    */
   const saveComposed = async ({
     context = null,
+    named = "",
     details,
     shots,
     sectionId,
@@ -2483,6 +2484,8 @@ const start = async (): Promise<void> => {
   }: {
     /** Where the note was written beside: the from-here chip's window, else none. */
     readonly context?: ItemContext | null;
+    /** The item's words when nothing was typed, as a page or window name: kept as written, never read for steps. */
+    readonly named?: string;
     readonly details: CaptureDetails;
     readonly shots: readonly PendingShot<NativeImage>[];
     readonly sectionId: SectionId | undefined;
@@ -2493,7 +2496,7 @@ const start = async (): Promise<void> => {
       needsWords: shots.length === 0,
     });
 
-    const note = typed.text.slice(0, TEXT_MAX);
+    const note = (typed.text === "" ? named : typed.text).slice(0, TEXT_MAX);
     const stored: Attachment[] = [];
 
     for (const shot of shots.slice(0, ATTACHMENTS_MAX)) {
@@ -4657,8 +4660,9 @@ const start = async (): Promise<void> => {
       details,
       sectionId,
       shots,
+      named: shots.length > 0 || typed !== "" ? "" : note,
       // Pictures alone keep no words: the entry reads as the picture.
-      text: shots.length > 0 ? typed : note,
+      text: typed,
     });
 
     attachLinked(id, linked);
