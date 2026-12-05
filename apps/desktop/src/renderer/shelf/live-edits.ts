@@ -15,6 +15,8 @@ export interface LiveEdit {
   readonly escape: (markdown: string) => "kept" | "reverted";
   /** Sends the words still waiting for their pause, if any are. */
   readonly flush: () => void;
+  /** The words main holds once the field is left as it stands. */
+  readonly words: () => string;
 }
 
 export interface LiveEdits {
@@ -132,13 +134,16 @@ export const createLiveEdits = (deps: {
         sendText(original);
       };
 
+      const words = (): string => {
+        const text = settled(latest);
+
+        return text === "" && !allowEmpty ? original : text;
+      };
+
       const finish = (markdown: string): void => {
         latest = markdown;
         stop();
-
-        const text = settled(markdown);
-
-        sendText(text === "" && !allowEmpty ? original : text);
+        sendText(words());
       };
 
       return {
@@ -167,6 +172,7 @@ export const createLiveEdits = (deps: {
         },
         finish,
         flush,
+        words,
       };
     },
   };

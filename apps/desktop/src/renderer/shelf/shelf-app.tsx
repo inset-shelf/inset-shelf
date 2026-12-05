@@ -84,7 +84,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
 import type { DetailsUndo } from "./details-view";
-import { liveEdits } from "./drafts";
+import { liveEdits, wordsTyped } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
 import { HomeFolder, ItemRow } from "./item-row";
@@ -123,7 +123,6 @@ import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
-import { usePaletteJump } from "./use-palette-jump";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
 import { useShortcuts } from "./use-shortcuts";
@@ -1141,15 +1140,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   const selected = items.find((item) => item.id === selectedId);
 
-  const jumpTo = usePaletteJump({
-    editingId,
-    groups,
-    items: doc.items,
-    query,
-    selectedId,
-    setQuery,
-  });
-
   const pickedItems = items.filter((item) => picked.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
@@ -1846,6 +1836,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     paletteEvent({ kind: "toggle", origin });
   };
 
+  /** Whether the search shows `item`. */
+  const searchShows = (item: ShelfItem): boolean =>
+    fromHere(
+      groupItems({ ...doc, items: [item] }, query, now, null, view.home ?? null)
+    ).some((group) => group.items.length > 0);
+
   /** An item chosen in the palette: its section opens, a search that hides it clears, and the item opens in the list. */
   const openFromPalette = (id: ItemId): void => {
     const item = doc.items.find((candidate) => candidate.id === id);
@@ -1854,8 +1850,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       return;
     }
 
+    // Judged on the words typed in it, which main may not have yet.
+    const words = editingId === id ? wordsTyped(id) : undefined;
+
+    if (!searchShows(words === undefined ? item : { ...item, text: words })) {
+      setQuery("");
+    }
+
     setOpen(item.sectionId, true);
-    jumpTo(id);
     setEditingId(null);
     setPicked([]);
     setSelectedId(id);

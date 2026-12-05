@@ -324,13 +324,23 @@ if (page === "shelf") {
       : [...view.notSaved, { id: op.id, undo: known ? "discard" : "delete" }];
   };
 
-  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
+  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`, or `__releaseView()` for the oldest one alone; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
 
   globalThis.__releaseViews = () => {
     for (const next of held.splice(0)) {
       globalThis.__emit("view", next);
     }
+  };
+
+  globalThis.__releaseView = () => {
+    const next = held.shift();
+
+    if (next !== undefined) {
+      globalThis.__emit("view", next);
+    }
+
+    return held.length;
   };
 
   const echo = (shown) => {

@@ -82,7 +82,7 @@ import { cardClick, opensCard } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
 import { intoPalette } from "./command-palette";
-import { liveEdits } from "./drafts";
+import { liveEdits, openWords } from "./drafts";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
 import { badgeNodes, PinLegend, StepChecklist, WindowStrip } from "./item-meta";
 import { KnownEditors } from "./known-editors";
@@ -610,6 +610,8 @@ export const TextEditor = ({
     },
     []
   );
+
+  useEffect(() => openWords(item.id, () => live.current?.words()), [item.id]);
 
   const finish = (markdown: string): void => {
     if (cancelled.current) {

@@ -73,6 +73,22 @@ describe(createLiveEdits, () => {
     ]);
   });
 
+  it("tells the words main will hold once the field is left, before any are sent", () => {
+    const { edit, sent } = setup();
+
+    edit.change("  Pack the crates ");
+
+    const typed = edit.words();
+
+    edit.change("");
+
+    expect([typed, edit.words(), sent]).toStrictEqual([
+      "Pack the crates",
+      "Book the movers",
+      [],
+    ]);
+  });
+
   it("sends every edit still waiting at once when main asks before quitting", () => {
     const { counts, edit, edits, sent, timers } = setup();
 

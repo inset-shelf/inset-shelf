@@ -2456,6 +2456,62 @@ const paletteEditedUnechoedCheck = async (
     : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
 };
 
+/** Lets main's oldest held view land, in a render of its own; how many it still holds. */
+const landOneView = async (page: Page): Promise<number> => {
+  const waiting = Number(await page.evaluate("globalThis.__releaseView()"));
+
+  await page.waitForTimeout(200);
+
+  return waiting;
+};
+
+/** Chosen by its old words with two edits on their way to main, the first still in the search and the last out of it, an item stays shown as each lands in its own render. */
+const paletteEditedTwiceCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack for the movers");
+  // The live edit sends these words after its pause.
+  await page.waitForTimeout(500);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `"movers for monday" highlights ${await highlighted(palette)}: an edit already reached the shelf`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  // Main's echo of each edit, in renders of their own: the first still found by "movers", the last not.
+  const afterFirst = await landOneView(page);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list as its first edit landed";
+  }
+
+  const afterLast = await landOneView(page);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list as its last edit landed";
+  }
+
+  if (afterFirst !== 1 || afterLast !== 0) {
+    return `setup: main held ${afterFirst + 1} views, not one per edit`;
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
 /** Edit chosen in the palette for the item being edited leaves that edit going: Backspace takes a letter off, not the item off the shelf. */
 const paletteEditWhileEditingCheck = async (
   page: Page
@@ -2525,28 +2581,33 @@ const paletteJumpThenEditCheck = async (page: Page): Promise<string | null> => {
     : `going back from B's details searched ${JSON.stringify(query)}`;
 };
 
-/** B, chosen in the palette under from:here, then the shelf beside another window: the list keeps from:here, now that window's item. */
-const paletteJumpThenOtherWindowCheck = async (
-  page: Page
-): Promise<string | null> => {
-  await runInPalette(page, "upload test fails");
+/** B, chosen in the palette under from:here, then the shelf beside another window: the list keeps from:here, now that window's item. With `editing`, B's words are open with nothing changed when it is chosen. */
+const paletteJumpThenOtherWindowCheck =
+  (editing: boolean) =>
+  async (page: Page): Promise<string | null> => {
+    if (editing) {
+      await editRow(page, ROW_B);
+    }
 
-  const view = hereView(true);
+    await runInPalette(page, "upload test fails");
 
-  await page.evaluate(
-    `globalThis.__emit("view", ${JSON.stringify({
-      ...view,
-      here: { ...view.here, ids: [uuid(16)], label: "Mail · Keys", seq: 2 },
-    })})`
-  );
-  await page.waitForTimeout(200);
+    const view = hereView(true);
 
-  const shown = await listed(page);
+    await page.evaluate(
+      `globalThis.__emit("view", ${JSON.stringify({
+        ...view,
+        here: { ...view.here, ids: [uuid(16)], label: "Mail · Keys", seq: 2 },
+      })})`
+    );
+    await page.waitForTimeout(200);
 
-  return shown.query === "from:here" && isDeepStrictEqual(shown.ids, [uuid(16)])
-    ? null
-    : `beside the other window the list shows ${JSON.stringify(shown)}`;
-};
+    const shown = await listed(page);
+
+    return shown.query === "from:here" &&
+      isDeepStrictEqual(shown.ids, [uuid(16)])
+      ? null
+      : `beside the other window the list shows ${JSON.stringify(shown)}`;
+  };
 
 /** Escape pressed as soon as Keyboard Shortcuts is chosen in the palette closes the sheet. */
 const paletteShortcutsEscapeCheck = async (
@@ -21483,13 +21544,18 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
-  {
-    check: paletteEditedUnechoedCheck,
+  ...(
+    [
+      ["shelf-palette-edited-unechoed", paletteEditedUnechoedCheck],
+      ["shelf-palette-edited-twice", paletteEditedTwiceCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
     data: { echo: "held", view: shelfView() },
-    name: "shelf-palette-edited-unechoed",
+    name,
     page: "shelf",
     platforms: ["macos", "windows"],
-  },
+  })),
   ...(
     [
       ["shelf-palette-details-out-of-search", paletteDetailsOutOfSearchCheck],
@@ -21503,13 +21569,18 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
-  {
-    check: paletteJumpThenOtherWindowCheck,
+  ...(
+    [
+      ["shelf-palette-jump-then-other-window", false],
+      ["shelf-palette-edit-unchanged-then-other-window", true],
+    ] as const
+  ).map(([name, editing]): Scene => ({
+    check: paletteJumpThenOtherWindowCheck(editing),
     data: { view: hereView(true) },
-    name: "shelf-palette-jump-then-other-window",
+    name,
     page: "shelf",
     platforms: ["macos", "windows"],
-  },
+  })),
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");

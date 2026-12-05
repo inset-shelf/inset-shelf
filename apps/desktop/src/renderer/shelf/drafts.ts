@@ -27,3 +27,30 @@ api?.on("settle", (seq) => {
   liveEdits.flushAll();
   api.settled(seq);
 });
+
+/** Each item's open words fields, in its row and its details: what main will hold once one is left, or undefined before its first key. */
+const fields = new Map<string, Set<() => string | undefined>>();
+
+/** An item's words field opened; the returned function closes it. */
+export const openWords = (
+  id: string,
+  words: () => string | undefined
+): (() => void) => {
+  const open = fields.get(id) ?? new Set();
+
+  fields.set(id, open.add(words));
+
+  return () => {
+    open.delete(words);
+
+    if (open.size === 0) {
+      fields.delete(id);
+    }
+  };
+};
+
+/** The words typed in an item's open field, as main will hold them, ahead of main's echo; undefined when none is open or nothing was typed. */
+export const wordsTyped = (id: string): string | undefined =>
+  [...(fields.get(id) ?? [])]
+    .map((words) => words())
+    .find((words) => words !== undefined);
