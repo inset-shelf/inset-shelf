@@ -2019,18 +2019,19 @@ const palettePickedOneCheck =
       : `${label} on the picked item opened details on ${opened}`;
   };
 
+/** The words of whatever has the keyboard: the field being typed in. */
+const activeWords = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate("document.activeElement?.textContent ?? ''")
+  ).trim();
+
 /** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit, for the very next key. */
 const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
   await editRow(page, ENTRY_A);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
 
-  const words = async () =>
-    String(
-      await page.evaluate("document.activeElement?.textContent ?? ''")
-    ).trim();
-
-  const before = await words();
+  const before = await activeWords(page);
 
   await openPalette(page);
   await page.keyboard.press("Escape");
@@ -2045,7 +2046,7 @@ const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
     return "the item's editor closed while the palette was open";
   }
 
-  const after = await words();
+  const after = await activeWords(page);
   const want = `${before.slice(0, -2)}Z${before.slice(-2)}`;
 
   return after === want
@@ -2453,6 +2454,37 @@ const paletteEditedUnechoedCheck = async (
   return focus.row === uuid(ENTRY_A) && focus.onRow
     ? null
     : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/** Edit chosen in the palette for the item being edited leaves that edit going: Backspace takes a letter off, not the item off the shelf. */
+const paletteEditWhileEditingCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await editRow(page, ENTRY_A);
+
+  const before = await activeWords(page);
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("edit");
+
+  if ((await highlighted(palette)) !== "item:Edit") {
+    return `setup: "edit" highlights ${await highlighted(palette)}`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(200);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "Backspace after Edit took the item off the shelf";
+  }
+
+  const after = await activeWords(page);
+
+  return after === before.slice(0, -1)
+    ? null
+    : `Backspace after Edit left ${JSON.stringify(after)}, not ${JSON.stringify(before.slice(0, -1))}`;
 };
 
 /** Searches the shelf for B's step "Add a retry". */
@@ -21341,13 +21373,18 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
-  {
-    check: paletteEditEscapeCheck,
+  ...(
+    [
+      ["shelf-palette-edit-escape", paletteEditEscapeCheck],
+      ["shelf-palette-edit-while-editing", paletteEditWhileEditingCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
     data: { view: shelfView() },
-    name: "shelf-palette-edit-escape",
+    name,
     page: "shelf",
     platforms: ["macos", "windows"],
-  },
+  })),
   {
     check: paletteFadeCommandCheck,
     data: {

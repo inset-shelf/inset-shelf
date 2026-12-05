@@ -1740,6 +1740,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** A choice in an item's menu. */
   const chooseForItem = (choice: ItemChoice): void => {
+    // Edit for the item being edited: its editor has the keyboard back, as the palette leaves it, and the edit goes on.
+    if (choice.kind === "edit" && choice.id === editingId) {
+      return;
+    }
+
     flushEdits();
 
     switch (choice.kind) {
