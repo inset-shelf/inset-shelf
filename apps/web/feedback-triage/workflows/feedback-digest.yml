@@ -57,8 +57,6 @@ jobs:
       issues: read
       # Pullfrog signs in to its own service with OIDC.
       id-token: write
-    outputs:
-      digest: ${{ steps.triage.outputs.result }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,6 +141,20 @@ jobs:
                 "noise": { "type": "array", "items": { "type": "string" } }
               }
             }
+      # Not a job output: GitHub drops job outputs that contain a value the run
+      # masks, and Pullfrog's masks match parts of the digest. Not an env var
+      # either: a large digest is over Linux's limit for one variable. The
+      # result is one line of JSON, so it can't end the quoted heredoc early.
+      - name: Save the agent's digest
+        run: |
+          cat > digest.json <<'INSET_DIGEST_END'
+          ${{ steps.triage.outputs.result }}
+          INSET_DIGEST_END
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest
+          path: digest.json
+          retention-days: 7
 
   post:
     needs: [fetch, triage]
@@ -161,10 +173,10 @@ jobs:
         with:
           name: work
           path: work/
-      - name: Save the agent's digest
-        run: printf '%s' "$DIGEST" > work/digest.json
-        env:
-          DIGEST: ${{ needs.triage.outputs.digest }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest
+          path: work/
       - name: Open the digest issue and mark entries in the inbox
         run: node scripts/post-digest.mjs
         env:
