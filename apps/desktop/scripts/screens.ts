@@ -21748,6 +21748,51 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // At the narrowest shelf the badge is only its dot and the chip its mark and count: the keyboard on either shows its name, as on Filter and ⋯.
+    check: async (page) => {
+      const field = await fieldAtWidth(page);
+
+      if (field.badge !== "dot" || field.label !== "2") {
+        return `at the narrowest shelf the badge must be its dot and the chip its count: ${JSON.stringify(field)}`;
+      }
+
+      const named = async (button: Locator) => {
+        await button.focus();
+
+        const tip = await page
+          .getByRole("tooltip")
+          .first()
+          .textContent({ timeout: 2000 })
+          .catch(() => null);
+
+        await button.blur();
+        await page.getByRole("tooltip").first().waitFor({ state: "hidden" });
+
+        return tip;
+      };
+
+      const badge = await named(
+        page.getByRole("button", { name: "What’s new in 0.2.0" })
+      );
+
+      const chip = await named(
+        page.getByRole("button", { name: "Show the 2 items from here" })
+      );
+
+      return badge === "What’s new in 0.2.0" &&
+        chip === "2 open items from GitHub · inset/shelf #482"
+        ? null
+        : `the keyboard on the badge and the chip must show their names: ${JSON.stringify({ badge, chip })}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-names",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
     // The narrowest shelf with the badge and the from-here chip: the badge keeps its dot, the chip its window mark and count.
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),

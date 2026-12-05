@@ -7,6 +7,11 @@ import type { ItemGroup, ItemId } from "@shared/shelf";
 import { useMemo, useState } from "react";
 
 import { InputGroupButton } from "@/components/ui/input-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { tooltipText, Truncated } from "@/shared/clamp";
 
 /** The search with `from:here` added, once. */
@@ -120,35 +125,39 @@ export const FromHereChip = ({
   const on = parseSearch(query).here;
 
   return (
-    <InputGroupButton
-      aria-label={`Show the ${count === 1 ? "item" : `${count} items`} from here`}
-      aria-pressed={on}
-      className="shrink-0"
-      onClick={() => {
-        onChange(on ? withoutFromHere(query) : withFromHere(query));
-      }}
-      size="xs"
-      title={hereText(here)}
-      variant={on ? "pressed" : "ghost"}
-    >
-      <HugeiconsIcon icon={AppWindowMacIcon} />
-      {/* On, the field says from:here once; the tinted chip marks it and × takes it off. */}
-      {on ? (
-        <HugeiconsIcon icon={Cancel01Icon} />
-      ) : (
-        <>
-          <span className="in-data-[chip-look=count]:hidden in-data-[chip-look=here]:hidden">
-            {count} from here
-          </span>
-          <span className="hidden in-data-[chip-look=here]:inline">
-            Here · {count}
-          </span>
-          <span className="hidden in-data-[chip-look=count]:inline">
-            {count}
-          </span>
-        </>
-      )}
-    </InputGroupButton>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <InputGroupButton
+          aria-label={`Show the ${count === 1 ? "item" : `${count} items`} from here`}
+          aria-pressed={on}
+          className="shrink-0"
+          onClick={() => {
+            onChange(on ? withoutFromHere(query) : withFromHere(query));
+          }}
+          size="xs"
+          variant={on ? "pressed" : "ghost"}
+        >
+          <HugeiconsIcon icon={AppWindowMacIcon} />
+          {/* On, the field says from:here once; the tinted chip marks it and × takes it off. */}
+          {on ? (
+            <HugeiconsIcon icon={Cancel01Icon} />
+          ) : (
+            <>
+              <span className="in-data-[chip-look=count]:hidden in-data-[chip-look=here]:hidden">
+                {count} from here
+              </span>
+              <span className="hidden in-data-[chip-look=here]:inline">
+                Here · {count}
+              </span>
+              <span className="hidden in-data-[chip-look=count]:inline">
+                {count}
+              </span>
+            </>
+          )}
+        </InputGroupButton>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{hereText(here)}</TooltipContent>
+    </Tooltip>
   );
 };
 
