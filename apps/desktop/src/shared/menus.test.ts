@@ -67,6 +67,7 @@ const openOf = (item: ShelfItem) =>
 describe(shelfMenu, () => {
   it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
+      "Command Palette",
       "New Section",
       "---",
       "Archive",
@@ -80,6 +81,7 @@ describe(shelfMenu, () => {
     const entries = shelfMenu({ floatOnTop: true });
 
     expect(labels(entries)).toStrictEqual([
+      "Command Palette",
       "New Section",
       "---",
       "Archive",
@@ -94,10 +96,42 @@ describe(shelfMenu, () => {
       "Help",
       "Send Feedback…",
     ]);
-    expect(entries[4]).toMatchObject({
+    expect(entries[5]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
+  });
+
+  it("opens the command palette with the user's keys, from the open menu too", () => {
+    for (const mac of [true, false]) {
+      const keys = {
+        ...resolveShortcuts({}, mac),
+        commandPalette: "Shift+CommandOrControl+K",
+      };
+
+      const entries = shelfMenu(null, keys);
+      const command = mac ? { metaKey: true } : { ctrlKey: true };
+
+      expect(entries[0]).toMatchObject({
+        accelerator: "Shift+CommandOrControl+K",
+        choice: { kind: "commandPalette" },
+      });
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("k", { ...command, shiftKey: true }),
+          mac
+        )
+      ).toStrictEqual({ kind: "commandPalette" });
+      expect(menuChoiceForKey(entries, press("k", command), mac)).toBeNull();
+    }
+
+    expect(
+      shelfMenu(null, {
+        ...resolveShortcuts({}, true),
+        commandPalette: null,
+      })[0]
+    ).not.toHaveProperty("accelerator");
   });
 
   it("opens the docs from Help on every system", () => {

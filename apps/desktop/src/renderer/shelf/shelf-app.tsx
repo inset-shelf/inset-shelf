@@ -20,6 +20,7 @@ import type {
 } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
 import { cameAsPicture, openTarget } from "@shared/entry";
+import type { ShortcutMap } from "@shared/keybindings";
 import type { MenuChoice } from "@shared/menus";
 import {
   countArchivedMatches,
@@ -39,8 +40,9 @@ import type {
 } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -76,6 +78,7 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
+import { CommandPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -89,17 +92,25 @@ import {
   useDoneMoves,
 } from "./done-row";
 import type { ListBefore, SectionRows } from "./done-row";
-import { liveEdits } from "./drafts";
+import { leaveWords, liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
 import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
-import { editorWithFocus } from "./markdown-field";
+import { editorWithFocus, focusKeepingCaret } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
+import type { PaletteChoice, PaletteContext } from "./palette";
+import { PALETTE_CLOSED, paletteStep } from "./palette-state";
+import type {
+  MenuReturn,
+  PaletteEvent,
+  PaletteOrigin,
+  PaletteState,
+} from "./palette-state";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
 import { endRowWatch, focusRow, focusRowLater } from "./row-look";
@@ -128,6 +139,7 @@ import { nextUndoSeq, useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
+import { useShortcuts } from "./use-shortcuts";
 import { hasWordsToCopy } from "./words-to-copy";
 
 const api = shelfBridge();
@@ -213,6 +225,73 @@ const reveal = (id: ItemId): void => {
       ?.scrollIntoView({ block: "nearest" });
   });
 };
+
+/** What the palette's actions depend on: the shelf, the user's keys, and the items in hand. */
+const paletteContext = (
+  view: ShelfView,
+  keys: ShortcutMap,
+  picked: readonly ShelfItem[],
+  selected: ShelfItem | undefined,
+  origin: PaletteOrigin,
+  details: ShelfItem | undefined
+): PaletteContext => ({
+  chatLookups: view.chatLookups ?? false,
+  composing: origin.composing,
+  details: details ?? null,
+  doc: view.doc,
+  editors: view.editors ?? CODE_EDITORS,
+  here: view.here?.ids ?? [],
+  keys,
+  mac: isMac,
+  picked,
+  selected: selected ?? null,
+  windowMenu: isMac
+    ? null
+    : {
+        feedbackCount: view.status.feedbackCount,
+        floatOnTop: view.status.floatOnTop,
+      },
+});
+
+/** The palette while it is open, on the items in hand; each opening mounts it anew. */
+const ShelfPalette = ({
+  details,
+  keys,
+  now,
+  onChoose,
+  onClose,
+  palette,
+  picked,
+  selected,
+  view,
+}: {
+  readonly details: ShelfItem | undefined;
+  readonly keys: ShortcutMap;
+  readonly now: Date;
+  readonly onChoose: (choice: PaletteChoice) => void;
+  readonly onClose: () => void;
+  readonly palette: PaletteState;
+  readonly picked: readonly ShelfItem[];
+  readonly selected: ShelfItem | undefined;
+  readonly view: ShelfView;
+}) =>
+  palette.origin === null ? null : (
+    <CommandPalette
+      context={paletteContext(
+        view,
+        keys,
+        picked,
+        selected,
+        palette.origin,
+        details
+      )}
+      home={view.home ?? null}
+      key={palette.turn}
+      now={now}
+      onChoose={onChoose}
+      onClose={onClose}
+    />
+  );
 
 /** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top, Help and Send Feedback. */
 type MainChoice = Extract<
@@ -699,12 +778,6 @@ const outlivesPicks = (
   menu?.target.kind === "items" &&
   menu.target.ids.some((id) => !picks.includes(id));
 
-/** Where focus goes back to when a menu closes: the button that opened it, else the item it belongs to. */
-interface MenuReturn {
-  readonly opener: HTMLElement | null;
-  readonly owner: ItemId | null;
-}
-
 /**
  * Puts focus back after a menu has gone, unless a choice or a click already
  * put it somewhere (an editor, details, the search field). The selected item
@@ -719,7 +792,7 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   }
 
   if (opener?.isConnected === true && opener.checkVisibility()) {
-    opener.focus({ preventScroll: true });
+    focusKeepingCaret(opener);
 
     return;
   }
@@ -730,6 +803,58 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   ) {
     focusRow(document.querySelector(`[data-item-id="${owner}"]`));
   }
+};
+
+/** Closes the palette at once, so focus is back where it opened before anything else runs. Only from handlers, never while rendering or opening. */
+const closeNow = (paletteEvent: (event: PaletteEvent) => void): void => {
+  flushSync(() => {
+    paletteEvent({ kind: "close" });
+  });
+};
+
+/**
+ * The palette's state. Closed, it gives focus back where it opened at once.
+ * The quit prompt closes it as it comes, and so does the window losing
+ * focus, as it does a menu: to the file dialog or the drawing main opens on
+ * their keys, or to another app.
+ */
+const usePalette = (quitAsked: boolean) => {
+  const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
+  const shownFrom = useRef<PaletteOrigin | null>(null);
+
+  if (quitAsked && palette.origin !== null) {
+    paletteEvent({ kind: "close" });
+  }
+
+  useEffect(() => {
+    const from = shownFrom.current;
+
+    shownFrom.current = palette.origin;
+
+    if (palette.origin === null && from !== null) {
+      returnFocus(from.returnTo);
+    }
+  }, [palette.origin]);
+
+  useEffect(() => {
+    const close = (): void => {
+      closeNow(paletteEvent);
+    };
+
+    window.addEventListener("blur", close);
+
+    return () => {
+      window.removeEventListener("blur", close);
+    };
+  }, []);
+
+  return {
+    closePalette: () => {
+      closeNow(paletteEvent);
+    },
+    palette,
+    paletteEvent,
+  };
 };
 
 /** Discard changes takes back what details could undo. */
@@ -768,6 +893,22 @@ const DetailsNotSaved = ({
     />
   );
 
+/**
+ * The item the search shows whatever it finds: the one being typed in,
+ * whose words may stop matching, or the one the palette went to as it ended
+ * that item's edit, until main's next view brings the words the edit left.
+ */
+const useKeptItem = (editingId: ItemId | null, items: readonly ShelfItem[]) => {
+  // As main showed it when the palette went to it.
+  const [landing, setLanding] = useState<ShelfItem | null>(null);
+
+  if (landing !== null && !items.includes(landing)) {
+    setLanding(null);
+  }
+
+  return { keptId: editingId ?? landing?.id ?? null, setLanding };
+};
+
 /** An item main brings into view, and how. */
 type Shown = Omit<NonNullable<ShelfView["focus"]>, "seq">;
 
@@ -777,10 +918,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const fromHere = useFromHere(view.here, query, setQuery);
   const now = useNow();
   const [editingId, setEditingId] = useState<ItemId | null>(null);
+  const { keptId, setLanding } = useKeptItem(editingId, doc.items);
 
-  // The item being typed in stays shown while its words stop matching the search.
   const groups = fromHere(
-    groupItems(doc, query, now, editingId, view.home ?? null)
+    groupItems(doc, query, now, keptId, view.home ?? null)
   );
 
   const { collapsed, setOpen } = useCollapsedSections();
@@ -1001,6 +1142,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const { closePalette, palette, paletteEvent } = usePalette(
+    status.quitPrompt !== null
+  );
+
+  const keys = useShortcuts();
+
   useSearchHighlight(listRef, query);
 
   const notSaved = new Map(view.notSaved.map((entry) => [entry.id, entry]));
@@ -1125,6 +1272,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A capture asks main to show its item. A screenshot's leaves open details as they are: its notice offers Show.
   if (focus !== null && focus.seq !== handledFocus) {
     setHandledFocus(focus.seq);
+    // An open palette would cover the item main brings forward.
+    paletteEvent({ kind: "close" });
 
     if (focus.keepDetails !== true || !inDetails) {
       showItem(focus);
@@ -1829,7 +1978,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
    * field, empty space, a section, the header's buttons) lets go of the open
    * item, the picks and any item being edited, so nothing there looks active.
    * A press on empty space while a menu is open only closes the menu, which
-   * gives focus back to its item (Round 4).
+   * gives focus back to its item (Round 4). ⋯ keeps them, so its Command
+   * Palette acts on them as ⌘K's does.
    */
   const onPanelPointerDown = (event: PointerEvent<HTMLElement>): void => {
     const { target } = event;
@@ -1839,7 +1989,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       !(target instanceof Element) ||
       // Menus and dialogs sit in portals, outside the panel.
       !event.currentTarget.contains(target) ||
-      target.closest("[data-item-id], [data-sonner-toaster]") !== null
+      target.closest(
+        "[data-item-id], [data-sonner-toaster], [data-keeps-selection]"
+      ) !== null
     ) {
       return;
     }
@@ -1878,6 +2030,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** A choice in an item's menu. */
   const chooseForItem = (choice: ItemChoice): void => {
+    // Edit for the item being edited: its editor has the keyboard back, as the palette leaves it, and the edit goes on.
+    if (choice.kind === "edit" && choice.id === editingId) {
+      return;
+    }
+
     flushEdits();
 
     switch (choice.kind) {
@@ -1949,6 +2106,110 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /**
+   * Where focus goes back when the palette closes. From a menu, it goes where
+   * the menu would give it back: an item's ⋯ or row, never the hidden anchor
+   * a right-click menu opens at, or the top ⋯.
+   */
+  const paletteReturn = (): MenuReturn => {
+    const active = document.activeElement;
+
+    if (
+      active instanceof HTMLElement &&
+      active.closest("[role=menu]") === null
+    ) {
+      return { opener: active, owner: null };
+    }
+
+    if (openMenu !== null) {
+      return menuReturn.current;
+    }
+
+    const topMenu = document.querySelector<HTMLElement>(
+      '[aria-haspopup="menu"][aria-expanded="true"]'
+    );
+
+    return topMenu === null
+      ? menuReturn.current
+      : { opener: topMenu, owner: null };
+  };
+
+  /** ⌘K or Command Palette in a menu: opens the palette, or closes it, but never over the shortcut sheet, a confirmation or the quit prompt. */
+  const togglePalette = (): void => {
+    if (sheetOpen || confirming !== null || status.quitPrompt !== null) {
+      return;
+    }
+
+    if (palette.origin !== null) {
+      closePalette();
+
+      return;
+    }
+
+    const origin: PaletteOrigin = {
+      composing: composerRef.current?.hasFocus() === true,
+      returnTo: paletteReturn(),
+    };
+
+    // Opening it in a sync flush would move focus before the editor it leaves has kept its caret.
+    paletteEvent({ kind: "toggle", origin });
+  };
+
+  /** Whether the search shows `item`. */
+  const searchShows = (item: ShelfItem): boolean =>
+    fromHere(
+      groupItems({ ...doc, items: [item] }, query, now, null, view.home ?? null)
+    ).some((group) => group.items.length > 0);
+
+  /** An item chosen in the palette: its section opens, a search that hides it clears, and the item opens in the list. */
+  const openFromPalette = (id: ItemId): void => {
+    const item = doc.items.find((candidate) => candidate.id === id);
+
+    if (item === undefined || isArchived(item)) {
+      return;
+    }
+
+    // The edit ends here, as ⌘↩ ends it. The chosen item is judged on the words its own edit left, which main may not have yet.
+    const left = editingId === null ? undefined : leaveWords(editingId);
+    const words = editingId === id ? left : undefined;
+
+    if (!searchShows(words === undefined ? item : { ...item, text: words })) {
+      setQuery("");
+    }
+
+    if (words !== undefined && words !== item.text) {
+      setLanding(item);
+    }
+
+    setOpen(item.sectionId, true);
+
+    // A checked item's row is under its Done row.
+    if (item.done) {
+      setDoneOpen(item.sectionId, true);
+    }
+
+    setEditingId(null);
+    setPicked([]);
+    setSelectedId(id);
+
+    // Closing details hands the keyboard to the chosen row itself: a handoff of its own would yield to theirs.
+    if (inDetails) {
+      details.close(id);
+    } else {
+      reveal(id);
+      focusRowLater(id);
+    }
+  };
+
+  /** A field for an item: on its details when they show, else its details open on it. */
+  const fieldFor = (id: ItemId, field: DetailField): void => {
+    if (detailsItem?.id === id) {
+      details.requestField(field);
+    } else {
+      openDetails(id, field);
+    }
+  };
+
   /** Of the items a menu was opened on, those still shown: it acts on nothing folded away since. */
   const shownOf = (list: readonly ItemId[]): readonly ItemId[] =>
     ids.filter((id) => list.includes(id));
@@ -2005,6 +2266,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "shortcuts": {
         setSheetOpen(true);
+        break;
+      }
+
+      case "commandPalette": {
+        togglePalette();
         break;
       }
 
@@ -2233,6 +2499,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "palette": {
+        togglePalette();
+        break;
+      }
+
       case "newNote": {
         closeDetails();
 
@@ -2270,6 +2541,56 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  const runPaletteChoice = (choice: PaletteChoice): void => {
+    if (choice.kind === "item") {
+      openFromPalette(choice.id);
+
+      return;
+    }
+
+    // An action is a key that acts on the row focus went back to, as a menu choice is: the row looks after the keyboard itself.
+    endRowWatch();
+
+    const { run } = choice;
+
+    switch (run.kind) {
+      case "menu": {
+        choose(run.choice);
+        break;
+      }
+
+      case "command": {
+        runCommand(run.command);
+        break;
+      }
+
+      case "main": {
+        api[run.call]();
+        break;
+      }
+
+      case "field": {
+        fieldFor(run.id, run.field);
+        break;
+      }
+
+      case "draftField": {
+        composerRef.current?.addField(run.field);
+        break;
+      }
+
+      case "linkWindow": {
+        flushEdits();
+        api.linkWindows(run.id);
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
+  };
+
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
@@ -2279,6 +2600,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     // Keep the menu open while an edit command goes to its colour field.
     if (!(EDITS.has(command.kind) && inMenuField())) {
       setOpenMenu(null);
+    }
+
+    // ⌘K toggles the palette and the open palette's field keeps its edits; any other command closes it first and runs from where it opened.
+    if (
+      command.kind !== "palette" &&
+      !(palette.origin !== null && EDITS.has(command.kind))
+    ) {
+      closePalette();
     }
 
     runCommand(command);
@@ -2630,6 +2959,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             onChoose={choose}
           >
             <HeaderButton
+              data-keeps-selection
               icon={MoreHorizontalIcon}
               label="More"
               {...coach("shelf-menu")}
@@ -2842,6 +3172,20 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         prompt={status.quitPrompt}
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
+      <ShelfPalette
+        details={detailsItem}
+        keys={keys}
+        now={now}
+        onChoose={(choice) => {
+          closePalette();
+          runPaletteChoice(choice);
+        }}
+        onClose={closePalette}
+        palette={palette}
+        picked={pickedItems}
+        selected={selected}
+        view={view}
+      />
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />

@@ -127,6 +127,10 @@ export const useDetails = ({
         // Back on the row itself, so Return opens details and Space checks off again; on the search when an edit took the row out of its results.
         const row = document.querySelector(`[data-item-id="${to ?? id}"]`);
 
+        if (to !== undefined) {
+          row?.scrollIntoView({ block: "nearest" });
+        }
+
         if (
           to === undefined ||
           row?.contains(document.activeElement) !== true

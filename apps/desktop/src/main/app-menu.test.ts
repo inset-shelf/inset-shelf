@@ -36,6 +36,7 @@ const actions: AppMenuActions = {
   showShortcuts: vi.fn<() => void>(),
   selectAll: vi.fn<() => void>(),
   find: vi.fn<() => void>(),
+  commandPalette: vi.fn<() => void>(),
   item: vi.fn<(action: string) => void>(),
   newNote: vi.fn<() => void>(),
   newDrawing: vi.fn<() => void>(),
