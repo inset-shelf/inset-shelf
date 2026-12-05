@@ -1553,6 +1553,12 @@ const RowView = (props: RowViewProps) => {
         className="mt-0.5"
         data-row-check
         onCheckedChange={props.onToggle}
+        // The second click of a double-click lands on whatever moved under the pointer once the first checked an item off: it checks nothing off.
+        onClick={(event) => {
+          if (event.detail > 1) {
+            event.preventDefault();
+          }
+        }}
         {...coach("item-check")}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">

@@ -153,6 +153,13 @@ export const useShelfKeys = (
       return;
     }
 
+    // Space held down checks off one item, not each one the selection moves on to.
+    if (event.repeat && event.key === " ") {
+      event.preventDefault();
+
+      return;
+    }
+
     // A printable key goes on into the note field, which takes focus first.
     if (inDetails || action !== actions.startNote) {
       event.preventDefault();
