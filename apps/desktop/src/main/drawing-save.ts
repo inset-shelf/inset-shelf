@@ -583,11 +583,13 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
 
   /**
    * Marks that went to an item of their own, new or annotated, bring it into
-   * view, except on the screenshot card's item, which main announces. Marks
-   * on an attachment leave the shelf where the user was: in the details the
-   * picture was opened from, or on the list.
+   * view, except on the screenshot card's item, which main announces, and on
+   * one Copy and Save checked off, which folds away with its Undo and leaves
+   * the shelf's keyboard where it is. Marks on an attachment leave the shelf
+   * where the user was: in the details the picture was opened from, or on
+   * the list.
    */
-  const landed = (put: Put): void => {
+  const landed = (put: Put, checkedOff: readonly ItemId[]): void => {
     deps.added(put.placed.id, put.via);
 
     if (put.lands !== "row") {
@@ -596,7 +598,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
 
     if (put.shot) {
       deps.shotSaved(put.placed.id);
-    } else {
+    } else if (!checkedOff.includes(put.placed.id)) {
       deps.focus(put.placed.id);
     }
   };
@@ -613,10 +615,10 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
   };
 
   /** Save or Retry closes the window on the marks: the save announces the screenshot's item itself, so the window's hide doesn't. */
-  const closeOn = (put: Put): void => {
+  const closeOn = (put: Put, checkedOff: readonly ItemId[]): void => {
     unannounced = null;
     deps.close();
-    landed(put);
+    landed(put, checkedOff);
   };
 
   /** The user's own Save: the window closes at once; a copy waits for its own save. */
@@ -638,11 +640,14 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
       }
     }
 
-    closeOn(put);
+    const checkedOff =
+      copied !== null && "completed" in copied ? copied.completed : [];
+
+    closeOn(put, checkedOff);
     deps.show(copied, saving);
 
-    if (copied !== null && "completed" in copied) {
-      deps.checkedOff(copied.completed);
+    if (checkedOff.length > 0) {
+      deps.checkedOff(checkedOff);
     }
 
     return { ok: true };
@@ -669,7 +674,7 @@ export const createDrawingSaves = (deps: DrawingSaveDeps): DrawingSaves => {
       return written;
     }
 
-    closeOn(put);
+    closeOn(put, []);
 
     return { ok: true };
   };
