@@ -4516,8 +4516,8 @@ const start = async (): Promise<void> => {
       const sectionId = noteSectionId(section);
 
       const id = controller.apply({
-        // The chip's ✕ saves the selection without where it came from.
-        context: keepSource ? selection.context : null,
+        // The chip's ✕ saves the selection without where it came from, also when it was removed before a screenshot.
+        context: keepSource ? pendingCapture.source : null,
         description: mergeDescription(text, description ?? ""),
         html: selection.html,
         sectionId,

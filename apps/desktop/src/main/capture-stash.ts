@@ -109,6 +109,11 @@ export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => {
     draft = { ...draft, attachments: stash.attachments };
   }
 
+  // A chip removed before the action stays removed.
+  if (stash.source === null) {
+    draft = { ...draft, keepSource: false };
+  }
+
   return stash.section === undefined
     ? draft
     : { ...draft, section: stash.section };

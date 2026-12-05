@@ -217,3 +217,13 @@ describe("a stash put aside again after a screenshot", () => {
     });
   });
 });
+
+describe("a stash whose source chip was removed", () => {
+  it("gives the page back the removal", () => {
+    expect(stashedDraft({ ...waiting, source: null })).toStrictEqual({
+      details: { description: "Older" },
+      keepSource: false,
+      text: "Older note",
+    });
+  });
+});
