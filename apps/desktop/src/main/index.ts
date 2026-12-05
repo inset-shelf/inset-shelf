@@ -180,7 +180,7 @@ import {
   createShotStaging,
   exportImage,
 } from "./exports";
-import { feedbackUrl } from "./feedback-link";
+import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
 import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
@@ -311,18 +311,17 @@ const openHelp = (): void => {
   void shell.openExternal(HELP_URL);
 };
 
-/** Send Feedback…: the feedback page in the browser, with the version, OS, channel and notes filled in. */
-const openFeedback = (channel: UpdateChannel, notes: string): void => {
-  void shell.openExternal(
-    feedbackUrl({
-      channel,
-      notes,
-      platform: process.platform,
-      systemVersion: process.getSystemVersion(),
-      version: app.getVersion(),
-    })
-  );
-};
+/** What Send Feedback… tells the page about the app, and nothing from the shelf. */
+const feedbackContext = (channel: UpdateChannel) => ({
+  channel,
+  platform: process.platform,
+  systemVersion: process.getSystemVersion(),
+  version: app.getVersion(),
+});
+
+/** Why Save Feedback refuses a note with pictures: the form takes words only. */
+const PICTURES_NOT_FEEDBACK =
+  "Pictures can’t go with feedback. Remove them, or save the note to a section.";
 
 const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
@@ -1156,28 +1155,62 @@ const start = async (): Promise<void> => {
     url: pageUrl("toast"),
   });
 
-  /** Send Feedback…: the waiting "#feedback" notes go into the form, which the person sends. */
+  /**
+   * Send Feedback…: the waiting "#feedback" notes that fit in one link go into
+   * the form, which the person sends. They count as sent only once the browser
+   * has opened; the rest wait for the next Send.
+   */
   const sendFeedback = (): void => {
     void (async () => {
-      const notes = await feedback.takeBatch().catch(() => "");
+      const context = feedbackContext(updateChannel());
+      const batch = feedback.nextBatch(fitsFeedbackUrl(context));
 
-      openFeedback(updateChannel(), notes);
+      try {
+        await shell.openExternal(
+          feedbackUrl({ ...context, notes: batch.text })
+        );
+      } catch (error) {
+        logRejected("sendFeedback", String(error));
+        toast.send({
+          title:
+            "The feedback page could not open. Your notes are still waiting.",
+          tone: "failed",
+          type: "notified",
+        });
+
+        return;
+      }
+
+      try {
+        await feedback.markSent(batch);
+      } catch (error) {
+        // The form has them; at worst they show again at the next Send.
+        logRejected("sendFeedback", String(error));
+      }
+
       controller.setStatus({ feedbackCount: feedback.pending().length });
     })();
   };
 
   /**
-   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Pictures
-   * can't go through the form, so they stay behind.
+   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Returns why
+   * it couldn't, or null once it is kept.
    */
-  const saveFeedback = async (text: string): Promise<boolean> => {
+  const saveFeedback = async (text: string): Promise<string | null> => {
     const note = text.trim();
 
     if (note === "") {
-      return false;
+      return "Write a few words to send as feedback.";
     }
 
-    await feedback.add(note.slice(0, 10_000));
+    try {
+      await feedback.add(note.slice(0, 10_000));
+    } catch (error) {
+      logRejected("saveFeedback", String(error));
+
+      return "The feedback could not be saved. Try again.";
+    }
+
     controller.setStatus({ feedbackCount: feedback.pending().length });
     toast.send({
       item: null,
@@ -1186,7 +1219,7 @@ const start = async (): Promise<void> => {
       type: "notified",
     });
 
-    return true;
+    return null;
   };
 
   // Bound once the settings server exists.
@@ -3970,13 +4003,19 @@ const start = async (): Promise<void> => {
         steps,
         text,
       }): Promise<NoteResult> => {
-        const shots = shelfShots.take(waiting);
-
         if (isFeedbackPick(section)) {
-          return (await saveFeedback(text))
+          if (waiting.length > 0) {
+            return { message: PICTURES_NOT_FEEDBACK, ok: false };
+          }
+
+          const problem = await saveFeedback(text);
+
+          return problem === null
             ? { feedback: true, ok: true }
-            : { message: "Write a few words to send as feedback.", ok: false };
+            : { message: problem, ok: false };
         }
+
+        const shots = shelfShots.take(waiting);
 
         const sectionId = noteSectionId(section);
 
@@ -4314,14 +4353,18 @@ const start = async (): Promise<void> => {
     const selection = pendingCapture.selection?.text ?? "";
     const words = text.trim() === "" && keepSelection ? selection : text;
 
-    if (words.trim() === "") {
-      return { message: "Write a few words to send as feedback.", ok: false };
+    if (waiting.length > 0) {
+      return { message: PICTURES_NOT_FEEDBACK, ok: false };
     }
 
-    captureShots.take(waiting);
+    const problem = await saveFeedback(words);
+
+    if (problem !== null) {
+      return { message: problem, ok: false };
+    }
+
     endCapture();
     captureWindow.hide({ returnFocus: true });
-    await saveFeedback(words);
 
     return { ok: true };
   };

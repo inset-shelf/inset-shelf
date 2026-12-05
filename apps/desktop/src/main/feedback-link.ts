@@ -35,9 +35,24 @@ export const feedbackUrl = (context: FeedbackContext): string => {
   );
   url.searchParams.set("channel", context.channel);
 
+  // The notes go after "#": browsers never send that part to a server, so
+  // they reach the Inset team only when the person presses Send on the page.
   if (context.notes !== undefined && context.notes !== "") {
-    url.searchParams.set("notes", context.notes);
+    url.hash = new URLSearchParams({ notes: context.notes }).toString();
   }
 
   return url.toString();
 };
+
+/**
+ * The longest link Send Feedback… opens: Windows hands at most about 2,080
+ * characters to the browser, so the notes that would go past this wait for
+ * the next Send.
+ */
+export const FEEDBACK_URL_LIMIT = 2000;
+
+/** Whether these notes still fit in the link with this context. */
+export const fitsFeedbackUrl =
+  (context: Omit<FeedbackContext, "notes">) =>
+  (notes: string): boolean =>
+    feedbackUrl({ ...context, notes }).length <= FEEDBACK_URL_LIMIT;

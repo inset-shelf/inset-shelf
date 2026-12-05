@@ -47,11 +47,27 @@ declare global {
 /** Send Feedback's link, read once the page is in the browser. */
 let link: FeedbackLink | null = null;
 
-/** Send Feedback's link, read once: the address doesn't change while the page is open. */
+/**
+ * Send Feedback's link, read once. The app's version, OS and channel come in
+ * the query; the person's notes come after "#", which browsers never send to
+ * a server, and are taken out of the address bar as soon as they are read.
+ */
 const readLink = (): FeedbackLink => {
-  link ??= FeedbackLinkSchema.parse(
-    Object.fromEntries(new URLSearchParams(window.location.search))
-  );
+  if (link !== null) {
+    return link;
+  }
+
+  const { hash, pathname, search } = window.location;
+  const fragment = new URLSearchParams(hash.replace(/^#/u, ""));
+
+  link = FeedbackLinkSchema.parse({
+    ...Object.fromEntries(new URLSearchParams(search)),
+    notes: fragment.get("notes") ?? undefined,
+  });
+
+  if (hash !== "") {
+    window.history.replaceState(window.history.state, "", pathname + search);
+  }
 
   return link;
 };

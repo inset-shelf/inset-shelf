@@ -224,11 +224,13 @@ const Privacy = () => (
       <li>
         <strong>Send Feedback.</strong> Opens the{" "}
         <a href="#feedback">feedback page</a> in your browser with the app’s
-        version, your system’s version, your update channel and the notes you
-        marked <code>#feedback</code> in its address. Those notes are kept in{" "}
-        <code>feedback.json</code> next to the shelf, also after they were put
-        into the form. The app sends nothing itself; the page sends your
-        feedback only when you press Send Feedback there.
+        version, your system’s version and your update channel in its address.
+        The notes you marked <code>#feedback</code> go after the <code>#</code>{" "}
+        in that address, a part your browser never sends to a server; the page
+        fills them into the form and removes them from the address. Those notes
+        are kept in <code>feedback.json</code> next to the shelf, also after
+        they were put into the form. The app sends nothing itself; the page
+        sends your feedback only when you press Send Feedback there.
       </li>
     </ul>
 

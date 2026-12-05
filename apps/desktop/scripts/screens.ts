@@ -23606,6 +23606,39 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
+      // "#f" with a Finance section: the section stays the first choice, and Add as Feedback follows it.
+      await page.keyboard.type("Pay rent #f");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+
+      const names = await page
+        .getByRole("group", { name: "Section suggestions" })
+        .getByRole("button")
+        .allTextContents();
+
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Finance" })
+        .waitFor();
+
+      return names[0] === "Finance" && names[1]?.startsWith("Add as Feedback")
+        ? null
+        : `“#f” must list Finance before Add as Feedback and pick it on ↩ (${JSON.stringify(names)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        activeSectionId: INBOX,
+        sections: [
+          { id: INBOX, name: "Inbox" },
+          { id: uuid(1001), name: "Finance" },
+        ],
+      },
+    },
+    name: "capture-hash-feedback-after-section",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
       // A "#" that matches no section closes at the space and stays in the words.
       await page.keyboard.type("#123 fails on Safari");
 

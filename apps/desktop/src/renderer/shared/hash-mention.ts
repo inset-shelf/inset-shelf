@@ -17,15 +17,22 @@ export interface HashSuggestions {
     readonly section: SectionSummary;
   }[];
   readonly create: boolean;
-  /** "#f…" on its way to "#feedback": Add as Feedback, first in the list. */
+  /**
+   * "#f…" on its way to "#feedback": Add as Feedback, after the sections that
+   * match, so "#f" then Return still picks a section such as Finance.
+   */
   readonly feedback: boolean;
 }
 
-/** How many choices the list shows: Add as Feedback, the sections, then Create. */
+/** How many choices the list shows: the sections, Add as Feedback, then Create. */
 export const optionCount = (suggestions: HashSuggestions): number =>
-  (suggestions.feedback ? 1 : 0) +
   suggestions.rows.length +
+  (suggestions.feedback ? 1 : 0) +
   (suggestions.create ? 1 : 0);
+
+/** Where Add as Feedback sits in the list: right after the sections. */
+export const feedbackIndex = (suggestions: HashSuggestions): number =>
+  suggestions.rows.length;
 
 /** What the choice at `index` is, in the order the list shows them. */
 export const optionAt = (
@@ -36,19 +43,17 @@ export const optionAt = (
   | { readonly kind: "section"; readonly section: SectionSummary }
   | { readonly kind: "create" }
   | null => {
-  const offset = suggestions.feedback ? 1 : 0;
-
-  if (suggestions.feedback && index === 0) {
-    return { kind: "feedback" };
-  }
-
-  const row = suggestions.rows[index - offset];
+  const row = suggestions.rows[index];
 
   if (row !== undefined) {
     return { kind: "section", section: row.section };
   }
 
-  return suggestions.create && index === offset + suggestions.rows.length
+  if (suggestions.feedback && index === feedbackIndex(suggestions)) {
+    return { kind: "feedback" };
+  }
+
+  return suggestions.create && index === optionCount(suggestions) - 1
     ? { kind: "create" }
     : null;
 };

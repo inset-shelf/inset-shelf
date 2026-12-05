@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { feedbackUrl } from "./feedback-link";
+import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
 
 describe(feedbackUrl, () => {
   it("fills in the version, the OS and the channel", () => {
@@ -16,7 +16,7 @@ describe(feedbackUrl, () => {
     );
   });
 
-  it("adds the feedback notes when there are some", () => {
+  it("puts the feedback notes after #, where no server sees them", () => {
     const url = new URL(
       feedbackUrl({
         channel: "stable",
@@ -27,7 +27,10 @@ describe(feedbackUrl, () => {
       })
     );
 
-    expect(url.searchParams.get("notes")).toBe("Slow capture\n\nLove it");
+    expect(url.searchParams.has("notes")).toBeFalsy();
+    expect(new URLSearchParams(url.hash.slice(1)).get("notes")).toBe(
+      "Slow capture\n\nLove it"
+    );
     expect(
       new URL(
         feedbackUrl({
@@ -37,8 +40,23 @@ describe(feedbackUrl, () => {
           systemVersion: "15.2",
           version: "0.5.0",
         })
-      ).searchParams.has("notes")
-    ).toBeFalsy();
+      ).hash
+    ).toBe("");
+  });
+
+  it("keeps the link short enough for Windows", () => {
+    const fits = fitsFeedbackUrl({
+      channel: "stable",
+      platform: "win32",
+      systemVersion: "10.0.26100",
+      version: "0.5.0",
+    });
+
+    expect([
+      fits("short"),
+      fits("ä".repeat(400)),
+      fits("x".repeat(2000)),
+    ]).toStrictEqual([true, false, false]);
   });
 
   it("names Windows", () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { feedbackBatch, isFeedbackQuery, sendFeedbackLabel } from "./feedback";
+import {
+  feedbackBatch,
+  isFeedbackQuery,
+  NO_BATCH,
+  sendFeedbackLabel,
+} from "./feedback";
 
 const note = (id: string, text: string) => ({
   createdAt: "2026-12-05T15:00:00.000Z",
@@ -31,24 +36,33 @@ describe(sendFeedbackLabel, () => {
   });
 });
 
+const upTo =
+  (limit: number) =>
+  (text: string): boolean =>
+    text.length <= limit;
+
 describe(feedbackBatch, () => {
   it("joins the notes that fit, oldest first", () => {
     expect(
       feedbackBatch(
         [note("a", " one "), note("b", "two"), note("c", "three")],
-        10
+        upTo(10)
       )
-    ).toStrictEqual({ ids: ["a", "b"], text: "one\n\ntwo" });
+    ).toStrictEqual({ ids: ["a", "b"], rest: "", text: "one\n\ntwo" });
   });
 
-  it("cuts a single note that is too long", () => {
-    expect(feedbackBatch([note("a", "abcdef")], 3)).toStrictEqual({
+  it("cuts a single note that is too long and keeps the rest", () => {
+    expect(feedbackBatch([note("a", "abc def")], upTo(4))).toStrictEqual({
       ids: ["a"],
-      text: "abc",
+      rest: "def",
+      text: "abc ",
     });
   });
 
-  it("sends nothing when nothing waits", () => {
-    expect(feedbackBatch([])).toStrictEqual({ ids: [], text: "" });
+  it("sends nothing when nothing waits or nothing fits", () => {
+    expect([
+      feedbackBatch([], upTo(10)),
+      feedbackBatch([note("a", "abc")], upTo(0)),
+    ]).toStrictEqual([NO_BATCH, NO_BATCH]);
   });
 });

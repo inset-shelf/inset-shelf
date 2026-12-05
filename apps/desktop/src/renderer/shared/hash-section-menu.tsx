@@ -16,6 +16,7 @@ import { PopoverContent } from "@/components/ui/popover";
 import {
   findHashMention,
   hashSuggestions,
+  feedbackIndex,
   optionAt,
   optionCount,
   stripHashMention,
@@ -123,23 +124,59 @@ export const HashSectionPopoverContent = ({
     {suggestions === null ? null : (
       <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">
         <legend className="sr-only">Section suggestions</legend>
-        {suggestions.feedback ? (
+        {suggestions.rows.map(({ section }, position) => (
           <button
-            aria-current={highlight === 0 ? "true" : undefined}
+            aria-current={position === highlight ? "true" : undefined}
             className={cn(
-              "flex w-full cursor-default items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              highlight === 0 && "bg-accent text-accent-foreground"
+              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+              position === highlight && "bg-accent text-accent-foreground"
             )}
+            key={section.id}
             onClick={() => {
-              onPick(0);
+              onPick(position);
             }}
             onMouseDown={(event) => {
               event.preventDefault();
             }}
             onMouseMove={() => {
-              onHighlight(0);
+              onHighlight(position);
             }}
-            ref={highlight === 0 ? scrollOptionIntoView : undefined}
+            ref={position === highlight ? scrollOptionIntoView : undefined}
+            tabIndex={-1}
+            type="button"
+          >
+            <span className="flex size-4 shrink-0 items-center justify-center">
+              {section.id === activeSectionId ? (
+                <HugeiconsIcon icon={Tick02Icon} />
+              ) : null}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{section.name}</span>
+          </button>
+        ))}
+        {suggestions.feedback ? (
+          <button
+            aria-current={
+              highlight === feedbackIndex(suggestions) ? "true" : undefined
+            }
+            className={cn(
+              "flex w-full cursor-default items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm",
+              highlight === feedbackIndex(suggestions) &&
+                "bg-accent text-accent-foreground"
+            )}
+            onClick={() => {
+              onPick(feedbackIndex(suggestions));
+            }}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onMouseMove={() => {
+              onHighlight(feedbackIndex(suggestions));
+            }}
+            ref={
+              highlight === feedbackIndex(suggestions)
+                ? scrollOptionIntoView
+                : undefined
+            }
             tabIndex={-1}
             type="button"
           >
@@ -154,39 +191,6 @@ export const HashSectionPopoverContent = ({
             </span>
           </button>
         ) : null}
-        {suggestions.rows.map(({ section }, row) => {
-          const position = row + (suggestions.feedback ? 1 : 0);
-
-          return (
-            <button
-              aria-current={position === highlight ? "true" : undefined}
-              className={cn(
-                "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-                position === highlight && "bg-accent text-accent-foreground"
-              )}
-              key={section.id}
-              onClick={() => {
-                onPick(position);
-              }}
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              onMouseMove={() => {
-                onHighlight(position);
-              }}
-              ref={position === highlight ? scrollOptionIntoView : undefined}
-              tabIndex={-1}
-              type="button"
-            >
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                {section.id === activeSectionId ? (
-                  <HugeiconsIcon icon={Tick02Icon} />
-                ) : null}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{section.name}</span>
-            </button>
-          );
-        })}
         {suggestions.create ? (
           <button
             aria-current={

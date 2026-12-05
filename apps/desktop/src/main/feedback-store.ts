@@ -6,21 +6,27 @@ import {
   feedbackBatch,
   FeedbackFileSchema,
 } from "@shared/feedback";
-import type { FeedbackFile, FeedbackNote } from "@shared/feedback";
+import type {
+  FeedbackBatch,
+  FeedbackFile,
+  FeedbackNote,
+} from "@shared/feedback";
 
 import type { StoreFs } from "./shelf-store";
 
 export interface FeedbackStore {
   /** Notes waiting for Send Feedback…, oldest first. */
   readonly pending: () => readonly FeedbackNote[];
-  /** Keeps a "#feedback" note until it is sent. */
+  /** Keeps a "#feedback" note until it is sent; rejects when the file can't be written. */
   readonly add: (text: string) => Promise<void>;
+  /** The waiting notes that fit in one link; nothing changes until markSent. */
+  readonly nextBatch: (fits: (text: string) => boolean) => FeedbackBatch;
   /**
-   * The notes that fit in one link, moved to sent: Send Feedback… opens the
-   * form with them and the person presses Send there. Sent notes stay in the
-   * file, so nothing written is lost.
+   * Moves a batch to sent once the form has opened with it. Sent notes stay in
+   * the file, so nothing written is lost; what didn't fit of a cut note keeps
+   * waiting.
    */
-  readonly takeBatch: () => Promise<string>;
+  readonly markSent: (batch: FeedbackBatch) => Promise<void>;
 }
 
 const readFeedback = (text: string | null): FeedbackFile => {
@@ -47,57 +53,70 @@ export const openFeedbackStore = async (
 
   let feedback = readFeedback(await fs.readFile(file).catch((): null => null));
 
-  // Writes run one after another, so the file always ends with the last change.
+  // Changes run one after another, and each one counts only once its file is
+  // written: a failed write leaves the notes as they were.
   let queue: Promise<unknown> = Promise.resolve();
 
-  const save = async (): Promise<void> => {
-    const text = `${JSON.stringify(feedback, null, 2)}\n`;
+  const change = async (
+    update: (current: FeedbackFile) => FeedbackFile
+  ): Promise<void> => {
     const before = queue;
 
-    const write = (async () => {
+    const run = (async () => {
       await before;
-      await fs.writeAtomic(file, text);
+
+      const changed = update(feedback);
+
+      await fs.writeAtomic(file, `${JSON.stringify(changed, null, 2)}\n`);
+      feedback = changed;
     })();
 
-    queue = write.catch((): void => undefined);
-    await write;
+    queue = run.catch((): void => undefined);
+    await run;
   };
 
   return {
     add: async (text) => {
-      feedback = {
-        ...feedback,
-        pending: [
-          ...feedback.pending,
-          { createdAt: now().toISOString(), id: randomUUID(), text },
-        ],
-      };
-      await save();
-    },
-    pending: () => feedback.pending,
-    takeBatch: async () => {
-      const batch = feedbackBatch(feedback.pending);
+      const note = { createdAt: now().toISOString(), id: randomUUID(), text };
 
+      await change((current) => ({
+        ...current,
+        pending: [...current.pending, note],
+      }));
+    },
+    markSent: async (batch) => {
       if (batch.ids.length === 0) {
-        return "";
+        return;
       }
 
       const sentAt = now().toISOString();
+      const cut = batch.rest === "" ? null : batch.ids.at(-1);
 
-      feedback = {
-        pending: feedback.pending.filter(
-          (note) => !batch.ids.includes(note.id)
-        ),
-        sent: [
-          ...feedback.sent,
-          ...feedback.pending
-            .filter((note) => batch.ids.includes(note.id))
-            .map((note) => ({ ...note, sentAt })),
-        ],
-      };
-      await save();
+      await change((current) => {
+        const taken = current.pending.filter((note) =>
+          batch.ids.includes(note.id)
+        );
 
-      return batch.text;
+        return {
+          pending: current.pending.flatMap((note) => {
+            if (note.id === cut) {
+              return [{ ...note, text: batch.rest }];
+            }
+
+            return batch.ids.includes(note.id) ? [] : [note];
+          }),
+          sent: [
+            ...current.sent,
+            ...taken.map((note) => ({
+              ...note,
+              sentAt,
+              text: note.id === cut ? batch.text : note.text,
+            })),
+          ],
+        };
+      });
     },
+    nextBatch: (fits) => feedbackBatch(feedback.pending, fits),
+    pending: () => feedback.pending,
   };
 };

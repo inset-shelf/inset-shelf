@@ -124,7 +124,7 @@ describe(stripHashMention, () => {
 });
 
 describe("Add as Feedback", () => {
-  it("is offered first while the word is on its way to feedback", () => {
+  it("is the first choice while no section matches", () => {
     const result = hashSuggestions("Slow capture #fe", sections, true, true);
 
     expect(result?.feedback).toBeTruthy();
@@ -146,11 +146,15 @@ describe("Add as Feedback", () => {
     ).toBeFalsy();
   });
 
-  it("counts the feedback row ahead of the sections", () => {
-    const result = hashSuggestions("#f", [...sections], true, true);
+  it("comes after the sections that match, so #f still picks Finance", () => {
+    const finance = section("Finance");
+    const result = hashSuggestions("#f", [...sections, finance], true, true);
 
-    expect(result === null ? null : optionAt(result, 1)).not.toStrictEqual({
-      kind: "feedback",
-    });
+    expect(
+      result === null ? null : [optionAt(result, 0), optionAt(result, 1)]
+    ).toStrictEqual([
+      { kind: "section", section: finance },
+      { kind: "feedback" },
+    ]);
   });
 });

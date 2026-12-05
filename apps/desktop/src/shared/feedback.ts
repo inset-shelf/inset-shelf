@@ -44,40 +44,80 @@ export type FeedbackFile = z.infer<typeof FeedbackFileSchema>;
 
 export const EMPTY_FEEDBACK: FeedbackFile = { pending: [], sent: [] };
 
-/** How much text one Send puts in the form's link; the rest waits for the next Send. */
-export const FEEDBACK_LINK_CHARS = 6000;
-
 const SEPARATOR = "\n\n";
 
 /**
- * The waiting notes that fit in one link, oldest first, joined for the form's
- * text field. A single note longer than the limit is cut to fit.
+ * The waiting notes that go into one link, oldest first, joined for the form's
+ * text field. `rest` is what didn't fit of a single note too long for the
+ * link; it stays waiting for the next Send.
  */
 export interface FeedbackBatch {
   readonly text: string;
   readonly ids: readonly string[];
+  readonly rest: string;
 }
 
+export const NO_BATCH: FeedbackBatch = { ids: [], rest: "", text: "" };
+
+/** The longest start of `text` that still fits, found by halving. */
+const longestFit = (text: string, fits: (text: string) => boolean): number => {
+  let low = 0;
+  let high = text.length;
+
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+
+    if (fits(text.slice(0, middle))) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+
+  return low;
+};
+
+/**
+ * `fits` says whether a text still fits the link: on Windows a link opened in
+ * the browser must stay under about 2,000 characters once encoded.
+ */
 export const feedbackBatch = (
   pending: readonly FeedbackNote[],
-  limit: number = FEEDBACK_LINK_CHARS
+  fits: (text: string) => boolean
 ): FeedbackBatch => {
-  const parts: string[] = [];
-  const ids: string[] = [];
-  let used = 0;
+  const [first, ...others] = pending;
 
-  for (const note of pending) {
-    const text = note.text.trim();
-    const extra = (parts.length === 0 ? 0 : SEPARATOR.length) + text.length;
+  if (first === undefined) {
+    return NO_BATCH;
+  }
 
-    if (parts.length > 0 && used + extra > limit) {
+  const head = first.text.trim();
+
+  if (!fits(head)) {
+    const cut = longestFit(head, fits);
+
+    return cut === 0
+      ? NO_BATCH
+      : {
+          ids: [first.id],
+          rest: head.slice(cut).trim(),
+          text: head.slice(0, cut),
+        };
+  }
+
+  const ids = [first.id];
+  let text = head;
+
+  for (const note of others) {
+    const next = `${text}${SEPARATOR}${note.text.trim()}`;
+
+    if (!fits(next)) {
       break;
     }
 
-    parts.push(parts.length === 0 ? text.slice(0, limit) : text);
     ids.push(note.id);
-    used += extra;
+    text = next;
   }
 
-  return { ids, text: parts.join(SEPARATOR) };
+  return { ids, rest: "", text };
 };
