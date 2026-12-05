@@ -2019,7 +2019,7 @@ const palettePickedOneCheck =
       : `${label} on the picked item opened details on ${opened}`;
   };
 
-/** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit. */
+/** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit, for the very next key. */
 const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
   await editRow(page, ENTRY_A);
   await page.keyboard.press("ArrowLeft");
@@ -2034,6 +2034,7 @@ const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
 
   await openPalette(page);
   await page.keyboard.press("Escape");
+  await page.keyboard.type("Z");
   await paletteClosed(page);
 
   if (
@@ -2043,8 +2044,6 @@ const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
   ) {
     return "the item's editor closed while the palette was open";
   }
-
-  await page.keyboard.type("Z");
 
   const after = await words();
   const want = `${before.slice(0, -2)}Z${before.slice(-2)}`;

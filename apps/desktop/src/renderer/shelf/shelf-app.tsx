@@ -91,7 +91,7 @@ import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
 import { lookAt } from "./made-items";
-import { editorWithFocus } from "./markdown-field";
+import { editorWithFocus, focusKeepingCaret } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
@@ -699,7 +699,7 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   }
 
   if (opener?.isConnected === true && opener.checkVisibility()) {
-    opener.focus({ preventScroll: true });
+    focusKeepingCaret(opener);
 
     return;
   }
