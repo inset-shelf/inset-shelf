@@ -18226,6 +18226,69 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     name: "shelf-done-space-held-last",
     page: "shelf",
   },
+  {
+    // Space held, then ↓ while it is still down: its repeats check off nothing more, not the row ↓ opened.
+    act: async (page) => {
+      await select(page, 12);
+      await page.keyboard.down(" ");
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(100);
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.down(" ");
+      await page.keyboard.down(" ");
+      await page.keyboard.up(" ");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(12), type: "toggleDone" }])
+        ? null
+        : `holding Space across ↓ sent ${JSON.stringify(ops)}; it should check off only the item it began on`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-space-held-arrow",
+    page: "shelf",
+  },
+  {
+    // A new drawing's view and its check-off reach the shelf before it has drawn the drawing's item: the check-off still offers Undo.
+    act: async (page) => {
+      const view = shelfView();
+
+      const drawn = ITEMS.flatMap((each) =>
+        each.id === uuid(12) ? [{ ...each, done: true, id: uuid(90) }] : []
+      );
+
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({
+          ...view,
+          doc: { ...view.doc, items: [...view.doc.items, ...drawn] },
+        })}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(90)])});`
+      );
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const undo = page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .getByRole("button", { name: "Undo" });
+
+      if ((await undo.count()) !== 1) {
+        return "a new drawing checked off as it reached the shelf got no Undo";
+      }
+
+      await undo.click();
+      await page.waitForTimeout(200);
+
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(90), type: "toggleDone" }])
+        ? null
+        : `Undo on the new drawing's check-off sent ${JSON.stringify(ops)}; it should open the drawing's item again`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-drawing-new",
+    page: "shelf",
+  },
 ];
 
 /** Two ⌘Zs in details after a step was removed and the item checked off: the first opens it again, the second puts the step back. */
