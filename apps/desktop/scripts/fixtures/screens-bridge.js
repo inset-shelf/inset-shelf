@@ -338,6 +338,12 @@ if (page === "shelf") {
   // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`, or `__releaseView()` for the oldest one alone; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
 
+  // Main changes the shelf itself, such as a drawing it adds and checks off: the scene's view becomes main's, and later operations build on it.
+  globalThis.__mainView = (next) => {
+    view = next;
+    globalThis.__emit("view", next);
+  };
+
   globalThis.__releaseViews = () => {
     for (const next of held.splice(0)) {
       globalThis.__emit("view", next);
@@ -405,6 +411,46 @@ if (page === "shelf") {
     return Promise.resolve({ ok: true });
   };
 
+  /**
+   * `copyCompletes`: main checks off the open items a copy took, as Mark as
+   * done when copied does. Its view is sent before the copy's answer names
+   * them, as over IPC, and the answer lands before the shelf has drawn that
+   * view, which IPC doesn't rule out. `"held"` waits for the scene's
+   * `__finishCopy()` before either.
+   */
+  const completing =
+    data.copyCompletes === undefined
+      ? copied
+      : (ids) =>
+          // oxlint-disable-next-line promise/avoid-new -- the copy's answer comes after its view, or when the scene lets it go.
+          new Promise((resolve) => {
+            const finish = () => {
+              const completed = ids.filter(
+                (id) =>
+                  view.doc.items.find((entry) => entry.id === id)?.done ===
+                  false
+              );
+
+              let { doc } = view;
+
+              for (const id of completed) {
+                doc = applyOp(doc, { id, type: "toggleDone" });
+              }
+
+              view = { ...view, doc };
+              echo(view);
+              resolve(
+                completed.length === 0 ? { ok: true } : { completed, ok: true }
+              );
+            };
+
+            if (data.copyCompletes === "held") {
+              globalThis.__finishCopy = finish;
+            } else {
+              finish();
+            }
+          });
+
   globalThis.insetShelf = withFallback(
     {
       // Take Screenshot in the note field's "+": the picture the scene gives, else a cancel.
@@ -459,9 +505,9 @@ if (page === "shelf") {
       hide: () => {
         globalThis.__hides += 1;
       },
-      copy: logged("copy", copied),
+      copy: logged("copy", (id) => completing([id])),
       copyDetails: logged("copyDetails", copied),
-      copyList: logged("copyList", copied),
+      copyList: logged("copyList", completing),
       copyWithLink: logged("copyWithLink", copied),
       copySource: logged("copySource", copied),
       getView: () => Promise.resolve(view),

@@ -337,3 +337,46 @@ export const SectionHeader = ({
     )}
   </div>
 );
+
+/**
+ * The row a section's checked items fold under, with their count: a click
+ * shows them or folds them away again. A search shows its checked matches
+ * under it whatever it is set to, so the row then only says what they are.
+ */
+export const DoneRow = ({
+  count,
+  expanded,
+  onToggle,
+}: {
+  readonly count: number;
+  readonly expanded: boolean;
+  /** Null while a search shows the checked matches. */
+  readonly onToggle: (() => void) | null;
+}) => {
+  const label = `Done (${count})`;
+
+  return onToggle === null ? (
+    <p className="text-muted-foreground flex h-7 items-center px-1.5 text-xs font-medium">
+      {label}
+    </p>
+  ) : (
+    <button
+      aria-expanded={expanded}
+      className="text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-ring/50 flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium outline-none focus-visible:ring-3"
+      data-done-row
+      onClick={onToggle}
+      title={expanded ? "Fold checked items away" : "Show checked items"}
+      type="button"
+    >
+      <HugeiconsIcon
+        className={cn(
+          "shrink-0 transition-transform",
+          !expanded && "-rotate-90"
+        )}
+        icon={ArrowDown01Icon}
+        size={14}
+      />
+      {label}
+    </button>
+  );
+};

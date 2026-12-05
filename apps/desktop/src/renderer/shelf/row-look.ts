@@ -110,6 +110,11 @@ const searchIfRowLeaves = (row: Element): void => {
   );
 };
 
+/** A command that acts on the row, as a key that acts does, looks after the keyboard itself: the watch on the row ends. */
+export const endRowWatch = (): void => {
+  watching?.abort();
+};
+
 /**
  * Focus on an item's row itself, where Return opens details, Space checks off and ⌫
  * deletes. False when the row is gone or hidden. The row can leave the

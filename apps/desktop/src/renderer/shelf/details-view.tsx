@@ -125,6 +125,9 @@ export interface FieldRequest {
   readonly seq: number;
 }
 
+/** Which Undo ⌘Z took back: one in details, a newer one on the shelf, or none, which leaves ⌘Z to the text being typed. */
+export type Undone = "details" | "shelf" | null;
+
 /** Steps put back by ⌘Z; seq makes each new. */
 export interface StepsReset {
   readonly steps: readonly Step[];
@@ -141,8 +144,8 @@ export interface DetailsProps {
   readonly onBack: () => void;
   readonly onApply: (op: ShelfOp) => void;
   readonly onUndoable: (undo: DetailsUndo) => void;
-  /** ⌘Z: puts back the last removed step or window, or a pin's label; false when there is none. */
-  readonly onUndo: () => boolean;
+  /** ⌘Z: the newest Undo goes, here or on the shelf. */
+  readonly onUndo: () => Undone;
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
   readonly onOpenLink: (url?: string) => void;
@@ -404,7 +407,7 @@ const StepsEditor = ({
   readonly newStep: () => Step;
   readonly onChange: (steps: readonly Step[]) => void;
   readonly onRemoved: (step: Step, index: number) => void;
-  readonly onUndo: () => boolean;
+  readonly onUndo: () => Undone;
 }) => {
   const refs = useRef(new Map<string, HTMLTextAreaElement>());
   // Rows a press took focus from: they go once the press is done, so what was pressed is still under the pointer when it is released.
@@ -457,20 +460,34 @@ const StepsEditor = ({
 
   // The step to focus once the next render has it on screen.
   const focusTarget = useRef<string | null>(null);
-  // data-step-removed marks a removal not yet followed by typing: ⌘Z in a step
-  // then brings it back instead of undoing text. The shelf's own Undo command
-  // reads the same mark, whichever of the page and the menu sees ⌘Z first.
+  // data-step-removed names a step removed and not yet followed by typing: ⌘Z
+  // in a step then brings it back instead of undoing text. The shelf's own
+  // Undo command reads the same mark, whichever of the page and the menu sees
+  // ⌘Z first.
   const listRef = useRef<HTMLUListElement>(null);
 
-  const markRemoved = (removed: boolean): void => {
+  const markRemoved = (step: Step | null): void => {
     if (listRef.current !== null) {
-      if (removed) {
-        listRef.current.dataset.stepRemoved = "";
-      } else {
+      if (step === null) {
         delete listRef.current.dataset.stepRemoved;
+      } else {
+        listRef.current.dataset.stepRemoved = step.id;
       }
     }
   };
+
+  // The step back, by its notice's Undo or ⌘Z: ⌘Z undoes text again.
+  const clearPutBack = useEffectEvent((shown: readonly Step[]) => {
+    const removed = listRef.current?.dataset.stepRemoved;
+
+    if (shown.some((step) => step.id === removed)) {
+      markRemoved(null);
+    }
+  });
+
+  useEffect(() => {
+    clearPutBack(steps);
+  }, [steps]);
 
   const focusStep = (id: string): void => {
     const field = refs.current.get(id);
@@ -509,11 +526,25 @@ const StepsEditor = ({
 
     onRemoved(step, index);
     onChange(steps.filter((other) => other.id !== step.id));
-    markRemoved(true);
+    markRemoved(step);
 
     const before = steps[index - 1] ?? steps[index + 1];
 
     focusTarget.current = before?.id ?? null;
+  };
+
+  /** ⌘Z right after a removal: the newest Undo goes, and with none left the text's own runs. */
+  const undoRemoval = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    const undone = onUndo();
+
+    // A newer Undo on the shelf went first: the step comes back with the next ⌘Z.
+    if (undone !== "shelf") {
+      markRemoved(null);
+    }
+
+    if (undone !== null) {
+      event.preventDefault();
+    }
   };
 
   const onKeyDown = (
@@ -530,9 +561,7 @@ const StepsEditor = ({
       isUndoKey(event) &&
       listRef.current?.dataset.stepRemoved !== undefined
     ) {
-      event.preventDefault();
-      markRemoved(false);
-      onUndo();
+      undoRemoval(event);
     } else if (event.key === "Enter") {
       event.preventDefault();
 
@@ -629,7 +658,7 @@ const StepsEditor = ({
             )}
             maxLength={STEP_TEXT_MAX}
             onChange={(event) => {
-              markRemoved(false);
+              markRemoved(null);
               onChange(
                 steps.map((other) =>
                   other.id === step.id
