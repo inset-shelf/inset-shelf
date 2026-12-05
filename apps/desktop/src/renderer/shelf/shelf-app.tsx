@@ -77,7 +77,7 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
-import { CommandPalette, intoPalette } from "./command-palette";
+import { CommandPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -219,11 +219,11 @@ const paletteContext = (
   keys: ShortcutMap,
   picked: readonly ShelfItem[],
   selected: ShelfItem | undefined,
-  origin: PaletteOrigin | null,
+  origin: PaletteOrigin,
   details: ShelfItem | undefined
 ): PaletteContext => ({
   chatLookups: view.chatLookups ?? false,
-  composing: origin?.composing === true,
+  composing: origin.composing,
   details: details ?? null,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
@@ -720,11 +720,10 @@ const closeNow = (paletteEvent: (event: PaletteEvent) => void): void => {
 };
 
 /**
- * The palette's state. Closed, it gives focus back where it opened at once,
- * while it fades: Radix lets go of the keyboard as it closes, and a passive
- * effect comes after. The quit prompt closes it as it comes, and so does the
- * window losing focus, as it does a menu: to the file dialog or the drawing
- * main opens on their keys, or to another app.
+ * The palette's state. Closed, it gives focus back where it opened at once.
+ * The quit prompt closes it as it comes, and so does the window losing
+ * focus, as it does a menu: to the file dialog or the drawing main opens on
+ * their keys, or to another app.
  */
 const usePalette = (quitAsked: boolean) => {
   const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
@@ -740,13 +739,6 @@ const usePalette = (quitAsked: boolean) => {
     shownFrom.current = palette.origin;
 
     if (palette.origin === null && from !== null) {
-      const active = document.activeElement;
-
-      // The fading palette lets go of the keyboard; whatever else took it meanwhile keeps it.
-      if (active instanceof HTMLElement && intoPalette(active)) {
-        active.blur();
-      }
-
       returnFocus({ opener: from.returnTo, owner: null });
     }
   }, [palette.origin]);
@@ -2760,29 +2752,26 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         prompt={status.quitPrompt}
       />
       <ShortcutSheet onOpenChange={setSheetOpen} open={sheetOpen} />
-      <CommandPalette
-        context={paletteContext(
-          view,
-          keys,
-          pickedItems,
-          selected,
-          palette.origin,
-          detailsItem
-        )}
-        home={view.home ?? null}
-        now={now}
-        key={palette.turn}
-        onChoose={(choice) => {
-          closePalette();
-          runPaletteChoice(choice);
-        }}
-        onOpenChange={(open) => {
-          if (!open) {
+      {palette.origin === null ? null : (
+        <CommandPalette
+          context={paletteContext(
+            view,
+            keys,
+            pickedItems,
+            selected,
+            palette.origin,
+            detailsItem
+          )}
+          home={view.home ?? null}
+          now={now}
+          key={palette.turn}
+          onChoose={(choice) => {
             closePalette();
-          }
-        }}
-        open={palette.origin !== null}
-      />
+            runPaletteChoice(choice);
+          }}
+          onClose={closePalette}
+        />
+      )}
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />
       <ShelfToaster raised={!inDetails} />

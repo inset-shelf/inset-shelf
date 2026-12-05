@@ -9,7 +9,7 @@ import {
   CommandShortcut,
 } from "@inset/ui/components/command";
 import { keyText } from "@shared/shortcut";
-import { memo, useState } from "react";
+import { useState } from "react";
 
 import { isMac } from "@/shared/platform";
 
@@ -28,19 +28,20 @@ const SEARCH_LABEL = "Find an item or action";
 export const intoPalette = (next: EventTarget | null): boolean =>
   next instanceof Element && next.closest("[data-command-palette]") !== null;
 
-/** The field and its results: mounted only while the palette shows, so a closed palette computes nothing and opens empty. */
+interface PaletteResultsProps {
+  readonly context: PaletteContext;
+  readonly now: Date;
+  readonly home: string | null;
+  readonly onChoose: (choice: PaletteChoice) => void;
+}
+
+/** The field and its results. */
 const PaletteResults = ({
   context,
   home,
   now,
   onChoose,
-}: {
-  readonly open: boolean;
-  readonly context: PaletteContext;
-  readonly now: Date;
-  readonly home: string | null;
-  readonly onChoose: (choice: PaletteChoice) => void;
-}) => {
+}: PaletteResultsProps) => {
   const [query, setQuery] = useState("");
 
   const groups = paletteGroups(paletteActions(context));
@@ -104,31 +105,26 @@ const PaletteResults = ({
   );
 };
 
-/** Fading out, the results stay as they were chosen from. */
-const ShownResults = memo(PaletteResults, (_, next) => !next.open);
-
 /**
  * ⌘K: one search over the shelf's items and the actions that make sense
- * now. Choosing closes it at once, focus goes back where it was while it
- * fades, and the choice runs from there.
+ * now. Mounted only while open, so a closed palette computes nothing and
+ * opens empty. Choosing closes it at once, focus goes back where it was,
+ * and the choice runs from there. It has no fade out: fading, it would
+ * still take Escape from a sheet the choice opened.
  */
 export const CommandPalette = ({
-  onOpenChange,
-  open,
+  onClose,
   ...results
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly context: PaletteContext;
-  readonly now: Date;
-  readonly home: string | null;
-  readonly onChoose: (choice: PaletteChoice) => void;
-}) => (
+}: PaletteResultsProps & { readonly onClose: () => void }) => (
   <CommandDialog
     className="top-3"
     description="Find an item on the shelf or an action to run."
-    onOpenChange={onOpenChange}
-    open={open}
+    onOpenChange={(open) => {
+      if (!open) {
+        onClose();
+      }
+    }}
+    open
     title="Command Palette"
   >
     <Command
@@ -137,7 +133,7 @@ export const CommandPalette = ({
       loop
       shouldFilter={false}
     >
-      <ShownResults open={open} {...results} />
+      <PaletteResults {...results} />
     </Command>
   </CommandDialog>
 );

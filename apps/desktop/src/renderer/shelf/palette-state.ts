@@ -4,7 +4,7 @@ export interface PaletteOrigin {
   readonly composing: boolean;
 }
 
-/** The palette open from `origin`, or closed. `turn` counts its openings, so each opening mounts it anew, even over its own fade. */
+/** The palette open from `origin`, or closed. `turn` counts its openings, so each opening mounts it anew. */
 export interface PaletteState {
   readonly origin: PaletteOrigin | null;
   readonly turn: number;

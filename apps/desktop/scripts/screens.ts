@@ -2516,6 +2516,21 @@ const paletteJumpThenOtherWindowCheck = async (
     : `beside the other window the list shows ${JSON.stringify(shown)}`;
 };
 
+/** Escape pressed as soon as Keyboard Shortcuts is chosen in the palette closes the sheet. */
+const paletteShortcutsEscapeCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("keyboard shortcuts");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  return (await page.getByRole("dialog").count()) === 0
+    ? null
+    : "Escape right after choosing Keyboard Shortcuts left a dialog open";
+};
+
 /** A, scrolled out of view with its details open, chosen in the palette: its row is in view when the list comes back. */
 const paletteDetailsScrolledCheck = async (
   page: Page
@@ -21442,6 +21457,7 @@ const SCENES: readonly Scene[] = [
     [
       ["shelf-palette-details-out-of-search", paletteDetailsOutOfSearchCheck],
       ["shelf-palette-jump-then-edit", paletteJumpThenEditCheck],
+      ["shelf-palette-shortcuts-escape", paletteShortcutsEscapeCheck],
     ] as const
   ).map(([name, check]): Scene => ({
     check,
