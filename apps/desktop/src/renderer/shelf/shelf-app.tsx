@@ -41,6 +41,7 @@ import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -76,7 +77,7 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
-import { CommandPalette } from "./command-palette";
+import { CommandPalette, intoPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -95,8 +96,8 @@ import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import type { PaletteChoice, PaletteContext } from "./palette";
-import { PALETTE_CLOSED, paletteComposing, paletteStep } from "./palette-state";
-import type { PaletteOrigin } from "./palette-state";
+import { PALETTE_CLOSED, paletteStep } from "./palette-state";
+import type { PaletteEvent, PaletteOrigin } from "./palette-state";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
 import { focusRow, focusRowLater } from "./row-look";
@@ -217,10 +218,10 @@ const paletteContext = (
   keys: ShortcutMap,
   picked: readonly ShelfItem[],
   selected: ShelfItem | undefined,
-  composing: boolean
+  origin: PaletteOrigin | null
 ): PaletteContext => ({
   chatLookups: view.chatLookups ?? false,
-  composing,
+  composing: origin?.composing === true,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
   here: view.here?.ids ?? [],
@@ -708,6 +709,66 @@ const returnFocus = ({ opener, owner }: MenuReturn): void => {
   }
 };
 
+/** Closes the palette at once, so focus is back where it opened before anything else runs. Only from handlers, never while rendering or opening. */
+const closeNow = (paletteEvent: (event: PaletteEvent) => void): void => {
+  flushSync(() => {
+    paletteEvent({ kind: "close" });
+  });
+};
+
+/**
+ * The palette's state. Closed, it gives focus back where it opened at once,
+ * while it fades: Radix lets go of the keyboard as it closes, and a passive
+ * effect comes after. The quit prompt closes it as it comes, and so does the
+ * window losing focus, as it does a menu: to the file dialog or the drawing
+ * main opens on their keys, or to another app.
+ */
+const usePalette = (quitAsked: boolean) => {
+  const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
+  const shownFrom = useRef<PaletteOrigin | null>(null);
+
+  if (quitAsked && palette.origin !== null) {
+    paletteEvent({ kind: "close" });
+  }
+
+  useEffect(() => {
+    const from = shownFrom.current;
+
+    shownFrom.current = palette.origin;
+
+    if (palette.origin === null && from !== null) {
+      const active = document.activeElement;
+
+      // The fading palette lets go of the keyboard; whatever else took it meanwhile keeps it.
+      if (active instanceof HTMLElement && intoPalette(active)) {
+        active.blur();
+      }
+
+      returnFocus({ opener: from.returnTo, owner: null });
+    }
+  }, [palette.origin]);
+
+  useEffect(() => {
+    const close = (): void => {
+      closeNow(paletteEvent);
+    };
+
+    window.addEventListener("blur", close);
+
+    return () => {
+      window.removeEventListener("blur", close);
+    };
+  }, []);
+
+  return {
+    closePalette: () => {
+      closeNow(paletteEvent);
+    },
+    palette,
+    paletteEvent,
+  };
+};
+
 /** Discard changes takes back what details could undo. */
 const useForgetOnDiscard = (
   discarded: ShelfView["discarded"],
@@ -911,7 +972,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   });
 
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [palette, paletteEvent] = useReducer(paletteStep, PALETTE_CLOSED);
+
+  const { closePalette, palette, paletteEvent } = usePalette(
+    status.quitPrompt !== null
+  );
+
   const keys = useShortcuts();
 
   useSearchHighlight(listRef, query);
@@ -1039,7 +1104,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   if (focus !== null && focus.seq !== handledFocus) {
     setHandledFocus(focus.seq);
     // An open palette would cover the item main brings forward.
-    paletteEvent({ choice: null, kind: "close" });
+    paletteEvent({ kind: "close" });
 
     if (focus.keepDetails !== true || !inDetails) {
       showItem(focus);
@@ -1080,6 +1145,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   }, [hasChecklist]);
 
   const selected = items.find((item) => item.id === selectedId);
+
   const pickedItems = items.filter((item) => picked.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
@@ -1748,6 +1814,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       return;
     }
 
+    if (palette.origin !== null) {
+      closePalette();
+
+      return;
+    }
+
     const active = document.activeElement;
 
     // From a menu entry, focus goes back to what opened the menu: ⋯, or the row a right-click opened it on.
@@ -1761,6 +1833,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             ) ?? menuReturn.current.opener),
     };
 
+    // Opening it in a sync flush would move focus before the editor it leaves has kept its caret.
     paletteEvent({ kind: "toggle", origin });
   };
 
@@ -2144,52 +2217,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** The palette has faded out: focus goes back where it opened, then what it held runs. */
-  const paletteGone = (): void => {
-    if (palette.phase !== "closing") {
-      return;
-    }
-
-    returnFocus({ opener: palette.origin.returnTo, owner: null });
-    paletteEvent({ kind: "closed" });
-  };
-
-  const runHeld = useEffectEvent((next: PaletteChoice) => {
-    if (status.quitPrompt !== null) {
-      paletteEvent({ kind: "drop" });
-
-      return;
-    }
-
-    // A held reopen opens the palette, which must come after this one has gone.
-    paletteEvent({ kind: "ran" });
-    runPaletteChoice(next);
-  });
-
-  const quitAsked = status.quitPrompt !== null;
-
-  // The quit prompt holds the shelf, as it does commands from main: the palette closes, and what it held never runs.
-  useEffect(() => {
-    if (quitAsked) {
-      paletteEvent({ kind: "drop" });
-    }
-  }, [quitAsked]);
-
-  const toRun = palette.phase === "running" ? palette.held : null;
-
-  // One held choice a frame, so each runs on what the one before selected, once its focus handoff has had its frame.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (toRun !== null) {
-        runHeld(toRun[0]);
-      }
-    });
-
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [toRun]);
-
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
@@ -2201,35 +2228,18 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       setOpenMenu(null);
     }
 
-    // ⌘K toggles the palette and the open palette's field keeps its edits; any other command, or any during the fade, runs once focus is back where the palette opened.
+    // ⌘K toggles the palette and the open palette's field keeps its edits; any other command closes it first and runs from where it opened.
     if (
-      palette.phase === "closed" ||
-      command.kind === "palette" ||
-      (palette.phase === "open" && EDITS.has(command.kind))
+      command.kind !== "palette" &&
+      !(palette.origin !== null && EDITS.has(command.kind))
     ) {
-      runCommand(command);
-    } else {
-      paletteEvent({
-        choice: { kind: "action", run: { command, kind: "command" } },
-        kind: "hold",
-      });
+      closePalette();
     }
+
+    runCommand(command);
   });
 
   useEffect(() => api.on("command", onCommand), []);
-
-  // Like a menu, the palette closes when the window loses focus: to the file dialog or the drawing main opens on their keys, or to another app.
-  useEffect(() => {
-    const close = (): void => {
-      paletteEvent({ choice: null, kind: "close" });
-    };
-
-    window.addEventListener("blur", close);
-
-    return () => {
-      window.removeEventListener("blur", close);
-    };
-  }, []);
 
   // Show is pressed long after its notice came: the item is found as the shelf holds it now, and one deleted or archived since leaves the shelf as it is.
   const onShow = useEffectEvent((id: ItemId) => {
@@ -2751,20 +2761,21 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           keys,
           pickedItems,
           selected,
-          paletteComposing(palette)
+          palette.origin
         )}
         home={view.home ?? null}
         now={now}
+        key={palette.turn}
         onChoose={(choice) => {
-          paletteEvent({ choice, kind: "close" });
+          closePalette();
+          runPaletteChoice(choice);
         }}
-        onClosed={paletteGone}
         onOpenChange={(open) => {
           if (!open) {
-            paletteEvent({ choice: null, kind: "close" });
+            closePalette();
           }
         }}
-        open={palette.phase === "open"}
+        open={palette.origin !== null}
       />
       <HintLayer act={actTutorial} view={tutorial} />
       <Spotlight onDone={endWalk} run={tutorial.spotlight} />

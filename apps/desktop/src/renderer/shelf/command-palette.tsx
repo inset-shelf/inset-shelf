@@ -9,7 +9,7 @@ import {
   CommandShortcut,
 } from "@inset/ui/components/command";
 import { keyText } from "@shared/shortcut";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { isMac } from "@/shared/platform";
 
@@ -35,6 +35,7 @@ const PaletteResults = ({
   now,
   onChoose,
 }: {
+  readonly open: boolean;
   readonly context: PaletteContext;
   readonly now: Date;
   readonly home: string | null;
@@ -103,13 +104,15 @@ const PaletteResults = ({
   );
 };
 
+/** Fading out, the results stay as they were chosen from. */
+const ShownResults = memo(PaletteResults, (_, next) => !next.open);
+
 /**
  * ⌘K: one search over the shelf's items and the actions that make sense
- * now. The shelf runs the choice once the palette has gone (`onClosed`), so
- * focus lands where the choice puts it, or back where it was.
+ * now. Choosing closes it at once, focus goes back where it was while it
+ * fades, and the choice runs from there.
  */
 export const CommandPalette = ({
-  onClosed,
   onOpenChange,
   open,
   ...results
@@ -120,15 +123,10 @@ export const CommandPalette = ({
   readonly now: Date;
   readonly home: string | null;
   readonly onChoose: (choice: PaletteChoice) => void;
-  readonly onClosed: () => void;
 }) => (
   <CommandDialog
     className="top-3"
     description="Find an item on the shelf or an action to run."
-    onCloseAutoFocus={(event) => {
-      event.preventDefault();
-      onClosed();
-    }}
     onOpenChange={onOpenChange}
     open={open}
     title="Command Palette"
@@ -139,7 +137,7 @@ export const CommandPalette = ({
       loop
       shouldFilter={false}
     >
-      <PaletteResults {...results} />
+      <ShownResults open={open} {...results} />
     </Command>
   </CommandDialog>
 );

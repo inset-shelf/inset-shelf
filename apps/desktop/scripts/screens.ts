@@ -1738,11 +1738,12 @@ const openPalette = async (page: Page): Promise<Locator> => {
   return palette;
 };
 
-/** The palette has faded out and run its choice or handed focus back. */
+const paletteDialog = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "Command Palette" });
+
+/** The palette has faded out of the page. */
 const paletteClosed = async (page: Page): Promise<void> => {
-  await page
-    .getByRole("dialog", { name: "Command Palette" })
-    .waitFor({ state: "detached" });
+  await paletteDialog(page).waitFor({ state: "detached" });
   await page.waitForTimeout(150);
 };
 
@@ -2053,7 +2054,7 @@ const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
     : `typing after Escape gave ${JSON.stringify(after)}, not ${JSON.stringify(want)}`;
 };
 
-/** A menu-bar command pressed while the palette fades out waits for focus to come back: Take Screenshot still goes into the note being written. */
+/** A menu-bar command pressed while the palette fades out runs from where it opened: Take Screenshot still goes into the note being written. */
 const paletteFadeCommandCheck = async (page: Page): Promise<string | null> => {
   await page.getByRole("textbox", { name: /^New note in/u }).click();
   await page.keyboard.type("Call the caretaker");
@@ -2227,16 +2228,13 @@ const paletteEditedOutOfSearchCheck = async (
     : `the item chosen by its new words doesn't have the keyboard: ${JSON.stringify(focus)}`;
 };
 
-/** The quit prompt arriving while the palette fades drops what was chosen: New Drawing doesn't reach main. */
-const paletteQuitDuringFadeCheck = async (
-  page: Page
-): Promise<string | null> => {
+/** The quit prompt closes the open palette and takes the keyboard, and nothing the palette showed runs. */
+const paletteQuitClosesCheck = async (page: Page): Promise<string | null> => {
   await openPalette(page);
   await page.keyboard.type("new drawing");
 
   const before = await callCount(page);
 
-  await page.keyboard.press("Enter");
   await page.evaluate(
     `globalThis.__emit("view", ${JSON.stringify({
       ...shelfView(),
@@ -2248,12 +2246,25 @@ const paletteQuitDuringFadeCheck = async (
     })})`
   );
   await paletteClosed(page);
-  await page.waitForTimeout(150);
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(300);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "⌘K opened the palette over the quit prompt";
+  }
+
+  const inPrompt = await page.evaluate(
+    "document.activeElement?.closest('[role=alertdialog]') !== null"
+  );
+
+  if (inPrompt !== true) {
+    return "the quit prompt doesn't have the keyboard";
+  }
 
   const sent = await calls(page, before);
 
   return sent.some((call) => call.call === "newDrawing")
-    ? "New Drawing chosen before the quit prompt came still asked main for a drawing"
+    ? "the palette's highlighted New Drawing ran when the quit prompt came"
     : null;
 };
 
@@ -2272,6 +2283,143 @@ const paletteReopenDismissedCheck =
       .count()) === 0
       ? null
       : "the palette asked for during its fade opened again after it was dismissed";
+  };
+
+/** ⌘K twice just after a choice's palette has gone: it opens and closes again, and nothing is left waiting. */
+const paletteToggleTwiceAfterChoiceCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("upload test fails");
+  await page.evaluate(`new MutationObserver((_, observer) => {
+    if (document.querySelector("[data-command-palette]") === null) {
+      observer.disconnect();
+      setTimeout(() => {
+        globalThis.__emit("command", { kind: "palette" });
+        globalThis.__emit("command", { kind: "palette" });
+      }, 4);
+    }
+  }).observe(document.body, { childList: true, subtree: true })`);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "⌘K twice after the choice left the palette open";
+  }
+
+  if ((await selectedRow(page)) !== uuid(ROW_B)) {
+    return "the chosen item isn't selected";
+  }
+
+  const palette = await openPalette(page);
+
+  await page.waitForTimeout(300);
+
+  if ((await palette.count()) !== 1) {
+    return "the palette didn't stay open when asked for afterwards";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  return (await paletteDialog(page).count()) === 0
+    ? null
+    : "Escape didn't close the palette afterwards";
+};
+
+/** ⌘K and the window losing focus in one turn leave the palette closed, and ⌘K opens it afterwards. */
+const paletteOpenCloseBatchedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'palette' }); window.dispatchEvent(new Event('blur'))"
+  );
+  await page.waitForTimeout(300);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "the palette opened though the window lost focus in the same turn";
+  }
+
+  const palette = await openPalette(page);
+
+  return (await palette
+    .getByRole("combobox")
+    .evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened afterwards without the keyboard";
+};
+
+/** A choice runs as it is made, not after the fade: New Drawing reaches main at once, whatever is pressed next. */
+const paletteChoiceAtOnceCheck = async (page: Page): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("new drawing");
+
+  const before = await callCount(page);
+
+  const sent = String(
+    await page.evaluate(`(() => {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      return JSON.stringify(globalThis.__calls.slice(${before}).map((each) => each.call));
+    })()`)
+  );
+
+  return sent.includes("newDrawing")
+    ? null
+    : `Return on New Drawing had sent ${sent} when it returned`;
+};
+
+/** A command and then ⌘K while the palette fades: the command runs and the palette opens again. */
+const paletteCommandThenReopenCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'newNote' }); globalThis.__emit('command', { kind: 'palette' })"
+  );
+  await page.waitForTimeout(400);
+
+  const field = paletteDialog(page).getByRole("combobox");
+
+  if ((await field.count()) !== 1) {
+    return "⌘K after a command during the fade didn't open the palette";
+  }
+
+  return (await field.evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened again without the keyboard";
+};
+
+/** B chosen over a selected A and deleted by main before the next key: that key's action has no item, and never falls back to A. */
+const paletteChosenDeletedCheck =
+  (
+    command: string,
+    bad: (page: Page, from: number) => Promise<string | null>
+  ) =>
+  async (page: Page): Promise<string | null> => {
+    await select(page, ENTRY_A);
+    await openPalette(page);
+    await page.keyboard.type("upload test fails");
+
+    const before = await callCount(page);
+
+    await page.keyboard.press("Enter");
+    await page.evaluate(
+      `globalThis.__emit("view", ${JSON.stringify({
+        ...shelfView({
+          ...DOC,
+          items: DOC.items.filter((each) => each.id !== uuid(ROW_B)),
+        }),
+      })})`
+    );
+    await page
+      .locator(`[data-item-id="${uuid(ROW_B)}"]`)
+      .waitFor({ state: "detached" });
+    await page.evaluate(`globalThis.__emit('command', ${command})`);
+    await paletteClosed(page);
+    await page.waitForTimeout(200);
+
+    return await bad(page, before);
   };
 
 const shortcutRow = (page: Page, id: string): Locator =>
@@ -21053,7 +21201,51 @@ const SCENES: readonly Scene[] = [
       ["shelf-palette-fade-field", paletteFadeFieldCheck],
       ["shelf-palette-from-details", paletteFromDetailsCheck],
       ["shelf-palette-edited-out-of-search", paletteEditedOutOfSearchCheck],
-      ["shelf-palette-quit-during-fade", paletteQuitDuringFadeCheck],
+      ["shelf-palette-quit-closes", paletteQuitClosesCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      [
+        "shelf-palette-toggle-twice-after-choice",
+        paletteToggleTwiceAfterChoiceCheck,
+      ],
+      ["shelf-palette-open-close-batched", paletteOpenCloseBatchedCheck],
+      ["shelf-palette-choice-at-once", paletteChoiceAtOnceCheck],
+      ["shelf-palette-command-then-reopen", paletteCommandThenReopenCheck],
+      [
+        "shelf-palette-chosen-deleted-field",
+        paletteChosenDeletedCheck(
+          "{ kind: 'field', field: 'description' }",
+          async (page) => {
+            const opened = await detailsId(page);
+
+            return opened === null
+              ? null
+              : `Add Description after the chosen item was deleted opened details on ${opened}`;
+          }
+        ),
+      ],
+      [
+        "shelf-palette-chosen-deleted-link",
+        paletteChosenDeletedCheck(
+          "{ kind: 'item', action: 'linkWindow' }",
+          async (page, from) => {
+            const sent = await calls(page, from);
+            const linked = sent.filter((call) => call.call === "linkWindows");
+
+            return linked.length === 0
+              ? null
+              : `Link Window after the chosen item was deleted asked main for ${JSON.stringify(linked)}`;
+          }
+        ),
+      ],
     ] as const
   ).map(([name, check]): Scene => ({
     check,
