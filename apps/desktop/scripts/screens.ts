@@ -1922,16 +1922,23 @@ const paletteKeysCheck = async (page: Page): Promise<string | null> => {
     : "New Note's keys with the palette open didn't close it and start a note";
 };
 
-/** Command Palette in the ⋯ menu opens the palette; Escape gives focus back to ⋯. */
-const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
-  const more = page.locator("header").getByRole("button", { name: "More" });
-
-  await more.click();
+/** ⋯ › Command Palette, as a person chooses it. */
+const paletteFromMenu = async (page: Page): Promise<Locator> => {
+  await page.locator("header").getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: /^Command Palette/u }).click();
 
   const palette = page.getByRole("dialog", { name: "Command Palette" });
 
   await palette.waitFor();
+
+  return palette;
+};
+
+/** Command Palette in the ⋯ menu opens the palette; Escape gives focus back to ⋯. */
+const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
+  const more = page.locator("header").getByRole("button", { name: "More" });
+  const palette = await paletteFromMenu(page);
+
   await page.waitForTimeout(200);
 
   if (
@@ -1948,6 +1955,75 @@ const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
   return (await more.evaluate((node) => node === document.activeElement))
     ? null
     : "Escape didn't give focus back to ⋯";
+};
+
+/** With B selected, ⋯ › Command Palette offers B's actions, and Check Off checks B off. */
+const paletteFromMenuSelectedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await select(page, ROW_B);
+
+  const palette = await paletteFromMenu(page);
+
+  if (
+    (await palette.getByText("Selected Item", { exact: true }).count()) !== 1
+  ) {
+    return "the palette opened from ⋯ offers nothing for the selected item";
+  }
+
+  const before = await callCount(page);
+
+  await palette
+    .getByRole("option", { name: /^(?:Check Off|Uncheck)(?! All)/u })
+    .click();
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  return sent.some(
+    (call) =>
+      call.call === "apply" &&
+      JSON.stringify(call.arg) ===
+        JSON.stringify({ id: uuid(ROW_B), type: "toggleDone" })
+  )
+    ? null
+    : `Check Off from ⋯'s palette asked main for ${JSON.stringify(sent)}`;
+};
+
+/** With A and B picked, ⋯ › Command Palette offers the picked items' actions. */
+const paletteFromMenuPickedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await pickOne(page, ENTRY_A);
+  await pickOne(page, ROW_B);
+
+  const palette = await paletteFromMenu(page);
+
+  return (await palette
+    .getByText("2 Picked Items", { exact: true })
+    .count()) === 1 &&
+    (await palette.getByRole("option", { name: /^Copy as List/u }).count()) ===
+      1
+    ? null
+    : "the palette opened from ⋯ offers nothing for the 2 picked items";
+};
+
+/** Opening ⋯ keeps the selected item, and a click on empty space still lets go of it. */
+const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
+  await select(page, ROW_B);
+  await page.locator("header").getByRole("button", { name: "More" }).click();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  if ((await selectedRow(page)) !== uuid(ROW_B)) {
+    return `opening ⋯ left ${String(await selectedRow(page))} selected, not B`;
+  }
+
+  await clickEmptySpace(page);
+
+  return (await nothingOpen(page))
+    ? null
+    : "a click on empty space after ⋯ left the item open or focused";
 };
 
 /** The item whose details show, or null on the list. */
@@ -21501,6 +21577,26 @@ const SCENES: readonly Scene[] = [
     name: "shelf-palette-from-menu",
     page: "shelf",
     platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuSelectedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu-selected",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuPickedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu-picked",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: menuKeepsSelectionCheck,
+    data: { view: shelfView(SHORT_DOC) },
+    name: "shelf-menu-keeps-selection",
+    page: "shelf",
   },
   ...(
     [

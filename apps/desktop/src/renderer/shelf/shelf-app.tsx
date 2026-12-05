@@ -1697,7 +1697,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
    * field, empty space, a section, the header's buttons) lets go of the open
    * item, the picks and any item being edited, so nothing there looks active.
    * A press on empty space while a menu is open only closes the menu, which
-   * gives focus back to its item (Round 4).
+   * gives focus back to its item (Round 4). ⋯ keeps them, so its Command
+   * Palette acts on them as ⌘K's does.
    */
   const onPanelPointerDown = (event: PointerEvent<HTMLElement>): void => {
     const { target } = event;
@@ -1707,7 +1708,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       !(target instanceof Element) ||
       // Menus and dialogs sit in portals, outside the panel.
       !event.currentTarget.contains(target) ||
-      target.closest("[data-item-id], [data-sonner-toaster]") !== null
+      target.closest(
+        "[data-item-id], [data-sonner-toaster], [data-keeps-selection]"
+      ) !== null
     ) {
       return;
     }
@@ -2594,6 +2597,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           />
           <ShelfMenu floatOnTop={status.floatOnTop} onChoose={choose}>
             <HeaderButton
+              data-keeps-selection
               icon={MoreHorizontalIcon}
               label="More"
               {...coach("shelf-menu")}
