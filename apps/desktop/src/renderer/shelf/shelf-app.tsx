@@ -905,6 +905,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
 
+  // The picks' menu closes once a row it acts on folds away or leaves the picks: it acts only on rows shown.
+  if (
+    openMenu?.target.kind === "items" &&
+    openMenu.target.ids.some((id) => !picks.includes(id))
+  ) {
+    setOpenMenu(null);
+  }
+
   const isMenuOpener = (button: Element | null): boolean =>
     pressesOpener(
       { open: openMenu !== null, opener: menuReturn.current.opener },
@@ -1922,6 +1930,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /** Of the items a menu was opened on, those still shown: it acts on nothing folded away since. */
+  const shownOf = (list: readonly ItemId[]): readonly ItemId[] =>
+    ids.filter((id) => list.includes(id));
+
   const choose = (choice: MenuChoice): void => {
     if (isMainChoice(choice)) {
       chooseInMain(choice);
@@ -1978,29 +1990,27 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "copyList": {
-        void copyItems(
-          doc.items.filter((item) => choice.ids.includes(item.id))
-        );
+        void copyItems(items.filter((item) => choice.ids.includes(item.id)));
         break;
       }
 
       case "toggleMany": {
-        toggleMany(doc.items.filter((item) => choice.ids.includes(item.id)));
+        toggleMany(items.filter((item) => choice.ids.includes(item.id)));
         break;
       }
 
       case "moveMany": {
-        moveItems(choice.ids, choice.sectionId);
+        moveItems(shownOf(choice.ids), choice.sectionId);
         break;
       }
 
       case "archiveMany": {
-        archiveMany(choice.ids);
+        archiveMany(shownOf(choice.ids));
         break;
       }
 
       case "removeMany": {
-        removeMany(choice.ids);
+        removeMany(shownOf(choice.ids));
         break;
       }
 
