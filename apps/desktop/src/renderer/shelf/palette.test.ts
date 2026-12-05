@@ -280,19 +280,48 @@ describe(paletteGroups, () => {
   });
 });
 
+const matched = (overrides: Partial<PaletteContext>, query: string) =>
+  matchActions(paletteGroups(paletteActions(context(overrides))), query);
+
+const action = (label: string) => ({
+  accelerator: null,
+  destructive: false,
+  key: label,
+  label,
+  run: { command: { kind: "find" }, kind: "command" } as const,
+});
+
 describe(matchActions, () => {
   it("keeps the actions whose labels hold every word typed, in any order", () => {
-    const { shelf, target } = paletteActions(context({ selected: marco }));
-
-    expect(labels(matchActions(target, "later move"))).toStrictEqual([
-      "Move to Later",
-    ]);
-    expect(matchActions(shelf, "later move")).toBeNull();
+    expect(
+      matched({ selected: marco }, "later move").map(labels)
+    ).toStrictEqual([["Move to Later"]]);
   });
 
   it("leaves nothing when nothing matches", () => {
-    expect(matchActions(paletteActions(context()).shelf, "zebra")).toBeNull();
-    expect(matchActions(null, "")).toBeNull();
+    expect(matched({}, "zebra")).toStrictEqual([]);
+  });
+
+  it("puts the action named exactly what was typed first, so Return opens the Archive", () => {
+    const later = { ...doc, activeSectionId: LATER };
+    const [first] = matched({ doc: later }, "  ARCHIVE ");
+
+    expect(labels(first ?? null).slice(0, 2)).toStrictEqual([
+      "Archive",
+      "Archive Checked Items",
+    ]);
+  });
+
+  it("puts the group holding an exact match first, else keeps the order", () => {
+    const near = { actions: [action("Archive Checked Items")], heading: "A" };
+    const exact = { actions: [action("Archive")], heading: "B" };
+
+    expect(
+      matchActions([near, exact], "archive").map((group) => group.heading)
+    ).toStrictEqual(["B", "A"]);
+    expect(
+      matchActions([near, exact], "arch").map((group) => group.heading)
+    ).toStrictEqual(["A", "B"]);
   });
 });
 

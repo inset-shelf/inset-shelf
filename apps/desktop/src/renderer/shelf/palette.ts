@@ -296,15 +296,43 @@ const labelMatches = (label: string, query: string): boolean => {
   return words.every((word) => text.includes(word));
 };
 
-/** The group with only the actions whose labels hold every word typed; null when none do. */
+/**
+ * The groups with only the actions whose labels hold every word typed, and
+ * none left empty. An action named exactly what was typed comes first in its
+ * group, and its group first, so Return runs it: "archive" opens the Archive,
+ * not Archive Checked Items.
+ */
 export const matchActions = (
-  group: PaletteGroup | null,
+  groups: readonly PaletteGroup[],
   query: string
-): PaletteGroup | null => {
-  const actions =
-    group?.actions.filter((action) => labelMatches(action.label, query)) ?? [];
+): readonly PaletteGroup[] => {
+  const typed = query.trim().toLocaleLowerCase();
 
-  return group === null || actions.length === 0 ? null : { ...group, actions };
+  const exact = (action: PaletteAction): boolean =>
+    action.label.toLocaleLowerCase() === typed;
+
+  const matched = groups.flatMap((group) => {
+    const actions = group.actions.filter((action) =>
+      labelMatches(action.label, query)
+    );
+
+    return actions.length === 0
+      ? []
+      : [
+          {
+            ...group,
+            actions: [
+              ...actions.filter(exact),
+              ...actions.filter((action) => !exact(action)),
+            ],
+          },
+        ];
+  });
+
+  return [
+    ...matched.filter((group) => group.actions.some(exact)),
+    ...matched.filter((group) => !group.actions.some(exact)),
+  ];
 };
 
 export interface PaletteItem {

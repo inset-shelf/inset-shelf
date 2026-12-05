@@ -47,28 +47,27 @@ const PaletteResults = ({
   const groups = paletteGroups(paletteActions(context));
   const items = matchItems(context, query, now, home);
 
-  const group = (found: PaletteGroup | null) =>
-    found === null ? null : (
-      <CommandGroup heading={found.heading} key={found.heading}>
-        {found.actions.map((action) => (
-          <CommandItem
-            variant={action.destructive ? "destructive" : "default"}
-            key={action.key}
-            onSelect={() => {
-              onChoose({ kind: "action", run: action.run });
-            }}
-            value={action.key}
-          >
-            {action.label}
-            {action.accelerator === null ? null : (
-              <CommandShortcut>
-                {keyText(action.accelerator, isMac)}
-              </CommandShortcut>
-            )}
-          </CommandItem>
-        ))}
-      </CommandGroup>
-    );
+  const group = (found: PaletteGroup) => (
+    <CommandGroup heading={found.heading} key={found.heading}>
+      {found.actions.map((action) => (
+        <CommandItem
+          variant={action.destructive ? "destructive" : "default"}
+          key={action.key}
+          onSelect={() => {
+            onChoose({ kind: "action", run: action.run });
+          }}
+          value={action.key}
+        >
+          {action.label}
+          {action.accelerator === null ? null : (
+            <CommandShortcut>
+              {keyText(action.accelerator, isMac)}
+            </CommandShortcut>
+          )}
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
 
   return (
     <>
@@ -79,7 +78,7 @@ const PaletteResults = ({
       />
       <CommandList className="max-h-[min(24rem,calc(100vh-6rem))]">
         <CommandEmpty>No items or actions match</CommandEmpty>
-        {groups.map((found) => group(matchActions(found, query)))}
+        {matchActions(groups, query).map(group)}
         {items.length === 0 ? null : (
           <CommandGroup heading="Items">
             {items.map(({ item, section }) => (

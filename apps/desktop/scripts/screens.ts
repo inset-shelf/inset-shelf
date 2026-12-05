@@ -2018,6 +2018,29 @@ const paletteFromMenuPickedCheck = async (
     : "the palette opened from ⋯ offers nothing for the 2 picked items";
 };
 
+/** With checked items folded under Done, "archive" and Return open the Archive: the action named exactly that comes before Archive Checked Items. */
+const paletteExactArchiveCheck = async (page: Page): Promise<string | null> => {
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("archive");
+
+  if ((await highlighted(palette)) !== "shelf:Archive") {
+    return `"archive" highlights ${await highlighted(palette)}, not Archive`;
+  }
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  return sent.some((call) => call.call === "openArchive") &&
+    !sent.some((call) => call.call === "apply")
+    ? null
+    : `"archive" and Return asked main for ${JSON.stringify(sent)}, not the Archive`;
+};
+
 /**
  * Escape on ⋯ gives it focus back, so ⌫ and Space act on ⋯, never on the
  * selection or picks it kept: Space opens its menu again.
@@ -23085,6 +23108,13 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-palette-done-item",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteExactArchiveCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-exact-archive",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
