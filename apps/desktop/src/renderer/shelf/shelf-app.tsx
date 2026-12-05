@@ -2314,15 +2314,28 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     []
   );
 
-  // The drawing window's Copy and Save checked items off: their Undo, with the keyboard left where it is.
+  // Items the drawing window's Copy and Save checked off, until the shelf has drawn the view that holds them: then their Undo, with the keyboard left where it is.
+  const drawnOff = useRef<readonly ItemId[]>([]);
+
+  const offerDrawnOff = useEffectEvent((onShelf: readonly ShelfItem[]) => {
+    const list = onShelf.filter((item) => drawnOff.current.includes(item.id));
+
+    if (list.length > 0 && list.length === drawnOff.current.length) {
+      drawnOff.current = [];
+      checkedOff(list, { ...listBefore(), keyboard: null });
+    }
+  });
+
   const onCheckedOff = useEffectEvent((checked: readonly ItemId[]) => {
-    checkedOff(
-      doc.items.filter((item) => checked.includes(item.id)),
-      { ...listBefore(), keyboard: null }
-    );
+    drawnOff.current = checked;
+    offerDrawnOff(doc.items);
   });
 
   useEffect(() => api.on("checkedOff", onCheckedOff), []);
+
+  useEffect(() => {
+    offerDrawnOff(doc.items);
+  }, [doc.items]);
 
   // Coming forward, the shelf is ready for a note unless something else is
   // under way (src/renderer/shelf/arrival.ts). Main says when it showed the
