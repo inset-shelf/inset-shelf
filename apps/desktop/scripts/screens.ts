@@ -7523,20 +7523,112 @@ const recallChecks = async (page: Page): Promise<string | null> => {
     : `a click must open the shelf and × dismiss: ${JSON.stringify(sent)}`;
 };
 
-/** The shelf opened beside the pull request item 14 came from; item 16 too when `both`. */
+/** The shelf opened beside the pull request `count` open items came from: item 14, then 16 and on. */
 const hereView = (
   filter: boolean,
   label = "GitHub · inset/shelf #482",
-  both = false
+  count = 1
 ) => ({
   ...shelfView(),
   here: {
     filter,
-    ids: both ? [uuid(14), uuid(16)] : [uuid(14)],
+    ids: Array.from({ length: count }, (_, index) => uuid(14 + index * 2)),
     label,
     seq: 1,
   },
 });
+
+/** The badge's looks and the placeholders, from the roomiest to the most compact; the chip goes "2 from here", "Here · 2", "2". */
+const BADGE_LOOKS: readonly string[] = ["words", "dot"];
+
+const PLACEHOLDERS: readonly string[] = ["Search or due:today", "Search"];
+
+/** The chip's place from "2 from here" to "Here · 2" to "2", or -1 when it has no words, pressed. */
+const chipLook = (label: string): number => {
+  if (label === "") {
+    return -1;
+  }
+
+  if (label.endsWith("from here")) {
+    return 0;
+  }
+
+  return label.startsWith("Here ·") ? 1 : 2;
+};
+
+/** How compact the header's search is at one width: each part's place from its roomiest look, or -1 where it isn't shown. */
+const headerLook = (field: {
+  readonly badge: string;
+  readonly label: string;
+  readonly placeholder: string;
+}) => ({
+  badge: BADGE_LOOKS.indexOf(field.badge),
+  chip: chipLook(field.label),
+  placeholder: PLACEHOLDERS.indexOf(field.placeholder),
+});
+
+/** The header at one width once it has settled: two frames, so the field has been measured and drawn again. */
+const headerAtWidth = async (page: Page, width: number) => {
+  await page.setViewportSize({ height: 600, width });
+  await page.evaluate(
+    "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+  );
+
+  const field = await fieldAtWidth(page);
+
+  const fits = z
+    .boolean()
+    .parse(
+      await page.evaluate(
+        `[...document.querySelectorAll("header button")].every((button) => button.getBoundingClientRect().right <= innerWidth + 0.5)`
+      )
+    );
+
+  return {
+    ...field,
+    cut: [
+      ...(field.cut === "" ? [] : [field.cut]),
+      ...(fits ? [] : ["the header runs out of the window"]),
+    ].join(", "),
+    look: headerLook(field),
+    width,
+  };
+};
+
+/**
+ * The header swept a pixel at a time from the shelf's narrowest to 440, so
+ * both sides of every change of look are measured: what is cut, and where a
+ * part of the header gets more compact as the shelf widens.
+ */
+const sweepHeader = async (page: Page, layout: string) => {
+  const seen: Awaited<ReturnType<typeof headerAtWidth>>[] = [];
+
+  for (let width = NARROWEST; width <= 440; width += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one width after another.
+    seen.push(await headerAtWidth(page, width));
+  }
+
+  const problems = seen.flatMap((each, index) => {
+    const before = seen[index - 1];
+
+    const shrinks =
+      before === undefined
+        ? []
+        : (["badge", "chip", "placeholder"] as const).filter(
+            (part) => each.look[part] > before.look[part]
+          );
+
+    return [
+      ...(each.cut === "" ? [] : [`${layout} at ${each.width}: ${each.cut}`]),
+      ...shrinks.map(
+        (part) =>
+          `${layout} at ${each.width}: the ${part} got more compact as the shelf widened`
+      ),
+    ];
+  });
+
+  return { problems, seen };
+};
 
 const SEARCH_FIELD = "Search the shelf";
 
@@ -7553,10 +7645,15 @@ const listed = async (page: Page) => {
   return { ids, query };
 };
 
-/** The search field as it stands: the chip's words in view, if it shows, the placeholder, and whether anything in it is cut (the chip, or what the field shows of its search or placeholder). */
+/** The search field as it stands: the chip's words in view, if it shows, the placeholder, the What's new badge's look, and whether anything in the field is cut (the chip, or what the field shows of its search or placeholder). */
 const fieldAtWidth = async (page: Page) =>
   z
-    .object({ cut: z.string(), label: z.string(), placeholder: z.string() })
+    .object({
+      badge: z.enum(["none", "dot", "words"]),
+      cut: z.string(),
+      label: z.string(),
+      placeholder: z.string(),
+    })
     .parse(
       await page.evaluate(() => {
         const group = document.querySelector("[data-slot=input-group]");
@@ -7567,18 +7664,27 @@ const fieldAtWidth = async (page: Page) =>
           !(group instanceof HTMLElement) ||
           !(input instanceof HTMLInputElement)
         ) {
-          return { cut: "no field", label: "", placeholder: "" };
+          return {
+            badge: "none" as const,
+            cut: "no field",
+            label: "",
+            placeholder: "",
+          };
         }
 
         const style = getComputedStyle(input);
-        const pen = document.createElement("canvas").getContext("2d");
-
-        if (pen !== null) {
-          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        }
-
         const words = input.value === "" ? input.placeholder : input.value;
-        const needs = pen?.measureText(words).width ?? Infinity;
+
+        // The words as the page draws them, in the field's own type.
+        const pen = document.createElement("span");
+
+        pen.style.cssText = `position: fixed; visibility: hidden; white-space: pre; font: ${style.font}; letter-spacing: ${style.letterSpacing}; font-kerning: ${style.fontKerning}`;
+        pen.textContent = words;
+        document.body.append(pen);
+
+        const needs = pen.getBoundingClientRect().width;
+
+        pen.remove();
 
         // From the field's box: Chromium no longer counts an input's padding in its clientWidth.
         const room =
@@ -7605,7 +7711,17 @@ const fieldAtWidth = async (page: Page) =>
             : []),
         ];
 
+        const badge = document.querySelector("header [data-whats-new]");
+
+        const badgeWords = [...(badge?.querySelectorAll("span") ?? [])].some(
+          (part) =>
+            (part.textContent ?? "") !== "" && part.getClientRects().length > 0
+        );
+
+        const look = badgeWords ? ("words" as const) : ("dot" as const);
+
         return {
+          badge: badge === null ? ("none" as const) : look,
           cut: cut.join(", "),
           label: [...(chip?.querySelectorAll("span") ?? [])]
             .flatMap((part) =>
@@ -7704,7 +7820,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `Return right after the click must take the filter off: ${JSON.stringify(off)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-chip",
       page: "shelf",
     },
@@ -7748,13 +7864,13 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `at 300 the chip reads “Here · 2” and the field “Search”: ${JSON.stringify({ long, placeholder, short })}`;
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-chip-narrow",
       page: "shelf",
       width: NARROWEST,
     },
     {
-      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
+      // The chip's words and the placeholder shorten only as far as the field needs to show its words whole. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
       check: async (page) => {
         const sweep = async (on: boolean) => {
           const seen: {
@@ -7801,27 +7917,31 @@ const PILL_SCENES: readonly Scene[] = (
             : `${found.label} | ${found.placeholder}`;
         };
 
+        // On, the field shows from:here rather than its placeholder.
+        const chipAt = (width: number) =>
+          on.find((each) => each.width === width)?.label;
+
         const looks = {
           off300: at(off, 300),
           off340: at(off, 340),
           off440: at(off, 440),
-          on300: at(on, 300),
-          on340: at(on, 340),
-          on440: at(on, 440),
+          on300: chipAt(300),
+          on340: chipAt(340),
+          on440: chipAt(440),
         };
 
         return isDeepStrictEqual(looks, {
           off300: "Here · 2 | Search",
           off340: "2 from here | Search",
           off440: "2 from here | Search or due:today",
-          on300: " | Search",
-          on340: " | Search",
-          on440: " | Search or due:today",
+          on300: "",
+          on340: "",
+          on440: "",
         })
           ? null
           : `the field's words at 300, 340 and 440 changed: ${JSON.stringify(looks)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-widths",
       page: "shelf",
     },
@@ -7875,7 +7995,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `From this window must filter to the items from here: ${JSON.stringify(shown)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-menu",
       page: "shelf",
     },
@@ -7885,7 +8005,7 @@ const PILL_SCENES: readonly Scene[] = (
           .getByRole("textbox", { name: SEARCH_FIELD })
           .fill(`from:here ${LONG_WORD}`);
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-no-matches-narrow",
       page: "shelf",
       width: NARROWEST,
@@ -21567,73 +21687,62 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // The badge and the from-here chip share the header with the search: swept from the narrowest shelf to a wide one with both, the badge alone and the chip alone, the placeholder is never cut and the header's buttons stay in the window.
+    // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
     check: async (page) => {
-      const header = async () =>
-        z
-          .boolean()
-          .parse(
-            await page.evaluate(
-              `[...document.querySelectorAll("header button")].every((button) => button.getBoundingClientRect().right <= innerWidth + 0.5)`
-            )
-          );
+      const layouts = [
+        { badge: true, count: 2, pressed: false },
+        { badge: true, count: 12, pressed: false },
+        { badge: true, count: 2, pressed: true },
+        { badge: false, count: 2, pressed: false },
+        { badge: false, count: 12, pressed: false },
+        { badge: true, count: 0, pressed: false },
+      ];
 
-      const sweep = async (layout: string) => {
-        const seen: { readonly layout: string; readonly problem: string }[] =
-          [];
+      const problems: string[] = [];
 
-        for (let width = NARROWEST; width <= 440; width += 10) {
-          // oxlint-disable-next-line no-await-in-loop -- one width after another.
-          await page.setViewportSize({ height: 600, width });
-          // oxlint-disable-next-line no-await-in-loop -- the field is measured once it has settled at this width.
-          await page.waitForTimeout(60);
+      for (const { badge, count, pressed } of layouts) {
+        const layout = `${badge ? "badge" : "no badge"}, ${count === 0 ? "no chip" : `${count} from here${pressed ? " pressed" : ""}`}`;
 
-          // oxlint-disable-next-line no-await-in-loop -- read at this width.
-          const { cut } = await fieldAtWidth(page);
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.setViewportSize({ height: 600, width: 440 });
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.evaluate(`(() => {
+          globalThis.__emit("tutorial", ${JSON.stringify(tutorialView(badge ? { done: 2, whatsNew: "one" } : { done: 2 }))});
+          globalThis.__emit("view", ${JSON.stringify(count === 0 ? shelfView() : hereView(false, undefined, count))});
+        })()`);
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.getByRole("textbox", { name: SEARCH_FIELD }).fill("");
 
-          // oxlint-disable-next-line no-await-in-loop -- read at this width.
-          const fits = await header();
-
-          const problem = [
-            ...(cut === "" ? [] : [cut]),
-            ...(fits ? [] : ["the header runs out of the window"]),
-          ].join(", ");
-
-          if (problem !== "") {
-            seen.push({ layout: `${layout} at ${width}`, problem });
-          }
+        if (pressed) {
+          // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+          await page
+            .getByRole("button", { name: `Show the ${count} items from here` })
+            .click();
         }
 
-        return seen;
-      };
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        const { problems: found, seen } = await sweepHeader(page, layout);
+        const widest = seen.at(-1);
 
-      const both = await sweep("badge and chip");
-
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
-      );
-      await page.getByRole("button", { name: /^What’s new/u }).waitFor({
-        state: "detached",
-      });
-
-      const chip = await sweep("chip alone");
-
-      await page.evaluate(`(() => {
-        globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2, whatsNew: "one" }))});
-        globalThis.__emit("view", ${JSON.stringify(shelfView(EXAMPLE_DOC))});
-      })()`);
-      await page.getByRole("button", { name: /^What’s new/u }).waitFor();
-
-      const badge = await sweep("badge alone");
-      const problems = [...both, ...chip, ...badge];
+        problems.push(
+          ...found,
+          ...(widest === undefined ||
+          (badge && widest.badge !== "words") ||
+          (count > 0 && !pressed && widest.label !== `${count} from here`)
+            ? [
+                `${layout} at 440: the badge and the chip must show their words, not ${JSON.stringify(widest)}`,
+              ]
+            : [])
+        );
+      }
 
       return problems.length === 0
         ? null
-        : `the header's search is cut: ${JSON.stringify(problems)}`;
+        : `the header's search: ${problems.slice(0, 12).join("; ")}${problems.length > 12 ? ` and ${problems.length - 12} more` : ""}`;
     },
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
-      view: hereView(false, undefined, true),
+      view: hereView(false, undefined, 2),
     },
     name: "tutorial-whats-new-search",
     page: "shelf",
@@ -21642,7 +21751,7 @@ const SCENES: readonly Scene[] = [
     // The narrowest shelf with the badge and the from-here chip: the badge keeps its dot, the chip its window mark and count.
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
-      view: hereView(false, undefined, true),
+      view: hereView(false, undefined, 2),
     },
     layoutCheck: true,
     name: "tutorial-whats-new-narrow",

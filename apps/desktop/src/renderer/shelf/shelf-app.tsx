@@ -84,6 +84,7 @@ import type { DetailsUndo } from "./details-view";
 import { liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
+import { useHeaderLook } from "./header-look";
 import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
@@ -838,6 +839,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const details = useDetails({ apply, doc, listRef });
   const tutorial = useTutorial(tutorialSource);
   const examples = new Set<string>(tutorial.examples);
+  const headerRef = useRef<HTMLElement>(null);
+
+  const headerLook = useHeaderLook(headerRef, searchRef, {
+    here: view.here,
+    query,
+    whatsNew: tutorial.whatsNew,
+  });
+
   const detailsItem = details.item;
   const inDetails = detailsItem !== undefined;
 
@@ -2301,10 +2310,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        {/* A container, so the What's new badge keeps only its dot where its words would crowd the search. */}
-        <header className="drag-region @container/header flex h-11 shrink-0 items-center gap-1 px-2">
+        {/* The look the search field has room for: the from-here chip and the What's new badge read it (header-look.ts). */}
+        <header
+          className="drag-region flex h-11 shrink-0 items-center gap-1 px-2"
+          data-badge-look={headerLook.badge}
+          data-chip-look={headerLook.chip}
+          ref={headerRef}
+        >
           <SearchBar
-            crowded={tutorial.whatsNew !== null}
             here={view.here}
             inputRef={searchRef}
             onChange={setQuery}
@@ -2318,12 +2331,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                 selectItem(first);
               }
             }}
+            placeholder={headerLook.placeholder}
             query={query}
           />
           {tutorial.whatsNew === null ? null : (
             <WhatsNewBadge
               act={actTutorial}
-              labelClassName="@max-[330px]/header:hidden"
+              labelClassName="in-data-[badge-look=dot]:hidden"
               onAllReleases={openChangelog}
               returnFocusTo="shelf-menu"
               view={tutorial.whatsNew}

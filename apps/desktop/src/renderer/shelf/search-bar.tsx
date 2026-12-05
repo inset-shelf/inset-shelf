@@ -17,7 +17,6 @@ import {
   parseSearch,
 } from "@shared/due";
 import type { DueFilter } from "@shared/due";
-import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import {
@@ -168,35 +167,6 @@ const FilterMenu = ({
   );
 };
 
-/** The search field's own width, in px, from which the full placeholder fits beside the from-here chip or the What's new badge. */
-const ROOMY_FIELD = 330;
-
-/** Whether the field is that wide, read from the field itself: what else shares its row doesn't matter. */
-const useRoomy = (field: RefObject<HTMLElement | null>): boolean => {
-  const [roomy, setRoomy] = useState(false);
-
-  useLayoutEffect(() => {
-    const group = field.current;
-
-    const read = (): void => {
-      setRoomy((group?.clientWidth ?? 0) >= ROOMY_FIELD);
-    };
-
-    const observer = new ResizeObserver(read);
-
-    if (group !== null) {
-      observer.observe(group);
-      read();
-    }
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [field]);
-
-  return roomy;
-};
-
 /**
  * Under the search field while `due:` is typed: the filters it may become,
  * so a half-typed word never reads as "no matches".
@@ -245,12 +215,12 @@ export const DueSuggestions = ({
  * ↓ goes on to the results.
  */
 export const SearchBar = ({
-  crowded = false,
   here,
   inputRef,
   onChange,
   onHide,
   onLeaveDown,
+  placeholder,
   query,
 }: {
   readonly query: string;
@@ -261,23 +231,17 @@ export const SearchBar = ({
   readonly inputRef: RefObject<HTMLInputElement | null>;
   /** Recall: the open items from the window the shelf opened beside. */
   readonly here?: ShelfHere | null;
-  /** Something else shares the header, such as the What's new badge, and narrows the field. */
-  readonly crowded?: boolean;
+  /** As long as the field has room for (header-look.ts). */
+  readonly placeholder: string;
 }) => {
-  const chip = here !== null && here !== undefined && here.ids.length > 0;
-  const field = useRef<HTMLDivElement>(null);
-  // Beside the from-here chip or the badge in a narrower field, the placeholder is one word, never cut.
-  const wide = useRoomy(field);
   const { due, here: fromHere } = parseSearch(query);
   const find = keysText(useShortcuts().find);
 
   return (
-    // A container, so the chip and Clear Search follow the field's width (from-here.tsx).
     // On the light material the field's usual hairline vanishes, so it gets a page-white fill and an edge at 3:1, as in the Archive.
     <InputGroup
       brand
-      className="bg-background border-foreground/50 dark:border-foreground/35 @container/search"
-      ref={field}
+      className="bg-background border-foreground/50 dark:border-foreground/35"
     >
       <InputGroupAddon>
         <HugeiconsIcon icon={Search01Icon} />
@@ -322,15 +286,17 @@ export const SearchBar = ({
             }
           }
         }}
-        placeholder={
-          (chip || crowded) && !wide ? "Search" : "Search or due:today"
-        }
+        placeholder={placeholder}
         ref={inputRef}
         title={find === null ? "Search" : `Search (${find})`}
         type="text"
         value={query}
       />
-      <InputGroupAddon align="inline-end">
+      {/* In the header's most compact look its buttons sit closer, so from:here fits beside the pressed chip at the narrowest shelf. */}
+      <InputGroupAddon
+        align="inline-end"
+        className="in-data-[chip-look=count]:gap-1"
+      >
         {/* The chip keeps the keyboard, so Return on it turns the filter off again. */}
         <FromHereChip here={here} onChange={onChange} query={query} />
         {query === "" ? null : (

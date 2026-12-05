@@ -90,18 +90,17 @@ export const useFromHere = (
 
 /**
  * In the search field, when the shelf opened beside a window open items came
- * from: "2 from here" ("Here · 2" in a shelf dragged narrower, "2" beside
- * the What's new badge at the narrowest), with the window mark the recall
- * pill has too. It puts `from:here` into the search.
+ * from: "2 from here", with the window mark the recall pill has too. It puts
+ * `from:here` into the search.
  * While the filter is on the field says so once, in its words; the chip
  * stays as the mark and a ×, in the pin's tint, and takes the filter off. It
  * keeps the keyboard, so Return on it again turns the filter back on.
  *
- * Its words follow the search field's own width (search-bar.tsx names the
- * field `search`), not the window's: they shorten in a field under 240 px
- * and again under 205 px, never at the 250 px the field has when the shelf
- * opens. Scenes sweep the widths between and fail when any of these words is
- * cut (screens.ts shelf-from-here-widths and tutorial-whats-new-search). Open
+ * Its words shorten to "Here · 2", then "2", only as far as the search field
+ * needs to show its placeholder or from:here whole: the header's look
+ * (header-look.ts) says which. Scenes sweep every width between the
+ * narrowest shelf and a wide one and fail when any of these words is cut
+ * (screens.ts shelf-from-here-widths and tutorial-whats-new-search). Open
  * decision 3; main leaves `here` out to drop it.
  */
 export const FromHereChip = ({
@@ -138,11 +137,15 @@ export const FromHereChip = ({
         <HugeiconsIcon icon={Cancel01Icon} />
       ) : (
         <>
-          <span className="@max-[240px]/search:hidden">{count} from here</span>
-          <span className="hidden @max-[240px]/search:inline @max-[205px]/search:hidden">
+          <span className="in-data-[chip-look=count]:hidden in-data-[chip-look=here]:hidden">
+            {count} from here
+          </span>
+          <span className="hidden in-data-[chip-look=here]:inline">
             Here · {count}
           </span>
-          <span className="hidden @max-[205px]/search:inline">{count}</span>
+          <span className="hidden in-data-[chip-look=count]:inline">
+            {count}
+          </span>
         </>
       )}
     </InputGroupButton>
