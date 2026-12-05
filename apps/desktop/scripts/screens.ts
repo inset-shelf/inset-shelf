@@ -2008,12 +2008,46 @@ const paletteFromMenuPickedCheck = async (
     : "the palette opened from ⋯ offers nothing for the 2 picked items";
 };
 
-/** Opening ⋯ keeps the selected item, and a click on empty space still lets go of it. */
-const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
-  await select(page, ROW_B);
+/**
+ * Escape on ⋯ gives it focus back, so ⌫ and Space act on ⋯, never on the
+ * selection or picks it kept: Space opens its menu again.
+ */
+const menuEscapeCheck = async (page: Page): Promise<string | null> => {
   await page.locator("header").getByRole("button", { name: "More" }).click();
   await page.keyboard.press("Escape");
   await menuClosed(page);
+
+  const label = await focusedLabel(page);
+
+  if (label !== "More") {
+    return `Escape on ⋯ left focus on "${label}", not on ⋯`;
+  }
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Space");
+  await page.getByRole("menu").waitFor();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  const after = await calls(page, before);
+  const sent = after.filter((call) => call.call === "apply");
+
+  return sent.length === 0
+    ? null
+    : `⌫ and Space after Escape on ⋯ changed ${JSON.stringify(sent)}`;
+};
+
+/** Opening ⋯ keeps the selected item, Escape leaves it alone, and a click on empty space still lets go of it. */
+const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
+  await select(page, ROW_B);
+
+  const escaped = await menuEscapeCheck(page);
+
+  if (escaped !== null) {
+    return escaped;
+  }
 
   if ((await selectedRow(page)) !== uuid(ROW_B)) {
     return `opening ⋯ left ${String(await selectedRow(page))} selected, not B`;
@@ -2024,6 +2058,14 @@ const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
   return (await nothingOpen(page))
     ? null
     : "a click on empty space after ⋯ left the item open or focused";
+};
+
+/** With A and B picked, Escape on ⋯ leaves both alone. */
+const menuKeepsPicksCheck = async (page: Page): Promise<string | null> => {
+  await pickOne(page, ENTRY_A);
+  await pickOne(page, ROW_B);
+
+  return await menuEscapeCheck(page);
 };
 
 /** The item whose details show, or null on the list. */
@@ -21597,6 +21639,14 @@ const SCENES: readonly Scene[] = [
     data: { view: shelfView(SHORT_DOC) },
     name: "shelf-menu-keeps-selection",
     page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: menuKeepsPicksCheck,
+    data: { view: shelfView(SHORT_DOC) },
+    name: "shelf-menu-keeps-picks",
+    page: "shelf",
+    platforms: ["macos", "windows"],
   },
   ...(
     [
