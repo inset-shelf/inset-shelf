@@ -2314,20 +2314,27 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     []
   );
 
-  // Items the drawing window's Copy and Save checked off, until the shelf has drawn the view that holds them: then their Undo, with the keyboard left where it is.
-  const drawnOff = useRef<readonly ItemId[]>([]);
+  // Each check-off the drawing window's Copy and Save made, until the shelf has drawn the view that holds its items: then its Undo, with the keyboard left where it is.
+  const drawnOff = useRef<readonly (readonly ItemId[])[]>([]);
 
   const offerDrawnOff = useEffectEvent((onShelf: readonly ShelfItem[]) => {
-    const list = onShelf.filter((item) => drawnOff.current.includes(item.id));
+    const pending = drawnOff.current;
 
-    if (list.length > 0 && list.length === drawnOff.current.length) {
-      drawnOff.current = [];
-      checkedOff(list, { ...listBefore(), keyboard: null });
+    drawnOff.current = [];
+
+    for (const checked of pending) {
+      const list = onShelf.filter((item) => checked.includes(item.id));
+
+      if (list.length === checked.length) {
+        checkedOff(list, { ...listBefore(), keyboard: null });
+      } else {
+        drawnOff.current = [...drawnOff.current, checked];
+      }
     }
   });
 
   const onCheckedOff = useEffectEvent((checked: readonly ItemId[]) => {
-    drawnOff.current = checked;
+    drawnOff.current = [...drawnOff.current, checked];
     offerDrawnOff(doc.items);
   });
 
