@@ -264,6 +264,7 @@ import {
 import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
+import { shotFromFront } from "./shot-taken";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
 import { keepUndoubted, screenshotTaker } from "./take-screenshot";
@@ -1691,15 +1692,36 @@ const start = async (): Promise<void> => {
   // The window in front as the newest screenshot came: its card's source chip, saved with it unless removed.
   let shotSource: {
     readonly seq: number;
-    readonly context: ItemContext | null;
+    /** The read, which a save made before it ends waits for. */
+    readonly read: Promise<ItemContext | null>;
+    /** What it read, once it has. */
+    context: ItemContext | null;
+    /** The card's last draft, given its source again once the read ends. */
+    draft: {
+      readonly keepSource: boolean | undefined;
+      readonly note: string | undefined;
+      readonly sectionId: SectionId | undefined;
+    } | null;
   } | null = null;
 
-  /** The source a save of screenshot `seq` keeps: none once its chip was removed, or for an older card. */
-  const shotContext = (
+  /** The source a save of screenshot `seq` keeps, read already: none once its chip was removed, or for an older card. */
+  const shotContextNow = (
     seq: number,
     keepSource: boolean | undefined
   ): ItemContext | null =>
     keepSource !== false && shotSource?.seq === seq ? shotSource.context : null;
+
+  /** As shotContextNow, once the read of where the screenshot was taken has ended. */
+  const shotContext = async (
+    seq: number,
+    keepSource: boolean | undefined
+  ): Promise<ItemContext | null> => {
+    if (keepSource === false || shotSource?.seq !== seq) {
+      return null;
+    }
+
+    return await shotSource.read;
+  };
 
   // Until when a screenshot taken from Quick Capture is still being saved: its snip, on Windows, is no card.
   let cardsHeldUntil = 0;
@@ -1726,11 +1748,20 @@ const start = async (): Promise<void> => {
 
       const seq = shotSeq;
 
-      // Read before the card shows: the app the screenshot was taken in is still in front.
-      const front = frontWindow({
-        chatLookups: settings.current().chatLookups,
-        page: true,
-      });
+      // Read before the card shows, while the app it was taken in is still in front; a macOS file
+      // the floating thumbnail held back may come after the user moved on, and gets no source.
+      const read = shotFromFront(file, Date.now(), process.platform)
+        ? (async () => {
+            const { context } = await frontWindow({
+              chatLookups: settings.current().chatLookups,
+              page: true,
+            });
+
+            return context;
+          })()
+        : Promise.resolve(null);
+
+      shotSource = { context: null, draft: null, read, seq };
 
       const { height, width } = image.getSize();
 
@@ -1745,11 +1776,22 @@ const start = async (): Promise<void> => {
       });
 
       void (async () => {
-        const { context } = await front;
+        const context = await read;
 
         // A newer screenshot replaced this card meanwhile.
-        if (shotSeq === seq) {
-          shotSource = { context, seq };
+        if (shotSource?.seq === seq) {
+          shotSource.context = context;
+
+          // A drop on the shelf takes the draft's caption: now with where the screenshot was taken.
+          const { draft } = shotSource;
+
+          if (draft !== null) {
+            shotSaves.draft(seq, {
+              context: shotContextNow(seq, draft.keepSource),
+              note: draft.note,
+              sectionId: draft.sectionId,
+            });
+          }
 
           if (screenshotCard.view()?.seq === seq) {
             screenshotCard.update({ source: context });
@@ -4341,7 +4383,7 @@ const start = async (): Promise<void> => {
       addToShelf: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
-            context: shotContext(seq, keepSource),
+            context: await shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4354,7 +4396,7 @@ const start = async (): Promise<void> => {
       annotate: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
-            context: shotContext(seq, keepSource),
+            context: await shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4426,10 +4468,16 @@ const start = async (): Promise<void> => {
         }
       },
       draft: ({ keepSource, note, section, seq }) => {
+        const sectionId = pickedSectionId(section);
+
+        if (shotSource?.seq === seq) {
+          shotSource.draft = { keepSource, note, sectionId };
+        }
+
         shotSaves.draft(seq, {
-          context: shotContext(seq, keepSource),
+          context: shotContextNow(seq, keepSource),
           note,
-          sectionId: pickedSectionId(section),
+          sectionId,
         });
       },
       getTutorial: () => tutorial.view("screenshot"),
@@ -4489,7 +4537,7 @@ const start = async (): Promise<void> => {
       startDrag: ({ keepSource, note, section, seq }) => {
         // A copy of the drag's own: dropped back on the shelf, it goes the card's way, with the composer's caption.
         const drag = shotDrop.drag(seq, {
-          context: shotContext(seq, keepSource),
+          context: shotContextNow(seq, keepSource),
           note,
           sectionId: pickedSectionId(section),
         });
