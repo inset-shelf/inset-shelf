@@ -1812,7 +1812,7 @@ export const DetailsView = (props: DetailsProps) => {
   const filled = steps.filter((step) => step.text.trim() !== "");
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-details-view>
+    <div className="flex min-h-0 flex-1 flex-col" data-details-view={item.id}>
       <DetailsHeader
         onBack={props.onBack}
         onHide={props.onHide}

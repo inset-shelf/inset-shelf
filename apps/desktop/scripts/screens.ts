@@ -1949,6 +1949,17 @@ const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
     : "Escape didn't give focus back to ⋯";
 };
 
+/** The item whose details show, or null on the list. */
+const detailsId = async (page: Page): Promise<string | null> => {
+  const view = page.locator("[data-details-view]");
+
+  if ((await view.count()) === 0) {
+    return null;
+  }
+
+  return await view.getAttribute("data-details-view");
+};
+
 /** Runs the palette row whose label is typed, as Return does, and waits for the palette to go. */
 const runInPalette = async (page: Page, label: string): Promise<void> => {
   await openPalette(page);
@@ -1996,9 +2007,15 @@ const palettePickedOneCheck =
         : `${label} on the picked item asked main for ${JSON.stringify(sent)}`;
     }
 
-    return (await shown.count()) > 0
+    if ((await shown.count()) === 0) {
+      return `${label} on the picked item didn't open its details on that field`;
+    }
+
+    const opened = await detailsId(page);
+
+    return opened === uuid(ROW_B)
       ? null
-      : `${label} on the picked item didn't open its details on that field`;
+      : `${label} on the picked item opened details on ${opened}`;
   };
 
 /** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit. */
