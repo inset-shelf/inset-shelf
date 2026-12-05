@@ -171,6 +171,10 @@ export const useCompletions = (
 
       return emptied;
     },
+    /** Whether the check-off's Undo would open this item: it still holds it, checked. */
+    holds: (completion: string, id: ItemId): boolean =>
+      owners.current.get(id) === completion &&
+      latest.current.some((item) => item.id === id && item.done),
     opened: release,
     /** Opens again the items the check-off still holds checked; returns them. */
     undo: (completion: string): readonly ItemId[] => {

@@ -439,13 +439,19 @@ const nextShelfToastId = (prefix: string): string => {
   return `${prefix}-${shelfUndoCounter}`;
 };
 
-interface ShelfUndoEntry {
-  readonly kind: "archive" | "delete" | "done";
-  readonly ids: readonly ItemId[];
-  readonly toastId: string;
+/** An archive or deletion puts back its items; a check-off opens those it still holds (useCompletions). */
+type ShelfUndo =
+  | {
+      readonly kind: "archive" | "delete";
+      readonly ids: readonly ItemId[];
+      readonly toastId: string;
+    }
+  | { readonly kind: "done"; readonly toastId: string };
+
+type ShelfUndoEntry = ShelfUndo & {
   /** Where it falls among every Undo the shelf and details offer (nextUndoSeq). */
   readonly seq: number;
-}
+};
 
 const ArchiveMatchesLink = ({
   count,
@@ -596,17 +602,18 @@ const rowWithKeyboard = (shown: readonly ItemId[]): ItemId | null => {
   return shown.find((id) => id === row) ?? null;
 };
 
-/** Whether ⌘Z has a shelf Undo to run: in details, only a check-off of the item they show. */
+/** Whether ⌘Z has a shelf Undo to run: in details, only a check-off that still holds the item they show. */
 const shelfUndoReaches = (
   stack: readonly ShelfUndoEntry[],
   canUndo: boolean,
-  detailsItem: ShelfItem | undefined
+  detailsItem: ShelfItem | undefined,
+  holds: (completion: string, id: ItemId) => boolean
 ): boolean => {
   const last = stack.at(-1);
 
   return detailsItem === undefined
     ? last !== undefined || canUndo
-    : last?.kind === "done" && last.ids.includes(detailsItem.id);
+    : last?.kind === "done" && holds(last.toastId, detailsItem.id);
 };
 
 /** What the keys and Copy act on: the picked items, else the open one. */
@@ -903,7 +910,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [undoStack, setUndoStack] = useState<readonly ShelfUndoEntry[]>([]);
 
   /** A new Undo for ⌘Z, newer than every one before it here and in details. */
-  const rememberUndo = (entry: Omit<ShelfUndoEntry, "seq">): void => {
+  const rememberUndo = (entry: ShelfUndo): void => {
     const seq = nextUndoSeq();
 
     setUndoStack((current) => [...current, { ...entry, seq }].slice(-UNDO_MAX));
@@ -1486,7 +1493,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     forgetCompletions(completions.checked(toastId, checked));
     move({ ...before, done: true, ids: checked });
-    rememberUndo({ ids: checked, kind: "done", toastId });
+    rememberUndo({ kind: "done", toastId });
 
     toast(
       list.length === 1 ? (
@@ -2089,7 +2096,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** The newer of a removal in details and the last archive, deletion or check-off ⌘Z reaches; which went, if either. */
   const undoNewest = (): "details" | "shelf" | null => {
-    const shelf = shelfUndoReaches(undoStack, canUndo, detailsItem)
+    const shelf = shelfUndoReaches(
+      undoStack,
+      canUndo,
+      detailsItem,
+      completions.holds
+    )
       ? (undoStack.at(-1)?.seq ?? 0)
       : null;
 
