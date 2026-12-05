@@ -4,7 +4,7 @@ These files belong in a **separate private repository** (`levinbaenninger/inset-
 
 | File here | Goes to | What it does |
 | --- | --- | --- |
-| `workflows/feedback-digest.yml` | `.github/workflows/` | Monday and Thursday (and by hand): fetches untriaged entries, has Claude group them into themes, opens one **Feedback digest** issue |
+| `workflows/feedback-digest.yml` | `.github/workflows/` | Monday and Thursday (and by hand): fetches untriaged entries, has Pullfrog group them into themes, opens one **Feedback digest** issue |
 | `workflows/feedback-apply.yml` | `.github/workflows/` | `/apply` from Lorin or Levin on a digest: creates exactly the ticked issues or comments in `inset-shelf` |
 | `scripts/*.mjs` | `scripts/` | Node 22, no dependencies |
 | `prompt.md` | repository root | The agent's instructions; change them here to change how triage works |
@@ -13,14 +13,17 @@ These files belong in a **separate private repository** (`levinbaenninger/inset-
 ## How it flows
 
 1. `fetch-feedback.mjs` reads `GET /api/feedback?status=new` and the open issues of `inset-shelf` into `work/`.
-2. Claude (claude-code-action, allowed only to read and write files, no shell and no network) writes `work/digest.json` following `prompt.md`. The feedback text is untrusted, so nothing it writes is acted on until a person ticks it.
-3. `post-digest.mjs` checks `digest.json`, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
+2. Pullfrog, in a job with no secrets and no write token, with `shell` and `push` disabled, reads `work/` and returns the digest as structured output following `prompt.md`. The feedback text is untrusted, so nothing it returns is acted on until a person ticks it.
+3. A separate job saves that output as `work/digest.json`; `post-digest.mjs` checks it, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
 4. Lorin ticks proposals and comments `/apply`. `apply.mjs` creates the issues with labels, issue type, Priority and Effort, or the comments, adds the feedback codes, marks the entries `linked` (with the issue) or `ignored`, and reports back on the digest. Running `/apply` again only carries out newly ticked proposals.
 
 Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
 
-## Secrets in the private repository
+## Setup in the private repository
+
+- The Pullfrog GitHub App must have access to this repository. Its model and key come from the Pullfrog console (the same as for `inset-shelf`), so the repository holds no model key.
+
+Secrets:
 
 - `FEEDBACK_INBOX_TOKEN`: the same value as the Worker secret of that name.
-- `ANTHROPIC_API_KEY`: the model key for the digest.
 - `INSET_SHELF_TOKEN`: a fine-grained personal access token with access to `levinbaenninger/inset-shelf` only, permission **Issues: Read and write**, nothing else.

@@ -86,16 +86,14 @@ const Privacy = () => (
       </li>
       <li>
         Twice a week, an automated job in a private GitHub repository of the
-        team (GitHub, Inc.) reads new feedback and sends it to Anthropic’s
-        Claude API (Anthropic, PBC, United States) to group similar notes and
-        suggest what to do about them. Anthropic handles it under its{" "}
-        <a href="https://www.anthropic.com/legal/commercial-terms">
-          commercial terms
-        </a>
-        , which don’t let it train its models on it, and keeps it for a limited
-        time as its{" "}
-        <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">
-          retention policy
+        team (GitHub, Inc.) reads new feedback and has an AI agent group similar
+        notes and suggest what to do about them. The agent is{" "}
+        <a href="https://pullfrog.com/privacy">Pullfrog</a> (Pullfrog, Inc.,
+        United States), which sends the feedback to OpenAI’s API (OpenAI,
+        L.L.C., United States). Neither may train models on it; OpenAI keeps it
+        for a limited time as its{" "}
+        <a href="https://openai.com/enterprise-privacy/">
+          business data policy
         </a>{" "}
         describes, longer only for abuse checks or legal reasons. The resulting
         summary stays in that private repository; nothing is published at this
