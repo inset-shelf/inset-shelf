@@ -591,6 +591,8 @@ export interface ScreenshotView {
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
+  /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
+  readonly source?: ItemContext | null;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -636,6 +638,8 @@ export type ShotSave =
 const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
+  /** False once the source chip was removed: the screenshot is saved without where it was taken. */
+  keepSource: z.boolean().optional(),
   note: z.string().max(TEXT_MAX).optional(),
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),

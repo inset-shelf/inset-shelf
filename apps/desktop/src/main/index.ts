@@ -1473,7 +1473,7 @@ const start = async (): Promise<void> => {
 
     const id = controller.apply({
       attachments: [attachment],
-      context: null,
+      context: caption.context ?? null,
       sectionId: caption.sectionId,
       text: caption.note,
       type: "addAttached",
@@ -1586,6 +1586,19 @@ const start = async (): Promise<void> => {
 
   let shotSeq = 0;
 
+  // The window in front as the newest screenshot came: its card's source chip, saved with it unless removed.
+  let shotSource: {
+    readonly seq: number;
+    readonly context: ItemContext | null;
+  } | null = null;
+
+  /** The source a save of screenshot `seq` keeps: none once its chip was removed, or for an older card. */
+  const shotContext = (
+    seq: number,
+    keepSource: boolean | undefined
+  ): ItemContext | null =>
+    keepSource !== false && shotSource?.seq === seq ? shotSource.context : null;
+
   // Until when a screenshot taken from Quick Capture is still being saved: its snip, on Windows, is no card.
   let cardsHeldUntil = 0;
 
@@ -1609,6 +1622,14 @@ const start = async (): Promise<void> => {
 
       shotSeq += 1;
 
+      const seq = shotSeq;
+
+      // Read before the card shows: the app the screenshot was taken in is still in front.
+      const front = frontWindow({
+        chatLookups: settings.current().chatLookups,
+        page: true,
+      });
+
       const { height, width } = image.getSize();
 
       shotSaves.show({
@@ -1616,10 +1637,23 @@ const start = async (): Promise<void> => {
         image,
         name: file === null ? "Screenshot.png" : path.basename(file),
         png: image.toPNG(),
-        seq: shotSeq,
+        seq,
         token: randomUUID().replaceAll("-", ""),
         widthPx: width,
       });
+
+      void (async () => {
+        const { context } = await front;
+
+        // A newer screenshot replaced this card meanwhile.
+        if (shotSeq === seq) {
+          shotSource = { context, seq };
+
+          if (screenshotCard.view()?.seq === seq) {
+            screenshotCard.update({ source: context });
+          }
+        }
+      })();
 
       const bounds = screenshotCard.bounds();
 
@@ -4168,9 +4202,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      addToShelf: ({ note, section, seq }) => {
+      addToShelf: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
+            context: shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4180,9 +4215,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      annotate: ({ note, section, seq }) => {
+      annotate: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
+            context: shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4253,8 +4289,12 @@ const start = async (): Promise<void> => {
           shotSaves.done(current);
         }
       },
-      draft: ({ note, section, seq }) => {
-        shotSaves.draft(seq, { note, sectionId: pickedSectionId(section) });
+      draft: ({ keepSource, note, section, seq }) => {
+        shotSaves.draft(seq, {
+          context: shotContext(seq, keepSource),
+          note,
+          sectionId: pickedSectionId(section),
+        });
       },
       getTutorial: () => tutorial.view("screenshot"),
       getView: () => screenshotCard.view(),
@@ -4310,9 +4350,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      startDrag: ({ note, section, seq }) => {
+      startDrag: ({ keepSource, note, section, seq }) => {
         // A copy of the drag's own: dropped back on the shelf, it goes the card's way, with the composer's caption.
         const drag = shotDrop.drag(seq, {
+          context: shotContext(seq, keepSource),
           note,
           sectionId: pickedSectionId(section),
         });

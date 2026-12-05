@@ -22,15 +22,12 @@ import { addFiles, captureBridge } from "@/shared/bridge";
 import { ComposerDetails } from "@/shared/composer-details";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
+import { useSourceChip } from "@/shared/source-chip";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
-import {
-  LinkedWindows,
-  useLinkedWindows,
-  useSourceChip,
-} from "./capture-context";
+import { LinkedWindows, useLinkedWindows } from "./capture-context";
 
 const api = captureBridge();
 

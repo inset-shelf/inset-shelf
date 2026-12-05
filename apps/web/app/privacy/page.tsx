@@ -97,8 +97,8 @@ const Privacy = () => (
         To save where an item came from, the app reads the app, window title and
         page address of the window in front, only with the permissions you
         granted. Quick Capture reads them each time it opens, with or without a
-        selection, and saves them only with a note you keep them on. That stays
-        in the same file.
+        selection, and a screenshot card when it shows; they are saved only with
+        a note or screenshot you keep them on. That stays in the same file.
       </li>
     </ul>
     <p>What the app can reach, and why:</p>
