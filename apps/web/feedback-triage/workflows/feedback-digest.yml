@@ -1,0 +1,50 @@
+# Copy to .github/workflows/ in the private inset-feedback repository, never into
+# inset-shelf: that repository and its Actions logs are public.
+name: Feedback digest
+on:
+  schedule:
+    # Monday and Thursday, 06:00 UTC (07:00 in Switzerland in winter).
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: feedback-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch new feedback and open issues
+        id: fetch
+        run: node scripts/fetch-feedback.mjs
+        env:
+          FEEDBACK_INBOX_TOKEN: ${{ secrets.FEEDBACK_INBOX_TOKEN }}
+          # Reading the public repository's open issues needs no extra rights.
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Group feedback into themes
+        if: steps.fetch.outputs.count != '0'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Follow the instructions in prompt.md. Read work/new.json and work/issues.json, then write work/digest.json.
+          # Only reading files and writing the digest: no shell, no network, no GitHub tools.
+          claude_args: >-
+            --allowedTools Read,Write,Glob --disallowedTools Bash,WebFetch,WebSearch --max-turns 30
+      - name: Open the digest issue and mark entries in the inbox
+        if: steps.fetch.outputs.count != '0'
+        run: node scripts/post-digest.mjs
+        env:
+          FEEDBACK_INBOX_TOKEN: ${{ secrets.FEEDBACK_INBOX_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,11 +1,26 @@
 {
   "name": "inset-shelf",
+  // Serves the feedback inbox (/api/feedback); every other address is a static file from out/.
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": true,
   "previews": {},
   "assets": {
     "directory": "./out",
+    "binding": "ASSETS",
     "not_found_handling": "404-page",
+    "run_worker_first": ["/api/feedback", "/api/feedback/*"],
   },
+  // The private feedback inbox. Create it once with `wrangler d1 create inset-feedback`
+  // and put its id here; the deploy command applies migrations/ before each deploy.
+  "d1_databases": [
+    {
+      "binding": "FEEDBACK_DB",
+      "database_name": "inset-feedback",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
+  // Secrets, set with `wrangler secret put` (never here): TURNSTILE_SECRET_KEY, FEEDBACK_INBOX_TOKEN.
 }

@@ -38,6 +38,8 @@ export default defineConfig({
       "apps/web/components/ui/**",
       // Vendored from React Bits.
       "apps/web/components/react-bits/**",
+      // Templates for the private feedback repository; they run there, not here.
+      "apps/web/feedback-triage/**",
     ],
     jsPlugins: [
       ...(shadcn.jsPlugins ?? []),
@@ -89,5 +91,5 @@ export default defineConfig({
       },
     ],
   },
-  test: { projects: ["apps/desktop"] },
+  test: { projects: ["apps/desktop", "apps/web"] },
 });

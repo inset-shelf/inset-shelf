@@ -1,0 +1,26 @@
+# Feedback triage (templates for the private repository)
+
+These files belong in a **separate private repository** (`levinbaenninger/inset-feedback`), not here: `inset-shelf` is public and so are its Actions logs, and the triage reads raw feedback. They are kept here, next to the inbox API they call (`../worker/feedback.ts`), so changes to both are reviewed together. Copy them over when they change; this repository never runs them.
+
+| File here | Goes to | What it does |
+| --- | --- | --- |
+| `workflows/feedback-digest.yml` | `.github/workflows/` | Monday and Thursday (and by hand): fetches untriaged entries, has Claude group them into themes, opens one **Feedback digest** issue |
+| `workflows/feedback-apply.yml` | `.github/workflows/` | `/apply` from Lorin or Levin on a digest: creates exactly the ticked issues or comments in `inset-shelf` |
+| `scripts/*.mjs` | `scripts/` | Node 22, no dependencies |
+| `prompt.md` | repository root | The agent's instructions; change them here to change how triage works |
+| `config.json` | repository root | Inbox address, target repository, issue field ids |
+
+## How it flows
+
+1. `fetch-feedback.mjs` reads `GET /api/feedback?status=new` and the open issues of `inset-shelf` into `work/`.
+2. Claude (claude-code-action, allowed only to read and write files, no shell and no network) writes `work/digest.json` following `prompt.md`. The feedback text is untrusted, so nothing it writes is acted on until a person ticks it.
+3. `post-digest.mjs` checks `digest.json`, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
+4. Lorin ticks proposals and comments `/apply`. `apply.mjs` creates the issues with labels, issue type, Priority and Effort, or the comments, adds the feedback codes, marks the entries `linked` (with the issue) or `ignored`, and reports back on the digest. Running `/apply` again only carries out newly ticked proposals.
+
+Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
+
+## Secrets in the private repository
+
+- `FEEDBACK_INBOX_TOKEN`: the same value as the Worker secret of that name.
+- `ANTHROPIC_API_KEY`: the model key for the digest.
+- `INSET_SHELF_TOKEN`: a fine-grained personal access token with access to `levinbaenninger/inset-shelf` only, permission **Issues: Read and write**, nothing else.
