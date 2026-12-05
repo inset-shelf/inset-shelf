@@ -407,16 +407,18 @@ if (page === "shelf") {
               view.doc.items.find((entry) => entry.id === id)?.done === false
           );
 
+          let { doc } = view;
+
           for (const id of completed) {
-            view = {
-              ...view,
-              doc: applyOp(view.doc, { id, type: "toggleDone" }),
-            };
+            doc = applyOp(doc, { id, type: "toggleDone" });
           }
 
+          view = { ...view, doc };
           echo(view);
 
-          return Promise.resolve({ completed, ok: true });
+          return Promise.resolve(
+            completed.length === 0 ? { ok: true } : { completed, ok: true }
+          );
         }
       : copied;
 

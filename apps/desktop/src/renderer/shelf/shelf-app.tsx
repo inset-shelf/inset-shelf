@@ -102,7 +102,7 @@ import { PointerMenu, ShelfMenu } from "./menus";
 import type { OpenMenu } from "./menus";
 import { QuitPromptDialog } from "./quit-prompt";
 import { useRowActions } from "./row-actions";
-import { focusRow, focusRowLater } from "./row-look";
+import { endRowWatch, focusRow, focusRowLater } from "./row-look";
 import {
   DueSuggestions,
   NoMatches,
@@ -522,21 +522,22 @@ let refusedToast: string | number | undefined;
  * and a copy that couldn't be made says why and shows nothing as copied.
  * One refused because its changes aren't saved offers Retry, which saves;
  * then it can be copied again. One a newer copy took the place of shows
- * nothing at all: the newer copy says what the clipboard holds.
+ * nothing at all: the newer copy says what the clipboard holds. A copy made
+ * returns the items Mark as done when copied checked off; none made, null.
  */
 const requestCopy = async (
   send: () => Promise<CopyResult>
-): Promise<boolean> => {
+): Promise<readonly ItemId[] | null> => {
   flushEdits();
 
   const outcome = await send();
 
   if (outcome.ok) {
-    return true;
+    return "completed" in outcome ? outcome.completed : [];
   }
 
   if ("superseded" in outcome) {
-    return false;
+    return null;
   }
 
   if (outcome.retrySave === true) {
@@ -559,24 +560,29 @@ const requestCopy = async (
     toast.error(outcome.message, { duration: NOTICE_MS });
   }
 
-  return false;
+  return null;
 };
 
-/** Several items as one numbered list. */
-const copyList = async (list: readonly ShelfItem[]): Promise<void> => {
+/** Several items as one numbered list; returns those the copy checked off. */
+const copyList = async (
+  list: readonly ShelfItem[]
+): Promise<readonly ItemId[]> => {
   if (list.length === 0) {
-    return;
+    return [];
   }
 
   const ids = list.map((item) => item.id);
+  const completed = await requestCopy(async () => await api.copyList(ids));
 
-  if (await requestCopy(async () => await api.copyList(ids))) {
+  if (completed !== null) {
     noticeToast(
       list.length === 1
         ? "Copied as a list"
         : `Copied ${list.length} items as a list`
     );
   }
+
+  return completed ?? [];
 };
 
 /** The shown item whose row has the keyboard, if any. */
@@ -1181,7 +1187,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   /** ⇧⌘C: the picked items, else the open items of the section new items go to, leaving out the tutorial's examples. */
   const copyAsList = (): void => {
-    void copyList(
+    void copyItems(
       chosen.length > 0
         ? chosen
         : doc.items.filter(
@@ -1214,10 +1220,32 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     setSelectedId(null);
   };
 
+  // Items a copy checks off (Mark as done when copied) fold as a check-off's do, with its Undo and its handoff.
   const copy = async (id: ItemId): Promise<void> => {
-    if (await requestCopy(async () => await api.copy(id))) {
+    const before = listBefore();
+
+    endRowWatch();
+    const completed = await requestCopy(async () => await api.copy(id));
+
+    if (completed !== null) {
       setCopiedId(id);
+      checkedOff(
+        doc.items.filter((item) => completed.includes(item.id)),
+        before
+      );
     }
+  };
+
+  const copyItems = async (list: readonly ShelfItem[]): Promise<void> => {
+    const before = listBefore();
+
+    endRowWatch();
+    const completed = await copyList(list);
+
+    checkedOff(
+      list.filter((item) => completed.includes(item.id)),
+      before
+    );
   };
 
   /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
@@ -1246,7 +1274,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     id: ItemId,
     kind: "copyDetails" | "copyWithLink" | "copySource"
   ): Promise<void> => {
-    if (await requestCopy(async () => await api[kind](id))) {
+    if ((await requestCopy(async () => await api[kind](id))) !== null) {
       setCopiedId(id);
 
       if (kind === "copyDetails") {
@@ -1923,7 +1951,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       }
 
       case "copyList": {
-        void copyList(doc.items.filter((item) => choice.ids.includes(item.id)));
+        void copyItems(
+          doc.items.filter((item) => choice.ids.includes(item.id))
+        );
         break;
       }
 
@@ -2061,7 +2091,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         setPicked(ids);
       }
     } else if (pickedItems.length > 1) {
-      void copyList(pickedItems);
+      void copyItems(pickedItems);
     } else if (selected !== undefined) {
       void copy(selected.id);
     }

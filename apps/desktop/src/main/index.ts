@@ -2760,12 +2760,15 @@ const start = async (): Promise<void> => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
       // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
+      const completed: ItemId[] = [];
+
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
           const item = controller.item(id);
 
           if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
+            completed.push(id);
           }
         }
       }
@@ -2787,6 +2790,8 @@ const start = async (): Promise<void> => {
               via: first.via,
             }
       );
+
+      return completed;
     },
     staging: {
       open: clipboardStaging.open,

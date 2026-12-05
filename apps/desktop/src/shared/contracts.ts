@@ -181,13 +181,15 @@ export type ActionResult =
     };
 
 /**
- * How a copy of shelf items ended. `superseded`: a copy started after it
- * reached the clipboard first, so this one put nothing there. It is no copy,
- * and no failure to tell the user of: the clipboard holds what they copied
- * last.
+ * How a copy of shelf items ended. `completed`: the items Mark as done when
+ * copied checked off, for Copy and Copy as List; left out when it checked
+ * none. `superseded`: a copy started after it reached the clipboard first,
+ * so this one put nothing there. It is no copy, and no failure to tell the
+ * user of: the clipboard holds what they copied last.
  */
 export type CopyResult =
   | ActionResult
+  | { readonly ok: true; readonly completed: readonly ItemId[] }
   | { readonly ok: false; readonly superseded: true };
 
 /** What attaching to an item did: the attachments it put there, and why any or all weren't, or null when all were. */
