@@ -123,6 +123,7 @@ import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
 import { useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
+import { usePaletteJump } from "./use-palette-jump";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
 import { useShortcuts } from "./use-shortcuts";
@@ -1146,6 +1147,15 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   const selected = items.find((item) => item.id === selectedId);
 
+  const jumpTo = usePaletteJump({
+    editingId,
+    groups,
+    items: doc.items,
+    query,
+    selectedId,
+    setQuery,
+  });
+
   const pickedItems = items.filter((item) => picked.includes(item.id));
 
   const chosen = chosenItems(pickedItems, selected);
@@ -1846,14 +1856,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
 
     setOpen(item.sectionId, true);
-
-    // Choosing ends any edit, and an edited item shown only while it is typed in leaves the results then.
-    const kept = fromHere(groupItems(doc, query, now, null, view.home ?? null));
-
-    if (!kept.some((group) => group.items.some((shown) => shown.id === id))) {
-      setQuery("");
-    }
-
+    jumpTo(id);
     setEditingId(null);
     setPicked([]);
     setSelectedId(id);

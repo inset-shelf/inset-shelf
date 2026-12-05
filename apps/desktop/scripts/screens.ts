@@ -2422,6 +2422,40 @@ const paletteChosenDeletedCheck =
     return await bad(page, before);
   };
 
+/** Chosen by its old words while its new ones are still on their way to main, an item edited out of the search stays shown once they land. */
+const paletteEditedUnechoedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `"movers for monday" highlights ${await highlighted(palette)}: the edit already reached the shelf`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+  await page.evaluate("globalThis.__releaseViews()");
+  await page.waitForTimeout(200);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list when its new words landed";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -21254,6 +21288,13 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
+  {
+    check: paletteEditedUnechoedCheck,
+    data: { echo: "held", view: shelfView() },
+    name: "shelf-palette-edited-unechoed",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");
