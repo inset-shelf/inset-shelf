@@ -3814,8 +3814,11 @@ const start = async (): Promise<void> => {
       copyList: copies.copyList,
       copySource: copies.copySource,
       copyWithLink: copies.copyWithLink,
+      // An item deleted since the shelf asked links nothing: the picker would offer a new link instead.
       linkWindows: (id) => {
-        openPicker(id);
+        if (controller.item(id) !== undefined) {
+          openPicker(id);
+        }
       },
       newWindowLink: () => {
         openPicker(null);
