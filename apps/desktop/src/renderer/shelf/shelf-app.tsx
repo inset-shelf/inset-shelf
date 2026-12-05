@@ -1860,12 +1860,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     setEditingId(null);
     setPicked([]);
     setSelectedId(id);
-    reveal(id);
 
     // Closing details hands the keyboard to the chosen row itself: a handoff of its own would yield to theirs.
     if (inDetails) {
       details.close(id);
     } else {
+      reveal(id);
       focusRowLater(id);
     }
   };

@@ -2456,6 +2456,53 @@ const paletteEditedUnechoedCheck = async (
     : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
 };
 
+/** A, scrolled out of view with its details open, chosen in the palette: its row is in view when the list comes back. */
+const paletteDetailsScrolledCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await select(page, ENTRY_A);
+  // The click's own reveal has run.
+  await page.waitForTimeout(150);
+
+  const inView = async (): Promise<boolean> =>
+    (await page.evaluate(`(() => {
+      const list = document.querySelector(".shelf-list:not([data-details])").getBoundingClientRect();
+      const row = document.querySelector('[data-item-id="${uuid(ENTRY_A)}"]').getBoundingClientRect();
+
+      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+    })()`)) === true;
+
+  await page.evaluate(`(() => {
+    const list = document.querySelector(".shelf-list");
+
+    list.scrollTop = list.scrollHeight;
+  })()`);
+  await page.waitForTimeout(100);
+
+  if (await inView()) {
+    return "setup: the list doesn't scroll far enough to hide A";
+  }
+
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'field', field: 'description' })"
+  );
+  await page.locator("[data-details-view]").waitFor();
+  await runInPalette(page, "movers for monday");
+  await page.waitForTimeout(200);
+
+  if ((await detailsId(page)) !== null) {
+    return "choosing A over its details didn't go back to the list";
+  }
+
+  const focus = await focused(page);
+
+  if (focus.row !== uuid(ENTRY_A)) {
+    return `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+  }
+
+  return (await inView()) ? null : "the chosen item's row is out of view";
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -21288,6 +21335,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   })),
+  {
+    check: paletteDetailsScrolledCheck,
+    data: { view: shelfView() },
+    height: 400,
+    name: "shelf-palette-details-scrolled",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
   {
     check: paletteEditedUnechoedCheck,
     data: { echo: "held", view: shelfView() },
