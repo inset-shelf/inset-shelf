@@ -338,6 +338,12 @@ if (page === "shelf") {
   // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
 
+  // Main changes the shelf itself, such as a drawing it adds and checks off: the scene's view becomes main's, and later operations build on it.
+  globalThis.__mainView = (next) => {
+    view = next;
+    globalThis.__emit("view", next);
+  };
+
   globalThis.__releaseViews = () => {
     for (const next of held.splice(0)) {
       globalThis.__emit("view", next);

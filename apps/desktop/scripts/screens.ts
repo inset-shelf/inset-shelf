@@ -18289,6 +18289,49 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     name: "shelf-done-drawing-new",
     page: "shelf",
   },
+  {
+    // Two drawings checked off before the shelf draws either: each keeps its Undo, and ⌘Z twice opens both again.
+    act: async (page) => {
+      await focusRowOf(page, 10);
+
+      const view = shelfView();
+
+      const drawn = (ids: readonly number[]) =>
+        ITEMS.flatMap((each) =>
+          each.id === uuid(12)
+            ? ids.map((n) => ({ ...each, done: true, id: uuid(n) }))
+            : []
+        );
+
+      const viewWith = (ids: readonly number[]) =>
+        JSON.stringify({
+          ...view,
+          doc: { ...view.doc, items: [...view.doc.items, ...drawn(ids)] },
+        });
+
+      await page.evaluate(
+        `globalThis.__mainView(${viewWith([90])}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(90)])}); globalThis.__mainView(${viewWith([90, 91])}); globalThis.__emit("checkedOff", ${JSON.stringify([uuid(91)])});`
+      );
+      await page.waitForTimeout(300);
+      await page.evaluate(`globalThis.__emit("command", { kind: "undo" })`);
+      await page.waitForTimeout(100);
+      await page.evaluate(`globalThis.__emit("command", { kind: "undo" })`);
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [
+        { id: uuid(91), type: "toggleDone" },
+        { id: uuid(90), type: "toggleDone" },
+      ])
+        ? null
+        : `⌘Z twice after two drawings were checked off together sent ${JSON.stringify(ops)}; it should open the second, then the first`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-drawing-overlap",
+    page: "shelf",
+  },
 ];
 
 /** Two ⌘Zs in details after a step was removed and the item checked off: the first opens it again, the second puts the step back. */
