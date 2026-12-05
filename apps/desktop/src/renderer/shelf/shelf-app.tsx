@@ -677,6 +677,14 @@ const reopenWindow = (id: ItemId, window?: WindowRef): void => {
   api.reopenWindow(window === undefined ? { id } : { id, windowId: window.id });
 };
 
+/** The picks' menu, once a row it acts on folds away or leaves the picks: it closes, as it acts only on rows shown. */
+const outlivesPicks = (
+  menu: OpenMenu | null,
+  picks: readonly ItemId[]
+): boolean =>
+  menu?.target.kind === "items" &&
+  menu.target.ids.some((id) => !picks.includes(id));
+
 /** Where focus goes back to when a menu closes: the button that opened it, else the item it belongs to. */
 interface MenuReturn {
   readonly opener: HTMLElement | null;
@@ -905,11 +913,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
 
-  // The picks' menu closes once a row it acts on folds away or leaves the picks: it acts only on rows shown.
-  if (
-    openMenu?.target.kind === "items" &&
-    openMenu.target.ids.some((id) => !picks.includes(id))
-  ) {
+  if (outlivesPicks(openMenu, picks)) {
     setOpenMenu(null);
   }
 
