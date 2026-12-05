@@ -7,6 +7,12 @@ import type { RefObject } from "react";
 const LONG_PLACEHOLDER = "Search or due:today";
 const SHORT_PLACEHOLDER = "Search";
 
+const MOST_COMPACT = {
+  badge: "dot",
+  chip: "count",
+  placeholder: SHORT_PLACEHOLDER,
+} as const;
+
 /**
  * The header's looks, roomiest first. Each gives the search field more room
  * than the one before: the placeholder shortens, then the from-here chip's
@@ -14,25 +20,15 @@ const SHORT_PLACEHOLDER = "Search";
  * only its dot. The header (shelf-app.tsx) carries the look as
  * `data-chip-look` and `data-badge-look`, which the chip and the badge read.
  */
-const ROOMIEST = {
-  badge: "words",
-  chip: "words",
-  placeholder: LONG_PLACEHOLDER,
-} as const;
-
-const MOST_COMPACT = {
-  badge: "dot",
-  chip: "count",
-  placeholder: SHORT_PLACEHOLDER,
-} as const;
-
 const LOOKS = [
-  ROOMIEST,
+  { badge: "words", chip: "words", placeholder: LONG_PLACEHOLDER },
   { badge: "words", chip: "words", placeholder: SHORT_PLACEHOLDER },
   { badge: "words", chip: "here", placeholder: SHORT_PLACEHOLDER },
   { badge: "dot", chip: "here", placeholder: SHORT_PLACEHOLDER },
   MOST_COMPACT,
 ] as const;
+
+const [ROOMIEST] = LOOKS;
 
 export type HeaderLook = (typeof LOOKS)[number];
 
