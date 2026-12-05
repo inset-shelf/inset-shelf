@@ -81,7 +81,7 @@ import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
 import type { ConfirmRequest } from "./confirm-dialog";
 import { DetailsView } from "./details-view";
-import type { DetailsUndo } from "./details-view";
+import type { DetailsUndo, Undone } from "./details-view";
 import {
   sectionRows,
   shownRows,
@@ -2090,7 +2090,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   };
 
   /** The newer of a removal in details and the last archive, deletion or check-off ⌘Z reaches; which went, if either. */
-  const undoNewest = (): "details" | "shelf" | null => {
+  const undoNewest = (): Undone => {
     const shelf = shelfUndoReaches(
       undoStack,
       canUndo,
@@ -2580,7 +2580,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           onStopEditing={() => {
             setEditingId(null);
           }}
-          onUndo={() => undoNewest() !== "shelf"}
+          onUndo={undoNewest}
           onUndoable={(entry) => {
             details.pushUndo(entry);
 
