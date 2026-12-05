@@ -14,7 +14,7 @@ These files belong in a **separate private repository** (`levinbaenninger/inset-
 
 1. `fetch-feedback.mjs` reads up to 300 entries from `GET /api/feedback?status=new` (the rest wait for the next run) and the open issues of `inset-shelf` into `work/`.
 2. Pullfrog, in a job with no secrets and only a read-only token (passed as `GH_TOKEN`, so Pullfrog mints no App token with issue or comment rights), with `shell` and `push` disabled, reads `work/` and returns the digest as structured output following `prompt.md`. The feedback text is untrusted, so nothing it returns is acted on until a person ticks it.
-3. A separate job saves that output as `work/digest.json`; `post-digest.mjs` checks it, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
+3. A separate job gets that output as `work/digest.json`; `post-digest.mjs` checks it, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
 4. Lorin ticks proposals and comments `/apply`. `apply.mjs` creates the issues with labels, issue type, Priority and Effort, or the comments, adds the feedback codes, marks the entries `linked` (with the issue) or `ignored`, and reports back on the digest. Running `/apply` again only carries out newly ticked proposals.
 
 Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
@@ -22,7 +22,7 @@ Entries are never deleted; the inbox keeps each one with its theme and linked is
 ## Setup in the private repository
 
 - The Pullfrog GitHub App must have access to this repository. Its model and key come from the Pullfrog console (the same as for `inset-shelf`), so the repository holds no model key.
-- The OpenAI credential in the Pullfrog console must be an **OpenAI API key** (platform.openai.com), not a connected ChatGPT plan: the privacy page promises OpenAI's API data terms (no training), which a personal ChatGPT Plus or Pro sign-in doesn't guarantee. If no API key is set, don't enable the digest until one is.
+- The OpenAI credential in the Pullfrog console must be covered by OpenAI's business terms: a ChatGPT Business or Enterprise plan (the team uses Business), or an OpenAI API key. The privacy page promises no training and limited retention under those terms. A personal ChatGPT Plus or Pro sign-in doesn't guarantee that, so never connect one, and keep _Improve the model for everyone_ off in the workspace.
 
 Secrets:
 

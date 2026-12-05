@@ -89,9 +89,9 @@ const Privacy = () => (
         team (GitHub, Inc.) reads new feedback and has an AI agent group similar
         notes and suggest what to do about them. The agent is{" "}
         <a href="https://pullfrog.com/privacy">Pullfrog</a> (Pullfrog, Inc.,
-        United States), which sends the feedback to OpenAI’s API (OpenAI,
-        L.L.C., United States). Neither may train models on it; OpenAI keeps it
-        for a limited time as its{" "}
+        United States), which sends the feedback to OpenAI (OpenAI, L.L.C.,
+        United States) under the team’s business plan. Neither may train models
+        on it; OpenAI keeps it for a limited time as its{" "}
         <a href="https://openai.com/enterprise-privacy/">
           business data policy
         </a>{" "}
