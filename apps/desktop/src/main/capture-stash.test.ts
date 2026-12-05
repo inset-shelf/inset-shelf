@@ -54,6 +54,27 @@ describe(nextStash, () => {
     ).toStrictEqual({ details: null, selection: null, text: "Note" });
   });
 
+  it("keeps the bullets choice with the words, but not alone", () => {
+    expect(
+      nextStash(null, {
+        draft: page({ details: { keepBullets: true }, text: "- a" }),
+        fromStash: false,
+        selection: null,
+      })
+    ).toStrictEqual({
+      details: { keepBullets: true },
+      selection: null,
+      text: "- a",
+    });
+    expect(
+      nextStash(waiting, {
+        draft: page({ details: { keepBullets: true }, text: " " }),
+        fromStash: false,
+        selection: null,
+      })
+    ).toBe(waiting);
+  });
+
   it("keeps a selection alone", () => {
     expect(
       nextStash(null, { draft: page(), fromStash: false, selection: SELECTION })

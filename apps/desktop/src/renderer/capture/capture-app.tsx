@@ -1,6 +1,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
   CaptureSubmitResult,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/tooltip";
 import { addFiles, captureBridge } from "@/shared/bridge";
 import { ComposerDetails } from "@/shared/composer-details";
+import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useSourceChip } from "@/shared/source-chip";
@@ -116,7 +118,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   // What main keeps aside when an action hides the window, to put back on its next open.
   const draft = () => ({
     attachments: attachments.map((attachment) => attachment.id),
-    details: detailsFilled ? details : null,
+    // Keeping bullets as note text goes with the words, though it fills no field.
+    details: detailsFilled || details.keepBullets === true ? details : null,
     keepSelection,
     keepSource,
     section: noteSection,
@@ -502,6 +505,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
         }}
+        allowFeedback
         noteSection={noteSection}
         onNoteSectionChange={setNoteSection}
         onSubmit={(markdown) => {
@@ -533,6 +537,13 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           fieldRef.current?.focus();
         }}
         windows={windows}
+      />
+
+      <NoteStepsHint
+        keepBullets={fields.keepBullets}
+        note={text}
+        onKeepBulletsChange={fields.handleKeepBulletsChange}
+        room={noteStepRoom(fields.details.steps)}
       />
 
       <ComposerDetails

@@ -63,14 +63,17 @@ export const nextStash = <Selection, Source = unknown, Linked = unknown>(
     readonly windows?: readonly Linked[];
   }
 ): CaptureStash<Selection, Source, Linked> | null => {
+  const filled = draft.details !== null && hasDetails(draft.details);
+
+  // Keeping bullets as note text is worth bringing back with the words, though it is no draft alone.
   const details =
-    draft.details !== null && hasDetails(draft.details) ? draft.details : null;
+    filled || draft.details?.keepBullets === true ? draft.details : null;
 
   const kept = draft.keepSelection ? selection : null;
 
   if (
     draft.text.trim() === "" &&
-    details === null &&
+    !filled &&
     kept === null &&
     attachments.length === 0 &&
     windows.length === 0

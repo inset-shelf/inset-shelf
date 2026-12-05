@@ -63,6 +63,8 @@ export interface QuickCaptureComposerProps {
   readonly defaultSectionId: SectionId;
   /** The section picked for this note with "#" or the section button; null for the default. */
   readonly noteSection: NoteSection | null;
+  /** "#feedback" offers Add as Feedback: the note goes to the Inset team's feedback, not the shelf. */
+  readonly allowFeedback?: boolean;
   readonly onNoteSectionChange: (section: NoteSection | null) => void;
   readonly shortcuts: AddMenuShortcuts;
   readonly text: string;
@@ -222,6 +224,24 @@ const ComposerAddMenu = ({
   );
 };
 
+/** Save, or Save Feedback for a "#feedback" note. */
+const submitLabelFor = (section: NoteSection | null, label: string): string =>
+  section !== null && "feedback" in section ? "Save Feedback" : label;
+
+/** Add as Feedback in the "#" list, where the field offers it. */
+const feedbackPick = (
+  allowed: boolean | undefined,
+  change: (section: NoteSection | null) => void
+): (() => void) | undefined =>
+  allowed === true
+    ? () => {
+        change({ feedback: true });
+      }
+    : undefined;
+
+/** Where a "#feedback" note goes, as the section button and the chip name it. */
+const FEEDBACK_NAME = "Feedback";
+
 /** A section's name by id, or the first section's when it is gone. */
 const sectionNameOf = (
   sections: readonly SectionSummary[],
@@ -238,6 +258,10 @@ const noteSectionName = (
 ): string => {
   if (section === null) {
     return sectionNameOf(sections, defaultSectionId);
+  }
+
+  if ("feedback" in section) {
+    return FEEDBACK_NAME;
   }
 
   return "newSection" in section
@@ -452,6 +476,7 @@ export const QuickCaptureComposer = ({
   defaultSectionId,
   editorClassName,
   fieldRef,
+  allowFeedback,
   footerHint,
   headerExtra,
   layout = "panel",
@@ -546,6 +571,7 @@ export const QuickCaptureComposer = ({
   const hash = useHashAutocomplete({
     enabled: !sectionMenuOpen && !addMenuOpen,
     onCreateSection: pickNewSection,
+    onPickFeedback: feedbackPick(allowFeedback, onNoteSectionChange),
     onPicked: focusField,
     onSelectSection: pickSection,
     onTextChange,
@@ -700,7 +726,7 @@ export const QuickCaptureComposer = ({
           canSubmit={canSubmit}
           hint={footerHint}
           hintId={hintId}
-          label={submitLabel}
+          label={submitLabelFor(noteSection, submitLabel)}
           onSubmit={() => {
             submit(text);
           }}
