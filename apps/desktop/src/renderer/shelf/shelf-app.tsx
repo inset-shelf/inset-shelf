@@ -2088,8 +2088,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // Elsewhere than macOS, Chromium takes Ctrl+C and Ctrl+Z as its own edit
   // commands, so the menu never sees them: outside text the page answers them.
+  // In a popover or dialog it answers them over selected words too, so a
+  // second Ctrl+A selects its words again rather than the whole shelf.
   const onEditKey = useEffectEvent((event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
+
+    const inDialog =
+      dialogWithFocus() !== null && !isTextField(document.activeElement);
 
     if (
       isMac ||
@@ -2098,7 +2103,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       event.altKey ||
       event.shiftKey ||
       (key !== "a" && key !== "c" && key !== "z") ||
-      inTextContext()
+      (!inDialog && inTextContext())
     ) {
       return;
     }

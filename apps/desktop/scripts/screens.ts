@@ -1776,6 +1776,27 @@ const tutorialAsks = async (page: Page): Promise<readonly string[]> => {
   ];
 };
 
+/** Whether Select All, pressed as `how`, selected the What's new changes' words and nothing outside them. */
+const selectsChanges = async (
+  page: Page,
+  how: string
+): Promise<string | null> => {
+  const words = String(
+    await page.evaluate(`(() => {
+      const range = getSelection();
+      const changes = document.querySelector("[role=dialog]");
+
+      return changes !== null && range.rangeCount > 0 && changes.contains(range.getRangeAt(0).commonAncestorContainer)
+        ? range.toString()
+        : "";
+    })()`)
+  );
+
+  return words.includes("· 0.2.0") && words.includes("Updates when you choose")
+    ? null
+    : `${how} in the changes must select their words, not ${JSON.stringify(words)}`;
+};
+
 const FocusSchema = z.object({
   onRow: z.boolean(),
   row: z.string().nullable(),
@@ -21349,7 +21370,7 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick. The menu bar's commands stay there too: ⌥⌘↓ doesn't move the item to the next section, and ⌘A and ⌘C select and copy the changes' words, not the shelf's items.
+    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick. The menu bar's commands stay there too: ⌥⌘↓ doesn't move the item to the next section, and ⌘A and ⌘C select and copy the changes' words, not the shelf's items. On Windows Ctrl+A is the page's own: pressed twice, or over words already picked in the changes, it still selects only the changes.
     act: async (page) => {
       await page
         .getByText("Check me off: click the circle or press Space", {
@@ -21370,32 +21391,44 @@ const SCENES: readonly Scene[] = [
         await page.keyboard.press(key);
       }
 
-      // ⌥⌘↓, then ⌘A and ⌘C (Ctrl on Windows), as main sends them from the menu bar.
-      await page.evaluate(`(() => {
-        for (const command of [
-          { kind: "item", action: "nextSection" },
-          { kind: "selectAll" },
-          { kind: "copy" },
-        ]) {
-          globalThis.__emit("command", command);
-        }
-      })()`);
-      await page.waitForTimeout(300);
+      // ⌥⌘↓ (Ctrl+Alt+↓), as main sends it from the menu bar.
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "item", action: "nextSection" })`
+      );
+
+      const selections: (string | null)[] = [];
+
+      if (await isMacPage(page)) {
+        // ⌘A and ⌘C, as main sends them from the menu bar.
+        await page.evaluate(`(() => {
+          globalThis.__emit("command", { kind: "selectAll" });
+          globalThis.__emit("command", { kind: "copy" });
+        })()`);
+        await page.waitForTimeout(300);
+        selections.push(await selectsChanges(page, "⌘A"));
+      } else {
+        await page.keyboard.press("Control+a");
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A twice"));
+
+        // A few words picked first, by the pointer or Shift and the arrows.
+        await page.evaluate(
+          `getSelection().selectAllChildren(document.querySelector("[role=dialog] h3"))`
+        );
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A over picked words"));
+        await page.keyboard.press("Control+c");
+        await page.waitForTimeout(300);
+      }
 
       const archived = await archivedRows(page);
       const stillPicked = await selectedRow(page);
       const sent = await calls(page);
       const changed = sent.filter((each) => each.call === "apply");
       const copied = sent.filter((each) => each.call.startsWith("copy"));
-
-      const selection = await page.evaluate(`(() => {
-        const range = getSelection();
-        const changes = document.querySelector("[role=dialog]");
-
-        return changes !== null && range.rangeCount > 0 && changes.contains(range.getRangeAt(0).commonAncestorContainer)
-          ? range.toString()
-          : "";
-      })()`);
+      const edits = await page.evaluate("globalThis.__nativeEdits");
 
       if (archived.length > 0) {
         return `A in the changes archived ${archived.join(", ")}`;
@@ -21409,8 +21442,14 @@ const SCENES: readonly Scene[] = [
         return `⌘C in the changes copied shelf items: ${JSON.stringify(copied)}`;
       }
 
-      if (!String(selection).includes("· 0.2.0")) {
-        return `⌘A in the changes must select their words, not ${JSON.stringify(selection)}`;
+      const unselected = selections.find((problem) => problem !== null);
+
+      if (unselected !== undefined) {
+        return unselected;
+      }
+
+      if (!isDeepStrictEqual(edits, ["copy"])) {
+        return `⌘C in the changes must copy their selected words, once: ${JSON.stringify(edits)}`;
       }
 
       return picked !== null && stillPicked === picked
@@ -21424,9 +21463,11 @@ const SCENES: readonly Scene[] = [
         ...EXAMPLE_DOC,
         sections: [...EXAMPLE_DOC.sections, { id: LATER, name: "Later" }],
       }),
+      windowsSelectAll: true,
     },
     name: "tutorial-whats-new-keys",
     page: "shelf",
+    platforms: ["macos", "windows"],
   },
   {
     // All Releases hands off to the Changelog: the changes close and count as seen, so the badge doesn't come back.
