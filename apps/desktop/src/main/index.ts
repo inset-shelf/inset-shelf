@@ -8,6 +8,7 @@ import {
   detailOps,
   hasDetails,
   mergeDescription,
+  noteSteps,
 } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import type { CodePlace } from "@shared/code-place";
@@ -16,6 +17,7 @@ import {
   captureContract,
   changelogContract,
   drawingContract,
+  isFeedbackPick,
   onboardingContract,
   pickerContract,
   screenshotContract,
@@ -47,6 +49,7 @@ import type {
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
 import { attachmentIn, ENTRY_KIND } from "@shared/entry";
+import { sendFeedbackLabel } from "@shared/feedback";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import {
@@ -67,7 +70,7 @@ import type {
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { effectiveUpdateChannel } from "@shared/settings";
-import type { IconPlace, SettingsView } from "@shared/settings";
+import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -177,6 +180,8 @@ import {
   createShotStaging,
   exportImage,
 } from "./exports";
+import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
+import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
@@ -310,6 +315,18 @@ const isMac = process.platform === "darwin";
 const openHelp = (): void => {
   void shell.openExternal(HELP_URL);
 };
+
+/** What Send Feedback… tells the page about the app, and nothing from the shelf. */
+const feedbackContext = (channel: UpdateChannel) => ({
+  channel,
+  platform: process.platform,
+  systemVersion: process.getSystemVersion(),
+  version: app.getVersion(),
+});
+
+/** Why Save Feedback refuses a note with pictures: the form takes words only. */
+const PICTURES_NOT_FEEDBACK =
+  "Pictures can’t go with feedback. Remove them, or save the note to a section.";
 
 const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
@@ -781,6 +798,7 @@ const start = async (): Promise<void> => {
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
+  const feedback = await openFeedbackStore(dataDir, nodeStoreFs);
 
   /** The keyboard shortcuts as the user set them, the rest at their defaults. */
   const currentShortcuts = (): ShortcutMap =>
@@ -818,6 +836,7 @@ const start = async (): Promise<void> => {
     save: store.save,
     setTimer,
     status: {
+      feedbackCount: feedback.pending().length,
       floatOnTop: true,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
@@ -935,6 +954,7 @@ const start = async (): Promise<void> => {
     effectiveUpdateChannel(settings.current(), app.getVersion());
 
   const updater = createUpdater(updateChannel);
+
   const automaticCheck = createAutomaticUpdateCheck();
   // An update the hourly check found waits here for the shelf to open.
   const heldOffer = createHeldUpdateOffer();
@@ -1000,6 +1020,7 @@ const start = async (): Promise<void> => {
   let recalledFrom: ItemContext | null = null;
   // Set once the shelf's IPC server exists.
   let emitShelfView: () => void = ignore;
+  let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
   const shelfHere = createShelfHere({
     changed: () => {
@@ -1138,6 +1159,87 @@ const start = async (): Promise<void> => {
     },
     url: pageUrl("toast"),
   });
+
+  /**
+   * Send Feedback…: the waiting "#feedback" notes that fit in one link go into
+   * the form, which the person sends. They count as sent only once the browser
+   * has opened; the rest wait for the next Send.
+   */
+  const handOffFeedback = async (): Promise<void> => {
+    const context = feedbackContext(updateChannel());
+    const batch = feedback.nextBatch(fitsFeedbackUrl(context));
+
+    try {
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.text }));
+    } catch (error) {
+      logRejected("sendFeedback", String(error));
+      toast.send({
+        title:
+          "The feedback page could not open. Your notes are still waiting.",
+        tone: "failed",
+        type: "notified",
+      });
+
+      return;
+    }
+
+    try {
+      await feedback.markSent(batch);
+    } catch (error) {
+      // The form has them; at worst they show again at the next Send.
+      logRejected("sendFeedback", String(error));
+    }
+
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+  };
+
+  let feedbackSending = false;
+
+  const sendFeedback = (): void => {
+    // One handoff at a time, so two quick Sends can't put the same notes in two forms.
+    if (feedbackSending) {
+      return;
+    }
+
+    feedbackSending = true;
+    void (async () => {
+      try {
+        await handOffFeedback();
+      } finally {
+        feedbackSending = false;
+      }
+    })();
+  };
+
+  /**
+   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Returns why
+   * it couldn't, or null once it is kept.
+   */
+  const saveFeedback = async (text: string): Promise<string | null> => {
+    const note = text.trim();
+
+    if (note === "") {
+      return "Write a few words to send as feedback.";
+    }
+
+    try {
+      await feedback.add(note.slice(0, 10_000));
+    } catch (error) {
+      logRejected("saveFeedback", String(error));
+
+      return "The feedback could not be saved. Try again.";
+    }
+
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+    toast.send({
+      item: null,
+      title: `Saved as feedback · ${sendFeedbackLabel(feedback.pending().length)}`,
+      tone: "done",
+      type: "notified",
+    });
+
+    return null;
+  };
 
   // Bound once the settings server exists.
   let settingsFocused: () => void = ignore;
@@ -2178,7 +2280,8 @@ const start = async (): Promise<void> => {
   ): SectionId => {
     const { doc } = controller.view();
 
-    if (section === null || section === undefined) {
+    // Feedback never reaches the shelf; where it can't be kept apart (a screenshot), it lands as a note would.
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return doc.activeSectionId;
     }
 
@@ -2204,7 +2307,7 @@ const start = async (): Promise<void> => {
   const pickedSectionId = (
     section: NoteSection | null | undefined
   ): SectionId | undefined => {
-    if (section === null || section === undefined) {
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return undefined;
     }
 
@@ -2250,7 +2353,12 @@ const start = async (): Promise<void> => {
     readonly sectionId: SectionId | undefined;
     readonly text: string;
   }): Promise<ItemId | null> => {
-    const note = text.trim().slice(0, TEXT_MAX);
+    // Checklist lines in the note become its Next Steps; with no pictures, the note keeps some words.
+    const typed = noteSteps(text.trim(), details, {
+      needsWords: shots.length === 0,
+    });
+
+    const note = typed.text.slice(0, TEXT_MAX);
     const stored: Attachment[] = [];
 
     for (const shot of shots.slice(0, ATTACHMENTS_MAX)) {
@@ -2284,7 +2392,7 @@ const start = async (): Promise<void> => {
       return null;
     }
 
-    for (const op of detailOps(id, details, randomUUID)) {
+    for (const op of detailOps(id, details, randomUUID, typed.steps)) {
       controller.apply(op);
     }
 
@@ -2765,12 +2873,15 @@ const start = async (): Promise<void> => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
       // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
+      const completed: ItemId[] = [];
+
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
           const item = controller.item(id);
 
           if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
+            completed.push(id);
           }
         }
       }
@@ -2792,6 +2903,8 @@ const start = async (): Promise<void> => {
               via: first.via,
             }
       );
+
+      return completed;
     },
     staging: {
       open: clipboardStaging.open,
@@ -3080,6 +3193,9 @@ const start = async (): Promise<void> => {
     },
     show: (copied, saving) => {
       void showSaved(copied, saving);
+    },
+    checkedOff: (ids) => {
+      emitCheckedOff(ids);
     },
     store,
     // A new drawing attached to an item.
@@ -3819,8 +3935,11 @@ const start = async (): Promise<void> => {
       copyList: copies.copyList,
       copySource: copies.copySource,
       copyWithLink: copies.copyWithLink,
+      // An item deleted since the shelf asked links nothing: the picker would offer a new link instead.
       linkWindows: (id) => {
-        openPicker(id);
+        if (controller.item(id) !== undefined) {
+          openPicker(id);
+        }
       },
       newWindowLink: () => {
         openPicker(null);
@@ -3897,17 +4016,31 @@ const start = async (): Promise<void> => {
         description,
         due,
         here,
+        keepBullets,
         reveal,
         section,
         steps,
         text,
       }): Promise<NoteResult> => {
+        if (isFeedbackPick(section)) {
+          if (waiting.length > 0) {
+            return { message: PICTURES_NOT_FEEDBACK, ok: false };
+          }
+
+          const problem = await saveFeedback(text);
+
+          return problem === null
+            ? { feedback: true, ok: true }
+            : { message: problem, ok: false };
+        }
+
         const shots = shelfShots.take(waiting);
+
         const sectionId = noteSectionId(section);
 
         const id = await saveComposed({
           context: shelfHere.contextFor(here),
-          details: { description, due, steps },
+          details: { description, due, keepBullets, steps },
           sectionId,
           shots,
           text,
@@ -3942,6 +4075,9 @@ const start = async (): Promise<void> => {
       },
       openChangelog: () => {
         changelogWindow.open();
+      },
+      sendFeedback: () => {
+        sendFeedback();
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -4217,10 +4353,49 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /** "#feedback" in Quick Capture: the typed words, or else the selection, wait for Send Feedback…; nothing reaches the shelf. */
+  const submitCaptureFeedback = async ({
+    attachments: waiting = [],
+    keepSelection,
+    seq,
+    text,
+  }: {
+    readonly attachments?: readonly string[];
+    readonly keepSelection: boolean;
+    readonly seq: number;
+    readonly text: string;
+  }): Promise<CaptureSubmitResult> => {
+    if (pendingCapture?.seq !== seq) {
+      return { message: "This capture is no longer active.", ok: false };
+    }
+
+    const selection = pendingCapture.selection?.text ?? "";
+    const words = text.trim() === "" && keepSelection ? selection : text;
+
+    if (waiting.length > 0) {
+      return { message: PICTURES_NOT_FEEDBACK, ok: false };
+    }
+
+    const problem = await saveFeedback(words);
+
+    if (problem !== null) {
+      return { message: problem, ok: false };
+    }
+
+    // A new capture may have opened while this one was saving; leave that one be.
+    if (pendingCapture?.seq === seq) {
+      endCapture();
+      captureWindow.hide({ returnFocus: true });
+    }
+
+    return { ok: true };
+  };
+
   const submitCapture = async ({
     attachments: waiting = [],
     description,
     due,
+    keepBullets,
     keepSelection,
     section,
     seq,
@@ -4241,9 +4416,16 @@ const start = async (): Promise<void> => {
       const { selection } = pendingCapture;
       const sectionId = noteSectionId(section);
 
+      // The typed note is the description here; its checklist lines still become steps.
+      const typed = noteSteps(
+        text,
+        { keepBullets, steps },
+        { needsWords: false }
+      );
+
       const id = controller.apply({
         context: selection.context,
-        description: mergeDescription(text, description ?? ""),
+        description: mergeDescription(typed.text, description ?? ""),
         html: selection.html,
         sectionId,
         text: selection.text,
@@ -4253,7 +4435,12 @@ const start = async (): Promise<void> => {
 
       // The explicit Description already went into the merged one.
       if (id !== null) {
-        for (const op of detailOps(id, { due, steps }, randomUUID)) {
+        for (const op of detailOps(
+          id,
+          { due, steps },
+          randomUUID,
+          typed.steps
+        )) {
           controller.apply(op);
         }
       }
@@ -4314,7 +4501,7 @@ const start = async (): Promise<void> => {
     const sectionId = noteSectionId(section);
 
     const id = await saveComposed({
-      details: { description, due, steps },
+      details: { description, due, keepBullets, steps },
       sectionId,
       shots,
       text: note,
@@ -4479,7 +4666,10 @@ const start = async (): Promise<void> => {
 
         return await shootIntoCapture(draft);
       },
-      submit: submitCapture,
+      submit: async (submission) =>
+        isFeedbackPick(submission.section)
+          ? await submitCaptureFeedback(submission)
+          : await submitCapture(submission),
     },
     {
       appOrigin: appOrigin(),
@@ -4604,6 +4794,10 @@ const start = async (): Promise<void> => {
     shelfServer.emit("view", pageView());
   };
 
+  emitCheckedOff = (ids) => {
+    shelfServer.emit("checkedOff", ids);
+  };
+
   notify = (message, given, show) => {
     const tone = given ?? "done";
     const via = shelf.isVisible() ? "shelf" : "toast";
@@ -4646,6 +4840,7 @@ const start = async (): Promise<void> => {
           item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
+      status.feedbackCount,
       updater.state(),
       currentShortcuts(),
       archiveWindow.isFocused(),
@@ -4663,6 +4858,7 @@ const start = async (): Promise<void> => {
           {
             archiveFocused: archiveWindow.isFocused(),
             doc,
+            feedbackCount: status.feedbackCount,
             floatOnTop: status.floatOnTop,
             keys: currentShortcuts(),
             update: updater.state(),
@@ -4734,6 +4930,9 @@ const start = async (): Promise<void> => {
               } else {
                 void commandShelf({ kind: "find" });
               }
+            },
+            commandPalette: () => {
+              void commandShelf({ kind: "palette" });
             },
             selectAll: () => {
               if (shelf.isFocused()) {
@@ -4814,6 +5013,9 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "newSection" });
             },
             openHelp,
+            sendFeedback: () => {
+              sendFeedback();
+            },
             selectSection: (id) => {
               controller.apply({ id, type: "selectSection" });
             },
@@ -5110,6 +5312,11 @@ const start = async (): Promise<void> => {
         break;
       }
 
+      case "sendFeedback": {
+        sendFeedback();
+        break;
+      }
+
       case "openArchive": {
         openArchive();
         break;
@@ -5169,6 +5376,7 @@ const start = async (): Promise<void> => {
               ? null
               : currentShortcuts().toggleShelf,
           },
+          feedbackCount: controller.view().status.feedbackCount,
           update: updater.state(),
           version: app.getVersion(),
         }),

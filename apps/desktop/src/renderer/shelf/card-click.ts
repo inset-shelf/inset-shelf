@@ -39,3 +39,7 @@ export const cardClick = (event: MouseEvent, closed: boolean): CardClick => {
       selection.containsNode(card, true),
   };
 };
+
+/** Whether a double-click opens the card's details: anywhere on an open card, its words included, except where a control keeps it. A closed card's first click opens it, and the second is caught where it lands (item-row.tsx openOnSecondClick). */
+export const opensDetails = (click: CardClick): boolean =>
+  !click.closed && !click.onControl;

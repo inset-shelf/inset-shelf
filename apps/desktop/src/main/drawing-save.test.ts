@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import type { QuitPrompt } from "@shared/contracts";
+import type { CopyResult, QuitPrompt } from "@shared/contracts";
 import { parseSceneFile } from "@shared/drawing-scene";
 import type { StrokeMark } from "@shared/drawing-scene";
 import { ENTRY_KIND, firstPicture } from "@shared/entry";
@@ -15,7 +15,7 @@ import {
   ItemIdSchema,
   SectionIdSchema,
 } from "@shared/shelf";
-import type { ShelfImage, ShelfItem } from "@shared/shelf";
+import type { ItemId, ShelfImage, ShelfItem } from "@shared/shelf";
 import {
   afterEach,
   beforeEach,
@@ -159,6 +159,7 @@ const setup = async (dir: string, blocked = false) => {
     },
     readFile: async () => await Promise.resolve(null),
     show: () => {},
+    checkedOff: () => {},
     store,
   });
 
@@ -260,7 +261,7 @@ const savesReading = (
   shelf: Partial<
     Pick<
       DrawingSaveDeps,
-      "close" | "copies" | "focus" | "shotClosed" | "shotSaved"
+      "checkedOff" | "close" | "copies" | "focus" | "shotClosed" | "shotSaved"
     >
   > = {}
 ) =>
@@ -288,6 +289,7 @@ const savesReading = (
       }
     },
     show: () => {},
+    checkedOff: () => {},
     store: app.store,
     ...shelf,
   });
@@ -839,6 +841,7 @@ describe(createDrawingSaves, () => {
         return await Promise.resolve(original);
       },
       show: () => {},
+      checkedOff: () => {},
       store: {
         attachmentPath: (name) => path.join(dir, "attachments", name),
         deleteAttachment: async () => {},
@@ -1183,6 +1186,7 @@ const noteWith = async (app: Awaited<ReturnType<typeof setup>>, held = 1) => {
       }
     },
     show: () => {},
+    checkedOff: () => {},
     store: app.store,
     ...attaching(notices),
   });
@@ -1429,6 +1433,12 @@ describe("drawing on an item's attachments", () => {
   });
 });
 
+/** A copy that checked off the item it made, as Mark as done when copied does; none for a picture alone. */
+const checking = async (id: ItemId | null): Promise<CopyResult> =>
+  await Promise.resolve(
+    id === null ? { ok: true } : { completed: [id], ok: true }
+  );
+
 describe("Copy and Save in the drawing window", () => {
   let dir = "";
 
@@ -1546,5 +1556,64 @@ describe("Copy and Save in the drawing window", () => {
     await app.controller.flush();
 
     expect(made).toStrictEqual([drawing, null]);
+  });
+
+  it("hands the shelf the items Copy and Save checked off, for a new drawing and an annotated picture, so it can offer their Undo", async () => {
+    const app = await setup(dir);
+    const offered: (readonly string[])[] = [];
+
+    const saves = savesReading(app, {
+      checkedOff: (ids) => {
+        offered.push(ids);
+      },
+      copies: {
+        copy: checking,
+        copyOwnPicture: async (_picture, copied) => await checking(copied),
+        copyPicture: async () => await Promise.resolve({ ok: true }),
+      },
+    });
+
+    saves.open({ kind: "new" });
+    await saves.save(copying);
+
+    const drawing = app.controller.view().doc.items.at(-1);
+
+    if (drawing === undefined) {
+      throw new Error("not added");
+    }
+
+    saves.open(onRow(drawing), await saves.opening(pictureOf(drawing)));
+    await saves.save(copying);
+    saves.open({ id: drawing.id, kind: "newAttachment" });
+    await saves.save(copying);
+    await app.controller.flush();
+
+    expect(offered).toStrictEqual([[drawing.id], [drawing.id]]);
+  });
+
+  it("leaves the shelf's keyboard where it is when Copy and Save checked the drawing off, and brings a drawing left open into view", async () => {
+    const app = await setup(dir);
+    const focused: string[] = [];
+
+    const saves = savesReading(app, {
+      copies: {
+        copy: checking,
+        copyOwnPicture: async (_picture, copied) => await checking(copied),
+        copyPicture: async () => await Promise.resolve({ ok: true }),
+      },
+      focus: (id) => {
+        focused.push(id);
+      },
+    });
+
+    saves.open({ kind: "new" });
+    await saves.save(copying);
+    saves.open({ kind: "new" });
+    await saves.save({ ...copying, copy: false });
+    await app.controller.flush();
+
+    const kept = app.controller.view().doc.items.at(-1)?.id;
+
+    expect(focused).toStrictEqual([kept]);
   });
 });

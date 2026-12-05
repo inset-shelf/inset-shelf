@@ -1,3 +1,4 @@
+import { sendFeedbackLabel } from "@shared/feedback";
 import { bindingText, tapOf } from "@shared/keybindings";
 
 import { updateMenuItem } from "./update-state";
@@ -11,6 +12,7 @@ export type TrayAction =
   | "showMeAround"
   | "whatsNew"
   | "changelog"
+  | "sendFeedback"
   | "openSettings"
   | "showShortcuts"
   | UpdateAction;
@@ -45,6 +47,8 @@ export interface TrayModel {
   };
   readonly version: string;
   readonly update: UpdateState;
+  /** "#feedback" notes waiting for Send Feedback…. */
+  readonly feedbackCount?: number;
 }
 
 const SEPARATOR: TrayItem = { kind: "separator" };
@@ -118,6 +122,11 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => {
     { action: "showMeAround", kind: "item", label: "Show Me Around" },
     { action: "whatsNew", kind: "item", label: "What’s New" },
     { action: "changelog", kind: "item", label: "Changelog" },
+    {
+      action: "sendFeedback",
+      kind: "item",
+      label: sendFeedbackLabel(model.feedbackCount ?? 0),
+    },
     SEPARATOR,
     { kind: "label", label: `Version ${model.version}` },
     updateItem(model.update),
