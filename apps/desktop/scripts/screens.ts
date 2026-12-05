@@ -2041,6 +2041,35 @@ const paletteExactArchiveCheck = async (page: Page): Promise<string | null> => {
     : `"archive" and Return asked main for ${JSON.stringify(sent)}, not the Archive`;
 };
 
+/** The palette opened over B's menu gives the keyboard back to B on Escape, and to the item opened next after Check Off. */
+const paletteFromItemMenuCheck =
+  (open: (page: Page) => Promise<void>) =>
+  async (page: Page): Promise<string | null> => {
+    await open(page);
+    await openPalette(page);
+    await page.keyboard.press("Escape");
+    await paletteClosed(page);
+
+    const escaped = await focused(page);
+
+    if (escaped.row !== uuid(ROW_B)) {
+      return `Escape in the palette opened over B's menu left the keyboard on ${JSON.stringify(escaped)}`;
+    }
+
+    await open(page);
+    await runInPalette(page, "check off");
+
+    const checked = await focused(page);
+
+    const next = await page
+      .locator('[data-item-id][aria-current="true"]')
+      .getAttribute("data-item-id");
+
+    return checked.row !== null && checked.row === next
+      ? null
+      : `Check Off in the palette opened over B's menu left the keyboard on ${JSON.stringify(checked)}, with ${String(next)} open`;
+  };
+
 /**
  * Escape on ⋯ gives it focus back, so ⌫ and Space act on ⋯, never on the
  * selection or picks it kept: Space opens its menu again.
@@ -23118,6 +23147,36 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  ...(
+    [
+      [
+        "right-click",
+        async (page) => {
+          await item(page, ROW_B)
+            .locator("button:not([role=checkbox])")
+            .first()
+            .click({ button: "right" });
+          await page.getByRole("menu").waitFor();
+        },
+      ],
+      [
+        "more",
+        async (page) => {
+          await moreOn(page, ROW_B).click();
+          await page.getByRole("menu").waitFor();
+        },
+      ],
+    ] as const satisfies readonly (readonly [
+      string,
+      (page: Page) => Promise<void>,
+    ])[]
+  ).map(([name, open]): Scene => ({
+    check: paletteFromItemMenuCheck(open),
+    data: { view: shelfView() },
+    name: `shelf-palette-from-item-menu-${name}`,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
   ...(
     [
       ["link-window", "link window", () => null],

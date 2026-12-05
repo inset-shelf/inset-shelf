@@ -7,7 +7,10 @@ import type {
   PaletteState,
 } from "./palette-state";
 
-const origin: PaletteOrigin = { composing: true, returnTo: null };
+const origin: PaletteOrigin = {
+  composing: true,
+  returnTo: { opener: null, owner: null },
+};
 
 const toggle: PaletteEvent = { kind: "toggle", origin };
 const close: PaletteEvent = { kind: "close" };

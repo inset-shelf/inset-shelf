@@ -1,6 +1,14 @@
+import type { ItemId } from "@shared/shelf";
+
+/** Where focus goes back to when a menu closes: the button that opened it, else the item it belongs to. */
+export interface MenuReturn {
+  readonly opener: HTMLElement | null;
+  readonly owner: ItemId | null;
+}
+
 /** Where the palette opened: focus goes back there, and the note field gets its own fields. */
 export interface PaletteOrigin {
-  readonly returnTo: HTMLElement | null;
+  readonly returnTo: MenuReturn;
   readonly composing: boolean;
 }
 

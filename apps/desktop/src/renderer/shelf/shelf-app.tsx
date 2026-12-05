@@ -106,6 +106,7 @@ import type { OpenMenu } from "./menus";
 import type { PaletteChoice, PaletteContext } from "./palette";
 import { PALETTE_CLOSED, paletteStep } from "./palette-state";
 import type {
+  MenuReturn,
   PaletteEvent,
   PaletteOrigin,
   PaletteState,
@@ -765,12 +766,6 @@ const outlivesPicks = (
   menu?.target.kind === "items" &&
   menu.target.ids.some((id) => !picks.includes(id));
 
-/** Where focus goes back to when a menu closes: the button that opened it, else the item it belongs to. */
-interface MenuReturn {
-  readonly opener: HTMLElement | null;
-  readonly owner: ItemId | null;
-}
-
 /**
  * Puts focus back after a menu has gone, unless a choice or a click already
  * put it somewhere (an editor, details, the search field). The selected item
@@ -825,7 +820,7 @@ const usePalette = (quitAsked: boolean) => {
     shownFrom.current = palette.origin;
 
     if (palette.origin === null && from !== null) {
-      returnFocus({ opener: from.returnTo, owner: null });
+      returnFocus(from.returnTo);
     }
   }, [palette.origin]);
 
@@ -2099,6 +2094,34 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
+  /**
+   * Where focus goes back when the palette closes. From a menu, it goes where
+   * the menu would give it back: an item's ⋯ or row, never the hidden anchor
+   * a right-click menu opens at, or the top ⋯.
+   */
+  const paletteReturn = (): MenuReturn => {
+    const active = document.activeElement;
+
+    if (
+      active instanceof HTMLElement &&
+      active.closest("[role=menu]") === null
+    ) {
+      return { opener: active, owner: null };
+    }
+
+    if (openMenu !== null) {
+      return menuReturn.current;
+    }
+
+    const topMenu = document.querySelector<HTMLElement>(
+      '[aria-haspopup="menu"][aria-expanded="true"]'
+    );
+
+    return topMenu === null
+      ? menuReturn.current
+      : { opener: topMenu, owner: null };
+  };
+
   /** ⌘K or Command Palette in a menu: opens the palette, or closes it, but never over the shortcut sheet, a confirmation or the quit prompt. */
   const togglePalette = (): void => {
     if (sheetOpen || confirming !== null || status.quitPrompt !== null) {
@@ -2111,17 +2134,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       return;
     }
 
-    const active = document.activeElement;
-
-    // From a menu entry, focus goes back to what opened the menu: ⋯, or the row a right-click opened it on.
     const origin: PaletteOrigin = {
       composing: composerRef.current?.hasFocus() === true,
-      returnTo:
-        active instanceof HTMLElement && active.closest("[role=menu]") === null
-          ? active
-          : (document.querySelector<HTMLElement>(
-              '[aria-haspopup="menu"][aria-expanded="true"]'
-            ) ?? menuReturn.current.opener),
+      returnTo: paletteReturn(),
     };
 
     // Opening it in a sync flush would move focus before the editor it leaves has kept its caret.
@@ -2520,6 +2535,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       return;
     }
+
+    // An action is a key that acts on the row focus went back to, as a menu choice is: the row looks after the keyboard itself.
+    endRowWatch();
 
     const { run } = choice;
 
