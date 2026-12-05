@@ -2065,17 +2065,40 @@ const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
 
   await clickEmptySpace(page);
 
-  return (await nothingOpen(page))
-    ? null
-    : "a click on empty space after ⋯ left the item open or focused";
+  if (!(await nothingOpen(page))) {
+    return "a click on empty space after ⋯ left the item open or focused";
+  }
+
+  await select(page, ROW_B);
+
+  return await menuArchiveKeyCheck(page);
 };
 
-/** With A and B picked, Escape on ⋯ leaves both alone. */
+/** With A and B picked, Escape on ⋯ leaves both alone, and A there doesn't archive them. */
 const menuKeepsPicksCheck = async (page: Page): Promise<string | null> => {
   await pickOne(page, ENTRY_A);
   await pickOne(page, ROW_B);
 
-  return await menuEscapeCheck(page);
+  return (await menuEscapeCheck(page)) ?? (await menuArchiveKeyCheck(page));
+};
+
+/** A on ⋯, after Escape gave it focus back, archives nothing ⋯ kept: it starts a note, as any other letter there does. */
+const menuArchiveKeyCheck = async (page: Page): Promise<string | null> => {
+  await page.locator("header").getByRole("button", { name: "More" }).click();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("a");
+  await page.waitForTimeout(150);
+
+  const after = await calls(page, before);
+  const sent = after.filter((call) => call.call === "apply");
+
+  return sent.length === 0
+    ? null
+    : `A after Escape on ⋯ changed ${JSON.stringify(sent)}`;
 };
 
 /** The item whose details show, or null on the list. */
@@ -22923,6 +22946,145 @@ const SCENES: readonly Scene[] = [
     check: menuKeepsPicksCheck,
     data: { view: shelfView(SHORT_DOC) },
     name: "shelf-menu-keeps-picks",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Check Off from the palette is a check-off as Space makes it: the item folds away with its notice, the next item opens with the keyboard, and Undo puts it back.
+    act: async (page) => {
+      await select(page, 12);
+      await openPalette(page);
+      await page.keyboard.type("check off");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await doneRow(page, 2).waitFor();
+    },
+    check: async (page) => {
+      const opened = await item(page, 13).getAttribute("aria-current");
+      const keyboard = await keyboardPlace(page);
+
+      if (opened !== "true" || keyboard.row !== uuid(13)) {
+        return `after Check Off from the palette the next item is ${opened === "true" ? "open" : "not open"} and the keyboard is on ${placeText(keyboard)}`;
+      }
+
+      await page.getByRole("button", { name: "Undo" }).click();
+      await item(page, 12).waitFor();
+
+      const office = await shownIds(page, "Office move");
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(
+        office,
+        [10, 11, 12, 13, 14].map((n) => uuid(n))
+      ) &&
+        (await doneRow(page, 1).count()) === 1 &&
+        isDeepStrictEqual(ops, [
+          { id: uuid(12), type: "toggleDone" },
+          { id: uuid(12), type: "toggleDone" },
+        ])
+        ? null
+        : `the check-off notice's Undo left Office move showing ${JSON.stringify(office)} after sending ${JSON.stringify(ops)}; the movers item should be back third, above Done (1)`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-check-off",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Every item shown picked, then the Done row folded: the palette's picked-items actions name and act on the picks still shown.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 10);
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "selectAll" })`
+      );
+      await page.waitForTimeout(150);
+      await doneRow(page, 1).focus();
+      await page.keyboard.press("Enter");
+      await item(page, 15).waitFor({ state: "detached" });
+      await openPalette(page);
+    },
+    check: async (page) => {
+      const palette = paletteDialog(page);
+
+      if (
+        (await palette.getByText("6 Picked Items", { exact: true }).count()) !==
+        1
+      ) {
+        return "after the Done row folded, the palette doesn't offer the 6 picks still shown";
+      }
+
+      await palette.getByRole("option", { name: /^Archive 6 Items/u }).click();
+      await paletteClosed(page);
+
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [
+        {
+          ids: [10, 11, 12, 13, 14, 16].map((n) => uuid(n)),
+          type: "archive",
+        },
+      ])
+        ? null
+        : `Archive from the palette after the Done row folded sent ${JSON.stringify(ops)}; it should leave the folded checked item alone`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-done-picks",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Check Off from the palette in details is More › Check Off there: details stay on the item, and ⌘Z takes back the check-off, then the step removed before it.
+    act: async (page) => {
+      await details(page, 14);
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await openPalette(page);
+      await page.keyboard.type("check off");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) =>
+      (await page.locator(`[data-details-view="${uuid(14)}"]`).count()) === 1
+        ? await undoneInOrder(page, async () => {
+            await page.evaluate(
+              `globalThis.__emit("command", { kind: "undo" })`
+            );
+          })
+        : "Check Off from the palette in details left the item's details",
+    data: { view: shelfView() },
+    name: "shelf-palette-details-check-off",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A checked item chosen in the palette opens under its Done row, which expands, with the keyboard on it.
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("early keys");
+      await paletteDialog(page)
+        .getByRole("option", { name: /early keys/u })
+        .waitFor();
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+    },
+    check: async (page) => {
+      const open = await item(page, 15).getAttribute("aria-current");
+      const keyboard = await keyboardPlace(page);
+      const expanded = await doneRow(page, 1).getAttribute("aria-expanded");
+
+      return open === "true" && keyboard.row === uuid(15) && expanded === "true"
+        ? null
+        : `the checked item chosen in the palette is ${open === "true" ? "open" : "not shown open"}, the keyboard on ${placeText(keyboard)}, its Done row ${expanded === "true" ? "expanded" : "folded"}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-done-item",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
