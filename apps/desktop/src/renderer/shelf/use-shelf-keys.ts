@@ -139,20 +139,10 @@ export const useShelfKeys = (
   actions: ShelfKeyActions,
   inDetails: boolean
 ): void => {
-  // A Space that acted, until it is let go, whatever keys come between: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row.
+  // A Space that acted, until it is let go, whatever keys come between: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row or an open menu's entry.
   const spaceActed = useRef(false);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === " " && !event.repeat) {
-      spaceActed.current = false;
-    }
-
-    if (event.key === " " && spaceActed.current) {
-      event.preventDefault();
-
-      return;
-    }
-
     if (event.defaultPrevented || event.isComposing) {
       return;
     }
@@ -179,19 +169,29 @@ export const useShelfKeys = (
   });
 
   useEffect(() => {
-    const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key === " " && spaceActed.current) {
+    // Before anything on the page, a menu's entries included, sees them.
+    const heldSpace = (event: KeyboardEvent): void => {
+      if (event.key !== " ") {
+        return;
+      }
+
+      if (event.type === "keydown" && !event.repeat) {
         spaceActed.current = false;
+      } else if (spaceActed.current) {
+        spaceActed.current = event.type === "keydown";
         event.preventDefault();
+        event.stopPropagation();
       }
     };
 
+    window.addEventListener("keydown", heldSpace, true);
+    window.addEventListener("keyup", heldSpace, true);
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
 
     return () => {
+      window.removeEventListener("keydown", heldSpace, true);
+      window.removeEventListener("keyup", heldSpace, true);
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
     };
   }, []);
 };
