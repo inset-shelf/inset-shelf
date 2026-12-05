@@ -3,11 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   feedbackBatch,
   isFeedbackQuery,
+  newFeedbackCode,
   NO_BATCH,
   sendFeedbackLabel,
 } from "./feedback";
 
 const note = (id: string, text: string) => ({
+  code: `FB-${id.toUpperCase().repeat(4)}`,
   createdAt: "2026-12-05T15:00:00.000Z",
   id,
   text,
@@ -41,6 +43,20 @@ const upTo =
   (text: string): boolean =>
     text.length <= limit;
 
+const withCodes = (text: string, codes: readonly string[]): boolean =>
+  `${text}${codes.join(",")}`.length <= 20;
+
+describe(newFeedbackCode, () => {
+  it("makes a new code the feedback page accepts, without look-alike characters", () => {
+    const codes = Array.from({ length: 200 }, newFeedbackCode);
+
+    expect(
+      codes.every((code) => /^FB-[2-9A-HJ-NP-Z]{6}$/u.test(code))
+    ).toBeTruthy();
+    expect(new Set(codes).size).toBe(codes.length);
+  });
+});
+
 describe(feedbackBatch, () => {
   it("joins the notes that fit, oldest first", () => {
     expect(
@@ -48,11 +64,23 @@ describe(feedbackBatch, () => {
         [note("a", " one "), note("b", "two"), note("c", "three")],
         upTo(10)
       )
-    ).toStrictEqual({ ids: ["a", "b"], rest: "", text: "one\n\ntwo" });
+    ).toStrictEqual({
+      codes: ["FB-AAAA", "FB-BBBB"],
+      ids: ["a", "b"],
+      rest: "",
+      text: "one\n\ntwo",
+    });
   });
 
-  it("cuts a single note that is too long and keeps the rest", () => {
+  it("counts the codes toward what fits", () => {
+    expect(
+      feedbackBatch([note("a", "one"), note("b", "two")], withCodes)
+    ).toStrictEqual({ codes: ["FB-AAAA"], ids: ["a"], rest: "", text: "one" });
+  });
+
+  it("cuts a single note that is too long and keeps the rest under its code", () => {
     expect(feedbackBatch([note("a", "abc def")], upTo(4))).toStrictEqual({
+      codes: ["FB-AAAA"],
       ids: ["a"],
       rest: "def",
       text: "abc ",
@@ -61,6 +89,7 @@ describe(feedbackBatch, () => {
 
   it("never cuts an emoji in half", () => {
     expect(feedbackBatch([note("a", "ab😀cd")], upTo(3))).toStrictEqual({
+      codes: ["FB-AAAA"],
       ids: ["a"],
       rest: "😀cd",
       text: "ab",

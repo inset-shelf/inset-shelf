@@ -91,17 +91,53 @@ describe(openFeedbackStore, () => {
     ]);
   });
 
-  it("keeps what didn't fit of a long note for the next send", async () => {
+  it("keeps what didn't fit of a long note for the next send, under the same code", async () => {
     const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
 
     await store.add("first part second part");
-    await store.markSent(
-      store.nextBatch((text) => text.length <= "first part".length)
-    );
+    const first = store.nextBatch((text) => text.length <= "first part".length);
+
+    await store.markSent(first);
 
     expect(store.pending().map((note) => note.text)).toStrictEqual([
       "second part",
     ]);
+    expect(store.nextBatch(ANY).codes).toStrictEqual(first.codes);
+  });
+
+  it("gives every note its own code, and knows what it sent with each", async () => {
+    const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
+
+    await store.add("Quick Capture is slow");
+    await store.add("Love the shelf");
+    const [slow, love] = store.pending().map((note) => note.code);
+
+    await store.markSent(store.nextBatch((text) => !text.includes("Love")));
+
+    expect(slow).toMatch(/^FB-[A-Z0-9]{6}$/u);
+    expect(love).not.toBe(slow);
+    expect([
+      store.sentWith(slow ?? ""),
+      store.sentWith(love ?? ""),
+      store.sentWith("FB-AAAAAA"),
+    ]).toStrictEqual(["Quick Capture is slow", undefined, undefined]);
+  });
+
+  it("gives notes saved before codes a code once, and keeps it", async () => {
+    const { files, fs } = memoryFs(
+      JSON.stringify({
+        pending: [{ createdAt: "x", id: "a", text: "left over" }],
+        sent: [{ createdAt: "x", id: "b", sentAt: "y", text: "sent" }],
+      })
+    );
+
+    const first = await openFeedbackStore("/data", fs, NOW);
+    const saved = files.get("/data/feedback.json");
+    const again = await openFeedbackStore("/data", fs, NOW);
+
+    expect(first.pending()[0]?.code).toMatch(/^FB-[A-Z0-9]{6}$/u);
+    expect(again.pending()).toStrictEqual(first.pending());
+    expect(files.get("/data/feedback.json")).toBe(saved);
   });
 
   it("changes nothing when the file can't be written", async () => {

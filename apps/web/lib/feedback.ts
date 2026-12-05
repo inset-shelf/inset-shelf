@@ -79,7 +79,7 @@ export const FeedbackSchema = z
 
 export type Feedback = z.infer<typeof FeedbackSchema>;
 
-/** What the app put in Send Feedback's link: /feedback?v=…&os=…&channel=…&face=…&notes=…&codes=… */
+/** What the app put in Send Feedback's link: /feedback?v=…&os=…&channel=…#notes=…&codes=… */
 export const FeedbackLinkSchema = z.object({
   channel: ChannelSchema,
   codes: CodesSchema,

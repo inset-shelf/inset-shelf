@@ -48,27 +48,29 @@ declare global {
 let link: FeedbackLink | null = null;
 
 /**
- * Where this tab keeps the notes while the form is open, so a reload (say, to
- * retry the bot check) doesn't lose them. sessionStorage stays in the browser
- * and ends with the tab.
+ * Where this tab keeps the notes and their codes while the form is open, so a
+ * reload (say, to retry the bot check) doesn't lose them. sessionStorage
+ * stays in the browser and ends with the tab.
  */
 const DRAFT_KEY = "inset-feedback-notes";
 
-const keepDraft = (notes: string | null): void => {
+const CODES_KEY = "inset-feedback-codes";
+
+const keep = (key: string, value: string | null): void => {
   try {
-    if (notes === null) {
-      window.sessionStorage.removeItem(DRAFT_KEY);
+    if (value === null) {
+      window.sessionStorage.removeItem(key);
     } else {
-      window.sessionStorage.setItem(DRAFT_KEY, notes);
+      window.sessionStorage.setItem(key, value);
     }
   } catch {
     // Storage blocked: the notes still show until the tab is reloaded.
   }
 };
 
-const savedDraft = (): string | undefined => {
+const kept = (key: string): string | undefined => {
   try {
-    return window.sessionStorage.getItem(DRAFT_KEY) ?? undefined;
+    return window.sessionStorage.getItem(key) ?? undefined;
   } catch {
     return undefined;
   }
@@ -76,9 +78,10 @@ const savedDraft = (): string | undefined => {
 
 /**
  * Send Feedback's link, read once. The app's version, OS and channel come in
- * the query; the person's notes come after "#", which browsers never send to
- * a server, and are taken out of the address bar as soon as they are read.
- * They are kept in this tab's sessionStorage, so a reload shows them again.
+ * the query; the person's notes and their feedback codes come after "#",
+ * which browsers never send to a server, and are taken out of the address
+ * bar as soon as they are read. They are kept in this tab's sessionStorage,
+ * so a reload shows them again.
  */
 const readLink = (): FeedbackLink => {
   if (link !== null) {
@@ -87,16 +90,18 @@ const readLink = (): FeedbackLink => {
 
   const { hash, pathname, search } = window.location;
   const fragment = new URLSearchParams(hash.replace(/^#/u, ""));
+  const notes = fragment.get("notes");
+  const codes = fragment.get("codes");
 
-  const fromLink = fragment.get("notes");
-
-  if (fromLink !== null) {
-    keepDraft(fromLink);
+  if (notes !== null) {
+    keep(DRAFT_KEY, notes);
+    keep(CODES_KEY, codes);
   }
 
   link = FeedbackLinkSchema.parse({
     ...Object.fromEntries(new URLSearchParams(search)),
-    notes: fromLink ?? savedDraft(),
+    codes: notes === null ? kept(CODES_KEY) : codes,
+    notes: notes ?? kept(DRAFT_KEY),
   });
 
   if (hash !== "") {
@@ -147,6 +152,7 @@ const appLine = (app: FeedbackLink): string | null => {
     app.v === null ? null : `Inset Shelf ${app.v}`,
     app.channel === "nightly" ? "Nightly" : null,
     app.os,
+    app.codes.length === 0 ? null : "a random code for each note",
   ].filter((part) => part !== null);
 
   return parts.length === 0 ? null : parts.join(" · ");
@@ -246,7 +252,8 @@ export const FeedbackForm = () => {
       });
 
       if (response.ok) {
-        keepDraft(null);
+        keep(DRAFT_KEY, null);
+        keep(CODES_KEY, null);
         setStatus({ kind: "sent" });
 
         return;
@@ -320,7 +327,7 @@ export const FeedbackForm = () => {
           rows={8}
           onChange={(event) => {
             setTypedNotes(event.target.value);
-            keepDraft(event.target.value);
+            keep(DRAFT_KEY, event.target.value);
           }}
           className="focus-visible:border-ring focus-visible:ring-ring/50 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-[15px] leading-6 text-neutral-900 outline-none focus-visible:ring-3"
         />

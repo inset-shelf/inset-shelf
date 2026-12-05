@@ -5,6 +5,7 @@ import {
   EMPTY_FEEDBACK,
   feedbackBatch,
   FeedbackFileSchema,
+  newFeedbackCode,
 } from "@shared/feedback";
 import type {
   FeedbackBatch,
@@ -20,14 +21,21 @@ export interface FeedbackStore {
   /** Keeps a "#feedback" note until it is sent; rejects when the file can't be written. */
   readonly add: (text: string) => Promise<void>;
   /** The waiting notes that fit in one link; nothing changes until markSent. */
-  readonly nextBatch: (fits: (text: string) => boolean) => FeedbackBatch;
+  readonly nextBatch: (
+    fits: (text: string, codes: readonly string[]) => boolean
+  ) => FeedbackBatch;
   /**
    * Moves a batch to sent once the form has opened with it. Sent notes stay in
    * the file, so nothing written is lost; what didn't fit of a cut note keeps
    * waiting.
    */
   readonly markSent: (batch: FeedbackBatch) => Promise<void>;
+  /** What this person sent with a feedback code; undefined when the code isn't theirs. */
+  readonly sentWith: (code: string) => string | undefined;
 }
+
+const serialize = (feedback: FeedbackFile): string =>
+  `${JSON.stringify(feedback, null, 2)}\n`;
 
 const readFeedback = (text: string | null): FeedbackFile => {
   if (text === null) {
@@ -51,7 +59,20 @@ export const openFeedbackStore = async (
 ): Promise<FeedbackStore> => {
   const file = path.join(dataDir, "feedback.json");
 
-  let feedback = readFeedback(await fs.readFile(file).catch((): null => null));
+  const stored = await fs.readFile(file).catch((): null => null);
+  let feedback = readFeedback(stored);
+
+  // A note saved before feedback codes existed got its code as it was read.
+  // Saving it now keeps that code the same on every launch.
+  if (
+    stored !== null &&
+    feedback !== EMPTY_FEEDBACK &&
+    serialize(feedback) !== stored
+  ) {
+    await fs
+      .writeAtomic(file, serialize(feedback))
+      .catch((): void => undefined);
+  }
 
   // Changes run one after another, and each one counts only once its file is
   // written: a failed write leaves the notes as they were.
@@ -67,7 +88,7 @@ export const openFeedbackStore = async (
 
       const changed = update(feedback);
 
-      await fs.writeAtomic(file, `${JSON.stringify(changed, null, 2)}\n`);
+      await fs.writeAtomic(file, serialize(changed));
       feedback = changed;
     })();
 
@@ -77,7 +98,12 @@ export const openFeedbackStore = async (
 
   return {
     add: async (text) => {
-      const note = { createdAt: now().toISOString(), id: randomUUID(), text };
+      const note = {
+        code: newFeedbackCode(),
+        createdAt: now().toISOString(),
+        id: randomUUID(),
+        text,
+      };
 
       await change((current) => ({
         ...current,
@@ -118,5 +144,6 @@ export const openFeedbackStore = async (
     },
     nextBatch: (fits) => feedbackBatch(feedback.pending, fits),
     pending: () => feedback.pending,
+    sentWith: (code) => feedback.sent.find((note) => note.code === code)?.text,
   };
 };
