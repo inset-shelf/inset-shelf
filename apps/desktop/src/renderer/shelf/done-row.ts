@@ -257,7 +257,7 @@ export const useDoneMoves = ({
 }) => {
   const standing = useRef({ menuOwner, selected, shown });
 
-  // The last press or focus move, and the row it went to.
+  // The last press or focus move, and the row it went to; a menu opened since is somewhere else, even its row's.
   const input = useRef<{ readonly seq: number; readonly row: string | null }>({
     row: null,
     seq: 0,
@@ -273,7 +273,7 @@ export const useDoneMoves = ({
   useEffect(() => {
     const seen = (event: Event): void => {
       input.current = {
-        row: rowOf(event.target, standing.current.menuOwner()),
+        row: rowOf(event.target, null),
         seq: input.current.seq + 1,
       };
     };
