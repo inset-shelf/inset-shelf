@@ -394,6 +394,32 @@ if (page === "shelf") {
     return Promise.resolve({ ok: true });
   };
 
+  /**
+   * `copyCompletes`: main checks off the open items a copy took, as Mark as
+   * done when copied does; its view arrives before the copy's answer, which
+   * names them.
+   */
+  const completing =
+    data.copyCompletes === true
+      ? (ids) => {
+          const completed = ids.filter(
+            (id) =>
+              view.doc.items.find((entry) => entry.id === id)?.done === false
+          );
+
+          for (const id of completed) {
+            view = {
+              ...view,
+              doc: applyOp(view.doc, { id, type: "toggleDone" }),
+            };
+          }
+
+          echo(view);
+
+          return Promise.resolve({ completed, ok: true });
+        }
+      : copied;
+
   globalThis.insetShelf = withFallback(
     {
       // Take Screenshot in the note field's "+": the picture the scene gives, else a cancel.
@@ -448,9 +474,9 @@ if (page === "shelf") {
       hide: () => {
         globalThis.__hides += 1;
       },
-      copy: logged("copy", copied),
+      copy: logged("copy", (id) => completing([id])),
       copyDetails: logged("copyDetails", copied),
-      copyList: logged("copyList", copied),
+      copyList: logged("copyList", completing),
       copyWithLink: logged("copyWithLink", copied),
       copySource: logged("copySource", copied),
       getView: () => Promise.resolve(view),

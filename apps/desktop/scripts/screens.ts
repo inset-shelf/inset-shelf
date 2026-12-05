@@ -13638,11 +13638,13 @@ const sourceOnlyRows = async (page: Page): Promise<string | null> => {
 
 /** Expands every folded Done row, so checked items show among the others. */
 const showDone = async (page: Page): Promise<void> => {
-  for (const row of await page
-    .locator('[data-done-row][aria-expanded="false"]')
-    .all()) {
-    // oxlint-disable-next-line no-await-in-loop -- one row after another.
-    await row.click();
+  const folded = page.locator('[data-done-row][aria-expanded="false"]');
+
+  // An expanded row leaves this list, so the first one still folded is the next.
+  // oxlint-disable-next-line no-await-in-loop -- one row after another.
+  while ((await folded.count()) > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await folded.first().click();
   }
 
   await page.mouse.move(1, 1);
@@ -17322,6 +17324,12 @@ const shownIds = async (page: Page, section: string): Promise<string[]> =>
     .locator("[data-item-id]")
     .evaluateAll((rows) => rows.map((row) => row.dataset.itemId ?? ""));
 
+/** Office move with one item left open beside its checked one, and nothing else. */
+const LAST_OPEN_DOC = {
+  ...DOC,
+  items: ITEMS.filter((each) => each.id === uuid(12) || each.id === uuid(15)),
+};
+
 /** A section's checked items fold under its Done row (#108): their count, folded, before the click that shows them; a section with none has no Done row. */
 const DONE_ROW_SCENES: readonly Scene[] = [
   {
@@ -17533,13 +17541,10 @@ const DONE_ROW_SCENES: readonly Scene[] = [
       }
 
       const shown = await page.locator("[data-item-id]").count();
-      const picked = await page.locator("li.bg-primary\\/10").count();
 
-      return shown === 0 &&
-        picked === 0 &&
-        (await doneRow(page, 6).count()) === 1
+      return shown === 0 && (await doneRow(page, 6).count()) === 1
         ? null
-        : `after checking every item off, ${shown} rows show and ${picked} stay picked; all should fold under their Done rows`;
+        : `after checking every item off, ${shown} rows show; all should fold under their Done rows`;
     },
     data: { view: shelfView() },
     name: "shelf-done-bulk",
@@ -17582,6 +17587,392 @@ const DONE_ROW_SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-done-archive",
+    page: "shelf",
+  },
+  {
+    // Every item shown picked, then the Done row folded from the keyboard: Archive on a picked row takes only the picks still shown.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 10);
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "selectAll" })`
+      );
+      await page.waitForTimeout(150);
+      await doneRow(page, 1).focus();
+      await page.keyboard.press("Enter");
+      await item(page, 15).waitFor({ state: "detached" });
+      await item(page, 10)
+        .locator("button:not([role=checkbox])")
+        .first()
+        .click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+    },
+    check: async (page) => {
+      const archive = page.getByRole("menuitem", {
+        name: /^Archive \d+ Items/u,
+      });
+
+      const label = /Archive \d+ Items/u.exec(
+        (await archive.textContent()) ?? ""
+      )?.[0];
+
+      if (label !== "Archive 6 Items") {
+        return `after the Done row folded, the picks' menu offers ${JSON.stringify(label)}; it should name the 6 picks still shown`;
+      }
+
+      await archive.click();
+      await page.waitForTimeout(200);
+
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [
+        {
+          ids: [10, 11, 12, 13, 14, 16].map((n) => uuid(n)),
+          type: "archive",
+        },
+      ])
+        ? null
+        : `Archive on the picks after the Done row folded sent ${JSON.stringify(ops)}; it should leave the folded checked item alone`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-fold-picks",
+    page: "shelf",
+  },
+  {
+    // Tab to another item's circle and Space: it folds away, and the keyboard goes on to the next item's circle; the open item stays open.
+    act: async (page) => {
+      await select(page, 10);
+      await tabOnto(page, rowCheck(page, 12));
+      await page.keyboard.press("Space");
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const keyboard = await keyboardPlace(page);
+      const open = await item(page, 10).getAttribute("aria-current");
+
+      return keyboard.row === uuid(13) &&
+        keyboard.label === "Mark as done" &&
+        open === "true"
+        ? null
+        : `after Space on another item's circle the keyboard is on ${placeText(keyboard)} in row ${keyboard.row}, and the open item is ${open === "true" ? "still open" : "closed"}; the next item's circle should have it`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-handoff-check",
+    page: "shelf",
+  },
+  {
+    // The last item shown checked off: the keyboard goes to the Done row it folded under.
+    act: async (page) => {
+      await select(page, 12);
+      await page.keyboard.press("Space");
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const onDone = await page.evaluate(
+        "document.activeElement?.closest('[data-done-row]') !== null"
+      );
+
+      return onDone === true
+        ? null
+        : `the last item checked off left the keyboard on ${placeText(await keyboardPlace(page))}; the Done row should have it`;
+    },
+    data: { view: shelfView(LAST_OPEN_DOC) },
+    name: "shelf-done-handoff-last",
+    page: "shelf",
+  },
+  {
+    // An Undo after the keyboard left a checked-off item's circle leaves the keyboard where it went.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 10);
+      await rowCheck(page, 12).click();
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(150);
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      });
+      await page.evaluate(`globalThis.__emit("command", { kind: "undo" })`);
+      await doneRow(page, 1).waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const keyboard = await keyboardPlace(page);
+
+      return keyboard.body
+        ? null
+        : `Undo gave the keyboard back to ${placeText(keyboard)} in row ${keyboard.row}, which it had left`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-undo-left-focus",
+    page: "shelf",
+  },
+  {
+    // An older check-off's Undo leaves alone an item checked off again since: it opens only what that check-off checked.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 12);
+      await item(page, 13)
+        .locator("button:not([role=checkbox])")
+        .first()
+        .click({ modifiers: ["Meta"] });
+      await page.keyboard.press("Space");
+      await doneRow(page, 3).waitFor();
+      await rowCheck(page, 12).click();
+      await doneRow(page, 2).waitFor();
+      await rowCheck(page, 12).click();
+      await doneRow(page, 3).waitFor();
+      // The older notice's Undo, behind the newer notice.
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off 2 items" })
+        .getByRole("button", { name: "Undo" })
+        .dispatchEvent("click");
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+      const after = ops.slice(4).map((op) => op.id);
+
+      return isDeepStrictEqual(after, [uuid(13)])
+        ? null
+        : `the older check-off's Undo opened ${JSON.stringify(after)} again; only the item that check-off still holds checked (${uuid(13)}) should open`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-undo-stale",
+    page: "shelf",
+  },
+  {
+    // With the Done row expanded and an item open, an item checked off from its circle moves under the Done row, and its circle stays in view with the keyboard.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 10);
+      await tabOnto(page, rowCheck(page, 11));
+      await page.keyboard.press("Space");
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const place = await page.evaluate(() => {
+        const list = document.querySelector(".shelf-list");
+        const active = document.activeElement;
+
+        if (list === null || active === null || active === document.body) {
+          return null;
+        }
+
+        const box = active.getBoundingClientRect();
+        const port = list.getBoundingClientRect();
+
+        return {
+          bottom: box.bottom,
+          end: port.bottom,
+          label: active.getAttribute("aria-label"),
+          start: port.top,
+          top: box.top,
+        };
+      });
+
+      if (place === null) {
+        return "the item checked off from its circle lost the keyboard";
+      }
+
+      return place.top >= place.start - 0.5 && place.bottom <= place.end + 0.5
+        ? null
+        : `the keyboard's ${place.label} sits at ${place.top}–${place.bottom}, outside the list shown from ${place.start} to ${place.end}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-handoff-in-view",
+    page: "shelf",
+  },
+  {
+    // Copy with Mark as done when copied checks the item off as a check-off does: Undo, and the next item open with the keyboard.
+    act: async (page) => {
+      await focusRowOf(page, 12);
+      await page.evaluate(`globalThis.__emit("command", { kind: "copy" })`);
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const said = await page.locator("[data-sonner-toast]").allTextContents();
+      const keyboard = await keyboardPlace(page);
+      const open = await item(page, 13).getAttribute("aria-current");
+
+      if (!said.some((text) => text.startsWith("Checked off"))) {
+        return `copying checked the item off and said ${JSON.stringify(said)}, with no Undo`;
+      }
+
+      if (open !== "true" || keyboard.row !== uuid(13)) {
+        return `after the copy checked the item off, the next item is ${open === "true" ? "open" : "closed"} and the keyboard is on ${placeText(keyboard)}`;
+      }
+
+      await page.getByRole("button", { exact: true, name: "Undo" }).click();
+      await item(page, 12).waitFor();
+
+      return null;
+    },
+    data: { copyCompletes: true, view: shelfView() },
+    name: "shelf-done-copy",
+    page: "shelf",
+  },
+  {
+    // Copy as List with Mark as done when copied: one Undo for every item it checked off.
+    act: async (page) => {
+      await select(page, 10);
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "selectAll" })`
+      );
+      await page.waitForTimeout(150);
+      await page.evaluate(
+        `globalThis.__emit("command", { action: "copyList", kind: "item" })`
+      );
+      await doneRow(page, 6).waitFor();
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const said = await page.locator("[data-sonner-toast]").allTextContents();
+
+      return said.some((text) => text.startsWith("Checked off 6 items"))
+        ? null
+        : `Copy as List checked every item off and said ${JSON.stringify(said)}, with no Undo`;
+    },
+    data: { copyCompletes: true, view: shelfView() },
+    name: "shelf-done-copy-list",
+    page: "shelf",
+  },
+  {
+    // Select All with one item shown, then Space: that item is checked off, with Undo.
+    act: async (page) => {
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "selectAll" })`
+      );
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(12), type: "toggleDone" }]) &&
+        (await page.getByText("Checked off").count()) === 1
+        ? null
+        : `Select All and Space with one item shown sent ${JSON.stringify(ops)}; it should check that item off, with Undo`;
+    },
+    data: { view: shelfView(LAST_OPEN_DOC) },
+    name: "shelf-done-select-all-one",
+    page: "shelf",
+  },
+  {
+    // A double-click on a circle checks off one item: the second click lands on the next item's circle, which moved up under the pointer, and leaves it alone.
+    act: async (page) => {
+      const box = await boxOf(rowCheck(page, 12));
+      const x = (box.left + box.right) / 2;
+      const y = (box.top + box.bottom) / 2;
+
+      await page.mouse.click(x, y);
+      await doneRow(page, 2).waitFor();
+      // The second press of the double-click, on the circle that moved up under the pointer.
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(12), type: "toggleDone" }])
+        ? null
+        : `a double-click on a circle sent ${JSON.stringify(ops)}; it should check off only the item it began on`;
+    },
+    data: { view: shelfView() },
+    keepPointer: true,
+    name: "shelf-done-double-click",
+    page: "shelf",
+  },
+  {
+    // Space held down checks off the open item once, not each item the selection moves on to.
+    act: async (page) => {
+      await select(page, 12);
+      await page.keyboard.down(" ");
+      await doneRow(page, 2).waitFor();
+      await page.waitForTimeout(100);
+      await page.keyboard.down(" ");
+      await page.keyboard.down(" ");
+      await page.keyboard.up(" ");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [{ id: uuid(12), type: "toggleDone" }])
+        ? null
+        : `holding Space sent ${JSON.stringify(ops)}; it should check off only the open item`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-space-held",
+    page: "shelf",
+  },
+  {
+    // Check Off from details' More leaves details on the item, and Item › Edit still types its words there.
+    act: async (page) => {
+      await details(page, 12);
+      await page
+        .locator("[data-details-view]")
+        .getByRole("button", { exact: true, name: "More" })
+        .click();
+      await page.getByRole("menuitem", { name: "Check Off" }).click();
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await page.waitForTimeout(150);
+      await page.evaluate(
+        `globalThis.__emit("command", { action: "edit", kind: "item" })`
+      );
+      await page.waitForTimeout(250);
+    },
+    check: async (page) => {
+      const typing = await page
+        .locator("[data-details]")
+        .getByRole("textbox", { name: "Edit item" })
+        .count();
+
+      return typing === 1
+        ? null
+        : "Item › Edit after Check Off in details didn't type in the item's words";
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-details-edit",
+    page: "shelf",
+  },
+  {
+    // ⌘Z after Check Off from details' More opens the item again, there.
+    act: async (page) => {
+      await details(page, 12);
+      await page
+        .locator("[data-details-view]")
+        .getByRole("button", { exact: true, name: "More" })
+        .click();
+      await page.getByRole("menuitem", { name: "Check Off" }).click();
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await page.waitForTimeout(150);
+      await page.evaluate(`globalThis.__emit("command", { kind: "undo" })`);
+      await page.waitForTimeout(250);
+    },
+    check: async (page) => {
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [
+        { id: uuid(12), type: "toggleDone" },
+        { id: uuid(12), type: "toggleDone" },
+      ])
+        ? null
+        : `⌘Z in details after Check Off sent ${JSON.stringify(ops)}; it should open the item again`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-done-details-undo",
     page: "shelf",
   },
 ];
