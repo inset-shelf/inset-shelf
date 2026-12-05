@@ -224,7 +224,7 @@ const paletteContext = (
 ): PaletteContext => ({
   chatLookups: view.chatLookups ?? false,
   composing: origin?.composing === true,
-  details: details?.id ?? null,
+  details: details ?? null,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
   here: view.here?.ids ?? [],

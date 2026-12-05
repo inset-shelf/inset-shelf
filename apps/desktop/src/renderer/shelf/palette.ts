@@ -66,8 +66,8 @@ export interface PaletteContext {
   readonly here: readonly ItemId[];
   /** Whether the palette opened from the note field. */
   readonly composing: boolean;
-  /** The item whose details show, if any: its actions are those of its menu there. */
-  readonly details: ItemId | null;
+  /** The item whose details show, if any: the palette acts on it, with its menu there, even when the search no longer finds it. */
+  readonly details: ShelfItem | null;
 }
 
 /** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
@@ -207,18 +207,18 @@ const LISTED_ELSEWHERE = new Set<MenuChoice["kind"]>([
   "newSection",
 ]);
 
-/** The picked items' actions when several are picked, else the one item's in hand; null with none. */
+/** The item's whose details show, else the picked items' when several are picked, else the one item's in hand; null with none. */
 const targetGroup = (context: PaletteContext): PaletteGroup | null => {
-  const { doc, keys, picked } = context;
+  const { details, doc, keys, picked } = context;
 
-  if (picked.length > 1) {
+  if (details === null && picked.length > 1) {
     return {
       actions: fromMenu(pickedMenu(picked, doc, keys), "", "picked"),
       heading: `${picked.length} Picked Items`,
     };
   }
 
-  const item = context.selected ?? picked[0] ?? null;
+  const item = details ?? context.selected ?? picked[0] ?? null;
 
   if (item === null) {
     return null;
@@ -228,7 +228,7 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
     item,
     doc,
     context.mac,
-    context.details === item.id ? "details" : "row",
+    details === null ? "row" : "details",
     keys,
     context.editors,
     context.chatLookups

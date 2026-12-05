@@ -129,17 +129,21 @@ describe(paletteActions, () => {
   });
 
   it("offers what the item's menu does in its details while they show, never Details", () => {
-    const groups = paletteActions(
-      context({ details: marco.id, selected: marco })
-    );
+    const groups = paletteActions(context({ details: marco, selected: marco }));
 
     expect(labels(groups.target)).not.toContain("Details");
     expect(labels(groups.target)).toContain("Delete");
     expect(
-      labels(
-        paletteActions(context({ details: movers.id, selected: marco })).target
-      )
+      labels(paletteActions(context({ selected: marco })).target)
     ).toContain("Details");
+  });
+
+  it("acts on the item whose details show when the search no longer finds it", () => {
+    expect(
+      find(paletteActions(context({ details: marco })), "Delete")
+    ).toMatchObject({
+      run: { choice: { id: marco.id, kind: "remove" } },
+    });
   });
 
   it("offers Copy with Link only for an item that came from a page", () => {

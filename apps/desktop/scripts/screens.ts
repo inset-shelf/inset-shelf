@@ -2455,6 +2455,28 @@ const paletteEditedUnechoedCheck = async (
     : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
 };
 
+/** Searches the shelf for B's step "Add a retry". */
+const searchRetry = async (page: Page): Promise<void> => {
+  await page.getByRole("textbox", { name: SEARCH_FIELD }).click();
+  await page.keyboard.type("add a retry");
+};
+
+/** B's details, found by its step, stay B's in the palette once that step is removed and the search no longer finds B. */
+const paletteDetailsOutOfSearchCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await searchRetry(page);
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+
+  const palette = await openPalette(page);
+
+  return (await palette.getByText("Selected Item", { exact: true }).count()) ===
+    1
+    ? null
+    : "with B's details open, the palette offers nothing for B once the search no longer finds it";
+};
+
 /** A, scrolled out of view with its details open, chosen in the palette: its row is in view when the list comes back. */
 const paletteDetailsScrolledCheck = async (
   page: Page
@@ -21377,6 +21399,17 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  ...(
+    [
+      ["shelf-palette-details-out-of-search", paletteDetailsOutOfSearchCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
   {
     check: paletteReopenDismissedCheck(async (page) => {
       await page.evaluate("window.dispatchEvent(new Event('blur'))");
