@@ -10,7 +10,6 @@ import type {
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
 import { TEXT_MAX } from "@shared/shelf";
-import { sourceLabel } from "@shared/web-source";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
@@ -57,12 +56,6 @@ const placeholderFor = (selectionVisible: boolean, waiting: number): string =>
     ? "Add a note or press ↩ to save…"
     : "Jot down a thought, or #section…";
 
-/** Where the captured selection came from, as a line under it. */
-const selectionSource = (view: CaptureView): string =>
-  view.selection === null || view.selection.context === null
-    ? ""
-    : sourceLabel(view.selection.context).label;
-
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
   if (calendarOpen) {
@@ -100,12 +93,13 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const selectionVisible = view.selection !== null && keepSelection;
 
   // The selection names its own source; without one shown, the chip does.
+  // One chip for where the note came from, with or without a selection.
   const sourceChip = useSourceChip({
-    hidden: selectionVisible,
     onRemoved: () => {
       fieldRef.current?.focus();
     },
     keepAtFirst: view.draft?.keepSource ?? true,
+    selection: view.selection,
     source: view.source,
   });
 
@@ -380,10 +374,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const dueKeys =
     view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
 
-  const source = selectionSource(view);
-
-  // The selection names its own source; without one shown, the chip does.
-
   return (
     <dialog
       aria-label="Quick capture"
@@ -419,11 +409,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             <p className="line-clamp-3 text-sm leading-snug break-words">
               {view.selection.text}
             </p>
-            {source === "" ? null : (
-              <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                {source}
-              </p>
-            )}
           </div>
           <Button
             aria-label="Remove captured text"

@@ -3112,6 +3112,11 @@ const start = async (): Promise<void> => {
 
       return { ok: true };
     } catch (error) {
+      // A newer opening's Link may be running: only this opening's picker is told.
+      if (pickerView.seq !== opening || !picker.isVisible()) {
+        return { message: "", ok: false };
+      }
+
       setPickerView({ linking: false });
 
       return {
@@ -4470,7 +4475,8 @@ const start = async (): Promise<void> => {
       const sectionId = noteSectionId(section);
 
       const id = controller.apply({
-        context: selection.context,
+        // The chip's ✕ saves the selection without where it came from.
+        context: keepSource ? selection.context : null,
         description: mergeDescription(text, description ?? ""),
         html: selection.html,
         sectionId,

@@ -5,7 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import type { CaptureLinkedWindow } from "@shared/contracts";
+import type { CaptureLinkedWindow, CaptureSelection } from "@shared/contracts";
 import { DESCRIPTION_MAX } from "@shared/shelf";
 import type { ItemContext } from "@shared/shelf";
 import { sourceLabel } from "@shared/web-source";
@@ -174,16 +174,17 @@ export const useLinkedWindows = (
 
 /**
  * The source chip at the end of the note's line, while the note keeps where
- * Quick Capture was opened from and no selection names it already.
+ * Quick Capture was opened from: the same chip with or without a selection,
+ * and when Quick Capture comes back after a screenshot.
  */
 export const useSourceChip = ({
-  hidden,
   onRemoved,
   keepAtFirst,
+  selection,
   source,
 }: {
-  /** A kept selection shows its own source. */
-  readonly hidden: boolean;
+  /** Its source stands in when the view names none. */
+  readonly selection: CaptureSelection | null;
   readonly onRemoved: () => void;
   readonly source: ItemContext | null | undefined;
   /** False when a draft put back had its chip removed. */
@@ -191,10 +192,10 @@ export const useSourceChip = ({
 }) => {
   const [keep, setKeep] = useState(keepAtFirst);
 
-  const label =
-    source === undefined || source === null ? "" : sourceLabel(source).label;
+  const from = source === undefined ? (selection?.context ?? null) : source;
+  const label = from === null ? "" : sourceLabel(from).label;
 
-  const shown = !hidden && keep && label !== "";
+  const shown = keep && label !== "";
 
   return {
     chip: shown ? (
