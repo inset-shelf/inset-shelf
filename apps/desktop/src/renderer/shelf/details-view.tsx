@@ -141,7 +141,7 @@ export interface DetailsProps {
   readonly onBack: () => void;
   readonly onApply: (op: ShelfOp) => void;
   readonly onUndoable: (undo: DetailsUndo) => void;
-  /** ⌘Z: puts back the last removed step or window, or a pin's label; false when there is none. */
+  /** ⌘Z: the newest Undo goes, here or on the shelf; true when it was the last removed step or window, or a pin's label, that came back. */
   readonly onUndo: () => boolean;
   readonly onEdit: () => void;
   readonly onStopEditing: () => void;
@@ -531,8 +531,8 @@ const StepsEditor = ({
       listRef.current?.dataset.stepRemoved !== undefined
     ) {
       event.preventDefault();
-      markRemoved(false);
-      onUndo();
+      // A newer Undo went first: the step comes back with the next ⌘Z.
+      markRemoved(!onUndo());
     } else if (event.key === "Enter") {
       event.preventDefault();
 

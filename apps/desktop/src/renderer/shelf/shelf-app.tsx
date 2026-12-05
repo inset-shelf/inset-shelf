@@ -124,7 +124,7 @@ import {
 import { ShortcutSheet } from "./shortcut-sheet";
 import { Excerpt, NOTICE_MS, UNDO_VISIBLE_MS, UndoLine } from "./toast-parts";
 import { useAttachDrop } from "./use-attach-drop";
-import { useDetails } from "./use-details";
+import { nextUndoSeq, useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
 import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
@@ -443,6 +443,8 @@ interface ShelfUndoEntry {
   readonly kind: "archive" | "delete" | "done";
   readonly ids: readonly ItemId[];
   readonly toastId: string;
+  /** Where it falls among every Undo the shelf and details offer (nextUndoSeq). */
+  readonly seq: number;
 }
 
 const ArchiveMatchesLink = ({
@@ -891,6 +893,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const [copiedId, setCopiedId] = useExpiringState<ItemId>(COPIED_MS);
   // Recent archives and deletions shown as toasts, newest last, so ⌘Z undoes the latest action.
   const [undoStack, setUndoStack] = useState<readonly ShelfUndoEntry[]>([]);
+
+  /** A new Undo for ⌘Z, newer than every one before it here and in details. */
+  const rememberUndo = (entry: Omit<ShelfUndoEntry, "seq">): void => {
+    const seq = nextUndoSeq();
+
+    setUndoStack((current) => [...current, { ...entry, seq }].slice(-UNDO_MAX));
+  };
+
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   // A ref: the menu reports it has closed after its fade, long after the render that opened it.
   const menuReturn = useRef<MenuReturn>({ opener: null, owner: null });
@@ -1008,11 +1018,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(nextShelfToastId("clear"));
 
-    setUndoStack((current) =>
-      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: list, kind: "archive", toastId });
 
     toast(`Archived ${itemCount(list.length)}`, {
       action: {
@@ -1371,11 +1377,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(id);
 
-    setUndoStack((current) =>
-      [...current, { ids: [id], kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: [id], kind: "archive", toastId });
 
     toast(
       <UndoLine said="Archived">
@@ -1416,11 +1418,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = archivedToast(nextShelfToastId("many"));
 
-    setUndoStack((current) =>
-      [...current, { ids: list, kind: "archive" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: list, kind: "archive", toastId });
 
     toast(`Archived ${itemCount(list.length)}`, {
       action: {
@@ -1475,11 +1473,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     forgetCompletions(completions.checked(toastId, checked));
     move({ ...before, done: true, ids: checked });
-    setUndoStack((current) =>
-      [...current, { ids: checked, kind: "done" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: checked, kind: "done", toastId });
 
     toast(
       list.length === 1 ? (
@@ -1548,11 +1542,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     const toastId = deletedToast(id);
 
-    setUndoStack((current) =>
-      [...current, { ids: [id], kind: "delete" as const, toastId }].slice(
-        -UNDO_MAX
-      )
-    );
+    rememberUndo({ ids: [id], kind: "delete", toastId });
 
     const said =
       item === undefined ? (
@@ -1598,11 +1588,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       const toastId = deletedToast(nextShelfToastId("many"));
 
-      setUndoStack((current) =>
-        [...current, { ids: list, kind: "delete" as const, toastId }].slice(
-          -UNDO_MAX
-        )
-      );
+      rememberUndo({ ids: list, kind: "delete", toastId });
 
       toast(`Deleted ${list.length} items`, {
         action: {
@@ -2086,26 +2072,48 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     handlers[action]();
   };
 
-  /** ⌘Z: a note field's own history, another field's native one, a removal in details, else the last archive, deletion or check-off. */
+  /** The newer of a removal in details and the last archive, deletion or check-off ⌘Z reaches; which went, if either. */
+  const undoNewest = (): "details" | "shelf" | null => {
+    const shelf = shelfUndoReaches(undoStack, canUndo, detailsItem)
+      ? (undoStack.at(-1)?.seq ?? 0)
+      : null;
+
+    const removal = details.lastUndo();
+
+    if (removal !== null && (shelf === null || removal > shelf)) {
+      details.undo();
+
+      return "details";
+    }
+
+    if (shelf === null) {
+      return null;
+    }
+
+    undo();
+
+    return "shelf";
+  };
+
+  /** ⌘Z: a note field's own history, another field's native one, else the newest removal in details, archive, deletion or check-off. */
   const undoCommand = (): void => {
     const field = editorWithFocus();
 
-    // Right after a step was removed, ⌘Z in the steps brings it back (details-view.tsx).
+    // Right after a step was removed, ⌘Z in the steps brings it back (details-view.tsx), once a newer Undo has gone.
     const stepRemoved =
       document.activeElement?.closest<HTMLElement>("[data-step-removed]") ??
       null;
 
     if (field !== null) {
       field.commands.undo();
-    } else if (stepRemoved !== null && details.undo()) {
-      delete stepRemoved.dataset.stepRemoved;
-      noticeToast("Put back");
-    } else if (inTextContext()) {
+    } else if (stepRemoved === null && inTextContext()) {
       api.nativeEdit("undo");
-    } else if (details.undo()) {
+    } else if (undoNewest() === "details") {
+      if (stepRemoved !== null) {
+        delete stepRemoved.dataset.stepRemoved;
+      }
+
       noticeToast("Put back");
-    } else if (shelfUndoReaches(undoStack, canUndo, detailsItem)) {
-      undo();
     }
   };
 
@@ -2527,7 +2535,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           onStopEditing={() => {
             setEditingId(null);
           }}
-          onUndo={() => details.undo()}
+          onUndo={() => undoNewest() === "details"}
           onUndoable={(entry) => {
             details.pushUndo(entry);
 
