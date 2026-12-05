@@ -17355,19 +17355,15 @@ const drawingSavedView = (
   });
 };
 
-/** How far the list is scrolled, details aside. */
-const listTop = async (page: Page): Promise<number> =>
-  z
+/** Fails when a drawing's Copy and Save moved the list off its top: the drawing it checked off folds away with its Undo, out of view. */
+const listStayed = async (page: Page): Promise<string | null> => {
+  const top = z
     .number()
     .parse(
       await page.evaluate(
         "document.querySelector('.shelf-list:not([data-details])')?.scrollTop ?? -1"
       )
     );
-
-/** Fails when a drawing's Copy and Save moved the list off its top: the drawing it checked off folds away with its Undo, out of view. */
-const listStayed = async (page: Page): Promise<string | null> => {
-  const top = await listTop(page);
 
   const undo = await page
     .locator("[data-sonner-toast]", { hasText: "Checked off" })
