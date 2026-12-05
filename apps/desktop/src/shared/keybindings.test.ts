@@ -50,6 +50,31 @@ describe(resolveShortcuts, () => {
     );
   });
 
+  it("leaves the command palette unassigned when a saved shortcut already uses ⌘K", () => {
+    for (const mac of [true, false]) {
+      const keys = resolveShortcuts({ find: "CommandOrControl+K" }, mac);
+
+      expect(keys.find).toBe("CommandOrControl+K");
+      expect(keys.commandPalette).toBeNull();
+      expect(resolveShortcuts({}, mac).commandPalette).toBe(
+        "CommandOrControl+K"
+      );
+    }
+  });
+
+  it("keeps the command palette's keys once the user chose them", () => {
+    const keys = resolveShortcuts(
+      {
+        commandPalette: "Shift+CommandOrControl+K",
+        find: "CommandOrControl+K",
+      },
+      true
+    );
+
+    expect(keys.commandPalette).toBe("Shift+CommandOrControl+K");
+    expect(keys.find).toBe("CommandOrControl+K");
+  });
+
   it("takes the user's keys and removed ones, but not damaged or unknown ones", () => {
     const keys = resolveShortcuts(
       {

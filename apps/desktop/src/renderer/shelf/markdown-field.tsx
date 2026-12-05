@@ -1,7 +1,6 @@
 import { cn } from "@inset/ui/lib/utils";
 import { Placeholder } from "@tiptap/extensions";
-import { EditorContent, useEditor } from "@tiptap/react";
-import type { Editor } from "@tiptap/react";
+import { Editor, EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useRef } from "react";
 import type { Ref } from "react";
 
@@ -12,6 +11,16 @@ import type { OpenedNote } from "./note-markdown";
 let focusedEditor: Editor | null = null;
 
 export const editorWithFocus = (): Editor | null => focusedEditor;
+
+/** Gives `element` the keyboard. A note field gets its caret back with it: focus alone leaves the caret at the start until the editor catches up. */
+export const focusKeepingCaret = (element: HTMLElement): void => {
+  // Tiptap hangs its editor on the element it edits.
+  if ("editor" in element && element.editor instanceof Editor) {
+    element.editor.view.focus();
+  } else {
+    element.focus({ preventScroll: true });
+  }
+};
 
 /** What a note field does with the keys a plain field would not. */
 export interface MarkdownFieldKeys {
@@ -171,7 +180,8 @@ export const MarkdownField = ({
   readonly headingRules?: boolean;
   /** False: `value` only starts the field, and a later one (main's echo of the edit) leaves what is typed alone. */
   readonly followValue?: boolean;
-  readonly onBlur?: (markdown: string) => void;
+  /** With where focus is going, if anywhere in the page. */
+  readonly onBlur?: (markdown: string, next: EventTarget | null) => void;
   readonly ref?: Ref<MarkdownFieldHandle>;
 }) => {
   // ProseMirror's key handler is set up once; it reads the newest callbacks from here.
@@ -269,12 +279,12 @@ export const MarkdownField = ({
     onCreate: ({ editor: current }) => {
       opened.current = { doc: current.state.doc, markdown: value };
     },
-    onBlur: ({ editor: current }) => {
+    onBlur: ({ editor: current, event }) => {
       if (focusedEditor === current) {
         focusedEditor = null;
       }
 
-      latest.current.onBlur?.(toMarkdown(current));
+      latest.current.onBlur?.(toMarkdown(current), event.relatedTarget);
     },
     onFocus: ({ editor: current }) => {
       focusedEditor = current;
