@@ -1253,6 +1253,18 @@ describe(createCopyCommands, () => {
     });
   });
 
+  it("says when a new drawing's Copy and Save checked off the item it made, so the shelf can offer Undo", async () => {
+    const shelf = await setup({ checksOff: true });
+    const { drawing, image } = shelf.items;
+
+    await expect(
+      shelf.commands.copyOwnPicture(drawing, image)
+    ).resolves.toStrictEqual({ completed: [image], ok: true });
+    await expect(
+      shelf.commands.copyOwnPicture(drawing, null)
+    ).resolves.toStrictEqual({ ok: true });
+  });
+
   it.each(["description-only", "labelled-pin-only"])(
     "copies an untitled, uncaptioned %s image with its details in image-only and mixed lists, its picture under its line",
     async (metadata) => {

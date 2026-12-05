@@ -396,31 +396,46 @@ if (page === "shelf") {
 
   /**
    * `copyCompletes`: main checks off the open items a copy took, as Mark as
-   * done when copied does; its view arrives before the copy's answer, which
-   * names them.
+   * done when copied does. Its view arrives, and the shelf draws it, before
+   * the copy's answer names them, as over IPC. `"held"` waits for the
+   * scene's `__finishCopy()` before either.
    */
   const completing =
-    data.copyCompletes === true
-      ? (ids) => {
-          const completed = ids.filter(
-            (id) =>
-              view.doc.items.find((entry) => entry.id === id)?.done === false
-          );
+    data.copyCompletes === undefined
+      ? copied
+      : (ids) =>
+          // oxlint-disable-next-line promise/avoid-new -- the copy's answer comes after its view, or when the scene lets it go.
+          new Promise((resolve) => {
+            const finish = () => {
+              const completed = ids.filter(
+                (id) =>
+                  view.doc.items.find((entry) => entry.id === id)?.done ===
+                  false
+              );
 
-          let { doc } = view;
+              let { doc } = view;
 
-          for (const id of completed) {
-            doc = applyOp(doc, { id, type: "toggleDone" });
-          }
+              for (const id of completed) {
+                doc = applyOp(doc, { id, type: "toggleDone" });
+              }
 
-          view = { ...view, doc };
-          echo(view);
+              view = { ...view, doc };
+              echo(view);
+              setTimeout(() => {
+                resolve(
+                  completed.length === 0
+                    ? { ok: true }
+                    : { completed, ok: true }
+                );
+              }, 50);
+            };
 
-          return Promise.resolve(
-            completed.length === 0 ? { ok: true } : { completed, ok: true }
-          );
-        }
-      : copied;
+            if (data.copyCompletes === "held") {
+              globalThis.__finishCopy = finish;
+            } else {
+              finish();
+            }
+          });
 
   globalThis.insetShelf = withFallback(
     {
