@@ -12,13 +12,12 @@
     "not_found_handling": "404-page",
     "run_worker_first": ["/api/feedback", "/api/feedback/*"],
   },
-  // The private feedback inbox. Create it once with `wrangler d1 create inset-feedback`
-  // and put its id here; the deploy command applies migrations/ before each deploy.
+  // The private feedback inbox. `pnpm run deploy` applies migrations/ before each deploy.
   "d1_databases": [
     {
       "binding": "FEEDBACK_DB",
       "database_name": "inset-feedback",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "962f44f5-dd6b-4a22-b3af-05385e047359",
       "migrations_dir": "migrations",
     },
   ],

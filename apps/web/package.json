@@ -8,7 +8,7 @@
     "build": "next build",
     "typecheck": "tsc --noEmit",
     "preview": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler d1 migrations apply FEEDBACK_DB --remote && wrangler deploy"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "4.4.0",
