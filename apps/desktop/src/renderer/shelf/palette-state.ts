@@ -41,7 +41,9 @@ export const PALETTE_REOPEN: PaletteChoice = {
 /**
  * What the fading palette holds after `event`. A reopen is held only alone,
  * after a dismissal: once something was chosen or pressed, that runs instead,
- * so the palette never opens again over what it opened.
+ * so the palette never opens again over what it opened. The window losing
+ * focus or main showing an item drops a held reopen, as it would close the
+ * palette, and keeps what else it holds.
  */
 const heldAfter = (
   held: readonly PaletteChoice[],
@@ -55,14 +57,13 @@ const heldAfter = (
     return held[0] === PALETTE_REOPEN ? [] : held;
   }
 
+  const kept = held.filter((choice) => choice !== PALETTE_REOPEN);
+
   if (event.kind === "hold") {
-    return [
-      ...held.filter((choice) => choice !== PALETTE_REOPEN),
-      event.choice,
-    ];
+    return [...kept, event.choice];
   }
 
-  return held;
+  return event.kind === "close" ? kept : held;
 };
 
 export const paletteStep = (

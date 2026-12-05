@@ -2155,6 +2155,23 @@ const paletteDraftBeforePickedCheck = async (
     : "Add Description didn't add a description to the note being written";
 };
 
+/** Asked for again during the fade, the palette stays closed when the window loses focus or main shows an item meanwhile. */
+const paletteReopenDismissedCheck =
+  (dismiss: (page: Page) => Promise<void>) =>
+  async (page: Page): Promise<string | null> => {
+    await openPalette(page);
+    await page.keyboard.press("Escape");
+    await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+    await dismiss(page);
+    await page.waitForTimeout(400);
+
+    return (await page
+      .getByRole("dialog", { name: "Command Palette" })
+      .count()) === 0
+      ? null
+      : "the palette asked for during its fade opened again after it was dismissed";
+  };
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -20929,7 +20946,26 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
-
+  {
+    check: paletteReopenDismissedCheck(async (page) => {
+      await page.evaluate("window.dispatchEvent(new Event('blur'))");
+    }),
+    data: { view: shelfView() },
+    name: "shelf-palette-reopen-blur",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteReopenDismissedCheck(async (page) => {
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...shelfView(), focus: { id: uuid(ENTRY_A), seq: 1 } })})`
+      );
+    }),
+    data: { view: shelfView() },
+    name: "shelf-palette-reopen-main-focus",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
   {
     act: async (page) => {
       await page.getByRole("button", { exact: true, name: "Add" }).click();

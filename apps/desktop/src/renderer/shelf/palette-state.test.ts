@@ -79,4 +79,8 @@ describe(paletteStep, () => {
     expect(held(paletteStep(fading, dismiss))).toStrictEqual([shortcuts]);
     expect(paletteStep(PALETTE_CLOSED, dismiss)).toBe(PALETTE_CLOSED);
   });
+
+  it("doesn't open again when the window loses focus or main shows an item after it was asked for during the fade", () => {
+    expect(held(steps(toggle, dismiss, toggle, dismiss))).toStrictEqual([]);
+  });
 });
