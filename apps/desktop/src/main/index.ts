@@ -996,6 +996,7 @@ const start = async (): Promise<void> => {
   let recalledFrom: ItemContext | null = null;
   // Set once the shelf's IPC server exists.
   let emitShelfView: () => void = ignore;
+  let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
   const shelfHere = createShelfHere({
     changed: () => {
@@ -2766,12 +2767,15 @@ const start = async (): Promise<void> => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
       // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
+      const completed: ItemId[] = [];
+
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
           const item = controller.item(id);
 
           if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
+            completed.push(id);
           }
         }
       }
@@ -2793,6 +2797,8 @@ const start = async (): Promise<void> => {
               via: first.via,
             }
       );
+
+      return completed;
     },
     staging: {
       open: clipboardStaging.open,
@@ -3081,6 +3087,9 @@ const start = async (): Promise<void> => {
     },
     show: (copied, saving) => {
       void showSaved(copied, saving);
+    },
+    checkedOff: (ids) => {
+      emitCheckedOff(ids);
     },
     store,
     // A new drawing attached to an item.
@@ -4617,6 +4626,10 @@ const start = async (): Promise<void> => {
 
   emitShelfView = () => {
     shelfServer.emit("view", pageView());
+  };
+
+  emitCheckedOff = (ids) => {
+    shelfServer.emit("checkedOff", ids);
   };
 
   notify = (message, given, show) => {

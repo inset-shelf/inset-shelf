@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 /** Plain keys for the item list; Copy, Undo and the rest come from the app's menu bar. */
 export interface ShelfKeyActions {
@@ -139,6 +139,9 @@ export const useShelfKeys = (
   actions: ShelfKeyActions,
   inDetails: boolean
 ): void => {
+  // A Space that acted, until it is let go, whatever keys come between: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row or an open menu's entry.
+  const spaceActed = useRef(false);
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) {
       return;
@@ -158,13 +161,36 @@ export const useShelfKeys = (
       event.preventDefault();
     }
 
+    if (event.key === " ") {
+      spaceActed.current = true;
+    }
+
     action();
   });
 
   useEffect(() => {
+    // In the capture phase: a held Space's repeats and release stop here, before an open menu's entries see them.
+    const heldSpace = (event: KeyboardEvent): void => {
+      if (event.key !== " ") {
+        return;
+      }
+
+      if (event.type === "keydown" && !event.repeat) {
+        spaceActed.current = false;
+      } else if (spaceActed.current) {
+        spaceActed.current = event.type === "keydown";
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+
+    window.addEventListener("keydown", heldSpace, true);
+    window.addEventListener("keyup", heldSpace, true);
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      window.removeEventListener("keydown", heldSpace, true);
+      window.removeEventListener("keyup", heldSpace, true);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, []);
