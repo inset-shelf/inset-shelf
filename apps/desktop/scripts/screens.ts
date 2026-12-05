@@ -21842,6 +21842,47 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // Typing more words needs no new look: the header isn't measured again for each key, so the field's words keep coming without the header being redrawn and read back each time.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: SEARCH_FIELD });
+
+      await field.click();
+      await page.keyboard.type("m");
+      await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const seen: string[] = [];
+
+        Object.assign(globalThis, { __headerLooks: seen });
+        new MutationObserver((records) => {
+          seen.push(...records.map((record) => record.attributeName ?? ""));
+        }).observe(header ?? document, {
+          attributeFilter: [
+            "data-badge-look",
+            "data-chip-look",
+            "data-field-look",
+          ],
+        });
+      });
+      await page.keyboard.type("overs");
+      await page.waitForTimeout(200);
+
+      const written = z
+        .array(z.string())
+        .parse(await page.evaluate("globalThis.__headerLooks"));
+
+      return written.length === 0
+        ? null
+        : `typing “overs” after “m” measured the header again: ${written.length} writes of its look`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-search-typing",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
     // At the narrowest shelf the badge is only its dot and the chip its mark and count: the keyboard on either shows its name, as on Filter and ⋯.
     check: async (page) => {
       const field = await fieldAtWidth(page);

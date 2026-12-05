@@ -1,8 +1,10 @@
 import type { ShelfHere } from "@shared/contracts";
 import { FROM_HERE, parseSearch } from "@shared/due";
 import type { WhatsNewView } from "@shared/tutorial";
-import { useLayoutEffect, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 import type { RefObject } from "react";
+
+import { onlyFromHere } from "./from-here";
 
 const LONG_PLACEHOLDER = "Search or due:today";
 const SHORT_PLACEHOLDER = "Search";
@@ -57,13 +59,28 @@ const [ROOMIEST] = LOOKS;
 
 export type HeaderLook = (typeof LOOKS)[number];
 
-/** The words the field must show whole: its placeholder while empty, from:here while it filters by it, and room for "Search" while other words are typed. */
-const wordsToShow = (look: HeaderLook, query: string): string => {
+/** What the search asks of the field: room for Clear Search once it has words, and for from:here whole while it filters by it. More words ask nothing new. */
+type SearchNeed = "empty" | "fromHere" | "fromHereAndWords" | "words";
+
+const searchNeed = (query: string): SearchNeed => {
   if (query === "") {
+    return "empty";
+  }
+
+  if (onlyFromHere(query)) {
+    return "fromHere";
+  }
+
+  return parseSearch(query).here ? "fromHereAndWords" : "words";
+};
+
+/** The words the field must show whole: its placeholder while empty, from:here while it filters by it, and room for "Search" while other words are typed. */
+const wordsToShow = (look: HeaderLook, need: SearchNeed): string => {
+  if (need === "empty") {
     return look.placeholder;
   }
 
-  return parseSearch(query).here ? FROM_HERE : SHORT_PLACEHOLDER;
+  return need === "words" ? SHORT_PLACEHOLDER : FROM_HERE;
 };
 
 let pen: CanvasRenderingContext2D | null = null;
@@ -102,8 +119,8 @@ const show = (header: HTMLElement, look: HeaderLook): void => {
  * from the field itself rather than the window's width: a two-digit count,
  * the badge or Clear Search take room a fixed width wouldn't know of. Each
  * look is drawn and measured in turn before the frame is painted, whenever
- * the header's width, the search or what shares the header changes. Where
- * none fits, the most compact one stays.
+ * the header's width, what the search asks of the field or what shares the
+ * header changes. Where none fits, the most compact one stays.
  */
 export const useHeaderLook = (
   header: RefObject<HTMLElement | null>,
@@ -120,33 +137,41 @@ export const useHeaderLook = (
   }
 ): HeaderLook => {
   const [look, setLook] = useState<HeaderLook>(ROOMIEST);
+  const need = searchNeed(query);
   const count = here?.ids.length ?? 0;
-  const badge = whatsNew !== null;
+  const badge = whatsNew?.title ?? null;
 
-  useLayoutEffect(() => {
+  const fit = useEffectEvent(() => {
     const bar = header.current;
     const field = input.current;
 
-    const fit = (): void => {
-      if (bar === null || field === null) {
-        return;
-      }
+    if (bar === null || field === null) {
+      return;
+    }
 
-      const chosen =
-        LOOKS.find((each) => {
-          show(bar, each);
+    const chosen =
+      LOOKS.find((each) => {
+        show(bar, each);
 
-          return fits(field, wordsToShow(each, query));
-        }) ?? MOST_COMPACT;
+        return fits(field, wordsToShow(each, need));
+      }) ?? MOST_COMPACT;
 
-      show(bar, chosen);
-      setLook(chosen);
-    };
+    show(bar, chosen);
+    setLook(chosen);
+  });
 
+  useLayoutEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- a layout measurement, not derived state.
     fit();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what the field must show and what shares the header ask for a new measurement; more words typed don't.
+  }, [badge, count, need]);
 
-    const observer = new ResizeObserver(fit);
+  useLayoutEffect(() => {
+    const bar = header.current;
+
+    const observer = new ResizeObserver(() => {
+      fit();
+    });
 
     if (bar !== null) {
       observer.observe(bar);
@@ -155,8 +180,7 @@ export const useHeaderLook = (
     return () => {
       observer.disconnect();
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the chip's count and the badge take room in the header, so they ask for a new measurement.
-  }, [badge, count, header, input, query]);
+  }, [header]);
 
   return look;
 };
