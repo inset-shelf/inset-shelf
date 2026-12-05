@@ -20842,6 +20842,83 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  // Quick Capture's Open Inset Shelf hands its draft over while a popover or dialog is still open on the shelf: main closes Capture once it is sent, so the draft must land in the note field, with the layer closed and the keyboard in the field.
+  ...[
+    {
+      layer: "keyboard-shortcuts",
+      openLayer: async (page: Page) => {
+        await page.evaluate(
+          "globalThis.__emit('command', { kind: 'shortcuts' })"
+        );
+      },
+    },
+    {
+      layer: "whats-new",
+      openLayer: async (page: Page) => {
+        await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      },
+    },
+    {
+      layer: "delete-section",
+      openLayer: async (page: Page) => {
+        // The section's actions show on hover or focus: the keyboard opens them.
+        await page.getByRole("button", { name: "Office move Actions" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Delete Section" }).click();
+      },
+    },
+  ].map(({ layer, openLayer }) => ({
+    act: async (page: Page) => {
+      await openLayer(page);
+      await page.locator("[role=dialog], [role=alertdialog]").waitFor();
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "newNote", text: "Call the movers" })})`
+      );
+      await page.waitForTimeout(400);
+    },
+    check: async (page: Page) => {
+      // By its label: a modal still open hides the field from the accessibility tree.
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      const open = await page
+        .locator("[role=dialog], [role=alertdialog]")
+        .count();
+
+      const inField = z
+        .boolean()
+        .parse(
+          await page.evaluate(
+            `document.activeElement?.closest("[aria-label^='New note in']") != null`
+          )
+        );
+
+      if (typed.trim() !== "Call the movers") {
+        return `Capture's draft must land in the note field, not ${JSON.stringify(typed)}`;
+      }
+
+      if (open > 0) {
+        return "the layer must close as the draft comes in";
+      }
+
+      if (!inField) {
+        return `the note field must have the keyboard, not ${(await focusedLabel(page)) || "the page"}`;
+      }
+
+      // Closing the question answers no: the section and its items stay.
+      const sent = await calls(page);
+
+      return sent.some((each) => each.call === "apply")
+        ? "closing the layer must change nothing on the shelf"
+        : null;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(),
+    },
+    name: `shelf-capture-draft-over-${layer}`,
+    page: "shelf" as const,
+  })),
   {
     // Round 13: the drawing rows in the sheet's Pins section fit the shelf's width, keys and all.
     act: async (page) => {

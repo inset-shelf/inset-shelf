@@ -1929,6 +1929,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "newNote": {
         closeDetails();
+        // A dialog holds the keyboard until it closes; a popover closes as the note field takes it.
+        setSheetOpen(false);
+        setConfirming(null);
 
         if (command.text !== undefined) {
           const { text } = command;
@@ -1971,10 +1974,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
 
     // A popover or dialog with the keyboard keeps the commands from the items behind it: its words can still be selected and copied, and its fields keep their edits.
+    // New Note goes through, closing it: it carries Quick Capture's draft, which Capture lets go of once it is sent.
     const dialog = dialogWithFocus();
 
     if (
       dialog !== null &&
+      command.kind !== "newNote" &&
       !(EDITS.has(command.kind) && isTextField(document.activeElement))
     ) {
       if (command.kind === "selectAll") {
