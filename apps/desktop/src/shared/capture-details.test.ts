@@ -4,6 +4,7 @@ import {
   detailOps,
   hasDetails,
   mergeDescription,
+  captureText,
   noteSteps,
 } from "./capture-details";
 import { ItemIdSchema } from "./shelf";
@@ -62,6 +63,38 @@ describe(hasDetails, () => {
     expect(hasDetails({ steps: [""] })).toBeFalsy();
     expect(hasDetails({ steps: ["x"] })).toBeTruthy();
     expect(hasDetails({ due: "2026-12-01" })).toBeTruthy();
+  });
+});
+
+describe(captureText, () => {
+  const page = {
+    app: "Safari",
+    title: "Release notes",
+    url: "https://example.com/notes",
+  };
+
+  it("keeps what was typed", () => {
+    expect(captureText("  Ask Levin  ", page, [])).toBe("Ask Levin");
+  });
+
+  it("names a note without words after its windows", () => {
+    expect(
+      captureText(" ", page, [
+        { app: "Figma", title: "Pitch" },
+        { app: "Notes", title: null },
+      ])
+    ).toBe("Pitch · Notes");
+  });
+
+  it("names it after the page or window it was captured beside", () => {
+    expect(captureText("", page, [])).toBe("Release notes");
+    expect(captureText("", { app: null, title: null, url: page.url }, [])).toBe(
+      page.url
+    );
+  });
+
+  it("has nothing to name it after without a source or windows", () => {
+    expect(captureText("", null, [])).toBe("");
   });
 });
 

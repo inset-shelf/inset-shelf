@@ -1,4 +1,4 @@
-import { SectionIdSchema } from "@shared/shelf";
+import { SectionIdSchema, WindowIdSchema } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nextStash, stashedDraft } from "./capture-stash";
@@ -141,6 +141,110 @@ describe("a stash with pictures", () => {
       attachments: [shot],
       details: null,
       text: "",
+    });
+  });
+});
+
+describe("a stash with a source and linked windows", () => {
+  const SOURCE = { app: "Safari", title: "Docs" };
+  const LINKED = { id: "w1", description: "" };
+
+  it("keeps windows alone as a draft, with the source beside them", () => {
+    expect(
+      nextStash(null, {
+        draft: page({ keepSelection: false }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+        windows: [LINKED],
+      })
+    ).toStrictEqual({
+      details: null,
+      selection: null,
+      source: SOURCE,
+      text: "",
+      windows: [LINKED],
+    });
+  });
+
+  it("is no draft with only a source: a waiting stash stays", () => {
+    expect(
+      nextStash(waiting, {
+        draft: page({ keepSelection: false }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+      })
+    ).toBe(waiting);
+  });
+
+  it("forgets a source whose chip was removed", () => {
+    expect(
+      nextStash(null, {
+        draft: page({ keepSource: false, text: "Note" }),
+        fromStash: false,
+        selection: null,
+        source: SOURCE,
+      })
+    ).toStrictEqual({
+      details: null,
+      selection: null,
+      source: null,
+      text: "Note",
+    });
+  });
+});
+
+describe("a stash put aside again after a screenshot", () => {
+  it("keeps the source and the linked windows beside the new picture", () => {
+    const shot = { heightPx: 2, id: "shot", thumbUrl: "data:", widthPx: 3 };
+    const source = { app: "Safari", title: "Docs" };
+
+    const linked = {
+      description: "Spec",
+      id: WindowIdSchema.parse(crypto.randomUUID()),
+    };
+
+    const draft = page({
+      attachments: ["shot"],
+      keepSelection: false,
+      windows: [linked],
+    });
+
+    const before = nextStash(null, {
+      draft,
+      fromStash: false,
+      selection: null,
+      source,
+      windows: [linked],
+    });
+
+    expect(
+      nextStash(before, {
+        attachments: [shot],
+        draft,
+        fromStash: false,
+        selection: null,
+        source,
+        windows: [linked],
+      })
+    ).toStrictEqual({
+      attachments: [shot],
+      details: null,
+      selection: null,
+      source,
+      text: "",
+      windows: [linked],
+    });
+  });
+});
+
+describe("a stash whose source chip was removed", () => {
+  it("gives the page back the removal", () => {
+    expect(stashedDraft({ ...waiting, source: null })).toStrictEqual({
+      details: { description: "Older" },
+      keepSource: false,
+      text: "Older note",
     });
   });
 });

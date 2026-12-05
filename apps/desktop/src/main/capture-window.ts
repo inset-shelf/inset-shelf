@@ -56,6 +56,8 @@ export const createCaptureWindow = (options: {
    * user's Shift: when the clipboard can't be read, no copy is sent.
    */
   readonly nudge: () => void;
+  /** True while another window of Inset's works for this one, as Link Window…'s picker: a blur then leaves it open. */
+  readonly heldOpen?: () => boolean;
 }): CaptureWindow => {
   let current: CaptureView | null = null;
   let closable = false;
@@ -125,7 +127,12 @@ export const createCaptureWindow = (options: {
   });
 
   window.on("blur", () => {
-    if (current !== null && current.selection === null && !hasDraft) {
+    if (
+      current !== null &&
+      current.selection === null &&
+      !hasDraft &&
+      options.heldOpen?.() !== true
+    ) {
       hide({ returnFocus: false });
     }
   });
