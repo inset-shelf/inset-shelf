@@ -21,6 +21,15 @@ const nextSeq = (): number => {
   return lastSeq;
 };
 
+let lastUndo = 0;
+
+/** Numbers every Undo details and the shelf offer in the order they were made, so ⌘Z takes back the newest first. */
+export const nextUndoSeq = (): number => {
+  lastUndo += 1;
+
+  return lastUndo;
+};
+
 export interface Details {
   /** The item whose details are pushed over the list, if any. */
   readonly item: ShelfItem | undefined;
@@ -37,6 +46,8 @@ export interface Details {
   /** A field shortcut while details are open. */
   readonly requestField: (field: DetailField) => void;
   readonly pushUndo: (undo: DetailsUndo) => void;
+  /** Where what `undo` puts back next falls among every Undo (nextUndoSeq); null when there is nothing. */
+  readonly lastUndo: () => number | null;
   /** ⌘Z in details: the last removed step, window or attachment, or a pin's last label, comes back; false when there is none. */
   readonly undo: () => boolean;
   /** Discard changes put the item back as saved: nothing removed before can come back. */
@@ -75,8 +86,12 @@ export const useDetails = ({
   const [id, setId] = useState<ItemId | null>(null);
   const [request, setRequest] = useState<FieldRequest | null>(null);
   const [stepsReset, setStepsReset] = useState<StepsReset | null>(null);
+
   // Refs, not state: a toast's Undo runs long after the render that made it.
-  const undoable = useRef<readonly DetailsUndo[]>([]);
+  const undoable = useRef<
+    readonly { readonly entry: DetailsUndo; readonly seq: number }[]
+  >([]);
+
   const openId = useRef<ItemId | null>(null);
   const listScroll = useRef(0);
   const item = doc.items.find((candidate) => candidate.id === id);
@@ -109,8 +124,12 @@ export const useDetails = ({
           listRef.current.scrollTop = listScroll.current;
         }
 
-        // Back on the row itself, so Return edits and Space checks off again; on the search when an edit took the row out of its results.
+        // Back on the row itself, so Return opens details and Space checks off again; on the search when an edit took the row out of its results.
         const row = document.querySelector(`[data-item-id="${to ?? id}"]`);
+
+        if (to !== undefined) {
+          row?.scrollIntoView({ block: "nearest" });
+        }
 
         if (
           to === undefined ||
@@ -125,6 +144,7 @@ export const useDetails = ({
       toast.dismiss("details-undo");
     },
     item,
+    lastUndo: () => undoable.current.at(-1)?.seq ?? null,
     open: (next, field) => {
       listScroll.current = listRef.current?.scrollTop ?? 0;
 
@@ -132,6 +152,8 @@ export const useDetails = ({
         document.activeElement.blur();
       }
 
+      // The word a double-click selected stays behind in the list, where Copy would take it instead of the item.
+      window.getSelection()?.removeAllRanges();
       openId.current = next;
       undoable.current = [];
       setStepsReset(null);
@@ -139,7 +161,10 @@ export const useDetails = ({
       setId(next);
     },
     pushUndo: (entry) => {
-      undoable.current = [...undoable.current, entry].slice(-UNDO_DEPTH);
+      undoable.current = [
+        ...undoable.current,
+        { entry, seq: nextUndoSeq() },
+      ].slice(-UNDO_DEPTH);
     },
     request,
     requestField: (field) => {
@@ -147,7 +172,7 @@ export const useDetails = ({
     },
     stepsReset,
     undo: () => {
-      const last = undoable.current.at(-1);
+      const last = undoable.current.at(-1)?.entry;
       const itemId = openId.current;
 
       if (itemId === null || last === undefined) {

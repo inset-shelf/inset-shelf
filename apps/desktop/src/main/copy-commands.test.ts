@@ -202,6 +202,8 @@ const setup = async (
     readonly room?: NameRoom;
     /** Entries an older shelf held, read as this build reads them. */
     readonly older?: readonly ShelfItem[];
+    /** Mark as done when copied checks off every item copied, as when all of them were open. */
+    readonly checksOff?: boolean;
   } = {}
 ) => {
   const disk = { full: false };
@@ -339,6 +341,8 @@ const setup = async (
     onCopied: (ids, kind) => {
       copied.push(`${kind}:${ids.length}`);
       checked.push(...ids);
+
+      return store.checksOff === true ? ids : [];
     },
     staging: {
       open: () => `/tmp/staged/${(folders += 1)}`,
@@ -1230,6 +1234,35 @@ describe(createCopyCommands, () => {
       "text/plain": "1. Call Rieder\n   Before Friday",
     });
     expect(copied).toStrictEqual(["item:1", "list:2"]);
+  });
+
+  it("says which items Copy and Copy as List checked off, so the shelf can offer Undo, and nothing when they checked none", async () => {
+    const shelf = await setup({ checksOff: true });
+    const { image, text } = shelf.items;
+    const quiet = await setup();
+
+    await expect(shelf.commands.copy(text)).resolves.toStrictEqual({
+      completed: [text],
+      ok: true,
+    });
+    await expect(shelf.commands.copyList([text, image])).resolves.toStrictEqual(
+      { completed: [text, image], ok: true }
+    );
+    await expect(quiet.commands.copy(quiet.items.text)).resolves.toStrictEqual({
+      ok: true,
+    });
+  });
+
+  it("says when a new drawing's Copy and Save checked off the item it made, so the shelf can offer Undo", async () => {
+    const shelf = await setup({ checksOff: true });
+    const { drawing, image } = shelf.items;
+
+    await expect(
+      shelf.commands.copyOwnPicture(drawing, image)
+    ).resolves.toStrictEqual({ completed: [image], ok: true });
+    await expect(
+      shelf.commands.copyOwnPicture(drawing, null)
+    ).resolves.toStrictEqual({ ok: true });
   });
 
   it.each(["description-only", "labelled-pin-only"])(
