@@ -132,7 +132,9 @@ export const handoff = (
  * when it is pressed. An item belongs to the check-off that last checked it:
  * opened again by hand, or checked off since by a newer one, it is out of
  * an older Undo's reach. A check-off left holding no item has no Undo:
- * `checked` and `opened` return those they emptied.
+ * `checked` and `opened` return those they emptied. A check-off's Undo is
+ * offered once the shelf has drawn every item it holds checked (`drawn`),
+ * so it never runs before main's view has them.
  */
 export const useCompletions = (
   items: readonly ShelfItem[],
@@ -140,6 +142,8 @@ export const useCompletions = (
 ) => {
   const latest = useRef(items);
   const owners = useRef(new Map<ItemId, string>());
+  // Check-offs whose Undo waits for the shelf to draw their items checked, in the order they were made.
+  const unoffered = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     latest.current = items;
@@ -154,8 +158,13 @@ export const useCompletions = (
     }
 
     const holding = new Set(owners.current.values());
+    const emptied = [...from].filter((completion) => !holding.has(completion));
 
-    return [...from].filter((completion) => !holding.has(completion));
+    for (const completion of emptied) {
+      unoffered.current.delete(completion);
+    }
+
+    return emptied;
   };
 
   return {
@@ -169,7 +178,32 @@ export const useCompletions = (
         owners.current.set(id, completion);
       }
 
+      unoffered.current.add(completion);
+
       return emptied;
+    },
+    /** The check-offs not yet offered whose items the shelf now draws all checked, each with them; each is returned once. */
+    drawn: (): readonly {
+      readonly completion: string;
+      readonly items: readonly ShelfItem[];
+    }[] => {
+      const ready = [...unoffered.current].flatMap((completion) => {
+        const held = [...owners.current.values()].filter(
+          (owner) => owner === completion
+        ).length;
+
+        const shown = latest.current.filter(
+          (item) => item.done && owners.current.get(item.id) === completion
+        );
+
+        return shown.length === held ? [{ completion, items: shown }] : [];
+      });
+
+      for (const { completion } of ready) {
+        unoffered.current.delete(completion);
+      }
+
+      return ready;
     },
     /** Whether the check-off's Undo would open this item: it still holds it, checked. */
     holds: (completion: string, id: ItemId): boolean =>

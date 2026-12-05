@@ -1282,10 +1282,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     if (completed !== null) {
       setCopiedId(id);
-      checkedOff(
-        doc.items.filter((item) => completed.includes(item.id)),
-        before
-      );
+      checkedOff(completed, before);
     }
   };
 
@@ -1293,12 +1290,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     const before = listBefore();
 
     endRowWatch();
-    const completed = await copyList(list);
-
-    checkedOff(
-      list.filter((item) => completed.includes(item.id)),
-      before
-    );
+    checkedOff(await copyList(list), before);
   };
 
   /** ⌘O on an item: Annotate on its picture, from its row, or where it came from (entry.ts openTarget). */
@@ -1480,45 +1472,48 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   };
 
-  /** A check-off made, by hand or by a copy: a notice with its Undo, and the handoff once its rows have moved. */
-  const checkedOff = (list: readonly ShelfItem[], before: ListBefore): void => {
-    const [first] = list;
+  /** Each check-off the shelf now draws checked gets its notice, with Undo, and its place on ⌘Z. */
+  const offerDrawn = (): void => {
+    for (const { completion, items: list } of completions.drawn()) {
+      const [first] = list;
 
-    if (first === undefined) {
+      rememberUndo({ kind: "done", toastId: completion });
+
+      toast(
+        list.length === 1 && first !== undefined ? (
+          <UndoLine said="Checked off">
+            <Excerpt item={first} />
+          </UndoLine>
+        ) : (
+          `Checked off ${itemCount(list.length)}`
+        ),
+        {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              undoDone(completion);
+            },
+          },
+          duration: UNDO_VISIBLE_MS,
+          id: completion,
+          onAutoClose: () => {
+            setUndoStack((current) =>
+              current.filter((entry) => entry.toastId !== completion)
+            );
+          },
+        }
+      );
+    }
+  };
+
+  /** A check-off made, by hand, by a copy or by the drawing window's Copy and Save: the handoff once its rows have moved, and its notice once the shelf draws them checked (offerDrawn). */
+  const checkedOff = (checked: readonly ItemId[], before: ListBefore): void => {
+    if (checked.length === 0) {
       return;
     }
 
-    const toastId = nextShelfToastId("done");
-    const checked = list.map((item) => item.id);
-
-    forgetCompletions(completions.checked(toastId, checked));
+    forgetCompletions(completions.checked(nextShelfToastId("done"), checked));
     move({ ...before, done: true, ids: checked });
-    rememberUndo({ kind: "done", toastId });
-
-    toast(
-      list.length === 1 ? (
-        <UndoLine said="Checked off">
-          <Excerpt item={first} />
-        </UndoLine>
-      ) : (
-        `Checked off ${itemCount(list.length)}`
-      ),
-      {
-        action: {
-          label: "Undo",
-          onClick: () => {
-            undoDone(toastId);
-          },
-        },
-        duration: UNDO_VISIBLE_MS,
-        id: toastId,
-        onAutoClose: () => {
-          setUndoStack((current) =>
-            current.filter((entry) => entry.toastId !== toastId)
-          );
-        },
-      }
-    );
   };
 
   /** Checks items off, with Undo, or opens them again by hand, out of an older Undo's reach. */
@@ -1532,7 +1527,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
 
     if (done) {
-      checkedOff(changed, before);
+      checkedOff(moved, before);
     } else if (moved.length > 0) {
       forgetCompletions(completions.opened(moved));
       move({ ...before, done, ids: moved });
@@ -2326,35 +2321,22 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     []
   );
 
-  // Each check-off the drawing window's Copy and Save made, until the shelf has drawn the view that holds its items: then its Undo, with the keyboard left where it is.
-  const drawnOff = useRef<readonly (readonly ItemId[])[]>([]);
-
-  const offerDrawnOff = useEffectEvent((onShelf: readonly ShelfItem[]) => {
-    const pending = drawnOff.current;
-
-    drawnOff.current = [];
-
-    for (const checked of pending) {
-      const list = onShelf.filter((item) => checked.includes(item.id));
-
-      if (list.length === checked.length) {
-        checkedOff(list, { ...listBefore(), keyboard: null });
-      } else {
-        drawnOff.current = [...drawnOff.current, checked];
-      }
-    }
-  });
-
+  // The drawing window's Copy and Save checked items off: they fold as any check-off does, with the keyboard left where it is.
   const onCheckedOff = useEffectEvent((checked: readonly ItemId[]) => {
-    drawnOff.current = [...drawnOff.current, checked];
-    offerDrawnOff(doc.items);
+    checkedOff(checked, { ...listBefore(), keyboard: null });
   });
 
   useEffect(() => api.on("checkedOff", onCheckedOff), []);
 
+  const onDrawn = useEffectEvent(() => {
+    offerDrawn();
+  });
+
+  // A check-off's Undo waits until main's view has drawn its items checked, which only a committed render shows.
   useEffect(() => {
-    offerDrawnOff(doc.items);
-  }, [doc.items]);
+    // oxlint-disable-next-line react/set-state-in-effect -- ⌘Z's entry is added with the notice, once per check-off.
+    onDrawn();
+  });
 
   // Coming forward, the shelf is ready for a note unless something else is
   // under way (src/renderer/shelf/arrival.ts). Main says when it showed the
