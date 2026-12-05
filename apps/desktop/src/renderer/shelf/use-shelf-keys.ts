@@ -62,6 +62,11 @@ export const leavesRowAlone = (event: KeyboardEvent): boolean =>
   (event.key === "Backspace" || event.key === "Delete") &&
   isInlineControl(event.target);
 
+/** ⋯ keeps the selection and picks for its menu without standing for them: A there leaves them alone. */
+const keepsSelection = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("[data-keeps-selection]") !== null;
+
 /** An open menu handles its own keys, typing included. */
 const inMenu = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("[role=menu]") !== null;
@@ -110,11 +115,12 @@ const actionFor = (
     return plain.get(event.key) ?? null;
   }
 
-  // Plain "A" archives the selected item(s); when nothing is selected it falls through to start a note.
+  // Plain "A" archives the selected item(s); when nothing is selected, or on ⋯, it falls through to start a note.
   if (
     !event.altKey &&
     event.key.toLowerCase() === "a" &&
-    actions.archive !== null
+    actions.archive !== null &&
+    !keepsSelection(event.target)
   ) {
     return actions.archive;
   }

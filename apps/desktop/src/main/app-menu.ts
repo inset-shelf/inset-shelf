@@ -45,6 +45,7 @@ export interface AppMenuActions {
   readonly copyAsList: () => void;
   readonly selectAll: () => void;
   readonly find: () => void;
+  readonly commandPalette: () => void;
   readonly clearDone: () => void;
   /** An action on the item selected in the shelf. */
   readonly item: (action: ItemAction) => void;
@@ -323,6 +324,11 @@ export const appMenuTemplate = (
       },
       SEPARATOR,
       { ...keyOf(state, "find"), click: actions.find, label: "Find" },
+      {
+        ...keyOf(state, "commandPalette"),
+        click: actions.commandPalette,
+        label: "Command Palette…",
+      },
       SEPARATOR,
       {
         click: actions.clearDone,

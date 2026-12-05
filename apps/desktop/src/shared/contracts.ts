@@ -165,6 +165,8 @@ export type ShelfCommand =
   /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
   | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
+  /** ⌘K: the command palette opens, or closes when it is open. */
+  | { readonly kind: "palette" }
   /** Take Screenshot's keys with the shelf in front: into the note field when it has focus, else straight to the shelf. */
   | { readonly kind: "takeScreenshot" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */

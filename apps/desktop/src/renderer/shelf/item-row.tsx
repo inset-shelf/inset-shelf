@@ -81,7 +81,8 @@ import { NotSavedLine } from "./banners";
 import { cardClick, opensCard, opensDetails } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
 import { CodeField } from "./code-field";
-import { liveEdits } from "./drafts";
+import { intoPalette } from "./command-palette";
+import { liveEdits, openWords } from "./drafts";
 import { badgeNodes, PinLegend, StepChecklist, WindowStrip } from "./item-meta";
 import { KnownEditors } from "./known-editors";
 import type { LiveEdit } from "./live-edits";
@@ -608,6 +609,19 @@ export const TextEditor = ({
     []
   );
 
+  // A palette choice that ends the edit leaves the field as ⌘↩ does, before it goes: an emptied one takes back the item's words.
+  useEffect(
+    () =>
+      openWords(item.id, () => {
+        const words = cancelled.current ? undefined : live.current?.finish();
+
+        cancelled.current = true;
+
+        return words;
+      }),
+    [item.id]
+  );
+
   const finish = (markdown: string): void => {
     if (cancelled.current) {
       return;
@@ -663,7 +677,12 @@ export const TextEditor = ({
         backToWords();
       },
     },
-    onBlur: finish,
+    // The palette gives focus back when it closes, so the edit goes on there.
+    onBlur: (markdown: string, next: EventTarget | null) => {
+      if (!intoPalette(next)) {
+        finish(markdown);
+      }
+    },
     onChange: (markdown: string) => {
       edit().change(markdown);
     },

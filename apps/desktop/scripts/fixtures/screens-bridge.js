@@ -335,7 +335,7 @@ if (page === "shelf") {
     });
   };
 
-  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
+  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`, or `__releaseView()` for the oldest one alone; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
 
   // Main changes the shelf itself, such as a drawing it adds and checks off: the scene's view becomes main's, and later operations build on it.
@@ -348,6 +348,16 @@ if (page === "shelf") {
     for (const next of held.splice(0)) {
       globalThis.__emit("view", next);
     }
+  };
+
+  globalThis.__releaseView = () => {
+    const next = held.shift();
+
+    if (next !== undefined) {
+      globalThis.__emit("view", next);
+    }
+
+    return held.length;
   };
 
   const echo = (shown) => {
@@ -368,6 +378,7 @@ if (page === "shelf") {
   const DEFAULT_KEYS = {
     attachFiles: "Shift+CommandOrControl+U",
     captureSelection: "DoubleShift",
+    commandPalette: "CommandOrControl+K",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
     description: "CommandOrControl+D",
@@ -511,9 +522,12 @@ if (page === "shelf") {
       noticeShown: (notice) => {
         globalThis.__noticesShown.push(notice);
       },
+      linkWindows: logged("linkWindows", nothing),
+      newDrawing: logged("newDrawing", nothing),
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
       openHelp: logged("openHelp", nothing),
+      saveScreenshot: logged("saveScreenshot", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {

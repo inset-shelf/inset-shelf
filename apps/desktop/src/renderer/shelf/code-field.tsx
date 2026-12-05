@@ -27,7 +27,7 @@ export const CodeField = ({
 }: {
   readonly value: string;
   readonly onChange: (text: string) => void;
-  readonly onBlur: (text: string) => void;
+  readonly onBlur: (text: string, next: EventTarget | null) => void;
   readonly keys: Pick<MarkdownFieldKeys, "onEscape" | "onSubmit">;
   readonly ariaLabel: string;
   /** The caret goes to the character under this point, where the user clicked, instead of the end. */
@@ -76,7 +76,7 @@ export const CodeField = ({
         )}
         defaultValue={value}
         onBlur={(event) => {
-          onBlur(event.currentTarget.value);
+          onBlur(event.currentTarget.value, event.relatedTarget);
         }}
         onChange={(event) => {
           onChange(event.currentTarget.value);

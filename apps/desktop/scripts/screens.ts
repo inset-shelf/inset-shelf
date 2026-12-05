@@ -1737,6 +1737,1170 @@ const openShortcuts = async (page: Page): Promise<void> => {
   await page.getByRole("dialog").waitFor();
 };
 
+/** Opens the command palette, as ⌘K does. */
+const openPalette = async (page: Page): Promise<Locator> => {
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await palette.waitFor();
+
+  return palette;
+};
+
+const paletteDialog = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "Command Palette" });
+
+/** The palette has faded out of the page. */
+const paletteClosed = async (page: Page): Promise<void> => {
+  await paletteDialog(page).waitFor({ state: "detached" });
+  await page.waitForTimeout(150);
+};
+
+/** The palette row the keyboard is on, by its value: "shelf:New Note", or "item:" and the item's id. */
+const highlighted = async (palette: Locator): Promise<string> =>
+  (await palette
+    .locator('[role=option][aria-selected="true"]')
+    .getAttribute("data-value")) ?? "";
+
+/** Whether the palette's field names the row the keyboard is on as its active descendant. */
+const pointsAtHighlight = async (palette: Locator): Promise<boolean> => {
+  const active = await palette
+    .getByRole("combobox")
+    .getAttribute("aria-activedescendant");
+
+  const row = await palette
+    .locator('[role=option][aria-selected="true"]')
+    .getAttribute("id");
+
+  return active !== null && active === row;
+};
+
+/**
+ * ⌘K's palette is a combobox over a listbox, its field taking the keyboard.
+ * The shelf's actions show the user's own keys (New Note's are changed in
+ * the scene's data), and the palette never lists itself.
+ */
+const paletteOpenCheck = async (page: Page): Promise<string | null> => {
+  const mac = await isMacPage(page);
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+  const field = palette.getByRole("combobox");
+
+  if (!(await field.evaluate((node) => node === document.activeElement))) {
+    return "the palette's field doesn't have the keyboard";
+  }
+
+  if ((await palette.getByRole("listbox").count()) !== 1) {
+    return "the palette has no listbox";
+  }
+
+  // The field is named by the label it points at.
+  const label = await field.evaluate((node) =>
+    document
+      .querySelector(
+        `#${CSS.escape(node.getAttribute("aria-labelledby") ?? "")}`
+      )
+      ?.textContent?.trim()
+  );
+
+  if (label !== "Find an item or action") {
+    return `the label the field points at says ${JSON.stringify(label)}`;
+  }
+
+  if (!(await pointsAtHighlight(palette))) {
+    return "the field doesn't point at the row the keyboard is on";
+  }
+
+  const newNote = await palette
+    .getByRole("option", { name: /^New Note/u })
+    .textContent();
+
+  if (!newNote.includes(mac ? "⌥⌘J" : "Ctrl+Alt+J")) {
+    return `New Note shows ${JSON.stringify(newNote)}, not the user's keys`;
+  }
+
+  if (
+    (await palette.getByRole("option", { name: /Command Palette/u }).count()) >
+    0
+  ) {
+    return "the palette lists itself";
+  }
+
+  return (await highlighted(palette)) === "shelf:New Note"
+    ? null
+    : `the palette opens on ${await highlighted(palette)}, not its first row`;
+};
+
+/**
+ * The palette's keys: Escape gives focus back without hiding the shelf,
+ * Return on an item opens it in the list, ↓ walks the rows and Return runs
+ * one, ⌘K again closes it, and a menu-bar command closes it and then runs.
+ */
+const paletteKeysCheck = async (page: Page): Promise<string | null> => {
+  const search = page.getByRole("textbox", { name: "Search the shelf" });
+
+  await search.focus();
+
+  const before = await callCount(page);
+
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  if (!(await search.evaluate((node) => node === document.activeElement))) {
+    return "Escape didn't give focus back to the search field";
+  }
+
+  const escaped = await calls(page, before);
+
+  if (escaped.some((call) => call.call === "hide")) {
+    return "Escape in the palette hid the shelf";
+  }
+
+  let palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `typing "movers for monday" highlights ${await highlighted(palette)}`;
+  }
+
+  if (!(await pointsAtHighlight(palette))) {
+    return "after a search, the field doesn't point at the row the keyboard is on";
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  if ((await selectedRow(page)) !== uuid(ENTRY_A)) {
+    return "Return on an item didn't open it in the list";
+  }
+
+  const focus = await focused(page);
+
+  if (focus.row !== uuid(ENTRY_A)) {
+    return "the item opened from the palette doesn't have the keyboard";
+  }
+
+  palette = await openPalette(page);
+
+  if (
+    (await palette.getByText("Selected Item", { exact: true }).count()) !== 1
+  ) {
+    return "the selected item's actions aren't offered";
+  }
+
+  await page.keyboard.type("new");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+
+  if ((await highlighted(palette)) !== "shelf:New Drawing…") {
+    return `↓↓ after "new" highlights ${await highlighted(palette)}`;
+  }
+
+  const drawing = await callCount(page);
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  const drew = await calls(page, drawing);
+
+  if (!drew.some((call) => call.call === "newDrawing")) {
+    return "Return on New Drawing didn't start one";
+  }
+
+  palette = await openPalette(page);
+  await page.keyboard.type("zzqx");
+
+  if (!(await palette.getByText("No items or actions match").isVisible())) {
+    return "a search that finds nothing doesn't say so";
+  }
+
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await paletteClosed(page);
+
+  await openPalette(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+  await paletteClosed(page);
+
+  const typing = await page.evaluate(
+    "document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable"
+  );
+
+  return typing === true
+    ? null
+    : "New Note's keys with the palette open didn't close it and start a note";
+};
+
+/** ⋯ › Command Palette, as a person chooses it. */
+const paletteFromMenu = async (page: Page): Promise<Locator> => {
+  await page.locator("header").getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: /^Command Palette/u }).click();
+
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await palette.waitFor();
+
+  return palette;
+};
+
+/** Command Palette in the ⋯ menu opens the palette; Escape gives focus back to ⋯. */
+const paletteFromMenuCheck = async (page: Page): Promise<string | null> => {
+  const more = page.locator("header").getByRole("button", { name: "More" });
+  const palette = await paletteFromMenu(page);
+
+  await page.waitForTimeout(200);
+
+  if (
+    !(await palette
+      .getByRole("combobox")
+      .evaluate((node) => node === document.activeElement))
+  ) {
+    return "the palette opened from ⋯ doesn't have the keyboard";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  return (await more.evaluate((node) => node === document.activeElement))
+    ? null
+    : "Escape didn't give focus back to ⋯";
+};
+
+/** With B selected, ⋯ › Command Palette offers B's actions, and Check Off checks B off. */
+const paletteFromMenuSelectedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await select(page, ROW_B);
+
+  const palette = await paletteFromMenu(page);
+
+  if (
+    (await palette.getByText("Selected Item", { exact: true }).count()) !== 1
+  ) {
+    return "the palette opened from ⋯ offers nothing for the selected item";
+  }
+
+  const before = await callCount(page);
+
+  await palette
+    .getByRole("option", { name: /^(?:Check Off|Uncheck)(?! All)/u })
+    .click();
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  return sent.some(
+    (call) =>
+      call.call === "apply" &&
+      JSON.stringify(call.arg) ===
+        JSON.stringify({ id: uuid(ROW_B), type: "toggleDone" })
+  )
+    ? null
+    : `Check Off from ⋯'s palette asked main for ${JSON.stringify(sent)}`;
+};
+
+/** With A and B picked, ⋯ › Command Palette offers the picked items' actions. */
+const paletteFromMenuPickedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await pickOne(page, ENTRY_A);
+  await pickOne(page, ROW_B);
+
+  const palette = await paletteFromMenu(page);
+
+  return (await palette
+    .getByText("2 Picked Items", { exact: true })
+    .count()) === 1 &&
+    (await palette.getByRole("option", { name: /^Copy as List/u }).count()) ===
+      1
+    ? null
+    : "the palette opened from ⋯ offers nothing for the 2 picked items";
+};
+
+/** With checked items folded under Done, "archive" and Return open the Archive: the action named exactly that comes before Archive Checked Items. */
+const paletteExactArchiveCheck = async (page: Page): Promise<string | null> => {
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("archive");
+
+  if ((await highlighted(palette)) !== "shelf:Archive") {
+    return `"archive" highlights ${await highlighted(palette)}, not Archive`;
+  }
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  return sent.some((call) => call.call === "openArchive") &&
+    !sent.some((call) => call.call === "apply")
+    ? null
+    : `"archive" and Return asked main for ${JSON.stringify(sent)}, not the Archive`;
+};
+
+/** The palette opened over B's menu gives the keyboard back to B on Escape, and to the item opened next after Check Off. */
+const paletteFromItemMenuCheck =
+  (open: (page: Page) => Promise<void>) =>
+  async (page: Page): Promise<string | null> => {
+    await open(page);
+    await openPalette(page);
+    await page.keyboard.press("Escape");
+    await paletteClosed(page);
+
+    const escaped = await focused(page);
+
+    if (escaped.row !== uuid(ROW_B)) {
+      return `Escape in the palette opened over B's menu left the keyboard on ${JSON.stringify(escaped)}`;
+    }
+
+    await open(page);
+    await runInPalette(page, "check off");
+
+    const checked = await focused(page);
+
+    const next = await page
+      .locator('[data-item-id][aria-current="true"]')
+      .getAttribute("data-item-id");
+
+    return checked.row !== null && checked.row === next
+      ? null
+      : `Check Off in the palette opened over B's menu left the keyboard on ${JSON.stringify(checked)}, with ${String(next)} open`;
+  };
+
+/**
+ * Escape on ⋯ gives it focus back, so ⌫ and Space act on ⋯, never on the
+ * selection or picks it kept: Space opens its menu again.
+ */
+const menuEscapeCheck = async (page: Page): Promise<string | null> => {
+  await page.locator("header").getByRole("button", { name: "More" }).click();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  const label = await focusedLabel(page);
+
+  if (label !== "More") {
+    return `Escape on ⋯ left focus on "${label}", not on ⋯`;
+  }
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Space");
+  await page.getByRole("menu").waitFor();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  const after = await calls(page, before);
+  const sent = after.filter((call) => call.call === "apply");
+
+  return sent.length === 0
+    ? null
+    : `⌫ and Space after Escape on ⋯ changed ${JSON.stringify(sent)}`;
+};
+
+/** Opening ⋯ keeps the selected item, Escape leaves it alone, and a click on empty space still lets go of it. */
+const menuKeepsSelectionCheck = async (page: Page): Promise<string | null> => {
+  await select(page, ROW_B);
+
+  const escaped = await menuEscapeCheck(page);
+
+  if (escaped !== null) {
+    return escaped;
+  }
+
+  if ((await selectedRow(page)) !== uuid(ROW_B)) {
+    return `opening ⋯ left ${String(await selectedRow(page))} selected, not B`;
+  }
+
+  await clickEmptySpace(page);
+
+  if (!(await nothingOpen(page))) {
+    return "a click on empty space after ⋯ left the item open or focused";
+  }
+
+  await select(page, ROW_B);
+
+  return await menuArchiveKeyCheck(page);
+};
+
+/** With A and B picked, Escape on ⋯ leaves both alone, and A there doesn't archive them. */
+const menuKeepsPicksCheck = async (page: Page): Promise<string | null> => {
+  await pickOne(page, ENTRY_A);
+  await pickOne(page, ROW_B);
+
+  return (await menuEscapeCheck(page)) ?? (await menuArchiveKeyCheck(page));
+};
+
+/** A on ⋯, after Escape gave it focus back, archives nothing ⋯ kept: it starts a note, as any other letter there does. */
+const menuArchiveKeyCheck = async (page: Page): Promise<string | null> => {
+  await page.locator("header").getByRole("button", { name: "More" }).click();
+  await page.keyboard.press("Escape");
+  await menuClosed(page);
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("a");
+  await page.waitForTimeout(150);
+
+  const after = await calls(page, before);
+  const sent = after.filter((call) => call.call === "apply");
+
+  return sent.length === 0
+    ? null
+    : `A after Escape on ⋯ changed ${JSON.stringify(sent)}`;
+};
+
+/** The item whose details show, or null on the list. */
+const detailsId = async (page: Page): Promise<string | null> => {
+  const view = page.locator("[data-details-view]");
+
+  if ((await view.count()) === 0) {
+    return null;
+  }
+
+  return await view.getAttribute("data-details-view");
+};
+
+/** Runs the palette row whose label is typed, as Return does, and waits for the palette to go. */
+const runInPalette = async (page: Page, label: string): Promise<void> => {
+  await openPalette(page);
+  await page.keyboard.type(label);
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+};
+
+/** ⌘-click, or Ctrl-click on Windows, picks one row. Chromium on the macOS host makes a real Ctrl-click a right-click, so Windows' is dispatched. */
+const pickOne = async (page: Page, n: number): Promise<void> => {
+  const card = item(page, n).locator("button:not([role=checkbox])").first();
+
+  await ((await isMacPage(page))
+    ? card.click({ modifiers: ["Meta"] })
+    : card.dispatchEvent("click", { ctrlKey: true }));
+};
+
+/**
+ * With one row picked and none selected, the Selected Item rows act on the
+ * picked one: Link Window… asks main to link it, and a field row opens its
+ * details on that field.
+ */
+const palettePickedOneCheck =
+  (label: string, field: (page: Page) => Locator | null) =>
+  async (page: Page): Promise<string | null> => {
+    await pickOne(page, ROW_B);
+
+    const before = await callCount(page);
+
+    await runInPalette(page, label);
+
+    if ((await page.getByText("Select an item first").count()) > 0) {
+      return `${label} on the picked item said "Select an item first"`;
+    }
+
+    const shown = field(page);
+
+    if (shown === null) {
+      const sent = await calls(page, before);
+
+      return sent.some(
+        (call) => call.call === "linkWindows" && call.arg === uuid(ROW_B)
+      )
+        ? null
+        : `${label} on the picked item asked main for ${JSON.stringify(sent)}`;
+    }
+
+    if ((await shown.count()) === 0) {
+      return `${label} on the picked item didn't open its details on that field`;
+    }
+
+    const opened = await detailsId(page);
+
+    return opened === uuid(ROW_B)
+      ? null
+      : `${label} on the picked item opened details on ${opened}`;
+  };
+
+/** The words of whatever has the keyboard: the field being typed in. */
+const activeWords = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate("document.activeElement?.textContent ?? ''")
+  ).trim();
+
+/** Escape in the palette, opened while an item's words are edited, puts the caret back where it was in the same edit, for the very next key. */
+const paletteEditEscapeCheck = async (page: Page): Promise<string | null> => {
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+
+  const before = await activeWords(page);
+
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("Z");
+  await paletteClosed(page);
+
+  if (
+    (await item(page, ENTRY_A)
+      .getByRole("textbox", { name: "Edit item" })
+      .count()) === 0
+  ) {
+    return "the item's editor closed while the palette was open";
+  }
+
+  const after = await activeWords(page);
+  const want = `${before.slice(0, -2)}Z${before.slice(-2)}`;
+
+  return after === want
+    ? null
+    : `typing after Escape gave ${JSON.stringify(after)}, not ${JSON.stringify(want)}`;
+};
+
+/** A menu-bar command pressed while the palette fades out runs from where it opened: Take Screenshot still goes into the note being written. */
+const paletteFadeCommandCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: /^New note in/u }).click();
+  await page.keyboard.type("Call the caretaker");
+  await openPalette(page);
+
+  const before = await callCount(page);
+
+  await page.keyboard.press("Escape");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'takeScreenshot' })"
+  );
+  await paletteClosed(page);
+
+  const sent = await calls(page, before);
+
+  if (sent.some((call) => call.call === "saveScreenshot")) {
+    return "the screenshot was saved on its own, not into the note being written";
+  }
+
+  return (await page.getByRole("img", { name: /^Picture 1/u }).count()) > 0
+    ? null
+    : "the screenshot pressed during the fade didn't go into the note";
+};
+
+/** The palette doesn't open over Keyboard Shortcuts, and ⌘K during its fade after choosing Keyboard Shortcuts leaves only the sheet. */
+const paletteOverDialogCheck = async (page: Page): Promise<string | null> => {
+  const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+  await openShortcuts(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(300);
+
+  if ((await palette.count()) > 0) {
+    return "⌘K opened the palette over Keyboard Shortcuts";
+  }
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await openPalette(page);
+  await page.keyboard.type("keyboard shortcuts");
+  await page.keyboard.press("Enter");
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(400);
+
+  if ((await palette.count()) > 0) {
+    return "⌘K during the fade opened the palette with Keyboard Shortcuts";
+  }
+
+  if ((await page.getByRole("dialog").count()) !== 1) {
+    return "choosing Keyboard Shortcuts didn't open the sheet";
+  }
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+
+  // Dismissed and asked for again during the fade, the palette opens anew: empty and with the keyboard.
+  await openPalette(page);
+  await page.keyboard.type("zzqx");
+  await page.keyboard.press("Escape");
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(400);
+
+  const field = palette.getByRole("combobox");
+
+  if ((await field.count()) !== 1) {
+    return "⌘K during the fade after Escape didn't open the palette again";
+  }
+
+  if ((await field.inputValue()) !== "") {
+    return `the palette opened again with ${JSON.stringify(await field.inputValue())} still typed`;
+  }
+
+  return (await field.evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened again without the keyboard";
+};
+
+/** Opened from a note being written, the palette offers the note's own fields, and Add Description adds one to it. */
+const paletteDraftFieldsCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: /^New note in/u }).click();
+  await page.keyboard.type("Call the caretaker");
+  await runInPalette(page, "add description");
+
+  return (await page.getByRole("textbox", { name: "Description" }).count()) ===
+    1 && (await page.locator("[data-details-view]").count()) === 0
+    ? null
+    : "Add Description from the palette didn't add a description to the note being written";
+};
+
+/** With a row picked and a note started by its keys, the note's Add Description comes first, as its keys add it to the note. */
+const paletteDraftBeforePickedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await pickOne(page, ROW_B);
+  await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+  await page
+    .getByRole("textbox", { name: /^New note in/u })
+    .and(page.locator(":focus"))
+    .waitFor();
+  await page.keyboard.type("Call the caretaker");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("add description");
+
+  if ((await highlighted(palette)) !== "draft:Add Description") {
+    return `"add description" highlights ${await highlighted(palette)}, not the note's`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  return (await page.getByRole("textbox", { name: "Description" }).count()) ===
+    1 && (await page.locator("[data-details-view]").count()) === 0
+    ? null
+    : "Add Description didn't add a description to the note being written";
+};
+
+/** Add Description pressed while the palette fades after choosing B opens B's details, not those of the item selected before. */
+const paletteFadeFieldCheck = async (page: Page): Promise<string | null> => {
+  await select(page, ENTRY_A);
+  await openPalette(page);
+  await page.keyboard.type("upload test fails");
+  await page.keyboard.press("Enter");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'field', field: 'description' })"
+  );
+  await paletteClosed(page);
+  await page.locator("[data-details-view]").waitFor();
+
+  const opened = await detailsId(page);
+
+  return opened === uuid(ROW_B)
+    ? null
+    : `Add Description pressed during the fade opened details on ${opened}, not the chosen item`;
+};
+
+/** Choosing B in the palette over A's details gives B's row the keyboard. */
+const paletteFromDetailsCheck = async (page: Page): Promise<string | null> => {
+  await details(page, ENTRY_A);
+  await runInPalette(page, "upload test fails");
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ROW_B) && focus.onRow
+    ? null
+    : `choosing B over A's details left the keyboard on ${JSON.stringify(focus)}`;
+};
+
+/** An item whose words were edited out of the search, chosen in the palette by its new words, stays shown with the keyboard. */
+const paletteEditedOutOfSearchCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+  // Its new words reach the shelf, and the palette, after the live edit's pause.
+  await page.waitForTimeout(500);
+  await runInPalette(page, "pack the crates");
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the item chosen by its new words left the list";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the item chosen by its new words doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/** The quit prompt closes the open palette and takes the keyboard, and nothing the palette showed runs. */
+const paletteQuitClosesCheck = async (page: Page): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("new drawing");
+
+  const before = await callCount(page);
+
+  await page.evaluate(
+    `globalThis.__emit("view", ${JSON.stringify({
+      ...shelfView(),
+      status: {
+        ...STATUS,
+        quitPrompt: { count: 2, message: SAVE_FAILED, state: "asking" },
+        saveError: SAVE_FAILED,
+      },
+    })})`
+  );
+  await paletteClosed(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+  await page.waitForTimeout(300);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "⌘K opened the palette over the quit prompt";
+  }
+
+  const inPrompt = await page.evaluate(
+    "document.activeElement?.closest('[role=alertdialog]') !== null"
+  );
+
+  if (inPrompt !== true) {
+    return "the quit prompt doesn't have the keyboard";
+  }
+
+  const sent = await calls(page, before);
+
+  return sent.some((call) => call.call === "newDrawing")
+    ? "the palette's highlighted New Drawing ran when the quit prompt came"
+    : null;
+};
+
+/** Asked for again during the fade, the palette stays closed when the window loses focus or main shows an item meanwhile. */
+const paletteReopenDismissedCheck =
+  (dismiss: (page: Page) => Promise<void>) =>
+  async (page: Page): Promise<string | null> => {
+    await openPalette(page);
+    await page.keyboard.press("Escape");
+    await page.evaluate("globalThis.__emit('command', { kind: 'palette' })");
+    await dismiss(page);
+    await page.waitForTimeout(400);
+
+    return (await page
+      .getByRole("dialog", { name: "Command Palette" })
+      .count()) === 0
+      ? null
+      : "the palette asked for during its fade opened again after it was dismissed";
+  };
+
+/** ⌘K twice just after a choice's palette has gone: it opens and closes again, and nothing is left waiting. */
+const paletteToggleTwiceAfterChoiceCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("upload test fails");
+  await page.evaluate(`new MutationObserver((_, observer) => {
+    if (document.querySelector("[data-command-palette]") === null) {
+      observer.disconnect();
+      setTimeout(() => {
+        globalThis.__emit("command", { kind: "palette" });
+        globalThis.__emit("command", { kind: "palette" });
+      }, 4);
+    }
+  }).observe(document.body, { childList: true, subtree: true })`);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "⌘K twice after the choice left the palette open";
+  }
+
+  if ((await selectedRow(page)) !== uuid(ROW_B)) {
+    return "the chosen item isn't selected";
+  }
+
+  const palette = await openPalette(page);
+
+  await page.waitForTimeout(300);
+
+  if ((await palette.count()) !== 1) {
+    return "the palette didn't stay open when asked for afterwards";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+
+  return (await paletteDialog(page).count()) === 0
+    ? null
+    : "Escape didn't close the palette afterwards";
+};
+
+/** ⌘K and the window losing focus in one turn leave the palette closed, and ⌘K opens it afterwards. */
+const paletteOpenCloseBatchedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'palette' }); window.dispatchEvent(new Event('blur'))"
+  );
+  await page.waitForTimeout(300);
+
+  if ((await paletteDialog(page).count()) > 0) {
+    return "the palette opened though the window lost focus in the same turn";
+  }
+
+  const palette = await openPalette(page);
+
+  return (await palette
+    .getByRole("combobox")
+    .evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened afterwards without the keyboard";
+};
+
+/** A choice runs as it is made, not after the fade: New Drawing reaches main at once, whatever is pressed next. */
+const paletteChoiceAtOnceCheck = async (page: Page): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("new drawing");
+
+  const before = await callCount(page);
+
+  const sent = String(
+    await page.evaluate(`(() => {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      return JSON.stringify(globalThis.__calls.slice(${before}).map((each) => each.call));
+    })()`)
+  );
+
+  return sent.includes("newDrawing")
+    ? null
+    : `Return on New Drawing had sent ${sent} when it returned`;
+};
+
+/** A command and then ⌘K while the palette fades: the command runs and the palette opens again. */
+const paletteCommandThenReopenCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'newNote' }); globalThis.__emit('command', { kind: 'palette' })"
+  );
+  await page.waitForTimeout(400);
+
+  const field = paletteDialog(page).getByRole("combobox");
+
+  if ((await field.count()) !== 1) {
+    return "⌘K after a command during the fade didn't open the palette";
+  }
+
+  return (await field.evaluate((node) => node === document.activeElement))
+    ? null
+    : "the palette opened again without the keyboard";
+};
+
+/** B chosen over a selected A and deleted by main before the next key: that key's action has no item, and never falls back to A. */
+const paletteChosenDeletedCheck =
+  (
+    command: string,
+    bad: (page: Page, from: number) => Promise<string | null>
+  ) =>
+  async (page: Page): Promise<string | null> => {
+    await select(page, ENTRY_A);
+    await openPalette(page);
+    await page.keyboard.type("upload test fails");
+
+    const before = await callCount(page);
+
+    await page.keyboard.press("Enter");
+    await page.evaluate(
+      `globalThis.__emit("view", ${JSON.stringify({
+        ...shelfView({
+          ...DOC,
+          items: DOC.items.filter((each) => each.id !== uuid(ROW_B)),
+        }),
+      })})`
+    );
+    await page
+      .locator(`[data-item-id="${uuid(ROW_B)}"]`)
+      .waitFor({ state: "detached" });
+    await page.evaluate(`globalThis.__emit('command', ${command})`);
+    await paletteClosed(page);
+    await page.waitForTimeout(200);
+
+    return await bad(page, before);
+  };
+
+/** Chosen by its old words while its new ones are still on their way to main, an item edited out of the search stays shown once they land. */
+const paletteEditedUnechoedCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `"movers for monday" highlights ${await highlighted(palette)}: the edit already reached the shelf`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+  await page.evaluate("globalThis.__releaseViews()");
+  await page.waitForTimeout(200);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list when its new words landed";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/** Lets main's oldest held view land, in a render of its own; how many it still holds. */
+const landOneView = async (page: Page): Promise<number> => {
+  const waiting = Number(await page.evaluate("globalThis.__releaseView()"));
+
+  await page.waitForTimeout(200);
+
+  return waiting;
+};
+
+/** Chosen by its old words with two edits on their way to main, the first still in the search and the last out of it, an item stays shown as each lands in its own render. */
+const paletteEditedTwiceCheck = async (page: Page): Promise<string | null> => {
+  await page.getByRole("textbox", { name: "Search the shelf" }).click();
+  await page.keyboard.type("movers");
+  await editRow(page, ENTRY_A);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack for the movers");
+  // The live edit sends these words after its pause.
+  await page.waitForTimeout(500);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Pack the crates");
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("movers for monday");
+
+  if ((await highlighted(palette)) !== `item:${uuid(ENTRY_A)}`) {
+    return `"movers for monday" highlights ${await highlighted(palette)}: an edit already reached the shelf`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+
+  // Main's echo of each edit, in renders of their own: the first still found by "movers", the last not.
+  const afterFirst = await landOneView(page);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list as its first edit landed";
+  }
+
+  const afterLast = await landOneView(page);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "the chosen item left the list as its last edit landed";
+  }
+
+  if (afterFirst !== 1 || afterLast !== 0) {
+    return `setup: main held ${afterFirst + 1} views, not one per edit`;
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(ENTRY_A) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/** Edit chosen in the palette for the item being edited leaves that edit going: Backspace takes a letter off, not the item off the shelf. */
+const paletteEditWhileEditingCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await editRow(page, ENTRY_A);
+
+  const before = await activeWords(page);
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("edit");
+
+  if ((await highlighted(palette)) !== "item:Edit") {
+    return `setup: "edit" highlights ${await highlighted(palette)}`;
+  }
+
+  await page.keyboard.press("Enter");
+  await paletteClosed(page);
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(200);
+
+  if (await rowLeft(page, uuid(ENTRY_A))) {
+    return "Backspace after Edit took the item off the shelf";
+  }
+
+  const after = await activeWords(page);
+
+  return after === before.slice(0, -1)
+    ? null
+    : `Backspace after Edit left ${JSON.stringify(after)}, not ${JSON.stringify(before.slice(0, -1))}`;
+};
+
+/** Searches the shelf for B's step "Add a retry". */
+const searchRetry = async (page: Page): Promise<void> => {
+  await page.getByRole("textbox", { name: SEARCH_FIELD }).click();
+  await page.keyboard.type("add a retry");
+};
+
+/** B's details, found by its step, stay B's in the palette once that step is removed and the search no longer finds B. */
+const paletteDetailsOutOfSearchCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await searchRetry(page);
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+
+  const palette = await openPalette(page);
+
+  return (await palette.getByText("Selected Item", { exact: true }).count()) ===
+    1
+    ? null
+    : "with B's details open, the palette offers nothing for B once the search no longer finds it";
+};
+
+/** B, chosen in the palette under a search that finds it, then edited out of it in its details: going back keeps the search. */
+const paletteJumpThenEditCheck = async (page: Page): Promise<string | null> => {
+  await searchRetry(page);
+  await runInPalette(page, "upload test fails");
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+  await page.getByRole("button", { name: "Back to the list" }).click();
+  await page.waitForTimeout(200);
+
+  const { query } = await listed(page);
+
+  return query === "add a retry"
+    ? null
+    : `going back from B's details searched ${JSON.stringify(query)}`;
+};
+
+/** B, chosen in the palette under from:here, then the shelf beside another window: the list keeps from:here, now that window's item. With `editing`, B's words are open with nothing changed when it is chosen. */
+const paletteJumpThenOtherWindowCheck =
+  (editing: boolean) =>
+  async (page: Page): Promise<string | null> => {
+    if (editing) {
+      await editRow(page, ROW_B);
+    }
+
+    await runInPalette(page, "upload test fails");
+
+    const view = hereView(true);
+
+    await page.evaluate(
+      `globalThis.__emit("view", ${JSON.stringify({
+        ...view,
+        here: { ...view.here, ids: [uuid(16)], label: "Mail · Keys", seq: 2 },
+      })})`
+    );
+    await page.waitForTimeout(200);
+
+    const shown = await listed(page);
+
+    return shown.query === "from:here" &&
+      isDeepStrictEqual(shown.ids, [uuid(16)])
+      ? null
+      : `beside the other window the list shows ${JSON.stringify(shown)}`;
+  };
+
+/** Escape pressed as soon as Keyboard Shortcuts is chosen in the palette closes the sheet. */
+const paletteShortcutsEscapeCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await openPalette(page);
+  await page.keyboard.type("keyboard shortcuts");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  return (await page.getByRole("dialog").count()) === 0
+    ? null
+    : "Escape right after choosing Keyboard Shortcuts left a dialog open";
+};
+
+/** A, scrolled out of view with its details open, chosen in the palette: its row is in view when the list comes back. */
+const paletteDetailsScrolledCheck = async (
+  page: Page
+): Promise<string | null> => {
+  await select(page, ENTRY_A);
+  // The click's own reveal has run.
+  await page.waitForTimeout(150);
+
+  const inView = async (): Promise<boolean> =>
+    (await page.evaluate(`(() => {
+      const list = document.querySelector(".shelf-list:not([data-details])").getBoundingClientRect();
+      const row = document.querySelector('[data-item-id="${uuid(ENTRY_A)}"]').getBoundingClientRect();
+
+      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+    })()`)) === true;
+
+  await page.evaluate(`(() => {
+    const list = document.querySelector(".shelf-list");
+
+    list.scrollTop = list.scrollHeight;
+  })()`);
+  await page.waitForTimeout(100);
+
+  if (await inView()) {
+    return "setup: the list doesn't scroll far enough to hide A";
+  }
+
+  await page.evaluate(
+    "globalThis.__emit('command', { kind: 'field', field: 'description' })"
+  );
+  await page.locator("[data-details-view]").waitFor();
+  await runInPalette(page, "movers for monday");
+  await page.waitForTimeout(200);
+
+  if ((await detailsId(page)) !== null) {
+    return "choosing A over its details didn't go back to the list";
+  }
+
+  const focus = await focused(page);
+
+  if (focus.row !== uuid(ENTRY_A)) {
+    return `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+  }
+
+  return (await inView()) ? null : "the chosen item's row is out of view";
+};
+
+/** In an item's details the palette offers what its ⋯ menu does there, not Details: a removed step still comes back with ⌘Z. */
+const paletteDetailsUndoCheck = async (page: Page): Promise<string | null> => {
+  await details(page, ROW_B);
+  await page.getByRole("button", { name: "Remove step 2" }).click();
+
+  const palette = await openPalette(page);
+
+  await page.keyboard.type("details");
+
+  if (
+    (await palette
+      .getByRole("option", { exact: true, name: /^Details/u })
+      .count()) > 0
+  ) {
+    return "the palette offers Details for the item whose details show";
+  }
+
+  await page.keyboard.press("Escape");
+  await paletteClosed(page);
+  await page.evaluate("globalThis.__emit('command', { kind: 'undo' })");
+  await page.waitForTimeout(200);
+
+  const steps = await page.getByRole("textbox", { name: /^Step /u }).count();
+
+  return steps === 3 ? null : `Undo after the palette left ${steps} steps`;
+};
+
 const shortcutRow = (page: Page, id: string): Locator =>
   page.locator(`[data-shortcut="${id}"]`);
 
@@ -10287,6 +11451,101 @@ const codeLines = (count: number): string =>
     { length: count },
     (_, at) => `${"  ".repeat(at % 3)}step(${at + 1});`
   ).join("\n");
+
+/** What a scene that empties an item's words and then chooses it in the palette works on. */
+interface EmptiedJump {
+  readonly n: number;
+  readonly original: string;
+  /** Words the search finds the item by before its edit. */
+  readonly search: string;
+  /** Opens the item's words field, in its row or in its details. */
+  readonly edit: (page: Page) => Promise<void>;
+  /** Main holds its views until the scene lets them land. */
+  readonly held: boolean;
+}
+
+/** The item is shown, its row has the keyboard, and the last words sent for it are its old ones: null when all hold. */
+const emptiedJumpLanded = async (
+  page: Page,
+  { n, original }: EmptiedJump
+): Promise<string | null> => {
+  const ops = await applied(page);
+  const sent = ops.filter((op) => op.type === "editText" && op.id === uuid(n));
+
+  if (sent.at(-1)?.text !== original) {
+    return `the emptied item was left saved as ${JSON.stringify(sent.at(-1)?.text)}, not its old words`;
+  }
+
+  if (await rowLeft(page, uuid(n))) {
+    return "the chosen item left the list";
+  }
+
+  const focus = await focused(page);
+
+  return focus.row === uuid(n) && focus.onRow
+    ? null
+    : `the chosen item doesn't have the keyboard: ${JSON.stringify(focus)}`;
+};
+
+/**
+ * A text-only item, found by its old words: its replacement saved and on
+ * the shelf, then erased, and the item chosen in the palette by the
+ * replacement. Leaving it emptied gives its old words back, as ⌘↩ does; it
+ * stays shown under the search with the keyboard, before main's view of
+ * those words lands and after.
+ */
+const paletteEmptiedCheck =
+  (jump: EmptiedJump) =>
+  async (page: Page): Promise<string | null> => {
+    await page.getByRole("textbox", { name: SEARCH_FIELD }).click();
+    await page.keyboard.type(jump.search);
+    await jump.edit(page);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Pack the crates");
+    // The live edit saves the replacement after its pause, and main's view of it lands.
+    await page.waitForTimeout(500);
+
+    if (jump.held) {
+      await page.evaluate("globalThis.__releaseViews()");
+    }
+
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.press("Backspace");
+
+    const palette = await openPalette(page);
+
+    await page.keyboard.type("pack the crates");
+
+    if ((await highlighted(palette)) !== `item:${uuid(jump.n)}`) {
+      return `setup: "pack the crates" highlights ${await highlighted(palette)}`;
+    }
+
+    await page.keyboard.press("Enter");
+    await paletteClosed(page);
+    await page.waitForTimeout(200);
+
+    const landed = await emptiedJumpLanded(page, jump);
+
+    if (landed !== null || !jump.held) {
+      return landed;
+    }
+
+    await page.evaluate("globalThis.__releaseViews()");
+    await page.waitForTimeout(200);
+
+    const after = await emptiedJumpLanded(page, jump);
+
+    return after === null ? null : `once main's view landed: ${after}`;
+  };
+
+/** Opens the code item's words field in its details. */
+const editSnippetInDetails = async (page: Page): Promise<void> => {
+  await details(page, 760);
+  await page.locator("[data-details-view] code").click();
+  await page.waitForFunction(
+    "document.activeElement?.getAttribute('aria-label') === 'Edit item'"
+  );
+};
 
 /**
  * The open code item shows `count` lines under the row's cap of ten: ten or
@@ -21581,6 +22840,570 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView(SHORT_DOC) },
     name: "shelf-menu-chords",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // ⌘K: the shelf's actions with the user's keys, then its items.
+    act: async (page) => {
+      await openPalette(page);
+    },
+    check: paletteOpenCheck,
+    data: {
+      shortcuts: { keys: { newNote: "Alt+CommandOrControl+J" } },
+      view: shelfView(),
+    },
+    name: "shelf-palette",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // With an item selected, its actions come first, as its menu offers them.
+    act: async (page) => {
+      await select(page, ROW_B);
+      await openPalette(page);
+    },
+    check: async (page) => {
+      const palette = page.getByRole("dialog", { name: "Command Palette" });
+
+      return (await palette
+        .getByRole("option", { name: /^Copy with Link/u })
+        .count()) === 1
+        ? null
+        : "an item from a page has no Copy with Link";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-selected",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("zzqx");
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-empty",
+    page: "shelf",
+  },
+  {
+    // Items from every section, found by the shelf's own search, each with its section.
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("marco");
+    },
+    check: async (page) =>
+      (await page
+        .getByRole("dialog", { name: "Command Palette" })
+        .getByRole("option", { name: /Inbox$/u })
+        .count()) === 1
+        ? null
+        : "Call Marco, in Inbox, isn't found",
+    data: { view: shelfView() },
+    name: "shelf-palette-items",
+    page: "shelf",
+  },
+  {
+    check: paletteKeysCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-keys",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Main brings an item forward, as after a capture: the palette closes so it doesn't cover it.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...shelfView(), focus: { id: uuid(ENTRY_A), seq: 1 } })})`
+      );
+      await paletteClosed(page);
+
+      return (await selectedRow(page)) === uuid(ENTRY_A)
+        ? null
+        : "the item main brought forward isn't selected";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-main-focus",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Take Screenshot from the palette, opened while a note is being written, goes into that note as ⇧⌘P does.
+    check: async (page) => {
+      const note = page.getByRole("textbox", { name: /^New note in/u });
+
+      await note.click();
+      await page.keyboard.type("Call the caretaker");
+      await openPalette(page);
+      await page.keyboard.type("screenshot");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+
+      return (await page.getByRole("img", { name: /^Picture 1/u }).count()) > 0
+        ? null
+        : "Take Screenshot from the palette didn't go into the note being written";
+    },
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-palette-note-screenshot",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // The window losing focus closes the palette, as it closes a menu: to a file dialog, the drawing window or another app.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate("window.dispatchEvent(new Event('blur'))");
+      await paletteClosed(page);
+
+      return null;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-blur",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuSelectedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu-selected",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteFromMenuPickedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-from-menu-picked",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: menuKeepsSelectionCheck,
+    data: { view: shelfView(SHORT_DOC) },
+    name: "shelf-menu-keeps-selection",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: menuKeepsPicksCheck,
+    data: { view: shelfView(SHORT_DOC) },
+    name: "shelf-menu-keeps-picks",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Check Off from the palette is a check-off as Space makes it: the item folds away with its notice, the next item opens with the keyboard, and Undo puts it back.
+    act: async (page) => {
+      await select(page, 12);
+      await openPalette(page);
+      await page.keyboard.type("check off");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await doneRow(page, 2).waitFor();
+    },
+    check: async (page) => {
+      const opened = await item(page, 13).getAttribute("aria-current");
+      const keyboard = await keyboardPlace(page);
+
+      if (opened !== "true" || keyboard.row !== uuid(13)) {
+        return `after Check Off from the palette the next item is ${opened === "true" ? "open" : "not open"} and the keyboard is on ${placeText(keyboard)}`;
+      }
+
+      await page.getByRole("button", { name: "Undo" }).click();
+      await item(page, 12).waitFor();
+
+      const office = await shownIds(page, "Office move");
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(
+        office,
+        [10, 11, 12, 13, 14].map((n) => uuid(n))
+      ) &&
+        (await doneRow(page, 1).count()) === 1 &&
+        isDeepStrictEqual(ops, [
+          { id: uuid(12), type: "toggleDone" },
+          { id: uuid(12), type: "toggleDone" },
+        ])
+        ? null
+        : `the check-off notice's Undo left Office move showing ${JSON.stringify(office)} after sending ${JSON.stringify(ops)}; the movers item should be back third, above Done (1)`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-check-off",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Every item shown picked, then the Done row folded: the palette's picked-items actions name and act on the picks still shown.
+    act: async (page) => {
+      await doneRow(page, 1).click();
+      await select(page, 10);
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "selectAll" })`
+      );
+      await page.waitForTimeout(150);
+      await doneRow(page, 1).focus();
+      await page.keyboard.press("Enter");
+      await item(page, 15).waitFor({ state: "detached" });
+      await openPalette(page);
+    },
+    check: async (page) => {
+      const palette = paletteDialog(page);
+
+      if (
+        (await palette.getByText("6 Picked Items", { exact: true }).count()) !==
+        1
+      ) {
+        return "after the Done row folded, the palette doesn't offer the 6 picks still shown";
+      }
+
+      await palette.getByRole("option", { name: /^Archive 6 Items/u }).click();
+      await paletteClosed(page);
+
+      const ops = await applied(page);
+
+      return isDeepStrictEqual(ops, [
+        {
+          ids: [10, 11, 12, 13, 14, 16].map((n) => uuid(n)),
+          type: "archive",
+        },
+      ])
+        ? null
+        : `Archive from the palette after the Done row folded sent ${JSON.stringify(ops)}; it should leave the folded checked item alone`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-done-picks",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Check Off from the palette in details is More › Check Off there: details stay on the item, and ⌘Z takes back the check-off, then the step removed before it.
+    act: async (page) => {
+      await details(page, 14);
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+      await openPalette(page);
+      await page.keyboard.type("check off");
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+      await page
+        .locator("[data-sonner-toast]", { hasText: "Checked off" })
+        .waitFor();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) =>
+      (await page.locator(`[data-details-view="${uuid(14)}"]`).count()) === 1
+        ? await undoneInOrder(page, async () => {
+            await page.evaluate(
+              `globalThis.__emit("command", { kind: "undo" })`
+            );
+          })
+        : "Check Off from the palette in details left the item's details",
+    data: { view: shelfView() },
+    name: "shelf-palette-details-check-off",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // A checked item chosen in the palette opens under its Done row, which expands, with the keyboard on it.
+    act: async (page) => {
+      await openPalette(page);
+      await page.keyboard.type("early keys");
+      await paletteDialog(page)
+        .getByRole("option", { name: /early keys/u })
+        .waitFor();
+      await page.keyboard.press("Enter");
+      await paletteClosed(page);
+    },
+    check: async (page) => {
+      const open = await item(page, 15).getAttribute("aria-current");
+      const keyboard = await keyboardPlace(page);
+      const expanded = await doneRow(page, 1).getAttribute("aria-expanded");
+
+      return open === "true" && keyboard.row === uuid(15) && expanded === "true"
+        ? null
+        : `the checked item chosen in the palette is ${open === "true" ? "open" : "not shown open"}, the keyboard on ${placeText(keyboard)}, its Done row ${expanded === "true" ? "expanded" : "folded"}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-done-item",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteExactArchiveCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-exact-archive",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  ...(
+    [
+      [
+        "right-click",
+        async (page) => {
+          await item(page, ROW_B)
+            .locator("button:not([role=checkbox])")
+            .first()
+            .click({ button: "right" });
+          await page.getByRole("menu").waitFor();
+        },
+      ],
+      [
+        "more",
+        async (page) => {
+          await moreOn(page, ROW_B).click();
+          await page.getByRole("menu").waitFor();
+        },
+      ],
+    ] as const satisfies readonly (readonly [
+      string,
+      (page: Page) => Promise<void>,
+    ])[]
+  ).map(([name, open]): Scene => ({
+    check: paletteFromItemMenuCheck(open),
+    data: { view: shelfView() },
+    name: `shelf-palette-from-item-menu-${name}`,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["link-window", "link window", () => null],
+      [
+        "description",
+        "add description",
+        (page) =>
+          page.getByRole("textbox", { exact: true, name: "Description" }),
+      ],
+      [
+        "steps",
+        "add next steps",
+        (page) => page.getByRole("textbox", { name: "Step 1" }),
+      ],
+      ["due", "set due", (page) => page.getByRole("heading", { name: "Due" })],
+    ] as const satisfies readonly (readonly [
+      string,
+      string,
+      (page: Page) => Locator | null,
+    ])[]
+  ).map(([name, label, field]): Scene => ({
+    check: palettePickedOneCheck(label, field),
+    data: { view: shelfView() },
+    name: `shelf-palette-picked-one-${name}`,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["shelf-palette-edit-escape", paletteEditEscapeCheck],
+      ["shelf-palette-edit-while-editing", paletteEditWhileEditingCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  {
+    check: paletteFadeCommandCheck,
+    data: {
+      screenshot: { attachment: WAITING_SHOT, ok: true },
+      view: shelfView(),
+    },
+    name: "shelf-palette-fade-command",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteOverDialogCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-over-dialog",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteDraftFieldsCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-draft-fields",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteDraftBeforePickedCheck,
+    data: { view: shelfView() },
+    name: "shelf-palette-draft-before-picked",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  ...(
+    [
+      ["shelf-palette-fade-field", paletteFadeFieldCheck],
+      ["shelf-palette-from-details", paletteFromDetailsCheck],
+      ["shelf-palette-edited-out-of-search", paletteEditedOutOfSearchCheck],
+      ["shelf-palette-quit-closes", paletteQuitClosesCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      [
+        "shelf-palette-toggle-twice-after-choice",
+        paletteToggleTwiceAfterChoiceCheck,
+      ],
+      ["shelf-palette-open-close-batched", paletteOpenCloseBatchedCheck],
+      ["shelf-palette-choice-at-once", paletteChoiceAtOnceCheck],
+      ["shelf-palette-command-then-reopen", paletteCommandThenReopenCheck],
+      [
+        "shelf-palette-chosen-deleted-field",
+        paletteChosenDeletedCheck(
+          "{ kind: 'field', field: 'description' }",
+          async (page) => {
+            const opened = await detailsId(page);
+
+            return opened === null
+              ? null
+              : `Add Description after the chosen item was deleted opened details on ${opened}`;
+          }
+        ),
+      ],
+      [
+        "shelf-palette-chosen-deleted-link",
+        paletteChosenDeletedCheck(
+          "{ kind: 'item', action: 'linkWindow' }",
+          async (page, from) => {
+            const sent = await calls(page, from);
+            const linked = sent.filter((call) => call.call === "linkWindows");
+
+            return linked.length === 0
+              ? null
+              : `Link Window after the chosen item was deleted asked main for ${JSON.stringify(linked)}`;
+          }
+        ),
+      ],
+      ["shelf-palette-details-undo", paletteDetailsUndoCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["shelf-palette-emptied-code-row", editSnippet, false],
+      ["shelf-palette-emptied-code-details", editSnippetInDetails, false],
+      ["shelf-palette-emptied-code-row-held", editSnippet, true],
+    ] as const
+  ).map(([name, edit, held]): Scene => ({
+    check: paletteEmptiedCheck({
+      edit,
+      held,
+      n: 760,
+      original: CODE_SNIPPET,
+      search: "PlaceSource",
+    }),
+    data: held
+      ? { echo: "held", view: codeView(snippetMac) }
+      : { view: codeView(snippetMac) },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...[false, true].map((held): Scene => ({
+    check: paletteEmptiedCheck({
+      edit: async (page) => {
+        await editRow(page, ENTRY_A);
+      },
+      held,
+      n: ENTRY_A,
+      original: "Book the movers for Monday",
+      search: "movers",
+    }),
+    data: held ? { echo: "held", view: shelfView() } : { view: shelfView() },
+    name: `shelf-palette-emptied-note${held ? "-held" : ""}`,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  {
+    check: paletteDetailsScrolledCheck,
+    data: { view: shelfView() },
+    height: 400,
+    name: "shelf-palette-details-scrolled",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  ...(
+    [
+      ["shelf-palette-edited-unechoed", paletteEditedUnechoedCheck],
+      ["shelf-palette-edited-twice", paletteEditedTwiceCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { echo: "held", view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["shelf-palette-details-out-of-search", paletteDetailsOutOfSearchCheck],
+      ["shelf-palette-jump-then-edit", paletteJumpThenEditCheck],
+      ["shelf-palette-shortcuts-escape", paletteShortcutsEscapeCheck],
+    ] as const
+  ).map(([name, check]): Scene => ({
+    check,
+    data: { view: shelfView() },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  ...(
+    [
+      ["shelf-palette-jump-then-other-window", false],
+      ["shelf-palette-edit-unchanged-then-other-window", true],
+    ] as const
+  ).map(([name, editing]): Scene => ({
+    check: paletteJumpThenOtherWindowCheck(editing),
+    data: { view: hereView(true) },
+    name,
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  })),
+  {
+    check: paletteReopenDismissedCheck(async (page) => {
+      await page.evaluate("window.dispatchEvent(new Event('blur'))");
+    }),
+    data: { view: shelfView() },
+    name: "shelf-palette-reopen-blur",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    check: paletteReopenDismissedCheck(async (page) => {
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...shelfView(), focus: { id: uuid(ENTRY_A), seq: 1 } })})`
+      );
+    }),
+    data: { view: shelfView() },
+    name: "shelf-palette-reopen-main-focus",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
