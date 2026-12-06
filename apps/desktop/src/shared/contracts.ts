@@ -54,7 +54,7 @@ export interface ShelfStatus {
   readonly readOnly: boolean;
   /** A capture or paste could not be completed. */
   readonly problem: string | null;
-  /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
+  /** The shelf floats above other windows; the shelf's ⋯ › Float on Top, and Window › Float on Top on macOS. */
   readonly floatOnTop: boolean;
   /** The user dragged the shelf, so it opens where they left it; Snap Back Beside Window lets go. */
   readonly heldInPlace: boolean;

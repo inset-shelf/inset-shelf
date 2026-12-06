@@ -246,12 +246,11 @@ const paletteContext = (
   mac: isMac,
   picked,
   selected: selected ?? null,
-  windowMenu: isMac
-    ? null
-    : {
-        feedbackCount: view.status.feedbackCount,
-        floatOnTop: view.status.floatOnTop,
-      },
+  menuState: {
+    feedbackCount: view.status.feedbackCount,
+    floatOnTop: view.status.floatOnTop,
+    menuBar: isMac,
+  },
 });
 
 /** The palette while it is open, on the items in hand; each opening mounts it anew. */
