@@ -98,6 +98,8 @@ export interface QuickCaptureComposerProps {
   readonly children?: ReactNode;
   /** Shown at the end of the field's line, such as the shelf's from-here chip. */
   readonly fieldEnd?: ReactNode;
+  /** Directly under the field, on a row of its own, such as the source chip. */
+  readonly underField?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -188,7 +190,7 @@ const ComposerAddMenu = ({
           }}
           shortcut={shortcuts.newWindowLink ?? undefined}
         >
-          New Window Link…
+          {actions.newWindowLinkLabel ?? "New Window Link…"}
         </DropdownMenuItem>
         {actions.details === undefined ? null : (
           <>
@@ -448,6 +450,12 @@ const focusOnBlankClick = (
 };
 
 /** What shows at the end of the field's line, when there is something. */
+/** A row of its own directly under the field, as for the source chip. */
+const UnderField = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <div className="flex min-w-0 shrink-0">{children}</div>
+  );
+
 const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
   children === undefined || children === null ? null : (
     <InputGroupAddon
@@ -472,6 +480,7 @@ export const QuickCaptureComposer = ({
   canSubmitEmpty: canSubmitEmptyProp = false,
   children,
   fieldEnd,
+  underField,
   className,
   defaultSectionId,
   editorClassName,
@@ -718,6 +727,8 @@ export const QuickCaptureComposer = ({
           suggestions={hash.suggestions}
         />
       </Popover>
+
+      <UnderField>{underField}</UnderField>
 
       {children}
 
