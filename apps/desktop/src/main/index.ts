@@ -2658,7 +2658,8 @@ const start = async (): Promise<void> => {
       return true;
     }
 
-    return screenshotCard.isFocused();
+    // A card with its note open keeps it; one resting alone (#170), focused by Keep on Screen, is the capture keys' to add.
+    return screenshotCard.isFocused() && screenshotCard.isWriting();
   };
 
   /** Quick Capture says why the selection wasn't read: in the page it shows, keeping what it holds, or opening empty. */
