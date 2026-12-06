@@ -310,14 +310,13 @@ const shiftedPunctuationProblem = (
     : null;
 
 /** Why a binding can't be used for this scope, or null when it can. */
-const fitProblem = (
+/** Why a single or double tap can't be used for this scope, or null when it can; undefined for keys that are no tap. */
+const tapProblem = (
   binding: string,
   scope: ShortcutScope,
   mac: boolean
-): string | null => {
-  const lone = loneTapOf(binding);
-
-  if (lone !== null) {
+): string | null | undefined => {
+  if (loneTapOf(binding) !== null) {
     return scope === "afterCapture"
       ? null
       : "A single tap only works for writing a note on the last capture.";
@@ -325,18 +324,32 @@ const fitProblem = (
 
   const tap = tapOf(binding);
 
-  if (tap !== null) {
-    if (scope === "app") {
-      return "A double tap only works for the shortcuts that work in every app.";
-    }
+  if (tap === null) {
+    return undefined;
+  }
 
-    if (scope === "afterCapture") {
-      return "A double tap starts a capture. Tap one key once, or press a key combination.";
-    }
+  if (scope === "app") {
+    return "A double tap only works for the shortcuts that work in every app.";
+  }
 
-    return tap === "Command" && !mac
-      ? "A double tap on the Windows key opens Start. Choose another key."
-      : null;
+  if (scope === "afterCapture") {
+    return "A double tap starts a capture. Tap one key once, or press a key combination.";
+  }
+
+  return tap === "Command" && !mac
+    ? "A double tap on the Windows key opens Start. Choose another key."
+    : null;
+};
+
+const fitProblem = (
+  binding: string,
+  scope: ShortcutScope,
+  mac: boolean
+): string | null => {
+  const tapped = tapProblem(binding, scope, mac);
+
+  if (tapped !== undefined) {
+    return tapped;
   }
 
   const combination = parseCombination(binding);
