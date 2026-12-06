@@ -282,39 +282,42 @@ export const ComposerDetails = ({
             onFocusNote();
           }}
         >
-          <DueMenu
-            due={due.value}
-            keys={dueKeys}
-            now={now}
-            onCalendarOpenChange={onCalendarOpenChange}
-            onOpenChange={(open) => {
-              // Today moves on while the window stays open: the quick days count from when the menu opens.
-              if (open) {
-                setNow(new Date());
-              }
+          {/* As details show Due: the button as wide as its words. */}
+          <div className="flex min-h-7 items-center">
+            <DueMenu
+              due={due.value}
+              keys={dueKeys}
+              now={now}
+              onCalendarOpenChange={onCalendarOpenChange}
+              onOpenChange={(open) => {
+                // Today moves on while the window stays open: the quick days count from when the menu opens.
+                if (open) {
+                  setNow(new Date());
+                }
 
-              onDueMenuOpenChange(open);
-            }}
-            onSet={(value) => {
-              onDueChange({ value });
-            }}
-            open={dueMenuOpen}
-          >
-            <Button
-              aria-label={
-                due.value === null
-                  ? "Set due date"
-                  : `${dueLabel(due.value, now)}. Change due date`
-              }
-              size="xs"
-              type="button"
-              variant="outline"
+                onDueMenuOpenChange(open);
+              }}
+              onSet={(value) => {
+                onDueChange({ value });
+              }}
+              open={dueMenuOpen}
             >
-              {due.value === null
-                ? "Set due date"
-                : dueChipText(due.value, now)}
-            </Button>
-          </DueMenu>
+              <Button
+                aria-label={
+                  due.value === null
+                    ? "Set due date"
+                    : `${dueLabel(due.value, now)}. Change due date`
+                }
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {due.value === null
+                  ? "Set due date"
+                  : dueChipText(due.value, now)}
+              </Button>
+            </DueMenu>
+          </div>
         </Row>
       )}
     </div>

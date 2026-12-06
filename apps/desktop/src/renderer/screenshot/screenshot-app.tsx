@@ -28,6 +28,7 @@ import { screenshotBridge } from "@/shared/bridge";
 import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { tooltipText } from "@/shared/clamp";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
+import type { CaptureMenuItem } from "@/shared/quick-capture-composer";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import { coach } from "@/tutorial/anchors";
@@ -322,6 +323,66 @@ const SaveBar = ({
  * the screenshot on its item never closes the card over them: it stays, and
  * says the screenshot is saved without them.
  */
+/** Where the screenshot was taken, above the note, in the line the shelf's rows say it in. */
+const CardSource = ({
+  source,
+}: {
+  readonly source: ReturnType<typeof useCaptureSource>;
+}) =>
+  source.shown && source.from !== null ? (
+    <SourceLine context={source.from} />
+  ) : null;
+
+/** The "+" menu's "This capture" group on the card: leave out, or put back, where it was taken. */
+const leaveOutSource = (
+  source: ReturnType<typeof useCaptureSource>
+): readonly CaptureMenuItem[] =>
+  source.known
+    ? [
+        {
+          label: source.keep ? "Leave Out Source" : "Put Back Source",
+          onSelect: source.toggle,
+        },
+      ]
+    : [];
+
+/** Add a Note, mirroring Copy on the other side of Add to Shelf: the note opens beside the card, as the capture keys open it. */
+const WriteButton = ({
+  keys,
+  onWrite,
+  shown,
+}: {
+  readonly keys: string | undefined;
+  readonly onWrite: () => void;
+  readonly shown: boolean;
+}) =>
+  shown ? (
+    <span
+      className={cn(
+        "pointer-events-none absolute inset-y-0 right-full mr-1.5 flex items-center",
+        REVEAL,
+        REVEAL_CLICKS
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            aria-label="Add a Note"
+            onClick={onWrite}
+            size="icon-round-xs"
+            variant="overlay"
+          >
+            <HugeiconsIcon icon={NoteEditIcon} strokeWidth={2} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          Add a Note
+          {keys === undefined ? null : <Kbd>{keys}</Kbd>}
+        </TooltipContent>
+      </Tooltip>
+    </span>
+  ) : null;
+
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
   const [held, setHeld] = useState(false);
@@ -432,24 +493,9 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             }}
             ariaLabel="Caption for screenshot"
             autoFocus
-            aboveField={
-              source.shown && source.from !== null ? (
-                <SourceLine context={source.from} />
-              ) : null
-            }
+            aboveField={<CardSource source={source} />}
             canSubmitEmpty
-            captureItems={
-              source.known
-                ? [
-                    {
-                      label: source.keep
-                        ? "Leave Out Source"
-                        : "Put Back Source",
-                      onSelect: source.toggle,
-                    },
-                  ]
-                : []
-            }
+            captureItems={leaveOutSource(source)}
             className="flex min-h-0 flex-1 flex-col"
             editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
             fieldRef={fieldRef}
@@ -509,35 +555,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
               </Button>
-              {writing ? null : (
-                // Mirrors Copy: opens the note beside the card, with the keyboard, as the capture keys do.
-                <span
-                  className={cn(
-                    "pointer-events-none absolute inset-y-0 right-full mr-1.5 flex items-center",
-                    REVEAL,
-                    REVEAL_CLICKS
-                  )}
-                >
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        aria-label="Add a Note"
-                        onClick={() => {
-                          api.write(seq);
-                        }}
-                        size="icon-round-xs"
-                        variant="overlay"
-                      >
-                        <HugeiconsIcon icon={NoteEditIcon} strokeWidth={2} />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      Add a Note
-                      {view.keys === undefined ? null : <Kbd>{view.keys}</Kbd>}
-                    </TooltipContent>
-                  </Tooltip>
-                </span>
-              )}
+              <WriteButton
+                keys={view.keys}
+                onWrite={() => {
+                  api.write(seq);
+                }}
+                shown={!writing}
+              />
               {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
               <span
                 className={cn(

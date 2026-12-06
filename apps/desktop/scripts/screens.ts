@@ -6584,6 +6584,8 @@ const editedInPlace = async (page: Page, n: number): Promise<string | null> => {
 };
 
 const SCREENSHOT_VIEW = {
+  // With the note pane open, as the capture keys or Add a Note leave it: the card's scenes type and save there.
+  writing: true,
   activeSectionId: INBOX,
   heightPx: LOGIN.heightPx,
   imageUrl: `/.fixtures/${LOGIN.file}`,
@@ -13383,92 +13385,136 @@ const fieldFocused = async (page: Page, name: string): Promise<boolean> =>
         node === document.activeElement || node.contains(document.activeElement)
     );
 
-const MenuButtonsSchema = z.array(
-  z.object({ chevron: z.boolean(), name: z.string(), variant: z.string() })
-);
-
 const ButtonsSchema = z.array(
-  z.object({ name: z.string(), variant: z.string() })
+  z.object({ label: z.string(), variant: z.string(), words: z.string() })
 );
 
-/** Every visible button in `scope`: what it says (or its label, without words), and its look. */
+/** Every visible button in `scope`: its words, its accessible label, and its look. */
 const buttonsIn = async (page: Page, scope: string) =>
   ButtonsSchema.parse(
     await page.evaluate(
       `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})]
-        .filter((button) => button.getClientRects().length > 0)
+        .filter((button) => button.getClientRects().length > 0 && !button.classList.contains("sr-only"))
         .map((button) => ({
-          name: button.textContent.trim() === "" ? "icon:" + (button.getAttribute("aria-label") ?? "") : button.textContent.trim(),
+          label: button.getAttribute("aria-label") ?? "",
           variant: button.dataset.variant ?? "",
+          words: button.textContent.trim(),
         }))`
     )
   );
 
 /**
- * The reworked panel's rules (issue #167): every control has words, but the one Close; Save is
- * the only filled button; the menus are outline buttons that say they open one.
+ * Quick Capture's rules (issue #167): it uses the shelf's icon buttons, each named and with a
+ * tooltip, Save is its only filled button, and no key hints stand as text beside it.
  */
 const captureRules =
-  (scope: string) =>
-  async (page: Page): Promise<string | null> => {
-    const buttons = await buttonsIn(page, scope);
-    const bare = buttons.filter((button) => button.name.startsWith("icon:"));
+  // The card's note has no Save of its own: Add to Shelf on the card is its one save.
+  (scope: string, saves: "Save" | "card" = "Save") =>
+    async (page: Page): Promise<string | null> => {
+      const buttons = await buttonsIn(page, scope);
+      const filled = buttons.filter((button) => button.variant === "default");
 
-    if (
-      bare.length > 1 ||
-      bare.some((button) => button.name !== "icon:Close")
-    ) {
-      return `only Close may be a button without words: ${JSON.stringify(bare)}`;
-    }
+      const saveOk =
+        saves === "card"
+          ? filled.length === 0
+          : filled.length === 1 && filled[0]?.words === "Save";
 
-    const filled = buttons.filter((button) => button.variant === "default");
+      if (!saveOk) {
+        return `Save must be the one filled button: ${JSON.stringify(filled)}`;
+      }
 
-    if (filled.length !== 1 || !filled[0]?.name.startsWith("Save")) {
-      return `Save must be the one filled button: ${JSON.stringify(filled)}`;
-    }
+      const hints = await page.getByText(/↩ Save|esc Close/u).count();
 
-    const menus = MenuButtonsSchema.parse(
-      await page
-        .locator(`${scope} button[aria-haspopup]`)
-        .evaluateAll((nodes) =>
-          nodes.map((node) => ({
-            chevron: node.querySelector("svg") !== null,
-            name: node.textContent.trim(),
-            variant: node.dataset.variant ?? "",
-          }))
-        )
-    );
+      if (hints > 0) {
+        return "the keys belong in tooltips, not as text beside Save";
+      }
 
-    return menus.every((menu) => menu.variant === "outline" && menu.chevron)
-      ? null
-      : `menu buttons must be outline with a chevron: ${JSON.stringify(menus)}`;
-  };
+      for (const button of buttons.filter((each) => each.words === "")) {
+        if (button.label === "") {
+          return "an icon button has no name";
+        }
 
-/** The Add menu's entries, without their keys. */
+        // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+        await page
+          .locator(`${scope} button[aria-label="${button.label}"]`)
+          .first()
+          .hover();
+
+        // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+        const tip = await page
+          .getByRole("tooltip")
+          .first()
+          .textContent({ timeout: 2000 })
+          .catch(() => null);
+
+        if (tip === null || tip.trim() === "") {
+          return `“${button.label}” shows no tooltip`;
+        }
+      }
+
+      return null;
+    };
+
+/** The "+" menu's entries, without their keys. */
 const captureAddEntries = async (page: Page): Promise<string[]> => {
   const entries = await page.getByRole("menuitem").allTextContents();
 
   return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$/u, "").trim());
 };
 
+/** The "+" menu as the shelf's note field has it, with Paste Image. */
 const ADD_ENTRIES = [
-  "Due Date…",
-  "Next Steps",
-  "Description",
-  "Link Window…",
-  "Take Screenshot",
   "Attach Files",
+  "Take Screenshot",
   "New Drawing",
   "Paste Image",
+  "Link Window…",
+  "Description",
+  "Next Steps",
+  "Due Date…",
 ];
 
 const openAdd = async (page: Page): Promise<void> => {
   await page.getByRole("button", { exact: true, name: "Add" }).click();
 };
 
+/** The card at rest: the picture and Add to Shelf, no note pane, and no other save. */
+const cardAtRest = async (page: Page): Promise<string | null> => {
+  const notes = await page
+    .getByRole("textbox", { name: "Caption for screenshot" })
+    .count();
+
+  const saves = await page
+    .getByRole("button", { exact: true, name: "Save" })
+    .count();
+
+  const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
+
+  return notes === 0 && saves === 0 && adds === 1
+    ? null
+    : `at rest the card shows one action and no note (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
+};
+
+/** The card writing: its note open beside it, and still one save, Add to Shelf. */
+const cardWriting = async (page: Page): Promise<string | null> => {
+  const notes = await page
+    .getByRole("textbox", { name: "Caption for screenshot" })
+    .count();
+
+  const saves = await page
+    .getByRole("button", { exact: true, name: "Save" })
+    .count();
+
+  const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
+
+  return notes === 1 && saves === 0 && adds === 1
+    ? null
+    : `writing, the card shows its note and one save (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
+};
+
 const CAPTURE_SCENES: readonly Scene[] = [
   {
-    // At rest: what's captured as plain words, the note with the keyboard, and one footer row.
+    // At rest: what's captured as the shelf shows it, the note with the keyboard, the shelf's icon buttons.
     check: async (page) => {
       if (!(await fieldFocused(page, "Quick capture note"))) {
         return "Quick Capture must open with the keyboard in its note";
@@ -13480,7 +13526,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
 
       return chip === 0
         ? await captureRules("dialog")(page)
-        : "the source is plain text, not a chip with ✕";
+        : "the source is a quiet line, not a chip with ✕";
     },
     data: { view: capturedView() },
     name: "capture-rest-selection",
@@ -13493,16 +13539,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // A picture waiting under the note: its own row, with Remove.
-    check: async (page) => {
-      const remove = await page
-        .getByRole("button", { name: /^Remove Picture 1/u })
-        .textContent();
-
-      return remove?.trim() === "Remove"
-        ? await captureRules("dialog")(page)
-        : `a picture's remove must say Remove (it says “${remove}”)`;
-    },
+    check: captureRules("dialog"),
     data: {
       view: capturedView({
         draft: { attachments: [WAITING_SHOT], details: null, text: "" },
@@ -13512,20 +13549,20 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Details added: each a labelled row with its own Remove; a linked window the same.
+    // Details added: each under its label as an item's details show it, with its remove icon there.
     check: async (page) => {
       for (const name of [
         "Remove description",
         "Remove next steps",
         "Remove due date",
       ]) {
-        // oxlint-disable-next-line no-await-in-loop -- one row at a time.
-        const said = await page
+        // oxlint-disable-next-line no-await-in-loop -- one field at a time.
+        const found = await page
           .getByRole("button", { exact: true, name })
-          .textContent();
+          .count();
 
-        if (said?.trim() !== "Remove") {
-          return `“${name}” must be a Remove button, not “${said}”`;
+        if (found !== 1) {
+          return `“${name}” must be the field's remove`;
         }
       }
 
@@ -13563,14 +13600,12 @@ const CAPTURE_SCENES: readonly Scene[] = [
 
       const wanted = [
         ...ADD_ENTRIES,
-        "This capture",
         "Leave Out Source",
         "Leave Out Selected Text",
-        "Open in Shelf",
-      ].filter((entry) => entry !== "This capture");
+      ];
 
       if (!isDeepStrictEqual(entries, wanted)) {
-        return `Add lists ${JSON.stringify(entries)}, not ${JSON.stringify(wanted)}`;
+        return `+ lists ${JSON.stringify(entries)}, not ${JSON.stringify(wanted)}`;
       }
 
       const icons = await page.getByRole("menuitem").locator("svg").count();
@@ -13598,17 +13633,17 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Leave Out Source: the From line goes, Put Back Source brings it back, and Save keeps the choice.
+    // Leave Out Source: its line goes, Put Back Source brings it back, and Save keeps the choice.
     act: async (page) => {
       await openAdd(page);
       await page.getByRole("menuitem", { name: "Leave Out Source" }).click();
       await page.getByRole("button", { exact: true, name: "Save" }).click();
     },
     check: async (page) => {
-      const from = await page.getByText(/^From /u).count();
+      const shown = await page.getByText("Inset Shelf - Claude Code").count();
       const [sent] = await callsTo(page, ["submit"]);
 
-      if (from !== 0) {
+      if (shown !== 0) {
         return "a source left out must not show";
       }
 
@@ -13621,7 +13656,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
       return back === 1 &&
         z.object({ keepSource: z.literal(false) }).safeParse(sent?.arg).success
         ? null
-        : `Save must keep the source out and Add must offer it back (sent ${JSON.stringify(sent)}, Put Back ${back})`;
+        : `Save must keep the source out and + must offer it back (sent ${JSON.stringify(sent)}, Put Back ${back})`;
     },
     data: { view: capturedView() },
     name: "capture-leave-out-source",
@@ -13648,10 +13683,9 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // The second press before the menu: what the owner sees first.
     check: async (page) =>
       (await fieldFocused(page, "Quick capture note"))
-        ? null
+        ? await captureRules("dialog")(page)
         : "the second press must open with the keyboard in the note",
     data: { view: capturedView({ editing: "Saved to Office move" }) },
     name: "capture-second-press-rest",
@@ -13688,41 +13722,67 @@ const CAPTURE_SCENES: readonly Scene[] = [
     width: 340,
   })),
   {
-    // The card shows without the keyboard: the keys add it; its note uses the panel's footer.
-    check: async (page) => {
-      if (await fieldFocused(page, "Caption for screenshot")) {
-        return "the card must not put the keyboard in its note";
-      }
-
-      const line = (await page.locator("output").first().textContent()) ?? "";
-
-      return line === "⇧ ⇧ adds it to the shelf"
-        ? await captureRules("section")(page)
-        : `the card reads “${line}”`;
-    },
+    // At rest the card is the picture and Add to Shelf, as on main; Add a Note shows with its other actions.
+    check: cardAtRest,
     data: {
-      view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE },
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        writing: false,
+      },
     },
     name: "screenshot-card-rest",
     page: "screenshot",
+    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
   },
   {
+    // Pointing at it shows Add a Note beside Add to Shelf, mirroring Copy; it asks main to open the note.
     act: async (page) => {
-      await page
-        .getByRole("textbox", { name: "Caption for screenshot" })
-        .click();
+      await page.getByRole("button", { name: "Add to Shelf" }).hover();
+      await page.getByRole("button", { name: "Add a Note" }).click();
     },
     check: async (page) => {
-      const sent = await callsTo(page, ["takeKeyboard", "addToShelf"]);
+      const sent = await callsTo(page, ["write", "addToShelf"]);
 
-      return isDeepStrictEqual(sent, [{ arg: 1, call: "takeKeyboard" }])
-        ? null
-        : `a click must ask main for the keyboard once: ${JSON.stringify(sent)}`;
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "write" }])
+        ? await cardAtRest(page)
+        : `Add a Note must ask main to open the note, once: ${JSON.stringify(sent)}`;
     },
     data: {
-      view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE },
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        writing: false,
+      },
     },
-    name: "screenshot-card-click-takes-keyboard",
+    keepPointer: true,
+    name: "screenshot-card-add-note",
+    page: "screenshot",
+    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
+  },
+  {
+    // The capture keys while it shows: main opens the note beside it (writing), with one save.
+    act: async (page) => {
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE, writing: true })})`
+      );
+    },
+    check: async (page) => {
+      const pane = await cardWriting(page);
+
+      return pane ?? (await captureRules("section", "card")(page));
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        writing: false,
+      },
+    },
+    name: "screenshot-card-writing",
     page: "screenshot",
   },
 ];
@@ -24217,24 +24277,18 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      // The footer follows the note (issue #167): ⇥ from the note reaches "Save to" the section, then Add.
+      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
       await page.getByRole("textbox", { name: "Quick capture note" }).focus();
-      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
 
       const label = await page.evaluate(() =>
         document.activeElement?.getAttribute("aria-label")
       );
 
-      await page.keyboard.press("Tab");
-
-      const next = await page.evaluate(() =>
-        document.activeElement?.textContent.trim()
-      );
-
-      return label?.startsWith("Section for this note") === true &&
-        next === "Add"
+      return label?.startsWith("Section for this note") === true
         ? null
-        : `⇥ from the note reached “${label}”, then “${next}”, not the section button, then Add`;
+        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
     },
     data: { view: captureView() },
     name: "capture-tab-order",

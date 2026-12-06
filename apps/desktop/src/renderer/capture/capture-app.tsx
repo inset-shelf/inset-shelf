@@ -623,34 +623,34 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         shortcuts={view.shortcuts}
         submitting={submitting}
         text={text}
-      />
+      >
+        <LinkedWindows
+          onDescription={(id, description) => {
+            linkedWindows.describe(id, description);
+          }}
+          onRemove={(id) => {
+            linkedWindows.remove(id);
+            fieldRef.current?.focus();
+          }}
+          windows={windows}
+        />
 
-      <LinkedWindows
-        onDescription={(id, description) => {
-          linkedWindows.describe(id, description);
-        }}
-        onRemove={(id) => {
-          linkedWindows.remove(id);
-          fieldRef.current?.focus();
-        }}
-        windows={windows}
-      />
+        <NoteStepsHint
+          keepBullets={fields.keepBullets}
+          note={text}
+          onKeepBulletsChange={fields.handleKeepBulletsChange}
+          room={noteStepRoom(fields.details.steps)}
+        />
 
-      <NoteStepsHint
-        keepBullets={fields.keepBullets}
-        note={text}
-        onKeepBulletsChange={fields.handleKeepBulletsChange}
-        room={noteStepRoom(fields.details.steps)}
-      />
-
-      <ComposerDetails
-        labelled
-        {...fields.fieldProps}
-        dueKeys={dueKeys}
-        onFocusNote={() => {
-          fieldRef.current?.focus();
-        }}
-      />
+        <ComposerDetails
+          labelled
+          {...fields.fieldProps}
+          dueKeys={dueKeys}
+          onFocusNote={() => {
+            fieldRef.current?.focus();
+          }}
+        />
+      </QuickCaptureComposer>
 
       {error === null ? null : (
         <p className="text-destructive text-xs" role="alert">
