@@ -65,7 +65,7 @@ const placeholderFor = (
   }
 
   return selectionVisible || waiting > 0
-    ? "Add a note or press ↩ to save…"
+    ? "Add a note…"
     : "Jot down a thought, or #section…";
 };
 

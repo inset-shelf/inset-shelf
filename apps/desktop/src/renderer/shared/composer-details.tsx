@@ -35,6 +35,8 @@ export interface FocusRequest {
 export interface ComposerDetailsProps {
   /** Quick Capture: each field under its label, as an item's details show it, with its remove there. */
   readonly labelled?: boolean;
+  /** Due's Pick a date…; the screenshot card's window is too short for its calendar. */
+  readonly pickDate?: boolean;
   /** null while the field is not added. */
   readonly description: string | null;
   readonly steps: readonly CaptureStep[] | null;
@@ -97,10 +99,17 @@ const Row = ({
     </div>
   );
 
+/** Focus alone may only bring the caret into view; where the pane scrolls, the whole field shows. */
+const focusInView = (element: HTMLElement | null | undefined): void => {
+  element?.focus();
+  element?.scrollIntoView({ block: "nearest" });
+};
+
 /** The Description, Next Steps and Due fields a capture can carry; only the ones added show. */
 export const ComposerDetails = ({
   description,
   labelled = false,
+  pickDate = true,
   dueKeys,
   dueMenuOpen,
   due,
@@ -121,12 +130,12 @@ export const ComposerDetails = ({
   // Only a new request acts; the fields it names are as the render left them. Due's menu opens by its prop.
   const onRequest = useEffectEvent((next: FocusRequest) => {
     if (next.field === "description") {
-      descriptionRef.current?.focus();
+      focusInView(descriptionRef.current);
     } else if (next.field === "steps") {
       const first = steps?.[0];
 
       if (first !== undefined) {
-        stepRefs.current.get(first.id)?.focus();
+        focusInView(stepRefs.current.get(first.id));
       }
     }
   });
@@ -143,7 +152,7 @@ export const ComposerDetails = ({
 
     if (id !== null) {
       focusStep.current = null;
-      stepRefs.current.get(id)?.focus();
+      focusInView(stepRefs.current.get(id));
     }
   });
 
@@ -301,6 +310,7 @@ export const ComposerDetails = ({
                 onDueChange({ value });
               }}
               open={dueMenuOpen}
+              pickDate={pickDate}
             >
               <Button
                 aria-label={

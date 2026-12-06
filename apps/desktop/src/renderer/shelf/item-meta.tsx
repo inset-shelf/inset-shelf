@@ -495,6 +495,7 @@ export const DueMenu = ({
   onOpenChange,
   onSet,
   open,
+  pickDate = true,
 }: {
   readonly children: ReactNode;
   readonly due: string | null;
@@ -506,6 +507,8 @@ export const DueMenu = ({
   /** Pick a date…'s calendar opened or closed, for a window that makes room for it. */
   readonly onCalendarOpenChange?: (open: boolean) => void;
   readonly onSet: (due: string | null) => void;
+  /** Pick a date…, left out where the window has no room for its calendar. */
+  readonly pickDate?: boolean;
 }) => {
   const [calendar, setCalendar] = useState(false);
 
@@ -515,7 +518,7 @@ export const DueMenu = ({
   };
 
   // Pick a date… opens the calendar once the menu has closed, so the menu doesn't take focus back to the trigger.
-  const pickDate = useRef(false);
+  const picking = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // A press outside closed the calendar: the keyboard goes where that press aims, not back to Due.
   const pressedOutside = useRef(false);
@@ -539,9 +542,9 @@ export const DueMenu = ({
           align="start"
           className="min-w-52"
           onCloseAutoFocus={(event) => {
-            if (pickDate.current) {
+            if (picking.current) {
               event.preventDefault();
-              pickDate.current = false;
+              picking.current = false;
               showCalendar(true);
             }
           }}
@@ -567,14 +570,16 @@ export const DueMenu = ({
               </DropdownMenuItem>
             );
           })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              pickDate.current = true;
-            }}
-          >
-            Pick a date…
-          </DropdownMenuItem>
+          {pickDate || due !== null ? <DropdownMenuSeparator /> : null}
+          {pickDate ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                picking.current = true;
+              }}
+            >
+              Pick a date…
+            </DropdownMenuItem>
+          ) : null}
           {due === null ? null : (
             <DropdownMenuItem
               onSelect={() => {

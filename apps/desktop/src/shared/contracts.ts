@@ -679,6 +679,8 @@ const ScreenshotSaveInput = z.object({
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
+  /** Due, next steps and a description added on the card, saved with the new item. */
+  details: z.object(CaptureDetailsFields).optional(),
 });
 
 /** What the page holds when an action hides it; main keeps it aside for the next open. */

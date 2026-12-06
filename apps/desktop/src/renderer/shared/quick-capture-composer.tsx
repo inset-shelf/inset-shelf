@@ -99,6 +99,10 @@ export interface QuickCaptureComposerProps {
   readonly aboveField?: ReactNode;
   /** Panel: the "+" menu's "This capture" group. */
   readonly captureItems?: readonly CaptureMenuItem[];
+  /** At the foot of the note's box: the screenshot card's row of quiet buttons that add a detail. */
+  readonly fieldFooter?: ReactNode;
+  /** False where `fieldFooter` adds all the "+" would: the screenshot card. */
+  readonly addMenuShown?: boolean;
   /** Panel: false where another button saves, as the screenshot card's Add to Shelf: one save action. */
   readonly submitShown?: boolean;
   readonly submitLabel?: string;
@@ -473,6 +477,26 @@ const PanelFooter = ({
   </div>
 );
 
+/** The "+" at the start of the note's line, unless a row at the field's foot adds all it would. */
+const FieldAdd = ({
+  children,
+  shown = true,
+}: {
+  readonly children: ReactNode;
+  readonly shown?: boolean | undefined;
+}) =>
+  shown ? (
+    <InputGroupAddon align="inline-start-top">{children}</InputGroupAddon>
+  ) : null;
+
+/** A row at the foot of the note's box, as the screenshot card's detail buttons. */
+const FieldFoot = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <InputGroupAddon align="block-end" className="gap-0.5 pt-0 pb-1 pl-1">
+      {children}
+    </InputGroupAddon>
+  );
+
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
@@ -525,6 +549,8 @@ export const QuickCaptureComposer = ({
   className,
   defaultSectionId,
   editorClassName,
+  fieldFooter,
+  addMenuShown,
   fieldRef,
   allowFeedback,
   aboveField,
@@ -714,8 +740,8 @@ export const QuickCaptureComposer = ({
             }}
           />
           {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
-          <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-            <InputGroupAddon align="inline-start-top">
+          <div className="flex w-full min-w-0 flex-1 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
+            <FieldAdd shown={addMenuShown}>
               <ComposerAddMenu
                 actions={addActions}
                 buttonProps={addButtonProps}
@@ -726,7 +752,7 @@ export const QuickCaptureComposer = ({
                 shortcuts={shortcuts}
                 side={side}
               />
-            </InputGroupAddon>
+            </FieldAdd>
             {chip}
 
             <MarkdownField
@@ -763,6 +789,7 @@ export const QuickCaptureComposer = ({
             />
             <FieldEnd>{fieldEnd}</FieldEnd>
           </div>
+          <FieldFoot>{fieldFooter}</FieldFoot>
         </InputGroup>
         <HashSectionPopoverContent
           activeSectionId={ticked}

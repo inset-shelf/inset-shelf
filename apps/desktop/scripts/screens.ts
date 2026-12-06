@@ -34,6 +34,7 @@ import type { ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
   SCREENSHOT_COMPOSER_WIDTH_DIP,
+  SCREENSHOT_MAX_HEIGHT_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
   SCREENSHOT_PANE_GAP_DIP,
@@ -13433,6 +13434,68 @@ const buttonsIn = async (page: Page, scope: string) =>
     )
   );
 
+/** On the card with details: the note field and the details don't overlap, and the field with the keyboard shows whole in the pane. */
+const cardDetailsLaidOut = async (page: Page): Promise<string | null> =>
+  await page.evaluate(() => {
+    const group = document.querySelector("[data-slot=input-group]");
+    const pane = group?.parentElement;
+
+    if (!group || !pane) {
+      return "the card's note field is missing";
+    }
+
+    const note = group.getBoundingClientRect();
+
+    const fields = [
+      ...document.querySelectorAll(
+        "textarea[aria-label=Description], input[aria-label^='Step ']"
+      ),
+    ];
+
+    for (const detail of fields) {
+      const box = detail.getBoundingClientRect();
+
+      if (box.top < note.bottom && box.bottom > note.top) {
+        return `${detail.getAttribute("aria-label") ?? "a detail"} draws over the note field`;
+      }
+    }
+
+    const active = document.activeElement;
+
+    if (!(active instanceof HTMLElement) || active === document.body) {
+      return "a field must keep the keyboard";
+    }
+
+    const box = active.getBoundingClientRect();
+    const seen = pane.getBoundingClientRect();
+
+    return box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1
+      ? null
+      : `${active.getAttribute("aria-label") ?? "the focused field"} has the keyboard but is scrolled out of the pane`;
+  });
+
+/** What the selector names shows whole inside the window. */
+const wholeInWindow = async (
+  page: Page,
+  selector: string
+): Promise<string | null> =>
+  await page.evaluate((which) => {
+    const element = document.querySelector(which);
+
+    if (element === null) {
+      return `${which} must show`;
+    }
+
+    const box = element.getBoundingClientRect();
+
+    return box.top >= 0 &&
+      box.left >= 0 &&
+      box.bottom <= window.innerHeight &&
+      box.right <= window.innerWidth
+      ? null
+      : `${which} is cut off by the window: ${JSON.stringify(box)}`;
+  }, selector);
+
 /**
  * Quick Capture's rules (issue #167): it uses the shelf's icon buttons, each named and with a
  * tooltip, Save is its only filled button, and no key hints stand as text beside it.
@@ -13537,6 +13600,50 @@ const cardWriting = async (page: Page): Promise<string | null> => {
     ? null
     : `writing, the card shows its note and one save (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
 };
+
+/** Filled in on the card: a note, then Due, Next Steps and Description from the row at the note's foot; Add to Shelf sends them. */
+const CARD_FILLED = {
+  act: async (page) => {
+    await page.keyboard.type("Login error on staging");
+    await page.getByRole("button", { exact: true, name: "Due Date" }).click();
+    await page.getByRole("menuitem", { name: "Tomorrow" }).click();
+    await page.getByRole("button", { exact: true, name: "Next Steps" }).click();
+    await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+    await page.keyboard.type("Ask Anna for the logs");
+    await page
+      .getByRole("button", { exact: true, name: "Description" })
+      .click();
+    await page.getByRole("textbox", { name: "Description" }).waitFor();
+    await page.keyboard.type("Only with a fresh account");
+  },
+  check: async (page) => {
+    const laid = await cardDetailsLaidOut(page);
+
+    if (laid !== null) {
+      return laid;
+    }
+
+    await page.getByRole("button", { name: "Add to Shelf" }).click();
+
+    const [sent] = await callsTo(page, ["addToShelf"]);
+
+    return z
+      .object({
+        details: z.object({
+          description: z.literal("Only with a fresh account"),
+          due: z.iso.date(),
+          steps: z.tuple([z.literal("Ask Anna for the logs")]),
+        }),
+        note: z.literal("Login error on staging"),
+      })
+      .safeParse(sent?.arg).success
+      ? null
+      : `Add to Shelf must send the note and the details: ${JSON.stringify(sent)}`;
+  },
+  data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+  keepPointer: true,
+  page: "screenshot",
+} satisfies Omit<Scene, "name">;
 
 const CAPTURE_SCENES: readonly Scene[] = [
   {
@@ -13773,6 +13880,81 @@ const CAPTURE_SCENES: readonly Scene[] = [
     data: { view: capturedView() },
     name: "capture-note-one-line",
     page: "capture",
+  },
+  {
+    // Filled in: the panel with a note, a due date, next steps and a description, each under its label as Details show it.
+    check: captureRules("dialog"),
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            description: "Marco signs off on anything above the cap",
+            due: "2026-12-11",
+            steps: ["Ask Rieder for a second quote", "Book the lift"],
+          },
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    height: 620,
+    name: "capture-filled",
+    page: "capture",
+  },
+  {
+    // The card's note stretches to the picture, with a quiet row of the details' buttons at its foot, each named on hover with its keys.
+    check: async (page) => {
+      for (const name of [
+        "Due Date",
+        "Next Steps",
+        "Description",
+        "Link Window…",
+        "Attach Files",
+        "New Drawing",
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+        const found = await page
+          .getByRole("button", { exact: true, name })
+          .count();
+
+        if (found !== 1) {
+          return `the card's note must offer ${name} as a button`;
+        }
+      }
+
+      const plus = await page
+        .getByRole("button", { exact: true, name: "Add" })
+        .count();
+
+      return plus === 0
+        ? await captureRules("section", "card")(page)
+        : "the row adds what the + would: no + on the card";
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-detail-row",
+    page: "screenshot",
+  },
+  { ...CARD_FILLED, name: "screenshot-card-filled" },
+  {
+    // The same on the tallest card (a tall picture): more of the details show before the pane scrolls.
+    ...CARD_FILLED,
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    name: "screenshot-card-filled-tall",
+  },
+  {
+    // Due from the card's row: its quick days fit in the card's short window, whole; the calendar, taller than the card, is the shelf's.
+    act: async (page) => {
+      await page.keyboard.type("Login error on staging");
+      await page.getByRole("button", { exact: true, name: "Due Date" }).click();
+      await page.getByRole("menuitem", { name: "Tomorrow" }).waitFor();
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem", { name: "Pick a date…" }).count()) === 0
+        ? await wholeInWindow(page, "[role=menu]")
+        : "the card has no room for Pick a date…'s calendar",
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    keepPointer: true,
+    name: "screenshot-card-due-menu",
+    page: "screenshot",
   },
   {
     // The pitch flow for a screenshot, with the setting empty: the card opens with its note and the keyboard, as always, with one save.

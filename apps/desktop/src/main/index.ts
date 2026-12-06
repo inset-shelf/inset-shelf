@@ -4861,6 +4861,20 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /** Due, next steps and a description added on the screenshot card, on the item it saved. */
+  const addCardDetails = (
+    id: ItemId | undefined,
+    details: CaptureDetails | undefined
+  ): void => {
+    if (id === undefined || details === undefined) {
+      return;
+    }
+
+    for (const op of detailOps(id, details, randomUUID)) {
+      controller.apply(op);
+    }
+  };
+
   const screenshotServer = serveContract(
     screenshotContract,
     {
@@ -4873,7 +4887,7 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      addToShelf: ({ keepSource, note, section, seq }) => {
+      addToShelf: ({ details, keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
             context: await shotContext(seq, keepSource),
@@ -4881,18 +4895,22 @@ const start = async (): Promise<void> => {
             sectionId: noteSectionId(section),
           });
 
+          addCardDetails(placed?.item, details);
+
           if (placed !== null) {
             shotLanded("shelf", placed.item);
           }
         })();
       },
-      annotate: ({ keepSource, note, section, seq }) => {
+      annotate: ({ details, keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
             context: await shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
+
+          addCardDetails(placed?.item, details);
 
           // Not saved: the card says why and offers Retry.
           if (placed === null) {
