@@ -72,7 +72,10 @@ export interface PaletteContext {
   readonly details: ShelfItem | null;
 }
 
-/** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
+/**
+ * A menu's entries as palette actions: a submenu's entries carry its label,
+ * as "Move to Later", unless they already start with it, as Copy's "Copy with Link".
+ */
 const fromMenu = (
   entries: readonly MenuEntry[],
   prefix: string,
@@ -87,7 +90,9 @@ const fromMenu = (
       return [];
     }
 
-    const label = `${prefix}${entry.label}`;
+    const label = entry.label.startsWith(prefix.trim())
+      ? entry.label
+      : `${prefix}${entry.label}`;
 
     return [
       {
