@@ -45,11 +45,18 @@ export interface FrontWindow {
   /** Null for a window on no display, as a minimized one in front on Windows: there is nothing to dock beside. */
   readonly bounds: Rect<"screen"> | null;
   readonly context: ItemContext | null;
+  /** The window's system id (CGWindowID or HWND), to find it again among the windows the link picker lists. */
+  readonly id: number | null;
   /** One of Inset's own windows is in front, so there is nothing new to dock to. */
   readonly own: boolean;
 }
 
-const NOTHING: FrontWindow = { bounds: null, context: null, own: false };
+const NOTHING: FrontWindow = {
+  bounds: null,
+  context: null,
+  id: null,
+  own: false,
+};
 
 const OWN: FrontWindow = { ...NOTHING, own: true };
 
@@ -292,6 +299,7 @@ export const frontWindow = async (
     return {
       bounds: onDisplay ? bounds : null,
       context,
+      id: front.id,
       own: false,
     };
   } catch {

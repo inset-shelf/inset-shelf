@@ -2,6 +2,7 @@ import { splitNoteSteps } from "./note-steps";
 import type { NoteStep } from "./note-steps";
 import { DESCRIPTION_MAX, STEP_TEXT_MAX, STEPS_MAX } from "./shelf";
 import type { ItemId, ShelfOp, Step } from "./shelf";
+import { windowName } from "./window-title";
 
 /** What Quick Capture's Description, Next Steps and Due fields hold when saved. */
 export interface CaptureDetails {
@@ -103,3 +104,41 @@ export const hasDetails = ({
   (description ?? "").trim() !== "" ||
   (steps ?? []).some((step) => step.trim() !== "") ||
   (due ?? null) !== null;
+
+/** The parts of a source or window a note without words is named after. */
+interface Named {
+  readonly app: string | null;
+  readonly title: string | null;
+  readonly url?: string | null;
+}
+
+/**
+ * The words a Quick Capture note is saved with: what was typed, or with
+ * nothing typed, the linked windows' names, else the page or window it was
+ * captured beside. Empty when there is nothing to name it after.
+ */
+export const captureText = (
+  note: string,
+  source: Named | null,
+  windows: readonly Named[]
+): string => {
+  const typed = note.trim();
+
+  if (typed !== "") {
+    return typed;
+  }
+
+  if (windows.length > 0) {
+    return windows.map(windowName).join(" · ");
+  }
+
+  if (source === null) {
+    return "";
+  }
+
+  if (source.title !== null || source.app !== null) {
+    return windowName(source);
+  }
+
+  return source.url ?? "";
+};

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 /** Plain keys for the item list; Copy, Undo and the rest come from the app's menu bar. */
 export interface ShelfKeyActions {
@@ -9,7 +9,8 @@ export interface ShelfKeyActions {
   readonly forward: (() => void) | null;
   readonly back: (() => void) | null;
   readonly toggleDone: (() => void) | null;
-  readonly edit: (() => void) | null;
+  /** Return: details from the list; in details, edits the words. */
+  readonly enter: (() => void) | null;
   readonly archive: (() => void) | null;
   readonly remove: (() => void) | null;
   /** Typing a character while the list has focus starts a note; null where nothing should start one. */
@@ -39,7 +40,7 @@ const isPrintable = (event: KeyboardEvent): boolean =>
  * A button, checkbox, link or disclosure inside a row: a step's checkbox, a window to
  * reopen, Details, ⋯. Return and Space press it, as anywhere else, and ⌫
  * never deletes the item from it. Only the buttons that stand for the row
- * itself (data-row-keys) keep Return to edit, Space to check off and ⌫ to
+ * itself (data-row-keys) keep Return to open details, Space to check off and ⌫ to
  * delete.
  */
 const isInlineControl = (target: EventTarget | null): boolean => {
@@ -60,6 +61,11 @@ const ROW_KEYS = new Set(["Enter", " ", "Backspace", "Delete"]);
 export const leavesRowAlone = (event: KeyboardEvent): boolean =>
   (event.key === "Backspace" || event.key === "Delete") &&
   isInlineControl(event.target);
+
+/** ⋯ keeps the selection and picks for its menu without standing for them: A there leaves them alone. */
+const keepsSelection = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("[data-keeps-selection]") !== null;
 
 /** An open menu handles its own keys, typing included. */
 const inMenu = (target: EventTarget | null): boolean =>
@@ -96,7 +102,7 @@ const actionFor = (
     ["ArrowLeft", actions.back],
     ["Escape", actions.hide],
     [" ", actions.toggleDone],
-    ["Enter", actions.edit],
+    ["Enter", actions.enter],
     ["Backspace", actions.remove],
     ["Delete", actions.remove],
   ]);
@@ -109,11 +115,12 @@ const actionFor = (
     return plain.get(event.key) ?? null;
   }
 
-  // Plain "A" archives the selected item(s); when nothing is selected it falls through to start a note.
+  // Plain "A" archives the selected item(s); when nothing is selected, or on ⋯, it falls through to start a note.
   if (
     !event.altKey &&
     event.key.toLowerCase() === "a" &&
-    actions.archive !== null
+    actions.archive !== null &&
+    !keepsSelection(event.target)
   ) {
     return actions.archive;
   }
@@ -125,7 +132,7 @@ const actionFor = (
 const detailsKeys = (actions: ShelfKeyActions): ShelfKeyActions => ({
   archive: actions.archive,
   back: actions.back,
-  edit: actions.edit,
+  enter: actions.enter,
   forward: null,
   hide: actions.hide,
   move: null,
@@ -138,6 +145,9 @@ export const useShelfKeys = (
   actions: ShelfKeyActions,
   inDetails: boolean
 ): void => {
+  // A Space that acted, until it is let go, whatever keys come between: held down, it checks off one item, and its repeats and release press nothing the keyboard moved on to, such as a Done row or an open menu's entry.
+  const spaceActed = useRef(false);
+
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) {
       return;
@@ -157,13 +167,36 @@ export const useShelfKeys = (
       event.preventDefault();
     }
 
+    if (event.key === " ") {
+      spaceActed.current = true;
+    }
+
     action();
   });
 
   useEffect(() => {
+    // In the capture phase: a held Space's repeats and release stop here, before an open menu's entries see them.
+    const heldSpace = (event: KeyboardEvent): void => {
+      if (event.key !== " ") {
+        return;
+      }
+
+      if (event.type === "keydown" && !event.repeat) {
+        spaceActed.current = false;
+      } else if (spaceActed.current) {
+        spaceActed.current = event.type === "keydown";
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+
+    window.addEventListener("keydown", heldSpace, true);
+    window.addEventListener("keyup", heldSpace, true);
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      window.removeEventListener("keydown", heldSpace, true);
+      window.removeEventListener("keyup", heldSpace, true);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, []);
