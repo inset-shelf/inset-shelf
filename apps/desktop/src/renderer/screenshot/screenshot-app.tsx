@@ -639,8 +639,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             // Its detail buttons sit at the field's foot instead.
             addMenuShown={false}
             canSubmitEmpty
-            // The note fills the pane until details come; then it keeps a line and its buttons, and the pane scrolls to the details.
-            className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&_[data-slot=input-group]]:min-h-16 [&_[data-slot=input-group]]:shrink-0"
+            // The note fills the pane until details come; then it keeps a line and its buttons, whole, and the pane scrolls to the details.
+            className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&_[data-slot=input-group]]:min-h-auto [&_[data-slot=input-group]]:shrink-0"
             fieldFooter={
               <DetailButtons
                 onAdd={(field) => {
@@ -658,7 +658,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 shortcuts={view.shortcuts}
               />
             }
-            editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
+            editorClassName="min-h-7 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
             fieldRef={fieldRef}
             footerHint={locked ? NO_CAPTION : undefined}
             onEscape={() => {

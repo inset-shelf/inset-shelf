@@ -13446,6 +13446,14 @@ const cardDetailsLaidOut = async (page: Page): Promise<string | null> =>
 
     const note = group.getBoundingClientRect();
 
+    for (const button of group.querySelectorAll("button")) {
+      const box = button.getBoundingClientRect();
+
+      if (box.top < note.top - 1 || box.bottom > note.bottom + 1) {
+        return `${button.getAttribute("aria-label") ?? "a button"} spills out of the note field`;
+      }
+    }
+
     const fields = [
       ...document.querySelectorAll(
         "textarea[aria-label=Description], input[aria-label^='Step ']"
