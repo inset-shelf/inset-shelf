@@ -164,6 +164,9 @@ export const desktopApp = (app: string | null): string | null =>
   app !== null && isServiceApp(app) ? app : null;
 
 const UUID = "[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}";
+
+/** A Claude Code session's id, as claude.ai/code/session_… names it. */
+const CLAUDE_SESSION = "session_[\\dA-Za-z]{1,64}";
 const NOTION_PATH = "[\\w.~%-]+(?:/[\\w.~%-]+)*/?";
 const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 
@@ -173,6 +176,7 @@ const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
  */
 const APP_LINKS: readonly RegExp[] = [
   new RegExp(`^claude://claude\\.ai/(?:chat|project)/${UUID}$`, "u"),
+  new RegExp(`^claude://claude\\.ai/code/${CLAUDE_SESSION}$`, "u"),
   new RegExp(`^codex://threads/${UUID}$`, "u"),
   new RegExp(`^notion://www\\.notion\\.so/${NOTION_PATH}${NOTION_TAIL}$`, "u"),
   new RegExp(`^t3code://threads/[\\w-]+/${UUID}$`, "u"),
@@ -216,6 +220,12 @@ export const t3Thread = (
 const CLAUDE_PAGE =
   /^https:\/\/claude\.ai\/(?<kind>chat|project)\/(?<id>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/u;
 
+/** A Claude Code session, in the Claude app or at claude.ai/code; a query or fragment (a tab, a scroll place) is not part of it. */
+const CLAUDE_CODE_PAGE = new RegExp(
+  `^https://claude\\.ai/code/(?<session>${CLAUDE_SESSION})/?(?:[?#].*)?$`,
+  "u"
+);
+
 const NOTION_PAGE = new RegExp(
   `^https://(?:www\\.)?notion\\.so/(?<rest>${NOTION_PATH}${NOTION_TAIL})$`,
   "u"
@@ -225,6 +235,9 @@ const NOTION_PAGE = new RegExp(
  * The link that opens an item's page inside the desktop app it came from:
  * Claude's chats and projects, Notion's pages. Null when the app has no such
  * link, or the page is not one it opens; the app is then only brought forward.
+ * A Claude Code session opens at claude://claude.ai/code/session_…, a shape
+ * the Claude app routes like its chats though its help page lists only chats,
+ * projects and new sessions.
  * ChatGPT's threads are looked up by title instead (src/main/codex-threads.ts).
  */
 export const desktopLink = (
@@ -239,6 +252,13 @@ export const desktopLink = (
 
   if (claude !== undefined) {
     return `claude://claude.ai/${claude.kind}/${claude.id}`;
+  }
+
+  const session =
+    app === "Claude" ? CLAUDE_CODE_PAGE.exec(url)?.groups?.session : undefined;
+
+  if (session !== undefined) {
+    return `claude://claude.ai/code/${session}`;
   }
 
   const notion = app === "Notion" ? NOTION_PAGE.exec(url)?.groups : undefined;
@@ -359,7 +379,7 @@ const SERVICE_NAME: Readonly<Record<Service, string>> = {
 /** Suffixes sites add to their page titles, which repeat the site's name. */
 const TITLE_SUFFIX: Readonly<Partial<Record<Service, RegExp>>> = {
   chatgpt: /\s+[-–—|]\s+ChatGPT$/u,
-  claude: /\s+[-–—|]\s+Claude$/u,
+  claude: /\s+[-–—|]\s+Claude(?: Code)?$/u,
   figma: /\s+[-–—]\s+Figma$/u,
   github: /\s+·\s+GitHub$/u,
   linear: /\s+[-–—|]\s+Linear$/u,
@@ -427,8 +447,12 @@ const cleanTitle = (title: string | null, service: Service): string | null => {
   const clean =
     (suffix === undefined ? title : title?.replace(suffix, ""))?.trim() ?? "";
 
-  // A title that only names the site or app says nothing more.
-  return clean === "" || clean === SERVICE_NAME[service] ? null : clean;
+  // A title that only names the site or app (or Claude Code) says nothing more.
+  return clean === "" ||
+    clean === SERVICE_NAME[service] ||
+    (service === "claude" && clean === "Claude Code")
+    ? null
+    : clean;
 };
 
 /** "owner/repo #12" for a pull request or issue, "owner/repo" for the rest of a repository. */
