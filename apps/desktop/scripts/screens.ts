@@ -25782,7 +25782,9 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("Enter");
 
       const focusBack = await page.evaluate(
-        () => !(document.activeElement instanceof HTMLInputElement)
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Pins" &&
+          document.activeElement.tagName === "SECTION"
       );
 
       const stillSelected = await selectedPin(page).count();
@@ -25834,6 +25836,83 @@ const SCENES: readonly Scene[] = [
     name: "drawing-pin-caption-undo",
     page: "drawing",
     platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("1");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+P");
+    },
+    // A pin added after a caption was typed keeps the page's keys: its new caption doesn't take focus, so ⌫ removes it.
+    check: async (page) => {
+      const onPage = await page.evaluate(
+        () => document.activeElement?.tagName === "SECTION"
+      );
+
+      await page.keyboard.press("Backspace");
+
+      const pins = await drawingPins(page).count();
+
+      return onPage && pins === 3
+        ? null
+        : `after ⇧P the page had focus ${onPage}, and ⌫ left ${pins} of 3 pins`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-new-pin",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("2");
+      await page.getByRole("button", { exact: true, name: "Select" }).focus();
+      await page.keyboard.press("Enter");
+    },
+    // Return on a focused tool presses it, as on any button; it doesn't open the selected pin's caption.
+    check: async (page) => {
+      const inCaption = await page.evaluate(
+        () => document.activeElement instanceof HTMLTextAreaElement
+      );
+
+      const pressed = await page
+        .getByRole("button", { exact: true, name: "Select" })
+        .getAttribute("aria-pressed");
+
+      return !inCaption && pressed === "true"
+        ? null
+        : `Return on Select opened a caption ${inCaption}, Select pressed ${pressed}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-toolbar-enter",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+
+      const box = await page.locator("canvas").boundingBox();
+
+      if (box !== null) {
+        await page.mouse.click(box.x + box.width - 40, box.y + 120);
+      }
+    },
+    // A blank page keeps its whole width: its marks stay where they were drawn, so no list may open over them.
+    check: async (page) => {
+      const list = await page
+        .getByRole("complementary", { name: "Pin captions" })
+        .count();
+
+      const pins = await drawingPins(page).count();
+
+      return list === 0 && pins === 1
+        ? null
+        : `a pin on a blank page showed ${list} caption lists and ${pins} pins`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pin-blank-page",
+    page: "drawing",
   },
   {
     act: async (page) => {

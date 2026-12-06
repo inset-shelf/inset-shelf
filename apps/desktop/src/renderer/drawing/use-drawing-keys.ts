@@ -46,6 +46,11 @@ export const REDO_KEYS = isMac ? "⇧⌘Z" : "Ctrl+Y";
 
 export const SAVE_KEYS = isMac ? "⌘↩" : "Ctrl+Enter";
 
+/** A control that answers Return itself. */
+const isControl = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("button, a[href], select, [role='button']") !== null;
+
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
@@ -107,8 +112,9 @@ const selectionKey = (
     return actions.nudge(nudge[0] * step, nudge[1] * step, event.repeat);
   }
 
+  // Only from the page: a focused button, such as a tool, keeps Return to press it.
   if (event.key === "Enter" && !event.shiftKey) {
-    return actions.captionPin();
+    return !isControl(event.target) && actions.captionPin();
   }
 
   return (

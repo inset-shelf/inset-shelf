@@ -48,9 +48,13 @@ const CaptionRow = ({
     }
   });
 
+  // The ↩ this row has already answered: a row that mounts later, for a new pin, never answers an earlier one.
+  const answered = useRef(focusSeq);
+
   // Only a new ↩ moves focus here, not the pin becoming selected: the page keeps its keys until then.
   useEffect(() => {
-    if (focusSeq > 0) {
+    if (focusSeq !== answered.current) {
+      answered.current = focusSeq;
       takeFocus();
     }
   }, [focusSeq]);

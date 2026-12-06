@@ -931,7 +931,8 @@ const Editor = ({
               setSelection(new Set([markIndex]));
             }
           }}
-          pins={captionedPins(marks)}
+          // Beside a picture only: the picture refits to the room left, while a blank page's marks keep their place and would end up under the list.
+          pins={image === null ? [] : captionedPins(marks)}
           selectedMark={onlySelected(selection)}
         />
       </div>
