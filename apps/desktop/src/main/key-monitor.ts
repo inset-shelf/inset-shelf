@@ -65,12 +65,6 @@ const ignore = (): void => undefined;
  * modifier down, the key down and up, the modifier up. Those four events, in that order, are no
  * keys of the user's, so they don't end the watch for the second key; any other key still counts.
  */
-/**
- * Insert as the hook reports the one Inset sends on Windows: 0xEE52 there (measured on Windows 11,
- * issue #167), not UiohookKey.Insert (0x0E52), which a keyboard's own Insert key gives.
- */
-const SENT_INSERT = 0xee_52;
-
 interface Echo {
   /** The codes the hook may report it with. */
   readonly keycodes: readonly number[];
@@ -81,7 +75,8 @@ const copyEcho = (): readonly Echo[] => {
   const [modifier, key]: readonly [readonly number[], readonly number[]] =
     process.platform === "darwin"
       ? [[UiohookKey.Meta], [UiohookKey.C]]
-      : [[UiohookKey.Ctrl], [UiohookKey.Insert, SENT_INSERT]];
+      : // uiohook sends Insert without the extended-key flag, so Windows' hook reports it as the keypad's (measured on Windows 11).
+        [[UiohookKey.Ctrl], [UiohookKey.Insert, UiohookKey.NumpadInsert]];
 
   return [
     { keycodes: modifier, type: "down" },

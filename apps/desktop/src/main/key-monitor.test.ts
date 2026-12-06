@@ -37,6 +37,7 @@ vi.mock("uiohook-napi", () => ({
     Insert: 3666,
     Meta: 3675,
     MetaRight: 3676,
+    NumpadInsert: 0xee_52,
     Shift: 42,
     ShiftRight: 54,
     A: 30,
