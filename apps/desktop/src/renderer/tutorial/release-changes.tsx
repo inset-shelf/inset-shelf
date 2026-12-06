@@ -32,7 +32,11 @@ const changeKey = (kind: ReleaseChangeKind, at: number): string =>
   `${kind}:${String(at)}`;
 
 /** The quiet tag for a change other people asked for. */
-const RequestedByUsers = ({ change }: { readonly change: ShownReleaseChange }) =>
+const RequestedByUsers = ({
+  change,
+}: {
+  readonly change: ShownReleaseChange;
+}) =>
   change.ask?.by === "others" ? (
     <span className="bg-foreground/5 text-muted-foreground ml-1.5 rounded-sm px-1 py-px whitespace-nowrap">
       Requested by users
