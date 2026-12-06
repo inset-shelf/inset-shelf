@@ -99,6 +99,8 @@ export interface QuickCaptureComposerProps {
   readonly aboveField?: ReactNode;
   /** Panel: the "+" menu's "This capture" group. */
   readonly captureItems?: readonly CaptureMenuItem[];
+  /** False where the composer sits in a taller pane (the screenshot card): the note keeps its own height instead of filling it. */
+  readonly fieldFills?: boolean;
   /** Panel: false where another button saves, as the screenshot card's Add to Shelf: one save action. */
   readonly submitShown?: boolean;
   readonly submitLabel?: string;
@@ -473,6 +475,10 @@ const PanelFooter = ({
   </div>
 );
 
+/** The note's box: it fills its column unless told not to, as on the screenshot card. */
+const fieldGroupClass = (fills: boolean | undefined): string =>
+  cn("h-auto min-h-0 flex-col items-stretch", fills !== false && "flex-1");
+
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
@@ -525,6 +531,7 @@ export const QuickCaptureComposer = ({
   className,
   defaultSectionId,
   editorClassName,
+  fieldFills,
   fieldRef,
   allowFeedback,
   aboveField,
@@ -701,7 +708,7 @@ export const QuickCaptureComposer = ({
       <Popover modal={false} open={hash.open}>
         <PopoverAnchor virtualRef={caretAnchor} />
         <InputGroup
-          className="h-auto min-h-0 flex-1 flex-col items-stretch"
+          className={fieldGroupClass(fieldFills)}
           onClick={(event) => {
             focusOnBlankClick(event.target, field);
           }}
