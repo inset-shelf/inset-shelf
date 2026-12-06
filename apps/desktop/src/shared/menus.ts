@@ -127,21 +127,29 @@ const keyOf = (
   return binding === null ? {} : { accelerator: binding };
 };
 
+/** What the shelf's ⋯ shows: Float on Top's state, and whether the app has a menu bar (macOS). */
+export interface ShelfMenuState {
+  readonly floatOnTop: boolean;
+  readonly menuBar: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… where there is no menu bar. */
+  readonly feedbackCount?: number;
+}
+
+/** macOS, with Float on Top off: what the shelf's ⋯ shows by default. */
+const MAC_SHELF_MENU: ShelfMenuState = { floatOnTop: false, menuBar: true };
+
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
- * section, open Settings, open the docs. Without a menu bar (`windowMenu`, on
- * Windows) it also holds what the File, Window and Help menus would: New
- * Window Link, Float on Top and the tutorial. On macOS a window link (+, ⇧⌘L,
- * File) and Keyboard Shortcuts (⌘/, the Help menu, the tray) have their own
- * ways in. Once the user has dragged the shelf (`heldInPlace`), it offers to
- * snap back beside the window in front.
+ * section, Float on Top, open Settings, open the docs. Float on Top is here on
+ * every system and in every icon place, so it is always in one spot. Without
+ * a menu bar (Windows) it also holds what the File and Help menus would: New
+ * Window Link and the tutorial. On macOS a window link (+, ⇧⌘L, File) and
+ * Keyboard Shortcuts (⌘/, the Help menu, the tray) have their own ways in.
+ * Once the user has dragged the shelf (`heldInPlace`), it offers to snap back
+ * beside the window in front.
  */
 export const shelfMenu = (
-  windowMenu: {
-    readonly floatOnTop: boolean;
-    /** Feedback notes waiting to go, shown on Send Feedback…. */
-    readonly feedbackCount?: number;
-  } | null = null,
+  state: ShelfMenuState = MAC_SHELF_MENU,
   keys: ShortcutMap = DEFAULT_KEYS,
   heldInPlace = false
 ): readonly MenuEntry[] => [
@@ -159,7 +167,7 @@ export const shelfMenu = (
     kind: "choice",
     label: "New Section",
   },
-  ...(windowMenu === null
+  ...(state.menuBar
     ? []
     : [
         {
@@ -190,18 +198,14 @@ export const shelfMenu = (
         SEPARATOR,
       ]
     : []),
-  ...(windowMenu === null
-    ? []
-    : [
-        {
-          checked: windowMenu.floatOnTop,
-          choice: { kind: "setFloatOnTop", on: !windowMenu.floatOnTop },
-          enabled: true,
-          kind: "choice",
-          label: "Float on Top",
-        } as const,
-        SEPARATOR,
-      ]),
+  {
+    checked: state.floatOnTop,
+    choice: { kind: "setFloatOnTop", on: !state.floatOnTop },
+    enabled: true,
+    kind: "choice",
+    label: "Float on Top",
+  },
+  SEPARATOR,
   {
     ...keyOf(keys, "settings"),
     choice: { kind: "openSettings" },
@@ -209,7 +213,7 @@ export const shelfMenu = (
     kind: "choice",
     label: "Settings",
   },
-  ...(windowMenu === null
+  ...(state.menuBar
     ? []
     : [
         {
@@ -243,14 +247,14 @@ export const shelfMenu = (
     kind: "choice",
     label: "Help",
   },
-  ...(windowMenu === null
+  ...(state.menuBar
     ? []
     : [
         {
           choice: { kind: "sendFeedback" },
           enabled: true,
           kind: "choice",
-          label: sendFeedbackLabel(windowMenu.feedbackCount ?? 0),
+          label: sendFeedbackLabel(state.feedbackCount ?? 0),
         } as const,
       ]),
 ];
@@ -371,6 +375,35 @@ const copyDetails = (
       ]
     : [];
 
+/**
+ * Copy in an item's menu. Plain Copy alone where the item has no other
+ * format; else one Copy entry whose list starts with plain Copy, then each
+ * format the item has, so the menu stays short to scan.
+ */
+const copy = (
+  item: ShelfItem,
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[]
+): MenuEntry => {
+  const plain: MenuEntry = {
+    accelerator: "CommandOrControl+C",
+    choice: { id: item.id, kind: "copy" },
+    enabled: true,
+    kind: "choice",
+    label: "Copy",
+  };
+
+  const formats = [
+    ...copyDetails(item, keys, editors),
+    ...copyWithLink(item),
+    ...copySource(item),
+  ];
+
+  return formats.length === 0
+    ? plain
+    : { entries: [plain, ...formats], kind: "group", label: "Copy" };
+};
+
 /** What ⌘O on an item from `app` says it does: a code file opens in its editor or is shown in its folder. */
 const openLabel = (
   item: ShelfItem,
@@ -442,16 +475,7 @@ export const itemMenu = (
   /** Whether main looks up a ChatGPT thread by its title: the setting, off until the user turns it on. */
   chatLookups = false
 ): readonly MenuEntry[] => [
-  {
-    accelerator: "CommandOrControl+C",
-    choice: { id: item.id, kind: "copy" },
-    enabled: true,
-    kind: "choice",
-    label: "Copy",
-  },
-  ...copyDetails(item, keys, editors),
-  ...copyWithLink(item),
-  ...copySource(item),
+  copy(item, keys, editors),
   SEPARATOR,
   ...(place === "details"
     ? []
@@ -682,10 +706,25 @@ export const shelfMenuKeys = (keys: ShortcutMap): readonly MenuKey[] =>
     return accelerator === null ? [] : [{ accelerator, choice }];
   });
 
+/** The entries that show a key, those inside a group such as Copy's list included. */
+const shownKeys = (entries: readonly MenuEntry[]): readonly MenuKey[] =>
+  entries.flatMap((entry): readonly MenuKey[] => {
+    if (entry.kind === "group") {
+      return shownKeys(entry.entries);
+    }
+
+    return entry.kind === "choice" &&
+      entry.enabled &&
+      entry.accelerator !== undefined
+      ? [{ accelerator: entry.accelerator, choice: entry.choice }]
+      : [];
+  });
+
 /**
  * The choice a key press runs while a menu is open: the entry that shows
  * that key, for the item the menu belongs to, whichever entry is
- * highlighted, or else one of the menu's unseen `keys`. A held key acts once.
+ * highlighted and whether or not its group is open, or else one of the
+ * menu's unseen `keys`. A held key acts once.
  */
 export const menuChoiceForKey = (
   entries: readonly MenuEntry[],
@@ -697,14 +736,8 @@ export const menuChoiceForKey = (
     return null;
   }
 
-  const shown = entries.flatMap((entry) =>
-    entry.kind === "choice" && entry.enabled && entry.accelerator !== undefined
-      ? [{ accelerator: entry.accelerator, choice: entry.choice }]
-      : []
-  );
-
   return (
-    [...shown, ...keys].find((key) =>
+    [...shownKeys(entries), ...keys].find((key) =>
       pressesAccelerator(press, key.accelerator, mac)
     )?.choice ?? null
   );

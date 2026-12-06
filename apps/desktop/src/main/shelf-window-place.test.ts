@@ -17,7 +17,10 @@ interface FakeState {
   /** Windows can land a placed window a pixel off where it was asked to go. */
   rounding: number;
   workArea: Bounds;
-  window: { readonly emit: (name: string) => void } | null;
+  window: {
+    readonly emit: (name: string) => void;
+    readonly minimize: () => void;
+  } | null;
 }
 
 const fake = vi.hoisted(() => {
@@ -41,6 +44,11 @@ vi.mock("electron", () => {
     };
 
     private visible = false;
+
+    private minimized = false;
+
+    /** Where the window was before Windows parked it off screen to minimize it. */
+    private beforeMinimize: Bounds | null = null;
 
     constructor(options: Partial<Bounds>) {
       super();
@@ -92,6 +100,25 @@ vi.mock("electron", () => {
 
     isVisible(): boolean {
       return this.visible;
+    }
+
+    isMinimized(): boolean {
+      return this.minimized;
+    }
+
+    /** Windows parks a minimized window at -32000 and says it moved. */
+    minimize(): void {
+      this.minimized = true;
+      this.beforeMinimize = this.state.bounds;
+      this.state.bounds = { ...this.state.bounds, x: -32_000, y: -32_000 };
+      this.emit("moved");
+      this.emit("minimize");
+    }
+
+    restore(): void {
+      this.minimized = false;
+      this.state.bounds = this.beforeMinimize ?? this.state.bounds;
+      this.emit("restore");
     }
 
     on(name: string, listener: () => void): void {
@@ -229,6 +256,19 @@ describe.each(PLATFORMS)("the shelf on %s", (_name, platform, rounding) => {
     drag(40, 60);
 
     expect(shelf.isHeld()).toBeFalsy();
+  });
+
+  it("does not take the move to minimize it for a drag", async () => {
+    const { held, shelf } = await shelfOn(platform, rounding);
+
+    shelf.show(editor);
+    const docked = shelf.bounds();
+    fake.window?.minimize();
+    shelf.show(editor);
+
+    expect(shelf.isHeld()).toBeFalsy();
+    expect(held).toStrictEqual([]);
+    expect(shelf.bounds()).toStrictEqual(docked);
   });
 
   it("brings a shelf left on a screen that is gone back onto the one there is", async () => {
