@@ -599,6 +599,11 @@ export interface CaptureView {
   readonly draft?: CaptureDraft;
   /** Why the window came back, as after a screenshot that could not be saved. */
   readonly error?: string;
+  /**
+   * Opened by "Write a note on the last capture" on the item the capture keys just saved, named as
+   * "Saved to Inbox": Save adds the note and details to it.
+   */
+  readonly editing?: string;
 }
 
 export type CaptureSubmitResult =

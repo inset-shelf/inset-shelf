@@ -34,6 +34,8 @@ export type PillBody =
       readonly seq: number;
       readonly title: string;
       readonly tone: NoticeTone;
+      /** Quiet words after the title: what a key does now, as the receipt's "⇧ ⇧ add a note". */
+      readonly hint?: string;
     }
   | {
       readonly kind: "recall";
@@ -54,6 +56,9 @@ interface Notice {
   readonly tone: NoticeTone;
   /** The item a click opens the shelf at. */
   readonly item: ItemId | null;
+  /** How long it stays, when not NOTICE_MS: the capture receipt (src/shared/second-press.ts). */
+  readonly ms?: number;
+  readonly hint?: string;
 }
 
 export type Shown =
@@ -85,6 +90,10 @@ export type PillEvent =
       readonly tone: NoticeTone;
       /** What it says was saved: a click opens the shelf at that item. */
       readonly item?: ItemId | null;
+      /** How long it stays, when not NOTICE_MS. */
+      readonly ms?: number;
+      /** Quiet words after the title. */
+      readonly hint?: string;
     }
   | { readonly type: "hover"; readonly on: boolean }
   | { readonly type: "timeout"; readonly seq: number }
@@ -215,9 +224,18 @@ const showNotice = (state: PillState, notice: Notice): PillStep => {
       {
         at: "pointer",
         type: "show",
-        view: { kind: "notice", seq, title: notice.title, tone: notice.tone },
+        view:
+          notice.hint === undefined
+            ? { kind: "notice", seq, title: notice.title, tone: notice.tone }
+            : {
+                hint: notice.hint,
+                kind: "notice",
+                seq,
+                title: notice.title,
+                tone: notice.tone,
+              },
       },
-      { ms: NOTICE_MS, seq, type: "timer" },
+      { ms: notice.ms ?? NOTICE_MS, seq, type: "timer" },
     ],
     state: { seq, shown: { ...notice, hovered: false, kind: "notice" } },
   };
@@ -280,12 +298,20 @@ const HANDLERS: Handlers = {
     };
   },
 
-  notified: (state, event) =>
-    arrived(state, {
+  notified: (state, event) => {
+    const notice: Notice = {
       item: event.item ?? null,
       title: event.title,
       tone: event.tone,
-    }),
+    };
+
+    const timed = event.ms === undefined ? notice : { ...notice, ms: event.ms };
+
+    return arrived(
+      state,
+      event.hint === undefined ? timed : { ...timed, hint: event.hint }
+    );
+  },
 
   dismissed: (state, event) =>
     isCurrent(state, event.seq) && state.shown.kind === "recall"

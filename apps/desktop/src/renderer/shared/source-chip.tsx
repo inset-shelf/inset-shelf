@@ -17,21 +17,26 @@ export const SourceChip = ({
   onRemove,
 }: {
   readonly label: string;
-  readonly onRemove: () => void;
+  /** Absent on an item already saved, whose source stays. */
+  readonly onRemove?: () => void;
 }) => (
   <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md pl-1.5 text-xs font-medium">
     <HugeiconsIcon className="size-3 shrink-0" icon={AppWindowMacIcon} />
     <span className="sr-only">Saved with its source, </span>
     <Truncated text={label} tooltip={`Saved with its source, ${label}`} />
-    <InputGroupButton
-      aria-label={`Save without ${label}`}
-      className="size-5 shrink-0"
-      onClick={onRemove}
-      size="icon-xs"
-      title={tooltipText(`Save without ${label}`)}
-    >
-      <HugeiconsIcon className="size-3" icon={Cancel01Icon} />
-    </InputGroupButton>
+    {onRemove === undefined ? (
+      <span className="w-1.5 shrink-0" />
+    ) : (
+      <InputGroupButton
+        aria-label={`Save without ${label}`}
+        className="size-5 shrink-0"
+        onClick={onRemove}
+        size="icon-xs"
+        title={tooltipText(`Save without ${label}`)}
+      >
+        <HugeiconsIcon className="size-3" icon={Cancel01Icon} />
+      </InputGroupButton>
+    )}
   </span>
 );
 
@@ -43,9 +48,12 @@ export const SourceChip = ({
 export const useSourceChip = ({
   onRemoved,
   keepAtFirst,
+  removable = true,
   selection,
   source,
 }: {
+  /** False on an item already saved: its source stays. */
+  readonly removable?: boolean;
   /** Its source stands in when the view names none. */
   readonly selection?: CaptureSelection | null;
   readonly onRemoved: () => void;
@@ -64,10 +72,14 @@ export const useSourceChip = ({
     chip: shown ? (
       <SourceChip
         label={label}
-        onRemove={() => {
-          setKeep(false);
-          onRemoved();
-        }}
+        onRemove={
+          removable
+            ? () => {
+                setKeep(false);
+                onRemoved();
+              }
+            : undefined
+        }
       />
     ) : null,
     keep,

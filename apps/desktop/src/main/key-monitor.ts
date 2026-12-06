@@ -1,7 +1,12 @@
 import { setTimeout as wait } from "node:timers/promises";
 
-import { INITIAL_TAP_STATES, stepTaps } from "@shared/double-tap";
+import {
+  INITIAL_TAP_STATE,
+  INITIAL_TAP_STATES,
+  stepTaps,
+} from "@shared/double-tap";
 import type { TapModifier } from "@shared/double-tap";
+import { armLoneTap, DISARMED_LONE_TAP, stepLoneTap } from "@shared/lone-tap";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 
 /** Input seen anywhere, by kind only: a pointer button let go, a key held with Cmd, Ctrl or Alt, or another key. */
@@ -12,6 +17,18 @@ export interface KeyMonitor {
   readonly onActivity: (listener: (kind: InputKind) => void) => void;
   /** The double taps to answer, by modifier; the rest are ignored. */
   readonly setTaps: (taps: ReadonlyMap<TapModifier, () => void> | null) => void;
+  /**
+   * The single tap that writes a note on the last capture (src/shared/lone-tap.ts), or none. It is
+   * watched for as the very next key once a double tap fired, or once `armSecondKey` is called.
+   */
+  readonly setSecondKey: (
+    modifier: TapModifier | null,
+    onTap: () => void
+  ) => void;
+  /** Watches for the second key from now: the capture keys were a combination, not a tap. */
+  readonly armSecondKey: () => void;
+  /** Stops watching: the receipt went, or the capture saved nothing. */
+  readonly disarmSecondKey: () => void;
   readonly start: () => boolean;
   /** Sends Cmd+C (Ctrl+Insert on Windows) to the app in front. */
   readonly copy: () => void;
@@ -43,6 +60,20 @@ const MODIFIER_CODES = new Map<number, string>([
 
 const ignore = (): void => undefined;
 
+/**
+ * The keys of the copy Inset sends (Cmd+C, or Ctrl+Insert on Windows): the hook sees them too, a
+ * moment after. They are no key of the user's, so they don't end the watch for the second key.
+ */
+const COPY_KEYS: ReadonlySet<number> = new Set([
+  UiohookKey.Meta,
+  UiohookKey.C,
+  UiohookKey.Ctrl,
+  UiohookKey.Insert,
+]);
+
+/** How long after sending a copy its keys may still reach the hook. */
+const COPY_ECHO_MS = 300;
+
 /** Polls the held keys while waiting for their release. */
 const RELEASE_POLL_MS = 15;
 
@@ -54,6 +85,10 @@ export const createKeyMonitor = (): KeyMonitor => {
   let states = INITIAL_TAP_STATES;
   let running = false;
   let taps: ReadonlyMap<TapModifier, () => void> | null = null;
+  let secondKey: TapModifier | null = null;
+  let onSecondKey: () => void = ignore;
+  let lone = DISARMED_LONE_TAP;
+  let copiedAt = Number.NEGATIVE_INFINITY;
   const held = new Set<number>();
   let onActivity: (kind: InputKind) => void = ignore;
 
@@ -65,15 +100,33 @@ export const createKeyMonitor = (): KeyMonitor => {
       held.delete(event.keycode);
     }
 
-    const step = stepTaps(states, {
-      at: Date.now(),
-      code: MODIFIER_CODES.get(event.keycode) ?? "other",
-      type,
-    });
+    const at = Date.now();
+    const code = MODIFIER_CODES.get(event.keycode) ?? "other";
+    const echo = COPY_KEYS.has(event.keycode) && at - copiedAt < COPY_ECHO_MS;
+
+    const second = echo
+      ? { fired: null, state: lone }
+      : stepLoneTap(lone, { at, code, type });
+
+    lone = second.state;
+
+    const step = stepTaps(states, { at, code, type });
 
     ({ states } = step);
 
+    if (second.fired !== null) {
+      // The tap that wrote a note can't also be the first of a new double tap: Shift ×3 is save and write.
+      states = { ...states, [second.fired]: INITIAL_TAP_STATE };
+      onSecondKey();
+
+      return;
+    }
+
     if (step.fired !== null) {
+      if (secondKey !== null) {
+        lone = armLoneTap(secondKey);
+      }
+
       (taps?.get(step.fired) ?? ignore)();
     }
   };
@@ -93,7 +146,22 @@ export const createKeyMonitor = (): KeyMonitor => {
     onActivity: (listener) => {
       onActivity = listener;
     },
+    armSecondKey: () => {
+      if (secondKey !== null) {
+        lone = armLoneTap(secondKey);
+      }
+    },
+    disarmSecondKey: () => {
+      lone = DISARMED_LONE_TAP;
+    },
+    setSecondKey: (modifier, onTap) => {
+      secondKey = modifier;
+      onSecondKey = onTap;
+      lone = DISARMED_LONE_TAP;
+    },
     copy: () => {
+      copiedAt = Date.now();
+
       // Windows' other copy shortcut: Ctrl+C would stop a program running in a terminal.
       if (process.platform === "darwin") {
         uIOhook.keyTap(UiohookKey.C, [UiohookKey.Meta]);

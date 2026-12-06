@@ -62,6 +62,7 @@ import {
   resetShortcut,
   resolveShortcuts,
   SHORTCUTS,
+  loneTapOf,
   tapOf,
 } from "@shared/keybindings";
 import type {
@@ -72,6 +73,7 @@ import type {
 } from "@shared/keybindings";
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
+import { RECEIPT_MS, receiptHint } from "@shared/second-press";
 import { effectiveUpdateChannel } from "@shared/settings";
 import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
 import {
@@ -83,6 +85,7 @@ import {
   resolveSectionId,
   SectionIdSchema,
   sectionNamed,
+  STEPS_MAX,
   TEXT_MAX,
   itemText,
   WINDOWS_MAX,
@@ -1958,9 +1961,29 @@ const start = async (): Promise<void> => {
     readonly fromStash: boolean;
     readonly draft: CaptureDraft | undefined;
     readonly error: string | undefined;
+    /** The item the receipt named, which this capture's Save adds to instead of making a new one. */
+    readonly editing?: ItemId | undefined;
   } | null = null;
 
+  // The item the stashed draft adds to, so a draft put aside for a screenshot or a drawing comes back to it.
+  let stashedEditing: ItemId | undefined;
+
   let captureSeq = 0;
+
+  /**
+   * The receipt (issue #167, direction D): the selection the capture keys saved at once, which
+   * "Write a note on the last capture" opens Quick Capture on until `until`.
+   */
+  let receipt: {
+    readonly id: ItemId;
+    readonly until: number;
+    readonly selection: CapturedSelection;
+    readonly source: ItemContext | null;
+    readonly frontId: number | null;
+  } | null = null;
+
+  // The second key came before the save it writes on was done: Quick Capture opens on it as it lands.
+  let writeAsked = false;
 
   // The draft an attach, drawing, link or screenshot hid; the next open with no new selection brings it back.
   let captureStash: CaptureStash<
@@ -1996,7 +2019,7 @@ const start = async (): Promise<void> => {
         : [{ ...found, window: { ...found.window, description } }];
     });
 
-  const captureViewFor = (
+  const newCaptureView = (
     state: NonNullable<typeof pendingCapture>
   ): CaptureView => ({
     ...captureSections(),
@@ -2017,6 +2040,20 @@ const start = async (): Promise<void> => {
       thumbUrl,
     })),
   });
+
+  /** The view, naming the saved item when "Write a note on the last capture" opened it. */
+  const captureViewFor = (
+    state: NonNullable<typeof pendingCapture>
+  ): CaptureView => {
+    const view = newCaptureView(state);
+
+    const edited =
+      state.editing === undefined ? undefined : controller.item(state.editing);
+
+    return edited === undefined
+      ? view
+      : { ...view, editing: `Saved to ${sectionNameFor(edited.sectionId)}` };
+  };
 
   /** A new selection opens on its own; with none, the stashed draft comes back (and its section with it). */
   const openCapture = (
@@ -2048,6 +2085,7 @@ const start = async (): Promise<void> => {
       // A stashed draft keeps where it was written, or that its chip was removed.
       source: stash?.source === undefined ? origin.source : stash.source,
       windows: stash?.windows ?? [],
+      editing: stash === null ? undefined : stashedEditing,
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
@@ -2070,6 +2108,10 @@ const start = async (): Promise<void> => {
       source: pendingCapture.source,
       windows: keptWindows(pendingCapture.windows, draft.windows),
     });
+
+    if (captureStash !== before) {
+      stashedEditing = pendingCapture.editing;
+    }
 
     return captureStash !== null && captureStash !== before;
   };
@@ -2586,6 +2628,190 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /** "Write a note on the last capture", or null while it has no keys: then the capture keys work as they always did. */
+  const writeKey = (): string | null => currentShortcuts().writeOnCapture;
+
+  // A key combination as the second key works only while the receipt shows: registered then, let go after.
+  let writeComboHeld: string | null = null;
+
+  const releaseWriteCombo = (): void => {
+    if (writeComboHeld !== null) {
+      globalShortcut.unregister(writeComboHeld);
+      writeComboHeld = null;
+    }
+  };
+
+  /** The receipt went, or was used: the second key does nothing any more. */
+  const endReceipt = (): void => {
+    receipt = null;
+    keyMonitor.disarmSecondKey();
+    releaseWriteCombo();
+  };
+
+  /**
+   * The receipt beside the pointer, which never takes the keyboard: where the selection went, and
+   * the second key, as "⇧ Add note". The key works until it goes.
+   */
+  const showReceipt = (
+    id: ItemId,
+    saved: Omit<NonNullable<typeof receipt>, "id" | "until">,
+    key: string
+  ): void => {
+    releaseWriteCombo();
+
+    const until = Date.now() + RECEIPT_MS;
+
+    receipt = { ...saved, id, until };
+
+    if (loneTapOf(key) === null) {
+      try {
+        // oxlint-disable-next-line no-use-before-define -- the receipt is shown only once setup is done.
+        if (globalShortcut.register(key, onSecondKey)) {
+          writeComboHeld = key;
+        }
+      } catch {
+        // Another app holds the keys: the receipt still says what was saved.
+      }
+    }
+
+    setTimeout(() => {
+      if (receipt?.until === until) {
+        endReceipt();
+      }
+    }, RECEIPT_MS);
+
+    void (async () => {
+      const written = await withinWait(
+        controller.persisted(controller.snapshot().rev),
+        setTimer
+      );
+
+      if (!written.ok) {
+        // Not on disk: the shelf marks it and offers Retry; the notice says why, and no key offers to write on it.
+        endReceipt();
+        toast.send({
+          title: written.message,
+          tone: "failed",
+          type: "notified",
+        });
+
+        return;
+      }
+
+      if (receipt?.until !== until) {
+        return;
+      }
+
+      toast.send({
+        hint: receiptHint(bindingText(key, isMac)),
+        item: id,
+        ms: Math.max(0, until - Date.now()),
+        title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
+        tone: "done",
+        type: "notified",
+      });
+      e2eLog("receiptShown", { itemId: id });
+    })();
+  };
+
+  /** The second key, while the receipt shows: Quick Capture opens with the keyboard on what it saved. */
+  const editSaved = async (): Promise<void> => {
+    const saved = receipt;
+
+    endReceipt();
+
+    if (saved === null || controller.item(saved.id) === undefined) {
+      openCapture(null);
+
+      return;
+    }
+
+    // An open draft is never replaced: it waits in the stash, or stays when the page doesn't answer.
+    if (!(await stashOpenDraft())) {
+      captureWindow.focus();
+
+      return;
+    }
+
+    captureSeq += 1;
+    pendingCapture = {
+      draft: undefined,
+      editing: saved.id,
+      error: undefined,
+      fromStash: false,
+      frontId: saved.frontId,
+      selection: saved.selection,
+      seq: captureSeq,
+      source: saved.source,
+      windows: [],
+    };
+
+    captureWindow.show(captureViewFor(pendingCapture));
+    e2eLog("captureShown", { line: undefined });
+  };
+
+  /** "Write a note on the last capture" was pressed: on the receipt's item, or on the save still under way. */
+  const onSecondKey = (): void => {
+    if (receipt !== null && Date.now() < receipt.until) {
+      void editSaved();
+    } else {
+      writeAsked = true;
+    }
+  };
+
+  /**
+   * With "Write a note on the last capture" set: the selection saved as Quick Capture's Save would,
+   * with its source, and no window opened, beside an open capture if there is one. A save that
+   * fails opens Quick Capture on the selection, as without the setting, and says so.
+   */
+  const saveAtOnce = (
+    selection: CapturedSelection,
+    origin: CaptureOrigin,
+    key: string
+  ): void => {
+    const sectionId = noteSectionId(null);
+
+    const id = addSelection({
+      context: origin.source,
+      details: {},
+      linked: [],
+      sectionId,
+      selection,
+      text: "",
+    });
+
+    if (id === null) {
+      openCapture(
+        selection,
+        "The selection couldn’t be saved at once. Save it here.",
+        origin
+      );
+
+      return;
+    }
+
+    tutorial.complete(SHELF_TASK_IDS.doubleShift);
+    e2eLog("itemAdded", { attachments: 0, itemId: id, via: "selection" });
+
+    if (shelf.isVisible()) {
+      controller.focus(id);
+    }
+
+    const saved = {
+      frontId: origin.frontId,
+      selection,
+      source: origin.source,
+    };
+
+    showReceipt(id, saved, key);
+
+    // Shift ×3 typed faster than the save: the note opens as it lands.
+    if (writeAsked) {
+      writeAsked = false;
+      void editSaved();
+    }
+  };
+
   const onDoubleTap = async (): Promise<void> => {
     e2eLog("doubleTap");
 
@@ -2718,6 +2944,18 @@ const start = async (): Promise<void> => {
       warn(null);
 
       const tapOrigin = await origin();
+      const key = writeKey();
+
+      // "Write a note on the last capture" set (#167, direction D): saved at once, with a receipt that leaves the keyboard alone.
+      if (key !== null) {
+        saveAtOnce(
+          { context: tapOrigin.source, html: result.html, text: result.text },
+          tapOrigin,
+          key
+        );
+
+        return;
+      }
 
       if (!(await stashOpenDraft())) {
         // The open capture keeps its draft; it comes forward instead of being replaced.
@@ -2737,7 +2975,19 @@ const start = async (): Promise<void> => {
       );
     } finally {
       capturingSelection = false;
+
+      // Nothing saved at once: the second key has nothing to write on.
+      if (receipt === null) {
+        keyMonitor.disarmSecondKey();
+      }
     }
+  };
+
+  /** The second key, as the key monitor watches for it: a single tap of a modifier; a combination is registered with the receipt. */
+  const syncSecondKey = (): void => {
+    const key = writeKey();
+
+    keyMonitor.setSecondKey(key === null ? null : loneTapOf(key), onSecondKey);
   };
 
   /**
@@ -2763,9 +3013,15 @@ const start = async (): Promise<void> => {
       captureSelection: (fired) => {
         e2eLog("captureKeys");
 
+        // A new capture: a second key pressed after the last one's receipt went counts for nothing.
+        writeAsked = false;
+        keyMonitor.armSecondKey();
+
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
         if (setup.catchCapture(fired)) {
           // Practice on setup's capture keys page: nothing is copied or saved.
+          keyMonitor.disarmSecondKey();
+
           return;
         }
 
@@ -2792,6 +3048,7 @@ const start = async (): Promise<void> => {
   globalKeyState.unavailable = globalKeys.unavailable;
 
   globalKeys.apply(currentShortcuts());
+  syncSecondKey();
 
   const shortcutsView = (): ShortcutsView => ({
     keys: currentShortcuts(),
@@ -2851,6 +3108,7 @@ const start = async (): Promise<void> => {
     }
 
     globalKeys.apply(currentShortcuts());
+    syncSecondKey();
     shortcutsChanged();
     e2eLog("shortcutsChanged", { keys: currentShortcuts() });
 
@@ -4794,6 +5052,145 @@ const start = async (): Promise<void> => {
     return { ok: true };
   };
 
+  /** A kept selection as a new item, the typed note its description: Quick Capture's Save, and a prototype's save at once. */
+  const addSelection = ({
+    context,
+    details: { description, due, keepBullets, steps },
+    linked,
+    sectionId,
+    selection,
+    text,
+  }: {
+    readonly context: ItemContext | null;
+    readonly details: CaptureDetails;
+    readonly linked: readonly WindowRef[];
+    readonly sectionId: SectionId;
+    readonly selection: CapturedSelection;
+    readonly text: string;
+  }): ItemId | null => {
+    // The typed note is the description here; its checklist lines still become steps.
+    const typed = noteSteps(
+      text,
+      { keepBullets, steps },
+      { needsWords: false }
+    );
+
+    const id = controller.apply({
+      context,
+      description: mergeDescription(typed.text, description ?? ""),
+      html: selection.html,
+      sectionId,
+      text: selection.text,
+      type: "addText",
+      via: "selection",
+    });
+
+    attachLinked(id, linked);
+
+    // The explicit Description already went into the merged one.
+    if (id !== null) {
+      for (const op of detailOps(id, { due, steps }, randomUUID, typed.steps)) {
+        controller.apply(op);
+      }
+    }
+
+    return id;
+  };
+
+  /**
+   * Quick Capture opened on what the receipt named adds to it: the note
+   * joins its description, steps follow its own, and Due, a picked section, pictures and windows apply to
+   * it. Null when the item is gone: the capture then saves as a new one.
+   */
+  const editCapture = async (
+    id: ItemId,
+    {
+      details: { description, due, keepBullets, steps },
+      linked,
+      section,
+      text,
+      waiting,
+    }: {
+      readonly details: CaptureDetails;
+      readonly linked: readonly WindowRef[];
+      readonly section: NoteSection | null;
+      readonly text: string;
+      readonly waiting: readonly string[];
+    }
+  ): Promise<CaptureSubmitResult | null> => {
+    const item = controller.item(id);
+
+    if (item === undefined) {
+      return null;
+    }
+
+    const typed = noteSteps(
+      text,
+      { keepBullets, steps },
+      { needsWords: false }
+    );
+
+    const added = mergeDescription(typed.text, description ?? "");
+
+    if (added !== "") {
+      controller.apply({
+        description: mergeDescription(item.description, added),
+        id,
+        type: "setDescription",
+      });
+    }
+
+    const newSteps = detailOps(id, { steps }, randomUUID, typed.steps).flatMap(
+      (op) => (op.type === "setSteps" ? op.steps : [])
+    );
+
+    if (newSteps.length > 0) {
+      controller.apply({
+        id,
+        steps: [...item.steps, ...newSteps].slice(0, STEPS_MAX),
+        type: "setSteps",
+      });
+    }
+
+    if (due !== undefined && due !== null) {
+      controller.apply({ due, id, type: "setDue" });
+    }
+
+    if (section !== null) {
+      const sectionId = noteSectionId(section);
+
+      if (sectionId !== item.sectionId) {
+        controller.apply({ id, sectionId, type: "moveItem" });
+      }
+    }
+
+    attachLinked(id, linked);
+
+    const shots = captureShots.take(waiting);
+
+    endCapture();
+    captureWindow.hide({ returnFocus: true });
+
+    const attached: Attachment[] = [];
+
+    for (const shot of shots.slice(0, ATTACHMENTS_MAX)) {
+      // oxlint-disable-next-line no-await-in-loop -- one write at a time, in the order taken.
+      attached.push(await storeShot(shot));
+    }
+
+    if (attached.length > 0) {
+      controller.apply({ attachments: attached, id, type: "attach" });
+    }
+
+    if (shelf.isVisible()) {
+      controller.focus(id);
+    } else {
+      noticeCaptured(id, "Added to the saved item");
+    }
+
+    return { ok: true };
+  };
+
   const submitCapture = async ({
     attachments: waiting = [],
     description,
@@ -4823,41 +5220,33 @@ const start = async (): Promise<void> => {
       ({ window }) => window
     );
 
-    if (pendingCapture.selection !== null && keepSelection) {
-      const { selection } = pendingCapture;
-      const sectionId = noteSectionId(section);
-
-      // The typed note is the description here; its checklist lines still become steps.
-      const typed = noteSteps(
+    // Opened by the second key: Save adds to the item the receipt named, while it is still on the shelf.
+    if (pendingCapture.editing !== undefined) {
+      const edited = await editCapture(pendingCapture.editing, {
+        details: { description, due, keepBullets, steps },
+        linked,
+        section,
         text,
-        { keepBullets, steps },
-        { needsWords: false }
-      );
-
-      const id = controller.apply({
-        // The chip's ✕ saves the selection without where it came from, also when it was removed before a screenshot.
-        context: keepSource ? pendingCapture.source : null,
-        description: mergeDescription(typed.text, description ?? ""),
-        html: selection.html,
-        sectionId,
-        text: selection.text,
-        type: "addText",
-        via: "selection",
+        waiting,
       });
 
-      attachLinked(id, linked);
-
-      // The explicit Description already went into the merged one.
-      if (id !== null) {
-        for (const op of detailOps(
-          id,
-          { due, steps },
-          randomUUID,
-          typed.steps
-        )) {
-          controller.apply(op);
-        }
+      if (edited !== null) {
+        return edited;
       }
+    }
+
+    if (pendingCapture.selection !== null && keepSelection) {
+      const sectionId = noteSectionId(section);
+
+      const id = addSelection({
+        // The chip's ✕ saves the selection without where it came from, also when it was removed before a screenshot.
+        context: keepSource ? pendingCapture.source : null,
+        details: { description, due, keepBullets, steps },
+        linked,
+        sectionId,
+        selection: pendingCapture.selection,
+        text,
+      });
 
       const shots = captureShots.take(waiting);
 

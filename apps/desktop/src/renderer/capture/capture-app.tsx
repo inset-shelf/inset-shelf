@@ -1,4 +1,7 @@
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { noteStepRoom } from "@shared/capture-details";
@@ -64,6 +67,19 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
 };
 
+/** Opened by "Write a note on the last capture": where the selection was saved, which Save adds to. */
+const SavedLine = ({ editing }: { readonly editing: string | undefined }) =>
+  editing === undefined ? null : (
+    <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+      <HugeiconsIcon
+        className="shrink-0"
+        icon={CheckmarkCircle02Icon}
+        size={12}
+      />
+      {editing}
+    </p>
+  );
+
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
@@ -98,6 +114,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       fieldRef.current?.focus();
     },
     keepAtFirst: view.draft?.keepSource ?? true,
+    // Opened on a saved item: its words and source stay as they are.
+    removable: view.editing === undefined,
     selection: view.selection,
     source: view.source,
   });
@@ -403,6 +421,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       open
       ref={panelRef}
     >
+      <SavedLine editing={view.editing} />
+
       {selectionVisible && view.selection !== null ? (
         <div className="bg-muted/70 border-pin flex items-start gap-2 rounded-lg border-l-2 px-2.5 py-2">
           <div className="min-w-0 flex-1">
@@ -410,19 +430,21 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               {view.selection.text}
             </p>
           </div>
-          <Button
-            aria-label="Remove captured text"
-            className="shrink-0"
-            onClick={() => {
-              setKeepSelection(false);
-              fieldRef.current?.focus();
-            }}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} />
-          </Button>
+          {view.editing === undefined ? (
+            <Button
+              aria-label="Remove captured text"
+              className="shrink-0"
+              onClick={() => {
+                setKeepSelection(false);
+                fieldRef.current?.focus();
+              }}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} />
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

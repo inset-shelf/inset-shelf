@@ -68,6 +68,11 @@ const Notice = ({ view }: { readonly view: NoticeView }) => {
     >
       <NoticeIcon failed={failed} />
       <span className={failed ? "line-clamp-2" : "truncate"}>{view.title}</span>
+      {view.hint === undefined ? null : (
+        <span className="text-muted-foreground shrink-0 font-normal">
+          {view.hint}
+        </span>
+      )}
       <HugeiconsIcon
         className={cn(NOTICE_ICON_CLASS, "text-muted-foreground -mr-1")}
         icon={ArrowRight01Icon}
