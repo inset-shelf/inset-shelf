@@ -845,7 +845,9 @@ if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
       dismiss: logged("dismiss", nothing),
+      editPicture: logged("editPicture", nothing),
       fitHeight: nothing,
+      fitWide: logged("fitWide", nothing),
       getView: resolved(data.view),
       menuOpen: nothing,
       on,

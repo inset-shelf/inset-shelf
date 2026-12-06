@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createPendingShots } from "./pending-shots";
+import { createPendingShots, shotBase, shotEdit } from "./pending-shots";
 import type { PendingShot } from "./pending-shots";
 
 const shot = (id: string): PendingShot<string> => ({
@@ -47,5 +47,31 @@ describe(createPendingShots, () => {
     shots.drop(["b"]);
 
     expect(shots.size()).toBe(0);
+  });
+});
+
+describe(shotEdit, () => {
+  const line = {
+    color: "red",
+    from: { x: 0, y: 0 },
+    kind: "line",
+    to: { x: 4, y: 4 },
+    width: 3,
+  } as const;
+
+  it("keeps the picture as taken under the marks, however often it is edited", () => {
+    const first = shotEdit(shot("a"), [line], []);
+
+    expect(first?.base).toBe("image a");
+
+    const drawn = { ...shot("a"), edit: first, image: "drawn a" };
+
+    expect(shotEdit(drawn, [line], [{ x: 1, y: 1 }])?.base).toBe("image a");
+    expect(shotBase(drawn)).toBe("image a");
+  });
+
+  it("drops the edit once no mark or pin is left", () => {
+    expect(shotEdit(shot("a"), [], [])).toBeUndefined();
+    expect(shotBase(shot("a"))).toBe("image a");
   });
 });

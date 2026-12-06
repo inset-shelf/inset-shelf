@@ -1,10 +1,27 @@
 import type { ComposerAttachment } from "@shared/contracts";
+import type { StrokeMark } from "@shared/drawing-scene";
+import type { Pin } from "@shared/shelf";
+
+/**
+ * What the drawing window did to a waiting picture: the picture as taken,
+ * and the marks drawn into `image` and the pins over it, so it opens again
+ * with them editable and is saved with them.
+ */
+export interface ShotEdit<Image> {
+  readonly base: Image;
+  /** In the picture's pixels, as `base` is one pixel per DIP. */
+  readonly marks: readonly StrokeMark[];
+  readonly pins: readonly Pin[];
+}
 
 /** A picture waiting in a composer: what the page shows, and what main saves with the note. */
 export interface PendingShot<Image> {
   readonly attachment: ComposerAttachment;
+  /** What is shown and saved: the picture with any marks drawn in. */
   readonly image: Image;
   readonly via: "paste" | "screenshot";
+  /** Set once the drawing window saved marks or pins on it. */
+  readonly edit?: ShotEdit<Image>;
 }
 
 export interface PendingShots<Image> {
@@ -70,3 +87,21 @@ export const createPendingShots = <Image>(limit = 20): PendingShots<Image> => {
       }),
   };
 };
+
+/**
+ * What a save in the drawing window leaves on a waiting picture: the
+ * picture as taken stays under the marks however often it is edited.
+ * Undefined once no mark or pin is left, so it saves as it was taken.
+ */
+export const shotEdit = <Image>(
+  shot: PendingShot<Image>,
+  marks: readonly StrokeMark[],
+  pins: readonly Pin[]
+): ShotEdit<Image> | undefined =>
+  marks.length === 0 && pins.length === 0
+    ? undefined
+    : { base: shot.edit?.base ?? shot.image, marks, pins };
+
+/** The picture the drawing window opens a waiting picture on: as taken, its marks apart. */
+export const shotBase = <Image>(shot: PendingShot<Image>): Image =>
+  shot.edit?.base ?? shot.image;
