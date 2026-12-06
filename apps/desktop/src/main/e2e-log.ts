@@ -10,6 +10,8 @@ export type E2eEvent =
   | "shelfShown"
   | "shelfHidden"
   | "doubleTap"
+  | "captureHold"
+  | "receiptShown"
   /** Quick Capture opened, on a selection or empty. */
   | "captureShown"
   /** Quick Capture, already open, came forward and showed `line` in its page. */

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { CaptureDetails } from "./capture-details";
+import type { PrototypeStyle } from "./capture-style";
 import type { CodeEditor } from "./code-editors";
 import { StrokeMarksSchema } from "./drawing-scene";
 import type { DrawingMark } from "./drawing-scene";
@@ -599,6 +600,17 @@ export interface CaptureView {
   readonly draft?: CaptureDraft;
   /** Why the window came back, as after a screenshot that could not be saved. */
   readonly error?: string;
+  /** A prototype style's panel (src/shared/capture-style.ts); absent for Current, which keeps today's layout. */
+  readonly prototype?: CapturePrototype;
+}
+
+/** How a prototype style shows Quick Capture or the screenshot card. */
+export interface CapturePrototype {
+  readonly style: PrototypeStyle;
+  /** B: shown without the keyboard, saving itself after this long unless the user takes it. */
+  readonly quietMs?: number;
+  /** A: what the capture keys pressed again add to, named, as "Saved to Inbox". Saving adds the note and details to it. */
+  readonly editing?: string;
 }
 
 export type CaptureSubmitResult =
@@ -619,6 +631,8 @@ export interface ScreenshotView {
   readonly shortcuts: AddMenuShortcuts;
   /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
   readonly source?: ItemContext | null;
+  /** A prototype style's card: shown without the keyboard, and for B saving itself after `quietMs`. */
+  readonly prototype?: CapturePrototype;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -759,6 +773,10 @@ export const captureContract = defineContract({
       out<ComposerAttachResult>()
     ),
     setHasDraft: send(z.boolean()),
+    /** Paste Image in the "+" menu: the picture on the clipboard waits beside the note, as a pasted one does. */
+    pasteClipboardImage: invoke(Seq, out<ComposerAttachResult>()),
+    /** A click on a quiet panel: it takes the keyboard from the app in front. */
+    takeKeyboard: send(Seq),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
     stashDraft: send(
       z.object({
@@ -836,6 +854,8 @@ export const screenshotContract = defineContract({
     startDrag: send(ScreenshotSaveInput),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
     captioned: send(z.boolean()),
+    /** A click on a quiet card: it takes the keyboard from the app in front. */
+    takeKeyboard: send(Seq),
     typing: send(z.boolean()),
   },
   name: "screenshot",

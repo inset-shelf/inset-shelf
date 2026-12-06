@@ -1,7 +1,9 @@
 import { setTimeout as wait } from "node:timers/promises";
 
+import { HOLD_MS } from "@shared/capture-style";
 import { INITIAL_TAP_STATES, stepTaps } from "@shared/double-tap";
 import type { TapModifier } from "@shared/double-tap";
+import { afterHold, holdDue, holdMayStart } from "@shared/tap-hold";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 
 /** Input seen anywhere, by kind only: a pointer button let go, a key held with Cmd, Ctrl or Alt, or another key. */
@@ -12,6 +14,13 @@ export interface KeyMonitor {
   readonly onActivity: (listener: (kind: InputKind) => void) => void;
   /** The double taps to answer, by modifier; the rest are ignored. */
   readonly setTaps: (taps: ReadonlyMap<TapModifier, () => void> | null) => void;
+  /**
+   * C's "tap, then hold" (src/shared/tap-hold.ts), by modifier. It runs while
+   * the modifier is still down: wait for `released` before sending a copy.
+   */
+  readonly setHolds: (
+    holds: ReadonlyMap<TapModifier, () => void> | null
+  ) => void;
   readonly start: () => boolean;
   /** Sends Cmd+C (Ctrl+Insert on Windows) to the app in front. */
   readonly copy: () => void;
@@ -54,8 +63,38 @@ export const createKeyMonitor = (): KeyMonitor => {
   let states = INITIAL_TAP_STATES;
   let running = false;
   let taps: ReadonlyMap<TapModifier, () => void> | null = null;
+  let holds: ReadonlyMap<TapModifier, () => void> | null = null;
+  let holdTimer: NodeJS.Timeout | undefined;
+  // The press the timer is for: Windows repeats a held Shift's key down, which must not restart it.
+  let armedFor: number | null = null;
+  // The last mouse button pressed: Shift held for a Shift-click is no hold.
+  let pointerAt: number | null = null;
   const held = new Set<number>();
   let onActivity: (kind: InputKind) => void = ignore;
+
+  /** A second press soon after a clean tap: checked again once it has been held long enough. */
+  const armHold = (): void => {
+    for (const [modifier, run] of holds ?? []) {
+      const pressed = states[modifier];
+
+      if (holdMayStart(pressed) && armedFor !== pressed.pressedAt) {
+        clearTimeout(holdTimer);
+        armedFor = pressed.pressedAt;
+        holdTimer = setTimeout(() => {
+          const now = states[modifier];
+
+          if (
+            now.pressedAt === pressed.pressedAt &&
+            holdDue(now, Date.now(), pointerAt)
+          ) {
+            states = { ...states, [modifier]: afterHold(now) };
+            run();
+          }
+          // A little past HOLD_MS, so the check never comes a millisecond early.
+        }, HOLD_MS + 10);
+      }
+    }
+  };
 
   // The synthetic copy is seen by the hook as other keys, which only resets the detectors.
   const handle = (type: "down" | "up") => (event: { keycode: number }) => {
@@ -76,6 +115,10 @@ export const createKeyMonitor = (): KeyMonitor => {
     if (step.fired !== null) {
       (taps?.get(step.fired) ?? ignore)();
     }
+
+    if (type === "down") {
+      armHold();
+    }
   };
 
   uIOhook.on("keydown", handle("down"));
@@ -87,6 +130,9 @@ export const createKeyMonitor = (): KeyMonitor => {
   });
   uIOhook.on("mouseup", () => {
     onActivity("pointer");
+  });
+  uIOhook.on("mousedown", () => {
+    pointerAt = Date.now();
   });
 
   return {
@@ -118,6 +164,11 @@ export const createKeyMonitor = (): KeyMonitor => {
         // oxlint-disable-next-line no-await-in-loop -- polls until the keys are up.
         await wait(RELEASE_POLL_MS);
       }
+    },
+    setHolds: (next) => {
+      holds = next;
+      clearTimeout(holdTimer);
+      armedFor = null;
     },
     setTaps: (next) => {
       taps = next;
