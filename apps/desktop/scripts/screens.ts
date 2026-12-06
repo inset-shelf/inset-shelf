@@ -13582,14 +13582,14 @@ const PROTOTYPE_SCENES: readonly Scene[] = [
 
       const line = (await page.locator("output").first().textContent()) ?? "";
 
-      return line === "⇧⇧ adds it to the shelf"
+      return line === "⇧ ⇧ adds it to the shelf"
         ? null
         : `the quiet card reads “${line}”`;
     },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        prototype: { keys: "⇧⇧", style: "a" },
+        prototype: { keys: "⇧ ⇧", style: "a" },
         source: SHOT_SOURCE,
       },
     },
@@ -13607,7 +13607,7 @@ const PROTOTYPE_SCENES: readonly Scene[] = [
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        prototype: { keys: "⇧⇧", style: "c" },
+        prototype: { keys: "⇧ ⇧", style: "c" },
         source: SHOT_SOURCE,
       },
     },
@@ -13623,7 +13623,7 @@ const PROTOTYPE_SCENES: readonly Scene[] = [
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        prototype: { keys: "⇧⇧", quietMs: 60_000, style: "b" },
+        prototype: { keys: "⇧ ⇧", quietMs: 60_000, style: "b" },
         source: SHOT_SOURCE,
       },
     },
@@ -13641,7 +13641,7 @@ const PROTOTYPE_SCENES: readonly Scene[] = [
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        prototype: { keys: "⇧⇧", quietMs: 300, style: "b" },
+        prototype: { keys: "⇧ ⇧", quietMs: 300, style: "b" },
         source: SHOT_SOURCE,
       },
     },
@@ -13658,27 +13658,41 @@ const PROTOTYPE_SCENES: readonly Scene[] = [
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        prototype: { keys: "⇧⇧", quietMs: 1500, style: "b" },
+        prototype: { keys: "⇧ ⇧", quietMs: 1500, style: "b" },
         source: SHOT_SOURCE,
       },
     },
     name: "screenshot-card-proto-b-click-takes-keyboard",
     page: "screenshot",
   },
-  {
-    // A's receipt: where it went and how to add to it, beside the pointer, without the keyboard.
+  // A's receipt beside the pointer, without the keyboard, with the capture keys as each system writes them (bindingText).
+  ...(
+    [
+      ["macos", "⇧ ⇧"],
+      ["windows", "Shift Shift"],
+    ] as const
+  ).map(([platform, keys]): Scene => ({
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      return cut ? "the receipt's words must fit the pill" : null;
+    },
     data: {
       view: {
         corner: "bottom-right",
         kind: "notice",
         seq: 1,
-        title: "Saved · ⇧⇧ to add a note",
+        title: `Saved · ${keys} to add a note`,
         tone: "done",
       },
     },
     name: "pill-proto-receipt-a",
     page: "toast",
-  },
+    platforms: [platform],
+  })),
 ];
 
 /** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
