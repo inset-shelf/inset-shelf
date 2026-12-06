@@ -23646,6 +23646,67 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
+    // Opened by Write a note on the last capture (#167, direction D) on the item Double Shift just saved: today's panel, saying where it went; its words and source stay.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const removable = await page
+        .getByRole("button", {
+          name: /^(?:Remove captured text|Save without)/u,
+        })
+        .count();
+
+      const typing = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .evaluate((node) => node.contains(document.activeElement));
+
+      return named === 1 && removable === 0 && typing
+        ? null
+        : `the panel must name the saved item (${named}), keep its words and source (${removable} removes) and take the keyboard (${String(typing)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        editing: "Saved to Office move",
+        selection: {
+          context: SHOT_SOURCE,
+          text: "Ship the second key before the freeze",
+        },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-saved-item",
+    page: "capture",
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("⇧ Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "⇧ Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key",
+    page: "toast",
+    width: 340,
+  },
+  {
     // Where Quick Capture was opened from: the source chip on its own row under the field.
     data: {
       view: {
@@ -24265,6 +24326,59 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-double-tap",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it. macOS only.
+    act: async (page) => {
+      await openShortcuts(page);
+
+      if (!(await isMacPage(page))) {
+        return;
+      }
+
+      if (
+        (await shortcutButton(page, "writeOnCapture").textContent()) !== "None"
+      ) {
+        throw new Error(
+          "Write a note on the last capture must have no keys at first"
+        );
+      }
+
+      await shortcutButton(page, "writeOnCapture").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Shift");
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+    },
+    check: async (page) => {
+      const row = await shortcutRow(page, "writeOnCapture").count();
+
+      if (!(await isMacPage(page))) {
+        return row === 0
+          ? null
+          : "Windows can't yet leave the keyboard alone with the receipt: the row must not show";
+      }
+
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((call) => call.call === "setShortcut");
+
+      if (
+        !isDeepStrictEqual(sent?.arg, {
+          binding: "Shift",
+          id: "writeOnCapture",
+        })
+      ) {
+        return `a single tap of Shift sent ${JSON.stringify(sent)}`;
+      }
+
+      const shown = await shortcutButton(page, "writeOnCapture").textContent();
+
+      return shown === "⇧" ? null : `the row shows ${String(shown)}, not ⇧`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-write-note",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
