@@ -170,6 +170,11 @@ const electronState = vi.hoisted(() => {
       this.record.visible = true;
     }
 
+    showInactive(): void {
+      this.alive();
+      this.record.visible = true;
+    }
+
     private alive(): void {
       if (this.record.destroyed) {
         throw new TypeError("Object has been destroyed");
@@ -324,6 +329,30 @@ describe(createScreenshotWindow, () => {
     vi.advanceTimersByTime(1);
     expect(shotWindow.isVisible()).toBeFalsy();
     expect(shotWindow.view()).toBeNull();
+  });
+
+  it("shows a quiet card without the keyboard, and gives it on focus()", () => {
+    const shotWindow = createScreenshotWindow({
+      hasOtherVisibleWindow: () => false,
+      preload: "/preload/screenshot.cjs",
+      url: "inset://app/screenshot.html",
+    });
+
+    shotWindow.show(makeView(), null, { inactive: true });
+
+    expect({
+      appShow: electronState.appShow.mock.calls.length,
+      focused: shotWindow.isFocused(),
+      quiet: shotWindow.isQuiet(),
+      visible: shotWindow.isVisible(),
+    }).toStrictEqual({ appShow: 0, focused: false, quiet: true, visible: true });
+
+    shotWindow.focus();
+
+    expect({
+      focused: shotWindow.isFocused(),
+      quiet: shotWindow.isQuiet(),
+    }).toStrictEqual({ focused: true, quiet: false });
   });
 
   it("cancels auto-dismiss when hover or hold becomes active", () => {

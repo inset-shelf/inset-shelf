@@ -63,6 +63,12 @@ describe("the capture notice", () => {
     ).toContain("hide");
   });
 
+  it("stays as long as a receipt asks", () => {
+    const { effects } = run([{ ...CAPTURED, ms: 4000 }]);
+
+    expect(effects.at(-1)).toStrictEqual({ ms: 4000, seq: 1, type: "timer" });
+  });
+
   it("stays while the pointer is on it, takes its click, and hides soon after the pointer leaves", () => {
     const on = run([CAPTURED, { on: true, type: "hover" }]);
 

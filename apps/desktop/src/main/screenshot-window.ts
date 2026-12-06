@@ -25,7 +25,15 @@ export interface ScreenshotWindow {
   readonly dialogParent: BrowserWindow;
   readonly load: () => Promise<void>;
   /** Shows the card and inline composer beside the shelf, or in the corner of the screen under the pointer without one on a display. */
-  readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
+  readonly show: (
+    view: ScreenshotView,
+    shelf: Rectangle | null,
+    options?: { readonly inactive?: boolean }
+  ) => void;
+  /** Gives the showing card the keyboard, its composer's note in front. */
+  readonly focus: () => void;
+  /** Shown without the keyboard, and not given it since. */
+  readonly isQuiet: () => boolean;
   /**
    * Changes the view while it shows, without moving or refocusing it: new
    * sections or shortcuts, the item Add to “…” names, or how its save stands,
@@ -82,6 +90,7 @@ export const createScreenshotWindow = (options: {
   let current: ScreenshotView | null = null;
   let closable = false;
   let captionActive = false;
+  let quiet = false;
   let listener: (view: ScreenshotView | null) => void = ignore;
 
   const window = new BrowserWindow({
@@ -127,6 +136,7 @@ export const createScreenshotWindow = (options: {
 
     clock.hidden();
     captionActive = false;
+    quiet = false;
     current = null;
     listener(null);
 
@@ -165,6 +175,7 @@ export const createScreenshotWindow = (options: {
   });
 
   window.on("focus", () => {
+    quiet = false;
     clock.focus(true);
   });
 
@@ -178,12 +189,25 @@ export const createScreenshotWindow = (options: {
     },
     bounds: () => window.getBounds(),
     dialogParent: window,
+    focus: () => {
+      if (window.isDestroyed() || !window.isVisible()) {
+        return;
+      }
+
+      if (isMac) {
+        app.show();
+      }
+
+      window.show();
+      window.focus();
+    },
     hide,
     hold: clock.hold,
     holdForSave: clock.holdForSave,
     hover: clock.hover,
     isFocused: () =>
       !window.isDestroyed() && window.isVisible() && window.isFocused(),
+    isQuiet: () => quiet && !window.isDestroyed() && window.isVisible(),
     // Asked by the tutorial while the app quits, too: a destroyed window throws.
     isVisible: () => !window.isDestroyed() && window.isVisible(),
     load: async () => {
@@ -192,7 +216,7 @@ export const createScreenshotWindow = (options: {
     onView: (next) => {
       listener = next;
     },
-    show: (view, shelf) => {
+    show: (view, shelf, { inactive = false } = {}) => {
       if (window.isDestroyed()) {
         return;
       }
@@ -201,6 +225,17 @@ export const createScreenshotWindow = (options: {
       captionActive = false;
       listener(view);
       window.setBounds(placement(view, shelf));
+
+      // A prototype's quiet card: no app.show(), which would take the keyboard from the app in front.
+      if (inactive) {
+        quiet = !window.isFocused();
+        window.showInactive();
+        clock.shown();
+
+        return;
+      }
+
+      quiet = false;
 
       if (isMac) {
         app.show();

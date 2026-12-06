@@ -13235,6 +13235,7 @@ const settingsView = (version: string, channelCanChange = true) => ({
   openAtLogin: false,
   permissions: { accessibility: true, screen: false },
   settings: {
+    captureStyle: "current",
     chatLookups: false,
     iconIn: "dockAndMenuBar",
     markDoneOnCopy: false,

@@ -1,5 +1,10 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import {
+  CAPTURE_STYLE_LABELS,
+  CAPTURE_STYLES,
+  isCaptureStyle,
+} from "@shared/capture-style";
 import { effectiveUpdateChannel } from "@shared/settings";
 import type { PrivacyPane, SettingsView } from "@shared/settings";
 import { useEffect, useId, useRef } from "react";
@@ -167,6 +172,7 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
   const chatId = useId();
   const channelId = useId();
   const recallId = useId();
+  const styleId = useId();
   const { settings } = view;
   const header = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -299,6 +305,31 @@ const SettingsForm = ({ view }: { readonly view: SettingsView }) => {
                   api.update({ chatLookups: checked });
                 }}
               />
+            </Row>
+            <Row
+              label="Quick Capture style"
+              labelFor={styleId}
+              note="Prototypes to try: A, B and C keep the keyboard in your app."
+            >
+              <Select
+                onValueChange={(value) => {
+                  if (isCaptureStyle(value)) {
+                    api.update({ captureStyle: value });
+                  }
+                }}
+                value={settings.captureStyle}
+              >
+                <SelectTrigger id={styleId} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CAPTURE_STYLES.map((style) => (
+                    <SelectItem key={style} value={style}>
+                      {CAPTURE_STYLE_LABELS[style]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Row>
           </Group>
           <Group title="Recall">

@@ -17,6 +17,15 @@ describe(readSettings, () => {
     });
   });
 
+  it("keeps the Quick Capture style picked, and reads an unknown one as Current", () => {
+    expect(
+      readSettings(JSON.stringify({ captureStyle: "b" })).captureStyle
+    ).toBe("b");
+    expect(
+      readSettings(JSON.stringify({ captureStyle: "z" })).captureStyle
+    ).toBe("current");
+  });
+
   it("falls back to the defaults for damaged settings", () => {
     expect(readSettings(JSON.stringify({ iconIn: "taskbar" }))).toStrictEqual(
       DEFAULT_SETTINGS
@@ -48,6 +57,7 @@ describe(readSettings, () => {
         })
       )
     ).toStrictEqual({
+      captureStyle: "current",
       chatLookups: false,
       iconIn: "dock",
       markDoneOnCopy: true,
