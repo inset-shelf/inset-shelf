@@ -101,6 +101,7 @@ import type {
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
+import { showReleases } from "@shared/tutorial";
 import {
   allowDevAppLinks,
   chatGptTitleToFind,
@@ -901,6 +902,7 @@ const start = async (): Promise<void> => {
       current: app.getVersion(),
       releases: shelfReleaseNotes(isMac),
       title: WHATS_NEW_TITLE,
+      yours: feedback.sentWith,
     },
     warn: (message) => {
       console.warn(message);
@@ -1160,7 +1162,7 @@ const start = async (): Promise<void> => {
     const batch = feedback.nextBatch(fitsFeedbackUrl(context));
 
     try {
-      await shell.openExternal(feedbackUrl({ ...context, notes: batch.text }));
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.notes }));
     } catch (error) {
       logRejected("sendFeedback", String(error));
       toast.send({
@@ -1346,11 +1348,10 @@ const start = async (): Promise<void> => {
   // Every release up to the installed one: notes written ahead of a release stay out until it ships.
   const changelogView = (): ChangelogView => ({
     current: app.getVersion(),
-    releases: releasesBetween(
-      shelfReleaseNotes(isMac),
-      "0.0.0",
-      app.getVersion()
-    ).map(({ changes, version }) => ({ changes, version })),
+    releases: showReleases(
+      releasesBetween(shelfReleaseNotes(isMac), "0.0.0", app.getVersion()),
+      feedback.sentWith
+    ),
   });
 
   serveContract(
