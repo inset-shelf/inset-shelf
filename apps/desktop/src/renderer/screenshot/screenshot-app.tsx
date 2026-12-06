@@ -504,9 +504,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             canSubmitEmpty
             captureItems={leaveOutSource(source)}
             className="flex min-h-0 flex-1 flex-col"
-            // One line at rest, as Quick Capture's note, growing to about five before it scrolls; the pane doesn't stretch it.
-            editorClassName="max-h-28 overflow-y-auto py-1 pr-2 pl-1.5"
-            fieldFills={false}
+            editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
             fieldRef={fieldRef}
             footerHint={locked ? NO_CAPTION : undefined}
             onEscape={() => {

@@ -13781,34 +13781,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
         return "the card must open with the keyboard in its note";
       }
 
-      // The note is one line at rest, not stretched to the picture's height, and grows as you type.
-      const field = page.getByRole("textbox", {
-        name: "Caption for screenshot",
-      });
-
-      const restBox = await field.boundingBox();
-      const rest = restBox?.height ?? 0;
-
-      if (rest > 34) {
-        return `at rest the card's note is ${rest} px high: one line, not the pane's height`;
-      }
-
-      const single = await cardWriting(page);
-
-      if (single !== null) {
-        return single;
-      }
-
-      await page.keyboard.type("one");
-      await page.keyboard.press("Shift+Enter");
-      await page.keyboard.type("two");
-
-      const grownBox = await field.boundingBox();
-      const grown = grownBox?.height ?? 0;
-
-      return grown > rest + 10
-        ? null
-        : `the card's note didn't grow as lines were typed (${rest} → ${grown} px)`;
+      return await cardWriting(page);
     },
     data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
     name: "screenshot-card-pitch",
