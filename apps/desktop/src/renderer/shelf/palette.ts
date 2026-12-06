@@ -209,8 +209,14 @@ const shelfExtras = (context: PaletteContext): readonly PaletteAction[] => {
 /** Choices the palette lists once, from its own rows, or never: itself. */
 const LISTED_ELSEWHERE = new Set<MenuChoice["kind"]>([
   "commandPalette",
+  "linkWindow",
   "newSection",
+  "newWindowLink",
 ]);
+
+/** Whether a menu's action is one the palette lists from its own rows instead. */
+const listedElsewhere = (action: PaletteAction): boolean =>
+  action.run.kind === "menu" && LISTED_ELSEWHERE.has(action.run.choice.kind);
 
 /** The actions for the item whose details show, else for the picked items when several are picked, else for the one item in hand; null with none. */
 const targetGroup = (context: PaletteContext): PaletteGroup | null => {
@@ -240,7 +246,12 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
   );
 
   return {
-    actions: [...fromMenu(menu, "", "item"), ...itemExtras(keys, item.id)],
+    actions: [
+      ...fromMenu(menu, "", "item").filter(
+        (action) => !listedElsewhere(action)
+      ),
+      ...itemExtras(keys, item.id),
+    ],
     heading: "Selected Item",
   };
 };
@@ -257,11 +268,7 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
       shelfMenu(context.windowMenu, context.keys, context.heldInPlace),
       "",
       "shelf"
-    ).filter(
-      (action) =>
-        action.run.kind !== "menu" ||
-        !LISTED_ELSEWHERE.has(action.run.choice.kind)
-    ),
+    ).filter((action) => !listedElsewhere(action)),
   ];
 
   return {
