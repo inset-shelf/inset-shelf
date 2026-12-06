@@ -1304,12 +1304,16 @@ const shows = async (
     ? null
     : `no ${role} “${String(name)}”`;
 
-/** What's new and the Changelog with ASKED_RELEASES: this person's changes lead, both of them, with their notes. */
-const askedProblem = async (page: Page, alsoShown: string) =>
+/**
+ * What's new and the Changelog with ASKED_RELEASES: this person's changes
+ * lead, both of them, with their notes. `scope` holds the change sections: the
+ * shelf card's one list, or the Changelog's 0.6.0 release.
+ */
+const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
   await firstProblem(page, [
     async (on) => {
       const first = await on
-        .locator("[aria-label='Version 0.6.0'] section")
+        .locator(`${scope} section`)
         .first()
         .getAttribute("aria-label");
 
@@ -24997,7 +25001,8 @@ const SCENES: readonly Scene[] = [
   },
   {
     // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
-    check: async (page) => await askedProblem(page, "Also 1 fix"),
+    check: async (page) =>
+      await askedProblem(page, "[data-coach='whats-new']", "Also 1 fix"),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
       view: shelfView(EXAMPLE_DOC),
@@ -27032,7 +27037,11 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) =>
-      await askedProblem(page, "Second display screenshots"),
+      await askedProblem(
+        page,
+        "[aria-label='Version 0.6.0']",
+        "Second display screenshots"
+      ),
     data: {
       view: {
         current: "0.6.0",
