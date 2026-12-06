@@ -74,8 +74,7 @@ export const shortcutSheet = (
       note: "Works in every app",
       rows: [
         own("captureSelection"),
-        // macOS only (SHORTCUTS.writeOnCapture): Windows can't yet show the notice without the keyboard.
-        ...(mac ? [own("writeOnCapture")] : []),
+        own("writeOnCapture"),
         own("toggleShelf"),
       ],
       title: "Global",

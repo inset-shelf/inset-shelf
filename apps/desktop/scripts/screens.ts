@@ -23736,6 +23736,35 @@ const SCENES: readonly Scene[] = [
     width: 340,
   },
   {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("Shift Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "Shift Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key-windows",
+    platforms: ["windows"],
+    page: "toast",
+    width: 340,
+  },
+  {
     // Where Quick Capture was opened from: the source chip on its own row under the field.
     data: {
       view: {
@@ -24359,13 +24388,9 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it. macOS only.
+    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it, on macOS and Windows.
     act: async (page) => {
       await openShortcuts(page);
-
-      if (!(await isMacPage(page))) {
-        return;
-      }
 
       if (
         (await shortcutButton(page, "writeOnCapture").textContent()) !== "None"
@@ -24382,14 +24407,6 @@ const SCENES: readonly Scene[] = [
       await page.getByText("Press keys…").waitFor({ state: "detached" });
     },
     check: async (page) => {
-      const row = await shortcutRow(page, "writeOnCapture").count();
-
-      if (!(await isMacPage(page))) {
-        return row === 0
-          ? null
-          : "Windows can't yet leave the keyboard alone with the receipt: the row must not show";
-      }
-
       const sentCalls = await calls(page);
       const sent = sentCalls.find((call) => call.call === "setShortcut");
 
@@ -24403,8 +24420,11 @@ const SCENES: readonly Scene[] = [
       }
 
       const shown = await shortcutButton(page, "writeOnCapture").textContent();
+      const expected = (await isMacPage(page)) ? "⇧" : "Shift";
 
-      return shown === "⇧" ? null : `the row shows ${String(shown)}, not ⇧`;
+      return shown === expected
+        ? null
+        : `the row shows ${String(shown)}, not ${expected}`;
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-write-note",

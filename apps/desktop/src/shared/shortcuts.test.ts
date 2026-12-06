@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  GLOBAL_SHORTCUT_IDS,
-  resolveShortcuts,
-  SHORTCUT_IDS,
-} from "./keybindings";
+import { resolveShortcuts, SHORTCUT_IDS } from "./keybindings";
 import { shortcutSheet } from "./shortcuts";
 
-/** The Global section's own rows: the global keys, and on macOS the key that writes on the last capture (#167). */
-const globalRows = (mac: boolean): readonly string[] =>
-  mac
-    ? ["captureSelection", "writeOnCapture", "toggleShelf"]
-    : [...GLOBAL_SHORTCUT_IDS];
+/** The Global section's own rows: the global keys, and the key that writes on the last capture (#167). */
+const GLOBAL_ROWS: readonly string[] = [
+  "captureSelection",
+  "writeOnCapture",
+  "toggleShelf",
+];
 
 const pickSeveral = (mac: boolean) =>
   shortcutSheet(mac, resolveShortcuts({}, mac))
@@ -26,7 +23,7 @@ describe(shortcutSheet, () => {
       expect(first?.title).toBe("Global");
       expect(
         first?.rows.flatMap((row) => (row.id === undefined ? [] : [row.id]))
-      ).toStrictEqual(globalRows(mac));
+      ).toStrictEqual(GLOBAL_ROWS);
     }
   });
 
@@ -37,7 +34,7 @@ describe(shortcutSheet, () => {
         resolveShortcuts({ captureSelection: "Control+Alt+C" }, mac)
       );
 
-      expect(global?.rows.map((row) => row.id)).toStrictEqual(globalRows(mac));
+      expect(global?.rows.map((row) => row.id)).toStrictEqual(GLOBAL_ROWS);
     }
   });
 

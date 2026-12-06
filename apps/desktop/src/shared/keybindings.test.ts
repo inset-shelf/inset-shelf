@@ -479,13 +479,20 @@ describe("writeOnCapture (#167, direction D)", () => {
     expect(changeShortcut({}, "newNote", "Control", true).ok).toBeFalsy();
   });
 
-  it("has no keys on Windows, where the notice can't yet leave the keyboard alone", () => {
+  it("works on Windows too, but not as a tap of the Windows key, which opens Start", () => {
     expect(
       resolveShortcuts({ writeOnCapture: "Shift" }, false).writeOnCapture
-    ).toBeNull();
-    expect(
-      resolveShortcuts({ writeOnCapture: "Shift" }, true).writeOnCapture
     ).toBe("Shift");
+    expect(
+      changeShortcut({}, "writeOnCapture", "Control", false).ok
+    ).toBeTruthy();
+    expect(
+      changeShortcut({}, "writeOnCapture", "Command", false).ok
+    ).toBeFalsy();
+    expect(
+      changeShortcut({}, "writeOnCapture", "Command", true).ok
+    ).toBeTruthy();
+    expect(bindingText("Shift", false)).toBe("Shift");
   });
 
   it("goes back to none on reset", () => {
