@@ -1,4 +1,5 @@
 import type { DetailField, ItemAction } from "@shared/contracts";
+import { sendFeedbackLabel } from "@shared/feedback";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { isArchived } from "@shared/shelf";
 import type { SectionId, ShelfDoc } from "@shared/shelf";
@@ -23,9 +24,13 @@ export interface AppMenuState {
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
   readonly floatOnTop: boolean;
+  /** The user dragged the shelf: Window › Snap Back Beside Window is on. */
+  readonly heldInPlace: boolean;
   readonly update: UpdateState;
   /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
   readonly keys: ShortcutMap;
+  /** "#feedback" notes waiting for Send Feedback…. */
+  readonly feedbackCount?: number;
 }
 
 export interface AppMenuActions {
@@ -45,11 +50,14 @@ export interface AppMenuActions {
   readonly copyAsList: () => void;
   readonly selectAll: () => void;
   readonly find: () => void;
+  readonly commandPalette: () => void;
   readonly clearDone: () => void;
   /** An action on the item selected in the shelf. */
   readonly item: (action: ItemAction) => void;
   readonly selectSection: (id: SectionId) => void;
   readonly setFloatOnTop: (on: boolean) => void;
+  /** Window › Snap Back Beside Window: the dragged shelf docks beside the window again. */
+  readonly snapBack: () => void;
   readonly setUpPermissions: () => void;
   /** Help › Getting Started: the checklist comes back on the shelf. */
   readonly gettingStarted: () => void;
@@ -62,6 +70,8 @@ export interface AppMenuActions {
   readonly openArchive: () => void;
   readonly openSettings: () => void;
   readonly openHelp: () => void;
+  /** Help › Send Feedback…: the feedback page, in the browser. */
+  readonly sendFeedback: () => void;
   readonly checkForUpdates: () => void;
   readonly downloadUpdate: () => void;
   readonly restartToUpdate: () => void;
@@ -323,6 +333,11 @@ export const appMenuTemplate = (
       },
       SEPARATOR,
       { ...keyOf(state, "find"), click: actions.find, label: "Find" },
+      {
+        ...keyOf(state, "commandPalette"),
+        click: actions.commandPalette,
+        label: "Command Palette…",
+      },
       SEPARATOR,
       {
         click: actions.clearDone,
@@ -360,6 +375,11 @@ export const appMenuTemplate = (
         label: "Float on Top",
         type: "checkbox",
       },
+      {
+        click: actions.snapBack,
+        enabled: state.heldInPlace,
+        label: "Snap Back Beside Window",
+      },
       ...(mac
         ? [
             SEPARATOR,
@@ -384,6 +404,10 @@ export const appMenuTemplate = (
       { click: actions.changelog, label: "Changelog" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },
+      {
+        click: actions.sendFeedback,
+        label: sendFeedbackLabel(state.feedbackCount ?? 0),
+      },
       // Elsewhere About is part of Settings instead of a system message box.
       ...(mac
         ? []

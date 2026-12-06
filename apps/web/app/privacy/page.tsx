@@ -10,13 +10,13 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="1 December 2026">
+  <LegalPage title="Privacy" updated="5 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
       Protection (revDSG). The short version: the website has no cookies, no
-      analytics and no tracking, and the app keeps your items on your own
-      computer.
+      analytics and no tracking, the app keeps your items on your own computer,
+      and feedback is stored only when you send it yourself.
     </p>
 
     <h2>Who is responsible</h2>
@@ -48,11 +48,74 @@ const Privacy = () => (
         site. What you type is not sent anywhere.
       </li>
       <li>
+        The <a href="#feedback">feedback page</a> is the exception: it loads
+        Cloudflare Turnstile and keeps what you send. See below.
+      </li>
+      <li>
         The shelf at the top of the home page works in your browser tab only.
         When you tap Shift twice, it reads the text you selected and shows it
         there; nothing is sent or stored, and it is gone when you reload. The
         Copy with Details button writes its sample text to your clipboard only
         when you click it.
+      </li>
+    </ul>
+
+    <h2 id="feedback">Feedback you send</h2>
+    <p>
+      The <a href="/feedback">feedback page</a> is the one part of this site
+      that keeps what you send. When you press Send Feedback, it stores the face
+      you picked, the text you wrote and, if you came from the app, the app’s
+      version, your system’s version, your update channel and the random
+      feedback code the app gives each note. A code points to nobody: only your
+      copy of the app knows which codes are yours. When a change ships because
+      of a note, the release notes list its code, and your app marks that change
+      “You asked for this” without asking anyone. Each note is stored as its own
+      entry with its code, and the entries of one Send share the face and a
+      random id that groups them. It stores no name, no email and no IP address.
+      The app adds nothing from your shelf, and sends nothing itself: it only
+      opens the page.
+    </p>
+    <ul>
+      <li>
+        The feedback is stored in a database at Cloudflare (Cloudflare D1), next
+        to this site.
+      </li>
+      <li>
+        Before it is stored, Cloudflare Turnstile checks that a person, not a
+        bot, sent it. The page loads Turnstile from{" "}
+        <code>challenges.cloudflare.com</code>, which processes your IP address
+        and details about your browser for that check under Cloudflare’s{" "}
+        <a href="https://www.cloudflare.com/turnstile-privacy-policy/">
+          Turnstile privacy addendum
+        </a>
+        .
+      </li>
+      <li>
+        Twice a week, an automated job in a private GitHub repository of the
+        team (GitHub, Inc.) reads new feedback and has an AI agent group similar
+        notes and suggest what to do about them. The agent is{" "}
+        <a href="https://pullfrog.com/privacy">Pullfrog</a> (Pullfrog, Inc.,
+        United States), which sends the feedback to OpenAI (OpenAI, L.L.C.,
+        United States) under the team’s business plan. Neither may train models
+        on it; OpenAI keeps it for a limited time as its{" "}
+        <a href="https://openai.com/enterprise-privacy/">
+          business data policy
+        </a>{" "}
+        describes, longer only for abuse checks or legal reasons. The resulting
+        summary stays in that private repository; nothing is published at this
+        step.
+      </li>
+      <li>
+        Only after the team has read those suggestions and approved them can a
+        summary of what many people wrote, without your text, become a public
+        issue on GitHub. Your own words are quoted there only if they are
+        harmless and needed.
+      </li>
+      <li>
+        Feedback is kept with no end date, so we can follow how it changes from
+        version to version. To have yours deleted, write to{" "}
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with roughly
+        when you sent it and what it said.
       </li>
     </ul>
 
@@ -76,7 +139,8 @@ const Privacy = () => (
       <li>
         The shelf is one file, <code>shelf.json</code>, with images and files in
         an <code>attachments</code> folder and the settings in{" "}
-        <code>settings.json</code> next to it.
+        <code>settings.json</code> next to it. Once you drag the shelf,{" "}
+        <code>shelf-place.json</code> there keeps where you left it on screen.
       </li>
       <li>
         Next to it, <code>shelf.json.prev</code> keeps the shelf as it was
@@ -96,7 +160,9 @@ const Privacy = () => (
       <li>
         To save where an item came from, the app reads the app, window title and
         page address of the window in front, only with the permissions you
-        granted. That stays in the same file.
+        granted. Quick Capture reads them each time it opens, with or without a
+        selection, and a screenshot card when it shows; they are saved only with
+        a note or screenshot you keep them on. That stays in the same file.
       </li>
     </ul>
     <p>What the app can reach, and why:</p>
@@ -114,6 +180,15 @@ const Privacy = () => (
       <li>
         <strong>Automation (macOS).</strong> Safari, Chrome and other browsers
         are asked for the page address of the window an item came from.
+      </li>
+      <li>
+        <strong>Window links (Windows).</strong> When you link a window, the app
+        reads a browser window&apos;s page address through Windows UI
+        Automation, and the command line of the window&apos;s program to find
+        the file it was opened with. Only the page address and file path are
+        kept, with the link. To reopen a linked window, the app looks for it
+        among the open windows by its program and title, and brings it to the
+        front.
       </li>
       <li>
         <strong>Desktop and Documents folders (macOS).</strong> Only for
@@ -140,7 +215,10 @@ const Privacy = () => (
         reopen it. Nothing is sent anywhere.
       </li>
       <li>
-        <strong>Open at Login.</strong> Only if you turn it on.
+        <strong>Open at Login.</strong> Only if you turn it on. On Windows, the
+        app reads whether Startup apps has it turned off, and after an update it
+        may ask once whether to turn it back on. It changes nothing unless you
+        answer Turn On.
       </li>
     </ul>
     <p>
@@ -162,6 +240,18 @@ const Privacy = () => (
         <strong>Links you open.</strong> Opening an item’s page or a link in a
         note hands it to your browser or to the app it belongs to.
       </li>
+      <li>
+        <strong>Send Feedback.</strong> Opens the{" "}
+        <a href="#feedback">feedback page</a> in your browser with the app’s
+        version, your system’s version and your update channel in its address.
+        The notes you marked <code>#feedback</code> go after the <code>#</code>{" "}
+        in that address, a part your browser never sends to a server; the page
+        fills them into the form, removes them from the address and keeps them
+        only in that browser tab until you send them or close it. Those notes
+        are kept in <code>feedback.json</code> next to the shelf, also after
+        they were put into the form. The app sends nothing itself; the page
+        sends your feedback only when you press Send Feedback there.
+      </li>
     </ul>
 
     <p>
@@ -173,11 +263,11 @@ const Privacy = () => (
     <h2>Your rights</h2>
     <p>
       Under the revDSG you can ask what data about you is processed, and have it
-      corrected or deleted. This website keeps no data about you itself; for the
-      request logs, Cloudflare is the place to ask. To delete everything the app
-      stored, quit it and delete its folder named above, with these copies.
-      Write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with any
-      request.
+      corrected or deleted. This website keeps no data about you itself apart
+      from feedback you sent; for the request logs, Cloudflare is the place to
+      ask. To delete everything the app stored, quit it and delete its folder
+      named above, with these copies. Write to{" "}
+      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with any request.
     </p>
 
     <h2>Changes</h2>

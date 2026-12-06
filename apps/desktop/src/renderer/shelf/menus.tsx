@@ -644,8 +644,9 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** The shelf's own menu holds Float on Top everywhere, and the tutorial where there is no menu bar. */
-const shelfMenuState = (floatOnTop: boolean) => ({
+/** The shelf's own menu holds Float on Top everywhere, and New Window Link, the tutorial and Send Feedback where there is no menu bar. */
+const shelfMenuState = (floatOnTop: boolean, feedbackCount: number) => ({
+  feedbackCount,
   floatOnTop,
   menuBar: isMac,
 });
@@ -655,12 +656,18 @@ const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
+  heldInPlace: boolean,
+  feedbackCount: number,
   keys: ShortcutMap,
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(shelfMenuState(floatOnTop), keys);
+    return shelfMenu(
+      shelfMenuState(floatOnTop, feedbackCount),
+      keys,
+      heldInPlace
+    );
   }
 
   if (target.kind === "items") {
@@ -693,7 +700,9 @@ const entriesFor = (
  */
 export const PointerMenu = ({
   doc,
+  feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   isOpener,
   menu,
   onChoose,
@@ -703,6 +712,9 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
   readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
@@ -717,7 +729,16 @@ export const PointerMenu = ({
   const entries =
     menu === null
       ? null
-      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
+      : entriesFor(
+          menu.target,
+          doc,
+          floatOnTop,
+          heldInPlace,
+          feedbackCount,
+          keys,
+          editors,
+          chatLookups
+        );
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -796,11 +817,16 @@ export const PointerMenu = ({
  */
 export const ShelfMenu = ({
   children,
+  feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   onChoose,
 }: {
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
@@ -811,11 +837,21 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(shelfMenuState(floatOnTop), keys)}
+        entries={shelfMenu(
+          shelfMenuState(floatOnTop, feedbackCount),
+          keys,
+          heldInPlace
+        )}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {
           setOpen(false);
+        }}
+        // Focus stays where a choice or a press put it. Left on the page, it goes back to ⋯, so no key acts on the selection and picks ⋯ kept.
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement !== document.body) {
+            event.preventDefault();
+          }
         }}
         onKey={(choice) => {
           setOpen(false);
@@ -830,6 +866,8 @@ export interface AddActions {
   readonly attachFiles: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  /** Quick Capture links windows to the note it holds: "Link Window…" there, "New Window Link…" elsewhere. */
+  readonly newWindowLinkLabel?: string;
   /** Only where a screenshot can be taken from the card (Quick Capture). */
   readonly takeScreenshot?: () => void;
   /** Only where the note can carry details before it is saved (Quick Capture). */

@@ -67,6 +67,7 @@ const openOf = (item: ShelfItem) =>
 describe(shelfMenu, () => {
   it("starts a section, holds Float on Top and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
+      "Command Palette",
       "New Section",
       "---",
       "Archive",
@@ -78,11 +79,13 @@ describe(shelfMenu, () => {
     ]);
   });
 
-  it("holds Float on Top and the tutorial too where there is no menu bar", () => {
+  it("holds New Window Link, Float on Top and the tutorial too where there is no menu bar", () => {
     const entries = shelfMenu({ floatOnTop: true, menuBar: false });
 
     expect(labels(entries)).toStrictEqual([
+      "Command Palette",
       "New Section",
+      "New Window Link…",
       "---",
       "Archive",
       "---",
@@ -94,11 +97,76 @@ describe(shelfMenu, () => {
       "What’s New",
       "Changelog",
       "Help",
+      "Send Feedback…",
     ]);
-    expect(entries[4]).toMatchObject({
+    expect(entries[2]).toMatchObject({
+      accelerator: "Shift+CommandOrControl+L",
+      choice: { kind: "newWindowLink" },
+    });
+    expect(entries[6]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
+  });
+
+  it.each([
+    ["macOS", undefined, []],
+    ["Windows", { floatOnTop: true, menuBar: false }, ["New Window Link…"]],
+  ] as const)(
+    "offers Snap Back Beside Window on %s only once the shelf is dragged",
+    (_system, windowMenu, extra) => {
+      const held = shelfMenu(windowMenu, undefined, true);
+
+      expect(labels(shelfMenu(windowMenu))).not.toContain(
+        "Snap Back Beside Window"
+      );
+      expect(labels(held).slice(0, 7 + extra.length)).toStrictEqual([
+        "Command Palette",
+        "New Section",
+        ...extra,
+        "---",
+        "Archive",
+        "---",
+        "Snap Back Beside Window",
+        "---",
+      ]);
+      expect(held[5 + extra.length]).toMatchObject({
+        choice: { kind: "snapBack" },
+        enabled: true,
+      });
+    }
+  );
+
+  it("opens the command palette with the user's keys, from the open menu too", () => {
+    for (const mac of [true, false]) {
+      const keys = {
+        ...resolveShortcuts({}, mac),
+        commandPalette: "Shift+CommandOrControl+K",
+      };
+
+      const entries = shelfMenu(undefined, keys);
+      const command = mac ? { metaKey: true } : { ctrlKey: true };
+
+      expect(entries[0]).toMatchObject({
+        accelerator: "Shift+CommandOrControl+K",
+        choice: { kind: "commandPalette" },
+      });
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("k", { ...command, shiftKey: true }),
+          mac
+        )
+      ).toStrictEqual({ kind: "commandPalette" });
+      expect(menuChoiceForKey(entries, press("k", command), mac)).toBeNull();
+    }
+
+    expect(
+      shelfMenu(undefined, {
+        ...resolveShortcuts({}, true),
+        commandPalette: null,
+      })[0]
+    ).not.toHaveProperty("accelerator");
   });
 
   it("opens the docs from Help on every system", () => {
@@ -106,8 +174,36 @@ describe(shelfMenu, () => {
       shelfMenu(),
       shelfMenu({ floatOnTop: false, menuBar: false }),
     ]) {
-      expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+      expect(entries).toContainEqual(
+        expect.objectContaining({ choice: { kind: "openHelp" } })
+      );
     }
+  });
+
+  it("offers Send Feedback last, only without a menu bar", () => {
+    expect(
+      shelfMenu({ floatOnTop: false, menuBar: false }).at(-1)
+    ).toMatchObject({
+      choice: { kind: "sendFeedback" },
+      label: "Send Feedback…",
+    });
+    expect(shelfMenu().at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+  });
+});
+
+describe("Link Window in an item's menu", () => {
+  const item = image;
+
+  it("is offered on Windows, which has no Item menu", () => {
+    expect(
+      itemMenu(item, doc, false).find(
+        (entry) => entry.kind === "choice" && entry.label === "Link Window…"
+      )
+    ).toMatchObject({ choice: { id: item.id, kind: "linkWindow" } });
+  });
+
+  it("stays in the Item menu on macOS", () => {
+    expect(labels(itemMenu(item, doc, true))).not.toContain("Link Window…");
   });
 });
 

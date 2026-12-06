@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { fakeMac } from "./fakes";
 import { ACCESS, DONE, record, WELCOME } from "./flow";
-import type { OnboardingRecord } from "./flow";
+import type { OnboardingRecord, SavedRecord } from "./flow";
 import { ADVANCE_MS, createOnboarding } from "./onboarding";
 import type { Closed, OnboardingDeps, Presentation } from "./onboarding";
 import { createPoller, FAST_POLL_MS } from "./poller";
 import { createPermissionChecks, PANE_URLS } from "./system";
 
-const memoryStore = (initial: OnboardingRecord | null = null) => {
+const memoryStore = (initial: SavedRecord = null) => {
   let saved = initial;
 
   return {
@@ -54,6 +54,8 @@ const setUp = (
     readonly store?: ReturnType<typeof memoryStore>;
     readonly ranBefore?: boolean;
     readonly isMac?: boolean;
+    readonly outsideMac?: boolean;
+    readonly appSteps?: readonly string[];
   } = {}
 ) => {
   const mac = options.mac ?? fakeMac();
@@ -79,6 +81,7 @@ const setUp = (
 
   const deps: OnboardingDeps = {
     appName: "Inset Shelf",
+    appSteps: options.appSteps,
     checks,
     handOff: {
       later: "Ask again later.",
@@ -87,6 +90,7 @@ const setUp = (
       start: "Start Using Inset Shelf",
     },
     mac: options.isMac ?? true,
+    outsideMac: options.outsideMac,
     onClosed: (how) => {
       events.push(how);
     },
@@ -211,6 +215,43 @@ describe(createOnboarding, () => {
     });
   });
 
+  it("shows Welcome and Done outside macOS when the app asks for it, and asks for nothing", async () => {
+    const { events, mac, now, onboarding, store } = setUp({
+      isMac: false,
+      outsideMac: true,
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+
+    expect(now()).toStrictEqual({
+      fast: false,
+      focus: null,
+      open: true,
+      presented: CENTERED,
+      rows: {},
+      step: "welcome",
+      steps: ["welcome", "done"],
+    });
+
+    onboarding.allow("accessibility");
+    onboarding.open("screen");
+    onboarding.next();
+
+    expect(now().step).toBe("done");
+
+    onboarding.finish("start");
+
+    expect({
+      calls: mac.calls,
+      events,
+      saved: store.saved(),
+    }).toStrictEqual({
+      calls: [],
+      events: ["hide", "ended", "start"],
+      saved: record("finished", DONE),
+    });
+  });
+
   it("leaves out Allow access when every permission is granted", async () => {
     const { now, onboarding } = setUp({
       mac: fakeMac({ accessibility: true, screen: true }),
@@ -275,6 +316,37 @@ describe(createOnboarding, () => {
     mac.clock.advance(ADVANCE_MS);
 
     expect(now()).toMatchObject({ presented: CENTERED, step: "done" });
+  });
+
+  it("shows the app's own page after Allow access, also a beat after the last grant, and back from Done", async () => {
+    const { mac, now, onboarding, store } = setUp({
+      appSteps: ["keys"],
+      mac: fakeMac({ screen: true }),
+    });
+
+    await onboarding.launch();
+
+    expect(now().steps).toStrictEqual(["welcome", "access", "app", "done"]);
+
+    onboarding.next();
+    onboarding.allow("accessibility");
+    mac.grant("accessibility");
+    mac.clock.advance(FAST_POLL_MS + ADVANCE_MS);
+
+    expect({
+      presented: now().presented,
+      saved: store.saved(),
+      step: onboarding.view().step,
+    }).toStrictEqual({
+      presented: CENTERED,
+      saved: record("active", { id: "keys", kind: "app" }),
+      step: { id: "keys", kind: "app" },
+    });
+
+    onboarding.next();
+    onboarding.back();
+
+    expect(onboarding.view().step).toStrictEqual({ id: "keys", kind: "app" });
   });
 
   it("goes back a page from Allow access and from Done", async () => {
@@ -418,6 +490,24 @@ describe(createOnboarding, () => {
 
     await expect(setUp({ store }).onboarding.launch()).resolves.toBeFalsy();
   });
+
+  it.each([true, false])(
+    "leaves a record it can't read as it is and shows nothing, on macOS: %s",
+    async (isMac) => {
+      const { onboarding, store } = setUp({
+        isMac,
+        outsideMac: true,
+        store: memoryStore("unreadable"),
+      });
+
+      await expect(onboarding.launch()).resolves.toBeFalsy();
+
+      expect([store.saved(), onboarding.settled()]).toStrictEqual([
+        "unreadable",
+        true,
+      ]);
+    }
+  );
 
   it("stays quiet on an install that ran before it existed", async () => {
     const { onboarding, store } = setUp({ ranBefore: true });
