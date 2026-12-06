@@ -248,16 +248,18 @@ import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
+  createShelfSetup,
+  firstRun,
   osMajor,
   SHELF_PERMISSIONS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
+  shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import { openShelfPlaceStore } from "./shelf-place-store";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
-  removeShelfExamples,
   CHECKLIST_TITLE,
   checklistDoneText,
   HOME_PAGE,
@@ -266,6 +268,7 @@ import {
   shelfHints,
   shelfSpotlight,
   shelfTasks,
+  shelfTutorialExamples,
 } from "./shelf-tutorial";
 import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
@@ -789,10 +792,13 @@ const start = async (): Promise<void> => {
 
   const dataDir = app.getPath("userData");
 
-  // Read before the stores below create their files: an install from before the onboarding existed.
-  const ranBefore =
-    (await exists(path.join(dataDir, "shelf.json"))) ||
-    (await exists(path.join(dataDir, "settings.json")));
+  const onboardingStore = createOnboardingStore(
+    path.join(dataDir, "onboarding.json"),
+    nodeStoreFs
+  );
+
+  // Decided before the stores below create their files, which an install from before setup has too.
+  const isFirstRun = await firstRun(dataDir, onboardingStore);
 
   const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
 
@@ -864,40 +870,11 @@ const start = async (): Promise<void> => {
    * one-time hints and the walkthrough, on macOS and Windows alike.
    */
   const tutorial = createTutorial({
-    examples: {
-      exists: (id) => {
-        const parsed = ItemIdSchema.safeParse(id);
-
-        return parsed.success && controller.item(parsed.data) !== undefined;
-      },
-      remove: async (ids) =>
-        await removeShelfExamples(ids, {
-          has: (id) => controller.item(id) !== undefined,
-          remove: (id) => {
-            controller.apply({ id, type: "remove" });
-          },
-          saved: async () => {
-            const written = await controller.persisted(
-              controller.snapshot().rev
-            );
-
-            return written.ok;
-          },
-        }),
-      seed: () =>
-        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
-          const id = controller.apply({
-            context: example.context,
-            html: null,
-            text: example.text,
-            type: "addText",
-            via: "typed",
-          });
-
-          return id === null ? [] : [id];
-        }),
-    },
-    firstRun: async () => await Promise.resolve(!ranBefore),
+    examples: shelfTutorialExamples({
+      controller,
+      examples: () => shelfExamples(isMac, currentShortcuts()),
+    }),
+    firstRun: async () => await Promise.resolve(isFirstRun),
     hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
@@ -3597,6 +3574,19 @@ const start = async (): Promise<void> => {
   // Set once the onboarding's IPC server exists.
   let showOnboardingView: (view: OnboardingView) => void = ignore;
 
+  const loginItem = createLoginItem(app, process.platform);
+
+  // Open at Login on setup's Done and in Settings: one login item, and both windows show each change.
+  const setup = createShelfSetup({
+    loginItem,
+    onChange: () => {
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      onboardingServer.emit("setup", setup.view());
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      settingsServer.emit("view", settingsView());
+    },
+  });
+
   const onboarding = createOnboarding({
     appName: PRODUCT_NAME,
     checks: permissions,
@@ -3623,6 +3613,8 @@ const start = async (): Promise<void> => {
       showOnboardingView(view);
     },
     osMajor: macVersion,
+    // Windows gets setup too, with nothing to allow: Done offers Open at Login.
+    outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: (on) => {
       // oxlint-disable-next-line no-use-before-define -- the poll reads the onboarding in turn.
@@ -3635,15 +3627,12 @@ const start = async (): Promise<void> => {
         exitNow();
       });
     },
-    ranBefore: async () => await Promise.resolve(ranBefore),
+    ranBefore: async () => await Promise.resolve(!isFirstRun),
     relaunch: () => {
       app.relaunch();
     },
     setTimer,
-    store: createOnboardingStore(
-      path.join(dataDir, "onboarding.json"),
-      nodeStoreFs
-    ),
+    store: onboardingStore,
     tagline: SHELF_TAGLINE,
     tile: appTile.view,
     warn: (message) => {
@@ -3681,19 +3670,12 @@ const start = async (): Promise<void> => {
 
   const onboardingServer = serveContract(
     onboardingContract,
-    {
-      allow: onboarding.allow,
-      back: onboarding.back,
-      finish: onboarding.finish,
+    shelfOnboardingHandlers({
       fitHeight: onboardingWindow.fitHeight,
-      getView: onboarding.view,
-      next: onboarding.next,
-      reopen: () => {
-        void onboarding.reopen();
-      },
-      skip: onboarding.skip,
+      onboarding,
+      setup,
       startDrag: appTile.drag,
-    },
+    }),
     {
       appOrigin: appOrigin(),
       ipc: ipcMain,
@@ -5747,7 +5729,6 @@ const start = async (): Promise<void> => {
 
   placeIcon(settings.current().iconIn);
 
-  const loginItem = createLoginItem(app, process.platform);
   const loginRepairMark = path.join(dataDir, "login-item-asked");
 
   // Not awaited: the question mustn't hold up startup. A failed check or write
@@ -5815,10 +5796,7 @@ const start = async (): Promise<void> => {
         // The folder itself, never a file in it: opening a file would hand it to another app.
         shell.openPath(dataDir).catch(ignore);
       },
-      setOpenAtLogin: (on) => {
-        loginItem.setOpensAtLogin(on);
-        settingsServer.emit("view", settingsView());
-      },
+      setOpenAtLogin: setup.setOpenAtLogin,
       setTips: (on) => {
         tutorial.setTips(on);
         settingsServer.emit("view", settingsView());
