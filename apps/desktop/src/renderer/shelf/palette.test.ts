@@ -267,6 +267,24 @@ describe(paletteActions, () => {
 
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it("lists each window link once on Windows, whose menus hold them too", () => {
+    const { shelf, target } = paletteActions(
+      context({
+        mac: false,
+        selected: marco,
+        windowMenu: { floatOnTop: false },
+      })
+    );
+
+    const keys = [...(target?.actions ?? []), ...shelf.actions].map(
+      (action) => action.key
+    );
+
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((key) => key.endsWith("Window Link…"))).toHaveLength(1);
+    expect(keys.filter((key) => key.endsWith("Link Window…"))).toHaveLength(1);
+  });
 });
 
 const headings = (overrides: Partial<PaletteContext>) =>
