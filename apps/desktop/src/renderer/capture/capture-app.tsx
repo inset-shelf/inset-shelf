@@ -4,6 +4,8 @@ import { Button } from "@inset/ui/components/button";
 import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
+  CapturePrototype,
+  CaptureSelection,
   CaptureSubmitResult,
   CaptureView,
   ComposerAttachment,
@@ -12,6 +14,7 @@ import type {
 import { bindingText } from "@shared/keybindings";
 import { TEXT_MAX } from "@shared/shelf";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode, Ref } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -23,10 +26,15 @@ import { addFiles, captureBridge } from "@/shared/bridge";
 import { ComposerDetails } from "@/shared/composer-details";
 import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { isMac } from "@/shared/platform";
-import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
-import { useSourceChip } from "@/shared/source-chip";
+import {
+  OpenShelfButton,
+  QuickCaptureComposer,
+} from "@/shared/quick-capture-composer";
+import type { QuickCaptureComposerProps } from "@/shared/quick-capture-composer";
+import { SourceChip, useSourceChip } from "@/shared/source-chip";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
+import { useQuietCountdown } from "@/shared/use-quiet-countdown";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
 import { LinkedWindows, useLinkedWindows } from "./capture-context";
@@ -55,6 +63,56 @@ const placeholderFor = (selectionVisible: boolean, waiting: number): string =>
     ? "Add a note or press ↩ to save…"
     : "Jot down a thought, or #section…";
 
+/** A prototype's pills that add a detail field, in the footer's order: one click, and gone once the field shows. */
+const DETAIL_PILLS = [
+  { field: "due", label: "Due" },
+  { field: "steps", label: "Steps" },
+  { field: "description", label: "Description" },
+] as const;
+
+const DetailPills = ({
+  onAdd,
+  open,
+}: {
+  readonly onAdd: (field: "due" | "steps" | "description") => void;
+  /** The fields as they stand: null while one isn't shown. */
+  readonly open: {
+    readonly due: unknown;
+    readonly steps: unknown;
+    readonly description: unknown;
+  };
+}) =>
+  DETAIL_PILLS.map(({ field, label }) =>
+    open[field] === null ? (
+      <Button
+        key={field}
+        onClick={() => {
+          onAdd(field);
+        }}
+        size="xs"
+        type="button"
+        variant="quiet"
+      >
+        {label}
+      </Button>
+    ) : null
+  );
+
+/** B's quiet panel: how long until it saves itself, and how to keep it. */
+const QuietLine = ({
+  hovered,
+  seconds,
+}: {
+  readonly hovered: boolean;
+  readonly seconds: number;
+}) => (
+  <output className="text-muted-foreground min-w-0 truncate text-xs">
+    {hovered ? "Held while you point at it" : `Saves in ${seconds} s`}
+    <span aria-hidden="true"> · </span>
+    Click to write
+  </output>
+);
+
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
   if (calendarOpen) {
@@ -62,6 +120,169 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
   }
 
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
+};
+
+/** The quote of the selection, with ✕ to save the note without it, where that is offered. */
+const SelectionQuote = ({
+  onRemove,
+  text,
+}: {
+  readonly onRemove: (() => void) | undefined;
+  readonly text: string;
+}) => (
+  <div className="bg-muted/70 border-pin flex items-start gap-2 rounded-lg border-l-2 px-2.5 py-2">
+    <p className="line-clamp-3 min-w-0 flex-1 text-sm leading-snug break-words">
+      {text}
+    </p>
+    {onRemove === undefined ? null : (
+      <Button
+        aria-label="Remove captured text"
+        className="shrink-0"
+        onClick={onRemove}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <HugeiconsIcon icon={Cancel01Icon} />
+      </Button>
+    )}
+  </div>
+);
+
+/**
+ * A prototype style's panel (src/shared/capture-style.ts): where it came from heads it, then the
+ * selection, the note and one footer row. B shows it without the keyboard and counts down to Save;
+ * pointing at it holds the count, and a click takes the keyboard. A's edit names what it adds to,
+ * and keeps the saved item's words and source as they are.
+ */
+const PrototypeDialog = ({
+  children,
+  composerProps,
+  corner,
+  error,
+  onEscapeKey,
+  onRemoveSelection,
+  onSaveNow,
+  panelRef,
+  pills,
+  placeholder,
+  prototype,
+  selection,
+  seq,
+  source,
+}: {
+  /** Under the note: linked windows and the detail fields. */
+  readonly children: ReactNode;
+  readonly composerProps: QuickCaptureComposerProps;
+  readonly corner: ReactNode;
+  readonly error: string | null;
+  readonly onEscapeKey: (event: KeyboardEvent<HTMLDialogElement>) => void;
+  readonly onRemoveSelection: () => void;
+  readonly onSaveNow: () => void;
+  readonly panelRef: Ref<HTMLDialogElement>;
+  /** The note field's placeholder, when not editing a saved item. */
+  readonly placeholder: string;
+  readonly pills: ReactNode;
+  readonly prototype: CapturePrototype;
+  readonly selection: CaptureSelection | null;
+  readonly seq: number;
+  readonly source: ReturnType<typeof useSourceChip>;
+}) => {
+  const editing = prototype.editing !== undefined;
+
+  // B: the quiet panel saves itself as Return would, unless the user points at it or takes it.
+  const countdown = useQuietCountdown(prototype.quietMs, onSaveNow);
+
+  // The keyboard came: by a click, or the capture keys again, which main turns into focus.
+  const keyboardCame = useEffectEvent(() => {
+    countdown.stop();
+  });
+
+  useEffect(() => {
+    const onFocus = (): void => {
+      keyboardCame();
+    };
+
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  const chip = editing ? <SourceChip label={source.label} /> : source.chip;
+
+  return (
+    <dialog
+      aria-label="Quick capture"
+      className="bg-popover text-popover-foreground border-foreground/15 relative m-0 flex w-full flex-col gap-2 overflow-hidden rounded-xl border p-3 shadow-lg"
+      data-capture-style={prototype.style}
+      data-quiet={countdown.running ? "" : undefined}
+      onKeyDown={onEscapeKey}
+      onPointerDownCapture={() => {
+        // A click on the quiet panel takes the keyboard: main gives it, and the countdown stops.
+        if (countdown.running) {
+          countdown.stop();
+          api.takeKeyboard(seq);
+        }
+      }}
+      onPointerEnter={() => {
+        countdown.hover(true);
+      }}
+      onPointerLeave={() => {
+        countdown.hover(false);
+      }}
+      open
+      ref={panelRef}
+    >
+      <div className="flex min-h-6 min-w-0 items-center gap-1.5">
+        {editing ? (
+          <span className="text-xs font-medium whitespace-nowrap">
+            {prototype.editing}
+          </span>
+        ) : null}
+        {source.shown ? chip : null}
+        {countdown.running ? (
+          <QuietLine
+            hovered={countdown.hovered}
+            seconds={countdown.secondsLeft}
+          />
+        ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1">{corner}</div>
+      </div>
+
+      {selection === null ? null : (
+        <SelectionQuote
+          onRemove={editing ? undefined : onRemoveSelection}
+          text={selection.text}
+        />
+      )}
+
+      <QuickCaptureComposer
+        {...composerProps}
+        autoFocus={!countdown.running}
+        footerPills={pills}
+        layout="compact"
+        placeholder={editing ? "Add a note to it…" : placeholder}
+      >
+        {children}
+      </QuickCaptureComposer>
+
+      {error === null ? null : (
+        <p className="text-destructive text-xs" role="alert">
+          {error}
+        </p>
+      )}
+
+      {countdown.running ? (
+        <div
+          aria-hidden="true"
+          className="bg-pin absolute bottom-0 left-0 h-0.5 w-(--quiet-left) transition-all duration-100 ease-linear"
+          style={{ "--quiet-left": `${countdown.fraction * 100}%` }}
+        />
+      ) : null}
+    </dialog>
+  );
 };
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
@@ -374,32 +595,214 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const dueKeys =
     view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
 
+  const { prototype } = view;
+
+  const placeholder = placeholderFor(
+    selectionVisible,
+    attachments.length + windows.length
+  );
+
+  const pasteImage = (): void => {
+    void (async () => {
+      const result = await api.pasteClipboardImage(view.seq);
+
+      if (result.ok) {
+        setAttachments((current) => [...current, result.attachment]);
+        fieldRef.current?.focus();
+      } else if (result.message !== "") {
+        setError(result.message);
+      }
+    })();
+  };
+
+  const composerProps: QuickCaptureComposerProps = {
+    defaultSectionId: view.activeSectionId,
+    addActions: {
+      attachFiles: () => {
+        api.attachFiles({ draft: draft(), seq: view.seq });
+      },
+      newDrawing: () => {
+        api.newDrawing({ draft: draft(), seq: view.seq });
+      },
+      newWindowLink: () => {
+        api.newWindowLink({ draft: draft(), seq: view.seq });
+      },
+      newWindowLinkLabel: "Link Window…",
+      pasteImage,
+      details: {
+        description: () => {
+          addField("description");
+        },
+        due: () => {
+          addField("due");
+        },
+        steps: () => {
+          addField("steps");
+        },
+      },
+      takeScreenshot,
+    },
+    ariaLabel: "Quick capture note",
+    // A source or linked windows name a note saved without words.
+    canSubmitEmpty: [
+      selectionVisible,
+      sourceChip.shown,
+      windows.length > 0,
+    ].some(Boolean),
+    editorClassName: "max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5",
+    fieldRef,
+    // The note is empty here: the details clear next, and only then does Esc close. With pictures
+    // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
+    onEscape: () => {
+      if (detailsFilled) {
+        fields.clear();
+      } else if (attachments.length + windows.length === 0) {
+        api.dismiss(view.seq);
+      } else {
+        api.putAside({ draft: draft(), seq: view.seq });
+      }
+    },
+    attachments,
+    onRemoveAttachment: (id) => {
+      setAttachments((current) =>
+        current.filter((attachment) => attachment.id !== id)
+      );
+    },
+    onMenuOpenChange: setComposerMenuOpen,
+    allowFeedback: true,
+    noteSection,
+    onNoteSectionChange: setNoteSection,
+    onSubmit: (markdown) => {
+      void handleSubmit(markdown);
+    },
+    onTextChange: (next) => {
+      setText(next);
+
+      if (error !== null) {
+        setError(null);
+      }
+    },
+    placeholder,
+    sections: view.sections,
+    shortcuts: view.shortcuts,
+    submitting,
+    text,
+  };
+
+  const underNote = (
+    <>
+      <LinkedWindows
+        onDescription={(id, description) => {
+          linkedWindows.describe(id, description);
+        }}
+        onRemove={(id) => {
+          linkedWindows.remove(id);
+          fieldRef.current?.focus();
+        }}
+        windows={windows}
+      />
+
+      <NoteStepsHint
+        keepBullets={fields.keepBullets}
+        note={text}
+        onKeepBulletsChange={fields.handleKeepBulletsChange}
+        room={noteStepRoom(fields.details.steps)}
+      />
+
+      <ComposerDetails
+        {...fields.fieldProps}
+        dueKeys={dueKeys}
+        onFocusNote={() => {
+          fieldRef.current?.focus();
+        }}
+      />
+    </>
+  );
+
+  const dismissButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          aria-label="Dismiss"
+          onClick={() => {
+            api.dismiss(view.seq);
+          }}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        Dismiss
+        <Kbd>Esc</Kbd>
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  const onEscapeKey = (event: KeyboardEvent<HTMLDialogElement>): void => {
+    if (event.defaultPrevented || menuOpen || event.key !== "Escape") {
+      return;
+    }
+
+    event.preventDefault();
+
+    const field = fieldRef.current?.element() ?? null;
+
+    // Esc from a button or the Due chip goes back to the note, so it can't close a draft unseen.
+    if (
+      hasDraft &&
+      !(event.target instanceof Node && field?.contains(event.target) === true)
+    ) {
+      fieldRef.current?.focus();
+    } else {
+      api.dismiss(view.seq);
+    }
+  };
+
+  if (prototype !== undefined) {
+    return (
+      <PrototypeDialog
+        composerProps={composerProps}
+        corner={
+          <>
+            <OpenShelfButton
+              onOpenShelf={() => {
+                api.openShelf({ draft: draft(), seq: view.seq });
+              }}
+              toggleShelf={view.shortcuts.toggleShelf}
+            />
+            {dismissButton}
+          </>
+        }
+        error={error}
+        onEscapeKey={onEscapeKey}
+        onRemoveSelection={() => {
+          setKeepSelection(false);
+          fieldRef.current?.focus();
+        }}
+        onSaveNow={() => {
+          void handleSubmit(text);
+        }}
+        panelRef={panelRef}
+        pills={<DetailPills onAdd={addField} open={fields.fieldProps} />}
+        placeholder={placeholder}
+        prototype={prototype}
+        selection={selectionVisible ? view.selection : null}
+        seq={view.seq}
+        source={sourceChip}
+      >
+        {underNote}
+      </PrototypeDialog>
+    );
+  }
+
   return (
     <dialog
       aria-label="Quick capture"
       className="bg-popover text-popover-foreground border-foreground/15 static m-0 flex w-full flex-col gap-2.5 rounded-xl border p-3 shadow-lg"
-      onKeyDown={(event) => {
-        if (event.defaultPrevented || menuOpen || event.key !== "Escape") {
-          return;
-        }
-
-        event.preventDefault();
-
-        const field = fieldRef.current?.element() ?? null;
-
-        // Esc from a button or the Due chip goes back to the note, so it can't close a draft unseen.
-        if (
-          hasDraft &&
-          !(
-            event.target instanceof Node &&
-            field?.contains(event.target) === true
-          )
-        ) {
-          fieldRef.current?.focus();
-        } else {
-          api.dismiss(view.seq);
-        }
-      }}
+      onKeyDown={onEscapeKey}
       open
       ref={panelRef}
     >
@@ -427,132 +830,16 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       ) : null}
 
       <QuickCaptureComposer
-        defaultSectionId={view.activeSectionId}
-        addActions={{
-          attachFiles: () => {
-            api.attachFiles({ draft: draft(), seq: view.seq });
-          },
-          newDrawing: () => {
-            api.newDrawing({ draft: draft(), seq: view.seq });
-          },
-          newWindowLink: () => {
-            api.newWindowLink({ draft: draft(), seq: view.seq });
-          },
-          newWindowLinkLabel: "Link Window…",
-          details: {
-            description: () => {
-              addField("description");
-            },
-            due: () => {
-              addField("due");
-            },
-            steps: () => {
-              addField("steps");
-            },
-          },
-          takeScreenshot,
-        }}
-        ariaLabel="Quick capture note"
+        {...composerProps}
         autoFocus
-        // A source or linked windows name a note saved without words.
-        canSubmitEmpty={[
-          selectionVisible,
-          sourceChip.shown,
-          windows.length > 0,
-        ].some(Boolean)}
         underField={sourceChip.chip}
-        editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
-        fieldRef={fieldRef}
-        headerExtra={
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-label="Dismiss"
-                onClick={() => {
-                  api.dismiss(view.seq);
-                }}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              Dismiss
-              <Kbd>Esc</Kbd>
-            </TooltipContent>
-          </Tooltip>
-        }
-        // The note is empty here: the details clear next, and only then does Esc close. With pictures
-        // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
-        onEscape={() => {
-          if (detailsFilled) {
-            fields.clear();
-          } else if (attachments.length + windows.length === 0) {
-            api.dismiss(view.seq);
-          } else {
-            api.putAside({ draft: draft(), seq: view.seq });
-          }
-        }}
-        attachments={attachments}
-        onRemoveAttachment={(id) => {
-          setAttachments((current) =>
-            current.filter((attachment) => attachment.id !== id)
-          );
-        }}
-        onMenuOpenChange={setComposerMenuOpen}
+        headerExtra={dismissButton}
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
         }}
-        allowFeedback
-        noteSection={noteSection}
-        onNoteSectionChange={setNoteSection}
-        onSubmit={(markdown) => {
-          void handleSubmit(markdown);
-        }}
-        onTextChange={(next) => {
-          setText(next);
-
-          if (error !== null) {
-            setError(null);
-          }
-        }}
-        placeholder={placeholderFor(
-          selectionVisible,
-          attachments.length + windows.length
-        )}
-        sections={view.sections}
-        shortcuts={view.shortcuts}
-        submitting={submitting}
-        text={text}
       />
 
-      <LinkedWindows
-        onDescription={(id, description) => {
-          linkedWindows.describe(id, description);
-        }}
-        onRemove={(id) => {
-          linkedWindows.remove(id);
-          fieldRef.current?.focus();
-        }}
-        windows={windows}
-      />
-
-      <NoteStepsHint
-        keepBullets={fields.keepBullets}
-        note={text}
-        onKeepBulletsChange={fields.handleKeepBulletsChange}
-        room={noteStepRoom(fields.details.steps)}
-      />
-
-      <ComposerDetails
-        {...fields.fieldProps}
-        dueKeys={dueKeys}
-        onFocusNote={() => {
-          fieldRef.current?.focus();
-        }}
-      />
+      {underNote}
 
       {error === null ? null : (
         <p className="text-destructive text-xs" role="alert">

@@ -284,13 +284,18 @@ const HANDLERS: Handlers = {
     };
   },
 
-  notified: (state, event) =>
-    arrived(state, {
+  notified: (state, event) => {
+    const notice: Notice = {
       item: event.item ?? null,
       title: event.title,
       tone: event.tone,
-      ...(event.ms === undefined ? {} : { ms: event.ms }),
-    }),
+    };
+
+    return arrived(
+      state,
+      event.ms === undefined ? notice : { ...notice, ms: event.ms }
+    );
+  },
 
   dismissed: (state, event) =>
     isCurrent(state, event.seq) && state.shown.kind === "recall"

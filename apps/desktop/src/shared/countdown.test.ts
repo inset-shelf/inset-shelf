@@ -14,8 +14,8 @@ describe("countdown", () => {
   it("runs out after its length", () => {
     const state = startCountdown(3000, 1000);
 
-    expect(countdownDue(state, 3999)).toBe(false);
-    expect(countdownDue(state, 4000)).toBe(true);
+    expect(countdownDue(state, 3999)).toBeFalsy();
+    expect(countdownDue(state, 4000)).toBeTruthy();
     expect(countdownFraction(state, 2500)).toBe(0.5);
   });
 
@@ -23,7 +23,7 @@ describe("countdown", () => {
     const hovered = hoverCountdown(startCountdown(3000, 0), true, 2000);
 
     expect(leftAt(hovered, 60_000)).toBe(1000);
-    expect(countdownDue(hovered, 60_000)).toBe(false);
+    expect(countdownDue(hovered, 60_000)).toBeFalsy();
   });
 
   it("resumes with time enough to see it go", () => {
@@ -34,7 +34,7 @@ describe("countdown", () => {
     );
 
     expect(leftAt(left, 10_000)).toBe(RESUME_MIN_MS);
-    expect(countdownDue(left, 10_000 + RESUME_MIN_MS)).toBe(true);
+    expect(countdownDue(left, 10_000 + RESUME_MIN_MS)).toBeTruthy();
   });
 
   it("keeps more than the minimum when more was left", () => {
@@ -50,10 +50,10 @@ describe("countdown", () => {
   it("stops for good once the user takes the keyboard", () => {
     const stopped = stopCountdown(startCountdown(3000, 0), 1000);
 
-    expect(countdownDue(stopped, 10_000)).toBe(false);
+    expect(countdownDue(stopped, 10_000)).toBeFalsy();
     expect(hoverCountdown(stopped, true, 2000)).toBe(stopped);
     expect(
       countdownDue(hoverCountdown(stopped, false, 2000), 10_000)
-    ).toBe(false);
+    ).toBeFalsy();
   });
 });

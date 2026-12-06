@@ -28,16 +28,16 @@ describe("tap then hold", () => {
   it("is due once the second press is held for HOLD_MS", () => {
     const state = after(TAP_THEN_PRESS);
 
-    expect(holdMayStart(state)).toBe(true);
-    expect(holdDue(state, 200 + HOLD_MS - 1, null)).toBe(false);
-    expect(holdDue(state, 200 + HOLD_MS, null)).toBe(true);
+    expect(holdMayStart(state)).toBeTruthy();
+    expect(holdDue(state, 200 + HOLD_MS - 1, null)).toBeFalsy();
+    expect(holdDue(state, 200 + HOLD_MS, null)).toBeTruthy();
   });
 
   it("never fires for Shift held to type a capital", () => {
     const state = after([...TAP_THEN_PRESS, ["down", "other", 300]]);
 
-    expect(holdMayStart(state)).toBe(false);
-    expect(holdDue(state, 2000, null)).toBe(false);
+    expect(holdMayStart(state)).toBeFalsy();
+    expect(holdDue(state, 2000, null)).toBeFalsy();
   });
 
   it("needs a clean tap first: a capital typed before doesn't count as one", () => {
@@ -49,7 +49,7 @@ describe("tap then hold", () => {
       ["down", "left", 200],
     ]);
 
-    expect(holdDue(state, 2000, null)).toBe(false);
+    expect(holdDue(state, 2000, null)).toBeFalsy();
   });
 
   it("needs the second press soon after the tap", () => {
@@ -59,37 +59,37 @@ describe("tap then hold", () => {
       ["down", "left", 1000],
     ]);
 
-    expect(holdMayStart(state)).toBe(false);
-    expect(holdDue(state, 3000, null)).toBe(false);
+    expect(holdMayStart(state)).toBeFalsy();
+    expect(holdDue(state, 3000, null)).toBeFalsy();
   });
 
   it("is not a hold when Shift is held for a Shift-click", () => {
     const state = after(TAP_THEN_PRESS);
 
-    expect(holdDue(state, 2000, 400)).toBe(false);
-    expect(holdDue(state, 2000, -500)).toBe(true);
+    expect(holdDue(state, 2000, 400)).toBeFalsy();
+    expect(holdDue(state, 2000, -500)).toBeTruthy();
   });
 
   it("is not due once let go: a plain double tap stays a double tap", () => {
     let state = after(TAP_THEN_PRESS);
     const step = stepTap(state, { at: 280, key: "left", type: "up" });
 
-    expect(step.fired).toBe(true);
+    expect(step.fired).toBeTruthy();
     ({ state } = step);
-    expect(holdDue(state, 2000, null)).toBe(false);
+    expect(holdDue(state, 2000, null)).toBeFalsy();
   });
 
   it("its release after firing is no tap", () => {
     const held = afterHold(after(TAP_THEN_PRESS));
     const step = stepTap(held, { at: 900, key: "left", type: "up" });
 
-    expect(step.fired).toBe(false);
+    expect(step.fired).toBeFalsy();
     expect(step.state.lastTapAt).toBeNull();
   });
 
   it("is not two keys at once", () => {
     const state = after([...TAP_THEN_PRESS, ["down", "right", 250]]);
 
-    expect(holdDue(state, 2000, null)).toBe(false);
+    expect(holdDue(state, 2000, null)).toBeFalsy();
   });
 });

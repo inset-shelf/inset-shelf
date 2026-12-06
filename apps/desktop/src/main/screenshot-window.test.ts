@@ -345,7 +345,12 @@ describe(createScreenshotWindow, () => {
       focused: shotWindow.isFocused(),
       quiet: shotWindow.isQuiet(),
       visible: shotWindow.isVisible(),
-    }).toStrictEqual({ appShow: 0, focused: false, quiet: true, visible: true });
+    }).toStrictEqual({
+      appShow: 0,
+      focused: false,
+      quiet: true,
+      visible: true,
+    });
 
     shotWindow.focus();
 

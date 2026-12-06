@@ -53,8 +53,10 @@ import { SectionPicker } from "./section-picker";
  * "panel": Quick Capture's floating card, with the section button, Open Inset Shelf and a footer.
  * "inline": the note field at the foot of the shelf, where the shelf shows the sections, so a
  * "#" picks one and menus open upward.
+ * "compact": a prototype's Quick Capture (src/shared/capture-style.ts): the field, then one footer row
+ * with the section, the detail pills, "+" and Save; the window draws its own header.
  */
-export type ComposerLayout = "panel" | "inline";
+export type ComposerLayout = "panel" | "inline" | "compact";
 
 export interface QuickCaptureComposerProps {
   readonly layout?: ComposerLayout;
@@ -100,6 +102,8 @@ export interface QuickCaptureComposerProps {
   readonly fieldEnd?: ReactNode;
   /** Directly under the field, on a row of its own, such as the source chip. */
   readonly underField?: ReactNode;
+  /** Compact: the pills that add a detail field, in the footer after the section. */
+  readonly footerPills?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -110,15 +114,72 @@ const restoreFieldFocus = (
   field.current?.focus();
 };
 
+/** Compact's "+": what adds to the note besides the detail pills, which sit beside it. No icons on its items. */
+const CompactAddItems = ({
+  actions,
+  shortcuts,
+}: {
+  readonly actions: AddActions;
+  readonly shortcuts: AddMenuShortcuts;
+}) => (
+  <>
+    <DropdownMenuItem
+      onSelect={() => {
+        actions.newWindowLink();
+      }}
+      shortcut={shortcuts.newWindowLink ?? undefined}
+    >
+      {actions.newWindowLinkLabel ?? "New Window Link…"}
+    </DropdownMenuItem>
+    {actions.takeScreenshot === undefined ? null : (
+      <DropdownMenuItem
+        onSelect={() => {
+          actions.takeScreenshot?.();
+        }}
+        shortcut={shortcuts.takeScreenshot ?? undefined}
+      >
+        Take Screenshot
+      </DropdownMenuItem>
+    )}
+    <DropdownMenuItem
+      onSelect={() => {
+        actions.attachFiles();
+      }}
+      shortcut={shortcuts.attachFiles ?? undefined}
+    >
+      Attach Files
+    </DropdownMenuItem>
+    <DropdownMenuItem
+      onSelect={() => {
+        actions.newDrawing();
+      }}
+      shortcut={shortcuts.newDrawing ?? undefined}
+    >
+      New Drawing
+    </DropdownMenuItem>
+    {actions.pasteImage === undefined ? null : (
+      <DropdownMenuItem
+        onSelect={() => {
+          actions.pasteImage?.();
+        }}
+      >
+        Paste Image
+      </DropdownMenuItem>
+    )}
+  </>
+);
+
 const ComposerAddMenu = ({
   actions,
   buttonProps,
+  compact = false,
   field,
   onOpenChange,
   open,
   shortcuts,
   side,
 }: {
+  readonly compact?: boolean;
   readonly actions: AddActions;
   readonly buttonProps?: Record<string, string>;
   readonly side: "top" | "bottom";
@@ -158,67 +219,73 @@ const ComposerAddMenu = ({
         }}
         side={side}
       >
-        <DropdownMenuItem
-          onSelect={() => {
-            actions.attachFiles();
-          }}
-          shortcut={shortcuts.attachFiles ?? undefined}
-        >
-          Attach Files
-        </DropdownMenuItem>
-        {actions.takeScreenshot === undefined ? null : (
-          <DropdownMenuItem
-            onSelect={() => {
-              actions.takeScreenshot?.();
-            }}
-            shortcut={shortcuts.takeScreenshot ?? undefined}
-          >
-            Take Screenshot
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onSelect={() => {
-            actions.newDrawing();
-          }}
-          shortcut={shortcuts.newDrawing ?? undefined}
-        >
-          New Drawing
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            actions.newWindowLink();
-          }}
-          shortcut={shortcuts.newWindowLink ?? undefined}
-        >
-          {actions.newWindowLinkLabel ?? "New Window Link…"}
-        </DropdownMenuItem>
-        {actions.details === undefined ? null : (
+        {compact ? (
+          <CompactAddItems actions={actions} shortcuts={shortcuts} />
+        ) : (
           <>
-            <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => {
-                addDetail(actions.details?.description);
+                actions.attachFiles();
               }}
-              shortcut={shortcuts.description ?? undefined}
+              shortcut={shortcuts.attachFiles ?? undefined}
             >
-              Description
+              Attach Files
+            </DropdownMenuItem>
+            {actions.takeScreenshot === undefined ? null : (
+              <DropdownMenuItem
+                onSelect={() => {
+                  actions.takeScreenshot?.();
+                }}
+                shortcut={shortcuts.takeScreenshot ?? undefined}
+              >
+                Take Screenshot
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={() => {
+                actions.newDrawing();
+              }}
+              shortcut={shortcuts.newDrawing ?? undefined}
+            >
+              New Drawing
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
-                addDetail(actions.details?.steps);
+                actions.newWindowLink();
               }}
-              shortcut={shortcuts.steps ?? undefined}
+              shortcut={shortcuts.newWindowLink ?? undefined}
             >
-              Next Steps
+              {actions.newWindowLinkLabel ?? "New Window Link…"}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => {
-                addDetail(actions.details?.due);
-              }}
-              shortcut={shortcuts.due ?? undefined}
-            >
-              Due Date…
-            </DropdownMenuItem>
+            {actions.details === undefined ? null : (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    addDetail(actions.details?.description);
+                  }}
+                  shortcut={shortcuts.description ?? undefined}
+                >
+                  Description
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    addDetail(actions.details?.steps);
+                  }}
+                  shortcut={shortcuts.steps ?? undefined}
+                >
+                  Next Steps
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    addDetail(actions.details?.due);
+                  }}
+                  shortcut={shortcuts.due ?? undefined}
+                >
+                  Due Date…
+                </DropdownMenuItem>
+              </>
+            )}
           </>
         )}
       </DropdownMenuContent>
@@ -320,7 +387,7 @@ const showsChip = (
   section: NoteSection | null
 ): boolean => layout === "inline" && section !== null;
 
-const OpenShelfButton = ({
+export const OpenShelfButton = ({
   onOpenShelf,
   toggleShelf,
 }: {
@@ -432,6 +499,65 @@ const PanelFooter = ({
   </div>
 );
 
+/** The "+" at the start of the note's line, where the layout keeps it there. */
+const FieldAdd = ({
+  menu,
+  shown,
+}: {
+  readonly menu: ReactNode;
+  readonly shown: boolean;
+}) =>
+  shown ? (
+    <InputGroupAddon align="inline-start-top">{menu}</InputGroupAddon>
+  ) : null;
+
+/** Compact's one footer row: the section, the detail pills, "+", then Save ↩. */
+const CompactFooter = ({
+  addMenu,
+  canSubmit,
+  hintId,
+  label,
+  onSubmit,
+  pills,
+  section,
+  shown,
+}: {
+  readonly addMenu: ReactNode;
+  readonly canSubmit: boolean;
+  readonly hintId: string;
+  readonly label: string;
+  readonly onSubmit: () => void;
+  readonly pills: ReactNode;
+  readonly section: ReactNode;
+  readonly shown: boolean;
+}) =>
+  shown ? (
+    <div className="flex shrink-0 items-center gap-0.5">
+      {section}
+      {pills}
+      {addMenu}
+      <span className="sr-only" id={hintId}>
+        <DefaultHint />
+      </span>
+      <Button
+        className="ml-auto"
+        disabled={!canSubmit}
+        onClick={() => {
+          if (canSubmit) {
+            onSubmit();
+          }
+        }}
+        size="xs"
+        type="button"
+      >
+        {label}
+        <span aria-hidden="true" className="opacity-70">
+          ↩
+        </span>
+      </Button>
+    </div>
+  ) : null;
+
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
@@ -487,6 +613,7 @@ export const QuickCaptureComposer = ({
   fieldRef,
   allowFeedback,
   footerHint,
+  footerPills,
   headerExtra,
   layout = "panel",
   noteSection,
@@ -518,8 +645,9 @@ export const QuickCaptureComposer = ({
   });
 
   const panel = layout === "panel";
+  const compact = layout === "compact";
   // Menus open away from the window's edge: below the floating card, above the field at the shelf's foot.
-  const side = panel ? "bottom" : "top";
+  const side = layout === "inline" ? "top" : "bottom";
   // Pictures are worth saving without words, as is a captured selection.
   const canSubmitEmpty = canSubmitEmptyProp || attachments.length > 0;
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
@@ -607,6 +735,20 @@ export const QuickCaptureComposer = ({
 
   const chipShown = showsChip(layout, noteSection);
 
+  // In the field's line, or in compact's footer.
+  const addMenu = (
+    <ComposerAddMenu
+      actions={addActions}
+      buttonProps={addButtonProps}
+      compact={compact}
+      field={field}
+      onOpenChange={setAddMenuOpen}
+      open={addMenuOpen}
+      shortcuts={shortcuts}
+      side={side}
+    />
+  );
+
   const chip = chipShown ? (
     <InputGroupAddon align="inline-start-top" className="pl-0">
       <NoteSectionChip
@@ -669,21 +811,11 @@ export const QuickCaptureComposer = ({
           />
           {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
           <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-            <InputGroupAddon align="inline-start-top">
-              <ComposerAddMenu
-                actions={addActions}
-                buttonProps={addButtonProps}
-                field={field}
-                onOpenChange={setAddMenuOpen}
-                open={addMenuOpen}
-                shortcuts={shortcuts}
-                side={side}
-              />
-            </InputGroupAddon>
+            <FieldAdd menu={addMenu} shown={!compact} />
             {chip}
 
             <MarkdownField
-              ariaDescribedBy={panel ? hintId : undefined}
+              ariaDescribedBy={layout === "inline" ? undefined : hintId}
               ariaLabel={ariaLabel}
               autoFocus={autoFocus}
               className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
@@ -743,6 +875,31 @@ export const QuickCaptureComposer = ({
           }}
         />
       ) : null}
+
+      <CompactFooter
+        addMenu={addMenu}
+        canSubmit={canSubmit}
+        hintId={hintId}
+        label={submitLabelFor(noteSection, submitLabel)}
+        onSubmit={() => {
+          submit(text);
+        }}
+        pills={footerPills}
+        section={
+          <SectionPicker
+            activeSectionId={ticked}
+            activeSectionName={shownName}
+            field={field}
+            onCreateSection={pickNewSection}
+            onOpenChange={setSectionMenuOpen}
+            onSelectSection={pickSection}
+            open={sectionMenuOpen}
+            pill
+            sections={sections}
+          />
+        }
+        shown={compact}
+      />
 
       {panel ? (
         <PanelCorner

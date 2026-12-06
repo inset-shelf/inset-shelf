@@ -611,6 +611,8 @@ export interface CapturePrototype {
   readonly quietMs?: number;
   /** A: what the capture keys pressed again add to, named, as "Saved to Inbox". Saving adds the note and details to it. */
   readonly editing?: string;
+  /** The capture keys as the card names them, as "⇧⇧". */
+  readonly keys?: string;
 }
 
 export type CaptureSubmitResult =

@@ -17,21 +17,26 @@ export const SourceChip = ({
   onRemove,
 }: {
   readonly label: string;
-  readonly onRemove: () => void;
+  /** Absent where the source can't be taken off, as on an item already saved. */
+  readonly onRemove?: () => void;
 }) => (
   <span className="bg-pin/14 text-pin-ink dark:bg-pin/22 inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md pl-1.5 text-xs font-medium">
     <HugeiconsIcon className="size-3 shrink-0" icon={AppWindowMacIcon} />
     <span className="sr-only">Saved with its source, </span>
     <Truncated text={label} tooltip={`Saved with its source, ${label}`} />
-    <InputGroupButton
-      aria-label={`Save without ${label}`}
-      className="size-5 shrink-0"
-      onClick={onRemove}
-      size="icon-xs"
-      title={tooltipText(`Save without ${label}`)}
-    >
-      <HugeiconsIcon className="size-3" icon={Cancel01Icon} />
-    </InputGroupButton>
+    {onRemove === undefined ? (
+      <span className="w-1 shrink-0" />
+    ) : (
+      <InputGroupButton
+        aria-label={`Save without ${label}`}
+        className="size-5 shrink-0"
+        onClick={onRemove}
+        size="icon-xs"
+        title={tooltipText(`Save without ${label}`)}
+      >
+        <HugeiconsIcon className="size-3" icon={Cancel01Icon} />
+      </InputGroupButton>
+    )}
   </span>
 );
 
@@ -71,6 +76,7 @@ export const useSourceChip = ({
       />
     ) : null,
     keep,
+    label,
     shown,
   };
 };

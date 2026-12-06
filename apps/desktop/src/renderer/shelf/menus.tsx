@@ -861,6 +861,8 @@ export interface AddActions {
   readonly newWindowLinkLabel?: string;
   /** Only where a screenshot can be taken from the card (Quick Capture). */
   readonly takeScreenshot?: () => void;
+  /** Paste Image: the clipboard's picture waits beside the note (a prototype's Quick Capture). */
+  readonly pasteImage?: () => void;
   /** Only where the note can carry details before it is saved (Quick Capture). */
   readonly details?: {
     readonly description: () => void;

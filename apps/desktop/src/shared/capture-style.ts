@@ -19,7 +19,7 @@ export const CAPTURE_STYLE_LABELS: Readonly<Record<CaptureStyle, string>> = {
 };
 
 export const isCaptureStyle = (value: string): value is CaptureStyle =>
-  (CAPTURE_STYLES as readonly string[]).includes(value);
+  CAPTURE_STYLES.some((style) => style === value);
 
 export const isPrototype = (style: CaptureStyle): style is PrototypeStyle =>
   style !== "current";

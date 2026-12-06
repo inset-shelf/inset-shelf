@@ -18,7 +18,7 @@ const scene = (change: Partial<TapScene>): TapScene => ({
   ...change,
 });
 
-describe("firstMove", () => {
+describe(firstMove, () => {
   it("reads the selection when nothing of Inset's shows", () => {
     for (const style of ["a", "b", "c"] as const) {
       expect(firstMove(scene({ style }))).toBe("readSelection");
@@ -27,9 +27,7 @@ describe("firstMove", () => {
 
   it("A: the keys again while the receipt shows edit what it saved, before any copy", () => {
     expect(firstMove(scene({ receipt: true }))).toBe("editReceipt");
-    expect(firstMove(scene({ card: true, receipt: true }))).toBe(
-      "editReceipt"
-    );
+    expect(firstMove(scene({ card: true, receipt: true }))).toBe("editReceipt");
   });
 
   it("only A's receipt answers the keys again", () => {
@@ -54,7 +52,7 @@ describe("firstMove", () => {
   });
 });
 
-describe("withSelection", () => {
+describe(withSelection, () => {
   it("A and C save at once, B shows the quiet panel", () => {
     expect(withSelection("a", "tap")).toBe("saveNow");
     expect(withSelection("c", "tap")).toBe("saveNow");
@@ -66,7 +64,7 @@ describe("withSelection", () => {
   });
 });
 
-describe("receiptTitle", () => {
+describe(receiptTitle, () => {
   it("tells A's user how to add a note, and C's only where it went", () => {
     expect(receiptTitle("a", "Inbox", "⇧⇧")).toBe(
       "Saved to Inbox · ⇧⇧ to add a note"
@@ -75,12 +73,12 @@ describe("receiptTitle", () => {
   });
 });
 
-describe("isCaptureStyle", () => {
+describe(isCaptureStyle, () => {
   it("accepts the four styles only", () => {
     for (const style of CAPTURE_STYLES) {
-      expect(isCaptureStyle(style)).toBe(true);
+      expect(isCaptureStyle(style)).toBeTruthy();
     }
 
-    expect(isCaptureStyle("d")).toBe(false);
+    expect(isCaptureStyle("d")).toBeFalsy();
   });
 });

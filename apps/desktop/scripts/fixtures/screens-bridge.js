@@ -830,8 +830,16 @@ if (page === "capture") {
       getView: resolved(data.view),
       menuOpen: nothing,
       on,
+      pasteClipboardImage: logged("pasteClipboardImage", () =>
+        Promise.resolve(
+          data.clipboardImage === undefined
+            ? { message: "The clipboard holds no picture.", ok: false }
+            : { attachment: data.clipboardImage, ok: true }
+        )
+      ),
       setHasDraft: nothing,
       submit: logged("submit", ok),
+      takeKeyboard: logged("takeKeyboard", nothing),
     },
     nothing
   );
@@ -852,6 +860,7 @@ if (page === "screenshot") {
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
       hold: logged("hold", nothing),
+      takeKeyboard: logged("takeKeyboard", nothing),
       hover: (held) => {
         globalThis.__hover.push(held);
       },

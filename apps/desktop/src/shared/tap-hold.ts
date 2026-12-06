@@ -1,6 +1,6 @@
+import { HOLD_MS } from "./capture-style";
 import { GAP_MAX_MS, TAP_MAX_MS } from "./double-tap";
 import type { TapState } from "./double-tap";
-import { HOLD_MS } from "./capture-style";
 
 /**
  * C's "tap, then hold": a clean tap of the modifier, then a second press

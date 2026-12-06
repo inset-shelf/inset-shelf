@@ -72,28 +72,41 @@ export const createKeyMonitor = (): KeyMonitor => {
   const held = new Set<number>();
   let onActivity: (kind: InputKind) => void = ignore;
 
+  /** The hold for the press made at `pressedAt`, if it is still held and nothing spoiled it. */
+  const fireHold = (
+    modifier: TapModifier,
+    pressedAt: number,
+    run: () => void
+  ): void => {
+    const now = states[modifier];
+
+    if (now.pressedAt === pressedAt && holdDue(now, Date.now(), pointerAt)) {
+      states = { ...states, [modifier]: afterHold(now) };
+      run();
+    }
+  };
+
   /** A second press soon after a clean tap: checked again once it has been held long enough. */
   const armHold = (): void => {
-    for (const [modifier, run] of holds ?? []) {
-      const pressed = states[modifier];
+    const found = [...(holds ?? [])].find(
+      ([modifier]) =>
+        holdMayStart(states[modifier]) &&
+        armedFor !== states[modifier].pressedAt
+    );
 
-      if (holdMayStart(pressed) && armedFor !== pressed.pressedAt) {
-        clearTimeout(holdTimer);
-        armedFor = pressed.pressedAt;
-        holdTimer = setTimeout(() => {
-          const now = states[modifier];
-
-          if (
-            now.pressedAt === pressed.pressedAt &&
-            holdDue(now, Date.now(), pointerAt)
-          ) {
-            states = { ...states, [modifier]: afterHold(now) };
-            run();
-          }
-          // A little past HOLD_MS, so the check never comes a millisecond early.
-        }, HOLD_MS + 10);
-      }
+    if (found === undefined) {
+      return;
     }
+
+    const [modifier, run] = found;
+    const { pressedAt } = states[modifier];
+
+    clearTimeout(holdTimer);
+    armedFor = pressedAt;
+    // A little past HOLD_MS, so the check never comes a millisecond early.
+    holdTimer = setTimeout(() => {
+      fireHold(modifier, pressedAt, run);
+    }, HOLD_MS + 10);
   };
 
   // The synthetic copy is seen by the hook as other keys, which only resets the detectors.
