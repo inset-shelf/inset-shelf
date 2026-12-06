@@ -547,6 +547,9 @@ export const QuickCaptureComposer = ({
       focus: () => {
         field.current?.focus();
       },
+      submit: () => {
+        field.current?.submit?.();
+      },
     }),
     []
   );

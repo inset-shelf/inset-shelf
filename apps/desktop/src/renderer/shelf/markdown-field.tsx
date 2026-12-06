@@ -46,6 +46,8 @@ export interface MarkdownFieldHandle {
   readonly element: () => HTMLElement | null;
   /** Where the caret is on screen, or null while the editor has no selection to measure. */
   readonly caretRect?: () => DOMRect | null;
+  /** Saves the note as Enter in it would, so the fields beside it share its save key. */
+  readonly submit?: () => void;
 }
 
 /**
@@ -367,6 +369,11 @@ export const MarkdownField = ({
       element: () => editor?.view.dom ?? null,
       focus: () => {
         editor?.commands.focus("end");
+      },
+      submit: () => {
+        if (editor !== null && editor !== undefined && !editor.isDestroyed) {
+          latest.current.keys.onSubmit(toMarkdown(editor));
+        }
       },
     }),
     [editor]

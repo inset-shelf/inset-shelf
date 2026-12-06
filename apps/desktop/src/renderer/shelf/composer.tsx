@@ -426,6 +426,9 @@ export const Composer = ({
               onFocusNote={() => {
                 field.current?.focus();
               }}
+              onSubmit={() => {
+                field.current?.submit?.();
+              }}
             />
           </div>
         ) : null}

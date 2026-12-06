@@ -87,7 +87,10 @@ export const useComposerDetails = (
   };
 
   /** What `ComposerDetails` needs, but for the keys and the way back to the note. */
-  const fieldProps: Omit<ComposerDetailsProps, "dueKeys" | "onFocusNote"> = {
+  const fieldProps: Omit<
+    ComposerDetailsProps,
+    "dueKeys" | "onFocusNote" | "onSubmit"
+  > = {
     description,
     due,
     dueMenuOpen,

@@ -23801,6 +23801,73 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
+      // In the steps ⇧↩ adds the next step, and ↩ saves, as it does in the note.
+      await page.keyboard.type("Office move");
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label") === "Step 1"
+      );
+      await page.keyboard.type("Book the van");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Pack the books");
+    },
+    check: async (page) => {
+      const second = await page
+        .getByRole("textbox", { name: "Step 2" })
+        .inputValue();
+
+      await page.keyboard.press("Enter");
+
+      const sent = (await calls(page)).find((one) => one.call === "submit");
+      const arg = JSON.stringify(sent?.arg ?? null);
+
+      return second === "Pack the books" &&
+        arg.includes("Office move") &&
+        arg.includes("Book the van") &&
+        arg.includes("Pack the books")
+        ? null
+        : `⇧↩ in a step must add the next step and ↩ save the note with both (step 2 “${second}”, sent ${arg})`;
+    },
+    data: { view: captureView() },
+    name: "capture-steps-enter-saves",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // In the description ⇧↩ adds a line, and ↩ saves, as it does in the note.
+      await page.keyboard.type("Office move");
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name: /^Description/u }).click();
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Description"
+      );
+      await page.keyboard.type("Van from 8");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Keys at the desk");
+    },
+    check: async (page) => {
+      const text = await page
+        .getByRole("textbox", { exact: true, name: "Description" })
+        .inputValue();
+
+      await page.keyboard.press("Enter");
+
+      const sent = (await calls(page)).find((one) => one.call === "submit");
+      const arg = JSON.stringify(sent?.arg ?? null);
+
+      return text === "Van from 8\nKeys at the desk" &&
+        arg.includes("Van from 8\\nKeys at the desk")
+        ? null
+        : `⇧↩ in the description must add a line and ↩ save it (“${text}”, sent ${arg})`;
+    },
+    data: { view: captureView() },
+    name: "capture-description-enter-saves",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
       // "#fe" offers Add as Feedback, with the bug and the line on what sending means.
       await page.keyboard.type("Quick Capture opens slowly #fe");
       await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
