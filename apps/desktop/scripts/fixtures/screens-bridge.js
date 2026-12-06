@@ -397,6 +397,8 @@ if (page === "shelf") {
     steps: "Shift+CommandOrControl+S",
     takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
+    // None until asked for (#167, direction D); main resolves it to none on Windows.
+    writeOnCapture: null,
   };
 
   let shortcuts = {

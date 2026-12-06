@@ -600,8 +600,8 @@ export interface CaptureView {
   /** Why the window came back, as after a screenshot that could not be saved. */
   readonly error?: string;
   /**
-   * Opened by the capture keys' second press (src/shared/second-press.ts) on the item they just saved,
-   * named as "Saved to Inbox": Save adds the note and details to it.
+   * Opened by "Write a note on the last capture" on the item the capture keys just saved, named as
+   * "Saved to Inbox": Save adds the note and details to it.
    */
   readonly editing?: string;
 }

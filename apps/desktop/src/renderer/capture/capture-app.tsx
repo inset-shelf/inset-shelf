@@ -557,7 +557,8 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           },
           source,
         })}
-        editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
+        // One line at rest, as the shelf's note field, growing as you type.
+        editorClassName="max-h-60 overflow-y-auto"
         fieldRef={fieldRef}
         headerExtra={
           <Tooltip>

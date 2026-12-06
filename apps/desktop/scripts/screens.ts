@@ -13713,44 +13713,84 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    check: async (page) =>
-      (await fieldFocused(page, "Quick capture note"))
-        ? await captureRules("dialog")(page)
-        : "the second press must open with the keyboard in the note",
-    data: { view: capturedView({ editing: "Saved to Office move" }) },
-    name: "capture-second-press-rest",
+    // The pitch flow, with Write a note on the last capture empty (the default): Double Shift opens Quick Capture with the keyboard in the note; typing works at once and Return saves.
+    act: async (page) => {
+      await page.keyboard.type("Ask Anna about the copy");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          keepSelection: z.literal(true),
+          text: z.literal("Ask Anna about the copy"),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `typing at once and Return must save the note with the selection: ${JSON.stringify(sent)}`;
+    },
+    data: { view: capturedView() },
+    name: "capture-pitch-return",
     page: "capture",
   },
-  ...(
-    [
-      ["macos", "⇧ ⇧"],
-      ["windows", "Shift Shift"],
-    ] as const
-  ).map(([platform, keys]): Scene => ({
-    // The receipt: where it went, and quietly what the keys do now; it never takes the keyboard.
+  {
+    // The pitch flow: Esc closes it.
+    act: async (page) => {
+      await page.keyboard.press("Escape");
+    },
     check: async (page) => {
-      const cut = await page
-        .locator("span.truncate")
-        .first()
-        .evaluate((node) => node.scrollWidth > node.clientWidth);
+      const sent = await callsTo(page, ["dismiss"]);
 
-      return cut ? "the receipt's words must fit the pill" : null;
+      return sent.length === 1
+        ? null
+        : `Esc must close Quick Capture: ${JSON.stringify(sent)}`;
     },
-    data: {
-      view: {
-        corner: "bottom-right",
-        hint: `${keys} add a note`,
-        kind: "notice",
-        seq: 1,
-        title: "Saved to Office move",
-        tone: "done",
-      },
+    data: { view: capturedView() },
+    name: "capture-pitch-esc",
+    page: "capture",
+  },
+  {
+    // The note is one line at rest, as the shelf's note field, and grows as you type.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Quick capture note" });
+      const restBox = await field.boundingBox();
+      const rest = restBox?.height ?? 0;
+
+      if (rest > 34) {
+        return `at rest the note is ${rest} px high: one line, without room below it`;
+      }
+
+      await page.keyboard.type("One");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Two");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Three");
+
+      const grownBox = await field.boundingBox();
+      const grown = grownBox?.height ?? 0;
+
+      return grown > rest + 20
+        ? null
+        : `the note didn't grow as lines were typed (${rest} → ${grown} px)`;
     },
-    name: "pill-receipt",
-    page: "toast",
-    platforms: [platform],
-    width: 340,
-  })),
+    data: { view: capturedView() },
+    name: "capture-note-one-line",
+    page: "capture",
+  },
+  {
+    // The pitch flow for a screenshot, with the setting empty: the card opens with its note and the keyboard, as always, with one save.
+    check: async (page) => {
+      if (!(await fieldFocused(page, "Caption for screenshot"))) {
+        return "the card must open with the keyboard in its note";
+      }
+
+      return await cardWriting(page);
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-pitch",
+    page: "screenshot",
+  },
   {
     // At rest the card is the picture and Add to Shelf, as on main; Add a Note shows with its other actions.
     check: cardAtRest,
@@ -24124,6 +24164,67 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
+    // Opened by Write a note on the last capture (#167, direction D) on the item Double Shift just saved: today's panel, saying where it went; its words and source stay.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const removable = await page
+        .getByRole("button", {
+          name: /^(?:Remove captured text|Save without)/u,
+        })
+        .count();
+
+      const typing = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .evaluate((node) => node.contains(document.activeElement));
+
+      return named === 1 && removable === 0 && typing
+        ? null
+        : `the panel must name the saved item (${named}), keep its words and source (${removable} removes) and take the keyboard (${String(typing)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        editing: "Saved to Office move",
+        selection: {
+          context: SHOT_SOURCE,
+          text: "Ship the second key before the freeze",
+        },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-saved-item",
+    page: "capture",
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("⇧ Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "⇧ Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key",
+    page: "toast",
+    width: 340,
+  },
+  {
     // Where Quick Capture was opened from: the source chip on its own row under the field.
     data: {
       view: {
@@ -24743,6 +24844,59 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-double-tap",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it. macOS only.
+    act: async (page) => {
+      await openShortcuts(page);
+
+      if (!(await isMacPage(page))) {
+        return;
+      }
+
+      if (
+        (await shortcutButton(page, "writeOnCapture").textContent()) !== "None"
+      ) {
+        throw new Error(
+          "Write a note on the last capture must have no keys at first"
+        );
+      }
+
+      await shortcutButton(page, "writeOnCapture").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Shift");
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+    },
+    check: async (page) => {
+      const row = await shortcutRow(page, "writeOnCapture").count();
+
+      if (!(await isMacPage(page))) {
+        return row === 0
+          ? null
+          : "Windows can't yet leave the keyboard alone with the receipt: the row must not show";
+      }
+
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((call) => call.call === "setShortcut");
+
+      if (
+        !isDeepStrictEqual(sent?.arg, {
+          binding: "Shift",
+          id: "writeOnCapture",
+        })
+      ) {
+        return `a single tap of Shift sent ${JSON.stringify(sent)}`;
+      }
+
+      const shown = await shortcutButton(page, "writeOnCapture").textContent();
+
+      return shown === "⇧" ? null : `the row shows ${String(shown)}, not ⇧`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-write-note",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
