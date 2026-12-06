@@ -65,20 +65,29 @@ const ignore = (): void => undefined;
  * modifier down, the key down and up, the modifier up. Those four events, in that order, are no
  * keys of the user's, so they don't end the watch for the second key; any other key still counts.
  */
-const copyEcho = (): readonly {
-  readonly keycode: number;
+/**
+ * Insert as the hook reports the one Inset sends on Windows: 0xEE52 there (measured on Windows 11,
+ * issue #167), not UiohookKey.Insert (0x0E52), which a keyboard's own Insert key gives.
+ */
+const SENT_INSERT = 0xee_52;
+
+interface Echo {
+  /** The codes the hook may report it with. */
+  readonly keycodes: readonly number[];
   readonly type: "down" | "up";
-}[] => {
-  const [modifier, key] =
+}
+
+const copyEcho = (): readonly Echo[] => {
+  const [modifier, key]: readonly [readonly number[], readonly number[]] =
     process.platform === "darwin"
-      ? [UiohookKey.Meta, UiohookKey.C]
-      : [UiohookKey.Ctrl, UiohookKey.Insert];
+      ? [[UiohookKey.Meta], [UiohookKey.C]]
+      : [[UiohookKey.Ctrl], [UiohookKey.Insert, SENT_INSERT]];
 
   return [
-    { keycode: modifier, type: "down" },
-    { keycode: key, type: "down" },
-    { keycode: key, type: "up" },
-    { keycode: modifier, type: "up" },
+    { keycodes: modifier, type: "down" },
+    { keycodes: key, type: "down" },
+    { keycodes: key, type: "up" },
+    { keycodes: modifier, type: "up" },
   ];
 };
 
@@ -102,10 +111,7 @@ export const createKeyMonitor = (): KeyMonitor => {
   let copiedAt = Number.NEGATIVE_INFINITY;
 
   // The copy's events still to come, in order.
-  let echoes: readonly {
-    readonly keycode: number;
-    readonly type: "down" | "up";
-  }[] = [];
+  let echoes: readonly Echo[] = [];
 
   const held = new Set<number>();
   let onActivity: (kind: InputKind) => void = ignore;
@@ -124,7 +130,7 @@ export const createKeyMonitor = (): KeyMonitor => {
 
     const echo =
       next !== undefined &&
-      next.keycode === event.keycode &&
+      next.keycodes.includes(event.keycode) &&
       next.type === type &&
       at - copiedAt < COPY_ECHO_MS;
 
