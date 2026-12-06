@@ -51,8 +51,6 @@ export interface ShortcutDefinition {
   readonly scope: ShortcutScope;
   /** An Electron accelerator, a double tap such as "DoubleShift", a single tap such as "Shift"; null for none. */
   readonly default: string | null;
-  /** Only on macOS, where Inset can show its notice without taking the keyboard; elsewhere it has no keys. */
-  readonly macOnly?: boolean;
 }
 
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
@@ -153,7 +151,6 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
   writeOnCapture: {
     default: null,
     label: "Write a note on the last capture",
-    macOnly: true,
     scope: "afterCapture",
   },
 };
@@ -316,10 +313,16 @@ const tapProblem = (
   scope: ShortcutScope,
   mac: boolean
 ): string | null | undefined => {
-  if (loneTapOf(binding) !== null) {
-    return scope === "afterCapture"
-      ? null
-      : "A single tap only works for writing a note on the last capture.";
+  const lone = loneTapOf(binding);
+
+  if (lone !== null) {
+    if (scope !== "afterCapture") {
+      return "A single tap only works for writing a note on the last capture.";
+    }
+
+    return lone === "Command" && !mac
+      ? "A tap on the Windows key opens Start. Choose another key."
+      : null;
   }
 
   const tap = tapOf(binding);
@@ -506,11 +509,6 @@ const resolveStored = (
 ): ShortcutMap =>
   mapShortcuts((id) => {
     const fallback = SHORTCUTS[id].default;
-
-    // Shown and kept only where it works.
-    if (SHORTCUTS[id].macOnly === true && !mac) {
-      return null;
-    }
 
     if (!Object.hasOwn(overrides, id)) {
       return fallback;
