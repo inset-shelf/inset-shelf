@@ -624,8 +624,10 @@ export interface ScreenshotView {
   readonly shortcuts: AddMenuShortcuts;
   /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
   readonly source?: ItemContext | null;
-  /** The capture keys as this system writes them ("⇧ ⇧"): the card, shown without the keyboard, says what they do. */
+  /** The capture keys as this system writes them ("⇧ ⇧"): they open the note, as the card's Add a Note says. */
   readonly keys?: string;
+  /** The note pane is open beside the card, with the keyboard; at rest the card shows alone. */
+  readonly writing?: boolean;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -845,8 +847,8 @@ export const screenshotContract = defineContract({
     startDrag: send(ScreenshotSaveInput),
     /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
     captioned: send(z.boolean()),
-    /** A click on the card, which shows without the keyboard: it takes it from the app in front. */
-    takeKeyboard: send(Seq),
+    /** Add a Note on the card: the note pane opens beside it, with the keyboard. */
+    write: send(Seq),
     typing: send(z.boolean()),
   },
   name: "screenshot",

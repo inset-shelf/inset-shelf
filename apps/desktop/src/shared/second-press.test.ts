@@ -12,8 +12,8 @@ describe(firstMove, () => {
     expect(firstMove({ card: true, receipt: true })).toBe("editReceipt");
   });
 
-  it("adds a screenshot card that shows without the keyboard", () => {
-    expect(firstMove({ card: true, receipt: false })).toBe("addCard");
+  it("opens the note of a screenshot card showing alone", () => {
+    expect(firstMove({ card: true, receipt: false })).toBe("writeOnCard");
   });
 });
 

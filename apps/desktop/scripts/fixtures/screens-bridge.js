@@ -858,7 +858,6 @@ if (page === "capture") {
       ),
       setHasDraft: nothing,
       submit: logged("submit", ok),
-      takeKeyboard: logged("takeKeyboard", nothing),
     },
     nothing
   );
@@ -879,7 +878,7 @@ if (page === "screenshot") {
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
       hold: logged("hold", nothing),
-      takeKeyboard: logged("takeKeyboard", nothing),
+      write: logged("write", nothing),
       hover: (held) => {
         globalThis.__hover.push(held);
       },

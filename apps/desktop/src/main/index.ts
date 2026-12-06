@@ -1979,7 +1979,7 @@ const start = async (): Promise<void> => {
   let receipt: {
     readonly id: ItemId;
     readonly until: number;
-    readonly selection: CapturedSelection | null;
+    readonly selection: CapturedSelection;
     readonly source: ItemContext | null;
     readonly frontId: number | null;
   } | null = null;
@@ -2705,38 +2705,6 @@ const start = async (): Promise<void> => {
     });
   };
 
-  /** The screenshot card, shown without the keyboard, goes to the shelf with what its note holds, as Add to Shelf. */
-  const addCardAtOnce = async (): Promise<void> => {
-    const seq = screenshotCard.view()?.seq;
-
-    if (seq === undefined) {
-      return;
-    }
-
-    const draft = shotSource?.seq === seq ? shotSource.draft : null;
-    const context = await shotContext(seq, draft?.keepSource);
-
-    const placed = await shotSaves.addToShelf(seq, {
-      context,
-      note: draft?.note,
-      sectionId: draft?.sectionId,
-    });
-
-    if (placed === null) {
-      return;
-    }
-
-    if (shelf.isVisible()) {
-      controller.focus(placed.item, { keepDetails: true });
-    }
-
-    showReceipt(placed.item, {
-      frontId: null,
-      selection: null,
-      source: context,
-    });
-  };
-
   /** The capture keys again while the receipt shows: Quick Capture opens with the keyboard on what it saved. */
   const editSaved = async (): Promise<void> => {
     const saved = receipt;
@@ -2774,7 +2742,7 @@ const start = async (): Promise<void> => {
 
   /**
    * The capture keys over what Inset shows without the keyboard (src/shared/second-press.ts): the
-   * receipt's item opens, or the card is added. True when they answered, and nothing is copied.
+   * receipt's item opens, or the card's note. True when they answered, and nothing is copied.
    */
   const answerShown = (): boolean => {
     const move = firstMove({
@@ -2784,8 +2752,8 @@ const start = async (): Promise<void> => {
 
     if (move === "editReceipt") {
       void editSaved();
-    } else if (move === "addCard") {
-      void addCardAtOnce();
+    } else if (move === "writeOnCard") {
+      screenshotCard.write(keyMonitor.nudge);
     }
 
     return move !== "readSelection";
@@ -4774,9 +4742,9 @@ const start = async (): Promise<void> => {
         }
       },
       hover: screenshotCard.hover,
-      takeKeyboard: (seq) => {
+      write: (seq) => {
         if (screenshotCard.view()?.seq === seq) {
-          screenshotCard.focus();
+          screenshotCard.write(keyMonitor.nudge);
         }
       },
       menuOpen: (open) => {
@@ -5043,9 +5011,8 @@ const start = async (): Promise<void> => {
   };
 
   /**
-   * A: Quick Capture opened on what the receipt named adds to it: the note
-   * joins its description (or is the words of a picture that has none), steps
-   * follow its own, and Due, a picked section, pictures and windows apply to
+   * Quick Capture opened on what the receipt named adds to it: the note
+   * joins its description, steps follow its own, and Due, a picked section, pictures and windows apply to
    * it. Null when the item is gone: the capture then saves as a new one.
    */
   const editCapture = async (
@@ -5076,15 +5043,7 @@ const start = async (): Promise<void> => {
       { needsWords: false }
     );
 
-    const words = typed.text.trim();
-    // A picture saved without words takes the note as its words.
-    const asWords = item.text.trim() === "" && words !== "";
-
-    if (asWords) {
-      controller.apply({ id, text: words, type: "editText" });
-    }
-
-    const added = mergeDescription(asWords ? "" : words, description ?? "");
+    const added = mergeDescription(typed.text, description ?? "");
 
     if (added !== "") {
       controller.apply({

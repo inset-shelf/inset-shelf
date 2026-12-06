@@ -426,6 +426,21 @@ export const SCREENSHOT_MIN_HEIGHT_DIP = 200;
 export const SCREENSHOT_MAX_HEIGHT_DIP = 260;
 export const SCREENSHOT_GAP_DIP = 12;
 
+/**
+ * The screenshot card's window at rest, its note pane closed: the card alone,
+ * where it sits in the full window (`screenshotWindowBounds`), whose note pane
+ * is on its left. A window wider than its card would take clicks meant for
+ * what is under its clear part.
+ */
+export const cardOnlyBounds = (full: Rect<"screen">): Rect<"screen"> => {
+  const pane = Math.min(
+    SCREENSHOT_COMPOSER_WIDTH_DIP + SCREENSHOT_PANE_GAP_DIP,
+    Math.max(0, full.width - SCREENSHOT_CARD_WIDTH_DIP - 2 * SCREENSHOT_PAD_DIP)
+  );
+
+  return rect(full.x + pane, full.y, full.width - pane, full.height);
+};
+
 /** The card's height follows the screenshot's shape, within bounds. */
 export const screenshotCardHeight = (
   imageWidthPx: number,

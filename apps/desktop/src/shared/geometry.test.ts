@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  cardOnlyBounds,
   CAPTURE_SHADOW_PAD_DIP,
   CAPTURE_WIDTH_DIP,
   captureWindowBounds,
@@ -485,6 +486,33 @@ describe(screenshotCardHeight, () => {
     expect(screenshotCardHeight(1000, 100)).toBe(SCREENSHOT_MIN_HEIGHT_DIP);
     expect(screenshotCardHeight(100, 1000)).toBe(SCREENSHOT_MAX_HEIGHT_DIP);
     expect(screenshotCardHeight(280, 230)).toBe(230);
+  });
+});
+
+describe(cardOnlyBounds, () => {
+  it("keeps the card where it is in the full window, and drops the note pane on its left", () => {
+    const full = screenshotWindowBounds(
+      220,
+      rect(1092, 150, 340, 600),
+      rect(0, 0, 1440, 900)
+    );
+
+    const alone = cardOnlyBounds(full);
+
+    expect(alone.x + alone.width).toBe(full.x + full.width);
+    expect(alone.width).toBe(
+      SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP
+    );
+    expect({ height: alone.height, y: alone.y }).toStrictEqual({
+      height: full.height,
+      y: full.y,
+    });
+  });
+
+  it("never grows a window too narrow for both panes", () => {
+    const tight = rect<"screen">(0, 0, 200, 300);
+
+    expect(cardOnlyBounds(tight)).toStrictEqual(tight);
   });
 });
 

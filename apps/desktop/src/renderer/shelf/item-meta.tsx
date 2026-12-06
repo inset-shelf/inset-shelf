@@ -303,12 +303,14 @@ export const PinLegend = ({
 export const reopenLabel = (window: WindowRef): string | null =>
   sharedReopenLabel(window, isMac);
 
-/** A linked window's picture, or its app's initial where there is none. */
-export const WindowThumb = ({
+/** A window's picture from `src`, or its app's initial where there is none: a linked window, or one about to be linked. */
+export const ThumbBox = ({
+  app,
   className,
-  window,
+  src,
 }: {
-  readonly window: WindowRef;
+  readonly app: string | null;
+  readonly src: string | null;
   readonly className?: string;
 }) => (
   <span
@@ -317,19 +319,34 @@ export const WindowThumb = ({
       className
     )}
   >
-    {window.thumb === null ? (
+    {src === null ? (
       <span className="text-muted-foreground flex size-full items-center justify-center text-xs font-medium">
-        {(window.app ?? "?").slice(0, 1)}
+        {(app ?? "?").slice(0, 1)}
       </span>
     ) : (
       <img
         alt=""
         className="size-full object-cover object-top"
         draggable={false}
-        src={insetUrl.attachment(window.thumb.file)}
+        src={src}
       />
     )}
   </span>
+);
+
+/** A linked window's picture, or its app's initial where there is none. */
+export const WindowThumb = ({
+  className,
+  window,
+}: {
+  readonly window: WindowRef;
+  readonly className?: string;
+}) => (
+  <ThumbBox
+    app={window.app}
+    className={className}
+    src={window.thumb === null ? null : insetUrl.attachment(window.thumb.file)}
+  />
 );
 
 /**

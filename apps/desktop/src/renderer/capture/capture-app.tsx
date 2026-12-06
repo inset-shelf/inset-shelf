@@ -1,7 +1,9 @@
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import { cn } from "@inset/ui/lib/utils";
 import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
@@ -12,6 +14,7 @@ import type {
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
 import { TEXT_MAX } from "@shared/shelf";
+import type { ItemContext } from "@shared/shelf";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
@@ -37,8 +40,8 @@ const api = captureBridge();
 
 const CAPTURE_OUTER_PAD_Y = 24;
 
-// Room under the panel for the Add menu (up to twelve entries in three groups), and for Pick a date…'s calendar.
-const CAPTURE_MENU_ROOM = 400;
+// Room under the panel for the "+" menu (up to eleven entries and a group's label), and for Pick a date…'s calendar.
+const CAPTURE_MENU_ROOM = 380;
 const CAPTURE_CALENDAR_ROOM = 330;
 const CAPTURE_MIN_FIT = 80;
 const CAPTURE_MAX_FIT = 700;
@@ -62,34 +65,26 @@ const placeholderFor = (
   }
 
   return selectionVisible || waiting > 0
-    ? "Add a note…"
-    : "Write a note, or # for a section…";
+    ? "Add a note or press ↩ to save…"
+    : "Jot down a thought, or #section…";
 };
 
-/** The selected words the header quotes, while they are kept. */
-const quoteOf = (view: CaptureView, kept: boolean): string | null =>
-  kept && view.selection !== null ? view.selection.text : null;
-
 /**
- * The Add menu's "This capture" group: leave out (or put back) the source and the selected words,
- * and Open in Shelf. Words and source saved already stay as they are.
+ * The "+" menu's "This capture" group: leave out (or put back) the source and the selected words.
+ * Opened on a saved item, its words and source stay as they are, so there is none.
  */
 const captureMenu = ({
   editing,
-  onOpenShelf,
   selection,
   source,
-  toggleShelf,
 }: {
   readonly editing: boolean;
-  readonly onOpenShelf: () => void;
   readonly selection: {
     readonly captured: boolean;
     readonly kept: boolean;
     readonly toggle: () => void;
   };
   readonly source: ReturnType<typeof useCaptureSource>;
-  readonly toggleShelf: string | null;
 }): readonly CaptureMenuItem[] => {
   const items: CaptureMenuItem[] = [];
 
@@ -109,81 +104,44 @@ const captureMenu = ({
     });
   }
 
-  items.push({
-    label: "Open in Shelf",
-    onSelect: onOpenShelf,
-    shortcut: toggleShelf,
-  });
-
   return items;
 };
 
-/** Closes Quick Capture, as Esc does: the panel's only control without words, and the one everyone knows. */
-const CloseButton = ({ onClose }: { readonly onClose: () => void }) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        aria-label="Close"
-        className="-mt-0.5 -mr-1 shrink-0"
-        onClick={onClose}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Cancel01Icon} />
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>
-      Close
-      <Kbd>Esc</Kbd>
-    </TooltipContent>
-  </Tooltip>
-);
-
 /**
- * What is being captured, as plain content: the selected words under a thin rule, and where they
- * came from. Opened on a saved item, it names where that item went and the words read as the subject.
+ * What is being captured, between the panel's header and the note: the item the capture keys
+ * saved, when they opened it again; the selected words, quoted as the shelf quotes; and where they
+ * came from, as a row on the shelf says it.
  */
-const CapturedHeader = ({
+const Captured = ({
   editing,
-  onClose,
-  selection,
+  quote,
   source,
 }: {
   readonly editing: string | undefined;
-  readonly onClose: () => void;
-  readonly selection: string | null;
-  readonly source: string | null;
-}) => {
-  const empty = editing === undefined && selection === null && source === null;
-
-  return (
-    <div className="flex min-w-0 items-start gap-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {editing === undefined ? null : (
-          <p className="text-muted-foreground text-xs font-medium">{editing}</p>
-        )}
-        {selection === null ? null : (
-          <blockquote
-            className={cn(
-              "border-foreground/20 line-clamp-4 border-l-2 pl-2.5 text-sm leading-snug break-words",
-              editing !== undefined && "font-medium"
-            )}
-          >
-            {selection}
-          </blockquote>
-        )}
-        {source === null ? null : <SourceLine label={source} />}
-        {empty ? (
-          <p className="text-muted-foreground text-xs font-medium">
-            Quick Capture
-          </p>
-        ) : null}
-      </div>
-      <CloseButton onClose={onClose} />
+  readonly quote: string | null;
+  readonly source: ItemContext | null;
+}) =>
+  editing === undefined && quote === null && source === null ? null : (
+    <div className="flex min-w-0 flex-col gap-1">
+      {editing === undefined ? null : (
+        <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+          <HugeiconsIcon
+            className="shrink-0"
+            icon={CheckmarkCircle02Icon}
+            size={12}
+          />
+          {editing}
+        </p>
+      )}
+      {quote === null ? null : (
+        // The shelf's quote (markdown.tsx), in the note's own colour: the words are what is captured.
+        <blockquote className="border-foreground/20 line-clamp-3 border-l-2 pl-2 text-sm leading-snug break-words">
+          {quote}
+        </blockquote>
+      )}
+      {source === null ? null : <SourceLine context={source} />}
     </div>
   );
-};
 
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
@@ -193,6 +151,10 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
 };
+
+/** The selected words the panel quotes, while they are kept. */
+const quoteOf = (view: CaptureView, kept: boolean): string | null =>
+  kept && view.selection !== null ? view.selection.text : null;
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
@@ -497,9 +459,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     }
   };
 
-  const dueKeys =
-    view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
-
   const pasteImage = (): void => {
     void (async () => {
       const result = await api.pasteClipboardImage(view.seq);
@@ -513,26 +472,13 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     })();
   };
 
-  const captureItems = captureMenu({
-    editing: view.editing !== undefined,
-    onOpenShelf: () => {
-      api.openShelf({ draft: draft(), seq: view.seq });
-    },
-    selection: {
-      captured: view.selection !== null,
-      kept: keepSelection,
-      toggle: () => {
-        setKeepSelection((kept) => !kept);
-      },
-    },
-    source,
-    toggleShelf: view.shortcuts.toggleShelf,
-  });
+  const dueKeys =
+    view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
 
   return (
     <dialog
       aria-label="Quick capture"
-      className="bg-popover text-popover-foreground border-foreground/15 static m-0 flex w-full flex-col gap-3 rounded-xl border p-3 shadow-lg"
+      className="bg-popover text-popover-foreground border-foreground/15 static m-0 flex w-full flex-col gap-2.5 rounded-xl border p-3 shadow-lg"
       onKeyDown={(event) => {
         if (event.defaultPrevented || menuOpen || event.key !== "Escape") {
           return;
@@ -558,15 +504,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       open
       ref={panelRef}
     >
-      <CapturedHeader
-        editing={view.editing}
-        onClose={() => {
-          api.dismiss(view.seq);
-        }}
-        selection={quoteOf(view, selectionVisible)}
-        source={source.shown ? source.label : null}
-      />
-
       <QuickCaptureComposer
         defaultSectionId={view.activeSectionId}
         addActions={{
@@ -580,6 +517,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             api.newWindowLink({ draft: draft(), seq: view.seq });
           },
           newWindowLinkLabel: "Link Window…",
+          pasteImage,
           details: {
             description: () => {
               addField("description");
@@ -591,21 +529,57 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               addField("steps");
             },
           },
-          pasteImage,
           takeScreenshot,
         }}
         ariaLabel="Quick capture note"
         autoFocus
-        captureItems={captureItems}
         // A source or linked windows name a note saved without words.
         canSubmitEmpty={[
           selectionVisible,
           source.shown,
           windows.length > 0,
         ].some(Boolean)}
-        editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-2.5"
+        aboveField={
+          <Captured
+            editing={view.editing}
+            quote={quoteOf(view, selectionVisible)}
+            source={source.shown ? source.from : null}
+          />
+        }
+        captureItems={captureMenu({
+          editing: view.editing !== undefined,
+          selection: {
+            captured: view.selection !== null,
+            kept: keepSelection,
+            toggle: () => {
+              setKeepSelection((kept) => !kept);
+            },
+          },
+          source,
+        })}
+        editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
         fieldRef={fieldRef}
-        layout="capture"
+        headerExtra={
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label="Close"
+                onClick={() => {
+                  api.dismiss(view.seq);
+                }}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              Close
+              <Kbd>Esc</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        }
         // The note is empty here: the details clear next, and only then does Esc close. With pictures
         // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
         onEscape={() => {
@@ -624,6 +598,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           );
         }}
         onMenuOpenChange={setComposerMenuOpen}
+        onOpenShelf={() => {
+          api.openShelf({ draft: draft(), seq: view.seq });
+        }}
         allowFeedback
         noteSection={noteSection}
         onNoteSectionChange={setNoteSection}
@@ -646,34 +623,34 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         shortcuts={view.shortcuts}
         submitting={submitting}
         text={text}
-      >
-        <LinkedWindows
-          onDescription={(id, description) => {
-            linkedWindows.describe(id, description);
-          }}
-          onRemove={(id) => {
-            linkedWindows.remove(id);
-            fieldRef.current?.focus();
-          }}
-          windows={windows}
-        />
+      />
 
-        <NoteStepsHint
-          keepBullets={fields.keepBullets}
-          note={text}
-          onKeepBulletsChange={fields.handleKeepBulletsChange}
-          room={noteStepRoom(fields.details.steps)}
-        />
+      <LinkedWindows
+        onDescription={(id, description) => {
+          linkedWindows.describe(id, description);
+        }}
+        onRemove={(id) => {
+          linkedWindows.remove(id);
+          fieldRef.current?.focus();
+        }}
+        windows={windows}
+      />
 
-        <ComposerDetails
-          {...fields.fieldProps}
-          dueKeys={dueKeys}
-          labelled
-          onFocusNote={() => {
-            fieldRef.current?.focus();
-          }}
-        />
-      </QuickCaptureComposer>
+      <NoteStepsHint
+        keepBullets={fields.keepBullets}
+        note={text}
+        onKeepBulletsChange={fields.handleKeepBulletsChange}
+        room={noteStepRoom(fields.details.steps)}
+      />
+
+      <ComposerDetails
+        labelled
+        {...fields.fieldProps}
+        dueKeys={dueKeys}
+        onFocusNote={() => {
+          fieldRef.current?.focus();
+        }}
+      />
 
       {error === null ? null : (
         <p className="text-destructive text-xs" role="alert">

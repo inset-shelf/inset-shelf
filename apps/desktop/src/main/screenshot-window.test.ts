@@ -1,5 +1,6 @@
 import type { ScreenshotView } from "@shared/contracts";
 import {
+  cardOnlyBounds,
   rect,
   SCREENSHOT_CARD_WIDTH_DIP,
   SCREENSHOT_COMPOSER_WIDTH_DIP,
@@ -273,10 +274,13 @@ describe(createScreenshotWindow, () => {
       options: record?.options,
       visible: shotWindow.isVisible(),
     }).toMatchObject({
-      bounds: screenshotWindowBounds(
-        screenshotCardHeight(view.widthPx, view.heightPx),
-        rect(shelfRect.x, shelfRect.y, shelfRect.width, shelfRect.height),
-        rect(0, 0, 1440, 900)
+      // At rest the card alone, where it sits in the window with its note pane.
+      bounds: cardOnlyBounds(
+        screenshotWindowBounds(
+          screenshotCardHeight(view.widthPx, view.heightPx),
+          rect(shelfRect.x, shelfRect.y, shelfRect.width, shelfRect.height),
+          rect(0, 0, 1440, 900)
+        )
       ),
       // Shown without the keyboard (src/shared/second-press.ts).
       focused: false,
@@ -313,7 +317,7 @@ describe(createScreenshotWindow, () => {
 
     shotWindow.show(makeView(), null);
     // A click gives it the keyboard.
-    shotWindow.focus();
+    shotWindow.write(() => {});
 
     // Focused: advancing past 12s must NOT dismiss.
     vi.advanceTimersByTime(15_000);
@@ -334,33 +338,47 @@ describe(createScreenshotWindow, () => {
     expect(shotWindow.view()).toBeNull();
   });
 
-  it("shows the card without the keyboard, and gives it on focus()", () => {
+  it("shows the card alone without the keyboard, and opens its note with it on write()", () => {
     const shotWindow = createScreenshotWindow({
       hasOtherVisibleWindow: () => false,
       preload: "/preload/screenshot.cjs",
       url: "inset://app/screenshot.html",
     });
 
+    const [record] = electronState.records;
+    const pushed: (ScreenshotView | null)[] = [];
+    const nudge = vi.fn<() => void>();
+
+    shotWindow.onView((view) => {
+      pushed.push(view);
+    });
     shotWindow.show(makeView(), null);
+
+    const rest = { ...record?.bounds };
 
     expect({
       appShow: electronState.appShow.mock.calls.length,
       focused: shotWindow.isFocused(),
-      quiet: shotWindow.isQuiet(),
-      visible: shotWindow.isVisible(),
-    }).toStrictEqual({
-      appShow: 0,
-      focused: false,
-      quiet: true,
-      visible: true,
-    });
+      writing: shotWindow.isWriting(),
+    }).toStrictEqual({ appShow: 0, focused: false, writing: false });
 
-    shotWindow.focus();
+    shotWindow.write(nudge);
+
+    const open = { ...record?.bounds };
 
     expect({
+      cardEdge: (open.x ?? 0) + (open.width ?? 0),
       focused: shotWindow.isFocused(),
-      quiet: shotWindow.isQuiet(),
-    }).toStrictEqual({ focused: true, quiet: false });
+      nudged: nudge.mock.calls.length,
+      paneOnLeft: (open.width ?? 0) > (rest.width ?? 0),
+      writing: pushed.at(-1)?.writing,
+    }).toStrictEqual({
+      cardEdge: (rest.x ?? 0) + (rest.width ?? 0),
+      focused: true,
+      nudged: 1,
+      paneOnLeft: true,
+      writing: true,
+    });
   });
 
   it("cancels auto-dismiss when hover or hold becomes active", () => {
@@ -430,8 +448,12 @@ describe(createScreenshotWindow, () => {
     }).toStrictEqual({
       appShowCalls: 0,
       boundsAfter: boundsBefore,
-      pushed: [initial, updated],
-      view: updated,
+      // At rest the card shows alone (`writing: false`); an update keeps that.
+      pushed: [
+        { ...initial, writing: false },
+        { ...updated, writing: false },
+      ],
+      view: { ...updated, writing: false },
     });
   });
 
@@ -456,7 +478,7 @@ describe(createScreenshotWindow, () => {
 
     // Given the keyboard by a click: closing gives it back.
     shotWindow.show(makeView(), null);
-    shotWindow.focus();
+    shotWindow.write(() => {});
     shotWindow.hide({ returnFocus: true });
     expect(electronState.appHide).toHaveBeenCalledTimes(
       process.platform === "darwin" ? 1 : 0

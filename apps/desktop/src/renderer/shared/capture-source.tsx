@@ -1,11 +1,14 @@
+import { HugeiconsIcon } from "@hugeicons/react";
 import type { CaptureSelection } from "@shared/contracts";
 import type { ItemContext } from "@shared/shelf";
 import { sourceLabel } from "@shared/web-source";
 import { useState } from "react";
 
+import { SourceText, sourceIcon } from "@/shelf/item-row";
+
 /**
- * Where a capture came from (the page, window or file in front), saved as the note's source. It
- * shows as a quiet "From …" line; the Add menu leaves it out, and puts it back.
+ * Where a capture came from (the page, window or file in front), saved as the note's source. The
+ * "+" menu leaves it out, and puts it back.
  */
 export const useCaptureSource = ({
   keepAtFirst,
@@ -24,6 +27,7 @@ export const useCaptureSource = ({
   const label = from === null ? "" : sourceLabel(from).label;
 
   return {
+    from,
     /** There is a source to keep or leave out. */
     known: label !== "",
     keep,
@@ -36,9 +40,23 @@ export const useCaptureSource = ({
   };
 };
 
-/** The quiet line that says where the capture came from: static text, never a chip or a button. */
-export const SourceLine = ({ label }: { readonly label: string }) => (
-  <p className="text-muted-foreground truncate text-xs" title={label}>
-    From {label}
-  </p>
-);
+/**
+ * Where the capture came from, in the quiet line a row on the shelf shows its source in: the
+ * site's or editor's icon and the words. Not a link here: nothing is saved yet to open.
+ */
+export const SourceLine = ({ context }: { readonly context: ItemContext }) => {
+  const found = sourceLabel(context);
+  const icon = sourceIcon(context, found);
+
+  return found.label === "" ? null : (
+    <p
+      className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs"
+      title={found.label}
+    >
+      {icon === null ? null : (
+        <HugeiconsIcon className="shrink-0" icon={icon} size={12} />
+      )}
+      <SourceText label={found.label} />
+    </p>
+  );
+};

@@ -203,7 +203,7 @@ export const SectionPicker = ({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={`Section for this note: ${activeSectionName}`}
-        className="max-w-36"
+        className="max-w-44"
         data-section-trigger=""
         onClick={() => {
           onOpenChange(!open);
@@ -217,13 +217,11 @@ export const SectionPicker = ({
         }}
         size="xs"
         type="button"
-        // A menu button, as Add beside it: outline and a chevron.
-        variant="outline"
+        variant="secondary"
       >
         <span className="truncate">{activeSectionName}</span>
         <HugeiconsIcon
           className="text-muted-foreground shrink-0"
-          data-icon="inline-end"
           icon={ArrowDown01Icon}
         />
       </Button>

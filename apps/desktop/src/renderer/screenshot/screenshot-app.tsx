@@ -2,6 +2,7 @@ import {
   Cancel01Icon,
   Copy01Icon,
   Download01Icon,
+  NoteEditIcon,
   PaintBrush01Icon,
   PinIcon,
 } from "@hugeicons/core-free-icons";
@@ -15,14 +16,9 @@ import type {
 } from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
   TooltipContent,
@@ -326,37 +322,6 @@ const SaveBar = ({
  * the screenshot on its item never closes the card over them: it stays, and
  * says the screenshot is saved without them.
  */
-/** While the card shows without the keyboard: what the capture keys do to it. */
-const quietLine = (quiet: boolean, keys: string | undefined): string | null =>
-  quiet ? `${keys ?? "The capture keys"} adds it to the shelf` : null;
-
-/**
- * Above the card's note: what the capture keys do while the card shows without the keyboard, or why
- * the note is locked, and where the screenshot was taken, as quiet text.
- */
-const CardHeader = ({
-  keys,
-  locked,
-  quiet,
-  source,
-}: {
-  readonly keys: string | undefined;
-  readonly locked: boolean;
-  readonly quiet: boolean;
-  readonly source: string | null;
-}) => {
-  const line = locked ? NO_CAPTION : quietLine(quiet, keys);
-
-  return line === null && source === null ? null : (
-    <div className="flex min-w-0 flex-col gap-1 pb-2.5">
-      {line === null ? null : (
-        <output className="text-muted-foreground block text-xs">{line}</output>
-      )}
-      {source === null ? null : <SourceLine label={source} />}
-    </div>
-  );
-};
-
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { save, seq } = view;
   const [held, setHeld] = useState(false);
@@ -367,29 +332,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
 
-  // Where the screenshot was taken, as the same quiet line Quick Capture shows.
+  // Where the screenshot was taken, as the same chip Quick Capture shows.
+  // Where the screenshot was taken, in the quiet line Quick Capture and the shelf's rows show it in.
   const source = useCaptureSource({ keepAtFirst: true, source: view.source });
 
   const keepSource = source.keep;
-
-  // Shown without the keyboard: until a click or the capture keys give it, keys go to the app in front.
-  const [quiet, setQuiet] = useState(true);
-
-  const keyboardCame = useEffectEvent(() => {
-    setQuiet(false);
-  });
-
-  useEffect(() => {
-    const onFocus = (): void => {
-      keyboardCame();
-    };
-
-    window.addEventListener("focus", onFocus);
-
-    return () => {
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
+  // At rest the card shows alone, with Add to Shelf its one action; the note opens beside it.
+  const writing = view.writing === true;
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
   const worded = text.trim() !== "";
@@ -457,91 +406,81 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   };
 
   return (
-    <main
-      className="flex h-svh w-svw items-stretch gap-2.5 p-2"
-      data-quiet={quiet ? "" : undefined}
-      onPointerDownCapture={() => {
-        // A click on the card takes the keyboard from the app in front.
-        if (quiet) {
-          setQuiet(false);
-          api.takeKeyboard(seq);
-        }
-      }}
-    >
-      <section
-        aria-label="Quick capture for screenshot"
-        className={cn(
-          "bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg",
-          locked && "opacity-60"
-        )}
-        // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
-        inert={locked}
-      >
-        <CardHeader
-          keys={view.keys}
-          locked={locked}
-          quiet={quiet}
-          source={source.shown ? source.label : null}
-        />
-        <QuickCaptureComposer
-          defaultSectionId={view.activeSectionId}
-          addActions={{
-            attachFiles: () => {
-              api.attachFiles(seq);
-            },
-            newDrawing: () => {
-              api.newDrawing(seq);
-            },
-            newWindowLink: () => {
-              api.newWindowLink(seq);
-            },
-          }}
-          ariaLabel="Caption for screenshot"
-          canSubmitEmpty
-          captureItems={[
-            ...(source.known
-              ? [
-                  {
-                    label: source.keep ? "Leave Out Source" : "Put Back Source",
-                    onSelect: source.toggle,
-                  },
-                ]
-              : []),
-            {
-              label: "Open in Shelf",
-              onSelect: () => {
-                api.openShelf(seq);
+    <main className="flex h-svh w-svw items-stretch gap-2.5 p-2">
+      {writing ? (
+        <section
+          aria-label="Quick capture for screenshot"
+          className={cn(
+            "bg-popover text-popover-foreground border-foreground/15 flex min-w-0 flex-1 flex-col rounded-2xl border p-2.5 shadow-lg",
+            locked && "opacity-60"
+          )}
+          // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
+          inert={locked}
+        >
+          <QuickCaptureComposer
+            defaultSectionId={view.activeSectionId}
+            addActions={{
+              attachFiles: () => {
+                api.attachFiles(seq);
               },
-              shortcut: view.shortcuts.toggleShelf,
-            },
-          ]}
-          className="flex min-h-0 flex-1 flex-col"
-          editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
-          fieldRef={fieldRef}
-          // The card's note is narrow: the keys are read out, not shown.
-          keysShown={false}
-          layout="capture"
-          onEscape={() => {
-            api.dismiss(seq);
-          }}
-          onFocusChange={setFocused}
-          onMenuOpenChange={(open) => {
-            setMenuOpen(open);
-            api.menuOpen(open);
-          }}
-          noteSection={noteSection}
-          onNoteSectionChange={setNoteSection}
-          onSubmit={(markdown) => {
-            addToShelf(markdown);
-          }}
-          onTextChange={setText}
-          placeholder="Add a thought or press ↩ to save…"
-          sections={view.sections}
-          shortcuts={view.shortcuts}
-          submitting={locked}
-          text={text}
-        />
-      </section>
+              newDrawing: () => {
+                api.newDrawing(seq);
+              },
+              newWindowLink: () => {
+                api.newWindowLink(seq);
+              },
+            }}
+            ariaLabel="Caption for screenshot"
+            autoFocus
+            aboveField={
+              source.shown && source.from !== null ? (
+                <SourceLine context={source.from} />
+              ) : null
+            }
+            canSubmitEmpty
+            captureItems={
+              source.known
+                ? [
+                    {
+                      label: source.keep
+                        ? "Leave Out Source"
+                        : "Put Back Source",
+                      onSelect: source.toggle,
+                    },
+                  ]
+                : []
+            }
+            className="flex min-h-0 flex-1 flex-col"
+            editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
+            fieldRef={fieldRef}
+            footerHint={locked ? NO_CAPTION : undefined}
+            onEscape={() => {
+              api.dismiss(seq);
+            }}
+            onFocusChange={setFocused}
+            onMenuOpenChange={(open) => {
+              setMenuOpen(open);
+              api.menuOpen(open);
+            }}
+            onOpenShelf={() => {
+              api.openShelf(seq);
+            }}
+            noteSection={noteSection}
+            onNoteSectionChange={setNoteSection}
+            onSubmit={(markdown) => {
+              addToShelf(markdown);
+            }}
+            onTextChange={setText}
+            placeholder="Add a thought or press ↩ to save…"
+            sections={view.sections}
+            shortcuts={view.shortcuts}
+            // Add to Shelf on the card saves, as at rest: one save action, and Return in the note presses it.
+            submitShown={false}
+            submitting={locked}
+            text={text}
+          />
+        </section>
+      ) : null}
       <div
         className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
         // A screenshot saved without the composer's words keeps every action in view, as a failed save does.
@@ -570,6 +509,35 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
               </Button>
+              {writing ? null : (
+                // Mirrors Copy: opens the note beside the card, with the keyboard, as the capture keys do.
+                <span
+                  className={cn(
+                    "pointer-events-none absolute inset-y-0 right-full mr-1.5 flex items-center",
+                    REVEAL,
+                    REVEAL_CLICKS
+                  )}
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        aria-label="Add a Note"
+                        onClick={() => {
+                          api.write(seq);
+                        }}
+                        size="icon-round-xs"
+                        variant="overlay"
+                      >
+                        <HugeiconsIcon icon={NoteEditIcon} strokeWidth={2} />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Add a Note
+                      {view.keys === undefined ? null : <Kbd>{view.keys}</Kbd>}
+                    </TooltipContent>
+                  </Tooltip>
+                </span>
+              )}
               {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
               <span
                 className={cn(

@@ -1,5 +1,4 @@
 import {
-  ArrowDown01Icon,
   Calendar03Icon,
   Cancel01Icon,
   CheckListIcon,
@@ -14,7 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
-import { DetailRow, RemoveButton } from "@/shared/detail-row";
+import { Field, FieldRemove } from "@/shared/labelled-field";
 import { DueMenu, dueLabel } from "@/shelf/item-meta";
 
 /** The Due field once added; `value` is null until a day is picked. */
@@ -34,7 +33,7 @@ export interface FocusRequest {
 }
 
 export interface ComposerDetailsProps {
-  /** Quick Capture: each field as a labelled row with Remove, in place of an icon and a ✕. */
+  /** Quick Capture: each field under its label, as an item's details show it, with its remove there. */
   readonly labelled?: boolean;
   /** null while the field is not added. */
   readonly description: string | null;
@@ -65,16 +64,17 @@ const Row = ({
   readonly label: string;
   readonly labelled: boolean;
   readonly onRemove: () => void;
-  /** The label shown in a labelled row: "Next steps". */
+  /** Its label in details: "Next steps". */
   readonly title: string;
 }) =>
   labelled ? (
-    <DetailRow
+    <Field
+      action={<FieldRemove label={`Remove ${label}`} onRemove={onRemove} />}
+      icon={icon}
       label={title}
-      remove={<RemoveButton name={label} onRemove={onRemove} />}
     >
       {children}
-    </DetailRow>
+    </Field>
   ) : (
     <div className="flex items-start gap-1.5">
       <HugeiconsIcon
@@ -313,14 +313,6 @@ export const ComposerDetails = ({
               {due.value === null
                 ? "Set due date"
                 : dueChipText(due.value, now)}
-              {/* In Quick Capture every button that opens a menu says so. */}
-              {labelled ? (
-                <HugeiconsIcon
-                  className="text-muted-foreground"
-                  data-icon="inline-end"
-                  icon={ArrowDown01Icon}
-                />
-              ) : null}
             </Button>
           </DueMenu>
         </Row>

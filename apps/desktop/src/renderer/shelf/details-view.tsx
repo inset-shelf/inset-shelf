@@ -1,4 +1,3 @@
-import type { File01Icon } from "@hugeicons/core-free-icons";
 import {
   AppWindowIcon,
   ArrowDown02Icon,
@@ -66,6 +65,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { TOOLTIP_MAX, Truncated, tooltipText, useCut } from "@/shared/clamp";
+import { Field } from "@/shared/labelled-field";
+import type { TabKeys } from "@/shared/labelled-field";
 import { PinGlyph } from "@/shared/pin-marker";
 import { isMac } from "@/shared/platform";
 import { coach } from "@/tutorial/anchors";
@@ -255,42 +256,6 @@ const FieldBox = ({
     {children}
     <PlaceStop field={field} />
   </div>
-);
-
-/** What a part of details takes to put its stops in a Tab order of its caller's. */
-interface TabKeys {
-  readonly ref: RefObject<HTMLElement | null>;
-  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
-}
-
-/** A labelled part of details; the label is small and quiet, like a section name in the list. */
-const Field = ({
-  action,
-  children,
-  icon,
-  label,
-  tab,
-}: {
-  readonly label: string;
-  readonly icon: typeof File01Icon;
-  readonly children: ReactNode;
-  readonly action?: ReactNode;
-  readonly tab?: TabKeys;
-}) => (
-  <section {...tab} aria-label={label} className="flex flex-col gap-1.5">
-    <div className="flex h-6 items-center gap-1.5">
-      <HugeiconsIcon
-        className="text-muted-foreground shrink-0"
-        icon={icon}
-        size={13}
-      />
-      <h3 className="text-muted-foreground min-w-0 flex-1 text-xs font-medium">
-        <Truncated className="block" text={label} />
-      </h3>
-      {action}
-    </div>
-    {children}
-  </section>
 );
 
 /**

@@ -1,5 +1,6 @@
 import type { ScreenshotView } from "@shared/contracts";
 import {
+  cardOnlyBounds,
   placeShotCard,
   rect,
   SCREENSHOT_CARD_WIDTH_DIP,
@@ -26,14 +27,17 @@ export interface ScreenshotWindow {
   readonly load: () => Promise<void>;
   /** Shows the card and inline composer beside the shelf, or in the corner of the screen under the pointer without one on a display. */
   /**
-   * Shows the card without the keyboard, which stays in the app in front: the capture keys add it
-   * (src/shared/second-press.ts), and a click or `focus` gives it the keyboard.
+   * Shows the card alone, its note pane closed, without the keyboard, which stays in the app in
+   * front: one action, Add to Shelf. `write` opens the note.
    */
   readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
-  /** Gives the showing card the keyboard, its composer's note in front. */
-  readonly focus: () => void;
-  /** Shown without the keyboard, and not given it since. */
-  readonly isQuiet: () => boolean;
+  /**
+   * Opens the note pane beside the card and gives it the keyboard: the capture keys, or the card's
+   * Add a Note, asked to write. `nudge` first, on Windows, where only the last input's program may take it.
+   */
+  readonly write: (nudge: () => void) => void;
+  /** The note pane is open. */
+  readonly isWriting: () => boolean;
   /**
    * Changes the view while it shows, without moving or refocusing it: new
    * sections or shortcuts, the item Add to “…” names, or how its save stands,
@@ -79,8 +83,9 @@ const placement = (view: ScreenshotView, shelf: Rectangle | null): Rectangle =>
 
 /**
  * A floating card with an inline composer for a new screenshot. It floats
- * above the shelf, shows without the keyboard so the user keeps typing where
- * they were, takes it on a click, and returns focus when dismissed.
+ * above the shelf. At rest it is the card alone, without the keyboard, so the
+ * user keeps typing where they were; asked to write, the note pane opens beside
+ * it with the keyboard, which goes back when it is dismissed.
  */
 export const createScreenshotWindow = (options: {
   readonly preload: string;
@@ -90,7 +95,8 @@ export const createScreenshotWindow = (options: {
   let current: ScreenshotView | null = null;
   let closable = false;
   let captionActive = false;
-  let quiet = false;
+  // The window with its note pane, where the card was placed; at rest it holds the card alone.
+  let full: Rectangle | null = null;
   let listener: (view: ScreenshotView | null) => void = ignore;
 
   const window = new BrowserWindow({
@@ -136,7 +142,7 @@ export const createScreenshotWindow = (options: {
 
     clock.hidden();
     captionActive = false;
-    quiet = false;
+    full = null;
     current = null;
     listener(null);
 
@@ -175,7 +181,6 @@ export const createScreenshotWindow = (options: {
   });
 
   window.on("focus", () => {
-    quiet = false;
     clock.focus(true);
   });
 
@@ -189,25 +194,13 @@ export const createScreenshotWindow = (options: {
     },
     bounds: () => window.getBounds(),
     dialogParent: window,
-    focus: () => {
-      if (window.isDestroyed() || !window.isVisible()) {
-        return;
-      }
-
-      if (isMac) {
-        app.show();
-      }
-
-      window.show();
-      window.focus();
-    },
     hide,
     hold: clock.hold,
     holdForSave: clock.holdForSave,
     hover: clock.hover,
     isFocused: () =>
       !window.isDestroyed() && window.isVisible() && window.isFocused(),
-    isQuiet: () => quiet && !window.isDestroyed() && window.isVisible(),
+    isWriting: () => current?.writing === true,
     // Asked by the tutorial while the app quits, too: a destroyed window throws.
     isVisible: () => !window.isDestroyed() && window.isVisible(),
     load: async () => {
@@ -221,14 +214,35 @@ export const createScreenshotWindow = (options: {
         return;
       }
 
-      current = view;
+      current = { ...view, writing: false };
       captionActive = false;
-      listener(view);
-      window.setBounds(placement(view, shelf));
+      listener(current);
+      full = placement(view, shelf);
+      window.setBounds(cardOnlyBounds(full));
       // No app.show() and no focus: either would take the keyboard from the app in front.
-      quiet = !window.isFocused();
       window.showInactive();
       clock.shown();
+    },
+    write: (nudge) => {
+      if (window.isDestroyed() || !window.isVisible() || current === null) {
+        return;
+      }
+
+      current = { ...current, writing: true };
+      listener(current);
+
+      if (full !== null) {
+        window.setBounds(full);
+      }
+
+      nudge();
+
+      if (isMac) {
+        app.show();
+      }
+
+      window.show();
+      window.focus();
     },
     captioned: (on) => {
       captionActive = on;
