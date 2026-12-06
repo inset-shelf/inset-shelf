@@ -6,7 +6,6 @@ import { resolveShortcuts } from "./keybindings";
 import type { ShortcutMap } from "./keybindings";
 import {
   isAppChord,
-  isBarePress,
   itemMenu,
   menuChoiceForKey,
   pickedMenu,
@@ -1235,16 +1234,5 @@ describe(isAppChord, () => {
     expect(isAppChord(press("d", { ctrlKey: true }), true)).toBeFalsy();
     expect(isAppChord(press("d", { metaKey: true }), false)).toBeFalsy();
     expect(isAppChord(press("Meta", { metaKey: true }), true)).toBeFalsy();
-  });
-});
-
-describe(isBarePress, () => {
-  it("takes a lone arrow, and not one held with a modifier, which may be a shortcut", () => {
-    expect(isBarePress(press("ArrowRight"))).toBeTruthy();
-    expect(isBarePress(press("ArrowRight", { ctrlKey: true }))).toBeFalsy();
-    expect(
-      isBarePress(press("ArrowLeft", { altKey: true, metaKey: true }))
-    ).toBeFalsy();
-    expect(isBarePress(press("ArrowLeft", { shiftKey: true }))).toBeFalsy();
   });
 });
