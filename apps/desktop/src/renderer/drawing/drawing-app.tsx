@@ -32,7 +32,15 @@ import { PageHints } from "@/tutorial/hint-layer";
 
 import { Page } from "./page";
 import type { PageImage } from "./page";
-import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
+import { isCaptionField, PinCaptions } from "./pin-captions";
+import type { CaptionedPin } from "./pin-captions";
+import {
+  nudgeStep,
+  pinIndexOf,
+  pinMarkIndex,
+  pinsOf,
+  withPinCaption,
+} from "./pins";
 import { exportAnnotated, exportPng, measureText } from "./render";
 import { fromScene, toScene } from "./scene-marks";
 import {
@@ -240,6 +248,12 @@ const pageImage = (image: DrawingImage | null): PageImage | null =>
       };
 
 /** Something to save: the marks (words still being typed among them) differ from those the page opened with. */
+/** The pins in number order, with their place among the marks, for the captions beside the page. */
+const captionedPins = (marks: readonly Mark[]): readonly CaptionedPin[] =>
+  [...marks.entries()].flatMap(([markIndex, mark]) =>
+    mark.kind === "pin" ? [{ label: mark.label ?? "", markIndex }] : []
+  );
+
 const hasChanges = (
   marks: readonly Mark[],
   initial: readonly Mark[]
@@ -270,7 +284,7 @@ const pageNotice = (quitting: boolean, refused: boolean): string | null => {
 const pinHint = (selectedPin: number | null, pinCount: number): string =>
   selectedPin === null
     ? `Click to place pin ${pinCount + 1}`
-    : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Backspace", isMac)} removes it`;
+    : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Enter", isMac)} adds a caption, ${keyText("Backspace", isMac)} removes it`;
 
 /** The pill over the page: the page's notice, otherwise the Pin tool's hint. */
 const PagePill = ({
@@ -476,6 +490,28 @@ const Editor = ({
     setSaving(false);
   };
 
+  // The history step a caption being typed began, so its keystrokes undo as one step.
+  const captioning = useRef<History | null>(null);
+  // Bumped by ↩ on a selected pin: its caption takes focus.
+  const [captionFocusSeq, setCaptionFocusSeq] = useState(0);
+
+  /** A pin's caption typed: the first keystroke is a step, the rest change it in place. */
+  const captionPin = (markIndex: number, label: string): void => {
+    const next = withPinCaption(marks, markIndex, label);
+
+    if (next === marks) {
+      return;
+    }
+
+    const after =
+      captioning.current === history
+        ? amend(history, next)
+        : commit(history, next);
+
+    captioning.current = after;
+    setHistory(after);
+  };
+
   const addPin = (at: Point): void => {
     change([...marks, { at, kind: "pin" }]);
     select(new Set([marks.length]));
@@ -593,7 +629,8 @@ const Editor = ({
    * steps never move under the words being typed (review 4501523118).
    */
   const historyStep = (kind: "undo" | "redo"): void => {
-    if (text !== null) {
+    // A pin's caption is a text field too: the menu's Undo is its own while it has focus.
+    if (text !== null || isCaptionField(document.activeElement)) {
       // oxlint-disable-next-line typescript/no-deprecated -- the field's own undo, as the menu's role would run it; there is no other API for it.
       document.execCommand(kind);
 
@@ -746,6 +783,15 @@ const Editor = ({
 
       return true;
     },
+    captionPin: () => {
+      if (pinIndexOf(marks, onlySelected(selection)) === null) {
+        return false;
+      }
+
+      setCaptionFocusSeq((seq) => seq + 1);
+
+      return true;
+    },
     selectPin: (index) => {
       const at = pinMarkIndex(marks, index);
 
@@ -781,44 +827,46 @@ const Editor = ({
           </Clamp>
         </div>
       )}
-      <div className="relative min-h-0 flex-1" ref={areaRef}>
-        <section
-          aria-label="Pins"
-          className="absolute inset-0 outline-none"
-          ref={pageRef}
-          tabIndex={-1}
-        >
-          <Page
-            color={color}
-            dark={dark}
-            gesture={gesture}
-            image={pageImage(image)}
-            locked={locked}
-            marks={shown}
-            onAddPin={addPin}
-            onCloseText={(keep, blurred) => {
-              closeText(keep, blurred);
-            }}
-            onGesture={setGesture}
-            onOpenText={openText}
-            onRelease={release}
-            onScale={setScale}
-            onSelect={select}
-            onSubmitText={() => {
-              void save(false, closeText(true).present);
-            }}
-            onTypeText={(value) => {
-              if (text !== null) {
-                setText({ ...text, value });
-              }
-            }}
-            pointerRef={pointerRef}
-            selection={shownSelection}
-            stroke={stroke}
-            text={text}
-            tool={tool}
-          />
-        </section>
+      <div className="flex min-h-0 flex-1" ref={areaRef}>
+        <div className="relative min-w-0 flex-1">
+          <section
+            aria-label="Pins"
+            className="absolute inset-0 outline-none"
+            ref={pageRef}
+            tabIndex={-1}
+          >
+            <Page
+              color={color}
+              dark={dark}
+              gesture={gesture}
+              image={pageImage(image)}
+              locked={locked}
+              marks={shown}
+              onAddPin={addPin}
+              onCloseText={(keep, blurred) => {
+                closeText(keep, blurred);
+              }}
+              onGesture={setGesture}
+              onOpenText={openText}
+              onRelease={release}
+              onScale={setScale}
+              onSelect={select}
+              onSubmitText={() => {
+                void save(false, closeText(true).present);
+              }}
+              onTypeText={(value) => {
+                if (text !== null) {
+                  setText({ ...text, value });
+                }
+              }}
+              pointerRef={pointerRef}
+              selection={shownSelection}
+              stroke={stroke}
+              text={text}
+              tool={tool}
+            />
+          </section>
+        </div>
         <PagePill
           hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
           notice={pageNotice(quitting, refused !== null)}
@@ -868,6 +916,24 @@ const Editor = ({
             tool={tool}
           />
         </div>
+        <PinCaptions
+          focusSeq={captionFocusSeq}
+          locked={locked}
+          onCaption={captionPin}
+          onDone={() => {
+            captioning.current = null;
+            pageRef.current?.focus({ preventScroll: true });
+          }}
+          onFocusPin={(markIndex) => {
+            captioning.current = null;
+
+            if (onlySelected(selection) !== markIndex) {
+              setSelection(new Set([markIndex]));
+            }
+          }}
+          pins={captionedPins(marks)}
+          selectedMark={onlySelected(selection)}
+        />
       </div>
       <AlertDialog onOpenChange={setConfirming} open={confirming}>
         <AlertDialogContent>

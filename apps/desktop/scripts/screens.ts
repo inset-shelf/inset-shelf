@@ -25728,7 +25728,7 @@ const SCENES: readonly Scene[] = [
         navigator.userAgent.includes("Mac")
       );
 
-      const line = `Pin 2: drag or use the arrow keys to move, ${mac ? "⌫" : "Del"} removes it`;
+      const line = `Pin 2: drag or use the arrow keys to move, ${mac ? "↩" : "Enter"} adds a caption, ${mac ? "⌫" : "Del"} removes it`;
 
       return (await page.getByText(line, { exact: true }).isVisible())
         ? null
@@ -25743,6 +25743,97 @@ const SCENES: readonly Scene[] = [
     data: { view: drawingView([], true) },
     name: "drawing-pin-hint",
     page: "drawing",
+  },
+  {
+    // #145: the pins' captions show beside the page, in number order, a pin with none waiting for one.
+    check: async (page) => {
+      const captions = await page
+        .getByRole("textbox", { name: /^Caption for pin/u })
+        .evaluateAll((fields) =>
+          fields.map((field) =>
+            field instanceof HTMLTextAreaElement ? field.value : ""
+          )
+        );
+
+      return isDeepStrictEqual(captions, [
+        "Title too close to the field",
+        "Error text says nothing useful",
+        "",
+      ])
+        ? null
+        : `the captions beside the pins read ${JSON.stringify(captions)}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-captions",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("3");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Sign in button");
+    },
+    // #145: ↩ on a selected pin names it in place; the words are one Undo step, and a save sends them with the pin.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Caption for pin 3" });
+      const typed = await field.inputValue();
+
+      await page.keyboard.press("Enter");
+
+      const focusBack = await page.evaluate(
+        () => !(document.activeElement instanceof HTMLInputElement)
+      );
+
+      const stillSelected = await selectedPin(page).count();
+
+      if (typed !== "Sign in button" || !focusBack || stillSelected !== 1) {
+        return `typed “${typed}”, focus back on the page ${focusBack}, ${stillSelected} pins selected after ↩`;
+      }
+
+      await page.keyboard.press("Meta+Enter");
+      await page.waitForTimeout(200);
+
+      const saved = await page.evaluate("globalThis.__savedPins");
+
+      const want = [
+        ...LOGIN_PINS.slice(0, 2),
+        { x: 1210, y: 900, label: "Sign in button" },
+      ];
+
+      return isDeepStrictEqual(saved, want)
+        ? null
+        : `the save sent the pins ${JSON.stringify(saved)}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-edit",
+    page: "drawing",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("1");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(" now");
+      await page.keyboard.press("Enter");
+    },
+    // The caption's keystrokes undo as one step, back to the label it opened with.
+    check: async (page) => {
+      await page.keyboard.press("Meta+z");
+
+      const value = await page
+        .getByRole("textbox", { name: "Caption for pin 1" })
+        .inputValue();
+
+      return value === "Title too close to the field"
+        ? null
+        : `one Undo left the caption “${value}”`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-undo",
+    page: "drawing",
+    platforms: ["macos"],
   },
   {
     act: async (page) => {

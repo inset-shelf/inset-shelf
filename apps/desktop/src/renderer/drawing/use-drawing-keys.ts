@@ -20,6 +20,8 @@ export interface DrawingKeyActions {
   readonly remove: () => boolean;
   /** The arrow keys, 10 with Shift; held is true for a held key's repeats. False when nothing is selected. */
   readonly nudge: (dx: number, dy: number, held: boolean) => boolean;
+  /** ↩ with one pin selected: its caption takes focus; false when no pin is, so the key does nothing. */
+  readonly captionPin: () => boolean;
   /** ⌘D: copies of what is selected. */
   readonly duplicate: () => void;
 }
@@ -80,7 +82,7 @@ const commandKey = (
   return false;
 };
 
-/** ⇧P drops a pin, 1–9 select one, the arrows nudge the selection (10 px with Shift), ⌫ removes it; true when the key was used. */
+/** ⇧P drops a pin, 1–9 select one, the arrows nudge the selection (10 px with Shift), ↩ names a pin, ⌫ removes it; true when the key was used. */
 const selectionKey = (
   event: KeyboardEvent,
   actions: DrawingKeyActions
@@ -103,6 +105,10 @@ const selectionKey = (
     const step = event.shiftKey ? 10 : 1;
 
     return actions.nudge(nudge[0] * step, nudge[1] * step, event.repeat);
+  }
+
+  if (event.key === "Enter" && !event.shiftKey) {
+    return actions.captionPin();
   }
 
   return (
