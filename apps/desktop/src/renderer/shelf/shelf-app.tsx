@@ -78,7 +78,7 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
-import { CommandPalette } from "./command-palette";
+import { CommandPalette, intoPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -2594,10 +2594,12 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     // A popover or dialog with the keyboard keeps the commands from the items behind it: its words can still be selected and copied, and its fields keep their edits.
     // New Note goes through, closing it: it carries Quick Capture's draft, which Capture lets go of once it is sent.
+    // The Command Palette is a dialog too, but it answers commands itself below: ⌘K closes it, and any other command closes it and runs.
     const dialog = dialogWithFocus();
 
     if (
       dialog !== null &&
+      !intoPalette(document.activeElement) &&
       command.kind !== "newNote" &&
       !(EDITS.has(command.kind) && isTextField(document.activeElement))
     ) {

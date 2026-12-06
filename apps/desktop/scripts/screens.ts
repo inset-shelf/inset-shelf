@@ -23160,6 +23160,33 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // Find with the palette's field focused closes the palette and puts the keyboard in the shelf's search, as from anywhere else.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate('globalThis.__emit("command", { kind: "find" })');
+      await paletteClosed(page);
+
+      const inSearch = await page
+        .waitForFunction(
+          () =>
+            document.activeElement?.getAttribute("aria-label") ===
+            "Search the shelf",
+          undefined,
+          { timeout: 2000 }
+        )
+        .then(() => true)
+        .catch(() => false);
+
+      return inSearch
+        ? null
+        : "Find from the palette didn't put the keyboard in the shelf's search";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-find",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     check: paletteFromMenuCheck,
     data: { view: shelfView() },
     name: "shelf-palette-from-menu",
