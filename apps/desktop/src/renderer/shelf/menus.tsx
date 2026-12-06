@@ -350,6 +350,7 @@ const Entries = ({
             onSelect={() => {
               onChoose(entry.choice);
             }}
+            hint={entry.hint}
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
