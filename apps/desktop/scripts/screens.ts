@@ -25846,8 +25846,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const asked = await firstProblem(page, [
-        async (on) =>
-          await askedProblem(on, "[role=dialog]", "Also 1 fix"),
+        async (on) => await askedProblem(on, "[role=dialog]", "Also 1 fix"),
         async (on) =>
           (await on
             .getByText(
