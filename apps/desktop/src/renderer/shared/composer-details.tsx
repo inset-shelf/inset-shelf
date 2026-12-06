@@ -1,4 +1,5 @@
 import {
+  ArrowDown01Icon,
   Calendar03Icon,
   Cancel01Icon,
   CheckListIcon,
@@ -312,6 +313,14 @@ export const ComposerDetails = ({
               {due.value === null
                 ? "Set due date"
                 : dueChipText(due.value, now)}
+              {/* In Quick Capture every button that opens a menu says so. */}
+              {labelled ? (
+                <HugeiconsIcon
+                  className="text-muted-foreground"
+                  data-icon="inline-end"
+                  icon={ArrowDown01Icon}
+                />
+              ) : null}
             </Button>
           </DueMenu>
         </Row>

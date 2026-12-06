@@ -55,9 +55,10 @@ const LinkedWindowRow = ({
                 onClick={() => {
                   setDescribing(true);
                 }}
+                className="mt-1"
                 size="xs"
                 type="button"
-                variant="quiet"
+                variant="outline"
               >
                 Add Description
               </Button>

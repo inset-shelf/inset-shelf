@@ -239,29 +239,6 @@ const CaptureAddItems = ({
   </>
 );
 
-/** The Add menu's trigger: "+" in the shelf's note field, a labelled "Add ⌄" button in capture. */
-const AddTrigger = ({
-  buttonProps,
-  capture,
-}: {
-  readonly buttonProps?: Record<string, string>;
-  readonly capture: boolean;
-}) =>
-  capture ? (
-    <Button size="xs" type="button" variant="outline" {...buttonProps}>
-      Add
-      <HugeiconsIcon
-        className="text-muted-foreground"
-        data-icon="inline-end"
-        icon={ArrowDown01Icon}
-      />
-    </Button>
-  ) : (
-    <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
-      <HugeiconsIcon icon={PlusSignIcon} />
-    </InputGroupButton>
-  );
-
 const ComposerAddMenu = ({
   actions,
   buttonProps,
@@ -294,7 +271,21 @@ const ComposerAddMenu = ({
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
       <DropdownMenuTrigger asChild>
-        <AddTrigger buttonProps={buttonProps} capture={capture} />
+        {/* "+" in the shelf's note field; a labelled "Add ⌄" in capture. */}
+        {capture ? (
+          <Button size="xs" type="button" variant="outline" {...buttonProps}>
+            Add
+            <HugeiconsIcon
+              className="text-muted-foreground"
+              data-icon="inline-end"
+              icon={ArrowDown01Icon}
+            />
+          </Button>
+        ) : (
+          <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
+            <HugeiconsIcon icon={PlusSignIcon} />
+          </InputGroupButton>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

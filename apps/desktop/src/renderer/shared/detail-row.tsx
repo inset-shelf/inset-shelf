@@ -16,7 +16,8 @@ export const RemoveButton = ({
     onClick={onRemove}
     size="xs"
     type="button"
-    variant="quiet"
+    // Outline, as every other secondary control in the panel: grey words alone read as a label.
+    variant="outline"
   >
     Remove
   </Button>

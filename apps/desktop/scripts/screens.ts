@@ -13339,6 +13339,394 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+/** A selection Quick Capture opened on, from the window in front. */
+const CAPTURED = {
+  context: SHOT_SOURCE,
+  text: "Ship the reworked panel before Friday",
+};
+
+/** Quick Capture on a selection, with where it came from. */
+/** What a capture scene changes in the view: its draft, the saved item it adds to, its linked windows. */
+interface CapturedChange {
+  readonly draft?: {
+    readonly attachments?: readonly (typeof WAITING_SHOT)[];
+    readonly details: {
+      readonly description?: string;
+      readonly due?: string;
+      readonly steps?: readonly string[];
+    } | null;
+    readonly text: string;
+  };
+  readonly editing?: string;
+  readonly windows?: readonly {
+    readonly app: string;
+    readonly description: string;
+    readonly id: string;
+    readonly name: string;
+    readonly thumbUrl: string;
+  }[];
+}
+
+const capturedView = (change: CapturedChange = {}) => ({
+  ...captureView(),
+  selection: CAPTURED,
+  source: SHOT_SOURCE,
+  ...change,
+});
+
+/** Whether the keyboard is in the page's note field, named `name`. */
+const fieldFocused = async (page: Page, name: string): Promise<boolean> =>
+  await page
+    .getByRole("textbox", { name })
+    .evaluate(
+      (node) =>
+        node === document.activeElement || node.contains(document.activeElement)
+    );
+
+const MenuButtonsSchema = z.array(
+  z.object({ chevron: z.boolean(), name: z.string(), variant: z.string() })
+);
+
+const ButtonsSchema = z.array(
+  z.object({ name: z.string(), variant: z.string() })
+);
+
+/** Every visible button in `scope`: what it says (or its label, without words), and its look. */
+const buttonsIn = async (page: Page, scope: string) =>
+  ButtonsSchema.parse(
+    await page.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})]
+        .filter((button) => button.getClientRects().length > 0)
+        .map((button) => ({
+          name: button.textContent.trim() === "" ? "icon:" + (button.getAttribute("aria-label") ?? "") : button.textContent.trim(),
+          variant: button.dataset.variant ?? "",
+        }))`
+    )
+  );
+
+/**
+ * The reworked panel's rules (issue #167): every control has words, but the one Close; Save is
+ * the only filled button; the menus are outline buttons that say they open one.
+ */
+const captureRules =
+  (scope: string) =>
+  async (page: Page): Promise<string | null> => {
+    const buttons = await buttonsIn(page, scope);
+    const bare = buttons.filter((button) => button.name.startsWith("icon:"));
+
+    if (
+      bare.length > 1 ||
+      bare.some((button) => button.name !== "icon:Close")
+    ) {
+      return `only Close may be a button without words: ${JSON.stringify(bare)}`;
+    }
+
+    const filled = buttons.filter((button) => button.variant === "default");
+
+    if (filled.length !== 1 || !filled[0]?.name.startsWith("Save")) {
+      return `Save must be the one filled button: ${JSON.stringify(filled)}`;
+    }
+
+    const menus = MenuButtonsSchema.parse(
+      await page
+        .locator(`${scope} button[aria-haspopup]`)
+        .evaluateAll((nodes) =>
+          nodes.map((node) => ({
+            chevron: node.querySelector("svg") !== null,
+            name: node.textContent.trim(),
+            variant: node.dataset.variant ?? "",
+          }))
+        )
+    );
+
+    return menus.every((menu) => menu.variant === "outline" && menu.chevron)
+      ? null
+      : `menu buttons must be outline with a chevron: ${JSON.stringify(menus)}`;
+  };
+
+/** The Add menu's entries, without their keys. */
+const captureAddEntries = async (page: Page): Promise<string[]> => {
+  const entries = await page.getByRole("menuitem").allTextContents();
+
+  return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$/u, "").trim());
+};
+
+const ADD_ENTRIES = [
+  "Due Date…",
+  "Next Steps",
+  "Description",
+  "Link Window…",
+  "Take Screenshot",
+  "Attach Files",
+  "New Drawing",
+  "Paste Image",
+];
+
+const openAdd = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { exact: true, name: "Add" }).click();
+};
+
+const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // At rest: what's captured as plain words, the note with the keyboard, and one footer row.
+    check: async (page) => {
+      if (!(await fieldFocused(page, "Quick capture note"))) {
+        return "Quick Capture must open with the keyboard in its note";
+      }
+
+      const chip = await page
+        .getByRole("button", { name: /^Save without/u })
+        .count();
+
+      return chip === 0
+        ? await captureRules("dialog")(page)
+        : "the source is plain text, not a chip with ✕";
+    },
+    data: { view: capturedView() },
+    name: "capture-rest-selection",
+    page: "capture",
+  },
+  {
+    check: captureRules("dialog"),
+    data: { view: captureView() },
+    name: "capture-rest-empty",
+    page: "capture",
+  },
+  {
+    // A picture waiting under the note: its own row, with Remove.
+    check: async (page) => {
+      const remove = await page
+        .getByRole("button", { name: /^Remove Picture 1/u })
+        .textContent();
+
+      return remove?.trim() === "Remove"
+        ? await captureRules("dialog")(page)
+        : `a picture's remove must say Remove (it says “${remove}”)`;
+    },
+    data: {
+      view: capturedView({
+        draft: { attachments: [WAITING_SHOT], details: null, text: "" },
+      }),
+    },
+    name: "capture-rest-picture",
+    page: "capture",
+  },
+  {
+    // Details added: each a labelled row with its own Remove; a linked window the same.
+    check: async (page) => {
+      for (const name of [
+        "Remove description",
+        "Remove next steps",
+        "Remove due date",
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time.
+        const said = await page
+          .getByRole("button", { exact: true, name })
+          .textContent();
+
+        if (said?.trim() !== "Remove") {
+          return `“${name}” must be a Remove button, not “${said}”`;
+        }
+      }
+
+      return await captureRules("dialog")(page);
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            description: "Ask Anna for the copy first",
+            due: "2026-12-11",
+            steps: ["Draft the panel", "Screenshot each state"],
+          },
+          text: "Owner wants one thing to look at",
+        },
+        windows: [
+          {
+            app: "Safari",
+            description: "",
+            id: "window-1",
+            name: "Issue 167 · GitHub",
+            thumbUrl: "",
+          },
+        ],
+      }),
+    },
+    height: 620,
+    name: "capture-details-added",
+    page: "capture",
+  },
+  {
+    act: openAdd,
+    check: async (page) => {
+      const entries = await captureAddEntries(page);
+
+      const wanted = [
+        ...ADD_ENTRIES,
+        "This capture",
+        "Leave Out Source",
+        "Leave Out Selected Text",
+        "Open in Shelf",
+      ].filter((entry) => entry !== "This capture");
+
+      if (!isDeepStrictEqual(entries, wanted)) {
+        return `Add lists ${JSON.stringify(entries)}, not ${JSON.stringify(wanted)}`;
+      }
+
+      const icons = await page.getByRole("menuitem").locator("svg").count();
+
+      return icons === 0 ? null : `menu items carry no icons (${icons} found)`;
+    },
+    data: { view: capturedView() },
+    height: 620,
+    name: "capture-add-menu",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: /^Section for this note/u })
+        .click();
+    },
+    check: async (page) => {
+      const listed = await page.getByRole("option").count();
+
+      return listed > 0 ? null : "the section menu must list the sections";
+    },
+    data: { view: capturedView() },
+    name: "capture-section-menu",
+    page: "capture",
+  },
+  {
+    // Leave Out Source: the From line goes, Put Back Source brings it back, and Save keeps the choice.
+    act: async (page) => {
+      await openAdd(page);
+      await page.getByRole("menuitem", { name: "Leave Out Source" }).click();
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+    },
+    check: async (page) => {
+      const from = await page.getByText(/^From /u).count();
+      const [sent] = await callsTo(page, ["submit"]);
+
+      if (from !== 0) {
+        return "a source left out must not show";
+      }
+
+      await openAdd(page);
+
+      const back = await page
+        .getByRole("menuitem", { name: "Put Back Source" })
+        .count();
+
+      return back === 1 &&
+        z.object({ keepSource: z.literal(false) }).safeParse(sent?.arg).success
+        ? null
+        : `Save must keep the source out and Add must offer it back (sent ${JSON.stringify(sent)}, Put Back ${back})`;
+    },
+    data: { view: capturedView() },
+    name: "capture-leave-out-source",
+    page: "capture",
+  },
+  {
+    // The capture keys' second press: the item just saved is the subject; its words and source stay.
+    act: openAdd,
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+      const entries = await captureAddEntries(page);
+
+      if (named === 0) {
+        return "the panel must name what it adds to";
+      }
+
+      return entries.some((entry) => entry.startsWith("Leave Out"))
+        ? `a saved item's words and source stay: ${JSON.stringify(entries)}`
+        : null;
+    },
+    data: { view: capturedView({ editing: "Saved to Office move" }) },
+    height: 620,
+    name: "capture-second-press",
+    page: "capture",
+  },
+  {
+    // The second press before the menu: what the owner sees first.
+    check: async (page) =>
+      (await fieldFocused(page, "Quick capture note"))
+        ? null
+        : "the second press must open with the keyboard in the note",
+    data: { view: capturedView({ editing: "Saved to Office move" }) },
+    name: "capture-second-press-rest",
+    page: "capture",
+  },
+  ...(
+    [
+      ["macos", "⇧ ⇧"],
+      ["windows", "Shift Shift"],
+    ] as const
+  ).map(([platform, keys]): Scene => ({
+    // The receipt: where it went, and quietly what the keys do now; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      return cut ? "the receipt's words must fit the pill" : null;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: `${keys} add a note`,
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt",
+    page: "toast",
+    platforms: [platform],
+    width: 340,
+  })),
+  {
+    // The card shows without the keyboard: the keys add it; its note uses the panel's footer.
+    check: async (page) => {
+      if (await fieldFocused(page, "Caption for screenshot")) {
+        return "the card must not put the keyboard in its note";
+      }
+
+      const line = (await page.locator("output").first().textContent()) ?? "";
+
+      return line === "⇧ ⇧ adds it to the shelf"
+        ? await captureRules("section")(page)
+        : `the card reads “${line}”`;
+    },
+    data: {
+      view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE },
+    },
+    name: "screenshot-card-rest",
+    page: "screenshot",
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("textbox", { name: "Caption for screenshot" })
+        .click();
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["takeKeyboard", "addToShelf"]);
+
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "takeKeyboard" }])
+        ? null
+        : `a click must ask main for the keyboard once: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE },
+    },
+    name: "screenshot-card-click-takes-keyboard",
+    page: "screenshot",
+  },
+];
+
 /** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
 const CLIPBOARD_BUSY =
   "Another app was using the clipboard, so your selection wasn't copied. Try again.";
@@ -23572,6 +23960,7 @@ const SCENES: readonly Scene[] = [
     name: "shelf-composer-picture-steps",
     page: "shelf",
   },
+  ...CAPTURE_SCENES,
   {
     data: { view: captureView() },
     name: "capture-empty",
@@ -23828,18 +24217,24 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      // The footer follows the note (issue #167): ⇥ from the note reaches "Save to" the section, then Add.
       await page.getByRole("textbox", { name: "Quick capture note" }).focus();
-      await page.keyboard.press("Shift+Tab");
-      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
 
       const label = await page.evaluate(() =>
         document.activeElement?.getAttribute("aria-label")
       );
 
-      return label?.startsWith("Section for this note") === true
+      await page.keyboard.press("Tab");
+
+      const next = await page.evaluate(() =>
+        document.activeElement?.textContent.trim()
+      );
+
+      return label?.startsWith("Section for this note") === true &&
+        next === "Add"
         ? null
-        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+        : `⇥ from the note reached “${label}”, then “${next}”, not the section button, then Add`;
     },
     data: { view: captureView() },
     name: "capture-tab-order",
