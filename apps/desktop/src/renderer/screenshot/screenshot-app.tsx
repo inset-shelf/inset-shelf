@@ -518,6 +518,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           className="flex min-h-0 flex-1 flex-col"
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
+          // The card's note is narrow: the keys are read out, not shown.
+          keysShown={false}
           layout="capture"
           onEscape={() => {
             api.dismiss(seq);

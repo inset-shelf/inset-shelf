@@ -87,6 +87,8 @@ export interface QuickCaptureComposerProps {
   readonly editorClassName?: string;
   /** Capture: the quiet words left of Save, in place of its keys. */
   readonly footerHint?: ReactNode;
+  /** Capture: the keys show as quiet text beside Save; false where there is no room, as on the card. */
+  readonly keysShown?: boolean;
   /** Capture: the Add menu's "This capture" group. */
   readonly captureItems?: readonly CaptureMenuItem[];
   readonly submitLabel?: string;
@@ -512,11 +514,13 @@ const CaptureFooter = ({
   canSubmit,
   hint,
   hintId,
+  keysShown,
   label,
   onSubmit,
   section,
   shown,
 }: {
+  readonly keysShown: boolean;
   readonly addMenu: ReactNode;
   readonly canSubmit: boolean;
   readonly hint: ReactNode | undefined;
@@ -533,24 +537,29 @@ const CaptureFooter = ({
       </span>
       {section}
       {addMenu}
-      <span
-        className="text-muted-foreground ml-auto min-w-0 truncate text-xs"
-        id={hintId}
-      >
-        {hint ?? <CaptureHint />}
-      </span>
-      <Button
-        disabled={!canSubmit}
-        onClick={() => {
-          if (canSubmit) {
-            onSubmit();
-          }
-        }}
-        size="xs"
-        type="button"
-      >
-        {label}
-      </Button>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <span
+          className={cn(
+            "text-muted-foreground text-xs whitespace-nowrap",
+            !keysShown && "sr-only"
+          )}
+          id={hintId}
+        >
+          {hint ?? <CaptureHint />}
+        </span>
+        <Button
+          disabled={!canSubmit}
+          onClick={() => {
+            if (canSubmit) {
+              onSubmit();
+            }
+          }}
+          size="xs"
+          type="button"
+        >
+          {label}
+        </Button>
+      </div>
     </div>
   ) : null;
 
@@ -623,6 +632,7 @@ export const QuickCaptureComposer = ({
   allowFeedback,
   captureItems,
   footerHint,
+  keysShown = true,
   layout = "capture",
   noteSection,
   onEscape,
@@ -869,6 +879,7 @@ export const QuickCaptureComposer = ({
         canSubmit={canSubmit}
         hint={footerHint}
         hintId={hintId}
+        keysShown={keysShown}
         label={submitLabelFor(noteSection, submitLabel)}
         onSubmit={() => {
           submit(text);

@@ -3549,8 +3549,16 @@ const lockedPageCheck = async (page: Page): Promise<string | null> => {
 };
 
 /** How many calls the page has made so far. */
+/**
+ * How many actions the page asked main for. The screenshot card's first click also asks for the
+ * keyboard (takeKeyboard), since it shows without it: that is no action, so it isn't counted.
+ */
 const callCount = async (page: Page): Promise<number> =>
-  Number(await page.evaluate("globalThis.__calls.length"));
+  Number(
+    await page.evaluate(
+      'globalThis.__calls.filter((each) => each.call !== "takeKeyboard").length'
+    )
+  );
 
 /** Right-clicks an item's words, as a user opens its menu. */
 const openMenuOn = async (page: Page, n: number): Promise<void> => {
@@ -13589,9 +13597,9 @@ const CAPTURE_SCENES: readonly Scene[] = [
         .click();
     },
     check: async (page) => {
-      const listed = await page.getByRole("option").count();
+      const options = await page.getByRole("option").count();
 
-      return listed > 0 ? null : "the section menu must list the sections";
+      return options > 0 ? null : "the section menu must list the sections";
     },
     data: { view: capturedView() },
     name: "capture-section-menu",
