@@ -12,6 +12,7 @@ import type {
   AttachmentId,
   ItemId,
   SectionId,
+  ItemContext,
   ShelfDoc,
   ShelfImage,
   ShelfItem,
@@ -101,6 +102,8 @@ export type ShotView = Omit<
 export interface ShotCaption {
   readonly note?: string;
   readonly sectionId?: SectionId;
+  /** Where the screenshot was taken, saved as the new item's source; none once its chip was removed. */
+  readonly context?: ItemContext | null;
 }
 
 /** The card window, as the save path drives it. */

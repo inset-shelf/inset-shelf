@@ -7,6 +7,7 @@ import {
 import type { CodeEditor } from "./code-editors";
 import { tagOf } from "./colors";
 import { openTarget } from "./entry";
+import { sendFeedbackLabel } from "./feedback";
 import { resolveShortcuts } from "./keybindings";
 import type { ShortcutId, ShortcutMap } from "./keybindings";
 import { hasAttachments, hasDetails, isArchived, sourceLines } from "./shelf";
@@ -36,11 +37,14 @@ export type MenuChoice =
   | { readonly kind: "renameSection"; readonly id: SectionId }
   | { readonly kind: "removeSection"; readonly id: SectionId }
   | { readonly kind: "newSection" }
+  | { readonly kind: "commandPalette" }
   | { readonly kind: "newWindowLink" }
   | { readonly kind: "openArchive" }
   | { readonly kind: "shortcuts" }
   | { readonly kind: "openSettings" }
   | { readonly kind: "setFloatOnTop"; readonly on: boolean }
+  /** The shelf the user dragged goes back beside the window in front, and opens there again. */
+  | { readonly kind: "snapBack" }
   | { readonly kind: "openHelp" }
   /** The tutorial's checklist comes back (Windows, where there is no Help menu). */
   | { readonly kind: "gettingStarted" }
@@ -50,6 +54,8 @@ export type MenuChoice =
   | { readonly kind: "whatsNew" }
   /** Every release's changes, in the Changelog window (Windows, where there is no Help menu). */
   | { readonly kind: "changelog" }
+  /** The feedback page in the browser, with the app's version filled in (Windows, where there is no Help menu). */
+  | { readonly kind: "sendFeedback" }
   | { readonly kind: "copy"; readonly id: ItemId }
   | { readonly kind: "copyWithLink"; readonly id: ItemId }
   /** The window title, app and address an item came from, whole, as text. */
@@ -61,6 +67,8 @@ export type MenuChoice =
   | { readonly kind: "open"; readonly id: ItemId }
   /** Opens the page or desktop app an item came from. */
   | { readonly kind: "openSource"; readonly id: ItemId }
+  /** The window picker, adding to this item (Windows, where there is no Item menu). */
+  | { readonly kind: "linkWindow"; readonly id: ItemId }
   | {
       readonly kind: "setColor";
       readonly id: ItemId;
@@ -122,14 +130,28 @@ const keyOf = (
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
  * section, open Settings, open the docs. Without a menu bar (`windowMenu`, on
- * Windows) it also holds what the Window and Help menus would: Float on Top
- * and the tutorial. A window link (+, ⇧⌘L) and Keyboard Shortcuts (⌘/, the
- * Help menu, the tray) have their own ways in.
+ * Windows) it also holds what the File, Window and Help menus would: New
+ * Window Link, Float on Top and the tutorial. On macOS a window link (+, ⇧⌘L,
+ * File) and Keyboard Shortcuts (⌘/, the Help menu, the tray) have their own
+ * ways in. Once the user has dragged the shelf (`heldInPlace`), it offers to
+ * snap back beside the window in front.
  */
 export const shelfMenu = (
-  windowMenu: { readonly floatOnTop: boolean } | null = null,
-  keys: ShortcutMap = DEFAULT_KEYS
+  windowMenu: {
+    readonly floatOnTop: boolean;
+    /** Feedback notes waiting to go, shown on Send Feedback…. */
+    readonly feedbackCount?: number;
+  } | null = null,
+  keys: ShortcutMap = DEFAULT_KEYS,
+  heldInPlace = false
 ): readonly MenuEntry[] => [
+  {
+    ...keyOf(keys, "commandPalette"),
+    choice: { kind: "commandPalette" },
+    enabled: true,
+    kind: "choice",
+    label: "Command Palette",
+  },
   {
     ...keyOf(keys, "newSection"),
     choice: { kind: "newSection" },
@@ -137,6 +159,17 @@ export const shelfMenu = (
     kind: "choice",
     label: "New Section",
   },
+  ...(windowMenu === null
+    ? []
+    : [
+        {
+          ...keyOf(keys, "newWindowLink"),
+          choice: { kind: "newWindowLink" },
+          enabled: true,
+          kind: "choice",
+          label: "New Window Link…",
+        } as const,
+      ]),
   SEPARATOR,
   {
     ...keyOf(keys, "openArchive"),
@@ -146,6 +179,17 @@ export const shelfMenu = (
     label: "Archive",
   },
   SEPARATOR,
+  ...(heldInPlace
+    ? [
+        {
+          choice: { kind: "snapBack" },
+          enabled: true,
+          kind: "choice",
+          label: "Snap Back Beside Window",
+        } as const,
+        SEPARATOR,
+      ]
+    : []),
   ...(windowMenu === null
     ? []
     : [
@@ -199,6 +243,16 @@ export const shelfMenu = (
     kind: "choice",
     label: "Help",
   },
+  ...(windowMenu === null
+    ? []
+    : [
+        {
+          choice: { kind: "sendFeedback" },
+          enabled: true,
+          kind: "choice",
+          label: sendFeedbackLabel(windowMenu.feedbackCount ?? 0),
+        } as const,
+      ]),
 ];
 
 /** A section's ⋯ and right-click: new items here, rename, clear checked items, delete. */
@@ -443,6 +497,17 @@ export const itemMenu = (
     kind: "choice",
     label: item.done ? "Uncheck" : "Check Off",
   },
+  // macOS has it in the Item menu; Windows has no menu bar.
+  ...(mac
+    ? []
+    : [
+        {
+          choice: { id: item.id, kind: "linkWindow" },
+          enabled: true,
+          kind: "choice",
+          label: "Link Window…",
+        } satisfies MenuEntry,
+      ]),
   ...moveTo(item, doc),
   SEPARATOR,
   { current: tagOf(item), id: item.id, kind: "colors", label: "Colour" },

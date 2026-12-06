@@ -48,6 +48,22 @@ const subscribe = (listener: (view: PickerView | null) => void) =>
 
 const SKELETONS = 6;
 
+/** The window that was in front when Quick Capture opened, picked to start with. */
+const frontIds = (
+  candidates: readonly WindowCandidate[] | null
+): readonly string[] =>
+  (candidates ?? [])
+    .filter((candidate) => candidate.front === true)
+    .map((candidate) => candidate.id);
+
+const ariaLabelFor = (target: PickerView["target"]): string | undefined => {
+  if (target.kind === "item") {
+    return `Link Windows to ${target.label}`;
+  }
+
+  return target.kind === "capture" ? "Link Windows to the note" : undefined;
+};
+
 const linkLabel = (linking: boolean, count: number): string => {
   if (linking) {
     return "Linking…";
@@ -110,6 +126,7 @@ const Card = ({
       </span>
       <span className="text-muted-foreground block truncate text-xs">
         {candidate.app ?? "App"}
+        {candidate.front === true ? " · In front" : null}
       </span>
     </span>
   </button>
@@ -126,8 +143,21 @@ const Grid = ({ children }: { readonly children: ReactNode }) => (
  * in the order picked, become a note on the shelf, or join an item's links.
  */
 const Picker = ({ view }: { readonly view: PickerView }) => {
-  const [picked, setPicked] = useState<readonly string[]>([]);
+  const candidates = view.state.kind === "ready" ? view.state.candidates : null;
+
+  const [picked, setPicked] = useState<readonly string[]>(() =>
+    frontIds(candidates)
+  );
+
   const [problem, setProblem] = useState<string | null>(null);
+
+  // Each new list starts with the window in front picked, so linking "this window" takes one confirm.
+  const [listed, setListed] = useState(candidates);
+
+  if (listed !== candidates) {
+    setListed(candidates);
+    setPicked(frontIds(candidates));
+  }
 
   const link = async (): Promise<void> => {
     if (picked.length === 0 || view.linking) {
@@ -165,11 +195,7 @@ const Picker = ({ view }: { readonly view: PickerView }) => {
 
   return (
     <main
-      aria-label={
-        view.target.kind === "item"
-          ? `Link Windows to ${view.target.label}`
-          : undefined
-      }
+      aria-label={ariaLabelFor(view.target)}
       className={cn(
         "flex h-svh flex-col overflow-hidden",
         !isMac && "bg-background"

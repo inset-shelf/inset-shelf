@@ -63,6 +63,8 @@ export interface QuickCaptureComposerProps {
   readonly defaultSectionId: SectionId;
   /** The section picked for this note with "#" or the section button; null for the default. */
   readonly noteSection: NoteSection | null;
+  /** "#feedback" offers Add as Feedback: the note goes to the Inset team's feedback, not the shelf. */
+  readonly allowFeedback?: boolean;
   readonly onNoteSectionChange: (section: NoteSection | null) => void;
   readonly shortcuts: AddMenuShortcuts;
   readonly text: string;
@@ -96,6 +98,8 @@ export interface QuickCaptureComposerProps {
   readonly children?: ReactNode;
   /** Shown at the end of the field's line, such as the shelf's from-here chip. */
   readonly fieldEnd?: ReactNode;
+  /** Directly under the field, on a row of its own, such as the source chip. */
+  readonly underField?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -186,7 +190,7 @@ const ComposerAddMenu = ({
           }}
           shortcut={shortcuts.newWindowLink ?? undefined}
         >
-          New Window Link…
+          {actions.newWindowLinkLabel ?? "New Window Link…"}
         </DropdownMenuItem>
         {actions.details === undefined ? null : (
           <>
@@ -222,6 +226,24 @@ const ComposerAddMenu = ({
   );
 };
 
+/** Save, or Save Feedback for a "#feedback" note. */
+const submitLabelFor = (section: NoteSection | null, label: string): string =>
+  section !== null && "feedback" in section ? "Save Feedback" : label;
+
+/** Add as Feedback in the "#" list, where the field offers it. */
+const feedbackPick = (
+  allowed: boolean | undefined,
+  change: (section: NoteSection | null) => void
+): (() => void) | undefined =>
+  allowed === true
+    ? () => {
+        change({ feedback: true });
+      }
+    : undefined;
+
+/** Where a "#feedback" note goes, as the section button and the chip name it. */
+const FEEDBACK_NAME = "Feedback";
+
 /** A section's name by id, or the first section's when it is gone. */
 const sectionNameOf = (
   sections: readonly SectionSummary[],
@@ -238,6 +260,10 @@ const noteSectionName = (
 ): string => {
   if (section === null) {
     return sectionNameOf(sections, defaultSectionId);
+  }
+
+  if ("feedback" in section) {
+    return FEEDBACK_NAME;
   }
 
   return "newSection" in section
@@ -424,6 +450,12 @@ const focusOnBlankClick = (
 };
 
 /** What shows at the end of the field's line, when there is something. */
+/** A row of its own directly under the field, as for the source chip. */
+const UnderField = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <div className="flex min-w-0 shrink-0">{children}</div>
+  );
+
 const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
   children === undefined || children === null ? null : (
     <InputGroupAddon
@@ -448,10 +480,12 @@ export const QuickCaptureComposer = ({
   canSubmitEmpty: canSubmitEmptyProp = false,
   children,
   fieldEnd,
+  underField,
   className,
   defaultSectionId,
   editorClassName,
   fieldRef,
+  allowFeedback,
   footerHint,
   headerExtra,
   layout = "panel",
@@ -546,6 +580,7 @@ export const QuickCaptureComposer = ({
   const hash = useHashAutocomplete({
     enabled: !sectionMenuOpen && !addMenuOpen,
     onCreateSection: pickNewSection,
+    onPickFeedback: feedbackPick(allowFeedback, onNoteSectionChange),
     onPicked: focusField,
     onSelectSection: pickSection,
     onTextChange,
@@ -693,6 +728,8 @@ export const QuickCaptureComposer = ({
         />
       </Popover>
 
+      <UnderField>{underField}</UnderField>
+
       {children}
 
       {panel ? (
@@ -700,7 +737,7 @@ export const QuickCaptureComposer = ({
           canSubmit={canSubmit}
           hint={footerHint}
           hintId={hintId}
-          label={submitLabel}
+          label={submitLabelFor(noteSection, submitLabel)}
           onSubmit={() => {
             submit(text);
           }}

@@ -6,9 +6,10 @@ import type {
 } from "@shared/onboarding";
 import { z } from "zod";
 
-/** The flow's shape: the permissions it asks for, in the order of their rows. */
+/** The flow's shape: the permissions it asks for, in the order of their rows, and the app's own pages. */
 export interface FlowConfig {
   readonly permissions: readonly PermissionId[];
+  readonly appSteps: readonly string[];
 }
 
 export type Granted = (id: PermissionId) => boolean;
@@ -17,10 +18,11 @@ export const WELCOME: OnboardingStep = { kind: "welcome" };
 export const ACCESS: OnboardingStep = { kind: "access" };
 export const DONE: OnboardingStep = { kind: "done" };
 
-/** Every page, in order: Welcome, Allow access (when there is anything to ask for), Done. */
+/** Every page, in order: Welcome, Allow access (when there is anything to ask for), the app's pages, Done. */
 export const flowSteps = (config: FlowConfig): readonly OnboardingStep[] => [
   WELCOME,
   ...(config.permissions.length > 0 ? [ACCESS] : []),
+  ...config.appSteps.map((id): OnboardingStep => ({ id, kind: "app" })),
   DONE,
 ];
 
@@ -77,6 +79,13 @@ export const OnboardingRecordSchema = z.object({
 
 export type OnboardingRecord = z.output<typeof OnboardingRecordSchema>;
 
+/**
+ * What the record file holds: a record, null when there is no file, or
+ * `unreadable` when the file is there but isn't a record this build knows,
+ * such as one a newer build wrote. Launch never writes over that one.
+ */
+export type SavedRecord = OnboardingRecord | "unreadable" | null;
+
 export const record = (
   status: OnboardingRecord["status"],
   step: OnboardingStep
@@ -105,18 +114,25 @@ export type LaunchDecision =
  * marked done without showing it, since the app's banners already cover
  * a missing permission; a flow left active, by a quit or the reopen
  * Screen Recording asks for, goes on where it was. Elsewhere it only sets
- * the flag.
+ * the flag, unless the app shows the flow outside macOS too.
  */
 export const decideLaunch = (input: {
   readonly mac: boolean;
-  readonly saved: OnboardingRecord | null;
+  /** Outside macOS the flow still shows on a first run, with nothing to allow. */
+  readonly outsideMac: boolean;
+  readonly saved: SavedRecord;
   readonly ranBefore: boolean;
   readonly config: FlowConfig;
   readonly granted: Granted;
 }): LaunchDecision => {
   const { saved } = input;
 
-  if (!input.mac) {
+  // A record this build can't read, perhaps a newer build's, stays as it is.
+  if (saved === "unreadable") {
+    return { kind: "none", write: null };
+  }
+
+  if (!input.mac && !input.outsideMac) {
     return {
       kind: "none",
       write: saved === null ? record("finished", DONE) : null,
@@ -135,6 +151,11 @@ export const decideLaunch = (input: {
   }
 
   if (saved.status !== "active") {
+    return { kind: "none", write: null };
+  }
+
+  // An app page this build doesn't have, perhaps a newer build's: the record stays as it is.
+  if (saved.step.kind === "app" && !inFlow(input.config, saved.step)) {
     return { kind: "none", write: null };
   }
 

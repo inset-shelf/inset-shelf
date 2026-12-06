@@ -7,8 +7,8 @@ export const LIVE_EDIT_DELAY_MS = 300;
 export interface LiveEdit {
   /** The words changed: they go to main after a pause. */
   readonly change: (markdown: string) => void;
-  /** Return, or focus leaving: sends now. An emptied field keeps the item's words, unless the item may hold none. */
-  readonly finish: (markdown: string) => void;
+  /** Return, or focus leaving: sends the field's words now, or the last typed when it gives none. An emptied field keeps the item's words, unless the item may hold none. Returns the words main holds once it is left. */
+  readonly finish: (markdown?: string) => string;
   /** The item's words go back to what they were when the field opened. */
   readonly cancel: () => void;
   /** Escape: an item that had words when the field opened gets them back; one that had none keeps what was typed. */
@@ -132,13 +132,16 @@ export const createLiveEdits = (deps: {
         sendText(original);
       };
 
-      const finish = (markdown: string): void => {
+      const finish = (markdown = latest): string => {
         latest = markdown;
         stop();
 
         const text = settled(markdown);
+        const left = text === "" && !allowEmpty ? original : text;
 
-        sendText(text === "" && !allowEmpty ? original : text);
+        sendText(left);
+
+        return left;
       };
 
       return {
