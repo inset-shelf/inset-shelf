@@ -193,6 +193,31 @@ describe("the second key (#167, direction D)", () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
+  it("on Windows, takes the copy's Insert as the hook reports it (0xEE52) for its own", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+
+    Object.defineProperty(process, "platform", { value: "win32" });
+
+    try {
+      const { keys, write } = monitor("Shift");
+
+      later(SHIFT);
+      later(SHIFT);
+      keys.copy();
+      hook.emit("keydown", 29);
+      hook.emit("keydown", 0xee_52);
+      hook.emit("keyup", 0xee_52);
+      hook.emit("keyup", 29);
+      later(SHIFT);
+
+      expect(write).toHaveBeenCalledOnce();
+    } finally {
+      if (platform !== undefined) {
+        Object.defineProperty(process, "platform", platform);
+      }
+    }
+  });
+
   it("does nothing once disarmed: the receipt went", () => {
     const { keys, write } = monitor("Shift");
 
