@@ -1,5 +1,6 @@
 import {
   ArrowDown01Icon,
+  MessageUser01Icon,
   Shield01Icon,
   SparklesIcon,
   TradeUpIcon,
@@ -13,9 +14,9 @@ import {
   groupReleaseChanges,
 } from "@shared/tutorial";
 import type {
-  ReleaseChange,
   ReleaseChangeGroup,
   ReleaseChangeKind,
+  ShownReleaseChange,
 } from "@shared/tutorial";
 import { useState } from "react";
 
@@ -30,6 +31,14 @@ const ICONS: Record<ReleaseChangeKind, typeof SparklesIcon> = {
 const changeKey = (kind: ReleaseChangeKind, at: number): string =>
   `${kind}:${String(at)}`;
 
+/** The quiet tag for a change other people asked for. */
+const RequestedByUsers = ({ change }: { readonly change: ShownReleaseChange }) =>
+  change.ask?.by === "others" ? (
+    <span className="bg-foreground/5 text-muted-foreground ml-1.5 rounded-sm px-1 py-px whitespace-nowrap">
+      Requested by users
+    </span>
+  ) : null;
+
 /** A change as one line: its title, and its text under it once opened. */
 const Change = ({
   change,
@@ -38,7 +47,7 @@ const Change = ({
   onToggle,
   open,
 }: {
-  readonly change: ReleaseChange;
+  readonly change: ShownReleaseChange;
   readonly id: string;
   readonly minor: boolean;
   readonly onToggle: () => void;
@@ -63,7 +72,10 @@ const Change = ({
         )}
         icon={ArrowDown01Icon}
       />
-      <span className="min-w-0">{change.title}</span>
+      <span className="min-w-0">
+        {change.title}
+        <RequestedByUsers change={change} />
+      </span>
     </button>
     {open ? (
       <p className="text-muted-foreground mt-0.5 pl-4" id={id}>
@@ -121,6 +133,7 @@ const Group = ({
             >
               {change.title}
             </span>
+            <RequestedByUsers change={change} />
             <span className="text-muted-foreground"> {change.text}</span>
           </li>
         );
@@ -129,14 +142,47 @@ const Group = ({
   </section>
 );
 
+/** The changes this person asked for, each with what they wrote. */
+const Asked = ({
+  changes,
+}: {
+  readonly changes: readonly ShownReleaseChange[];
+}) => (
+  <section aria-label="You asked for this" data-asked="you">
+    <h4 className="text-foreground mb-1 flex items-center gap-1 text-xs font-medium">
+      <HugeiconsIcon className="size-3 shrink-0" icon={MessageUser01Icon} />
+      You asked for this
+    </h4>
+    <ul className="flex flex-col gap-1.5">
+      {changes.map((change) => (
+        <li className="text-xs leading-snug" key={change.title}>
+          <span className="text-foreground font-medium">{change.title}</span>
+          <span className="text-muted-foreground"> {change.text}</span>
+          {change.ask?.by === "you"
+            ? change.ask.notes.map((note) => (
+                <blockquote
+                  className="border-foreground/15 text-muted-foreground mt-1 line-clamp-2 border-l-2 pl-2 italic"
+                  key={note}
+                >
+                  “{note}”
+                </blockquote>
+              ))
+            : null}
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
 /**
- * Changes by kind: what's new and improved first, then fixes and security
- * changes, quieter. Each change shows as its title alone, and clicking it (or
- * Return on it) opens its text in place, one change at a time; the Changelog
- * window passes `fullText` to show every change's text at once. With `foldMinor`, those quieter ones fold away behind a
- * one-line summary, unless there is nothing else to say. With `onMore`, at
- * most `limit` new and improved changes show, folded or not, and a "+N more"
- * line calls it.
+ * A release's changes: the ones this person asked for first, then the rest by
+ * kind, what's new and improved before fixes and security changes, quieter.
+ * Each change shows as its title alone, and clicking it (or Return on it)
+ * opens its text in place, one change at a time; the Changelog window passes
+ * `fullText` to show every change's text at once. With `foldMinor`, those
+ * quieter ones fold away behind a one-line summary, unless there is nothing
+ * else to say. With `onMore`, at most `limit` new and improved changes show,
+ * folded or not, and a "+N more" line calls it.
  */
 export const ReleaseChanges = ({
   changes,
@@ -145,7 +191,7 @@ export const ReleaseChanges = ({
   limit = 5,
   onMore,
 }: {
-  readonly changes: readonly ReleaseChange[];
+  readonly changes: readonly ShownReleaseChange[];
   readonly foldMinor?: boolean;
   /** Every change's text under its title, for the Changelog window. */
   readonly fullText?: boolean;
@@ -153,7 +199,11 @@ export const ReleaseChanges = ({
   readonly onMore?: () => void;
 }) => {
   const [open, setOpen] = useState<string | null>(null);
-  const groups = groupReleaseChanges(changes);
+  const asked = changes.filter((change) => change.ask?.by === "you");
+
+  const groups = groupReleaseChanges(
+    changes.filter((change) => change.ask?.by !== "you")
+  );
 
   const toggle = (key: string) => {
     setOpen((was) => (was === key ? null : key));
@@ -171,7 +221,9 @@ export const ReleaseChanges = ({
 
   const major = groups.filter((group) => !group.minor);
   const minor = groups.filter((group) => group.minor);
-  const fold = foldMinor && major.length > 0 && minor.length > 0;
+
+  const fold =
+    foldMinor && (asked.length > 0 || major.length > 0) && minor.length > 0;
 
   const capped =
     onMore === undefined
@@ -183,6 +235,7 @@ export const ReleaseChanges = ({
 
   return (
     <div className="flex flex-col gap-2">
+      {asked.length > 0 ? <Asked changes={asked} /> : null}
       {shown.map(renderGroup)}
       {hidden > 0 && onMore !== undefined ? (
         <button

@@ -15,6 +15,7 @@ import type { CaptureDetails } from "@shared/capture-details";
 import type { CodePlace } from "@shared/code-place";
 import {
   archiveContract,
+  CAPTURE_KEYS_STEP,
   captureContract,
   changelogContract,
   drawingContract,
@@ -100,6 +101,7 @@ import type {
   ShelfItem,
   WindowRef,
 } from "@shared/shelf";
+import { showReleases } from "@shared/tutorial";
 import {
   allowDevAppLinks,
   chatGptTitleToFind,
@@ -249,16 +251,19 @@ import { createSettingsWindow } from "./settings-window";
 import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
+  createShelfSetup,
+  firstRun,
   osMajor,
   SHELF_PERMISSIONS,
+  SHELF_STEPS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
+  shelfOnboardingHandlers,
 } from "./shelf-onboarding";
 import { openShelfPlaceStore } from "./shelf-place-store";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
-  removeShelfExamples,
   CHECKLIST_TITLE,
   checklistDoneText,
   HOME_PAGE,
@@ -267,6 +272,7 @@ import {
   shelfHints,
   shelfSpotlight,
   shelfTasks,
+  shelfTutorialExamples,
 } from "./shelf-tutorial";
 import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
@@ -790,10 +796,13 @@ const start = async (): Promise<void> => {
 
   const dataDir = app.getPath("userData");
 
-  // Read before the stores below create their files: an install from before the onboarding existed.
-  const ranBefore =
-    (await exists(path.join(dataDir, "shelf.json"))) ||
-    (await exists(path.join(dataDir, "settings.json")));
+  const onboardingStore = createOnboardingStore(
+    path.join(dataDir, "onboarding.json"),
+    nodeStoreFs
+  );
+
+  // Decided before the stores below create their files, which an install from before setup has too.
+  const isFirstRun = await firstRun(dataDir, onboardingStore);
 
   const failWrite = Number(e2eEnv("INSET_FAIL_NEXT_WRITE") ?? "0");
 
@@ -865,40 +874,11 @@ const start = async (): Promise<void> => {
    * one-time hints and the walkthrough, on macOS and Windows alike.
    */
   const tutorial = createTutorial({
-    examples: {
-      exists: (id) => {
-        const parsed = ItemIdSchema.safeParse(id);
-
-        return parsed.success && controller.item(parsed.data) !== undefined;
-      },
-      remove: async (ids) =>
-        await removeShelfExamples(ids, {
-          has: (id) => controller.item(id) !== undefined,
-          remove: (id) => {
-            controller.apply({ id, type: "remove" });
-          },
-          saved: async () => {
-            const written = await controller.persisted(
-              controller.snapshot().rev
-            );
-
-            return written.ok;
-          },
-        }),
-      seed: () =>
-        shelfExamples(isMac, currentShortcuts()).flatMap((example) => {
-          const id = controller.apply({
-            context: example.context,
-            html: null,
-            text: example.text,
-            type: "addText",
-            via: "typed",
-          });
-
-          return id === null ? [] : [id];
-        }),
-    },
-    firstRun: async () => await Promise.resolve(!ranBefore),
+    examples: shelfTutorialExamples({
+      controller,
+      examples: () => shelfExamples(isMac, currentShortcuts()),
+    }),
+    firstRun: async () => await Promise.resolve(isFirstRun),
     hints: () => shelfHints(isMac, currentShortcuts()),
     home: HOME_PAGE,
     onChange: () => {
@@ -923,6 +903,7 @@ const start = async (): Promise<void> => {
       current: app.getVersion(),
       releases: changelog(isMac),
       title: WHATS_NEW_TITLE,
+      yours: feedback.sentWith,
     },
     warn: (message) => {
       console.warn(message);
@@ -1182,7 +1163,7 @@ const start = async (): Promise<void> => {
     const batch = feedback.nextBatch(fitsFeedbackUrl(context));
 
     try {
-      await shell.openExternal(feedbackUrl({ ...context, notes: batch.text }));
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.notes }));
     } catch (error) {
       logRejected("sendFeedback", String(error));
       toast.send({
@@ -1368,8 +1349,9 @@ const start = async (): Promise<void> => {
   // Every release up to the installed one: notes written ahead of a release stay out until it ships.
   const changelogView = (): ChangelogView => ({
     current: app.getVersion(),
-    releases: releasesBetween(changelog(isMac), "0.0.0", app.getVersion()).map(
-      ({ changes, version }) => ({ changes, version })
+    releases: showReleases(
+      releasesBetween(changelog(isMac), "0.0.0", app.getVersion()),
+      feedback.sentWith
     ),
   });
 
@@ -2771,8 +2753,15 @@ const start = async (): Promise<void> => {
       },
     },
     {
-      captureSelection: () => {
+      captureSelection: (fired) => {
         e2eLog("captureKeys");
+
+        // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
+        if (setup.catchCapture(fired)) {
+          // Practice on setup's capture keys page: nothing is copied or saved.
+          return;
+        }
+
         void (async () => {
           await keyMonitor.released(1000);
           await onDoubleTap();
@@ -2903,6 +2892,11 @@ const start = async (): Promise<void> => {
   recall.sync();
 
   let keysRunning = false;
+  // The monitor was started and didn't run: the native hook failed.
+  let keysFailed = false;
+
+  // Set once the onboarding's IPC server exists: the poll below starts the keys before it does.
+  let showSetup: () => void = ignore;
 
   /** Double Shift starts once Accessibility is granted. */
   const startKeys = (): void => {
@@ -2911,10 +2905,13 @@ const start = async (): Promise<void> => {
     }
 
     keysRunning = keyMonitor.start();
+    keysFailed = !keysRunning;
     controller.setStatus({ keys: keyPermission(keysRunning, true) });
 
     if (keysRunning) {
       e2eLog("keysReady");
+      // The capture keys page can offer practice now.
+      showSetup();
     }
   };
 
@@ -3596,8 +3593,53 @@ const start = async (): Promise<void> => {
   // Set once the onboarding's IPC server exists.
   let showOnboardingView: (view: OnboardingView) => void = ignore;
 
+  const loginItem = createLoginItem(app, process.platform);
+
+  // Setup's own choices. Open at Login is one login item with Settings, and both windows show each change.
+  const setup = createShelfSetup({
+    captureKeys: () => currentShortcuts().captureSelection,
+    shortcutsKeys: () => currentShortcuts().shortcuts,
+    keyMonitor: () => {
+      if (keysRunning) {
+        return "running";
+      }
+
+      return keysFailed ? "failed" : "waiting";
+    },
+    loginItem,
+    onCaptureKeysPage: () => {
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      if (!onboardingWindow.isFocused() || !onboarding.isOpen()) {
+        return false;
+      }
+
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      const { step } = onboarding.view();
+
+      return step.kind === "app" && step.id === CAPTURE_KEYS_STEP;
+    },
+    onLeave: onboardingWindow.onLeave,
+    onChange: () => {
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      onboardingServer.emit("setup", setup.view());
+      // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
+      settingsServer.emit("view", settingsView());
+    },
+    registered: () => !globalKeys.unavailable().includes("captureSelection"),
+    saveCaptureKeys: async (keys) =>
+      await saveShortcuts(
+        changeShortcut(
+          settings.current().shortcuts,
+          "captureSelection",
+          keys,
+          isMac
+        )
+      ),
+  });
+
   const onboarding = createOnboarding({
     appName: PRODUCT_NAME,
+    appSteps: SHELF_STEPS,
     checks: permissions,
     mac: isMac,
     handOff: SHELF_HANDOFF,
@@ -3619,9 +3661,12 @@ const start = async (): Promise<void> => {
       startScreenshots();
     },
     onView: (view) => {
+      setup.pageShown(view.step);
       showOnboardingView(view);
     },
     osMajor: macVersion,
+    // Windows gets setup too, with nothing to allow.
+    outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: (on) => {
       // oxlint-disable-next-line no-use-before-define -- the poll reads the onboarding in turn.
@@ -3634,15 +3679,12 @@ const start = async (): Promise<void> => {
         exitNow();
       });
     },
-    ranBefore: async () => await Promise.resolve(ranBefore),
+    ranBefore: async () => await Promise.resolve(!isFirstRun),
     relaunch: () => {
       app.relaunch();
     },
     setTimer,
-    store: createOnboardingStore(
-      path.join(dataDir, "onboarding.json"),
-      nodeStoreFs
-    ),
+    store: onboardingStore,
     tagline: SHELF_TAGLINE,
     tile: appTile.view,
     warn: (message) => {
@@ -3680,19 +3722,12 @@ const start = async (): Promise<void> => {
 
   const onboardingServer = serveContract(
     onboardingContract,
-    {
-      allow: onboarding.allow,
-      back: onboarding.back,
-      finish: onboarding.finish,
+    shelfOnboardingHandlers({
       fitHeight: onboardingWindow.fitHeight,
-      getView: onboarding.view,
-      next: onboarding.next,
-      reopen: () => {
-        void onboarding.reopen();
-      },
-      skip: onboarding.skip,
+      onboarding,
+      setup,
       startDrag: appTile.drag,
-    },
+    }),
     {
       appOrigin: appOrigin(),
       ipc: ipcMain,
@@ -3703,6 +3738,10 @@ const start = async (): Promise<void> => {
 
   showOnboardingView = (view) => {
     onboardingServer.emit("view", view);
+  };
+
+  showSetup = () => {
+    onboardingServer.emit("setup", setup.view());
   };
 
   const drawingServer = serveContract(
@@ -5464,6 +5503,8 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshFloatingViews();
     shelfServer.emit("shortcuts", shortcutsView());
+    setup.shortcutsChanged();
+    showSetup();
   };
 
   updater.subscribe((next, previous) => {
@@ -5746,7 +5787,6 @@ const start = async (): Promise<void> => {
 
   placeIcon(settings.current().iconIn);
 
-  const loginItem = createLoginItem(app, process.platform);
   const loginRepairMark = path.join(dataDir, "login-item-asked");
 
   // Not awaited: the question mustn't hold up startup. A failed check or write
@@ -5814,10 +5854,7 @@ const start = async (): Promise<void> => {
         // The folder itself, never a file in it: opening a file would hand it to another app.
         shell.openPath(dataDir).catch(ignore);
       },
-      setOpenAtLogin: (on) => {
-        loginItem.setOpensAtLogin(on);
-        settingsServer.emit("view", settingsView());
-      },
+      setOpenAtLogin: setup.setOpenAtLogin,
       setTips: (on) => {
         tutorial.setTips(on);
         settingsServer.emit("view", settingsView());
