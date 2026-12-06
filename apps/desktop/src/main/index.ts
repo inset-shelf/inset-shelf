@@ -1136,6 +1136,9 @@ const start = async (): Promise<void> => {
 
   const toast = createToastWindow({
     openShelf: (item) => {
+      // A receipt clicked is gone: its key no longer writes on it.
+      // oxlint-disable-next-line no-use-before-define -- the receipt is made with the capture flow, below.
+      endReceipt();
       void (async () => {
         await showShelf();
 
@@ -1968,9 +1971,6 @@ const start = async (): Promise<void> => {
     readonly editing?: ItemId | undefined;
   } | null = null;
 
-  // The item the stashed draft adds to, so a draft put aside for a screenshot or a drawing comes back to it.
-  let stashedEditing: ItemId | undefined;
-
   let captureSeq = 0;
 
   /**
@@ -1995,6 +1995,30 @@ const start = async (): Promise<void> => {
     ItemContext,
     LinkedWindow
   > | null = null;
+
+  /**
+   * The draft of Quick Capture opened on a saved item, put aside for a screenshot, a drawing or files,
+   * with the item it adds to. Kept apart from `captureStash`, which may hold another note's draft.
+   */
+  let editStash: CaptureStash<
+    CapturedSelection,
+    ItemContext,
+    LinkedWindow
+  > | null = null;
+
+  let editStashFor: ItemId | undefined;
+
+  /** Where a capture's draft is put aside: its own place when it adds to a saved item. */
+  const stashOf = (editing: boolean): typeof editStash =>
+    editing ? editStash : captureStash;
+
+  const setStash = (editing: boolean, stash: typeof editStash): void => {
+    if (editing) {
+      editStash = stash;
+    } else {
+      captureStash = stash;
+    }
+  };
 
   // Screenshots and pasted pictures waiting beside a note, in Quick Capture and in the shelf's note field.
   const captureShots = createPendingShots<NativeImage>();
@@ -2059,6 +2083,11 @@ const start = async (): Promise<void> => {
       : { ...view, editing: `Saved to ${sectionNameFor(edited.sectionId)}` };
   };
 
+  /** Another note's draft put aside, which an open with no new selection brings back. */
+  const waitingStash = (
+    selection: CapturedSelection | null
+  ): typeof editStash => (selection === null ? captureStash : null);
+
   /** A new selection opens on its own; with none, the stashed draft comes back (and its section with it). */
   const openCapture = (
     selection: CapturedSelection | null,
@@ -2078,7 +2107,11 @@ const start = async (): Promise<void> => {
 
     captureSeq += 1;
 
-    const stash = selection === null ? captureStash : null;
+    // The saved item's draft comes back first; another note's waits behind it.
+    const fromEdit = selection === null && editStash !== null;
+
+    const stash = fromEdit ? editStash : waitingStash(selection);
+
     pendingCapture = {
       draft: stash === null ? undefined : stashedDraft(stash),
       error,
@@ -2089,7 +2122,7 @@ const start = async (): Promise<void> => {
       // A stashed draft keeps where it was written, or that its chip was removed.
       source: stash?.source === undefined ? origin.source : stash.source,
       windows: stash?.windows ?? [],
-      editing: stash === null ? undefined : stashedEditing,
+      editing: fromEdit ? editStashFor : undefined,
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
@@ -2102,9 +2135,10 @@ const start = async (): Promise<void> => {
       return false;
     }
 
-    const before = captureStash;
+    const editing = pendingCapture.editing !== undefined;
+    const before = stashOf(editing);
 
-    captureStash = nextStash(captureStash, {
+    const next = nextStash(before, {
       attachments: captureAttachments(draft.attachments),
       draft,
       fromStash: pendingCapture.fromStash,
@@ -2113,11 +2147,13 @@ const start = async (): Promise<void> => {
       windows: keptWindows(pendingCapture.windows, draft.windows),
     });
 
-    if (captureStash !== before) {
-      stashedEditing = pendingCapture.editing;
+    setStash(editing, next);
+
+    if (editing) {
+      editStashFor = pendingCapture.editing;
     }
 
-    return captureStash !== null && captureStash !== before;
+    return next !== null && next !== before;
   };
 
   // Waiting for the open capture's page to hand over its draft (see `stashOpenDraft`).
@@ -2174,13 +2210,16 @@ const start = async (): Promise<void> => {
   /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
   const endCapture = (): void => {
     if (pendingCapture?.fromStash === true) {
-      captureStash = null;
+      setStash(pendingCapture.editing !== undefined, null);
     }
 
     pendingCapture = null;
     // Pictures only a closed capture held are let go; a stash still waiting keeps its own.
     captureShots.retain(
-      (captureStash?.attachments ?? []).map((attachment) => attachment.id)
+      [
+        ...(captureStash?.attachments ?? []),
+        ...(editStash?.attachments ?? []),
+      ].map((attachment) => attachment.id)
     );
   };
 
@@ -2385,7 +2424,8 @@ const start = async (): Promise<void> => {
       };
     }
 
-    const stash = stashDraft(draft) ? captureStash : null;
+    const editing = asking.editing !== undefined;
+    const stash = stashDraft(draft) ? stashOf(editing) : null;
     const { image, problem } = await shootPicture();
 
     if (image === null) {
@@ -2397,15 +2437,18 @@ const start = async (): Promise<void> => {
     const taken = pendingShot(image, "screenshot");
 
     captureShots.add(taken);
-    // Put aside again, now with the picture.
-    captureStash = nextStash(captureStash, {
-      attachments: [...waiting, taken.attachment],
-      draft,
-      fromStash: asking.fromStash,
-      selection: asking.selection,
-      source: asking.source,
-      windows: keptWindows(asking.windows, draft.windows),
-    });
+    // Put aside again, now with the picture, in the place it was put aside in.
+    setStash(
+      editing,
+      nextStash(stashOf(editing), {
+        attachments: [...waiting, taken.attachment],
+        draft,
+        fromStash: asking.fromStash,
+        selection: asking.selection,
+        source: asking.source,
+        windows: keptWindows(asking.windows, draft.windows),
+      })
+    );
 
     // A capture someone opened meanwhile stays; the picture waits in the stash for the next open.
     if (!captureWindow.isVisible()) {
@@ -2667,14 +2710,17 @@ const start = async (): Promise<void> => {
 
     receipt = { ...saved, id, until };
 
-    if (loneTapOf(key) === null) {
+    let keyWorks = loneTapOf(key) !== null;
+
+    if (!keyWorks) {
       try {
         // oxlint-disable-next-line no-use-before-define -- the receipt is shown only once setup is done.
         if (globalShortcut.register(key, onSecondKey)) {
           writeComboHeld = key;
+          keyWorks = true;
         }
       } catch {
-        // Another app holds the keys: the receipt still says what was saved.
+        // Another app holds the keys: the receipt still says what was saved, and names no key.
       }
     }
 
@@ -2706,14 +2752,20 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      toast.send({
-        hint: receiptHint(bindingText(key, isMac)),
+      const notice = {
         item: id,
         ms: Math.max(0, until - Date.now()),
         title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
         tone: "done",
         type: "notified",
-      });
+      } as const;
+
+      // The key is named only where it works.
+      toast.send(
+        keyWorks
+          ? { ...notice, hint: receiptHint(bindingText(key, isMac)) }
+          : notice
+      );
       e2eLog("receiptShown", { itemId: id });
     })();
   };
@@ -3087,7 +3139,8 @@ const start = async (): Promise<void> => {
       captureSelection: (fired) => {
         e2eLog("captureKeys");
 
-        // A new capture: a second key pressed after the last one's receipt went counts for nothing.
+        // A new capture: the last one's receipt is over, so a fast second key writes on this capture, once it lands.
+        endReceipt();
         writeAsked = false;
         keyMonitor.armSecondKey();
 
@@ -3156,16 +3209,20 @@ const start = async (): Promise<void> => {
 
     const before = currentShortcuts();
 
-    const taken = GLOBAL_SHORTCUT_IDS.flatMap((id) => {
-      const keys = change.keys[id];
+    // Write a note on the last capture is a global key while its receipt shows: another app mustn't hold it either.
+    const taken = [...GLOBAL_SHORTCUT_IDS, "writeOnCapture" as const]
+      .flatMap((id) => {
+        const keys = change.keys[id];
 
-      return keys !== null &&
-        keys !== before[id] &&
-        tapOf(keys) === null &&
-        !globalKeys.available(keys)
-        ? [keys]
-        : [];
-    }).at(0);
+        return keys !== null &&
+          keys !== before[id] &&
+          tapOf(keys) === null &&
+          loneTapOf(keys) === null &&
+          !globalKeys.available(keys)
+          ? [keys]
+          : [];
+      })
+      .at(0);
 
     if (taken !== undefined) {
       return {

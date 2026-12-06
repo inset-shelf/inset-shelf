@@ -55,6 +55,17 @@ const A = 30;
 const META = 3675;
 const C = 46;
 
+/** The copy Inset sends, as the hook sees it on this system: Cmd+C on a Mac, Ctrl+Insert elsewhere. */
+const echoCopy = (): void => {
+  const [modifier, key] =
+    process.platform === "darwin" ? [META, C] : [29, 3666];
+
+  hook.emit("keydown", modifier);
+  hook.emit("keydown", key);
+  hook.emit("keyup", key);
+  hook.emit("keyup", modifier);
+};
+
 const tap = (keycode: number): void => {
   hook.emit("keydown", keycode);
   hook.emit("keyup", keycode);
@@ -70,7 +81,7 @@ const later = (keycode: number): void => {
 };
 
 /** A monitor for the Shift double tap, with `secondKey` as Write a note on the last capture. */
-const monitor = (secondKey: "Shift" | null) => {
+const monitor = (secondKey: "Shift" | "Command" | null) => {
   const capture = vi.fn<() => void>();
   const write = vi.fn<() => void>();
   const keys = createKeyMonitor();
@@ -133,10 +144,7 @@ describe("the second key (#167, direction D)", () => {
     later(SHIFT);
     later(SHIFT);
     keys.copy();
-    hook.emit("keydown", META);
-    hook.emit("keydown", C);
-    hook.emit("keyup", C);
-    hook.emit("keyup", META);
+    echoCopy();
     later(SHIFT);
 
     expect(write).toHaveBeenCalledOnce();
@@ -155,6 +163,34 @@ describe("the second key (#167, direction D)", () => {
       captures: capture.mock.calls.length,
       writes: write.mock.calls.length,
     }).toStrictEqual({ captures: 2, writes: 0 });
+  });
+
+  it("still hears Shift+C typed right after the copy, which ends the watch", () => {
+    const { keys, write } = monitor("Shift");
+
+    later(SHIFT);
+    later(SHIFT);
+    keys.copy();
+    echoCopy();
+    hook.emit("keydown", SHIFT);
+    hook.emit("keydown", C);
+    hook.emit("keyup", C);
+    hook.emit("keyup", SHIFT);
+
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("hears a Command tap of the user's right after the copy", () => {
+    const { keys, write } = monitor("Command");
+
+    later(SHIFT);
+    later(SHIFT);
+    keys.copy();
+    echoCopy();
+    hook.emit("keydown", META);
+    hook.emit("keyup", META);
+
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it("does nothing once disarmed: the receipt went", () => {
