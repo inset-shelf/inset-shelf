@@ -7,6 +7,7 @@ import type {
   TutorialTask,
   TutorialView,
 } from "@shared/tutorial";
+import { showReleases } from "@shared/tutorial";
 
 import { freshRecord } from "./store";
 import type { TutorialRecord, TutorialStore } from "./store";
@@ -17,6 +18,13 @@ import { compareVersions, releaseBefore, releasesBetween } from "./versions";
  * request. `seed` returns their ids.
  */
 export interface TutorialExamples {
+  /**
+   * Adds the example items and returns their ids. A first run whose record
+   * failed to save calls it again at the next launch: return the examples
+   * already there then, so none is added twice and each can be removed.
+   * Find them by an id kept with the app's own data, never by their words:
+   * an item the user made must never count as an example.
+   */
   readonly seed: () => readonly string[];
   /**
    * Removes the example items; resolves with the ids it did remove. One it
@@ -34,6 +42,8 @@ export interface TutorialWhatsNew {
   readonly releases: readonly ReleaseNotes[];
   /** The badge's title, "What's new". */
   readonly title: string;
+  /** What this person wrote with a feedback code, when the code is theirs: their changes say "You asked for this". */
+  readonly yours?: (code: string) => string | undefined;
 }
 
 export interface TutorialDeps {
@@ -193,7 +203,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     }
 
     return {
-      releases: releases.map(({ changes, version }) => ({ changes, version })),
+      releases: showReleases(releases, notes.yours),
       title: notes.title,
       tour: releases.some((each) => each.spotlight.length > 0),
     };
