@@ -1997,8 +1997,11 @@ const start = async (): Promise<void> => {
     /** A prototype's quiet panel: shown without the keyboard, it saves itself unless the user takes it. */
     readonly quiet?: boolean;
     /** A: the item the receipt named, which this capture's Save adds to instead of making a new one. */
-    readonly editing?: ItemId;
+    readonly editing?: ItemId | undefined;
   } | null = null;
+
+  // A: the item the stashed draft adds to, so a draft put aside for a screenshot or a drawing comes back to it.
+  let stashedEditing: ItemId | undefined;
 
   let captureSeq = 0;
 
@@ -2130,6 +2133,7 @@ const start = async (): Promise<void> => {
       source: stash?.source === undefined ? origin.source : stash.source,
       windows: stash?.windows ?? [],
       quiet,
+      editing: stash === null ? undefined : stashedEditing,
     };
 
     if (quiet) {
@@ -2166,6 +2170,10 @@ const start = async (): Promise<void> => {
       source: pendingCapture.source,
       windows: keptWindows(pendingCapture.windows, draft.windows),
     });
+
+    if (captureStash !== before) {
+      stashedEditing = pendingCapture.editing;
+    }
 
     return captureStash !== null && captureStash !== before;
   };
@@ -2857,7 +2865,11 @@ const start = async (): Promise<void> => {
         void addCardAtOnce(style);
       },
       captureKeyboard: takeCaptureKeyboard,
-      cardKeyboard: screenshotCard.focus,
+      cardKeyboard: () => {
+        // Windows gives the keyboard only to the program whose input was last.
+        keyMonitor.nudge();
+        screenshotCard.focus();
+      },
       editReceipt: () => {
         void editSaved();
       },

@@ -98,12 +98,10 @@ export const withSelection = (
   return style === "b" ? "showQuiet" : "saveNow";
 };
 
-/** What the receipt says: where it went, and for A how to add to it. */
+/** What the receipt says: for A how to add to it, which fits the pill only without the section; for C where it went. */
 export const receiptTitle = (
   style: PrototypeStyle,
   sectionName: string,
   keys: string
 ): string =>
-  style === "a"
-    ? `Saved to ${sectionName} · ${keys} to add a note`
-    : `Saved to ${sectionName}`;
+  style === "a" ? `Saved · ${keys} to add a note` : `Saved to ${sectionName}`;

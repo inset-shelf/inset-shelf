@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 
 import {
   Tooltip,
@@ -31,7 +32,10 @@ import {
 } from "@/components/ui/tooltip";
 import { screenshotBridge } from "@/shared/bridge";
 import { tooltipText } from "@/shared/clamp";
-import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
+import {
+  OpenShelfButton,
+  QuickCaptureComposer,
+} from "@/shared/quick-capture-composer";
 import { useSourceChip } from "@/shared/source-chip";
 import { usePushedView } from "@/shared/use-pushed-view";
 import { useQuietCountdown } from "@/shared/use-quiet-countdown";
@@ -340,7 +344,7 @@ const QuietCardLine = ({
 
   if (countdown.running) {
     return (
-      <output className="text-muted-foreground block px-1 pb-1.5 text-xs">
+      <output className="text-muted-foreground block px-1 text-xs">
         {countdown.hovered
           ? "Held while you point at it"
           : `Adds to the shelf in ${countdown.secondsLeft} s`}
@@ -351,13 +355,37 @@ const QuietCardLine = ({
   }
 
   return prototype.style === "b" ? null : (
-    <output className="text-muted-foreground block px-1 pb-1.5 text-xs">
+    <output className="text-muted-foreground block px-1 text-xs">
       {prototype.style === "a"
         ? `${keys} adds it to the shelf`
         : `${keys} adds it · hold the second key to write`}
     </output>
   );
 };
+
+/** A prototype's card: what the capture keys do to it, or why the composer is locked, and Open Inset Shelf. */
+const PrototypeCardHeader = ({
+  children,
+  locked,
+  onOpenShelf,
+  toggleShelf,
+}: {
+  readonly children: ReactNode;
+  readonly locked: boolean;
+  readonly onOpenShelf: () => void;
+  readonly toggleShelf: string | null;
+}) => (
+  <div className="flex min-h-6 min-w-0 items-start gap-1 pb-1.5">
+    <div className="min-w-0 flex-1">
+      {locked ? (
+        <p className="text-muted-foreground px-1 text-xs">{NO_CAPTION}</p>
+      ) : (
+        children
+      )}
+    </div>
+    <OpenShelfButton onOpenShelf={onOpenShelf} toggleShelf={toggleShelf} />
+  </div>
+);
 
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const { prototype, save, seq } = view;
@@ -444,6 +472,15 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   // Shown without the keyboard: until it comes, the keys still go to the app in front.
   const [quiet, setQuiet] = useState(prototype !== undefined);
 
+  // The pointer on the composer or the picture holds B's countdown; the window's clear margin doesn't.
+  const holdCountdown = (): void => {
+    countdown.hover(true);
+  };
+
+  const releaseCountdown = (): void => {
+    countdown.hover(false);
+  };
+
   const keyboardCame = useEffectEvent(() => {
     setQuiet(false);
     countdown.stop();
@@ -482,12 +519,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           api.takeKeyboard(seq);
         }
       }}
-      onPointerEnter={() => {
-        countdown.hover(true);
-      }}
-      onPointerLeave={() => {
-        countdown.hover(false);
-      }}
     >
       <section
         aria-label="Quick capture for screenshot"
@@ -497,10 +528,22 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         )}
         // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
         inert={locked}
+        onPointerEnter={holdCountdown}
+        onPointerLeave={releaseCountdown}
       >
-        {prototype !== undefined && quiet ? (
-          <QuietCardLine countdown={countdown} prototype={prototype} />
-        ) : null}
+        {prototype === undefined ? null : (
+          <PrototypeCardHeader
+            locked={locked}
+            onOpenShelf={() => {
+              api.openShelf(seq);
+            }}
+            toggleShelf={view.shortcuts.toggleShelf}
+          >
+            {quiet ? (
+              <QuietCardLine countdown={countdown} prototype={prototype} />
+            ) : null}
+          </PrototypeCardHeader>
+        )}
         <QuickCaptureComposer
           defaultSectionId={view.activeSectionId}
           addActions={{
@@ -522,6 +565,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
           footerHint={locked ? NO_CAPTION : undefined}
+          // A prototype's card shares Quick Capture's redesigned footer; its header row is drawn above.
+          layout={prototype === undefined ? "panel" : "compact"}
           onEscape={() => {
             api.dismiss(seq);
           }}
@@ -548,6 +593,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       </section>
       <div
         className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
+        onPointerEnter={holdCountdown}
+        onPointerLeave={releaseCountdown}
         // A screenshot saved without the composer's words keeps every action in view, as a failed save does.
         data-failed={
           save.state === "failed" || save.state === "saved" ? "" : undefined

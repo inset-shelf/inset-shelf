@@ -106,7 +106,7 @@ const QuietLine = ({
   readonly hovered: boolean;
   readonly seconds: number;
 }) => (
-  <output className="text-muted-foreground min-w-0 truncate text-xs">
+  <output className="text-muted-foreground block truncate text-xs">
     {hovered ? "Held while you point at it" : `Saves in ${seconds} s`}
     <span aria-hidden="true"> · </span>
     Click to write
@@ -242,12 +242,6 @@ const PrototypeDialog = ({
           </span>
         ) : null}
         {source.shown ? chip : null}
-        {countdown.running ? (
-          <QuietLine
-            hovered={countdown.hovered}
-            seconds={countdown.secondsLeft}
-          />
-        ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-1">{corner}</div>
       </div>
 
@@ -273,6 +267,13 @@ const PrototypeDialog = ({
           {error}
         </p>
       )}
+
+      {countdown.running ? (
+        <QuietLine
+          hovered={countdown.hovered}
+          seconds={countdown.secondsLeft}
+        />
+      ) : null}
 
       {countdown.running ? (
         <div

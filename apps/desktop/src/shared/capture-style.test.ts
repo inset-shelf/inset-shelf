@@ -66,9 +66,7 @@ describe(withSelection, () => {
 
 describe(receiptTitle, () => {
   it("tells A's user how to add a note, and C's only where it went", () => {
-    expect(receiptTitle("a", "Inbox", "⇧⇧")).toBe(
-      "Saved to Inbox · ⇧⇧ to add a note"
-    );
+    expect(receiptTitle("a", "Inbox", "⇧⇧")).toBe("Saved · ⇧⇧ to add a note");
     expect(receiptTitle("c", "Inbox", "⇧⇧")).toBe("Saved to Inbox");
   });
 });

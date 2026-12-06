@@ -30,7 +30,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { z } from "zod";
 
 import { fellBackMessage, goneMessage } from "../src/shared/code-place.ts";
-import type { ItemAction } from "../src/shared/contracts.ts";
+import type { CapturePrototype, ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
   SCREENSHOT_COMPOSER_WIDTH_DIP,
@@ -13332,6 +13332,355 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+/** A selection Quick Capture opened on, from the window in front, as the prototype scenes show it. */
+const PROTO_SELECTION = {
+  context: SHOT_SOURCE,
+  text: "Ship the quiet panel before Friday",
+};
+
+/** Quick Capture in a prototype style (src/shared/capture-style.ts), on a selection with its source. */
+const protoView = (
+  prototype: CapturePrototype,
+  selection: typeof PROTO_SELECTION | null = PROTO_SELECTION
+) => ({
+  ...captureView(),
+  prototype,
+  selection,
+  source: SHOT_SOURCE,
+});
+
+/** Whether the keyboard is in the page's note field, named `name`. */
+const fieldFocused = async (page: Page, name: string): Promise<boolean> =>
+  await page
+    .getByRole("textbox", { name })
+    .evaluate(
+      (node) =>
+        node === document.activeElement || node.contains(document.activeElement)
+    );
+
+/** A quiet panel or card: the keyboard stays in the user's app, so nothing in the page has it, and nothing was saved yet. */
+const quietCheck =
+  (field: string, saveCall: string, line: RegExp) =>
+  async (page: Page): Promise<string | null> => {
+    if (await fieldFocused(page, field)) {
+      return "a quiet window must not put the keyboard in its field";
+    }
+
+    const status = (await page.locator("output").first().textContent()) ?? "";
+
+    if (!line.test(status)) {
+      return `the quiet line reads “${status}”, not ${String(line)}`;
+    }
+
+    const sent = await callsTo(page, [saveCall, "takeKeyboard"]);
+
+    return sent.length === 0
+      ? null
+      : `nothing may be saved or focused before the countdown ends: ${JSON.stringify(sent)}`;
+  };
+
+/** The countdown ran out: the page saved by itself, once, and never asked for the keyboard. */
+const savedByItself =
+  (saveCall: string, expected: z.ZodType) =>
+  async (page: Page): Promise<string | null> => {
+    const sent = await callsTo(page, [saveCall, "takeKeyboard"]);
+
+    return sent.length === 1 &&
+      sent[0]?.call === saveCall &&
+      expected.safeParse(sent[0].arg).success
+      ? null
+      : `the countdown must save once by itself: ${JSON.stringify(sent)}`;
+  };
+
+/** A click on a quiet window takes the keyboard from the app in front, and its countdown stops. */
+const tookKeyboard =
+  (saveCall: string) =>
+  async (page: Page): Promise<string | null> => {
+    // Past the countdown it stopped.
+    await page.waitForTimeout(2000);
+
+    const sent = await callsTo(page, [saveCall, "takeKeyboard"]);
+
+    return isDeepStrictEqual(sent, [{ arg: 1, call: "takeKeyboard" }])
+      ? null
+      : `a click must ask main for the keyboard once and save nothing: ${JSON.stringify(sent)}`;
+  };
+
+const PROTOTYPE_SCENES: readonly Scene[] = [
+  {
+    // A and C: Quick Capture opened with the keyboard, in the redesigned panel: source, selection, note, one footer row.
+    check: async (page) => {
+      if (!(await fieldFocused(page, "Quick capture note"))) {
+        return "the composer must open with the keyboard in its note";
+      }
+
+      for (const name of ["Due", "Steps", "Description", "Add", "Save"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+        const count = await page
+          .getByRole("button", { exact: false, name })
+          .count();
+
+        if (count === 0) {
+          return `the footer must offer ${name}`;
+        }
+      }
+
+      const section = await page
+        .getByRole("button", { name: /^Section for this note/u })
+        .textContent();
+
+      return section?.includes("# Office") === true
+        ? null
+        : `the section pill reads “${section}”, not “# Office”`;
+    },
+    data: { view: protoView({ style: "a" }) },
+    name: "capture-proto-composer",
+    page: "capture",
+  },
+  {
+    // The "+" holds what adds to the note besides the detail pills, without icons.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+    },
+    check: async (page) => {
+      const items = await page.getByRole("menuitem").allTextContents();
+
+      const names = items.map((entry) =>
+        entry.replace(/[⇧⌘⌥⌃].*$/u, "").trim()
+      );
+
+      const wanted = [
+        "Link Window…",
+        "Take Screenshot",
+        "Attach Files",
+        "New Drawing",
+        "Paste Image",
+      ];
+
+      if (!isDeepStrictEqual(names, wanted)) {
+        return `the + menu lists ${JSON.stringify(names)}, not ${JSON.stringify(wanted)}`;
+      }
+
+      const icons = await page.getByRole("menuitem").locator("svg").count();
+
+      return icons === 0 ? null : `menu items carry no icons (${icons} found)`;
+    },
+    data: { view: protoView({ style: "c" }) },
+    name: "capture-proto-add-menu",
+    page: "capture",
+  },
+  {
+    // Paste Image puts the clipboard's picture beside the note.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Add" }).click();
+      await page.getByRole("menuitem", { name: "Paste Image" }).click();
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["pasteClipboardImage"]);
+      const shown = await page.locator("img").count();
+
+      return sent.length === 1 && shown > 0
+        ? null
+        : `Paste Image must ask main once and show the picture (asked ${sent.length}, ${shown} pictures)`;
+    },
+    data: { clipboardImage: WAITING_SHOT, view: protoView({ style: "a" }) },
+    name: "capture-proto-paste-image",
+    page: "capture",
+  },
+  {
+    // A pill adds its field in one click, and goes once the field shows.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Steps" }).click();
+    },
+    check: async (page) => {
+      const pill = await page
+        .getByRole("button", { exact: true, name: "Steps" })
+        .count();
+
+      return pill === 0 ? null : "the Steps pill must go once its field shows";
+    },
+    data: { view: protoView({ style: "b" }) },
+    name: "capture-proto-pill-steps",
+    page: "capture",
+  },
+  {
+    // A: the capture keys again opened Quick Capture on what the receipt saved: it names it, and keeps its words and source.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const removable = await page
+        .getByRole("button", {
+          name: /^(?:Remove captured text|Save without)/u,
+        })
+        .count();
+
+      if (named === 0 || removable > 0) {
+        return `the edit must name what it adds to (${named}) and offer no ✕ on its words or source (${removable})`;
+      }
+
+      return (await fieldFocused(page, "Quick capture note"))
+        ? null
+        : "the edit must open with the keyboard in its note";
+    },
+    data: { view: protoView({ editing: "Saved to Office move", style: "a" }) },
+    name: "capture-proto-a-edit",
+    page: "capture",
+  },
+  {
+    // B: the quiet panel, shown without the keyboard, counting down to Save.
+    check: quietCheck("Quick capture note", "submit", /^Saves in \d+ s/u),
+    data: { view: protoView({ quietMs: 60_000, style: "b" }) },
+    name: "capture-proto-b-quiet",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.waitForTimeout(1200);
+    },
+    check: savedByItself(
+      "submit",
+      z.object({ keepSelection: z.literal(true), text: z.literal("") })
+    ),
+    data: { view: protoView({ quietMs: 300, style: "b" }) },
+    name: "capture-proto-b-saves-itself",
+    page: "capture",
+  },
+  {
+    // Pointing at the quiet panel holds it: it never saves while the pointer is on it.
+    act: async (page) => {
+      await page.getByRole("dialog", { name: "Quick capture" }).hover();
+      await page.waitForTimeout(2000);
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["submit"]);
+      const status = (await page.locator("output").first().textContent()) ?? "";
+
+      return sent.length === 0 && status.startsWith("Held")
+        ? null
+        : `pointing at the quiet panel must hold it (sent ${JSON.stringify(sent)}, says “${status}”)`;
+    },
+    data: { view: protoView({ quietMs: 1500, style: "b" }) },
+    keepPointer: true,
+    name: "capture-proto-b-hover-holds",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.getByText(PROTO_SELECTION.text).click();
+    },
+    check: tookKeyboard("submit"),
+    data: { view: protoView({ quietMs: 1500, style: "b" }) },
+    name: "capture-proto-b-click-takes-keyboard",
+    page: "capture",
+  },
+  {
+    // A or C's card: shown without the keyboard; the line says what the capture keys do to it.
+    check: async (page) => {
+      if (await fieldFocused(page, "Caption for screenshot")) {
+        return "a quiet card must not put the keyboard in its caption";
+      }
+
+      const line = (await page.locator("output").first().textContent()) ?? "";
+
+      return line === "⇧⇧ adds it to the shelf"
+        ? null
+        : `the quiet card reads “${line}”`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        prototype: { keys: "⇧⇧", style: "a" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-proto-a",
+    page: "screenshot",
+  },
+  {
+    check: async (page) => {
+      const line = (await page.locator("output").first().textContent()) ?? "";
+
+      return line.includes("hold the second key to write")
+        ? null
+        : `C's quiet card reads “${line}”`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        prototype: { keys: "⇧⇧", style: "c" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-proto-c",
+    page: "screenshot",
+  },
+  {
+    check: quietCheck(
+      "Caption for screenshot",
+      "addToShelf",
+      /^Adds to the shelf in \d+ s/u
+    ),
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        prototype: { keys: "⇧⇧", quietMs: 60_000, style: "b" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-proto-b-quiet",
+    page: "screenshot",
+  },
+  {
+    act: async (page) => {
+      await page.waitForTimeout(1200);
+    },
+    check: savedByItself(
+      "addToShelf",
+      z.object({ keepSource: z.literal(true), seq: z.literal(1) })
+    ),
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        prototype: { keys: "⇧⇧", quietMs: 300, style: "b" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-proto-b-adds-itself",
+    page: "screenshot",
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("textbox", { name: "Caption for screenshot" })
+        .click();
+    },
+    check: tookKeyboard("addToShelf"),
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        prototype: { keys: "⇧⇧", quietMs: 1500, style: "b" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-proto-b-click-takes-keyboard",
+    page: "screenshot",
+  },
+  {
+    // A's receipt: where it went and how to add to it, beside the pointer, without the keyboard.
+    data: {
+      view: {
+        corner: "bottom-right",
+        kind: "notice",
+        seq: 1,
+        title: "Saved · ⇧⇧ to add a note",
+        tone: "done",
+      },
+    },
+    name: "pill-proto-receipt-a",
+    page: "toast",
+  },
+];
+
 /** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
 const CLIPBOARD_BUSY =
   "Another app was using the clipboard, so your selection wasn't copied. Try again.";
@@ -23565,6 +23914,7 @@ const SCENES: readonly Scene[] = [
     name: "shelf-composer-picture-steps",
     page: "shelf",
   },
+  ...PROTOTYPE_SCENES,
   {
     data: { view: captureView() },
     name: "capture-empty",
