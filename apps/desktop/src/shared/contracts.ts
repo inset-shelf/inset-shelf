@@ -39,7 +39,7 @@ import type {
   WindowId,
 } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
-import type { ReleaseNotes, TutorialView } from "./tutorial";
+import type { ShownRelease, TutorialView } from "./tutorial";
 
 export type Permission = "granted" | "missing" | "notNeeded";
 
@@ -1011,24 +1011,62 @@ export const pickerContract = defineContract({
 
 export type PickerContract = typeof pickerContract;
 
+/** Setup's own page after Allow access, by its step id: the capture keys. */
+export const CAPTURE_KEYS_STEP = "captureKeys";
+
+/** The capture keys setup offers: Double Shift, or Double Ctrl or Double Alt (⌥) where another app answers to it. */
+export const SetupCaptureKeysSchema = z.enum([
+  "DoubleShift",
+  "DoubleControl",
+  "DoubleAlt",
+]);
+
+export type SetupCaptureKeys = z.output<typeof SetupCaptureKeysSchema>;
+
+/**
+ * Whether the capture keys can fire now: a double tap waits for
+ * Accessibility on macOS, and keys another app holds, or a key monitor that
+ * failed to start, are unavailable.
+ */
+export type SetupCapture = "ready" | "needsAccessibility" | "unavailable";
+
+/** Inset Shelf's own choices in setup, read from the system each time, as Settings reads them. */
+export interface SetupView {
+  readonly openAtLogin: boolean;
+  /** Save the selection's keys, as Keyboard Shortcuts has them: a double tap such as "DoubleShift", other keys, or null. */
+  readonly captureKeys: string | null;
+  readonly capture: SetupCapture;
+  /** How often the practice field caught the keys since they were chosen. */
+  readonly practiced: number;
+  /** The keys that open Keyboard Shortcuts, as the user has them; null when removed. */
+  readonly shortcutsKeys: string | null;
+}
+
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */
 export const onboardingContract = defineContract({
-  events: { view: event<OnboardingView>() },
+  events: { setup: event<SetupView>(), view: event<OnboardingView>() },
   global: "insetOnboarding",
   methods: {
     /** A row's Allow, or Waiting…, which asks again. */
     allow: send(PermissionIdSchema),
     /** Back, or ←. */
     back: send(z.void()),
+    /** The capture keys page: saved through Keyboard Shortcuts' checks, or refused with why. */
+    chooseCaptureKeys: invoke(SetupCaptureKeysSchema, out<ActionResult>()),
     /** Done's buttons: start using the app, or start with the walkthrough. */
     finish: send(HandOffChoiceSchema),
     /** The page's height, so the window fits it without empty space. */
     fitHeight: send(z.number().int().min(120).max(1200)),
+    getSetup: invoke(z.void(), out<SetupView>()),
     getView: invoke(z.void(), out<OnboardingView>()),
     /** Get Started, Continue, →, or Not now on Allow access. */
     next: send(z.void()),
+    /** The practice field has focus: the capture keys are caught there, and nothing is saved. */
+    practice: send(z.boolean()),
     /** Reopen to finish, for Screen Recording. */
     reopen: send(z.void()),
+    /** Done's Open at Login switch: the login item Settings changes too. */
+    setOpenAtLogin: send(z.boolean()),
     /** Not now on Welcome: the whole flow. */
     skip: send(z.void()),
     /** The app's tile, dragged into System Settings' list as the app bundle. */
@@ -1087,7 +1125,7 @@ export type ArchiveContract = typeof archiveContract;
 export interface ChangelogView {
   /** The version installed, as package.json writes it. */
   readonly current: string;
-  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+  readonly releases: readonly ShownRelease[];
 }
 
 export const changelogContract = defineContract({

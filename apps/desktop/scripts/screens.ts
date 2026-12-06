@@ -828,11 +828,11 @@ const onboardingView = (
   },
   permissions: [
     {
-      features: ["Double Shift"],
+      features: ["double-tap shortcuts", "saving the text you select"],
       id: "accessibility",
       listName: "Accessibility",
       purpose:
-        "Notices Double Shift and reads the page address of what you save.",
+        "Notices double taps of Shift, Control, Option or Command, copies the text you select when you save it, and reads the page address of what you save.",
       state: rows.accessibility,
       title: "Accessibility",
     },
@@ -853,6 +853,34 @@ const onboardingView = (
 
 const NOTHING_ALLOWED = { accessibility: "allow", screen: "allow" } as const;
 const ALL_ALLOWED = { accessibility: "allowed", screen: "allowed" } as const;
+
+/** Setup on Windows: nothing to allow, so Welcome and Done. */
+const windowsOnboardingView = (current: "welcome" | "done") => ({
+  ...onboardingView(current, ALL_ALLOWED, ["welcome", "done"]),
+  focus: null,
+  permissions: [],
+  tile: null,
+});
+
+/** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
+const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
+
+const captureKeysView = (platform: Platform) => {
+  const before =
+    platform === "macos"
+      ? onboardingView("welcome", ALL_ALLOWED)
+      : windowsOnboardingView("welcome");
+
+  return {
+    ...before,
+    step: CAPTURE_KEYS_PAGE,
+    steps: [
+      ...before.steps.filter((each) => each.kind !== "done"),
+      CAPTURE_KEYS_PAGE,
+      { kind: "done" },
+    ],
+  };
+};
 
 const PageHeightSchema = z.number();
 
@@ -1104,6 +1132,51 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** A release with a change this person asked for, one other people asked for, and a fix they asked for that must not fold away. */
+const ASKED_RELEASES = [
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: "Hold Option while you tap Shift twice to speak a note instead of typing it.",
+        title: "Spoken notes",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: [
+            "Quick Capture takes a moment to appear after Double Shift. Could it open right away?",
+          ],
+        },
+        kind: "improvement",
+        text: "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up.",
+        title: "Faster Quick Capture",
+      },
+      {
+        ask: { by: "others" },
+        kind: "improvement",
+        text: "Drag a section’s dot to put it where you want it.",
+        title: "Reorder sections",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: ["Links I paste lose their page title."],
+        },
+        kind: "fix",
+        text: "Pasted links keep the page’s title.",
+        title: "Link titles",
+      },
+      {
+        kind: "fix",
+        text: "Screenshots on a second display no longer come out blank.",
+        title: "Second display screenshots",
+      },
+    ],
+    version: "0.6.0",
+  },
+];
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -1112,7 +1185,7 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several";
+  readonly whatsNew?: "one" | "several" | "asked";
 }) => {
   const done = options.done ?? 0;
 
@@ -1147,10 +1220,11 @@ const tutorialView = (options: {
         ? null
         : {
             collapsed: false,
-            releases:
-              options.whatsNew === "one"
-                ? WHATS_NEW_RELEASES.slice(0, 1)
-                : WHATS_NEW_RELEASES,
+            releases: {
+              asked: ASKED_RELEASES,
+              one: WHATS_NEW_RELEASES.slice(0, 1),
+              several: WHATS_NEW_RELEASES,
+            }[options.whatsNew],
             request: 0,
             title: "What’s new",
             tour: true,
@@ -1229,6 +1303,33 @@ const shows = async (
   (await page.getByRole(role, { name }).isVisible())
     ? null
     : `no ${role} “${String(name)}”`;
+
+/** What's new and the Changelog with ASKED_RELEASES: this person's changes lead, both of them, with their notes. */
+const askedProblem = async (page: Page, alsoShown: string) =>
+  await firstProblem(page, [
+    async (on) => {
+      const first = await on
+        .locator("[aria-label='Version 0.6.0'] section")
+        .first()
+        .getAttribute("aria-label");
+
+      return first === "You asked for this"
+        ? null
+        : `this person's changes must come first (${first ?? "none"})`;
+    },
+    async (on) => {
+      const titles = await on
+        .locator("[data-asked='you'] li > span:first-child")
+        .allInnerTexts();
+
+      return titles.join(",") === "Faster Quick Capture,Link titles"
+        ? null
+        : `both asked-for changes must lead, the fix too (${titles.join(",")})`;
+    },
+    async (on) => await showsText(on, "“Links I paste lose their page title.”"),
+    async (on) => await showsText(on, "Requested by users"),
+    async (on) => await showsText(on, alsoShown),
+  ]);
 
 const showsText = async (page: Page, text: string): Promise<string | null> =>
   (await page.getByText(text, { exact: true }).isVisible())
@@ -2926,6 +3027,23 @@ const calls = async (page: Page, from = 0) => {
   );
 
   return all.slice(from);
+};
+
+/** Done's Open at Login switch shows `on`, and main heard exactly `sent`. */
+const openAtLoginIs = async (
+  page: Page,
+  on: boolean,
+  sent: readonly { readonly arg: boolean; readonly call: string }[]
+): Promise<string | null> => {
+  const shown = await page
+    .getByRole("switch", { name: "Open at Login" })
+    .isChecked();
+
+  const heard = await calls(page);
+
+  return shown === on && isDeepStrictEqual(heard, sent)
+    ? null
+    : `Open at Login must show ${on ? "on" : "off"} and change only on a click (shows ${shown ? "on" : "off"}, sent ${JSON.stringify(heard)})`;
 };
 
 /** The tutorial actions the page sent, each kind and id once: a page asks again until main answers. */
@@ -24343,7 +24461,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
@@ -24360,9 +24478,12 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 340),
+        async (on) => await compact(on, 420),
         async (on) =>
-          await showsText(on, "Allow Accessibility to use Double Shift."),
+          await showsText(
+            on,
+            "Allow Accessibility to use double-tap shortcuts and saving the text you select."
+          ),
       ]),
     data: { view: onboardingView("done", NOTHING_ALLOWED) },
     name: "onboarding-done-skipped",
@@ -24371,12 +24492,338 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED, ["welcome", "done"]) },
     name: "onboarding-done-nothing-missing",
     page: "onboarding",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 300),
+        async (on) => await dotsMatch(on, 2, "Step 1 of 2"),
+        async (on) =>
+          (await on.getByText(/macOS/u).count()) === 0
+            ? null
+            : "Welcome on Windows must not mention macOS",
+      ]),
+    data: { view: windowsOnboardingView("welcome") },
+    name: "onboarding-welcome-nothing-to-allow",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // An earlier choice shows as it is, and setup sends nothing until the switch is clicked.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await openAtLoginIs(on, true, []),
+      ]),
+    data: {
+      setup: { openAtLogin: true },
+      view: onboardingView("done", ALL_ALLOWED),
+    },
+    name: "onboarding-done-open-at-login",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
+        async (on) =>
+          await openAtLoginIs(on, true, [
+            { arg: true, call: "setOpenAtLogin" },
+          ]),
+      ]),
+    data: {
+      setup: { openAtLogin: false },
+      view: windowsOnboardingView("done"),
+    },
+    name: "onboarding-done-open-at-login-click",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    act: async (page) => {
+      await page
+        .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+        .click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 520),
+        async (on) =>
+          await dotsMatch(
+            on,
+            platform === "macos" ? 4 : 3,
+            platform === "macos" ? "Step 3 of 4" : "Step 2 of 3"
+          ),
+        async (on) => await shows(on, "button", "Continue"),
+        async (on) =>
+          (await on.getByRole("button", { name: "Not now" }).count()) === 0
+            ? null
+            : "the capture keys page must offer Continue only: its choice is already made",
+        async (on) =>
+          (await on
+            .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+            .isChecked())
+            ? null
+            : "the chosen keys must show as chosen once main saves them",
+        async (on) =>
+          (await on
+            .getByText(/Search Everywhere in IntelliJ IDEA/u)
+            .isVisible())
+            ? null
+            : "the page must name IntelliJ IDEA's Search Everywhere",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "DoubleControl", call: "chooseCaptureKeys" },
+          ])
+            ? null
+            : `a choice must go to main as it is made (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: captureKeysView(platform) },
+    name: "onboarding-capture-keys",
+    page: "onboarding",
+    platforms: [platform],
+  })),
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Practice field" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "Inset Shelf noticed ⇧ ⇧. Nothing was saved."),
+        async (on) =>
+          (await on.getByPlaceholder("Now tap ⇧ twice.").isVisible())
+            ? null
+            : "the focused practice field must say what to do",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [{ arg: true, call: "practice" }])
+            ? null
+            : `focusing the practice field must start practice, and nothing else (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { setup: { practiced: 1 }, view: captureKeysView("macos") },
+    name: "onboarding-capture-keys-practiced",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("radio", { name: /^Double Ctrl/u }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("alert").textContent()) ===
+          "Ctrl Ctrl is already used by Show or hide the shelf."
+            ? null
+            : "a refused choice must say why",
+        async (on) =>
+          (await on.getByRole("radio", { name: /^Double Shift/u }).isChecked())
+            ? null
+            : "a refused choice must leave the keys as they were",
+      ]),
+    data: {
+      captureRefused: "Ctrl Ctrl is already used by Show or hide the shelf.",
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-refused",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Allow Accessibility" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "⇧ ⇧ works once Inset Shelf has Accessibility."),
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Practice field" })
+            .count()) === 0
+            ? null
+            : "without Accessibility there is nothing to practice",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "accessibility", call: "allow" },
+          ])
+            ? null
+            : "Allow Accessibility must ask main for it",
+      ]),
+    data: {
+      setup: { capture: "needsAccessibility" },
+      view: captureKeysView("macos"),
+    },
+    name: "onboarding-capture-keys-no-accessibility",
+    page: "onboarding",
+  },
+  {
+    // Own keys another app took before Inset Shelf started: nothing to practice, and no Accessibility to ask for.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("status")
+            .filter({ hasText: "isn’t available right now" })
+            .textContent()) ===
+          "Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts (Ctrl+/)."
+            ? null
+            : "unavailable keys must say so and how to pick others",
+        async (on) =>
+          (await on.getByRole("textbox", { name: "Practice field" }).count()) +
+            (await on
+              .getByRole("button", { name: "Allow Accessibility" })
+              .count()) ===
+          0
+            ? null
+            : "unavailable keys offer no practice field and no Allow Accessibility",
+      ]),
+    data: {
+      setup: { capture: "unavailable", captureKeys: "Control+Alt+Space" },
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-unavailable",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  ...(
+    [
+      ["Alt+CommandOrControl+K", " (Ctrl+Alt+K)", "rebound"],
+      [null, "", "removed"],
+    ] as const
+  ).map(([shortcutsKeys, hint, how]) => ({
+    // Keyboard Shortcuts' own keys rebound or removed: the message names the keys it has now, or none.
+    check: async (page: Page) =>
+      (await page
+        .getByRole("status")
+        .filter({ hasText: "isn’t available right now" })
+        .textContent()) ===
+      `Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts${hint}.`
+        ? null
+        : `the message must name Keyboard Shortcuts' keys as they are now (${how})`,
+    data: {
+      setup: {
+        capture: "unavailable",
+        captureKeys: "Control+Alt+Space",
+        shortcutsKeys,
+      },
+      view: captureKeysView("windows"),
+    },
+    name: `onboarding-capture-keys-unavailable-shortcuts-${how}`,
+    page: "onboarding",
+    platforms: ["windows"],
+  })),
+  {
+    // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const onDone = await openAtLoginIs(page, false, []);
+
+      if (onDone !== null) {
+        return `on reaching Done: ${onDone}`;
+      }
+
+      // Back from Startup apps, which turned it on again.
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+      await page.waitForTimeout(100);
+
+      const onFocus = await openAtLoginIs(page, true, []);
+
+      if (onFocus !== null) {
+        return `on coming back to the window: ${onFocus}`;
+      }
+
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-changed-outside",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // A slow read of the login item: the switch waits for it, so a click can't act on the value from before.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const toggle = page.getByRole("switch", { name: "Open at Login" });
+
+      /** While the read is out the switch takes no click; once it lands, it shows `on` and is free again. */
+      const waitsForRead = async (on: boolean, when: string) => {
+        if (!(await toggle.isDisabled())) {
+          return `${when}: the switch must wait for the login item`;
+        }
+
+        await toggle.click({ force: true });
+        await page.evaluate("globalThis.__releaseSetup()");
+        await page.waitForTimeout(100);
+
+        if (await toggle.isDisabled()) {
+          return `${when}: the switch must be free once the login item is read`;
+        }
+
+        const shown = await openAtLoginIs(page, on, []);
+
+        return shown === null ? null : `${when}: ${shown}`;
+      };
+
+      const onDone = await waitsForRead(false, "on reaching Done");
+
+      if (onDone !== null) {
+        return onDone;
+      }
+
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+
+      const onFocus = await waitsForRead(true, "on coming back to the window");
+
+      if (onFocus !== null) {
+        return onFocus;
+      }
+
+      await toggle.click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-slow-read",
+    page: "onboarding",
+    platforms: ["windows"],
   },
   {
     act: async (page) => {
@@ -24543,6 +24990,17 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new-several",
+    page: "shelf",
+  },
+  {
+    // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
+    check: async (page) => await askedProblem(page, "Also 1 fix"),
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-asked",
     page: "shelf",
   },
   {
@@ -26567,6 +27025,18 @@ const SCENES: readonly Scene[] = [
       view: { current: "0.2.0", releases: WHATS_NEW_RELEASES },
     },
     name: "changelog",
+    page: "changelog",
+  },
+  {
+    check: async (page) =>
+      await askedProblem(page, "Second display screenshots"),
+    data: {
+      view: {
+        current: "0.6.0",
+        releases: [...ASKED_RELEASES, ...WHATS_NEW_RELEASES],
+      },
+    },
+    name: "changelog-asked",
     page: "changelog",
   },
   {

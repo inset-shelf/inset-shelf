@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { PermissionId } from "@shared/onboarding";
+import type { OnboardingStep, PermissionId } from "@shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -18,10 +18,17 @@ import {
 import type { FlowConfig } from "./flow";
 import { createOnboardingStore } from "./store";
 
-const SHELF: FlowConfig = { permissions: ["accessibility", "screen"] };
+const SHELF: FlowConfig = {
+  appSteps: [],
+  permissions: ["accessibility", "screen"],
+};
 
 /** An app that asks for Screen Recording only. */
-const SCREEN_ONLY: FlowConfig = { permissions: ["screen"] };
+const SCREEN_ONLY: FlowConfig = { appSteps: [], permissions: ["screen"] };
+
+/** An app with a page of its own after Allow access. */
+const KEYS: OnboardingStep = { id: "keys", kind: "app" };
+const WITH_KEYS: FlowConfig = { ...SHELF, appSteps: ["keys"] };
 
 const grantedOnly =
   (...ids: PermissionId[]) =>
@@ -35,6 +42,7 @@ const launch = (
     config: SHELF,
     granted: grantedOnly(),
     mac: true,
+    outsideMac: false,
     ranBefore: false,
     saved: null,
     ...input,
@@ -46,7 +54,9 @@ const memory = (initial?: string) => {
   return {
     readFile: async () => {
       if (text === undefined) {
-        throw new Error("ENOENT");
+        throw Object.assign(new Error("ENOENT: no such file or directory"), {
+          code: "ENOENT",
+        });
       }
 
       return await Promise.resolve(text);
@@ -63,7 +73,22 @@ describe(flowSteps, () => {
   it("is Welcome, Allow access and Done, with one page for every permission", () => {
     expect(flowSteps(SHELF)).toStrictEqual([WELCOME, ACCESS, DONE]);
     expect(flowSteps(SCREEN_ONLY)).toStrictEqual([WELCOME, ACCESS, DONE]);
-    expect(flowSteps({ permissions: [] })).toStrictEqual([WELCOME, DONE]);
+    expect(flowSteps({ appSteps: [], permissions: [] })).toStrictEqual([
+      WELCOME,
+      DONE,
+    ]);
+  });
+
+  it("puts the app's own pages after Allow access, before Done", () => {
+    expect(flowSteps(WITH_KEYS)).toStrictEqual([WELCOME, ACCESS, KEYS, DONE]);
+    expect(flowSteps({ appSteps: ["keys"], permissions: [] })).toStrictEqual([
+      WELCOME,
+      KEYS,
+      DONE,
+    ]);
+    expect(
+      plannedSteps(WITH_KEYS, WELCOME, grantedOnly("accessibility", "screen"))
+    ).toStrictEqual([WELCOME, KEYS, DONE]);
   });
 });
 
@@ -115,6 +140,19 @@ describe(decideLaunch, () => {
     });
   });
 
+  it.each([
+    { mac: true, outsideMac: false },
+    { mac: false, outsideMac: false },
+    { mac: false, outsideMac: true },
+  ])(
+    "leaves a record it can't read as it is, and shows nothing: %j",
+    (where) => {
+      expect(
+        launch({ ...where, ranBefore: true, saved: "unreadable" })
+      ).toStrictEqual({ kind: "none", write: null });
+    }
+  );
+
   it("does nothing on Windows but set the first-run flag", () => {
     expect(launch({ mac: false })).toStrictEqual({
       kind: "none",
@@ -123,6 +161,36 @@ describe(decideLaunch, () => {
     expect(
       launch({ mac: false, saved: record("finished", DONE) })
     ).toStrictEqual({ kind: "none", write: null });
+  });
+
+  it("shows Welcome on a first run outside macOS when the app asks for it, with nothing to allow", () => {
+    const windows = {
+      config: { appSteps: [], permissions: [] },
+      mac: false,
+      outsideMac: true,
+    };
+
+    expect(launch(windows)).toStrictEqual({
+      advance: false,
+      kind: "show",
+      step: WELCOME,
+      write: record("active", WELCOME),
+    });
+    expect(launch({ ...windows, ranBefore: true })).toStrictEqual({
+      kind: "none",
+      write: record("finished", DONE),
+    });
+    expect(
+      launch({ ...windows, saved: record("finished", DONE) })
+    ).toStrictEqual({ kind: "none", write: null });
+    expect(
+      launch({ ...windows, saved: record("active", ACCESS) })
+    ).toStrictEqual({
+      advance: false,
+      kind: "show",
+      step: WELCOME,
+      write: record("active", WELCOME),
+    });
   });
 
   it("marks an install from before the flow as done without showing it", () => {
@@ -165,12 +233,25 @@ describe(decideLaunch, () => {
     ).toMatchObject({ advance: false, kind: "show", step: ACCESS });
   });
 
+  it("goes on at the app's page it was left on, and leaves a page this build doesn't have as it is", () => {
+    expect(
+      launch({ config: WITH_KEYS, saved: record("active", KEYS) })
+    ).toStrictEqual({ advance: false, kind: "show", step: KEYS, write: null });
+    expect(
+      launch({
+        config: WITH_KEYS,
+        saved: record("active", { id: "gone", kind: "app" }),
+      })
+    ).toStrictEqual({ kind: "none", write: null });
+  });
+
   it("starts over at Welcome when the saved page isn't part of this flow", () => {
     expect(
       decideLaunch({
-        config: { permissions: [] },
+        config: { appSteps: [], permissions: [] },
         granted: grantedOnly(),
         mac: true,
+        outsideMac: false,
         ranBefore: false,
         saved: record("active", ACCESS),
       })
@@ -281,19 +362,42 @@ describe(createOnboardingStore, () => {
     await expect(store.read()).resolves.toStrictEqual(saved);
   });
 
-  it("reads a missing or damaged file as no record", async () => {
+  it("reads a missing file as no record", async () => {
     await expect(
       createOnboardingStore("/f", memory()).read()
     ).resolves.toBeNull();
+  });
+
+  it.each([
+    ["damaged", "{nope"],
+    ["of an unknown status", '{"status":"lost","version":2}'],
+    [
+      "from a newer build, on a kind of page this one doesn't have",
+      '{"status":"active","step":{"kind":"quiz"},"version":2}',
+    ],
+  ])("reads a file that is %s as unreadable", async (_why, text) => {
     await expect(
-      createOnboardingStore("/f", memory("{nope")).read()
-    ).resolves.toBeNull();
-    await expect(
-      createOnboardingStore(
-        "/f",
-        memory('{"status":"lost","version":2}')
-      ).read()
-    ).resolves.toBeNull();
+      createOnboardingStore("/f", memory(text)).read()
+    ).resolves.toBe("unreadable");
+  });
+
+  it("reads a file it isn't allowed to open as unreadable", async () => {
+    const store = createOnboardingStore("/f", {
+      readFile: async () => {
+        await Promise.reject(
+          Object.assign(new Error("EACCES: permission denied"), {
+            code: "EACCES",
+          })
+        );
+
+        return "";
+      },
+      writeAtomic: async () => {
+        await Promise.resolve();
+      },
+    });
+
+    await expect(store.read()).resolves.toBe("unreadable");
   });
 
   it("reads a record from before the flow became three pages as no record", async () => {
