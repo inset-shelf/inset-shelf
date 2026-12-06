@@ -94,12 +94,14 @@ const openOf = (item: ShelfItem) =>
   );
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
+  it("starts a section, holds Float on Top and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "Command Palette",
       "New Section",
       "---",
       "Archive",
+      "---",
+      "Float on Top",
       "---",
       "Settings",
       "Help",
@@ -107,7 +109,7 @@ describe(shelfMenu, () => {
   });
 
   it("holds New Window Link, Float on Top and the tutorial too where there is no menu bar", () => {
-    const entries = shelfMenu({ floatOnTop: true });
+    const entries = shelfMenu({ floatOnTop: true, menuBar: false });
 
     expect(labels(entries)).toStrictEqual([
       "Command Palette",
@@ -137,8 +139,8 @@ describe(shelfMenu, () => {
   });
 
   it.each([
-    ["macOS", null, []],
-    ["Windows", { floatOnTop: true }, ["New Window Link…"]],
+    ["macOS", undefined, []],
+    ["Windows", { floatOnTop: true, menuBar: false }, ["New Window Link…"]],
   ] as const)(
     "offers Snap Back Beside Window on %s only once the shelf is dragged",
     (_system, windowMenu, extra) => {
@@ -171,7 +173,7 @@ describe(shelfMenu, () => {
         commandPalette: "Shift+CommandOrControl+K",
       };
 
-      const entries = shelfMenu(null, keys);
+      const entries = shelfMenu(undefined, keys);
       const command = mac ? { metaKey: true } : { ctrlKey: true };
 
       expect(entries[0]).toMatchObject({
@@ -189,7 +191,7 @@ describe(shelfMenu, () => {
     }
 
     expect(
-      shelfMenu(null, {
+      shelfMenu(undefined, {
         ...resolveShortcuts({}, true),
         commandPalette: null,
       })[0]
@@ -197,7 +199,10 @@ describe(shelfMenu, () => {
   });
 
   it("opens the docs from Help on every system", () => {
-    for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
+    for (const entries of [
+      shelfMenu(),
+      shelfMenu({ floatOnTop: false, menuBar: false }),
+    ]) {
       expect(entries).toContainEqual(
         expect.objectContaining({ choice: { kind: "openHelp" } })
       );
@@ -205,7 +210,9 @@ describe(shelfMenu, () => {
   });
 
   it("offers Send Feedback last, only without a menu bar", () => {
-    expect(shelfMenu({ floatOnTop: false }).at(-1)).toMatchObject({
+    expect(
+      shelfMenu({ floatOnTop: false, menuBar: false }).at(-1)
+    ).toMatchObject({
       choice: { kind: "sendFeedback" },
       label: "Send Feedback…",
     });
@@ -1029,7 +1036,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(
@@ -1053,7 +1064,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("shows Keyboard Shortcuts for a / that needs Shift, as Ctrl+Shift+7 types it on a German layout", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(

@@ -48,7 +48,7 @@ const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
   mac: true,
   picked: [],
   selected: null,
-  windowMenu: null,
+  menuState: { floatOnTop: false, menuBar: true },
   ...fields,
 });
 
@@ -80,6 +80,7 @@ describe(paletteActions, () => {
       "Search the Shelf",
       "Keyboard Shortcuts",
       "Archive",
+      "Float on Top",
       "Settings",
       "Help",
     ]);
@@ -225,12 +226,12 @@ describe(paletteActions, () => {
     expect(find(groups, "Settings")?.accelerator).toBe("CommandOrControl+,");
   });
 
-  it("holds Float on Top and the tutorial where there is no menu bar", () => {
+  it("holds Float on Top everywhere, and the tutorial where there is no menu bar", () => {
     const windows = paletteActions(
       context({
         keys: resolveShortcuts({}, false),
         mac: false,
-        windowMenu: { floatOnTop: false },
+        menuState: { floatOnTop: false, menuBar: false },
       })
     );
 
@@ -239,7 +240,8 @@ describe(paletteActions, () => {
       kind: "menu",
     });
     expect(find(windows, "Getting Started")).toBeDefined();
-    expect(find(paletteActions(context()), "Float on Top")).toBeUndefined();
+    expect(find(paletteActions(context()), "Float on Top")).toBeDefined();
+    expect(find(paletteActions(context()), "Getting Started")).toBeUndefined();
   });
 
   it("offers Snap Back Beside Window once the shelf is dragged", () => {
@@ -273,7 +275,7 @@ describe(paletteActions, () => {
       context({
         mac: false,
         selected: marco,
-        windowMenu: { floatOnTop: false },
+        menuState: { floatOnTop: false, menuBar: false },
       })
     );
 

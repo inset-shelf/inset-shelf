@@ -53,6 +53,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
+import { checkboxAria } from "./menu-check";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -343,6 +344,7 @@ const Entries = ({
       case "choice": {
         return (
           <DropdownMenuItem
+            {...checkboxAria(entry.checked)}
             disabled={!entry.enabled}
             key={entry.label}
             onSelect={() => {
@@ -642,9 +644,12 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** Without a menu bar, the shelf's own menu holds Float on Top and Help. */
-const windowMenu = (floatOnTop: boolean, feedbackCount: number) =>
-  isMac ? null : { feedbackCount, floatOnTop };
+/** The shelf's own menu holds Float on Top everywhere, and New Window Link, the tutorial and Send Feedback where there is no menu bar. */
+const shelfMenuState = (floatOnTop: boolean, feedbackCount: number) => ({
+  feedbackCount,
+  floatOnTop,
+  menuBar: isMac,
+});
 
 /** The entries for a target, or null once it is gone. */
 const entriesFor = (
@@ -658,7 +663,11 @@ const entriesFor = (
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop, feedbackCount), keys, heldInPlace);
+    return shelfMenu(
+      shelfMenuState(floatOnTop, feedbackCount),
+      keys,
+      heldInPlace
+    );
   }
 
   if (target.kind === "items") {
@@ -829,7 +838,7 @@ export const ShelfMenu = ({
       <MenuContent
         align="end"
         entries={shelfMenu(
-          windowMenu(floatOnTop, feedbackCount),
+          shelfMenuState(floatOnTop, feedbackCount),
           keys,
           heldInPlace
         )}
