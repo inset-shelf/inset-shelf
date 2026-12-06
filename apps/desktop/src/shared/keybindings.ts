@@ -12,6 +12,7 @@ import { keyText } from "./shortcut";
  */
 export const SHORTCUT_IDS = [
   "captureSelection",
+  "writeOnCapture",
   "toggleShelf",
   "attachFiles",
   "takeScreenshot",
@@ -38,14 +39,20 @@ export const ShortcutIdSchema = z.enum(SHORTCUT_IDS);
 
 export type ShortcutId = z.output<typeof ShortcutIdSchema>;
 
-/** `global` keys work while another app is in front; `app` keys while Inset Shelf is. */
-export type ShortcutScope = "global" | "app";
+/**
+ * `global` keys work while another app is in front; `app` keys while Inset Shelf is.
+ * `afterCapture` keys work only right after the capture keys saved a selection, while
+ * its notice shows: a single tap of a modifier, or a key combination as a global one.
+ */
+export type ShortcutScope = "global" | "app" | "afterCapture";
 
 export interface ShortcutDefinition {
   readonly label: string;
   readonly scope: ShortcutScope;
-  /** An Electron accelerator, or a double tap such as "DoubleShift". */
-  readonly default: string;
+  /** An Electron accelerator, a double tap such as "DoubleShift", a single tap such as "Shift"; null for none. */
+  readonly default: string | null;
+  /** Only on macOS, where Inset can show its notice without taking the keyboard; elsewhere it has no keys. */
+  readonly macOnly?: boolean;
 }
 
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
@@ -142,6 +149,13 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
     label: "Show or hide the shelf",
     scope: "global",
   },
+  // Issue #167, direction D: none by default, so the capture keys open Quick Capture as they always did.
+  writeOnCapture: {
+    default: null,
+    label: "Write a note on the last capture",
+    macOnly: true,
+    scope: "afterCapture",
+  },
 };
 
 export const GLOBAL_SHORTCUT_IDS = SHORTCUT_IDS.filter(
@@ -181,6 +195,10 @@ export const tapOf = (binding: string): TapModifier | null => {
   return TAP_MODIFIERS.find((candidate) => candidate === modifier) ?? null;
 };
 
+/** The modifier a single tap binding stands for ("Shift"), or null for any other binding. */
+export const loneTapOf = (binding: string): TapModifier | null =>
+  TAP_MODIFIERS.find((candidate) => candidate === binding) ?? null;
+
 const TAP_TEXT: Readonly<Record<TapModifier, readonly [string, string]>> = {
   Alt: ["⌥", "Alt"],
   Command: ["⌘", "Win"],
@@ -188,8 +206,14 @@ const TAP_TEXT: Readonly<Record<TapModifier, readonly [string, string]>> = {
   Shift: ["⇧", "Shift"],
 };
 
-/** Keys as this system writes them: "⇧ ⇧" or "Shift Shift" for a double tap, "⌥⌘N" or "Ctrl+Alt+N" otherwise. */
+/** Keys as this system writes them: "⇧ ⇧" or "Shift Shift" for a double tap, "⇧" for a single one, "⌥⌘N" or "Ctrl+Alt+N" otherwise. */
 export const bindingText = (binding: string, mac: boolean): string => {
+  const lone = loneTapOf(binding);
+
+  if (lone !== null) {
+    return TAP_TEXT[lone][mac ? 0 : 1];
+  }
+
   const tap = tapOf(binding);
 
   if (tap === null) {
@@ -291,11 +315,23 @@ const fitProblem = (
   scope: ShortcutScope,
   mac: boolean
 ): string | null => {
+  const lone = loneTapOf(binding);
+
+  if (lone !== null) {
+    return scope === "afterCapture"
+      ? null
+      : "A single tap only works for writing a note on the last capture.";
+  }
+
   const tap = tapOf(binding);
 
   if (tap !== null) {
     if (scope === "app") {
       return "A double tap only works for the shortcuts that work in every app.";
+    }
+
+    if (scope === "afterCapture") {
+      return "A double tap starts a capture. Tap one key once, or press a key combination.";
     }
 
     return tap === "Command" && !mac
@@ -338,7 +374,7 @@ const fitProblem = (
 
 /** A binding written the one way it is stored and compared; null if it isn't a binding at all. */
 export const normalizeBinding = (binding: string): string | null => {
-  if (tapOf(binding) !== null) {
+  if (tapOf(binding) !== null || loneTapOf(binding) !== null) {
     return binding;
   }
 
@@ -417,6 +453,7 @@ const mapShortcuts = (
   steps: pick("steps"),
   takeScreenshot: pick("takeScreenshot"),
   toggleShelf: pick("toggleShelf"),
+  writeOnCapture: pick("writeOnCapture"),
 });
 
 /** Shortcuts whose defaults came after people saved their own keys, which may already use them. */
@@ -456,6 +493,11 @@ const resolveStored = (
 ): ShortcutMap =>
   mapShortcuts((id) => {
     const fallback = SHORTCUTS[id].default;
+
+    // Shown and kept only where it works.
+    if (SHORTCUTS[id].macOnly === true && !mac) {
+      return null;
+    }
 
     if (!Object.hasOwn(overrides, id)) {
       return fallback;
@@ -584,18 +626,17 @@ export const resetShortcut = (
   }
 
   const rest = without(overrides, id);
+  const fallback = SHORTCUTS[id].default;
 
   // Another shortcut may have taken the default's keys meanwhile.
-  const holder = holderOf(
-    id,
-    SHORTCUTS[id].default,
-    resolveShortcuts(rest, mac),
-    mac
-  );
+  const holder =
+    fallback === null
+      ? null
+      : holderOf(id, fallback, resolveShortcuts(rest, mac), mac);
 
-  if (holder !== null) {
+  if (holder !== null && fallback !== null) {
     return {
-      message: `${bindingText(SHORTCUTS[id].default, mac)} is now used by ${holder}. Change that one first.`,
+      message: `${bindingText(fallback, mac)} is now used by ${holder}. Change that one first.`,
       ok: false,
     };
   }
