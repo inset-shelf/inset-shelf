@@ -43,7 +43,20 @@ const RequestedByUsers = ({
     </span>
   ) : null;
 
-/** A change as one line: its title, and its text under it once opened. */
+/** What this person wrote when they asked for a change, quoted. */
+const Notes = ({ change }: { readonly change: ShownReleaseChange }) =>
+  change.ask?.by === "you"
+    ? change.ask.notes.map((note) => (
+        <blockquote
+          className="border-foreground/15 text-muted-foreground mt-1 line-clamp-2 border-l-2 pl-2 font-normal italic"
+          key={note}
+        >
+          “{note}”
+        </blockquote>
+      ))
+    : null;
+
+/** A change as one line: its title, and its text (and notes) under it once opened. */
 const Change = ({
   change,
   id,
@@ -82,9 +95,10 @@ const Change = ({
       </span>
     </button>
     {open ? (
-      <p className="text-muted-foreground mt-0.5 pl-4" id={id}>
-        {change.text}
-      </p>
+      <div className="mt-0.5 pl-4" id={id}>
+        <p className="text-muted-foreground">{change.text}</p>
+        <Notes change={change} />
+      </div>
     ) : null}
   </li>
 );
@@ -149,31 +163,47 @@ const Group = ({
 /** The changes this person asked for, each with what they wrote. */
 const Asked = ({
   changes,
+  onToggle,
+  open,
+  titlesOnly,
 }: {
   readonly changes: readonly ShownReleaseChange[];
+  readonly titlesOnly: boolean;
+  /** The open change's key, from `changeKey`; null when none is open. */
+  readonly open: string | null;
+  readonly onToggle: (key: string) => void;
 }) => (
   <section aria-label="You asked for this" data-asked="you">
     <h4 className="text-foreground mb-1 flex items-center gap-1 text-xs font-medium">
       <HugeiconsIcon className="size-3 shrink-0" icon={MessageUser01Icon} />
       You asked for this
     </h4>
-    <ul className="flex flex-col gap-1.5">
-      {changes.map((change) => (
-        <li className="text-xs leading-snug" key={change.title}>
-          <span className="text-foreground font-medium">{change.title}</span>
-          <span className="text-muted-foreground"> {change.text}</span>
-          {change.ask?.by === "you"
-            ? change.ask.notes.map((note) => (
-                <blockquote
-                  className="border-foreground/15 text-muted-foreground mt-1 line-clamp-2 border-l-2 pl-2 italic"
-                  key={note}
-                >
-                  “{note}”
-                </blockquote>
-              ))
-            : null}
-        </li>
-      ))}
+    <ul className={cn("flex flex-col", titlesOnly ? "gap-1" : "gap-1.5")}>
+      {changes.map((change, at) => {
+        const key = `asked:${String(at)}`;
+
+        return titlesOnly ? (
+          <Change
+            change={change}
+            id={`release-change-asked-${String(at)}`}
+            key={`${String(at)}-${change.title}`}
+            minor={false}
+            onToggle={() => {
+              onToggle(key);
+            }}
+            open={open === key}
+          />
+        ) : (
+          <li
+            className="text-xs leading-snug"
+            key={`${String(at)}-${change.title}`}
+          >
+            <span className="text-foreground font-medium">{change.title}</span>
+            <span className="text-muted-foreground"> {change.text}</span>
+            <Notes change={change} />
+          </li>
+        );
+      })}
     </ul>
   </section>
 );
@@ -239,7 +269,14 @@ export const ReleaseChanges = ({
 
   return (
     <div className="flex flex-col gap-2">
-      {asked.length > 0 ? <Asked changes={asked} /> : null}
+      {asked.length > 0 ? (
+        <Asked
+          changes={asked}
+          onToggle={toggle}
+          open={open}
+          titlesOnly={!fullText}
+        />
+      ) : null}
       {shown.map(renderGroup)}
       {hidden > 0 && onMore !== undefined ? (
         <button

@@ -1327,7 +1327,7 @@ const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
     },
     async (on) => {
       const titles = await on
-        .locator("[data-asked='you'] li > span:first-child")
+        .locator("[data-asked='you'] li > :first-child")
         .allInnerTexts();
 
       return titles.join(",") === "Faster Quick Capture,Link titles"
@@ -25072,9 +25072,52 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
-    check: async (page) =>
-      await askedProblem(page, "[data-coach='whats-new']", "Also 1 fix"),
+    // Changes from this person's feedback lead, with what they wrote once opened; others' feedback gets a quieter tag.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Link titles" })
+        .click();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const asked = await firstProblem(page, [
+        async (on) =>
+          await askedProblem(on, "[data-coach='whats-new']", "Also 1 fix"),
+        async (on) =>
+          (await on
+            .getByText(
+              "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up."
+            )
+            .count()) === 0
+            ? null
+            : "an asked-for change's text must stay hidden until its title is opened",
+      ]);
+
+      if (asked !== null) {
+        return asked;
+      }
+
+      // One change open at a time, across this person's changes and the rest.
+      await page
+        .getByRole("button", { exact: true, name: "Spoken notes" })
+        .focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      return await firstProblem(page, [
+        async (on) =>
+          await showsText(
+            on,
+            "Hold Option while you tap Shift twice to speak a note instead of typing it."
+          ),
+        async (on) =>
+          (await on
+            .getByText("Pasted links keep the page’s title.")
+            .count()) === 0
+            ? null
+            : "opening another change must close the asked-for one",
+      ]);
+    },
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
       view: shelfView(EXAMPLE_DOC),
