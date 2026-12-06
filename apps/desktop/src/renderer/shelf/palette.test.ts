@@ -102,6 +102,24 @@ describe(paletteActions, () => {
     });
   });
 
+  it("keeps a section whose name starts like Move to apart from one it names", () => {
+    const named = SectionIdSchema.parse(uuid(3));
+
+    const shelf = {
+      ...doc,
+      sections: [...doc.sections, { id: named, name: "Move to Later" }],
+    };
+
+    const moves = paletteActions(context({ doc: shelf, selected: marco }))
+      .target?.actions.filter((action) => action.label.startsWith("Move to"))
+      .map((action) => [action.label, action.key]);
+
+    expect(moves).toStrictEqual([
+      ["Move to Later", "item:Move to Later"],
+      ["Move to Move to Later", "item:Move to Move to Later"],
+    ]);
+  });
+
   it("puts the selected item's actions first, as its menu offers them", () => {
     const groups = paletteActions(context({ selected: marco }));
 
