@@ -71,12 +71,12 @@ interface Echo {
   readonly type: "down" | "up";
 }
 
+// On Windows uiohook sends Insert without the extended-key flag, so the hook reports it as the keypad's (measured on Windows 11).
 const copyEcho = (): readonly Echo[] => {
   const [modifier, key]: readonly [readonly number[], readonly number[]] =
     process.platform === "darwin"
       ? [[UiohookKey.Meta], [UiohookKey.C]]
-      : // uiohook sends Insert without the extended-key flag, so Windows' hook reports it as the keypad's (measured on Windows 11).
-        [[UiohookKey.Ctrl], [UiohookKey.Insert, UiohookKey.NumpadInsert]];
+      : [[UiohookKey.Ctrl], [UiohookKey.Insert, UiohookKey.NumpadInsert]];
 
   return [
     { keycodes: modifier, type: "down" },
