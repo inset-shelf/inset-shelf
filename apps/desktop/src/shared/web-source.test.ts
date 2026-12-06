@@ -312,7 +312,7 @@ describe(sourceApp, () => {
     expect(sourceApp(chat, true, false)).toBe("ChatGPT");
   });
 
-  it("offers Claude on Windows for a Claude Code session, which has a link to open at", () => {
+  it("opens a Claude Code session's page, in the browser, on a Mac and on Windows", () => {
     const session = {
       app: "Claude",
       appLink: null,
@@ -321,10 +321,26 @@ describe(sourceApp, () => {
       url: "https://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8",
     };
 
-    expect(sourceApp(session, false, false)).toBe("Claude");
+    expect(sourceApp(session, true, false)).toBeNull();
+    expect(sourceApp(session, false, false)).toBeNull();
     expect(
-      sourceApp({ ...session, url: "https://claude.ai/code" }, false, false)
+      sourceApp(
+        { ...session, url: `${session.url}/?tab=diff#end` },
+        true,
+        false
+      )
     ).toBeNull();
+    // Claude's home, a chat or anything else still opens in the app on a Mac.
+    expect(
+      sourceApp({ ...session, url: "https://claude.ai/code" }, true, false)
+    ).toBe("Claude");
+    expect(
+      sourceApp(
+        { ...session, url: "https://claude.ai/code/session_a-b" },
+        true,
+        false
+      )
+    ).toBe("Claude");
   });
 });
 
@@ -339,32 +355,13 @@ describe(desktopLink, () => {
     expect(desktopLink("Claude", "https://claude.ai/recents")).toBeNull();
   });
 
-  it("opens a Claude Code session in the Claude app", () => {
-    const session = "session_017xdh7zSHkNWK8K1Hzrzdp8";
-
+  it("makes no app link for a Claude Code session, whose route the app gates off", () => {
     expect(
-      [
-        `https://claude.ai/code/${session}`,
-        `https://claude.ai/code/${session}/`,
-        `https://claude.ai/code/${session}?tab=diff`,
-        `https://claude.ai/code/${session}#end`,
-      ].map((url) => desktopLink("Claude", url))
-    ).toStrictEqual(
-      Array.from({ length: 4 }, () => `claude://claude.ai/code/${session}`)
-    );
-    expect(
-      [
-        "https://claude.ai/code",
-        "https://claude.ai/code/",
-        "https://claude.ai/code/new",
-        "https://claude.ai/code/session_",
-        "https://claude.ai/code/session_a-b",
-        `https://claude.ai/code/${session}/extra`,
-        `https://evil.example/code/${session}`,
-        `http://claude.ai/code/${session}`,
-      ].map((url) => desktopLink("Claude", url))
-    ).toStrictEqual(Array.from({ length: 8 }, () => null));
-    expect(desktopLink("Zen", `https://claude.ai/code/${session}`)).toBeNull();
+      desktopLink(
+        "Claude",
+        "https://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8"
+      )
+    ).toBeNull();
   });
 
   it("opens a Notion page in the Notion app", () => {
@@ -434,7 +431,6 @@ describe(isAppLink, () => {
       `codex://threads/${uuid}`,
       `claude://claude.ai/chat/${uuid}`,
       `claude://claude.ai/project/${uuid}`,
-      "claude://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8",
       `t3code://threads/local-env/${uuid}`,
       "notion://www.notion.so/Plan-0123abcd?pvs=4#section",
     ].filter((link) => !isAppLink(link));
@@ -449,8 +445,7 @@ describe(isAppLink, () => {
       `codex://threads/${uuid}/extra`,
       `claude://evil.example/chat/${uuid}`,
       `claude://claude.ai/chat/${uuid}?x=1`,
-      "claude://claude.ai/code/session_abc?x=1",
-      "claude://claude.ai/code/session_abc/extra",
+      "claude://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8",
       "claude://claude.ai/code/new",
       "notion://www.notion.so/a b",
       String.raw`notion://www.notion.so/a\b`,
