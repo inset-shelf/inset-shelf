@@ -25906,9 +25906,18 @@ const SCENES: readonly Scene[] = [
 
       const pins = await drawingPins(page).count();
 
-      return list === 0 && pins === 1
+      // Nor does it offer ↩ for one: the hint leaves it out, and the key leaves the page's focus where it is.
+      const hint = await page.getByText(/adds a caption/u).count();
+
+      await page.keyboard.press("Enter");
+
+      const onPage = await page.evaluate(
+        () => document.activeElement?.tagName === "SECTION"
+      );
+
+      return list === 0 && pins === 1 && hint === 0 && onPage
         ? null
-        : `a pin on a blank page showed ${list} caption lists and ${pins} pins`;
+        : `a pin on a blank page showed ${list} caption lists, ${pins} pins, ${hint} caption hints; page focus after ↩ ${onPage}`;
     },
     data: { view: BLANK_DRAWING },
     name: "drawing-pin-blank-page",

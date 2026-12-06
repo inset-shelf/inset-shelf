@@ -281,10 +281,19 @@ const pageNotice = (quitting: boolean, refused: boolean): string | null => {
   return refused ? "Save or discard this drawing to open another" : null;
 };
 
-const pinHint = (selectedPin: number | null, pinCount: number): string =>
-  selectedPin === null
-    ? `Click to place pin ${pinCount + 1}`
-    : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Enter", isMac)} adds a caption, ${keyText("Backspace", isMac)} removes it`;
+const pinHint = (
+  selectedPin: number | null,
+  pinCount: number,
+  captions: boolean
+): string => {
+  if (selectedPin === null) {
+    return `Click to place pin ${pinCount + 1}`;
+  }
+
+  const caption = captions ? `, ${keyText("Enter", isMac)} adds a caption` : "";
+
+  return `Pin ${selectedPin + 1}: drag or use the arrow keys to move${caption}, ${keyText("Backspace", isMac)} removes it`;
+};
 
 /** The pill over the page: the page's notice, otherwise the Pin tool's hint. */
 const PagePill = ({
@@ -417,6 +426,8 @@ const Editor = ({
   const dark = useDark() && image === null;
   const marks = history.present;
   const pins = pinsOf(marks);
+  // Pin captions beside a picture only: the picture refits to the room left, while a blank page's marks keep their place and would end up under the list.
+  const captions = image !== null;
 
   const bounds =
     image === null
@@ -784,7 +795,7 @@ const Editor = ({
       return true;
     },
     captionPin: () => {
-      if (pinIndexOf(marks, onlySelected(selection)) === null) {
+      if (!captions || pinIndexOf(marks, onlySelected(selection)) === null) {
         return false;
       }
 
@@ -868,7 +879,9 @@ const Editor = ({
           </section>
         </div>
         <PagePill
-          hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
+          hint={
+            tool === "pin" ? pinHint(selectedPin, pins.length, captions) : null
+          }
           notice={pageNotice(quitting, refused !== null)}
         />
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
@@ -931,8 +944,7 @@ const Editor = ({
               setSelection(new Set([markIndex]));
             }
           }}
-          // Beside a picture only: the picture refits to the room left, while a blank page's marks keep their place and would end up under the list.
-          pins={image === null ? [] : captionedPins(marks)}
+          pins={captions ? captionedPins(marks) : []}
           selectedMark={onlySelected(selection)}
         />
       </div>
