@@ -78,6 +78,8 @@ export interface PaletteContext {
 /**
  * A menu's entries as palette actions: a submenu's entries carry its label,
  * as "Move to Later", unless they already start with it, as Copy's "Copy with Link".
+ * A section's name never counts, so "Move to Later" and a section of that
+ * name stay apart as "Move to Later" and "Move to Move to Later".
  */
 const fromMenu = (
   entries: readonly MenuEntry[],
@@ -93,9 +95,13 @@ const fromMenu = (
       return [];
     }
 
-    const label = entry.label.startsWith(prefix.trim())
-      ? entry.label
-      : `${prefix}${entry.label}`;
+    const named =
+      entry.choice.kind === "moveTo" || entry.choice.kind === "moveMany";
+
+    const label =
+      !named && entry.label.startsWith(prefix.trim())
+        ? entry.label
+        : `${prefix}${entry.label}`;
 
     return [
       {

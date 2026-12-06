@@ -314,6 +314,8 @@ const Entries = ({
       case "group": {
         return (
           <DropdownMenuItem
+            // It opens a list of its own, which assistive technology announces as a submenu.
+            aria-haspopup="menu"
             // → opens it, as it would a submenu (MenuContent).
             data-menu-group={entry.label}
             key={entry.label}
@@ -398,6 +400,10 @@ const pageKey = (page: Page | null): string => {
   return page.kind === "group" ? page.group.label : "color";
 };
 
+/** Whether a key press holds ⌥, ⌃, ⌘ or ⇧. */
+const heldModifier = (event: KeyboardEvent): boolean =>
+  event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+
 const inColorPage = (target: EventTarget): boolean =>
   target instanceof Element && target.closest("[data-color-page]") !== null;
 
@@ -456,7 +462,10 @@ const MenuContent = ({
       return;
     }
 
-    if (event.key === "ArrowLeft" && page !== null) {
+    // A chord with an arrow, such as a user's own Ctrl+→, is a shortcut, never a move between pages.
+    const bareArrow = !heldModifier(event);
+
+    if (event.key === "ArrowLeft" && bareArrow && page !== null) {
       event.preventDefault();
       event.stopPropagation();
       setPage(null);
@@ -473,6 +482,7 @@ const MenuContent = ({
 
     if (
       event.key === "ArrowRight" &&
+      bareArrow &&
       (page?.kind === "group" || highlighted !== undefined)
     ) {
       event.preventDefault();
