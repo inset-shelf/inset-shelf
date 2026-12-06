@@ -73,6 +73,32 @@ describe(createLiveEdits, () => {
     ]);
   });
 
+  it("leaves the field with the last typed words when given none, and tells what main holds", () => {
+    const { edit, edits, sent } = setup();
+
+    edit.change("  Pack the crates ");
+
+    const typed = edit.finish();
+
+    const emptied = edits.open({
+      original: "Book the movers",
+      send: (text) => {
+        sent.push(text);
+      },
+    });
+
+    emptied.change("Pack the crates");
+    emptied.change("");
+
+    const kept = emptied.finish();
+
+    expect([typed, kept, sent]).toStrictEqual([
+      "Pack the crates",
+      "Book the movers",
+      ["Pack the crates"],
+    ]);
+  });
+
   it("sends every edit still waiting at once when main asks before quitting", () => {
     const { counts, edit, edits, sent, timers } = setup();
 

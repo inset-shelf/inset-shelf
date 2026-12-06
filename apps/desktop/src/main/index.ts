@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import {
+  captureText,
   detailOps,
   hasDetails,
   mergeDescription,
@@ -17,6 +18,7 @@ import {
   captureContract,
   changelogContract,
   drawingContract,
+  isFeedbackPick,
   onboardingContract,
   pickerContract,
   screenshotContract,
@@ -37,6 +39,7 @@ import type {
   CaptureDraft,
   CaptureSubmitResult,
   CaptureView,
+  CaptureWindowChoice,
   ArchiveView,
   ChangelogView,
   NoticeTone,
@@ -48,6 +51,7 @@ import type {
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
 import { attachmentIn, ENTRY_KIND } from "@shared/entry";
+import { sendFeedbackLabel } from "@shared/feedback";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import {
@@ -68,7 +72,7 @@ import type {
 import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { effectiveUpdateChannel } from "@shared/settings";
-import type { IconPlace, SettingsView } from "@shared/settings";
+import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -80,6 +84,7 @@ import {
   sectionNamed,
   TEXT_MAX,
   itemText,
+  WINDOWS_MAX,
 } from "@shared/shelf";
 import type {
   AttachedFile,
@@ -178,6 +183,8 @@ import {
   createShotStaging,
   exportImage,
 } from "./exports";
+import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
+import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
 import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
@@ -241,6 +248,7 @@ import {
   SHELF_HANDOFF,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
+import { openShelfPlaceStore } from "./shelf-place-store";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
@@ -257,6 +265,7 @@ import {
 import { shelfReleaseNotes, WHATS_NEW_TITLE } from "./shelf-whats-new";
 import { createShelfWindow } from "./shelf-window";
 import { createShotDrop } from "./shot-drop";
+import { shotFromFront } from "./shot-taken";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
 import { keepUndoubted, screenshotTaker } from "./take-screenshot";
@@ -307,6 +316,18 @@ const isMac = process.platform === "darwin";
 const openHelp = (): void => {
   void shell.openExternal(HELP_URL);
 };
+
+/** What Send Feedback… tells the page about the app, and nothing from the shelf. */
+const feedbackContext = (channel: UpdateChannel) => ({
+  channel,
+  platform: process.platform,
+  systemVersion: process.getSystemVersion(),
+  version: app.getVersion(),
+});
+
+/** Why Save Feedback refuses a note with pictures: the form takes words only. */
+const PICTURES_NOT_FEEDBACK =
+  "Pictures can’t go with feedback. Remove them, or save the note to a section.";
 
 const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
@@ -784,6 +805,8 @@ const start = async (): Promise<void> => {
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
+  const shelfPlace = await openShelfPlaceStore(dataDir, nodeStoreFs);
+  const feedback = await openFeedbackStore(dataDir, nodeStoreFs);
 
   /** The keyboard shortcuts as the user set them, the rest at their defaults. */
   const currentShortcuts = (): ShortcutMap =>
@@ -821,7 +844,9 @@ const start = async (): Promise<void> => {
     save: store.save,
     setTimer,
     status: {
+      feedbackCount: feedback.pending().length,
       floatOnTop: true,
+      heldInPlace: shelfPlace.initial !== null,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
@@ -928,6 +953,7 @@ const start = async (): Promise<void> => {
   };
 
   const shelf = createShelfWindow({
+    heldPlace: shelfPlace.initial,
     preload: preloadPath("shelf"),
     url: pageUrl("shelf"),
   });
@@ -938,6 +964,7 @@ const start = async (): Promise<void> => {
     effectiveUpdateChannel(settings.current(), app.getVersion());
 
   const updater = createUpdater(updateChannel);
+
   const automaticCheck = createAutomaticUpdateCheck();
   // An update the hourly check found waits here for the shelf to open.
   const heldOffer = createHeldUpdateOffer();
@@ -1003,8 +1030,12 @@ const start = async (): Promise<void> => {
   let recalledFrom: ItemContext | null = null;
   // Set once the shelf's IPC server exists.
   let emitShelfView: () => void = ignore;
+  let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
   const shelfHere = createShelfHere({
+    arrived: (bounds) => {
+      lastTarget = bounds;
+    },
     changed: () => {
       emitShelfView();
     },
@@ -1141,6 +1172,87 @@ const start = async (): Promise<void> => {
     },
     url: pageUrl("toast"),
   });
+
+  /**
+   * Send Feedback…: the waiting "#feedback" notes that fit in one link go into
+   * the form, which the person sends. They count as sent only once the browser
+   * has opened; the rest wait for the next Send.
+   */
+  const handOffFeedback = async (): Promise<void> => {
+    const context = feedbackContext(updateChannel());
+    const batch = feedback.nextBatch(fitsFeedbackUrl(context));
+
+    try {
+      await shell.openExternal(feedbackUrl({ ...context, notes: batch.text }));
+    } catch (error) {
+      logRejected("sendFeedback", String(error));
+      toast.send({
+        title:
+          "The feedback page could not open. Your notes are still waiting.",
+        tone: "failed",
+        type: "notified",
+      });
+
+      return;
+    }
+
+    try {
+      await feedback.markSent(batch);
+    } catch (error) {
+      // The form has them; at worst they show again at the next Send.
+      logRejected("sendFeedback", String(error));
+    }
+
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+  };
+
+  let feedbackSending = false;
+
+  const sendFeedback = (): void => {
+    // One handoff at a time, so two quick Sends can't put the same notes in two forms.
+    if (feedbackSending) {
+      return;
+    }
+
+    feedbackSending = true;
+    void (async () => {
+      try {
+        await handOffFeedback();
+      } finally {
+        feedbackSending = false;
+      }
+    })();
+  };
+
+  /**
+   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Returns why
+   * it couldn't, or null once it is kept.
+   */
+  const saveFeedback = async (text: string): Promise<string | null> => {
+    const note = text.trim();
+
+    if (note === "") {
+      return "Write a few words to send as feedback.";
+    }
+
+    try {
+      await feedback.add(note.slice(0, 10_000));
+    } catch (error) {
+      logRejected("saveFeedback", String(error));
+
+      return "The feedback could not be saved. Try again.";
+    }
+
+    controller.setStatus({ feedbackCount: feedback.pending().length });
+    toast.send({
+      item: null,
+      title: `Saved as feedback · ${sendFeedbackLabel(feedback.pending().length)}`,
+      tone: "done",
+      type: "notified",
+    });
+
+    return null;
+  };
 
   // Bound once the settings server exists.
   let settingsFocused: () => void = ignore;
@@ -1303,7 +1415,14 @@ const start = async (): Promise<void> => {
   let captureContents: WebContents | null = null;
   const keyMonitor = createKeyMonitor();
 
+  // The Quick Capture page (by seq) the window-link picker now links windows for, while it is open; set with the picker.
+  let pickerCapture: number | null = null;
+  // Whether the picker is up; set once it exists.
+  let pickerVisible: (() => boolean) | null = null;
+
   const captureWindow = createCaptureWindow({
+    // Link Window…'s picker takes the focus from Quick Capture, which waits under it with its draft.
+    heldOpen: () => pickerCapture !== null && pickerVisible?.() === true,
     hasOtherVisibleWindow: () =>
       hasOtherVisibleWindow(captureContents ?? undefined),
     // Only Windows ties the keyboard to the last input.
@@ -1471,7 +1590,7 @@ const start = async (): Promise<void> => {
 
     const id = controller.apply({
       attachments: [attachment],
-      context: null,
+      context: caption.context ?? null,
       sectionId: caption.sectionId,
       text: caption.note,
       type: "addAttached",
@@ -1584,6 +1703,40 @@ const start = async (): Promise<void> => {
 
   let shotSeq = 0;
 
+  // The window in front as the newest screenshot came: its card's source chip, saved with it unless removed.
+  let shotSource: {
+    readonly seq: number;
+    /** The read, which a save made before it ends waits for. */
+    readonly read: Promise<ItemContext | null>;
+    /** What it read, once it has. */
+    context: ItemContext | null;
+    /** The card's last draft, given its source again once the read ends. */
+    draft: {
+      readonly keepSource: boolean | undefined;
+      readonly note: string | undefined;
+      readonly sectionId: SectionId | undefined;
+    } | null;
+  } | null = null;
+
+  /** The source a save of screenshot `seq` keeps, read already: none once its chip was removed, or for an older card. */
+  const shotContextNow = (
+    seq: number,
+    keepSource: boolean | undefined
+  ): ItemContext | null =>
+    keepSource !== false && shotSource?.seq === seq ? shotSource.context : null;
+
+  /** As shotContextNow, once the read of where the screenshot was taken has ended. */
+  const shotContext = async (
+    seq: number,
+    keepSource: boolean | undefined
+  ): Promise<ItemContext | null> => {
+    if (keepSource === false || shotSource?.seq !== seq) {
+      return null;
+    }
+
+    return await shotSource.read;
+  };
+
   // Until when a screenshot taken from Quick Capture is still being saved: its snip, on Windows, is no card.
   let cardsHeldUntil = 0;
 
@@ -1607,6 +1760,23 @@ const start = async (): Promise<void> => {
 
       shotSeq += 1;
 
+      const seq = shotSeq;
+
+      // Read before the card shows, while the app it was taken in is still in front; a macOS file
+      // the floating thumbnail held back may come after the user moved on, and gets no source.
+      const read = shotFromFront(file, Date.now(), process.platform)
+        ? (async () => {
+            const { context } = await frontWindow({
+              chatLookups: settings.current().chatLookups,
+              page: true,
+            });
+
+            return context;
+          })()
+        : Promise.resolve(null);
+
+      shotSource = { context: null, draft: null, read, seq };
+
       const { height, width } = image.getSize();
 
       shotSaves.show({
@@ -1614,10 +1784,34 @@ const start = async (): Promise<void> => {
         image,
         name: file === null ? "Screenshot.png" : path.basename(file),
         png: image.toPNG(),
-        seq: shotSeq,
+        seq,
         token: randomUUID().replaceAll("-", ""),
         widthPx: width,
       });
+
+      void (async () => {
+        const context = await read;
+
+        // A newer screenshot replaced this card meanwhile.
+        if (shotSource?.seq === seq) {
+          shotSource.context = context;
+
+          // A drop on the shelf takes the draft's caption: now with where the screenshot was taken.
+          const { draft } = shotSource;
+
+          if (draft !== null) {
+            shotSaves.draft(seq, {
+              context: shotContextNow(seq, draft.keepSource),
+              note: draft.note,
+              sectionId: draft.sectionId,
+            });
+          }
+
+          if (screenshotCard.view()?.seq === seq) {
+            screenshotCard.update({ source: context });
+          }
+        }
+      })();
 
       const bounds = screenshotCard.bounds();
 
@@ -1751,9 +1945,29 @@ const start = async (): Promise<void> => {
     readonly text: string;
   }
 
+  /** A window linked in Quick Capture, waiting for its note, with the picker's picture of it for the page. */
+  interface LinkedWindow {
+    readonly window: WindowRef;
+    readonly thumbUrl: string;
+  }
+
+  /** Where Quick Capture opened from: the window in front, read as it opened. */
+  interface CaptureOrigin {
+    readonly source: ItemContext | null;
+    /** Its system id, to preselect it in Link Window…'s picker. */
+    readonly frontId: number | null;
+  }
+
+  const NO_ORIGIN: CaptureOrigin = { frontId: null, source: null };
+
   let pendingCapture: {
     readonly seq: number;
     readonly selection: CapturedSelection | null;
+    /** Saved as the note's source unless its chip is removed; the selection's own source when there is one. */
+    readonly source: ItemContext | null;
+    readonly frontId: number | null;
+    /** Windows linked to the note so far, in the order linked. */
+    readonly windows: readonly LinkedWindow[];
     /** Opened from the stash: its Save or Dismiss ends the stash, and its next action replaces it. */
     readonly fromStash: boolean;
     readonly draft: CaptureDraft | undefined;
@@ -1763,7 +1977,11 @@ const start = async (): Promise<void> => {
   let captureSeq = 0;
 
   // The draft an attach, drawing, link or screenshot hid; the next open with no new selection brings it back.
-  let captureStash: CaptureStash<CapturedSelection> | null = null;
+  let captureStash: CaptureStash<
+    CapturedSelection,
+    ItemContext,
+    LinkedWindow
+  > | null = null;
 
   // Screenshots and pasted pictures waiting beside a note, in Quick Capture and in the shelf's note field.
   const captureShots = createPendingShots<NativeImage>();
@@ -1779,6 +1997,19 @@ const start = async (): Promise<void> => {
       return waiting === undefined ? [] : [waiting.attachment];
     });
 
+  /** The linked windows the page still shows, in its order, each with the description typed for it. */
+  const keptWindows = (
+    linked: readonly LinkedWindow[],
+    kept: readonly CaptureWindowChoice[] | undefined
+  ): readonly LinkedWindow[] =>
+    (kept ?? []).flatMap(({ description, id }) => {
+      const found = linked.find(({ window }) => window.id === id);
+
+      return found === undefined
+        ? []
+        : [{ ...found, window: { ...found.window, description } }];
+    });
+
   const captureViewFor = (
     state: NonNullable<typeof pendingCapture>
   ): CaptureView => ({
@@ -1791,12 +2022,21 @@ const start = async (): Promise<void> => {
         : { context: state.selection.context, text: state.selection.text },
     seq: state.seq,
     shortcuts: addMenuShortcuts(),
+    source: state.source,
+    windows: state.windows.map(({ thumbUrl, window }) => ({
+      app: window.app,
+      description: window.description,
+      id: window.id,
+      name: windowName(window),
+      thumbUrl,
+    })),
   });
 
   /** A new selection opens on its own; with none, the stashed draft comes back (and its section with it). */
   const openCapture = (
     selection: CapturedSelection | null,
-    error?: string
+    error?: string,
+    origin: CaptureOrigin = NO_ORIGIN
   ): void => {
     // Nothing new to show: the open capture, with whatever it holds, comes forward instead of an empty one.
     if (
@@ -1816,8 +2056,12 @@ const start = async (): Promise<void> => {
       draft: stash === null ? undefined : stashedDraft(stash),
       error,
       fromStash: stash !== null,
+      frontId: origin.frontId,
       selection: stash?.selection ?? selection,
       seq: captureSeq,
+      // A stashed draft keeps where it was written, or that its chip was removed.
+      source: stash?.source === undefined ? origin.source : stash.source,
+      windows: stash?.windows ?? [],
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
@@ -1837,6 +2081,8 @@ const start = async (): Promise<void> => {
       draft,
       fromStash: pendingCapture.fromStash,
       selection: pendingCapture.selection,
+      source: pendingCapture.source,
+      windows: keptWindows(pendingCapture.windows, draft.windows),
     });
 
     return captureStash !== null && captureStash !== before;
@@ -2125,6 +2371,8 @@ const start = async (): Promise<void> => {
       draft,
       fromStash: asking.fromStash,
       selection: asking.selection,
+      source: asking.source,
+      windows: keptWindows(asking.windows, draft.windows),
     });
 
     // A capture someone opened meanwhile stays; the picture waits in the stash for the next open.
@@ -2181,7 +2429,8 @@ const start = async (): Promise<void> => {
   ): SectionId => {
     const { doc } = controller.view();
 
-    if (section === null || section === undefined) {
+    // Feedback never reaches the shelf; where it can't be kept apart (a screenshot), it lands as a note would.
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return doc.activeSectionId;
     }
 
@@ -2207,7 +2456,7 @@ const start = async (): Promise<void> => {
   const pickedSectionId = (
     section: NoteSection | null | undefined
   ): SectionId | undefined => {
-    if (section === null || section === undefined) {
+    if (section === null || section === undefined || isFeedbackPick(section)) {
       return undefined;
     }
 
@@ -2241,6 +2490,7 @@ const start = async (): Promise<void> => {
    */
   const saveComposed = async ({
     context = null,
+    named = "",
     details,
     shots,
     sectionId,
@@ -2248,6 +2498,8 @@ const start = async (): Promise<void> => {
   }: {
     /** Where the note was written beside: the from-here chip's window, else none. */
     readonly context?: ItemContext | null;
+    /** The item's words when nothing was typed, as a page or window name: kept as written, never read for steps. */
+    readonly named?: string;
     readonly details: CaptureDetails;
     readonly shots: readonly PendingShot<NativeImage>[];
     readonly sectionId: SectionId | undefined;
@@ -2258,7 +2510,7 @@ const start = async (): Promise<void> => {
       needsWords: shots.length === 0,
     });
 
-    const note = typed.text.slice(0, TEXT_MAX);
+    const note = (typed.text === "" ? named : typed.text).slice(0, TEXT_MAX);
     const stored: Attachment[] = [];
 
     for (const shot of shots.slice(0, ATTACHMENTS_MAX)) {
@@ -2325,7 +2577,10 @@ const start = async (): Promise<void> => {
   };
 
   /** Quick Capture says why the selection wasn't read: in the page it shows, keeping what it holds, or opening empty. */
-  const sayInCapture = (said: ReturnType<typeof captureLine>): void => {
+  const sayInCapture = (
+    said: ReturnType<typeof captureLine>,
+    origin?: CaptureOrigin
+  ): void => {
     captureLineSaid = said?.line ?? null;
 
     if (said?.shown === "inPlace") {
@@ -2333,7 +2588,7 @@ const start = async (): Promise<void> => {
       sendCaptureCommand?.({ kind: "say", line: said.line });
       e2eLog("captureSaid", { line: said.line });
     } else {
-      openCapture(null, said?.line);
+      openCapture(null, said?.line, origin);
     }
   };
 
@@ -2398,6 +2653,13 @@ const start = async (): Promise<void> => {
 
       e2eLog("selection", selectionEvent(result));
 
+      /** The window in front, kept as the note's source with or without a selection. */
+      const origin = async (): Promise<CaptureOrigin> => {
+        const read = await front;
+
+        return { frontId: read.id, source: read.context };
+      };
+
       const problem = selectionProblem(result);
 
       // A toast or notice, as the shelf is usually hidden; no banner to go stale in it.
@@ -2440,7 +2702,7 @@ const start = async (): Promise<void> => {
         // Never a dead shortcut: Quick Capture says the selection wasn't read, opening empty or keeping what it holds.
         const said = captureLine(result, captureWindow.isVisible());
 
-        sayInCapture(said);
+        sayInCapture(said, await origin());
 
         return;
       }
@@ -2454,7 +2716,8 @@ const start = async (): Promise<void> => {
       if (result.kind === "none") {
         // Nothing was copied, yet the clipboard may not be back: said now, as Quick Capture opens over a hidden shelf.
         warn(null);
-        openCapture(null);
+        // Nothing selected: the note still keeps the page or window it was written beside.
+        openCapture(null, undefined, await origin());
 
         return;
       }
@@ -2468,7 +2731,7 @@ const start = async (): Promise<void> => {
       // Quick Capture saves it later: with the shelf hidden, a clipboard problem is told now, not left in the banner.
       warn(null);
 
-      const { context } = await front;
+      const tapOrigin = await origin();
 
       if (!(await stashOpenDraft())) {
         // The open capture keeps its draft; it comes forward instead of being replaced.
@@ -2477,11 +2740,15 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      openCapture({
-        context,
-        html: result.html,
-        text: result.text,
-      });
+      openCapture(
+        {
+          context: tapOrigin.source,
+          html: result.html,
+          text: result.text,
+        },
+        undefined,
+        tapOrigin
+      );
     } finally {
       capturingSelection = false;
     }
@@ -2773,12 +3040,15 @@ const start = async (): Promise<void> => {
       tutorial.complete(SHELF_TASK_IDS.checkOrCopy);
 
       // Checked off as the items are now: one checked off while the copy waited stays checked. Archived items stay untouched.
+      const completed: ItemId[] = [];
+
       if (settings.current().markDoneOnCopy) {
         for (const id of ids) {
           const item = controller.item(id);
 
           if (item !== undefined && !isArchived(item) && !item.done) {
             controller.apply({ id, type: "toggleDone" });
+            completed.push(id);
           }
         }
       }
@@ -2800,6 +3070,8 @@ const start = async (): Promise<void> => {
               via: first.via,
             }
       );
+
+      return completed;
     },
     staging: {
       open: clipboardStaging.open,
@@ -2826,7 +3098,16 @@ const start = async (): Promise<void> => {
 
   // The window-link picker: New Window Link… makes a note, Link Window… adds to an item.
   const picker = createPickerWindow({
-    handOff: focusShelf,
+    // Back to Quick Capture when the picker linked windows for it, else to the shelf.
+    handOff: () => {
+      if (pickerCapture !== null && pendingCapture?.seq === pickerCapture) {
+        captureWindow.focus();
+
+        return captureWindow.isVisible();
+      }
+
+      return focusShelf();
+    },
     preload: preloadPath("picker"),
     url: pageUrl("picker"),
   });
@@ -2840,7 +3121,12 @@ const start = async (): Promise<void> => {
     writeAttachment: store.writeAttachment,
   });
 
+  pickerVisible = () => picker.isVisible();
+
   let pickerTarget: ItemId | null = null;
+
+  // The window in front when Quick Capture opened, listed first and picked to start with.
+  let pickerFront: number | null = null;
 
   let pickerView: PickerView = {
     linking: false,
@@ -2869,7 +3155,7 @@ const start = async (): Promise<void> => {
     setPickerView({ state: { kind: "loading" } });
 
     try {
-      const candidates = await linker.list();
+      const candidates = await linker.list(pickerFront);
 
       // A newer opening started over meanwhile.
       if (pickerView.seq === seq) {
@@ -2885,18 +3171,30 @@ const start = async (): Promise<void> => {
     }
   };
 
-  const openPicker = (target: ItemId | null): void => {
+  /** `capture`: Link Window… in Quick Capture, whose page (by seq) the windows join. */
+  const openPicker = (
+    target: ItemId | null,
+    capture?: { readonly seq: number; readonly frontId: number | null }
+  ): void => {
     const item = target === null ? undefined : controller.item(target);
 
     pickerTarget = item === undefined ? null : item.id;
+    pickerCapture = capture?.seq ?? null;
+    pickerFront = capture?.frontId ?? null;
+
+    let pickerFor: PickerView["target"] = { kind: "new" };
+
+    if (capture !== undefined) {
+      pickerFor = { kind: "capture" };
+    } else if (item !== undefined) {
+      pickerFor = { kind: "item", label: excerpt(itemText(item)) };
+    }
+
     setPickerView({
       linking: false,
       seq: pickerView.seq + 1,
       state: { kind: "loading" },
-      target:
-        item === undefined
-          ? { kind: "new" }
-          : { kind: "item", label: excerpt(itemText(item)) },
+      target: pickerFor,
     });
     picker.open();
     void listWindows();
@@ -2907,8 +3205,18 @@ const start = async (): Promise<void> => {
   ): Promise<ActionResult> => {
     setPickerView({ linking: true });
 
+    // What this Link is for, as the picker was opened: a Cancel or a newer opening meanwhile leaves the result unused.
+    const opening = pickerView.seq;
+    const forCapture = pickerCapture;
+    const forItem = pickerTarget;
+
     try {
-      const windows = await linker.capture(ids);
+      const captured = await linker.capture(ids);
+      const windows = captured.map(({ window }) => window);
+
+      if (pickerView.seq !== opening || !picker.isVisible()) {
+        return { message: "", ok: false };
+      }
 
       if (windows.length === 0) {
         setPickerView({ linking: false });
@@ -2919,8 +3227,57 @@ const start = async (): Promise<void> => {
         };
       }
 
-      const target =
-        pickerTarget === null ? undefined : controller.item(pickerTarget);
+      const target = forItem === null ? undefined : controller.item(forItem);
+
+      if (forCapture !== null) {
+        const capture = pendingCapture;
+
+        if (capture?.seq !== forCapture) {
+          picker.close();
+
+          return {
+            message: "Quick Capture closed meanwhile.",
+            ok: false,
+          };
+        }
+
+        // Each with the picker's own picture of it, for the row under the note.
+        const thumbs = new Map(
+          pickerView.state.kind === "ready"
+            ? pickerView.state.candidates.map((each) => [each.id, each.thumb])
+            : []
+        );
+
+        const room = WINDOWS_MAX - capture.windows.length;
+
+        if (captured.length > room) {
+          setPickerView({ linking: false });
+
+          return {
+            message:
+              room <= 0
+                ? `A note links at most ${WINDOWS_MAX} windows.`
+                : `A note links at most ${WINDOWS_MAX} windows: pick ${room} or fewer.`,
+            ok: false,
+          };
+        }
+
+        pendingCapture = {
+          ...capture,
+          windows: [
+            ...capture.windows,
+            ...captured.map(({ candidate, window }) => ({
+              thumbUrl: thumbs.get(candidate) ?? "",
+              window,
+            })),
+          ],
+        };
+        captureWindow.update(captureViewFor(pendingCapture));
+        picker.close();
+        tutorial.complete(SHELF_TASK_IDS.windowLink);
+
+        return { ok: true };
+      }
 
       picker.close();
 
@@ -2961,6 +3318,11 @@ const start = async (): Promise<void> => {
 
       return { ok: true };
     } catch (error) {
+      // A newer opening's Link may be running: only this opening's picker is told.
+      if (pickerView.seq !== opening || !picker.isVisible()) {
+        return { message: "", ok: false };
+      }
+
       setPickerView({ linking: false });
 
       return {
@@ -3008,6 +3370,20 @@ const start = async (): Promise<void> => {
     shelf.setFloatOnTop(on);
     controller.setStatus({ floatOnTop: on });
   };
+
+  /** Snap Back Beside Window: the shelf the user dragged docks beside the last window in front of it, other than Inset's own. */
+  const snapBack = (): void => {
+    shelf.snapBack(lastTarget);
+  };
+
+  // The shelf's ⋯ and the Window menu offer Snap Back Beside Window once it is dragged; the next launch opens it there too.
+  shelf.onHeldChanged((place) => {
+    if (controller.view().status.heldInPlace !== (place !== null)) {
+      controller.setStatus({ heldInPlace: place !== null });
+    }
+
+    shelfPlace.save(place).catch(ignore);
+  });
 
   /**
    * Shows the shelf with the saved image, where it is when it shows already;
@@ -3089,6 +3465,9 @@ const start = async (): Promise<void> => {
     show: (copied, saving) => {
       void showSaved(copied, saving);
     },
+    checkedOff: (ids) => {
+      emitCheckedOff(ids);
+    },
     store,
     // A new drawing attached to an item.
     newAttachmentId: () => AttachmentIdSchema.parse(randomUUID()),
@@ -3123,7 +3502,12 @@ const start = async (): Promise<void> => {
 
       return NATIVE_ANSWERS[response] ?? "cancel";
     },
-    flush: controller.flush,
+    // The shelf's place goes to disk before the quit too, so a Snap Back just chosen holds on the next launch.
+    flush: async () => {
+      await shelfPlace.settled();
+
+      return await controller.flush();
+    },
     pageDrafts: pageSettle.drafts,
     prompt: (quitPrompt) => {
       controller.setStatus({ quitPrompt });
@@ -3835,8 +4219,11 @@ const start = async (): Promise<void> => {
       copyList: copies.copyList,
       copySource: copies.copySource,
       copyWithLink: copies.copyWithLink,
+      // An item deleted since the shelf asked links nothing: the picker would offer a new link instead.
       linkWindows: (id) => {
-        openPicker(id);
+        if (controller.item(id) !== undefined) {
+          openPicker(id);
+        }
       },
       newWindowLink: () => {
         openPicker(null);
@@ -3919,7 +4306,20 @@ const start = async (): Promise<void> => {
         steps,
         text,
       }): Promise<NoteResult> => {
+        if (isFeedbackPick(section)) {
+          if (waiting.length > 0) {
+            return { message: PICTURES_NOT_FEEDBACK, ok: false };
+          }
+
+          const problem = await saveFeedback(text);
+
+          return problem === null
+            ? { feedback: true, ok: true }
+            : { message: problem, ok: false };
+        }
+
         const shots = shelfShots.take(waiting);
+
         const sectionId = noteSectionId(section);
 
         const id = await saveComposed({
@@ -3951,6 +4351,7 @@ const start = async (): Promise<void> => {
         void pasteImage(bytes);
       },
       setFloatOnTop,
+      snapBack,
       showMeAround: () => {
         tutorial.showMeAround();
       },
@@ -3959,6 +4360,9 @@ const start = async (): Promise<void> => {
       },
       openChangelog: () => {
         changelogWindow.open();
+      },
+      sendFeedback: () => {
+        sendFeedback();
       },
       tutorial: (action) => {
         tutorial.act(HOME_PAGE, action);
@@ -4021,9 +4425,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      addToShelf: ({ note, section, seq }) => {
+      addToShelf: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
+            context: await shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4033,9 +4438,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      annotate: ({ note, section, seq }) => {
+      annotate: ({ keepSource, note, section, seq }) => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
+            context: await shotContext(seq, keepSource),
             note,
             sectionId: noteSectionId(section),
           });
@@ -4106,8 +4512,18 @@ const start = async (): Promise<void> => {
           shotSaves.done(current);
         }
       },
-      draft: ({ note, section, seq }) => {
-        shotSaves.draft(seq, { note, sectionId: pickedSectionId(section) });
+      draft: ({ keepSource, note, section, seq }) => {
+        const sectionId = pickedSectionId(section);
+
+        if (shotSource?.seq === seq) {
+          shotSource.draft = { keepSource, note, sectionId };
+        }
+
+        shotSaves.draft(seq, {
+          context: shotContextNow(seq, keepSource),
+          note,
+          sectionId,
+        });
       },
       getTutorial: () => tutorial.view("screenshot"),
       getView: () => screenshotCard.view(),
@@ -4163,9 +4579,10 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      startDrag: ({ note, section, seq }) => {
+      startDrag: ({ keepSource, note, section, seq }) => {
         // A copy of the drag's own: dropped back on the shelf, it goes the card's way, with the composer's caption.
         const drag = shotDrop.drag(seq, {
+          context: shotContextNow(seq, keepSource),
           note,
           sectionId: pickedSectionId(section),
         });
@@ -4234,26 +4651,134 @@ const start = async (): Promise<void> => {
     }
   };
 
-  const submitCapture = async ({
-    attachments: waiting = [],
-    description,
-    due,
-    keepBullets,
-    keepSelection,
+  /** The windows linked in Quick Capture, at the end of the new item's list. */
+  const attachLinked = (
+    id: ItemId | null,
+    linked: readonly WindowRef[]
+  ): void => {
+    if (id !== null && linked.length > 0) {
+      controller.apply({ id, type: "attachWindows", windows: [...linked] });
+    }
+  };
+
+  /** Quick Capture's note without a kept selection: what was typed, with its source, windows and pictures. */
+  const saveTypedCapture = async ({
+    details,
+    linked,
     section,
-    seq,
-    steps,
+    source,
     text,
-  }: CaptureDetails & {
+    waiting,
+  }: {
+    readonly details: CaptureDetails;
+    readonly linked: readonly WindowRef[];
+    readonly section: NoteSection | null;
+    readonly source: ItemContext | null;
+    readonly text: string;
+    readonly waiting: readonly string[];
+  }): Promise<CaptureSubmitResult> => {
+    // Words are saved as typed: "# Name" is a note like any other. With none, a note with
+    // windows or a source is named after them; with pictures it needs no words.
+    const typed = text.trim();
+    const note = captureText(typed, source, linked);
+
+    if (note === "" && waiting.length === 0) {
+      return { message: "", ok: false };
+    }
+
+    const shots = captureShots.take(waiting);
+
+    if (note === "" && shots.length === 0) {
+      return { message: "Those pictures are no longer here.", ok: false };
+    }
+
+    endCapture();
+    captureWindow.hide({ returnFocus: true });
+
+    const sectionId = noteSectionId(section);
+
+    const id = await saveComposed({
+      context: source,
+      details,
+      sectionId,
+      shots,
+      named: shots.length > 0 || typed !== "" ? "" : note,
+      // Pictures alone keep no words: the entry reads as the picture.
+      text: typed,
+    });
+
+    attachLinked(id, linked);
+    showAdded(id, sectionId);
+
+    return { ok: true };
+  };
+
+  /** "#feedback" in Quick Capture: the typed words, or else the selection, wait for Send Feedback…; nothing reaches the shelf. */
+  const submitCaptureFeedback = async ({
+    attachments: waiting = [],
+    keepSelection,
+    seq,
+    text,
+  }: {
     readonly attachments?: readonly string[];
     readonly keepSelection: boolean;
-    readonly section: NoteSection | null;
     readonly seq: number;
     readonly text: string;
   }): Promise<CaptureSubmitResult> => {
     if (pendingCapture?.seq !== seq) {
       return { message: "This capture is no longer active.", ok: false };
     }
+
+    const selection = pendingCapture.selection?.text ?? "";
+    const words = text.trim() === "" && keepSelection ? selection : text;
+
+    if (waiting.length > 0) {
+      return { message: PICTURES_NOT_FEEDBACK, ok: false };
+    }
+
+    const problem = await saveFeedback(words);
+
+    if (problem !== null) {
+      return { message: problem, ok: false };
+    }
+
+    // A new capture may have opened while this one was saving; leave that one be.
+    if (pendingCapture?.seq === seq) {
+      endCapture();
+      captureWindow.hide({ returnFocus: true });
+    }
+
+    return { ok: true };
+  };
+
+  const submitCapture = async ({
+    attachments: waiting = [],
+    description,
+    due,
+    keepBullets,
+    keepSelection,
+    keepSource = true,
+    section,
+    seq,
+    steps,
+    text,
+    windows: keptIds,
+  }: CaptureDetails & {
+    readonly attachments?: readonly string[];
+    readonly keepSelection: boolean;
+    readonly keepSource?: boolean | undefined;
+    readonly section: NoteSection | null;
+    readonly seq: number;
+    readonly text: string;
+    readonly windows?: readonly CaptureWindowChoice[] | undefined;
+  }): Promise<CaptureSubmitResult> => {
+    if (pendingCapture?.seq !== seq) {
+      return { message: "This capture is no longer active.", ok: false };
+    }
+
+    const linked = keptWindows(pendingCapture.windows, keptIds).map(
+      ({ window }) => window
+    );
 
     if (pendingCapture.selection !== null && keepSelection) {
       const { selection } = pendingCapture;
@@ -4267,7 +4792,8 @@ const start = async (): Promise<void> => {
       );
 
       const id = controller.apply({
-        context: selection.context,
+        // The chip's ✕ saves the selection without where it came from, also when it was removed before a screenshot.
+        context: keepSource ? pendingCapture.source : null,
         description: mergeDescription(typed.text, description ?? ""),
         html: selection.html,
         sectionId,
@@ -4275,6 +4801,8 @@ const start = async (): Promise<void> => {
         type: "addText",
         via: "selection",
       });
+
+      attachLinked(id, linked);
 
       // The explicit Description already went into the merged one.
       if (id !== null) {
@@ -4325,34 +4853,14 @@ const start = async (): Promise<void> => {
       return { ok: true };
     }
 
-    // Words are saved as typed: "# Name" is a note like any other.
-    const note = text.trim();
-
-    if (note === "" && waiting.length === 0) {
-      return { message: "", ok: false };
-    }
-
-    const shots = captureShots.take(waiting);
-
-    if (note === "" && shots.length === 0) {
-      return { message: "Those pictures are no longer here.", ok: false };
-    }
-
-    endCapture();
-    captureWindow.hide({ returnFocus: true });
-
-    const sectionId = noteSectionId(section);
-
-    const id = await saveComposed({
+    return await saveTypedCapture({
       details: { description, due, keepBullets, steps },
-      sectionId,
-      shots,
-      text: note,
+      linked,
+      section,
+      source: keepSource ? pendingCapture.source : null,
+      text,
+      waiting,
     });
-
-    showAdded(id, sectionId);
-
-    return { ok: true };
   };
 
   /** Sends a menu choice to the shelf, showing it first, since it acts on the shelf's own state. */
@@ -4411,12 +4919,15 @@ const start = async (): Promise<void> => {
           newDrawing();
         }
       },
+      // Link Window…: the picker opens over Quick Capture, which keeps its draft; the windows join this note.
       newWindowLink: ({ draft, seq }) => {
         if (pendingCapture?.seq === seq) {
-          stashDraft(draft);
-          pendingCapture = null;
-          captureWindow.hide({ returnFocus: false });
-          openPicker(null);
+          // Windows removed in the page free their places before more are picked.
+          pendingCapture = {
+            ...pendingCapture,
+            windows: keptWindows(pendingCapture.windows, draft.windows),
+          };
+          openPicker(null, { frontId: pendingCapture.frontId, seq });
         }
       },
       openShelf: ({ draft, seq }) => {
@@ -4429,7 +4940,12 @@ const start = async (): Promise<void> => {
           (draft.details !== null && hasDetails(draft.details)) ||
           (draft.attachments ?? []).length > 0 ||
           (draft.section ?? null) !== null ||
-          (draft.keepSelection && pendingCapture.selection !== null)
+          (draft.windows ?? []).length > 0 ||
+          (draft.keepSelection && pendingCapture.selection !== null) ||
+          // Words written beside a kept source stay with it: the shelf's note field would save them without.
+          (draft.keepSource !== false &&
+            pendingCapture.source !== null &&
+            draft.text.trim() !== "")
         ) {
           void showShelf();
 
@@ -4509,7 +5025,10 @@ const start = async (): Promise<void> => {
 
         return await shootIntoCapture(draft);
       },
-      submit: submitCapture,
+      submit: async (submission) =>
+        isFeedbackPick(submission.section)
+          ? await submitCaptureFeedback(submission)
+          : await submitCapture(submission),
     },
     {
       appOrigin: appOrigin(),
@@ -4634,6 +5153,10 @@ const start = async (): Promise<void> => {
     shelfServer.emit("view", pageView());
   };
 
+  emitCheckedOff = (ids) => {
+    shelfServer.emit("checkedOff", ids);
+  };
+
   notify = (message, given, show) => {
     const tone = given ?? "done";
     const via = shelf.isVisible() ? "shelf" : "toast";
@@ -4676,6 +5199,8 @@ const start = async (): Promise<void> => {
           item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
+      status.heldInPlace,
+      status.feedbackCount,
       updater.state(),
       currentShortcuts(),
       archiveWindow.isFocused(),
@@ -4693,7 +5218,9 @@ const start = async (): Promise<void> => {
           {
             archiveFocused: archiveWindow.isFocused(),
             doc,
+            feedbackCount: status.feedbackCount,
             floatOnTop: status.floatOnTop,
+            heldInPlace: status.heldInPlace,
             keys: currentShortcuts(),
             update: updater.state(),
             setUpPermissions: isMac,
@@ -4764,6 +5291,9 @@ const start = async (): Promise<void> => {
               } else {
                 void commandShelf({ kind: "find" });
               }
+            },
+            commandPalette: () => {
+              void commandShelf({ kind: "palette" });
             },
             selectAll: () => {
               if (shelf.isFocused()) {
@@ -4844,10 +5374,14 @@ const start = async (): Promise<void> => {
               void commandShelf({ kind: "newSection" });
             },
             openHelp,
+            sendFeedback: () => {
+              sendFeedback();
+            },
             selectSection: (id) => {
               controller.apply({ id, type: "selectSection" });
             },
             setFloatOnTop,
+            snapBack,
             openArchive: () => {
               openArchive();
             },
@@ -5140,6 +5674,11 @@ const start = async (): Promise<void> => {
         break;
       }
 
+      case "sendFeedback": {
+        sendFeedback();
+        break;
+      }
+
       case "openArchive": {
         openArchive();
         break;
@@ -5199,6 +5738,7 @@ const start = async (): Promise<void> => {
               ? null
               : currentShortcuts().toggleShelf,
           },
+          feedbackCount: controller.view().status.feedbackCount,
           update: updater.state(),
           version: app.getVersion(),
         }),

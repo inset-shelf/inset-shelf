@@ -25,6 +25,7 @@ import {
 import { screenshotBridge } from "@/shared/bridge";
 import { tooltipText } from "@/shared/clamp";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
+import { useSourceChip } from "@/shared/source-chip";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import { coach } from "@/tutorial/anchors";
@@ -328,6 +329,17 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
+
+  // Where the screenshot was taken, as the same chip Quick Capture shows.
+  const sourceChip = useSourceChip({
+    keepAtFirst: true,
+    onRemoved: () => {
+      fieldRef.current?.focus();
+    },
+    source: view.source,
+  });
+
+  const keepSource = sourceChip.keep;
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
   const worded = text.trim() !== "";
@@ -349,8 +361,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const draft = cardCaption(text);
 
   useEffect(() => {
-    api.draft({ note: draft, section: noteSection, seq });
-  }, [draft, noteSection, seq]);
+    api.draft({ keepSource, note: draft, section: noteSection, seq });
+  }, [draft, keepSource, noteSection, seq]);
 
   useEffect(() => {
     const onFocus = (): void => {
@@ -377,6 +389,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const addToShelf = (note: string = text): void => {
     if (!saving && !locked) {
       api.addToShelf({
+        keepSource,
         note: cardCaption(note),
         section: noteSection,
         seq,
@@ -421,6 +434,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           autoFocus
           canSubmitEmpty
           className="flex min-h-0 flex-1 flex-col"
+          underField={sourceChip.chip}
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
           footerHint={locked ? NO_CAPTION : undefined}
@@ -515,6 +529,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({
+                keepSource,
                 note: cardCaption(text),
                 section: noteSection,
                 seq,
@@ -571,6 +586,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               off={sole ? ANNOTATE_OFF : undefined}
               onClick={() => {
                 api.annotate({
+                  keepSource,
                   note: cardCaption(text),
                   section: noteSection,
                   seq,
