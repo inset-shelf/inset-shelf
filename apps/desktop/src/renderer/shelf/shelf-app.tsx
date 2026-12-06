@@ -2989,7 +2989,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           </ShelfMenu>
           <HeaderButton
             icon={Cancel01Icon}
-            keys={<HideShelfKeys esc />}
+            keys={<HideShelfKeys esc={picks.length === 0} />}
             label="Hide Shelf"
             onClick={() => {
               hideShelf();

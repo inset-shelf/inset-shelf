@@ -11,6 +11,7 @@ import type { ShortcutMap } from "@shared/keybindings";
 import {
   COLOR_NAMES,
   itemMenu,
+  isBarePress,
   menuChoiceForKey,
   pickedMenu,
   sectionMenu,
@@ -459,7 +460,10 @@ const MenuContent = ({
       return;
     }
 
-    if (event.key === "ArrowLeft" && page !== null) {
+    // Only a bare arrow turns the page: one held with a modifier may be a shortcut an entry shows, such as Move to Next Section.
+    const bare = isBarePress(event);
+
+    if (event.key === "ArrowLeft" && bare && page !== null) {
       event.preventDefault();
       event.stopPropagation();
       setPage(null);
@@ -476,6 +480,7 @@ const MenuContent = ({
 
     if (
       event.key === "ArrowRight" &&
+      bare &&
       (page?.kind === "group" || highlighted !== undefined)
     ) {
       event.preventDefault();

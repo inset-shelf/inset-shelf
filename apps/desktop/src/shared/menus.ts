@@ -788,6 +788,10 @@ export const menuChoiceForKey = (
   );
 };
 
+/** A key pressed with no modifier held, as the arrows that move through a menu are. */
+export const isBarePress = (press: MenuKeyPress): boolean =>
+  !press.metaKey && !press.ctrlKey && !press.altKey && !press.shiftKey;
+
 const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift", "AltGraph"]);
 
 /**
