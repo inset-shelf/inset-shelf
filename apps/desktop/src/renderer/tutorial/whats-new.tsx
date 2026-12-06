@@ -29,11 +29,12 @@ const BADGE_ATTRIBUTE = "data-whats-new";
 
 /**
  * What's new after an update: a quiet badge that opens the changes of every
- * release since the one last seen, as one list, newest first. New features
- * and improvements lead, at most five of them, with the rest a click away in
- * the Changelog; fixes and security changes fold away under them. Show Me
- * spotlights the new controls. The badge goes once the changes were opened
- * and closed, or handed off to the changelog, until the next update.
+ * release since the one last seen, as one list, newest first, each change by
+ * its title alone with its text a click away. New features and improvements
+ * lead, at most five of them, with the rest a click away in the Changelog;
+ * fixes and security changes fold away under them. Show Me spotlights the new
+ * controls. The badge goes once the changes were opened and closed, or handed
+ * off to the changelog, until the next update.
  */
 export const WhatsNewBadge = ({
   act,
