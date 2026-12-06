@@ -1093,7 +1093,7 @@ const EXAMPLE_DOC = {
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
-/** What's new as src/main/shelf-whats-new.ts writes it for a Mac, and an older release under it. */
+/** What's new as src/main/changelog.ts writes it for a Mac, and an older release under it. */
 const WHATS_NEW_RELEASES = [
   {
     changes: [
@@ -1304,12 +1304,16 @@ const shows = async (
     ? null
     : `no ${role} “${String(name)}”`;
 
-/** What's new and the Changelog with ASKED_RELEASES: this person's changes lead, both of them, with their notes. */
-const askedProblem = async (page: Page, alsoShown: string) =>
+/**
+ * What's new and the Changelog with ASKED_RELEASES: this person's changes
+ * lead, both of them, with their notes. `scope` holds the change sections: the
+ * shelf card's one list, or the Changelog's 0.6.0 release.
+ */
+const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
   await firstProblem(page, [
     async (on) => {
       const first = await on
-        .locator("[aria-label='Version 0.6.0'] section")
+        .locator(`${scope} section`)
         .first()
         .getAttribute("aria-label");
 
@@ -24978,11 +24982,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf" as const,
   })),
   {
-    // Releases skipped: each one under its version, newest first.
+    // Releases skipped: one list for all of them, the range in the header.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "Version 0.2.0"),
-        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "· 0.1.22–0.2.0"),
+        async (on) =>
+          (await on.getByText("Version 0.2.0").count()) === 0
+            ? null
+            : "skipped releases must share one list, without a heading each",
       ]),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
@@ -24994,7 +25001,8 @@ const SCENES: readonly Scene[] = [
   },
   {
     // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
-    check: async (page) => await askedProblem(page, "Also 1 fix"),
+    check: async (page) =>
+      await askedProblem(page, "[data-coach='whats-new']", "Also 1 fix"),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
       view: shelfView(EXAMPLE_DOC),
@@ -27029,7 +27037,11 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) =>
-      await askedProblem(page, "Second display screenshots"),
+      await askedProblem(
+        page,
+        "[aria-label='Version 0.6.0']",
+        "Second display screenshots"
+      ),
     data: {
       view: {
         current: "0.6.0",
