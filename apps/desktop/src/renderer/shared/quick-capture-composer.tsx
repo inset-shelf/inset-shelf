@@ -430,7 +430,7 @@ const KeysForScreenReader = () => (
   </span>
 );
 
-/** Save, with its key in its tooltip as the app's icon buttons have theirs, and any words the panel must say beside it. */
+/** Save, with its key on it, and any words the panel must say beside it. */
 const PanelFooter = ({
   canSubmit,
   hint,
@@ -455,26 +455,20 @@ const PanelFooter = ({
       <KeysForScreenReader />
     </span>
     {submitShown ? (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            disabled={!canSubmit}
-            onClick={() => {
-              if (canSubmit) {
-                onSubmit();
-              }
-            }}
-            size="xs"
-            type="button"
-          >
-            {label}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {label}
-          <Kbd>↩</Kbd>
-        </TooltipContent>
-      </Tooltip>
+      // Its key on the button itself, as the window picker's Link button carries its own.
+      <Button
+        disabled={!canSubmit}
+        onClick={() => {
+          if (canSubmit) {
+            onSubmit();
+          }
+        }}
+        size="sm"
+        type="button"
+      >
+        {label}
+        <Kbd className="ml-0.5">↩</Kbd>
+      </Button>
     ) : null}
   </div>
 );

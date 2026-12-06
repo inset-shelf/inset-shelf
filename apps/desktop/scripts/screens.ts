@@ -8629,7 +8629,7 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await drawStroke(page, 160);
-        await page.getByRole("button", { exact: true, name: "Save" }).click();
+        await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
         await page.getByRole("alert").waitFor();
       },
       data: {
@@ -13447,7 +13447,7 @@ const captureRules =
       const saveOk =
         saves === "card"
           ? filled.length === 0
-          : filled.length === 1 && filled[0]?.words === "Save";
+          : filled.length === 1 && filled[0]?.words.startsWith("Save");
 
       if (!saveOk) {
         return `Save must be the one filled button: ${JSON.stringify(filled)}`;
@@ -13514,9 +13514,7 @@ const cardAtRest = async (page: Page): Promise<string | null> => {
     .getByRole("textbox", { name: "Caption for screenshot" })
     .count();
 
-  const saves = await page
-    .getByRole("button", { exact: true, name: "Save" })
-    .count();
+  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
 
   const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
 
@@ -13531,9 +13529,7 @@ const cardWriting = async (page: Page): Promise<string | null> => {
     .getByRole("textbox", { name: "Caption for screenshot" })
     .count();
 
-  const saves = await page
-    .getByRole("button", { exact: true, name: "Save" })
-    .count();
+  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
 
   const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
 
@@ -13667,7 +13663,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
     act: async (page) => {
       await openAdd(page);
       await page.getByRole("menuitem", { name: "Leave Out Source" }).click();
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
       const shown = await page.getByText("Inset Shelf - Claude Code").count();
@@ -26487,7 +26483,7 @@ const SCENES: readonly Scene[] = [
       const retry = await calls(page);
 
       // The user's own Save is not one a cancelled quit can stop.
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForTimeout(200);
       const both = await calls(page);
 
@@ -26560,7 +26556,7 @@ const SCENES: readonly Scene[] = [
       await page
         .getByRole("textbox", { exact: true, name: "Text" })
         .fill("Saving these words");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
       const locked = await lockedPageCheck(page);
@@ -26573,7 +26569,7 @@ const SCENES: readonly Scene[] = [
       await page.waitForTimeout(200);
 
       const saveEnabled = await page
-        .getByRole("button", { exact: true, name: "Save" })
+        .getByRole("button", { name: /^Save ?↩?$/u })
         .isEnabled();
 
       return saveEnabled ? null : "Save stayed disabled once the save ended";
@@ -26926,7 +26922,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("Enter");
       await keepSavedPng(page);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForFunction("globalThis.__png !== undefined");
 
       const saved = PngSchema.parse(await page.evaluate("globalThis.__png"));
@@ -27081,7 +27077,7 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("End");
       await page.keyboard.type(" first");
       await page.keyboard.press("Enter");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [box, text] = KEPT;
@@ -27122,7 +27118,7 @@ const SCENES: readonly Scene[] = [
       // Inside the box, so moving the pin later doesn't change the picture's frame.
       await page.keyboard.press("p");
       await clickCanvas(page, 300, 300);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [pin] = kept.pins;
@@ -27168,7 +27164,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("1");
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const second = await takeKept(page);
 
@@ -27362,7 +27358,7 @@ const SCENES: readonly Scene[] = [
 
       const saved = await savedSwatches(page);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 
@@ -27673,7 +27669,7 @@ const SCENES: readonly Scene[] = [
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
       const edge = await inkDown(page, 320, 190, 210);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 

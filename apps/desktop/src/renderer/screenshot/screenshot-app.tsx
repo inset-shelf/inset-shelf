@@ -323,6 +323,13 @@ const SaveBar = ({
  * the screenshot on its item never closes the card over them: it stays, and
  * says the screenshot is saved without them.
  */
+/** While the note is open, Return in it adds the card to the shelf: the key shows on that button. */
+const ReturnKey = ({ shown }: { readonly shown: boolean }) =>
+  // The pill is white in both themes: the key takes its ink, not the theme's.
+  shown ? (
+    <Kbd className="h-4 min-w-4 bg-current/10 px-0.5 text-inherit">↩</Kbd>
+  ) : null;
+
 /** Where the screenshot was taken, above the note, in the line the shelf's rows say it in. */
 const CardSource = ({
   source,
@@ -554,6 +561,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 variant="overlay"
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
+                <ReturnKey shown={writing && pill.item === null} />
               </Button>
               <WriteButton
                 keys={view.keys}
