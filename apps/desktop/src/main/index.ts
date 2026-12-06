@@ -3741,7 +3741,7 @@ const start = async (): Promise<void> => {
 
       return {
         drawing: drawingMarks(drawing.isDirty(), marks.onShelf),
-        drawingError: marks.error,
+        drawingError: currentShotEdit() === null ? marks.error : shotQuitError,
         readOnly: status.readOnly,
         saveError: status.saveError,
         unsaved: controller.unsaved(),
@@ -3941,14 +3941,30 @@ const start = async (): Promise<void> => {
     onboardingServer.emit("setup", setup.view());
   };
 
-  /** The waiting picture the drawing window shows, as taken, while it is still the window's opening. */
+  /**
+   * The waiting picture the drawing window works on, while the window's
+   * opening is still the one that showed it. Another opening (New Drawing,
+   * Annotate on the shelf) replacing a clean one lets go of it: its saves
+   * and its close are its own, and the draft waits for Quick Capture's next
+   * open.
+   */
+  const currentShotEdit = (): { readonly id: string } | null => {
+    if (editingShot !== null && drawing.view()?.seq !== editingShot.seq) {
+      editingShot = null;
+    }
+
+    return editingShot;
+  };
+
+  // Why the last save of a waiting picture during a held quit didn't keep it, for the quit's prompt.
+  let shotQuitError: string | null = null;
+
+  /** The waiting picture the drawing window shows, as taken. */
   const shotInDrawing = (): {
     readonly image: Uint8Array;
   } | null => {
-    const shot =
-      editingShot === null || drawing.view()?.seq !== editingShot.seq
-        ? undefined
-        : captureShots.get(editingShot.id);
+    const editing = currentShotEdit();
+    const shot = editing === null ? undefined : captureShots.get(editing.id);
 
     return shot === undefined ? null : { image: shotBase(shot).toPNG() };
   };
@@ -3975,6 +3991,16 @@ const start = async (): Promise<void> => {
     readonly marks: readonly StrokeMark[];
     readonly pins: readonly Pin[];
   }): Promise<ActionResult> => {
+    // Quick Capture's draft and its pictures live only while Inset runs: a quit can't keep the marks, so Retry says so.
+    if (input.forQuit) {
+      shotQuitError =
+        "The picture waits in Quick Capture, which isn’t kept when Inset quits. Cancel the quit, save the drawing, then save the note.";
+
+      return { message: shotQuitError, ok: false };
+    }
+
+    shotQuitError = null;
+
     const shot =
       editingShot === null ? undefined : captureShots.get(editingShot.id);
 
@@ -4040,17 +4066,19 @@ const start = async (): Promise<void> => {
               )
               .toPNG();
 
-      await gate.copyOwn({
+      const copied = await gate.copyOwn({
         "image/png": new Blob([png], { type: "image/png" }),
       });
+
+      // The marks are kept either way; only the copy failed, and the notice says so.
+      if (!copied.ok && "message" in copied) {
+        notify(copied.message, "failed");
+      }
     }
 
-    // A held quit's save keeps the window as it is: the quit decides what happens next.
-    if (!input.forQuit) {
-      editingShot = null;
-      drawing.close();
-      backToCapture();
-    }
+    editingShot = null;
+    drawing.close();
+    backToCapture();
 
     return { ok: true };
   };
@@ -4080,8 +4108,12 @@ const start = async (): Promise<void> => {
       },
       save: async (drawn) => {
         // A picture waiting in Quick Capture takes the marks itself; nothing reaches the shelf until the note is saved.
-        if (editingShot !== null) {
-          return await saveShotEdit(drawn);
+        if (currentShotEdit() !== null) {
+          try {
+            return await saveShotEdit(drawn);
+          } finally {
+            drawing.saveEnded();
+          }
         }
 
         const result = await drawingSaves.save(drawn);
@@ -4746,7 +4778,7 @@ const start = async (): Promise<void> => {
     drawingSaves.hidden();
 
     // Closed without a save: Quick Capture comes back with the picture as it was.
-    if (editingShot !== null) {
+    if (currentShotEdit() !== null) {
       backToCapture();
     }
   });
