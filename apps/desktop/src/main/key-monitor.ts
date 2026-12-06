@@ -61,17 +61,28 @@ const MODIFIER_CODES = new Map<number, string>([
 const ignore = (): void => undefined;
 
 /**
- * The keys of the copy Inset sends (Cmd+C, or Ctrl+Insert on Windows): the hook sees them too, a
- * moment after. They are no key of the user's, so they don't end the watch for the second key.
+ * The copy Inset sends (Cmd+C, or Ctrl+Insert on Windows), as the hook sees it a moment after: the
+ * modifier down, the key down and up, the modifier up. Those four events, in that order, are no
+ * keys of the user's, so they don't end the watch for the second key; any other key still counts.
  */
-const COPY_KEYS: ReadonlySet<number> = new Set([
-  UiohookKey.Meta,
-  UiohookKey.C,
-  UiohookKey.Ctrl,
-  UiohookKey.Insert,
-]);
+const copyEcho = (): readonly {
+  readonly keycode: number;
+  readonly type: "down" | "up";
+}[] => {
+  const [modifier, key] =
+    process.platform === "darwin"
+      ? [UiohookKey.Meta, UiohookKey.C]
+      : [UiohookKey.Ctrl, UiohookKey.Insert];
 
-/** How long after sending a copy its keys may still reach the hook. */
+  return [
+    { keycode: modifier, type: "down" },
+    { keycode: key, type: "down" },
+    { keycode: key, type: "up" },
+    { keycode: modifier, type: "up" },
+  ];
+};
+
+/** How long after sending a copy its events may still reach the hook. */
 const COPY_ECHO_MS = 300;
 
 /** Polls the held keys while waiting for their release. */
@@ -89,6 +100,13 @@ export const createKeyMonitor = (): KeyMonitor => {
   let onSecondKey: () => void = ignore;
   let lone = DISARMED_LONE_TAP;
   let copiedAt = Number.NEGATIVE_INFINITY;
+
+  // The copy's events still to come, in order.
+  let echoes: readonly {
+    readonly keycode: number;
+    readonly type: "down" | "up";
+  }[] = [];
+
   const held = new Set<number>();
   let onActivity: (kind: InputKind) => void = ignore;
 
@@ -102,7 +120,17 @@ export const createKeyMonitor = (): KeyMonitor => {
 
     const at = Date.now();
     const code = MODIFIER_CODES.get(event.keycode) ?? "other";
-    const echo = COPY_KEYS.has(event.keycode) && at - copiedAt < COPY_ECHO_MS;
+    const [next, ...rest] = echoes;
+
+    const echo =
+      next !== undefined &&
+      next.keycode === event.keycode &&
+      next.type === type &&
+      at - copiedAt < COPY_ECHO_MS;
+
+    if (echo) {
+      echoes = rest;
+    }
 
     const second = echo
       ? { fired: null, state: lone }
@@ -165,6 +193,7 @@ export const createKeyMonitor = (): KeyMonitor => {
     },
     copy: () => {
       copiedAt = Date.now();
+      echoes = copyEcho();
 
       // Windows' other copy shortcut: Ctrl+C would stop a program running in a terminal.
       if (process.platform === "darwin") {
