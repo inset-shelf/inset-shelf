@@ -1,3 +1,4 @@
+import { sendFeedbackLabel } from "@shared/feedback";
 import { bindingText, tapOf } from "@shared/keybindings";
 
 import { updateMenuItem } from "./update-state";
@@ -9,6 +10,7 @@ export type TrayAction =
   | "setUpPermissions"
   | "gettingStarted"
   | "changelog"
+  | "sendFeedback"
   | "openSettings"
   | "showShortcuts"
   | UpdateAction;
@@ -43,6 +45,8 @@ export interface TrayModel {
   };
   readonly version: string;
   readonly update: UpdateState;
+  /** "#feedback" notes waiting for Send Feedback…. */
+  readonly feedbackCount?: number;
 }
 
 const SEPARATOR: TrayItem = { kind: "separator" };
@@ -114,6 +118,11 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => {
     // The tutorial, also here: without a Dock icon the app has no Help menu.
     { action: "gettingStarted", kind: "item", label: "Getting Started" },
     { action: "changelog", kind: "item", label: "Changelog" },
+    {
+      action: "sendFeedback",
+      kind: "item",
+      label: sendFeedbackLabel(model.feedbackCount ?? 0),
+    },
     SEPARATOR,
     { kind: "label", label: `Version ${model.version}` },
     updateItem(model.update),

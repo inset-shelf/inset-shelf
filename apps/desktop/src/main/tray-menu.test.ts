@@ -39,6 +39,7 @@ describe(trayMenu, () => {
       "Keyboard Shortcuts",
       "Getting Started",
       "Changelog",
+      "Send Feedback…",
       "---",
       "(Version 0.1.900)",
       "Check for Updates…",
