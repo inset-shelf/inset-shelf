@@ -133,7 +133,8 @@ const Privacy = () => (
       <li>
         The shelf is one file, <code>shelf.json</code>, with images and files in
         an <code>attachments</code> folder and the settings in{" "}
-        <code>settings.json</code> next to it.
+        <code>settings.json</code> next to it. Once you drag the shelf,{" "}
+        <code>shelf-place.json</code> there keeps where you left it on screen.
       </li>
       <li>
         Next to it, <code>shelf.json.prev</code> keeps the shelf as it was
@@ -153,7 +154,9 @@ const Privacy = () => (
       <li>
         To save where an item came from, the app reads the app, window title and
         page address of the window in front, only with the permissions you
-        granted. That stays in the same file.
+        granted. Quick Capture reads them each time it opens, with or without a
+        selection, and a screenshot card when it shows; they are saved only with
+        a note or screenshot you keep them on. That stays in the same file.
       </li>
     </ul>
     <p>What the app can reach, and why:</p>

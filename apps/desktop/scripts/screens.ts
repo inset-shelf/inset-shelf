@@ -503,6 +503,7 @@ const DOC = {
 
 const STATUS = {
   floatOnTop: true,
+  heldInPlace: false,
   keys: "granted",
   problem: null,
   quitPrompt: null,
@@ -13236,6 +13237,15 @@ interface CaptureDraftFixture {
   readonly text: string;
 }
 
+/** A window in front, as Quick Capture and the screenshot card read it. */
+const SHOT_SOURCE = {
+  app: "Claude",
+  appLink: null,
+  code: null,
+  title: "Inset Shelf - Claude Code",
+  url: null,
+};
+
 const captureView = (draft?: CaptureDraftFixture): object => {
   const view = {
     activeSectionId: OFFICE,
@@ -15382,6 +15392,7 @@ const macMenuKeys = async () => {
       archiveFocused: false,
       doc: emptyShelf(SectionIdSchema.parse(INBOX)),
       floatOnTop: false,
+      heldInPlace: false,
       keys: resolveShortcuts({}, true),
       setUpPermissions: true,
       update: { kind: "idle" },
@@ -15414,6 +15425,7 @@ const macMenuKeys = async () => {
       selectSection: ignore,
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
+      snapBack: ignore,
       showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,
@@ -23483,6 +23495,34 @@ const SCENES: readonly Scene[] = [
     data: { view: captureView() },
     name: "capture-empty",
     page: "capture",
+  },
+  {
+    // Where Quick Capture was opened from: the source chip on its own row under the field.
+    data: {
+      view: {
+        ...captureView(),
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-source",
+    page: "capture",
+  },
+  {
+    // With a selection, the same chip under the field; the selection shows only its words.
+    data: {
+      view: {
+        ...captureView(),
+        selection: { context: SHOT_SOURCE, text: "Ship the source chip" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-source-selection",
+    page: "capture",
+  },
+  {
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-source",
+    page: "screenshot",
   },
   {
     data: {
