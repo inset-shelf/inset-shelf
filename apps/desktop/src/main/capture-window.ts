@@ -20,14 +20,7 @@ export interface CaptureWindow {
   readonly webContents: WebContents;
   readonly dialogParent: BrowserWindow;
   readonly load: () => Promise<void>;
-  /**
-   * Opens with the keyboard, or with `inactive` without it: a prototype's quiet
-   * panel (src/shared/capture-style.ts), which leaves the user's app in front.
-   */
-  readonly show: (
-    view: CaptureView,
-    options?: { readonly inactive?: boolean }
-  ) => void;
+  readonly show: (view: CaptureView) => void;
   /** Pushes updated sections or shortcuts while open without moving or refocusing. */
   readonly update: (view: CaptureView) => void;
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
@@ -39,8 +32,6 @@ export interface CaptureWindow {
   readonly focus: () => void;
   readonly isVisible: () => boolean;
   readonly isFocused: () => boolean;
-  /** Shown without the keyboard, and not given it since. */
-  readonly isQuiet: () => boolean;
   readonly view: () => CaptureView | null;
   readonly onView: (listener: (view: CaptureView | null) => void) => void;
   readonly allowClose: () => void;
@@ -71,7 +62,6 @@ export const createCaptureWindow = (options: {
   let current: CaptureView | null = null;
   let closable = false;
   let hasDraft = false;
-  let quiet = false;
   let lastHeight = CAPTURE_MIN_HEIGHT_DIP;
   let listener: (view: CaptureView | null) => void = ignore;
 
@@ -112,7 +102,6 @@ export const createCaptureWindow = (options: {
     const wasFocused = !window.isDestroyed() && window.isFocused();
 
     hasDraft = false;
-    quiet = false;
     current = null;
     listener(null);
 
@@ -135,10 +124,6 @@ export const createCaptureWindow = (options: {
       event.preventDefault();
       hide({ returnFocus: true });
     }
-  });
-
-  window.on("focus", () => {
-    quiet = false;
   });
 
   window.on("blur", () => {
@@ -197,7 +182,6 @@ export const createCaptureWindow = (options: {
     hide,
     isFocused: () =>
       !window.isDestroyed() && window.isVisible() && window.isFocused(),
-    isQuiet: () => quiet && !window.isDestroyed() && window.isVisible(),
     isVisible: () => !window.isDestroyed() && window.isVisible(),
     load: async () => {
       await window.loadURL(options.url);
@@ -209,7 +193,7 @@ export const createCaptureWindow = (options: {
     setHasDraft: (draft) => {
       hasDraft = draft;
     },
-    show: (view, { inactive = false } = {}) => {
+    show: (view) => {
       if (window.isDestroyed()) {
         return;
       }
@@ -225,16 +209,6 @@ export const createCaptureWindow = (options: {
       const placed = captureWindowBounds(lastHeight, toRect(workArea));
 
       window.setBounds(placed);
-
-      // No nudge and no app.show(): either would take the keyboard from the app in front.
-      if (inactive) {
-        quiet = !window.isFocused();
-        window.showInactive();
-
-        return;
-      }
-
-      quiet = false;
       options.nudge();
 
       if (isMac) {

@@ -23,10 +23,16 @@ import type { WebContents } from "electron";
 import { harden, secureWebPreferences } from "./window-security";
 
 /** The window is clear; the pill is drawn inside it, hugging the corner nearest the pointer, with room for its shadow. */
-const sizeOf = (view: PillBody): Size<"screen"> =>
-  view.kind === "notice" && view.tone === "failed"
-    ? size(360, 72)
+const sizeOf = (view: PillBody): Size<"screen"> => {
+  if (view.kind === "notice" && view.tone === "failed") {
+    return size(360, 72);
+  }
+
+  // The capture receipt says where it went and, quietly, what the keys do now.
+  return view.kind === "notice" && view.hint !== undefined
+    ? size(340, 44)
     : size(260, 44);
+};
 
 export interface ToastWindow {
   readonly webContents: WebContents;

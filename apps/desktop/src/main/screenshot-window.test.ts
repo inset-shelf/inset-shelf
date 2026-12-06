@@ -278,7 +278,8 @@ describe(createScreenshotWindow, () => {
         rect(shelfRect.x, shelfRect.y, shelfRect.width, shelfRect.height),
         rect(0, 0, 1440, 900)
       ),
-      focused: true,
+      // Shown without the keyboard (src/shared/second-press.ts).
+      focused: false,
       options: {
         acceptFirstMouse: true,
         backgroundColor: "#00000000",
@@ -311,6 +312,8 @@ describe(createScreenshotWindow, () => {
     });
 
     shotWindow.show(makeView(), null);
+    // A click gives it the keyboard.
+    shotWindow.focus();
 
     // Focused: advancing past 12s must NOT dismiss.
     vi.advanceTimersByTime(15_000);
@@ -331,14 +334,14 @@ describe(createScreenshotWindow, () => {
     expect(shotWindow.view()).toBeNull();
   });
 
-  it("shows a quiet card without the keyboard, and gives it on focus()", () => {
+  it("shows the card without the keyboard, and gives it on focus()", () => {
     const shotWindow = createScreenshotWindow({
       hasOtherVisibleWindow: () => false,
       preload: "/preload/screenshot.cjs",
       url: "inset://app/screenshot.html",
     });
 
-    shotWindow.show(makeView(), null, { inactive: true });
+    shotWindow.show(makeView(), null);
 
     expect({
       appShow: electronState.appShow.mock.calls.length,
@@ -451,7 +454,9 @@ describe(createScreenshotWindow, () => {
     shotWindow.hide({ returnFocus: false });
     expect(electronState.appHide).not.toHaveBeenCalled();
 
+    // Given the keyboard by a click: closing gives it back.
     shotWindow.show(makeView(), null);
+    shotWindow.focus();
     shotWindow.hide({ returnFocus: true });
     expect(electronState.appHide).toHaveBeenCalledTimes(
       process.platform === "darwin" ? 1 : 0

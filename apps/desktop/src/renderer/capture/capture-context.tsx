@@ -1,9 +1,10 @@
-import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import type { CaptureLinkedWindow } from "@shared/contracts";
 import { DESCRIPTION_MAX } from "@shared/shelf";
 import { useState } from "react";
+
+import { Input } from "@/components/ui/input";
+import { DetailRow, RemoveButton } from "@/shared/detail-row";
 
 const LinkedWindowRow = ({
   linked,
@@ -17,56 +18,53 @@ const LinkedWindowRow = ({
   const [describing, setDescribing] = useState(linked.description !== "");
 
   return (
-    <li className="flex min-w-0 items-center gap-2">
-      {linked.thumbUrl === "" ? (
-        <span className="bg-muted ring-foreground/10 block h-9 w-14 shrink-0 rounded ring-1" />
-      ) : (
-        <img
-          alt=""
-          className="bg-muted ring-foreground/10 block h-9 w-14 shrink-0 rounded object-cover object-top ring-1"
-          draggable={false}
-          src={linked.thumbUrl}
-        />
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs leading-tight font-medium">
-          {linked.name}
-        </p>
-        {describing ? (
-          <input
-            aria-label={`Description of ${linked.name}`}
-            autoFocus={linked.description === ""}
-            className="placeholder:text-muted-foreground w-full bg-transparent text-xs outline-none"
-            maxLength={DESCRIPTION_MAX}
-            onChange={(event) => {
-              onDescription(event.target.value);
-            }}
-            placeholder="What it’s for…"
-            value={linked.description}
-          />
-        ) : (
-          <button
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 text-xs"
-            onClick={() => {
-              setDescribing(true);
-            }}
-            type="button"
-          >
-            <HugeiconsIcon className="size-3" icon={PlusSignIcon} />
-            Description
-          </button>
-        )}
-      </div>
-      <Button
-        aria-label={`Remove ${linked.name}`}
-        className="shrink-0"
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
+    <li>
+      <DetailRow
+        label="Window"
+        remove={<RemoveButton name={linked.name} onRemove={onRemove} />}
       >
-        <HugeiconsIcon icon={Cancel01Icon} />
-      </Button>
+        <div className="flex min-w-0 items-start gap-2">
+          {linked.thumbUrl === "" ? (
+            <span className="bg-muted ring-foreground/10 block h-9 w-14 shrink-0 rounded ring-1" />
+          ) : (
+            <img
+              alt=""
+              className="bg-muted ring-foreground/10 block h-9 w-14 shrink-0 rounded object-cover object-top ring-1"
+              draggable={false}
+              src={linked.thumbUrl}
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs leading-tight font-medium">
+              {linked.name}
+            </p>
+            {describing ? (
+              <Input
+                aria-label={`Description of ${linked.name}`}
+                autoFocus={linked.description === ""}
+                className="mt-1 h-7 text-xs"
+                maxLength={DESCRIPTION_MAX}
+                onChange={(event) => {
+                  onDescription(event.target.value);
+                }}
+                placeholder="What it’s for…"
+                value={linked.description}
+              />
+            ) : (
+              <Button
+                onClick={() => {
+                  setDescribing(true);
+                }}
+                size="xs"
+                type="button"
+                variant="quiet"
+              >
+                Add Description
+              </Button>
+            )}
+          </div>
+        </div>
+      </DetailRow>
     </li>
   );
 };

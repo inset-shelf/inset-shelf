@@ -1,7 +1,7 @@
 import {
+  ArrowDown01Icon,
   Cancel01Icon,
   PlusSignIcon,
-  SidebarRightIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
@@ -12,7 +12,6 @@ import type {
   NoteSection,
   SectionSummary,
 } from "@shared/contracts";
-import { bindingText } from "@shared/keybindings";
 import { DEFAULT_SECTION_NAME, TEXT_MAX } from "@shared/shelf";
 import type { SectionId } from "@shared/shelf";
 import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
@@ -21,7 +20,9 @@ import type { ReactNode, Ref } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -30,14 +31,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group";
-import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { isMac } from "@/shared/platform";
 import { MarkdownField } from "@/shelf/markdown-field";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
@@ -50,13 +44,20 @@ import {
 import { SectionPicker } from "./section-picker";
 
 /**
- * "panel": Quick Capture's floating card, with the section button, Open Inset Shelf and a footer.
+ * "capture": Quick Capture and the screenshot card. The note is the one box; under it, the pictures
+ * waiting with it, then one footer row: "Save to" the section menu, the Add menu, the keys as quiet
+ * text, and Save. Every control there is a labelled button; the window draws what is captured above.
  * "inline": the note field at the foot of the shelf, where the shelf shows the sections, so a
  * "#" picks one and menus open upward.
- * "compact": a prototype's Quick Capture (src/shared/capture-style.ts): the field, then one footer row
- * with the section, the detail pills, "+" and Save; the window draws its own header.
  */
-export type ComposerLayout = "panel" | "inline" | "compact";
+export type ComposerLayout = "capture" | "inline";
+
+/** An entry of the Add menu's last group, "This capture": what changes what is saved, and Open in Shelf. */
+export interface CaptureMenuItem {
+  readonly label: string;
+  readonly onSelect: () => void;
+  readonly shortcut?: string | null;
+}
 
 export interface QuickCaptureComposerProps {
   readonly layout?: ComposerLayout;
@@ -78,16 +79,16 @@ export interface QuickCaptureComposerProps {
   readonly canSubmitEmpty?: boolean;
   readonly submitting?: boolean;
   readonly addActions: AddActions;
-  /** Open Inset Shelf in the panel's header; the inline field has none. */
-  readonly onOpenShelf?: () => void;
   readonly onMenuOpenChange?: (open: boolean) => void;
   readonly onFocusChange?: (focused: boolean) => void;
   readonly autoFocus?: boolean;
   readonly fieldRef?: Ref<MarkdownFieldHandle>;
   readonly className?: string;
   readonly editorClassName?: string;
+  /** Capture: the quiet words left of Save, in place of its keys. */
   readonly footerHint?: ReactNode;
-  readonly headerExtra?: ReactNode;
+  /** Capture: the Add menu's "This capture" group. */
+  readonly captureItems?: readonly CaptureMenuItem[];
   readonly submitLabel?: string;
   /** Screenshots and pictures waiting to be saved with the note, shown above it. */
   readonly attachments?: readonly ComposerAttachment[];
@@ -102,8 +103,6 @@ export interface QuickCaptureComposerProps {
   readonly fieldEnd?: ReactNode;
   /** Directly under the field, on a row of its own, such as the source chip. */
   readonly underField?: ReactNode;
-  /** Compact: the pills that add a detail field, in the footer after the section. */
-  readonly footerPills?: ReactNode;
 }
 
 const restoreFieldFocus = (
@@ -114,72 +113,168 @@ const restoreFieldFocus = (
   field.current?.focus();
 };
 
-/** Compact's "+": what adds to the note besides the detail pills, which sit beside it. No icons on its items. */
-const CompactAddItems = ({
+/** A menu item with its key as right-aligned text; no icons on menu items. */
+const KeyedItem = ({
+  children,
+  onSelect,
+  shortcut,
+}: {
+  readonly children: ReactNode;
+  readonly onSelect: () => void;
+  readonly shortcut?: string | null | undefined;
+}) => (
+  <DropdownMenuItem onSelect={onSelect} shortcut={shortcut ?? undefined}>
+    {children}
+  </DropdownMenuItem>
+);
+
+/** Capture's Add menu: details, then what joins the note, then what changes this capture. */
+const CaptureAddItems = ({
   actions,
+  addDetail,
+  items,
   shortcuts,
 }: {
   readonly actions: AddActions;
+  readonly addDetail: (add: (() => void) | undefined) => void;
+  readonly items: readonly CaptureMenuItem[];
   readonly shortcuts: AddMenuShortcuts;
 }) => (
   <>
-    <DropdownMenuItem
-      onSelect={() => {
-        actions.newWindowLink();
-      }}
-      shortcut={shortcuts.newWindowLink ?? undefined}
-    >
-      {actions.newWindowLinkLabel ?? "New Window Link…"}
-    </DropdownMenuItem>
-    {actions.takeScreenshot === undefined ? null : (
-      <DropdownMenuItem
-        onSelect={() => {
-          actions.takeScreenshot?.();
-        }}
-        shortcut={shortcuts.takeScreenshot ?? undefined}
-      >
-        Take Screenshot
-      </DropdownMenuItem>
+    {actions.details === undefined ? null : (
+      <>
+        <DropdownMenuGroup>
+          <KeyedItem
+            onSelect={() => {
+              addDetail(actions.details?.due);
+            }}
+            shortcut={shortcuts.due}
+          >
+            Due Date…
+          </KeyedItem>
+          <KeyedItem
+            onSelect={() => {
+              addDetail(actions.details?.steps);
+            }}
+            shortcut={shortcuts.steps}
+          >
+            Next Steps
+          </KeyedItem>
+          <KeyedItem
+            onSelect={() => {
+              addDetail(actions.details?.description);
+            }}
+            shortcut={shortcuts.description}
+          >
+            Description
+          </KeyedItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+      </>
     )}
-    <DropdownMenuItem
-      onSelect={() => {
-        actions.attachFiles();
-      }}
-      shortcut={shortcuts.attachFiles ?? undefined}
-    >
-      Attach Files
-    </DropdownMenuItem>
-    <DropdownMenuItem
-      onSelect={() => {
-        actions.newDrawing();
-      }}
-      shortcut={shortcuts.newDrawing ?? undefined}
-    >
-      New Drawing
-    </DropdownMenuItem>
-    {actions.pasteImage === undefined ? null : (
-      <DropdownMenuItem
+    <DropdownMenuGroup>
+      <KeyedItem
         onSelect={() => {
-          actions.pasteImage?.();
+          actions.newWindowLink();
         }}
+        shortcut={shortcuts.newWindowLink}
       >
-        Paste Image
-      </DropdownMenuItem>
+        {actions.newWindowLinkLabel ?? "New Window Link…"}
+      </KeyedItem>
+      {actions.takeScreenshot === undefined ? null : (
+        <KeyedItem
+          onSelect={() => {
+            actions.takeScreenshot?.();
+          }}
+          shortcut={shortcuts.takeScreenshot}
+        >
+          Take Screenshot
+        </KeyedItem>
+      )}
+      <KeyedItem
+        onSelect={() => {
+          actions.attachFiles();
+        }}
+        shortcut={shortcuts.attachFiles}
+      >
+        Attach Files
+      </KeyedItem>
+      <KeyedItem
+        onSelect={() => {
+          actions.newDrawing();
+        }}
+        shortcut={shortcuts.newDrawing}
+      >
+        New Drawing
+      </KeyedItem>
+      {actions.pasteImage === undefined ? null : (
+        <KeyedItem
+          onSelect={() => {
+            actions.pasteImage?.();
+          }}
+        >
+          Paste Image
+        </KeyedItem>
+      )}
+    </DropdownMenuGroup>
+    {items.length === 0 ? null : (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>This capture</DropdownMenuLabel>
+          {items.map((item) => (
+            <KeyedItem
+              key={item.label}
+              onSelect={() => {
+                item.onSelect();
+              }}
+              shortcut={item.shortcut}
+            >
+              {item.label}
+            </KeyedItem>
+          ))}
+        </DropdownMenuGroup>
+      </>
     )}
   </>
 );
 
+/** The Add menu's trigger: "+" in the shelf's note field, a labelled "Add ⌄" button in capture. */
+const AddTrigger = ({
+  buttonProps,
+  capture,
+}: {
+  readonly buttonProps?: Record<string, string>;
+  readonly capture: boolean;
+}) =>
+  capture ? (
+    <Button size="xs" type="button" variant="outline" {...buttonProps}>
+      Add
+      <HugeiconsIcon
+        className="text-muted-foreground"
+        data-icon="inline-end"
+        icon={ArrowDown01Icon}
+      />
+    </Button>
+  ) : (
+    <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
+      <HugeiconsIcon icon={PlusSignIcon} />
+    </InputGroupButton>
+  );
+
 const ComposerAddMenu = ({
   actions,
   buttonProps,
-  compact = false,
+  capture = false,
+  captureItems = NO_ITEMS,
   field,
   onOpenChange,
   open,
   shortcuts,
   side,
 }: {
-  readonly compact?: boolean;
+  readonly capture?: boolean;
+  readonly captureItems?: readonly CaptureMenuItem[];
   readonly actions: AddActions;
   readonly buttonProps?: Record<string, string>;
   readonly side: "top" | "bottom";
@@ -199,9 +294,7 @@ const ComposerAddMenu = ({
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
       <DropdownMenuTrigger asChild>
-        <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
-          <HugeiconsIcon icon={PlusSignIcon} />
-        </InputGroupButton>
+        <AddTrigger buttonProps={buttonProps} capture={capture} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -219,8 +312,13 @@ const ComposerAddMenu = ({
         }}
         side={side}
       >
-        {compact ? (
-          <CompactAddItems actions={actions} shortcuts={shortcuts} />
+        {capture ? (
+          <CaptureAddItems
+            actions={actions}
+            addDetail={addDetail}
+            items={captureItems}
+            shortcuts={shortcuts}
+          />
         ) : (
           <>
             <DropdownMenuItem
@@ -381,60 +479,13 @@ const NoteSectionChip = ({
 
 const NO_ATTACHMENTS: readonly ComposerAttachment[] = [];
 
+const NO_ITEMS: readonly CaptureMenuItem[] = [];
+
 /** Only the inline field shows the note's section as a chip; Quick Capture's button shows it there. */
 const showsChip = (
   layout: ComposerLayout,
   section: NoteSection | null
 ): boolean => layout === "inline" && section !== null;
-
-export const OpenShelfButton = ({
-  onOpenShelf,
-  toggleShelf,
-}: {
-  readonly onOpenShelf: () => void;
-  readonly toggleShelf: string | null;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        aria-label="Open Inset Shelf"
-        onClick={onOpenShelf}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={SidebarRightIcon} />
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>
-      Open Inset Shelf
-      {toggleShelf === null ? null : (
-        <Kbd>{bindingText(toggleShelf, isMac)}</Kbd>
-      )}
-    </TooltipContent>
-  </Tooltip>
-);
-
-/**
- * Whatever the window adds (Dismiss) and Open Inset Shelf, drawn at the header's end but last in the
- * page, so Tab goes section, Add, note: ⇧⇥ twice from the note reaches the section button.
- */
-const PanelCorner = ({
-  extra,
-  onOpenShelf,
-  toggleShelf,
-}: {
-  readonly extra: ReactNode;
-  readonly onOpenShelf: (() => void) | undefined;
-  readonly toggleShelf: string | null;
-}) => (
-  <div className="absolute top-0 right-0 flex items-center gap-1">
-    {extra}
-    {onOpenShelf === undefined ? null : (
-      <OpenShelfButton onOpenShelf={onOpenShelf} toggleShelf={toggleShelf} />
-    )}
-  </div>
-);
 
 /** One key and what it does, in the footer. */
 const Hint = ({
@@ -451,96 +502,53 @@ const Hint = ({
 
 const Dot = () => <span aria-hidden="true"> · </span>;
 
-/** The keys the field answers, read out with it by a screen reader. */
-const DefaultHint = () => (
+/** The keys the panel answers, as quiet text: read out with the field by a screen reader. */
+const CaptureHint = () => (
   <>
     <Hint keys="↩" label="Save" />
     <Dot />
-    <Hint keys="⇧↩" label="New line" />
-    <Dot />
-    <Hint keys="#" label="Section" />
-    <span className="sr-only"> (type # to choose this note’s section)</span>
+    <Hint keys="esc" label="Close" />
+    <span className="sr-only">
+      {" "}
+      (⇧↩ for a new line, type # to choose this note’s section)
+    </span>
   </>
 );
 
-/** The keys the field answers, which describe it to a screen reader, and Save. */
-const PanelFooter = ({
+/** Capture's one footer row: "Save to" the section menu, the Add menu, the keys as quiet text, and Save. */
+const CaptureFooter = ({
+  addMenu,
   canSubmit,
   hint,
   hintId,
   label,
   onSubmit,
-}: {
-  readonly canSubmit: boolean;
-  readonly hint: ReactNode | undefined;
-  readonly hintId: string;
-  readonly label: string;
-  readonly onSubmit: () => void;
-}) => (
-  <div className="flex shrink-0 items-center justify-between gap-2">
-    <span
-      className="text-muted-foreground min-w-0 truncate text-xs"
-      id={hintId}
-    >
-      {hint ?? <DefaultHint />}
-    </span>
-    <Button
-      disabled={!canSubmit}
-      onClick={() => {
-        if (canSubmit) {
-          onSubmit();
-        }
-      }}
-      size="xs"
-      type="button"
-    >
-      {label}
-    </Button>
-  </div>
-);
-
-/** The "+" at the start of the note's line, where the layout keeps it there. */
-const FieldAdd = ({
-  menu,
-  shown,
-}: {
-  readonly menu: ReactNode;
-  readonly shown: boolean;
-}) =>
-  shown ? (
-    <InputGroupAddon align="inline-start-top">{menu}</InputGroupAddon>
-  ) : null;
-
-/** Compact's one footer row: the section, the detail pills, "+", then Save ↩. */
-const CompactFooter = ({
-  addMenu,
-  canSubmit,
-  hintId,
-  label,
-  onSubmit,
-  pills,
   section,
   shown,
 }: {
   readonly addMenu: ReactNode;
   readonly canSubmit: boolean;
+  readonly hint: ReactNode | undefined;
   readonly hintId: string;
   readonly label: string;
   readonly onSubmit: () => void;
-  readonly pills: ReactNode;
   readonly section: ReactNode;
   readonly shown: boolean;
 }) =>
   shown ? (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-1.5">
+      <span className="text-muted-foreground text-xs whitespace-nowrap">
+        Save to
+      </span>
       {section}
-      {pills}
       {addMenu}
-      <span className="sr-only" id={hintId}>
-        <DefaultHint />
+      <span
+        className="text-muted-foreground ml-auto min-w-0 truncate text-xs"
+        id={hintId}
+      >
+        {hint ?? <CaptureHint />}
       </span>
       <Button
-        className="ml-auto"
         disabled={!canSubmit}
         onClick={() => {
           if (canSubmit) {
@@ -551,11 +559,20 @@ const CompactFooter = ({
         type="button"
       >
         {label}
-        <span aria-hidden="true" className="opacity-70">
-          ↩
-        </span>
       </Button>
     </div>
+  ) : null;
+
+/** The "+" at the start of the note's line, in the shelf's note field. */
+const FieldAdd = ({
+  menu,
+  shown,
+}: {
+  readonly menu: ReactNode;
+  readonly shown: boolean;
+}) =>
+  shown ? (
+    <InputGroupAddon align="inline-start-top">{menu}</InputGroupAddon>
   ) : null;
 
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
@@ -594,8 +611,9 @@ const FieldEnd = ({ children }: { readonly children?: ReactNode }) =>
   );
 
 /**
- * The note composer of Quick Capture ("panel") and of the shelf's foot ("inline"): the "+" menu,
- * the Markdown field, pictures waiting beside the note, and "#" to choose this note's section.
+ * The note composer of Quick Capture and the screenshot card ("capture") and of the shelf's foot
+ * ("inline"): the Add menu, the Markdown field, pictures waiting beside the note, and "#" to
+ * choose this note's section.
  */
 export const QuickCaptureComposer = ({
   addActions,
@@ -612,17 +630,15 @@ export const QuickCaptureComposer = ({
   editorClassName,
   fieldRef,
   allowFeedback,
+  captureItems,
   footerHint,
-  footerPills,
-  headerExtra,
-  layout = "panel",
+  layout = "capture",
   noteSection,
   onEscape,
   onFocusChange,
   onLeaveUp,
   onMenuOpenChange,
   onNoteSectionChange,
-  onOpenShelf,
   onRemoveAttachment,
   onSubmit,
   onTextChange,
@@ -644,10 +660,9 @@ export const QuickCaptureComposer = ({
       new DOMRect(),
   });
 
-  const panel = layout === "panel";
-  const compact = layout === "compact";
+  const capture = layout === "capture";
   // Menus open away from the window's edge: below the floating card, above the field at the shelf's foot.
-  const side = layout === "inline" ? "top" : "bottom";
+  const side = capture ? "bottom" : "top";
   // Pictures are worth saving without words, as is a captured selection.
   const canSubmitEmpty = canSubmitEmptyProp || attachments.length > 0;
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
@@ -735,17 +750,30 @@ export const QuickCaptureComposer = ({
 
   const chipShown = showsChip(layout, noteSection);
 
-  // In the field's line, or in compact's footer.
+  // In the shelf's note field as its "+", in capture's footer as "Add ⌄".
   const addMenu = (
     <ComposerAddMenu
       actions={addActions}
       buttonProps={addButtonProps}
-      compact={compact}
+      capture={capture}
+      captureItems={captureItems}
       field={field}
       onOpenChange={setAddMenuOpen}
       open={addMenuOpen}
       shortcuts={shortcuts}
       side={side}
+    />
+  );
+
+  // Inside the shelf's note field; under the note in capture, each with its own Remove.
+  const pictures = (
+    <AttachmentStrip
+      attachments={attachments}
+      labelled={capture}
+      onRemove={(id) => {
+        onRemoveAttachment?.(id);
+        field.current?.focus();
+      }}
     />
   );
 
@@ -779,21 +807,6 @@ export const QuickCaptureComposer = ({
         hash.handleKeyDown(event);
       }}
     >
-      {panel ? (
-        <div className="flex h-6 shrink-0 items-center">
-          <SectionPicker
-            activeSectionId={ticked}
-            activeSectionName={shownName}
-            field={field}
-            onCreateSection={pickNewSection}
-            onOpenChange={setSectionMenuOpen}
-            onSelectSection={pickSection}
-            open={sectionMenuOpen}
-            sections={sections}
-          />
-        </div>
-      ) : null}
-
       <Popover modal={false} open={hash.open}>
         <PopoverAnchor virtualRef={caretAnchor} />
         <InputGroup
@@ -802,20 +815,14 @@ export const QuickCaptureComposer = ({
             focusOnBlankClick(event.target, field);
           }}
         >
-          <AttachmentStrip
-            attachments={attachments}
-            onRemove={(id) => {
-              onRemoveAttachment?.(id);
-              field.current?.focus();
-            }}
-          />
+          {capture ? null : pictures}
           {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
           <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-            <FieldAdd menu={addMenu} shown={!compact} />
+            <FieldAdd menu={addMenu} shown={!capture} />
             {chip}
 
             <MarkdownField
-              ariaDescribedBy={layout === "inline" ? undefined : hintId}
+              ariaDescribedBy={capture ? hintId : undefined}
               ariaLabel={ariaLabel}
               autoFocus={autoFocus}
               className={cn("py-1.25 pr-2.5 pl-1.5", editorClassName)}
@@ -860,31 +867,21 @@ export const QuickCaptureComposer = ({
         />
       </Popover>
 
+      {capture ? pictures : null}
+
       <UnderField>{underField}</UnderField>
 
       {children}
 
-      {panel ? (
-        <PanelFooter
-          canSubmit={canSubmit}
-          hint={footerHint}
-          hintId={hintId}
-          label={submitLabelFor(noteSection, submitLabel)}
-          onSubmit={() => {
-            submit(text);
-          }}
-        />
-      ) : null}
-
-      <CompactFooter
+      <CaptureFooter
         addMenu={addMenu}
         canSubmit={canSubmit}
+        hint={footerHint}
         hintId={hintId}
         label={submitLabelFor(noteSection, submitLabel)}
         onSubmit={() => {
           submit(text);
         }}
-        pills={footerPills}
         section={
           <SectionPicker
             activeSectionId={ticked}
@@ -894,20 +891,11 @@ export const QuickCaptureComposer = ({
             onOpenChange={setSectionMenuOpen}
             onSelectSection={pickSection}
             open={sectionMenuOpen}
-            pill
             sections={sections}
           />
         }
-        shown={compact}
+        shown={capture}
       />
-
-      {panel ? (
-        <PanelCorner
-          extra={headerExtra}
-          onOpenShelf={onOpenShelf}
-          toggleShelf={shortcuts.toggleShelf}
-        />
-      ) : null}
     </div>
   );
 };

@@ -9,7 +9,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type {
-  CapturePrototype,
   NoteSection,
   ScreenshotView,
   ShotPlaced,
@@ -23,7 +22,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
 
 import {
   Tooltip,
@@ -31,14 +29,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { screenshotBridge } from "@/shared/bridge";
+import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { tooltipText } from "@/shared/clamp";
-import {
-  OpenShelfButton,
-  QuickCaptureComposer,
-} from "@/shared/quick-capture-composer";
-import { useSourceChip } from "@/shared/source-chip";
+import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { usePushedView } from "@/shared/use-pushed-view";
-import { useQuietCountdown } from "@/shared/use-quiet-countdown";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import { coach } from "@/tutorial/anchors";
 import { PageHints } from "@/tutorial/hint-layer";
@@ -332,63 +326,39 @@ const SaveBar = ({
  * the screenshot on its item never closes the card over them: it stays, and
  * says the screenshot is saved without them.
  */
-/** A prototype's quiet card (src/shared/capture-style.ts): what the capture keys do to it, or B's countdown. */
-const QuietCardLine = ({
-  countdown,
-  prototype,
+/** While the card shows without the keyboard: what the capture keys do to it. */
+const quietLine = (quiet: boolean, keys: string | undefined): string | null =>
+  quiet ? `${keys ?? "The capture keys"} adds it to the shelf` : null;
+
+/**
+ * Above the card's note: what the capture keys do while the card shows without the keyboard, or why
+ * the note is locked, and where the screenshot was taken, as quiet text.
+ */
+const CardHeader = ({
+  keys,
+  locked,
+  quiet,
+  source,
 }: {
-  readonly countdown: ReturnType<typeof useQuietCountdown>;
-  readonly prototype: CapturePrototype;
+  readonly keys: string | undefined;
+  readonly locked: boolean;
+  readonly quiet: boolean;
+  readonly source: string | null;
 }) => {
-  const keys = prototype.keys ?? "The capture keys";
+  const line = locked ? NO_CAPTION : quietLine(quiet, keys);
 
-  if (countdown.running) {
-    return (
-      <output className="text-muted-foreground block px-1 text-xs">
-        {countdown.hovered
-          ? "Held while you point at it"
-          : `Adds to the shelf in ${countdown.secondsLeft} s`}
-        <span aria-hidden="true"> · </span>
-        Click to write
-      </output>
-    );
-  }
-
-  return prototype.style === "b" ? null : (
-    <output className="text-muted-foreground block px-1 text-xs">
-      {prototype.style === "a"
-        ? `${keys} adds it to the shelf`
-        : `${keys} adds it · hold the second key to write`}
-    </output>
+  return line === null && source === null ? null : (
+    <div className="flex min-w-0 flex-col gap-1 pb-2.5">
+      {line === null ? null : (
+        <output className="text-muted-foreground block text-xs">{line}</output>
+      )}
+      {source === null ? null : <SourceLine label={source} />}
+    </div>
   );
 };
 
-/** A prototype's card: what the capture keys do to it, or why the composer is locked, and Open Inset Shelf. */
-const PrototypeCardHeader = ({
-  children,
-  locked,
-  onOpenShelf,
-  toggleShelf,
-}: {
-  readonly children: ReactNode;
-  readonly locked: boolean;
-  readonly onOpenShelf: () => void;
-  readonly toggleShelf: string | null;
-}) => (
-  <div className="flex min-h-6 min-w-0 items-start gap-1 pb-1.5">
-    <div className="min-w-0 flex-1">
-      {locked ? (
-        <p className="text-muted-foreground px-1 text-xs">{NO_CAPTION}</p>
-      ) : (
-        children
-      )}
-    </div>
-    <OpenShelfButton onOpenShelf={onOpenShelf} toggleShelf={toggleShelf} />
-  </div>
-);
-
 const Card = ({ view }: { readonly view: ScreenshotView }) => {
-  const { prototype, save, seq } = view;
+  const { save, seq } = view;
   const [held, setHeld] = useState(false);
   const [text, setText] = useState("");
   // The section this screenshot goes to, picked with "#" or the section button; null for the default.
@@ -397,16 +367,29 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
 
-  // Where the screenshot was taken, as the same chip Quick Capture shows.
-  const sourceChip = useSourceChip({
-    keepAtFirst: true,
-    onRemoved: () => {
-      fieldRef.current?.focus();
-    },
-    source: view.source,
+  // Where the screenshot was taken, as the same quiet line Quick Capture shows.
+  const source = useCaptureSource({ keepAtFirst: true, source: view.source });
+
+  const keepSource = source.keep;
+
+  // Shown without the keyboard: until a click or the capture keys give it, keys go to the app in front.
+  const [quiet, setQuiet] = useState(true);
+
+  const keyboardCame = useEffectEvent(() => {
+    setQuiet(false);
   });
 
-  const keepSource = sourceChip.keep;
+  useEffect(() => {
+    const onFocus = (): void => {
+      keyboardCame();
+    };
+
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
   const worded = text.trim() !== "";
@@ -464,40 +447,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     }
   };
 
-  // B: the quiet card adds itself as Add to Shelf would, unless the user points at it or takes it.
-  const countdown = useQuietCountdown(prototype?.quietMs, () => {
-    addToShelf();
-  });
-
-  // Shown without the keyboard: until it comes, the keys still go to the app in front.
-  const [quiet, setQuiet] = useState(prototype !== undefined);
-
-  // The pointer on the composer or the picture holds B's countdown; the window's clear margin doesn't.
-  const holdCountdown = (): void => {
-    countdown.hover(true);
-  };
-
-  const releaseCountdown = (): void => {
-    countdown.hover(false);
-  };
-
-  const keyboardCame = useEffectEvent(() => {
-    setQuiet(false);
-    countdown.stop();
-  });
-
-  useEffect(() => {
-    const onFocus = (): void => {
-      keyboardCame();
-    };
-
-    window.addEventListener("focus", onFocus);
-
-    return () => {
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
-
   /** A press of the pill: to the item it named, or to the shelf with the composer's words. */
   const add = (item: ItemId | null): void => {
     if (item === null) {
@@ -512,10 +461,9 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       className="flex h-svh w-svw items-stretch gap-2.5 p-2"
       data-quiet={quiet ? "" : undefined}
       onPointerDownCapture={() => {
-        // A click on the quiet card takes the keyboard: main gives it, and B's countdown stops.
+        // A click on the card takes the keyboard from the app in front.
         if (quiet) {
           setQuiet(false);
-          countdown.stop();
           api.takeKeyboard(seq);
         }
       }}
@@ -528,22 +476,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         )}
         // No typing, no Return, no Save and no add menu while it is locked: the words in it stay as they are.
         inert={locked}
-        onPointerEnter={holdCountdown}
-        onPointerLeave={releaseCountdown}
       >
-        {prototype === undefined ? null : (
-          <PrototypeCardHeader
-            locked={locked}
-            onOpenShelf={() => {
-              api.openShelf(seq);
-            }}
-            toggleShelf={view.shortcuts.toggleShelf}
-          >
-            {quiet ? (
-              <QuietCardLine countdown={countdown} prototype={prototype} />
-            ) : null}
-          </PrototypeCardHeader>
-        )}
+        <CardHeader
+          keys={view.keys}
+          locked={locked}
+          quiet={quiet}
+          source={source.shown ? source.label : null}
+        />
         <QuickCaptureComposer
           defaultSectionId={view.activeSectionId}
           addActions={{
@@ -558,15 +497,28 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             },
           }}
           ariaLabel="Caption for screenshot"
-          autoFocus={prototype === undefined}
           canSubmitEmpty
+          captureItems={[
+            ...(source.known
+              ? [
+                  {
+                    label: source.keep ? "Leave Out Source" : "Put Back Source",
+                    onSelect: source.toggle,
+                  },
+                ]
+              : []),
+            {
+              label: "Open in Shelf",
+              onSelect: () => {
+                api.openShelf(seq);
+              },
+              shortcut: view.shortcuts.toggleShelf,
+            },
+          ]}
           className="flex min-h-0 flex-1 flex-col"
-          underField={sourceChip.chip}
           editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
           fieldRef={fieldRef}
-          footerHint={locked ? NO_CAPTION : undefined}
-          // A prototype's card shares Quick Capture's redesigned footer; its header row is drawn above.
-          layout={prototype === undefined ? "panel" : "compact"}
+          layout="capture"
           onEscape={() => {
             api.dismiss(seq);
           }}
@@ -574,9 +526,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           onMenuOpenChange={(open) => {
             setMenuOpen(open);
             api.menuOpen(open);
-          }}
-          onOpenShelf={() => {
-            api.openShelf(seq);
           }}
           noteSection={noteSection}
           onNoteSectionChange={setNoteSection}
@@ -593,8 +542,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       </section>
       <div
         className="group bg-muted ring-foreground/10 relative flex w-70 shrink-0 flex-col overflow-hidden rounded-2xl shadow-lg ring-1 ring-inset"
-        onPointerEnter={holdCountdown}
-        onPointerLeave={releaseCountdown}
         // A screenshot saved without the composer's words keeps every action in view, as a failed save does.
         data-failed={
           save.state === "failed" || save.state === "saved" ? "" : undefined

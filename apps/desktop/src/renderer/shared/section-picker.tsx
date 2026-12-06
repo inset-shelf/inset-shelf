@@ -185,40 +185,14 @@ const PickerBody = ({
 };
 
 /** Searchable section switcher; the input keeps focus while arrows move the highlight. */
-/** The section's name with an arrow, or as a quiet "# Inbox" pill. */
-const TriggerLabel = ({
-  name,
-  pill,
-}: {
-  readonly name: string;
-  readonly pill: boolean;
-}) =>
-  pill ? (
-    <span className="truncate">
-      <span aria-hidden="true"># </span>
-      {name}
-    </span>
-  ) : (
-    <>
-      <span className="truncate">{name}</span>
-      <HugeiconsIcon
-        className="text-muted-foreground shrink-0"
-        icon={ArrowDown01Icon}
-      />
-    </>
-  );
-
 export const SectionPicker = ({
   activeSectionName,
   field,
   onOpenChange,
   open,
-  pill = false,
   ...rest
 }: Omit<PickerProps, "onDone"> & {
   readonly activeSectionName: string;
-  /** A quiet "# Inbox" text pill, as in a prototype's footer (src/shared/capture-style.ts). */
-  readonly pill?: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly field: { readonly current: MarkdownFieldHandle | null };
@@ -229,7 +203,7 @@ export const SectionPicker = ({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={`Section for this note: ${activeSectionName}`}
-        className="max-w-44"
+        className="max-w-36"
         data-section-trigger=""
         onClick={() => {
           onOpenChange(!open);
@@ -243,9 +217,15 @@ export const SectionPicker = ({
         }}
         size="xs"
         type="button"
-        variant={pill ? "quiet" : "secondary"}
+        // A menu button, as Add beside it: outline and a chevron.
+        variant="outline"
       >
-        <TriggerLabel name={activeSectionName} pill={pill} />
+        <span className="truncate">{activeSectionName}</span>
+        <HugeiconsIcon
+          className="text-muted-foreground shrink-0"
+          data-icon="inline-end"
+          icon={ArrowDown01Icon}
+        />
       </Button>
     </PopoverAnchor>
     <PopoverContent

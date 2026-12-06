@@ -3,6 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import type { ComposerAttachment } from "@shared/contracts";
 
+import { DetailRow, RemoveButton } from "./detail-row";
+
 /** "Picture 2, 1440 × 900", for the thumbnail and its remove button. */
 const pictureName = (attachment: ComposerAttachment, index: number): string =>
   `Picture ${index + 1}, ${attachment.widthPx} × ${attachment.heightPx}`;
@@ -14,12 +16,21 @@ const pictureName = (attachment: ComposerAttachment, index: number): string =>
  */
 export const AttachmentStrip = ({
   attachments,
+  labelled = false,
   onRemove,
 }: {
   readonly attachments: readonly ComposerAttachment[];
+  /** Quick Capture: a row of its own under the note, each picture with a Remove under it. */
+  readonly labelled?: boolean;
   readonly onRemove: (id: string) => void;
-}) =>
-  attachments.length === 0 ? null : (
+}) => {
+  if (attachments.length === 0) {
+    return null;
+  }
+
+  return labelled ? (
+    <LabelledPictures attachments={attachments} onRemove={onRemove} />
+  ) : (
     <ul
       aria-label={
         attachments.length === 1
@@ -56,3 +67,44 @@ export const AttachmentStrip = ({
       ))}
     </ul>
   );
+};
+
+const LabelledPictures = ({
+  attachments,
+  onRemove,
+}: {
+  readonly attachments: readonly ComposerAttachment[];
+  readonly onRemove: (id: string) => void;
+}) => (
+  <DetailRow label={attachments.length === 1 ? "Picture" : "Pictures"}>
+    <ul
+      aria-label={
+        attachments.length === 1
+          ? "1 picture to save with the note"
+          : `${attachments.length} pictures to save with the note`
+      }
+      className="flex gap-2 overflow-x-auto pb-0.5"
+    >
+      {attachments.map((attachment, index) => (
+        <li
+          className="flex shrink-0 flex-col items-start gap-0.5"
+          key={attachment.id}
+          title={pictureName(attachment, index)}
+        >
+          <img
+            alt={pictureName(attachment, index)}
+            className="ring-foreground/10 bg-muted block h-12 max-w-24 rounded-md object-cover ring-1"
+            draggable={false}
+            src={attachment.thumbUrl}
+          />
+          <RemoveButton
+            name={pictureName(attachment, index)}
+            onRemove={() => {
+              onRemove(attachment.id);
+            }}
+          />
+        </li>
+      ))}
+    </ul>
+  </DetailRow>
+);

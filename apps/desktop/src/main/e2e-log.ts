@@ -10,7 +10,7 @@ export type E2eEvent =
   | "shelfShown"
   | "shelfHidden"
   | "doubleTap"
-  | "captureHold"
+  /** The capture keys saved a selection or a screenshot card at once, and its receipt showed. */
   | "receiptShown"
   /** Quick Capture opened, on a selection or empty. */
   | "captureShown"

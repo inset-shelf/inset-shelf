@@ -158,12 +158,6 @@ const electronState = vi.hoisted(() => {
       this.record.visible = true;
     }
 
-    showInactive(): void {
-      this.alive();
-      steps.push("showInactive");
-      this.record.visible = true;
-    }
-
     private alive(): void {
       if (this.record.destroyed) {
         throw new TypeError("Object has been destroyed");
@@ -286,44 +280,6 @@ describe(createCaptureWindow, () => {
       view,
       visible: true,
     });
-  });
-
-  it("shows a quiet panel without the keyboard: no nudge, no app.show(), no focus", () => {
-    const nudge = vi.fn<() => void>();
-
-    const capture = createCaptureWindow({
-      hasOtherVisibleWindow: () => false,
-      nudge,
-      preload: "/preload/capture.cjs",
-      url: "inset://app/capture.html",
-    });
-
-    capture.show(makeView(), { inactive: true });
-
-    expect({
-      appShow: electronState.appShow.mock.calls.length,
-      focused: capture.isFocused(),
-      nudged: nudge.mock.calls.length,
-      quiet: capture.isQuiet(),
-      steps: electronState.steps,
-      visible: capture.isVisible(),
-    }).toStrictEqual({
-      appShow: 0,
-      focused: false,
-      nudged: 0,
-      quiet: true,
-      steps: ["showInactive"],
-      visible: true,
-    });
-
-    // The capture keys again, or a click: it takes the keyboard and is quiet no more.
-    capture.focus();
-
-    expect({
-      focused: capture.isFocused(),
-      nudged: nudge.mock.calls.length,
-      quiet: capture.isQuiet(),
-    }).toStrictEqual({ focused: true, nudged: 1, quiet: false });
   });
 
   it("updates the pushed view only while open without moving or refocusing", () => {

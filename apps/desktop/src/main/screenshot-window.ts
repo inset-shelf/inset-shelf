@@ -25,11 +25,11 @@ export interface ScreenshotWindow {
   readonly dialogParent: BrowserWindow;
   readonly load: () => Promise<void>;
   /** Shows the card and inline composer beside the shelf, or in the corner of the screen under the pointer without one on a display. */
-  readonly show: (
-    view: ScreenshotView,
-    shelf: Rectangle | null,
-    options?: { readonly inactive?: boolean }
-  ) => void;
+  /**
+   * Shows the card without the keyboard, which stays in the app in front: the capture keys add it
+   * (src/shared/second-press.ts), and a click or `focus` gives it the keyboard.
+   */
+  readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
   /** Gives the showing card the keyboard, its composer's note in front. */
   readonly focus: () => void;
   /** Shown without the keyboard, and not given it since. */
@@ -79,8 +79,8 @@ const placement = (view: ScreenshotView, shelf: Rectangle | null): Rectangle =>
 
 /**
  * A floating card with an inline composer for a new screenshot. It floats
- * above the shelf, takes focus on show so the user can type a caption at once,
- * and returns focus when dismissed.
+ * above the shelf, shows without the keyboard so the user keeps typing where
+ * they were, takes it on a click, and returns focus when dismissed.
  */
 export const createScreenshotWindow = (options: {
   readonly preload: string;
@@ -216,7 +216,7 @@ export const createScreenshotWindow = (options: {
     onView: (next) => {
       listener = next;
     },
-    show: (view, shelf, { inactive = false } = {}) => {
+    show: (view, shelf) => {
       if (window.isDestroyed()) {
         return;
       }
@@ -225,24 +225,9 @@ export const createScreenshotWindow = (options: {
       captionActive = false;
       listener(view);
       window.setBounds(placement(view, shelf));
-
-      // A prototype's quiet card: no app.show(), which would take the keyboard from the app in front.
-      if (inactive) {
-        quiet = !window.isFocused();
-        window.showInactive();
-        clock.shown();
-
-        return;
-      }
-
-      quiet = false;
-
-      if (isMac) {
-        app.show();
-      }
-
-      window.show();
-      window.focus();
+      // No app.show() and no focus: either would take the keyboard from the app in front.
+      quiet = !window.isFocused();
+      window.showInactive();
       clock.shown();
     },
     captioned: (on) => {

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { CAPTURE_STYLES } from "./capture-style";
 import { ShortcutOverridesSchema } from "./keybindings";
 import type { PermissionId } from "./onboarding";
 
@@ -31,8 +30,6 @@ export const SettingsSchema = z.object({
    * T3 Code's database under ~/.t3). Off until asked for.
    */
   chatLookups: z.boolean(),
-  /** Prototype Quick Capture styles to try (src/shared/capture-style.ts); "current" is today's. */
-  captureStyle: z.enum(CAPTURE_STYLES),
   /** The keyboard shortcuts the user changed in Keyboard Shortcuts; the rest keep their defaults. */
   shortcuts: ShortcutOverridesSchema,
   /** The update channel the user chose; null follows the channel of the build that runs. */
@@ -42,7 +39,6 @@ export const SettingsSchema = z.object({
 export type Settings = z.output<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
-  captureStyle: "current",
   iconIn: "dockAndMenuBar",
   markDoneOnCopy: false,
   // Open decision 1: recall is on for a new install.

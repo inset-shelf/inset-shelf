@@ -69,6 +69,22 @@ describe("the capture notice", () => {
     expect(effects.at(-1)).toStrictEqual({ ms: 4000, seq: 1, type: "timer" });
   });
 
+  it("shows a receipt's quiet hint after its title", () => {
+    const { effects } = run([{ ...CAPTURED, hint: "⇧ ⇧ add a note" }]);
+
+    expect(effects).toContainEqual({
+      at: "pointer",
+      type: "show",
+      view: {
+        hint: "⇧ ⇧ add a note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Inbox",
+        tone: "done",
+      },
+    });
+  });
+
   it("stays while the pointer is on it, takes its click, and hides soon after the pointer leaves", () => {
     const on = run([CAPTURED, { on: true, type: "hover" }]);
 

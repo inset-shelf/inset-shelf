@@ -13,6 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
+import { DetailRow, RemoveButton } from "@/shared/detail-row";
 import { DueMenu, dueLabel } from "@/shelf/item-meta";
 
 /** The Due field once added; `value` is null until a day is picked. */
@@ -32,6 +33,8 @@ export interface FocusRequest {
 }
 
 export interface ComposerDetailsProps {
+  /** Quick Capture: each field as a labelled row with Remove, in place of an icon and a ✕. */
+  readonly labelled?: boolean;
   /** null while the field is not added. */
   readonly description: string | null;
   readonly steps: readonly CaptureStep[] | null;
@@ -52,37 +55,51 @@ const Row = ({
   children,
   icon,
   label,
+  labelled,
   onRemove,
+  title,
 }: {
   readonly children: ReactNode;
   readonly icon: typeof CheckListIcon;
   readonly label: string;
+  readonly labelled: boolean;
   readonly onRemove: () => void;
-}) => (
-  <div className="flex items-start gap-1.5">
-    <HugeiconsIcon
-      aria-hidden="true"
-      className="text-muted-foreground mt-1.5 shrink-0"
-      icon={icon}
-      size={14}
-    />
-    <div className="min-w-0 flex-1">{children}</div>
-    <Button
-      aria-label={`Remove ${label}`}
-      className="shrink-0"
-      onClick={onRemove}
-      size="icon-xs"
-      type="button"
-      variant="ghost"
+  /** The label shown in a labelled row: "Next steps". */
+  readonly title: string;
+}) =>
+  labelled ? (
+    <DetailRow
+      label={title}
+      remove={<RemoveButton name={label} onRemove={onRemove} />}
     >
-      <HugeiconsIcon icon={Cancel01Icon} />
-    </Button>
-  </div>
-);
+      {children}
+    </DetailRow>
+  ) : (
+    <div className="flex items-start gap-1.5">
+      <HugeiconsIcon
+        aria-hidden="true"
+        className="text-muted-foreground mt-1.5 shrink-0"
+        icon={icon}
+        size={14}
+      />
+      <div className="min-w-0 flex-1">{children}</div>
+      <Button
+        aria-label={`Remove ${label}`}
+        className="shrink-0"
+        onClick={onRemove}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <HugeiconsIcon icon={Cancel01Icon} />
+      </Button>
+    </div>
+  );
 
 /** The Description, Next Steps and Due fields a capture can carry; only the ones added show. */
 export const ComposerDetails = ({
   description,
+  labelled = false,
   dueKeys,
   dueMenuOpen,
   due,
@@ -189,6 +206,8 @@ export const ComposerDetails = ({
         <Row
           icon={TextAlignLeftIcon}
           label="description"
+          labelled={labelled}
+          title="Description"
           onRemove={() => {
             onDescriptionChange(null);
             onFocusNote();
@@ -215,6 +234,8 @@ export const ComposerDetails = ({
         <Row
           icon={CheckListIcon}
           label="next steps"
+          labelled={labelled}
+          title="Next steps"
           onRemove={() => {
             onStepsChange(null);
             onFocusNote();
@@ -253,6 +274,8 @@ export const ComposerDetails = ({
         <Row
           icon={Calendar03Icon}
           label="due date"
+          labelled={labelled}
+          title="Due"
           onRemove={() => {
             onDueChange(null);
             onFocusNote();
