@@ -1979,12 +1979,17 @@ const start = async (): Promise<void> => {
    */
   let receipt: {
     readonly id: ItemId;
+    /** Which receipt this is: a later one replaces it, and its timer then ends nothing. */
+    readonly token: number;
+    /** Until when the second key writes on it: from when it shows, not before. */
     readonly until: number;
     /** None for a screenshot card the capture keys added. */
     readonly selection: CapturedSelection | null;
     readonly source: ItemContext | null;
     readonly frontId: number | null;
   } | null = null;
+
+  let receiptCount = 0;
 
   // The second key came before the save it writes on was done: Quick Capture opens on it as it lands.
   let writeAsked = false;
@@ -2078,9 +2083,14 @@ const start = async (): Promise<void> => {
     const edited =
       state.editing === undefined ? undefined : controller.item(state.editing);
 
+    // The section it was saved to is where it stays unless another is picked.
     return edited === undefined
       ? view
-      : { ...view, editing: `Saved to ${sectionNameFor(edited.sectionId)}` };
+      : {
+          ...view,
+          activeSectionId: edited.sectionId,
+          editing: `Saved to ${sectionNameFor(edited.sectionId)}`,
+        };
   };
 
   /** Another note's draft put aside, which an open with no new selection brings back. */
@@ -2701,14 +2711,17 @@ const start = async (): Promise<void> => {
    */
   const showReceipt = (
     id: ItemId,
-    saved: Omit<NonNullable<typeof receipt>, "id" | "until">,
+    saved: Omit<NonNullable<typeof receipt>, "id" | "token" | "until">,
     key: string
   ): void => {
     releaseWriteCombo();
 
-    const until = Date.now() + RECEIPT_MS;
+    receiptCount += 1;
 
-    receipt = { ...saved, id, until };
+    const token = receiptCount;
+
+    // The key works from now; its time starts once the receipt shows, when the save is on disk.
+    receipt = { ...saved, id, token, until: Number.POSITIVE_INFINITY };
 
     let keyWorks = loneTapOf(key) !== null;
 
@@ -2724,17 +2737,15 @@ const start = async (): Promise<void> => {
       }
     }
 
-    setTimeout(() => {
-      if (receipt?.until === until) {
-        endReceipt();
-      }
-    }, RECEIPT_MS);
-
     void (async () => {
       const written = await withinWait(
         controller.persisted(controller.snapshot().rev),
         setTimer
       );
+
+      if (receipt?.token !== token) {
+        return;
+      }
 
       if (!written.ok) {
         // Not on disk: the shelf marks it and offers Retry; the notice says why, and no key offers to write on it.
@@ -2748,13 +2759,17 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      if (receipt?.until !== until) {
-        return;
-      }
+      // Shown now, for as long as the key works on it.
+      receipt = { ...receipt, until: Date.now() + RECEIPT_MS };
+      setTimeout(() => {
+        if (receipt?.token === token) {
+          endReceipt();
+        }
+      }, RECEIPT_MS);
 
       const notice = {
         item: id,
-        ms: Math.max(0, until - Date.now()),
+        ms: RECEIPT_MS,
         title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
         tone: "done",
         type: "notified",
