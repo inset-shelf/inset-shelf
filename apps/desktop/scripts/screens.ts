@@ -23050,6 +23050,35 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // A user's own ⌥⌘→ (Ctrl+Alt+→) for Copy with Details runs it with Copy highlighted, rather than opening Copy's list.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      await walkTo(page, "Copy");
+
+      const before = await callCount(page);
+
+      await page.keyboard.press(`Alt+${mod}+ArrowRight`);
+      await menuClosed(page);
+
+      const sent = await calls(page, before);
+
+      return isDeepStrictEqual(sent, [{ arg: uuid(10), call: "copyDetails" }])
+        ? null
+        : `Alt+${mod}+→ on Copy sent ${JSON.stringify(sent)}, not copyDetails for the item`;
+    },
+    data: {
+      shortcuts: { keys: { copyDetails: "Alt+CommandOrControl+Right" } },
+      view: shelfView(),
+    },
+    name: "shelf-menu-arrow-chord",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     // ⌘K: the shelf's actions with the user's keys, then its items.
     act: async (page) => {
       await openPalette(page);
