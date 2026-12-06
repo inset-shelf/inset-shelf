@@ -141,6 +141,10 @@ export const createKeyMonitor = (): KeyMonitor => {
   uIOhook.on("mouseup", () => {
     onActivity("pointer");
   });
+  // A click or a drag to select something else ends the watch for the second key, as any key does.
+  uIOhook.on("mousedown", () => {
+    lone = DISARMED_LONE_TAP;
+  });
 
   return {
     onActivity: (listener) => {

@@ -2781,11 +2781,21 @@ const start = async (): Promise<void> => {
     });
 
     if (id === null) {
-      openCapture(
-        selection,
-        "The selection couldn’t be saved at once. Save it here.",
-        origin
-      );
+      keyMonitor.disarmSecondKey();
+      void (async () => {
+        // An open draft is never replaced: it waits in the stash, or stays when the page doesn't answer.
+        if (!(await stashOpenDraft())) {
+          captureWindow.focus();
+
+          return;
+        }
+
+        openCapture(
+          selection,
+          "The selection couldn’t be saved at once. Save it here.",
+          origin
+        );
+      })();
 
       return;
     }
@@ -2816,10 +2826,13 @@ const start = async (): Promise<void> => {
     e2eLog("doubleTap");
 
     if (capturingSelection || tapOverOwnWindow()) {
+      keyMonitor.disarmSecondKey();
+
       return;
     }
 
     if (!selectionCapture) {
+      keyMonitor.disarmSecondKey();
       openCapture(null);
 
       return;

@@ -142,6 +142,21 @@ describe("the second key (#167, direction D)", () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
+  it("is over once the mouse is pressed: a selection dragged, then Double Shift again, is a new capture", () => {
+    const { capture, write } = monitor("Shift");
+
+    later(SHIFT);
+    later(SHIFT);
+    hook.emit("mousedown", 0);
+    later(SHIFT);
+    later(SHIFT);
+
+    expect({
+      captures: capture.mock.calls.length,
+      writes: write.mock.calls.length,
+    }).toStrictEqual({ captures: 2, writes: 0 });
+  });
+
   it("does nothing once disarmed: the receipt went", () => {
     const { keys, write } = monitor("Shift");
 
