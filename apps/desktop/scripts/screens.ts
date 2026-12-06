@@ -1093,7 +1093,11 @@ const EXAMPLE_DOC = {
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
-/** What's new as src/main/shelf-whats-new.ts writes it for a Mac, and an older release under it. */
+/** The text of What's new's "Updates when you choose", shown only once its title is opened. */
+const WHATS_NEW_UPDATES_TEXT =
+  "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.";
+
+/** What's new as src/main/changelog.ts writes it for a Mac, and an older release under it. */
 const WHATS_NEW_RELEASES = [
   {
     changes: [
@@ -1104,7 +1108,7 @@ const WHATS_NEW_RELEASES = [
       },
       {
         kind: "feature",
-        text: "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.",
+        text: WHATS_NEW_UPDATES_TEXT,
         title: "Updates when you choose",
       },
       {
@@ -1304,12 +1308,16 @@ const shows = async (
     ? null
     : `no ${role} “${String(name)}”`;
 
-/** What's new and the Changelog with ASKED_RELEASES: this person's changes lead, both of them, with their notes. */
-const askedProblem = async (page: Page, alsoShown: string) =>
+/**
+ * What's new and the Changelog with ASKED_RELEASES: this person's changes
+ * lead, both of them, with their notes. `scope` holds the change sections: the
+ * shelf card's one list, or the Changelog's 0.6.0 release.
+ */
+const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
   await firstProblem(page, [
     async (on) => {
       const first = await on
-        .locator("[aria-label='Version 0.6.0'] section")
+        .locator(`${scope} section`)
         .first()
         .getAttribute("aria-label");
 
@@ -1319,7 +1327,7 @@ const askedProblem = async (page: Page, alsoShown: string) =>
     },
     async (on) => {
       const titles = await on
-        .locator("[data-asked='you'] li > span:first-child")
+        .locator("[data-asked='you'] li > :first-child")
         .allInnerTexts();
 
       return titles.join(",") === "Faster Quick Capture,Link titles"
@@ -24877,6 +24885,12 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Show Me"),
         async (on) => await showsText(on, "All Releases"),
+        // Each change shows by its title alone; its text waits for a click.
+        async (on) => await showsText(on, "Updates when you choose"),
+        async (on) =>
+          (await on.getByText(WHATS_NEW_UPDATES_TEXT).count()) === 0
+            ? null
+            : "a change's text must stay hidden until its title is opened",
         // Fixes and security changes fold away under what's new.
         async (on) => await showsText(on, "Also 2 security changes"),
         async (on) =>
@@ -24894,6 +24908,68 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new",
+    page: "shelf",
+  },
+  {
+    // A title opens its text in place, by click or Return; opening another closes the first.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Updates when you choose" })
+        .click();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const title = (name: string) =>
+        page.getByRole("button", { exact: true, name });
+
+      const expanded = async (name: string) =>
+        await title(name).getAttribute("aria-expanded");
+
+      const clicked = await firstProblem(page, [
+        async (on) => await showsText(on, WHATS_NEW_UPDATES_TEXT),
+        async () =>
+          (await expanded("Updates when you choose")) === "true"
+            ? null
+            : "the clicked title must say it is expanded",
+      ]);
+
+      if (clicked !== null) {
+        return clicked;
+      }
+
+      await title("What’s new, after every update").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      const entered = await firstProblem(page, [
+        async (on) =>
+          await showsText(
+            on,
+            "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
+          ),
+        async (on) =>
+          (await on.getByText(WHATS_NEW_UPDATES_TEXT).count()) === 0
+            ? null
+            : "opening a second change must close the first",
+      ]);
+
+      if (entered !== null) {
+        return entered;
+      }
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      return (await expanded("What’s new, after every update")) === "false"
+        ? null
+        : "Return on an open title must close it again";
+    },
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-open-change",
     page: "shelf",
   },
   {
@@ -24978,11 +25054,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf" as const,
   })),
   {
-    // Releases skipped: each one under its version, newest first.
+    // Releases skipped: one list for all of them, the range in the header.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "Version 0.2.0"),
-        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "· 0.1.22–0.2.0"),
+        async (on) =>
+          (await on.getByText("Version 0.2.0").count()) === 0
+            ? null
+            : "skipped releases must share one list, without a heading each",
       ]),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
@@ -24993,8 +25072,52 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
-    check: async (page) => await askedProblem(page, "Also 1 fix"),
+    // Changes from this person's feedback lead, with what they wrote once opened; others' feedback gets a quieter tag.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Link titles" })
+        .click();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const asked = await firstProblem(page, [
+        async (on) =>
+          await askedProblem(on, "[data-coach='whats-new']", "Also 1 fix"),
+        async (on) =>
+          (await on
+            .getByText(
+              "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up."
+            )
+            .count()) === 0
+            ? null
+            : "an asked-for change's text must stay hidden until its title is opened",
+      ]);
+
+      if (asked !== null) {
+        return asked;
+      }
+
+      // One change open at a time, across this person's changes and the rest.
+      await page
+        .getByRole("button", { exact: true, name: "Spoken notes" })
+        .focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      return await firstProblem(page, [
+        async (on) =>
+          await showsText(
+            on,
+            "Hold Option while you tap Shift twice to speak a note instead of typing it."
+          ),
+        async (on) =>
+          (await on
+            .getByText("Pasted links keep the page’s title.")
+            .count()) === 0
+            ? null
+            : "opening another change must close the asked-for one",
+      ]);
+    },
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
       view: shelfView(EXAMPLE_DOC),
@@ -27011,6 +27134,13 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "Version 0.1.22"),
         async (on) => await showsText(on, "Installed"),
         async (on) => await showsText(on, "Safer Double Shift"),
+        // The Changelog stays the full reference: every change's text shows.
+        async (on) =>
+          (await on
+            .getByText(WHATS_NEW_UPDATES_TEXT, { exact: false })
+            .isVisible())
+            ? null
+            : "the Changelog must show each change's text",
         async (on) => {
           const kinds = await on
             .locator("[aria-label='Version 0.2.0'] [data-change-kind]")
@@ -27029,7 +27159,11 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) =>
-      await askedProblem(page, "Second display screenshots"),
+      await askedProblem(
+        page,
+        "[aria-label='Version 0.6.0']",
+        "Second display screenshots"
+      ),
     data: {
       view: {
         current: "0.6.0",
