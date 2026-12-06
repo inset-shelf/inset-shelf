@@ -93,21 +93,13 @@ export const hashSuggestions = (
     return null;
   }
 
-  const needle = mention.query.toLowerCase();
-  const matched = filterSections(sections, mention.query);
+  // An exact name comes first, so Enter picks `#Work` over `#Work notes`.
+  const rows = filterSections(sections, mention.query);
   const hasSpace = /\s/u.test(mention.query);
 
-  if (hasSpace && matched.length === 0) {
+  if (hasSpace && rows.length === 0) {
     return null;
   }
-
-  // Put an exact name match first so Enter picks `#Work` over `#Work notes`.
-  const rows = matched.toSorted((a, b) => {
-    const aExact = a.section.name.toLowerCase() === needle ? 0 : 1;
-    const bExact = b.section.name.toLowerCase() === needle ? 0 : 1;
-
-    return aExact - bExact;
-  });
 
   const feedback = allowFeedback && isFeedbackQuery(mention.query);
 

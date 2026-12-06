@@ -1,10 +1,3 @@
-import {
-  Bug01Icon,
-  PlusSignIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
 import { FEEDBACK_HINT } from "@shared/feedback";
 import type { SectionId } from "@shared/shelf";
@@ -16,17 +9,16 @@ import { PopoverContent } from "@/components/ui/popover";
 import {
   findHashMention,
   hashSuggestions,
-  feedbackIndex,
   optionAt,
   optionCount,
   stripHashMention,
 } from "./hash-mention";
 import type { HashSuggestions } from "./hash-mention";
+import { SectionChoices } from "./section-choices";
 import { moveHighlight } from "./section-filter";
 
-const scrollOptionIntoView = (element: HTMLElement | null): void => {
-  element?.scrollIntoView({ block: "nearest" });
-};
+/** The `#` list's choices are buttons beside the note field, which keeps focus. */
+const CARET = { kind: "caret" } as const;
 
 const targetElement = (target: EventTarget | null): Element | null => {
   if (target instanceof Element) {
@@ -124,108 +116,16 @@ export const HashSectionPopoverContent = ({
     {suggestions === null ? null : (
       <fieldset className="-mx-1 flex max-h-40 flex-col overflow-y-auto px-1">
         <legend className="sr-only">Section suggestions</legend>
-        {suggestions.rows.map(({ section }, position) => (
-          <button
-            aria-current={position === highlight ? "true" : undefined}
-            className={cn(
-              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              position === highlight && "bg-accent text-accent-foreground"
-            )}
-            key={section.id}
-            onClick={() => {
-              onPick(position);
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onMouseMove={() => {
-              onHighlight(position);
-            }}
-            ref={position === highlight ? scrollOptionIntoView : undefined}
-            tabIndex={-1}
-            type="button"
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              {section.id === activeSectionId ? (
-                <HugeiconsIcon icon={Tick02Icon} />
-              ) : null}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{section.name}</span>
-          </button>
-        ))}
-        {suggestions.feedback ? (
-          <button
-            aria-current={
-              highlight === feedbackIndex(suggestions) ? "true" : undefined
-            }
-            className={cn(
-              "flex w-full cursor-default items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              highlight === feedbackIndex(suggestions) &&
-                "bg-accent text-accent-foreground"
-            )}
-            onClick={() => {
-              onPick(feedbackIndex(suggestions));
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onMouseMove={() => {
-              onHighlight(feedbackIndex(suggestions));
-            }}
-            ref={
-              highlight === feedbackIndex(suggestions)
-                ? scrollOptionIntoView
-                : undefined
-            }
-            tabIndex={-1}
-            type="button"
-          >
-            <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-              <HugeiconsIcon icon={Bug01Icon} />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">Add as Feedback</span>
-              <span className="text-muted-foreground text-xs text-pretty">
-                {FEEDBACK_HINT}
-              </span>
-            </span>
-          </button>
-        ) : null}
-        {suggestions.create ? (
-          <button
-            aria-current={
-              highlight === optionCount(suggestions) - 1 ? "true" : undefined
-            }
-            className={cn(
-              "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              highlight === optionCount(suggestions) - 1 &&
-                "bg-accent text-accent-foreground"
-            )}
-            onClick={() => {
-              onPick(optionCount(suggestions) - 1);
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onMouseMove={() => {
-              onHighlight(optionCount(suggestions) - 1);
-            }}
-            ref={
-              highlight === optionCount(suggestions) - 1
-                ? scrollOptionIntoView
-                : undefined
-            }
-            tabIndex={-1}
-            type="button"
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <HugeiconsIcon icon={PlusSignIcon} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">
-              Create section ‘{suggestions.mention.query.trim()}’
-            </span>
-          </button>
-        ) : null}
+        <SectionChoices
+          activeSectionId={activeSectionId}
+          create={suggestions.create ? suggestions.mention.query.trim() : null}
+          feedback={suggestions.feedback}
+          highlight={highlight}
+          mode={CARET}
+          onHighlight={onHighlight}
+          onPick={onPick}
+          sections={suggestions.rows.map((row) => row.section)}
+        />
       </fieldset>
     )}
   </PopoverContent>
