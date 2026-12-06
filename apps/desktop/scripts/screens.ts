@@ -23819,7 +23819,8 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("Enter");
 
-      const sent = (await calls(page)).find((one) => one.call === "submit");
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((one) => one.call === "submit");
       const arg = JSON.stringify(sent?.arg ?? null);
 
       return second === "Pack the books" &&
@@ -23854,7 +23855,8 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("Enter");
 
-      const sent = (await calls(page)).find((one) => one.call === "submit");
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((one) => one.call === "submit");
       const arg = JSON.stringify(sent?.arg ?? null);
 
       return text === "Van from 8\nKeys at the desk" &&
