@@ -93,11 +93,15 @@ export interface CopyCommandDeps {
   /** The user's home folder: Copy with Details writes a file's folder from it as "~". */
   readonly home: string;
   /**
-   * Items copied with Copy or Copy as List; the setting may check them off.
-   * Only their ids: the copy took them as they were when it started, and
-   * anything done with them now must read the shelf as it is.
+   * Items copied with Copy or Copy as List; the setting may check them off,
+   * and it returns those it did. Only their ids: the copy took them as they
+   * were when it started, and anything done with them now must read the
+   * shelf as it is.
    */
-  readonly onCopied: (ids: readonly ItemId[], kind: "item" | "list") => void;
+  readonly onCopied: (
+    ids: readonly ItemId[],
+    kind: "item" | "list"
+  ) => readonly ItemId[];
 }
 
 /** Every copy the app offers. Each one goes through the gate. */
@@ -132,6 +136,12 @@ export interface CopyCommands {
 const text = (value: string): Blob => new Blob([value], { type: "text/plain" });
 
 const GONE: Payload = { problem: "This item no longer exists." };
+
+/** A copy made, with the items it checked off when there are any. */
+const withCompleted = (
+  result: CopyResult,
+  completed: readonly ItemId[]
+): CopyResult => (completed.length === 0 ? result : { completed, ok: true });
 
 const itemIn = (doc: ShelfDoc, id: ItemId): ShelfItem | undefined =>
   doc.items.find((item) => item.id === id);
@@ -485,11 +495,9 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         await deps.staging.settle(folder, result.ok);
       }
 
-      if (result.ok && copied !== undefined) {
-        deps.onCopied([copied.id], "item");
-      }
-
-      return result;
+      return result.ok && copied !== undefined
+        ? withCompleted(result, deps.onCopied([copied.id], "item"))
+        : result;
     },
     copyDetails: async (id) =>
       await deps.gate.copy([id], (doc) => {
@@ -510,14 +518,15 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         return listData(copied);
       });
 
-      if (result.ok) {
-        deps.onCopied(
-          copied.map((item) => item.id),
-          "list"
-        );
-      }
-
-      return result;
+      return result.ok
+        ? withCompleted(
+            result,
+            deps.onCopied(
+              copied.map((item) => item.id),
+              "list"
+            )
+          )
+        : result;
     },
     copyOwnPicture: async (picture, copied) => {
       const exported = deps.exportImage(picture);
@@ -530,11 +539,9 @@ export const createCopyCommands = (deps: CopyCommandDeps): CopyCommands => {
         "image/png": pngBlob(exported.png),
       });
 
-      if (result.ok && copied !== null) {
-        deps.onCopied([copied], "item");
-      }
-
-      return result;
+      return result.ok && copied !== null
+        ? withCompleted(result, deps.onCopied([copied], "item"))
+        : result;
     },
     copyPicture: async (id, attachmentId) =>
       await deps.gate.copy([id], (doc) => {

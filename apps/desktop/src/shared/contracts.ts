@@ -28,6 +28,7 @@ import {
   STEPS_MAX,
   TEXT_MAX,
   WindowIdSchema,
+  WINDOWS_MAX,
 } from "./shelf";
 import type {
   AttachmentId,
@@ -35,6 +36,7 @@ import type {
   ItemId,
   SectionId,
   ShelfDoc,
+  WindowId,
 } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
 import type { ReleaseNotes, TutorialView } from "./tutorial";
@@ -54,8 +56,12 @@ export interface ShelfStatus {
   readonly problem: string | null;
   /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
   readonly floatOnTop: boolean;
+  /** The user dragged the shelf, so it opens where they left it; Snap Back Beside Window lets go. */
+  readonly heldInPlace: boolean;
   /** A quit is held because changes couldn't reach the disk; the shelf asks what to do. */
   readonly quitPrompt: QuitPrompt | null;
+  /** Feedback notes waiting for Send Feedback…; the ⋯ shows the count (Windows). */
+  readonly feedbackCount?: number;
 }
 
 /** "retrying" while Retry saves; "stillFailing" once a Retry has failed. */
@@ -165,6 +171,8 @@ export type ShelfCommand =
   /** `text` is a draft handed over from Quick Capture: it goes in the composer after what is there. */
   | { readonly kind: "newNote"; readonly text?: string }
   | { readonly kind: "find" }
+  /** ⌘K: the command palette opens, or closes when it is open. */
+  | { readonly kind: "palette" }
   /** Take Screenshot's keys with the shelf in front: into the note field when it has focus, else straight to the shelf. */
   | { readonly kind: "takeScreenshot" }
   /** Edit › Copy and Undo: a text field keeps its own, otherwise they act on items. */
@@ -181,13 +189,15 @@ export type ActionResult =
     };
 
 /**
- * How a copy of shelf items ended. `superseded`: a copy started after it
- * reached the clipboard first, so this one put nothing there. It is no copy,
- * and no failure to tell the user of: the clipboard holds what they copied
- * last.
+ * How a copy of shelf items ended. `completed`: the items Mark as done when
+ * copied checked off, for Copy and Copy as List; left out when it checked
+ * none. `superseded`: a copy started after it reached the clipboard first,
+ * so this one put nothing there. It is no copy, and no failure to tell the
+ * user of: the clipboard holds what they copied last.
  */
 export type CopyResult =
   | ActionResult
+  | { readonly ok: true; readonly completed: readonly ItemId[] }
   | { readonly ok: false; readonly superseded: true };
 
 /** What attaching to an item did: the attachments it put there, and why any or all weren't, or null when all were. */
@@ -241,6 +251,19 @@ const AttachmentIds = z
   .max(ATTACHMENTS_MAX)
   .readonly();
 
+/** The windows a Quick Capture note keeps, by id, each with the description typed for it. */
+const CaptureWindowsInput = z
+  .array(
+    z.object({
+      description: z.string().max(DESCRIPTION_MAX),
+      id: WindowIdSchema,
+    })
+  )
+  .max(WINDOWS_MAX)
+  .readonly();
+
+export type CaptureWindowChoice = z.output<typeof CaptureWindowsInput>[number];
+
 /**
  * The section one note goes to, picked with "#" or the section button: one there is, or one to
  * make when the note is saved. Null, where it is allowed, is the section new items go to.
@@ -248,11 +271,20 @@ const AttachmentIds = z
 const NoteSectionSchema = z.union([
   z.object({ sectionId: SectionIdSchema }),
   z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+  // "#feedback": the note goes to the Inset team's feedback, not the shelf (see shared/feedback.ts).
+  z.object({ feedback: z.literal(true) }),
 ]);
 
 export type NoteSection =
   | { readonly sectionId: SectionId }
-  | { readonly newSection: string };
+  | { readonly newSection: string }
+  | { readonly feedback: true };
+
+/** Whether a note's pick is "#feedback" rather than a section. */
+export const isFeedbackPick = (
+  section: NoteSection | null | undefined
+): section is { readonly feedback: true } =>
+  section !== null && section !== undefined && "feedback" in section;
 
 /** A note saved from a note field: where it went, so the shelf can offer to show it. */
 export type NoteResult =
@@ -262,6 +294,8 @@ export type NoteResult =
       readonly sectionId: SectionId;
       readonly sectionName: string;
     }
+  /** A "#feedback" note: kept for Send Feedback…, not on the shelf. */
+  | { readonly ok: true; readonly feedback: true }
   | { readonly ok: false; readonly message: string };
 
 /** Pictures and files attached to an item after capture (src/main/attachments.ts). */
@@ -327,6 +361,8 @@ export const shelfContract = defineContract({
     view: event<ShelfView>(),
     /** Main showed the shelf: the page puts the caret in the note field unless something is under way. */
     shown: event<null>(),
+    /** Items a copy the shelf didn't ask for checked off, the drawing window's Copy and Save: the shelf offers their Undo. */
+    checkedOff: event<readonly ItemId[]>(),
     /** The keyboard shortcuts changed, here or by a reset. */
     shortcuts: event<ShortcutsView>(),
     ...tutorialEvents,
@@ -343,6 +379,8 @@ export const shelfContract = defineContract({
     whatsNew: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
+    /** Send Feedback… in the ⋯ menu (Windows): the feedback page, in the browser. */
+    sendFeedback: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.
@@ -434,6 +472,8 @@ export const shelfContract = defineContract({
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
+    /** Snap Back Beside Window, in the shelf's ⋯. */
+    snapBack: send(z.void()),
     pasteImage: send(
       z
         .instanceof(Uint8Array)
@@ -518,10 +558,23 @@ export type ComposerAttachResult =
   | { readonly ok: true; readonly attachment: ComposerAttachment }
   | { readonly ok: false; readonly message: string };
 
+/** A window linked to the note in Quick Capture, waiting to be saved with it. */
+export interface CaptureLinkedWindow {
+  readonly id: WindowId;
+  /** As details names it: the page or document, else the app. */
+  readonly name: string;
+  readonly app: string | null;
+  /** A small `data:` PNG for the row under the note; empty when none was taken. */
+  readonly thumbUrl: string;
+  readonly description: string;
+}
+
 /** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
 export interface CaptureDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
+  /** False when the source chip was removed. */
+  readonly keepSource?: boolean;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
   /** The section picked for this note; none for the section new items go to. */
@@ -532,6 +585,13 @@ export interface CaptureDraft {
 export interface CaptureView {
   readonly seq: number;
   readonly selection: CaptureSelection | null;
+  /**
+   * Where Quick Capture was opened from: the app, window, page and code file in
+   * front, read with or without a selection. Saved as the note's source unless removed.
+   */
+  readonly source?: ItemContext | null;
+  /** Windows linked to the note with Link Window…, saved with it. */
+  readonly windows?: readonly CaptureLinkedWindow[];
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
@@ -557,6 +617,8 @@ export interface ScreenshotView {
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
+  /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
+  readonly source?: ItemContext | null;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -602,6 +664,8 @@ export type ShotSave =
 const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
+  /** False once the source chip was removed: the screenshot is saved without where it was taken. */
+  keepSource: z.boolean().optional(),
   note: z.string().max(TEXT_MAX).optional(),
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),
@@ -613,8 +677,10 @@ const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  keepSource: z.boolean().optional(),
   section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
+  windows: CaptureWindowsInput.optional(),
 });
 
 const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
@@ -678,6 +744,7 @@ export const captureContract = defineContract({
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
     newDrawing: send(CaptureActionInput),
+    /** Link Window…: the picker opens over Quick Capture, which keeps its draft; the windows chosen join the note. */
     newWindowLink: send(CaptureActionInput),
     /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
     openShelf: send(CaptureActionInput),
@@ -707,9 +774,11 @@ export const captureContract = defineContract({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
+        keepSource: z.boolean().optional(),
         section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
+        windows: CaptureWindowsInput.optional(),
       }),
       out<CaptureSubmitResult>()
     ),
@@ -895,6 +964,8 @@ export interface WindowCandidate {
   readonly title: string | null;
   /** A small PNG as a data URL. */
   readonly thumb: string;
+  /** The window that was in front when Quick Capture opened: listed first, and picked to start with. */
+  readonly front?: boolean;
 }
 
 export interface PickerView {
@@ -903,7 +974,9 @@ export interface PickerView {
   /** A new note from the windows, or windows added to an item (its words, for the header). */
   readonly target:
     | { readonly kind: "new" }
-    | { readonly kind: "item"; readonly label: string };
+    | { readonly kind: "item"; readonly label: string }
+    /** Windows for the note open in Quick Capture, which stays open under the picker. */
+    | { readonly kind: "capture" };
   readonly state:
     | { readonly kind: "loading" }
     | {
