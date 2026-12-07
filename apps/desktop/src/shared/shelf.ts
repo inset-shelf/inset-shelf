@@ -23,6 +23,7 @@ import {
   LINK_URL_MAX,
   LINKS_MAX,
   linksInHtml,
+  pageAddress,
   sourceLabel,
 } from "./web-source";
 import { appName, shownTitle, windowName } from "./window-title";
@@ -217,11 +218,14 @@ export const ContextSchema = z.object({
   code: CodePlaceSchema.nullable().default(null).catch(null),
   title: z.string().max(WINDOW_TITLE_MAX).nullable(),
   // Items saved with a file: page address (older versions) still load; only the address is dropped, because pages open in the browser as http(s) alone.
+  // A Claude Code session the Claude app showed keeps its web page, which opens it (web-source.ts pageAddress).
   url: z
     .url({ protocol: /^(?:https?|file)$/u })
     .max(PAGE_URL_MAX)
     .nullable()
-    .transform((url) => (url !== null && isPageAddress(url) ? url : null)),
+    .transform((url) =>
+      url !== null && isPageAddress(url) ? pageAddress(url) : null
+    ),
 });
 
 export type ItemContext = z.output<typeof ContextSchema>;

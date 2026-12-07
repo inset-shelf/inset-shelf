@@ -8,6 +8,7 @@ import {
   isAppLink,
   isPageAddress,
   linksInHtml,
+  pageAddress,
   sourceApp,
   sourceLabel,
   t3Thread,
@@ -342,6 +343,22 @@ describe(sourceApp, () => {
       )
     ).toBe("Claude");
   });
+
+  it("opens the session the Claude app's Code tab showed at its page, too", () => {
+    expect(
+      sourceApp(
+        {
+          app: "Claude",
+          appLink: null,
+          code: null,
+          title: "Repository structure comparison - Claude Code",
+          url: "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
+        },
+        true,
+        false
+      )
+    ).toBeNull();
+  });
 });
 
 describe(desktopLink, () => {
@@ -402,6 +419,36 @@ describe(desktopLink, () => {
       )
     ).toBeNull();
     expect(desktopLink("Claude", null)).toBeNull();
+  });
+});
+
+describe(pageAddress, () => {
+  it("turns the Claude app's Code tab address into the session's web page", () => {
+    expect(
+      [
+        "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
+        "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s/?tab=diff",
+        "https://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s#end",
+      ].map(pageAddress)
+    ).toStrictEqual(
+      Array.from(
+        { length: 3 },
+        () => "https://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s"
+      )
+    );
+  });
+
+  it("leaves every other address as it is", () => {
+    const others = [
+      "https://claude.ai/epitaxy",
+      "https://claude.ai/epitaxy/new",
+      "https://claude.ai/chat/23fc82e8-8474-4242-8278-d1302d17fc50",
+      "https://evil.example/epitaxy/session_abc",
+      "http://claude.ai/epitaxy/session_abc",
+      "https://example.com/page",
+    ];
+
+    expect(others.map(pageAddress)).toStrictEqual(others);
   });
 });
 

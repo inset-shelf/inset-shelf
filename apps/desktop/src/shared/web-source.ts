@@ -217,17 +217,30 @@ const CLAUDE_PAGE =
   /^https:\/\/claude\.ai\/(?<kind>chat|project)\/(?<id>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/u;
 
 /**
- * A Claude Code session at claude.ai/code. The Claude app has no working
- * link to one: claude://claude.ai/code/session_… is gated off in its URL
- * handler, and can leave a blank window that freezes the app
- * (anthropics/claude-code#71722, #90988). Its page opens the session instead.
+ * A Claude Code session's page: claude.ai/code/session_… on the web, or
+ * claude.ai/epitaxy/session_… as the Claude app's Code tab shows it. The
+ * Claude app has no working link to one: claude://claude.ai/code/session_…
+ * is gated off in its URL handler, and can leave a blank window that freezes
+ * the app (anthropics/claude-code#71722, #90988). Its web page opens the
+ * session instead.
  */
 const CLAUDE_CODE_PAGE =
-  /^https:\/\/claude\.ai\/code\/session_[\dA-Za-z]{1,64}\/?(?:[?#].*)?$/u;
+  /^https:\/\/claude\.ai\/(?:code|epitaxy)\/(?<session>session_[\dA-Za-z]{1,64})\/?(?:[?#].*)?$/u;
 
 /** Whether `url` is a Claude Code session's page. */
 const isClaudeCodeSession = (url: string | null): boolean =>
   url !== null && CLAUDE_CODE_PAGE.test(url);
+
+/**
+ * The address to keep for a page: a Claude Code session's web page
+ * (claude.ai/code/session_…) for the address the Claude app's Code tab
+ * shows, which only that app opens; any other address as it is.
+ */
+export const pageAddress = (url: string): string => {
+  const session = CLAUDE_CODE_PAGE.exec(url)?.groups?.session;
+
+  return session === undefined ? url : `https://claude.ai/code/${session}`;
+};
 
 const NOTION_PAGE = new RegExp(
   `^https://(?:www\\.)?notion\\.so/(?<rest>${NOTION_PATH}${NOTION_TAIL})$`,
