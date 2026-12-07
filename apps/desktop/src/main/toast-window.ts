@@ -67,6 +67,8 @@ export const createToastWindow = (options: {
   readonly openRecall: (
     recalled: Omit<Extract<PillEffect, { type: "openRecall" }>, "type">
   ) => void;
+  /** The capture receipt's notice left the screen: its key no longer writes on it. */
+  readonly receiptEnded: (receipt: number) => void;
   /** The recall pill went: clicked, closed or left alone. */
   readonly recallEnded: (
     place: PlaceKey,
@@ -216,6 +218,11 @@ export const createToastWindow = (options: {
 
       case "openRecall": {
         options.openRecall(effect);
+        break;
+      }
+
+      case "receiptEnded": {
+        options.receiptEnded(effect.receipt);
         break;
       }
 

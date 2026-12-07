@@ -121,3 +121,21 @@ export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => {
     ? draft
     : { ...draft, section: stash.section };
 };
+
+/**
+ * The saved-item stash, and the item its draft adds to, after a put-aside: a draft that left the
+ * stash as it was leaves it its own item's, so another item's empty editor can't claim it.
+ */
+export const putAsideFor = <Stash, Item>(
+  held: { readonly item: Item | undefined; readonly stash: Stash | null },
+  next: Stash | null,
+  item: Item
+): { readonly item: Item | undefined; readonly stash: Stash | null } => {
+  if (next === held.stash) {
+    return held;
+  }
+
+  return next === null
+    ? { item: undefined, stash: null }
+    : { item, stash: next };
+};
