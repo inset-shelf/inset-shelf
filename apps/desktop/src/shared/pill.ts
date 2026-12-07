@@ -59,6 +59,8 @@ interface Notice {
   /** How long it stays, when not NOTICE_MS: the capture receipt (src/shared/second-press.ts). */
   readonly ms?: number;
   readonly hint?: string;
+  /** Main's number for the capture receipt this notice is: its key works until the notice leaves the screen. */
+  readonly receipt?: number;
 }
 
 export type Shown =
@@ -94,6 +96,8 @@ export type PillEvent =
       readonly ms?: number;
       /** Quiet words after the title. */
       readonly hint?: string;
+      /** Main's number for the capture receipt this notice is. */
+      readonly receipt?: number;
     }
   | { readonly type: "hover"; readonly on: boolean }
   | { readonly type: "timeout"; readonly seq: number }
@@ -142,6 +146,8 @@ export type PillEffect =
       readonly label: string;
       readonly window: Rect<"screen"> | null;
     }
+  /** The capture receipt's notice left the screen, however it went: its key no longer writes on it. */
+  | { readonly type: "receiptEnded"; readonly receipt: number }
   /** The recall pill went, and how, for when to show the next one. */
   | {
       readonly type: "recallEnded";
@@ -307,9 +313,14 @@ const HANDLERS: Handlers = {
 
     const timed = event.ms === undefined ? notice : { ...notice, ms: event.ms };
 
+    const hinted =
+      event.hint === undefined ? timed : { ...timed, hint: event.hint };
+
     return arrived(
       state,
-      event.hint === undefined ? timed : { ...timed, hint: event.hint }
+      event.receipt === undefined
+        ? hinted
+        : { ...hinted, receipt: event.receipt }
     );
   },
 
@@ -380,5 +391,27 @@ const handle = <T extends PillEvent["type"]>(
   return handler(state, event);
 };
 
-export const stepPill = (state: PillState, event: PillEvent): PillStep =>
-  handle(state, event);
+/** The receipt a step took off the screen, hidden or replaced; a hover keeps it. */
+const receiptGone = (before: PillState, after: PillState): number | null => {
+  const { shown } = before;
+
+  if (shown.kind !== "notice" || shown.receipt === undefined) {
+    return null;
+  }
+
+  return after.seq === before.seq && after.shown.kind === "notice"
+    ? null
+    : shown.receipt;
+};
+
+export const stepPill = (state: PillState, event: PillEvent): PillStep => {
+  const step = handle(state, event);
+  const receipt = receiptGone(state, step.state);
+
+  return receipt === null
+    ? step
+    : {
+        effects: [...step.effects, { receipt, type: "receiptEnded" }],
+        state: step.state,
+      };
+};

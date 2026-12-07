@@ -1,7 +1,7 @@
 import { SectionIdSchema, WindowIdSchema } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextStash, stashedDraft } from "./capture-stash";
+import { nextStash, putAsideFor, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 
 const SECTION = SectionIdSchema.parse(crypto.randomUUID());
@@ -245,6 +245,39 @@ describe("a stash whose source chip was removed", () => {
       details: { description: "Older" },
       keepSource: false,
       text: "Older note",
+    });
+  });
+});
+
+describe(putAsideFor, () => {
+  const A = "item-a";
+  const B = "item-b";
+  const held = { item: A, stash: waiting };
+
+  it("keeps A's draft for A when B's empty draft leaves the stash as it was", () => {
+    const next = nextStash(held.stash, {
+      draft: page(),
+      fromStash: false,
+      selection: null,
+    });
+
+    expect(putAsideFor(held, next, B)).toStrictEqual(held);
+  });
+
+  it("gives the stash to B once B's own draft replaces it", () => {
+    const next = nextStash(held.stash, {
+      draft: page({ text: "On B" }),
+      fromStash: false,
+      selection: null,
+    });
+
+    expect(putAsideFor(held, next, B)).toStrictEqual({ item: B, stash: next });
+  });
+
+  it("belongs to nobody once emptied", () => {
+    expect(putAsideFor(held, null, B)).toStrictEqual({
+      item: undefined,
+      stash: null,
     });
   });
 });

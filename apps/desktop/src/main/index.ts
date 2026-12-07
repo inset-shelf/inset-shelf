@@ -152,8 +152,9 @@ import {
   updatePromptText,
 } from "./automatic-update-check";
 import { askInFront, boxDesk } from "./box-owner";
-import { nextStash, stashedDraft } from "./capture-stash";
+import { nextStash, putAsideFor, stashedDraft } from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
+import { refreshedCaptureView } from "./capture-view";
 import { createCaptureWindow } from "./capture-window";
 import { changelog } from "./changelog";
 import { createChangelogWindow } from "./changelog-window";
@@ -1135,6 +1136,13 @@ const start = async (): Promise<void> => {
   });
 
   const toast = createToastWindow({
+    receiptEnded: (token) => {
+      // oxlint-disable-next-line no-use-before-define -- the receipt is made with the capture flow, below.
+      if (receipt?.token === token) {
+        // oxlint-disable-next-line no-use-before-define -- the receipt is made with the capture flow, below.
+        endReceipt();
+      }
+    },
     openShelf: (item) => {
       // A receipt clicked is gone: its key no longer writes on it.
       // oxlint-disable-next-line no-use-before-define -- the receipt is made with the capture flow, below.
@@ -1975,14 +1983,13 @@ const start = async (): Promise<void> => {
 
   /**
    * The receipt (issue #167, direction D): the selection the capture keys saved at once, which
-   * "Write a note on the last capture" opens Quick Capture on until `until`.
+   * "Write a note on the last capture" opens Quick Capture on while its notice is on the screen,
+   * the pointer holding it included: the pill says when it leaves (`receiptEnded`).
    */
   let receipt: {
     readonly id: ItemId;
-    /** Which receipt this is: a later one replaces it, and its timer then ends nothing. */
+    /** Which receipt this is: a later one replaces it, and the end of an older one's notice then ends nothing. */
     readonly token: number;
-    /** Until when the second key writes on it: from when it shows, not before. */
-    readonly until: number;
     /** None for a screenshot card the capture keys added. */
     readonly selection: CapturedSelection | null;
     readonly source: ItemContext | null;
@@ -2017,12 +2024,22 @@ const start = async (): Promise<void> => {
   const stashOf = (editing: boolean): typeof editStash =>
     editing ? editStash : captureStash;
 
-  const setStash = (editing: boolean, stash: typeof editStash): void => {
-    if (editing) {
-      editStash = stash;
-    } else {
-      captureStash = stash;
+  /** Puts a draft aside in its place; the saved-item stash keeps the item it adds to with it. */
+  const putAside = (
+    editing: ItemId | undefined,
+    next: typeof editStash
+  ): void => {
+    if (editing === undefined) {
+      captureStash = next;
+
+      return;
     }
+
+    ({ item: editStashFor, stash: editStash } = putAsideFor(
+      { item: editStashFor, stash: editStash },
+      next,
+      editing
+    ));
   };
 
   // Screenshots and pasted pictures waiting beside a note, in Quick Capture and in the shelf's note field.
@@ -2157,11 +2174,7 @@ const start = async (): Promise<void> => {
       windows: keptWindows(pendingCapture.windows, draft.windows),
     });
 
-    setStash(editing, next);
-
-    if (editing) {
-      editStashFor = pendingCapture.editing;
-    }
+    putAside(pendingCapture.editing, next);
 
     return next !== null && next !== before;
   };
@@ -2220,7 +2233,7 @@ const start = async (): Promise<void> => {
   /** A save or dismiss of the capture holding the stash ends it; a stash waiting behind a selection stays. */
   const endCapture = (): void => {
     if (pendingCapture?.fromStash === true) {
-      setStash(pendingCapture.editing !== undefined, null);
+      putAside(pendingCapture.editing, null);
     }
 
     pendingCapture = null;
@@ -2447,9 +2460,9 @@ const start = async (): Promise<void> => {
     const taken = pendingShot(image, "screenshot");
 
     captureShots.add(taken);
-    // Put aside again, now with the picture, in the place it was put aside in.
-    setStash(
-      editing,
+    // Put aside again, now with the picture, in the place it was put aside in, for the item it adds to.
+    putAside(
+      asking.editing,
       nextStash(stashOf(editing), {
         attachments: [...waiting, taken.attachment],
         draft,
@@ -2712,7 +2725,7 @@ const start = async (): Promise<void> => {
    */
   const showReceipt = (
     id: ItemId,
-    saved: Omit<NonNullable<typeof receipt>, "id" | "token" | "until">,
+    saved: Omit<NonNullable<typeof receipt>, "id" | "token">,
     key: string
   ): void => {
     releaseWriteCombo();
@@ -2721,8 +2734,8 @@ const start = async (): Promise<void> => {
 
     const token = receiptCount;
 
-    // The key works from now; its time starts once the receipt shows, when the save is on disk.
-    receipt = { ...saved, id, token, until: Number.POSITIVE_INFINITY };
+    // The key works from now, and until the receipt's notice leaves the screen.
+    receipt = { ...saved, id, token };
 
     let keyWorks = loneTapOf(key) !== null;
 
@@ -2760,17 +2773,11 @@ const start = async (): Promise<void> => {
         return;
       }
 
-      // Shown now, for as long as the key works on it.
-      receipt = { ...receipt, until: Date.now() + RECEIPT_MS };
-      setTimeout(() => {
-        if (receipt?.token === token) {
-          endReceipt();
-        }
-      }, RECEIPT_MS);
-
+      // Shown now: the key works on it for as long as the notice stays, held by the pointer or not.
       const notice = {
         item: id,
         ms: RECEIPT_MS,
+        receipt: token,
         title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
         tone: "done",
         type: "notified",
@@ -2824,10 +2831,10 @@ const start = async (): Promise<void> => {
 
   /** "Write a note on the last capture" was pressed: on the receipt's item, or on the save still under way. */
   const onSecondKey = (): void => {
-    if (receipt !== null && Date.now() < receipt.until) {
-      void editSaved();
-    } else {
+    if (receipt === null) {
       writeAsked = true;
+    } else {
+      void editSaved();
     }
   };
 
@@ -6086,11 +6093,18 @@ const start = async (): Promise<void> => {
     const captureView = captureWindow.view();
 
     if (captureView !== null) {
-      captureWindow.update({
-        ...captureView,
-        ...captureSections(),
-        shortcuts: addMenuShortcuts(),
-      });
+      const edited =
+        pendingCapture?.editing === undefined
+          ? undefined
+          : controller.item(pendingCapture.editing)?.sectionId;
+
+      captureWindow.update(
+        refreshedCaptureView(captureView, {
+          edited,
+          fresh: captureSections(),
+          shortcuts: addMenuShortcuts(),
+        })
+      );
     }
 
     const screenshotView = screenshotCard.view();
