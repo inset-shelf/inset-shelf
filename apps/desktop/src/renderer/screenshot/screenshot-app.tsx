@@ -429,7 +429,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const writing = view.writing === true;
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
-  const worded = text.trim() !== "";
+  // A detail filled in counts as words do: it is a draft a newer screenshot or the timer must not take.
+  const worded = text.trim() !== "" || fields.filled;
   const { keepsWords, locked } = cardComposer(save, text);
 
   const typing = focused || menuOpen || worded;
@@ -438,7 +439,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     api.typing(typing);
   }, [typing]);
 
-  // An open picker holds the card as a caption does: a newer screenshot must not close it.
+  // An open picker, like a caption or a detail, holds the card: a newer screenshot must not close it.
   const captioned = menuOpen || worded;
 
   useEffect(() => {

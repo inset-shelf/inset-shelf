@@ -874,6 +874,7 @@ if (page === "screenshot") {
       addToItem: logged("addToItem", nothing),
       addToShelf: logged("addToShelf", nothing),
       annotate: logged("annotate", nothing),
+      captioned: logged("captioned", nothing),
       copy: logged("copy", nothing),
       dismiss: logged("dismiss", nothing),
       draft: logged("draft", nothing),

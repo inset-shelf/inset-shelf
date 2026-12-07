@@ -14003,6 +14003,26 @@ const CAPTURE_SCENES: readonly Scene[] = [
     name: "screenshot-card-detail-row",
     page: "screenshot",
   },
+  {
+    // A detail alone, with no caption, holds the card as words do: main hears it, so a newer screenshot or the timer leaves it.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Description" })
+        .click();
+      await page.getByRole("textbox", { name: "Description" }).waitFor();
+      await page.keyboard.type("Only with a fresh account");
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["captioned"]);
+
+      return sent.at(-1)?.arg === true
+        ? null
+        : `a details-only draft must hold the card: ${JSON.stringify(sent)}`;
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-details-draft",
+    page: "screenshot",
+  },
   { ...CARD_FILLED, name: "screenshot-card-filled" },
   {
     // The same on the tallest card (a tall picture): more of the details show before the pane scrolls.
