@@ -80,6 +80,7 @@ import {
 } from "./attachment-strip";
 import type { AttachmentAdders, AttachmentHandlers } from "./attachment-strip";
 import { editPoint, useCaretStart, wordsClick } from "./edit-start";
+import { HideShelfKeys } from "./hide-shelf-keys";
 import {
   dueLabel,
   DueMenu,
@@ -1457,7 +1458,9 @@ const DetailsHeader = ({
           <HugeiconsIcon icon={Cancel01Icon} />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">Hide Shelf</TooltipContent>
+      <TooltipContent side="bottom">
+        Hide Shelf <HideShelfKeys esc={false} />
+      </TooltipContent>
     </Tooltip>
   </header>
 );
