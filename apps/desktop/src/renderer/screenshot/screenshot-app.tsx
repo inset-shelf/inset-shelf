@@ -1,18 +1,10 @@
 import {
-  AppWindowIcon,
-  Attachment01Icon,
-  Calendar03Icon,
   Cancel01Icon,
-  CheckListIcon,
   Copy01Icon,
   Download01Icon,
-  Link01Icon,
   NoteEditIcon,
   PaintBrush01Icon,
-  PenTool01Icon,
   PinIcon,
-  TextAlignLeftIcon,
-  Unlink03Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
@@ -26,9 +18,7 @@ import { bindingText } from "@shared/keybindings";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
-import { InputGroupButton } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
@@ -39,6 +29,7 @@ import { screenshotBridge } from "@/shared/bridge";
 import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { tooltipText } from "@/shared/clamp";
 import { ComposerDetails } from "@/shared/composer-details";
+import { DetailButtons, LeaveOutToggle } from "@/shared/detail-buttons";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
@@ -353,7 +344,7 @@ const CardSource = ({
     return null;
   }
 
-  // The card has no "+" menu: leaving the source out, and putting it back, sits on its own line.
+  // Leaving the source out, and putting it back, sits on its own line, as in Quick Capture.
   return (
     <div className="flex min-w-0 items-center gap-1">
       {source.keep ? (
@@ -363,120 +354,15 @@ const CardSource = ({
           {source.label}
         </p>
       )}
-      <IconTip label={source.keep ? "Leave out source" : "Put back source"}>
-        <Button
-          aria-label={source.keep ? "Leave out source" : "Put back source"}
-          onClick={() => {
-            source.toggle();
-          }}
-          size="icon-xs"
-          type="button"
-          variant="quiet"
-        >
-          <HugeiconsIcon icon={source.keep ? Unlink03Icon : Link01Icon} />
-        </Button>
-      </IconTip>
+      <LeaveOutToggle
+        kept={source.keep}
+        onToggle={() => {
+          source.toggle();
+        }}
+        what="source"
+      />
     </div>
   );
-};
-
-/** An icon button's name, and its keys where it has them, on hover: as the shelf's icon buttons say theirs. */
-const IconTip = ({
-  children,
-  keys,
-  label,
-}: {
-  readonly children: ReactNode;
-  readonly keys?: string | null;
-  readonly label: string;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent>
-      {label}
-      {keys === undefined || keys === null ? null : (
-        <Kbd>{bindingText(keys, isMac)}</Kbd>
-      )}
-    </TooltipContent>
-  </Tooltip>
-);
-
-/**
- * At the foot of the card's note: what the panel's "+" adds, as quiet icon buttons, since the card has
- * room for them: Due, Next Steps and Description, then a window, files and a drawing.
- */
-const DetailButtons = ({
-  onAdd,
-  onAttach,
-  onDraw,
-  onLink,
-  shortcuts,
-}: {
-  readonly onAdd: (field: "due" | "steps" | "description") => void;
-  readonly onAttach: () => void;
-  readonly onDraw: () => void;
-  readonly onLink: () => void;
-  readonly shortcuts: ScreenshotView["shortcuts"];
-}) => {
-  const buttons = [
-    {
-      icon: Calendar03Icon,
-      keys: shortcuts.due,
-      label: "Due Date",
-      run: () => {
-        onAdd("due");
-      },
-    },
-    {
-      icon: CheckListIcon,
-      keys: shortcuts.steps,
-      label: "Next Steps",
-      run: () => {
-        onAdd("steps");
-      },
-    },
-    {
-      icon: TextAlignLeftIcon,
-      keys: shortcuts.description,
-      label: "Description",
-      run: () => {
-        onAdd("description");
-      },
-    },
-    {
-      icon: AppWindowIcon,
-      keys: shortcuts.newWindowLink,
-      label: "Link Window…",
-      run: onLink,
-    },
-    {
-      icon: Attachment01Icon,
-      keys: shortcuts.attachFiles,
-      label: "Attach Files",
-      run: onAttach,
-    },
-    {
-      icon: PenTool01Icon,
-      keys: shortcuts.newDrawing,
-      label: "New Drawing",
-      run: onDraw,
-    },
-  ];
-
-  return buttons.map((button) => (
-    <IconTip key={button.label} keys={button.keys} label={button.label}>
-      <InputGroupButton
-        aria-label={button.label}
-        onClick={() => {
-          button.run();
-        }}
-        size="icon-xs"
-        variant="quiet"
-      >
-        <HugeiconsIcon icon={button.icon} />
-      </InputGroupButton>
-    </IconTip>
-  ));
 };
 
 /** Add a Note, mirroring Copy on the other side of Add to Shelf: the note opens beside the card, as the capture keys open it. */
@@ -622,22 +508,10 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         >
           <QuickCaptureComposer
             defaultSectionId={view.activeSectionId}
-            addActions={{
-              attachFiles: () => {
-                api.attachFiles(seq);
-              },
-              newDrawing: () => {
-                api.newDrawing(seq);
-              },
-              newWindowLink: () => {
-                api.newWindowLink(seq);
-              },
-            }}
             ariaLabel="Caption for screenshot"
             autoFocus
             aboveField={<CardSource source={source} />}
-            // Its detail buttons sit at the field's foot instead.
-            addMenuShown={false}
+            // No "+": the detail buttons at the note's foot add all it would.
             canSubmitEmpty
             // The note fills the pane until details come; then it keeps a line and its buttons, whole, and the pane scrolls to the details.
             className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&_[data-slot=input-group]]:min-h-auto [&_[data-slot=input-group]]:shrink-0"

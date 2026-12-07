@@ -4,6 +4,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { cn } from "@inset/ui/lib/utils";
 import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
@@ -14,7 +15,6 @@ import type {
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
 import { TEXT_MAX } from "@shared/shelf";
-import type { ItemContext } from "@shared/shelf";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
@@ -26,10 +26,10 @@ import {
 import { addFiles, captureBridge } from "@/shared/bridge";
 import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { ComposerDetails } from "@/shared/composer-details";
+import { DetailButtons, LeaveOutToggle } from "@/shared/detail-buttons";
 import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
-import type { CaptureMenuItem } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
@@ -70,58 +70,30 @@ const placeholderFor = (
 };
 
 /**
- * The "+" menu's "This capture" group: leave out (or put back) the source and the selected words.
- * Opened on a saved item, its words and source stay as they are, so there is none.
+ * What is being captured, between the panel's header and the note: the item the capture keys
+ * saved, when they opened it again; the selected words, quoted as the shelf quotes; and where they
+ * came from, as a row on the shelf says it. The words and the source each leave out, and come back,
+ * from their own line; left out, they stay there struck through. Opened on a saved item, its words
+ * and source stay as they are, so neither offers it.
  */
-const captureMenu = ({
+const Captured = ({
   editing,
   selection,
   source,
 }: {
-  readonly editing: boolean;
+  readonly editing: string | undefined;
   readonly selection: {
-    readonly captured: boolean;
+    readonly text: string | null;
     readonly kept: boolean;
     readonly toggle: () => void;
   };
   readonly source: ReturnType<typeof useCaptureSource>;
-}): readonly CaptureMenuItem[] => {
-  const items: CaptureMenuItem[] = [];
+}) => {
+  const choose = editing === undefined;
+  const quote = selection.text;
+  const from = source.known ? source.from : null;
 
-  if (!editing && source.known) {
-    items.push({
-      label: source.keep ? "Leave Out Source" : "Put Back Source",
-      onSelect: source.toggle,
-    });
-  }
-
-  if (!editing && selection.captured) {
-    items.push({
-      label: selection.kept
-        ? "Leave Out Selected Text"
-        : "Put Back Selected Text",
-      onSelect: selection.toggle,
-    });
-  }
-
-  return items;
-};
-
-/**
- * What is being captured, between the panel's header and the note: the item the capture keys
- * saved, when they opened it again; the selected words, quoted as the shelf quotes; and where they
- * came from, as a row on the shelf says it.
- */
-const Captured = ({
-  editing,
-  quote,
-  source,
-}: {
-  readonly editing: string | undefined;
-  readonly quote: string | null;
-  readonly source: ItemContext | null;
-}) =>
-  editing === undefined && quote === null && source === null ? null : (
+  return editing === undefined && quote === null && from === null ? null : (
     <div className="flex min-w-0 flex-col gap-1">
       {editing === undefined ? null : (
         <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
@@ -134,14 +106,50 @@ const Captured = ({
         </p>
       )}
       {quote === null ? null : (
-        // The shelf's quote (markdown.tsx), in the note's own colour: the words are what is captured.
-        <blockquote className="border-foreground/20 line-clamp-3 border-l-2 pl-2 text-sm leading-snug break-words">
-          {quote}
-        </blockquote>
+        <div className="flex min-w-0 items-start gap-1">
+          {/* The shelf's quote (markdown.tsx), in the note's own colour: the words are what is captured. */}
+          <blockquote
+            className={cn(
+              "border-foreground/20 line-clamp-3 min-w-0 flex-1 border-l-2 pl-2 text-sm leading-snug break-words",
+              !selection.kept && "text-muted-foreground line-through"
+            )}
+          >
+            {quote}
+          </blockquote>
+          {choose ? (
+            <LeaveOutToggle
+              kept={selection.kept}
+              onToggle={() => {
+                selection.toggle();
+              }}
+              what="selected text"
+            />
+          ) : null}
+        </div>
       )}
-      {source === null ? null : <SourceLine context={source} />}
+      {from === null ? null : (
+        <div className="flex min-w-0 items-center gap-1">
+          {source.keep ? (
+            <SourceLine context={from} />
+          ) : (
+            <p className="text-muted-foreground min-w-0 truncate text-xs line-through">
+              {source.label}
+            </p>
+          )}
+          {choose ? (
+            <LeaveOutToggle
+              kept={source.keep}
+              onToggle={() => {
+                source.toggle();
+              }}
+              what="source"
+            />
+          ) : null}
+        </div>
+      )}
     </div>
   );
+};
 
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
@@ -151,10 +159,6 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
 };
-
-/** The selected words the panel quotes, while they are kept. */
-const quoteOf = (view: CaptureView, kept: boolean): string | null =>
-  kept && view.selection !== null ? view.selection.text : null;
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
@@ -506,31 +510,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     >
       <QuickCaptureComposer
         defaultSectionId={view.activeSectionId}
-        addActions={{
-          attachFiles: () => {
-            api.attachFiles({ draft: draft(), seq: view.seq });
-          },
-          newDrawing: () => {
-            api.newDrawing({ draft: draft(), seq: view.seq });
-          },
-          newWindowLink: () => {
-            api.newWindowLink({ draft: draft(), seq: view.seq });
-          },
-          newWindowLinkLabel: "Link Window…",
-          pasteImage,
-          details: {
-            description: () => {
-              addField("description");
-            },
-            due: () => {
-              addField("due");
-            },
-            steps: () => {
-              addField("steps");
-            },
-          },
-          takeScreenshot,
-        }}
         ariaLabel="Quick capture note"
         autoFocus
         // A source or linked windows name a note saved without words.
@@ -542,21 +521,34 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         aboveField={
           <Captured
             editing={view.editing}
-            quote={quoteOf(view, selectionVisible)}
-            source={source.shown ? source.from : null}
+            selection={{
+              kept: keepSelection,
+              text: view.selection?.text ?? null,
+              toggle: () => {
+                setKeepSelection((kept) => !kept);
+              },
+            }}
+            source={source}
           />
         }
-        captureItems={captureMenu({
-          editing: view.editing !== undefined,
-          selection: {
-            captured: view.selection !== null,
-            kept: keepSelection,
-            toggle: () => {
-              setKeepSelection((kept) => !kept);
-            },
-          },
-          source,
-        })}
+        // No "+": the row on Save's line adds all it would.
+        footerStart={
+          <DetailButtons
+            onAdd={addField}
+            onAttach={() => {
+              api.attachFiles({ draft: draft(), seq: view.seq });
+            }}
+            onDraw={() => {
+              api.newDrawing({ draft: draft(), seq: view.seq });
+            }}
+            onLink={() => {
+              api.newWindowLink({ draft: draft(), seq: view.seq });
+            }}
+            onPaste={pasteImage}
+            onScreenshot={takeScreenshot}
+            shortcuts={view.shortcuts}
+          />
+        }
         // One line at rest, as the shelf's note field, growing as you type.
         editorClassName="max-h-60 overflow-y-auto"
         fieldRef={fieldRef}
@@ -644,7 +636,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         />
 
         <ComposerDetails
-          labelled
           {...fields.fieldProps}
           dueKeys={dueKeys}
           onFocusNote={() => {

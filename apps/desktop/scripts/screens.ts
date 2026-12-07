@@ -13556,28 +13556,17 @@ const captureRules =
       return null;
     };
 
-/** The "+" menu's entries, without their keys. */
-const captureAddEntries = async (page: Page): Promise<string[]> => {
-  const entries = await page.getByRole("menuitem").allTextContents();
-
-  return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$/u, "").trim());
-};
-
-/** The "+" menu as the shelf's note field has it, with Paste Image. */
-const ADD_ENTRIES = [
-  "Attach Files",
-  "Take Screenshot",
-  "New Drawing",
-  "Paste Image",
-  "Link Window…",
-  "Description",
+/** Quick Capture's row on Save's line, in order: the card's row, then a screenshot and a pasted picture. */
+const CAPTURE_ROW = [
+  "Due Date",
   "Next Steps",
-  "Due Date…",
+  "Description",
+  "Link Window…",
+  "Attach Files",
+  "New Drawing",
+  "Take Screenshot",
+  "Paste Image",
 ];
-
-const openAdd = async (page: Page): Promise<void> => {
-  await page.getByRole("button", { exact: true, name: "Add" }).click();
-};
 
 /** The card at rest: the picture and Add to Shelf, no note pane, and no other save. */
 const cardAtRest = async (page: Page): Promise<string | null> => {
@@ -13735,27 +13724,71 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    act: openAdd,
+    // The details' row on Save's line, left of Save: what the "+" added, as the card's row, plus a screenshot and a pasted picture. No "+" in the note.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Due Date" }).hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
     check: async (page) => {
-      const entries = await captureAddEntries(page);
+      const plus = await page
+        .getByRole("button", { exact: true, name: "Add" })
+        .count();
 
-      const wanted = [
-        ...ADD_ENTRIES,
-        "Leave Out Source",
-        "Leave Out Selected Text",
-      ];
-
-      if (!isDeepStrictEqual(entries, wanted)) {
-        return `+ lists ${JSON.stringify(entries)}, not ${JSON.stringify(wanted)}`;
+      if (plus !== 0) {
+        return "the row adds all the + would: no + in the note";
       }
 
-      const icons = await page.getByRole("menuitem").locator("svg").count();
+      const laid = await page.evaluate((names) => {
+        const save = [...document.querySelectorAll("dialog button")].find(
+          (button) => button.textContent.trim().startsWith("Save")
+        );
 
-      return icons === 0 ? null : `menu items carry no icons (${icons} found)`;
+        if (save === undefined) {
+          return "Save is missing";
+        }
+
+        const line = save.getBoundingClientRect();
+        let left = -Infinity;
+
+        for (const name of names) {
+          const button = document.querySelector(
+            `dialog button[aria-label="${name}"]`
+          );
+
+          if (button === null) {
+            return `the row must offer ${name}`;
+          }
+
+          const box = button.getBoundingClientRect();
+          const centre = box.top + box.height / 2;
+
+          if (centre < line.top || centre > line.bottom) {
+            return `${name} must sit on Save's line`;
+          }
+
+          if (box.left < left || box.right > line.left) {
+            return `${name} must sit in order, left of Save`;
+          }
+
+          ({ right: left } = box);
+        }
+
+        return null;
+      }, CAPTURE_ROW);
+
+      if (laid !== null) {
+        return laid;
+      }
+
+      const tip = await page.getByRole("tooltip").first().textContent();
+
+      return tip?.startsWith("Due Date") === true
+        ? await captureRules("dialog")(page)
+        : `Due Date's tooltip says “${tip}”`;
     },
     data: { view: capturedView() },
-    height: 620,
-    name: "capture-add-menu",
+    keepPointer: true,
+    name: "capture-detail-row",
     page: "capture",
   },
   {
@@ -13774,49 +13807,78 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Leave Out Source: its line goes, Put Back Source brings it back, and Save keeps the choice.
+    // Leave out source, on the source's line: the line stays, struck through, offers Put back source, and Save keeps the choice.
     act: async (page) => {
-      await openAdd(page);
-      await page.getByRole("menuitem", { name: "Leave Out Source" }).click();
+      await page.getByRole("button", { name: "Leave out source" }).click();
       await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
-      const shown = await page.getByText("Inset Shelf - Claude Code").count();
-      const [sent] = await callsTo(page, ["submit"]);
-
-      if (shown !== 0) {
-        return "a source left out must not show";
-      }
-
-      await openAdd(page);
-
-      const back = await page
-        .getByRole("menuitem", { name: "Put Back Source" })
+      const struck = await page
+        .locator("p.line-through", { hasText: "Inset Shelf - Claude Code" })
         .count();
 
-      return back === 1 &&
+      const back = await page
+        .getByRole("button", { name: "Put back source" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
         z.object({ keepSource: z.literal(false) }).safeParse(sent?.arg).success
         ? null
-        : `Save must keep the source out and + must offer it back (sent ${JSON.stringify(sent)}, Put Back ${back})`;
+        : `a source left out shows struck through with Put back source, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
     },
     data: { view: capturedView() },
+    keepPointer: true,
     name: "capture-leave-out-source",
     page: "capture",
   },
   {
+    // Leave out selected text, beside the quote: the quote stays, struck through, and Save leaves the words out.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "Leave out selected text" })
+        .click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+    },
+    check: async (page) => {
+      const struck = await page.locator("blockquote.line-through").count();
+
+      const back = await page
+        .getByRole("button", { name: "Put back selected text" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
+        z.object({ keepSelection: z.literal(false) }).safeParse(sent?.arg)
+          .success
+        ? null
+        : `selected text left out shows struck through with Put back selected text, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-leave-out-selection",
+    page: "capture",
+  },
+  {
     // The capture keys' second press: the item just saved is the subject; its words and source stay.
-    act: openAdd,
     check: async (page) => {
       const named = await page.getByText("Saved to Office move").count();
-      const entries = await captureAddEntries(page);
+
+      const leaveOut = await page
+        .getByRole("button", { name: /^Leave out/u })
+        .count();
 
       if (named === 0) {
         return "the panel must name what it adds to";
       }
 
-      return entries.some((entry) => entry.startsWith("Leave Out"))
-        ? `a saved item's words and source stay: ${JSON.stringify(entries)}`
-        : null;
+      return leaveOut === 0
+        ? null
+        : `a saved item's words and source stay: ${leaveOut} Leave out buttons`;
     },
     data: { view: capturedView({ editing: "Saved to Office move" }) },
     height: 620,
@@ -14064,8 +14126,16 @@ const typeFirstStep = async (
   page: Page,
   note: string | RegExp
 ): Promise<void> => {
-  await page.getByRole("button", { exact: true, name: "Add" }).click();
-  await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  // Quick Capture adds it from the row on Save's line; the shelf's note field from its "+".
+  const row = page.getByRole("button", { exact: true, name: "Next Steps" });
+
+  if ((await row.count()) > 0) {
+    await row.click();
+  } else {
+    await page.getByRole("button", { exact: true, name: "Add" }).click();
+    await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  }
+
   await page.waitForFunction(
     () => document.activeElement?.getAttribute("aria-label") === "Step 1"
   );
@@ -24690,9 +24760,8 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      // Section, then note, with no "+" between: ⇧⇥ from the note reaches the section button.
       await page.getByRole("textbox", { name: "Quick capture note" }).focus();
-      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
 
       const label = await page.evaluate(() =>
@@ -24701,7 +24770,7 @@ const SCENES: readonly Scene[] = [
 
       return label?.startsWith("Section for this note") === true
         ? null
-        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+        : `⇧⇥ from the note reached “${label}”, not the section button`;
     },
     data: { view: captureView() },
     name: "capture-tab-order",
