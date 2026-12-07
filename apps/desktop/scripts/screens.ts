@@ -14023,6 +14023,25 @@ const CAPTURE_SCENES: readonly Scene[] = [
     name: "screenshot-card-details-draft",
     page: "screenshot",
   },
+  {
+    // The card's detail keys, as the app menu sends them while the card has the keyboard: each adds its field on the card, as its button does.
+    act: async (page) => {
+      await page.evaluate(
+        "globalThis.__emit('field', 'steps'); globalThis.__emit('field', 'description')"
+      );
+      await page.getByRole("textbox", { name: "Description" }).waitFor();
+    },
+    check: async (page) => {
+      const steps = await page.getByRole("textbox", { name: "Step 1" }).count();
+
+      return steps === 1
+        ? null
+        : "the Next Steps key must add its field on the card";
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-detail-keys",
+    page: "screenshot",
+  },
   { ...CARD_FILLED, name: "screenshot-card-filled" },
   {
     // The same on the tallest card (a tall picture): more of the details show before the pane scrolls.

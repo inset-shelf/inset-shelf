@@ -5976,6 +5976,12 @@ const start = async (): Promise<void> => {
               } else if (captureWindow.isFocused()) {
                 // Quick Capture holds the note: its page adds the field, instead of the shelf popping over it.
                 sendCaptureCommand?.({ kind: field });
+              } else if (
+                screenshotCard.isFocused() &&
+                screenshotCard.view()?.writing === true
+              ) {
+                // The card's note holds the keyboard: the field goes on the card, as its button puts it there.
+                screenshotServer.emit("field", field);
               } else {
                 void commandShelf({ field, kind: "field" });
               }

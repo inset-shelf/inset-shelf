@@ -819,6 +819,8 @@ export const toastContract = defineContract({
 export const screenshotContract = defineContract({
   events: {
     view: event<ScreenshotView | null>(),
+    /** Due, Next Steps or Description's keys, pressed while the card's note has the keyboard: the card adds that field. */
+    field: event<DetailField>(),
     ...tutorialEvents,
   },
   global: "insetScreenshot",

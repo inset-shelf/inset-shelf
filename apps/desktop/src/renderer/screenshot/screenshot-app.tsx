@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type {
+  DetailField,
   NoteSection,
   ScreenshotView,
   ShotPlaced,
@@ -17,7 +18,13 @@ import type {
 import { bindingText } from "@shared/keybindings";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -412,6 +419,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   // Due, next steps and a description added on the card, saved with it.
   const fields = useComposerDetails();
   const anyMenuOpen = menuOpen || fields.dueMenuOpen || fields.calendarOpen;
+
+  // A detail's keys, pressed while the card has the keyboard, add it here, as its button does.
+  const onField = useEffectEvent((field: DetailField) => {
+    fields.addField(field);
+  });
+
+  useEffect(() => api.on("field", onField), []);
 
   // Main keeps the card while a menu is open, the Due menu and its calendar too.
   useEffect(() => {
