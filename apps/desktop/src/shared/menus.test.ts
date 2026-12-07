@@ -885,6 +885,90 @@ describe(pickedMenu, () => {
   });
 });
 
+/** An entry by its label, inside a group such as Move to included. */
+const choice = (entries: readonly MenuEntry[], label: string) =>
+  entries
+    .flatMap((entry) => (entry.kind === "group" ? entry.entries : [entry]))
+    .find((entry) => entry.kind === "choice" && entry.label === label);
+
+describe("keys shown beside an item's entries", () => {
+  const NEXT = SectionIdSchema.parse(uuid(3));
+  const item = textEntry({ id: uuid(13), sectionId: LATER, text: "middle" });
+
+  const shelf: ShelfDoc = {
+    ...doc,
+    items: [item],
+    sections: [...doc.sections, { id: NEXT, name: "Next week" }],
+  };
+
+  it("shows Space beside Check Off on the row, and Return beside Edit in details, without the menu answering either", () => {
+    const row = itemMenu(item, shelf, true, "row");
+    const details = itemMenu(item, shelf, true, "details");
+
+    expect(choice(row, "Check Off")).toMatchObject({ hint: "Space" });
+    expect(choice(row, "Edit")).not.toHaveProperty("hint");
+    expect(choice(details, "Edit")).toMatchObject({ hint: "Enter" });
+    expect(choice(details, "Check Off")).not.toHaveProperty("hint");
+  });
+
+  it("leaves Space and Return to the highlighted entry while the menu is open", () => {
+    expect(
+      menuChoiceForKey(itemMenu(item, shelf, true, "row"), press(" "), true)
+    ).toBeNull();
+    expect(
+      menuChoiceForKey(
+        itemMenu(item, shelf, true, "details"),
+        press("Enter"),
+        true
+      )
+    ).toBeNull();
+  });
+
+  it("shows Space beside Check Off All for picked items", () => {
+    const items = [...doc.items, image];
+
+    expect(
+      choice(pickedMenu(items, { ...doc, items }), "Check Off All")
+    ).toMatchObject({ hint: "Space" });
+  });
+
+  it("shows the user's keys for the sections just above and below, and moves there with them", () => {
+    const keys: ShortcutMap = {
+      ...resolveShortcuts({}, true),
+      nextSection: "Alt+CommandOrControl+J",
+      previousSection: null,
+    };
+
+    const entries = itemMenu(item, shelf, true, "row", keys);
+
+    expect(choice(entries, "Inbox")).not.toHaveProperty("accelerator");
+    expect(choice(entries, "Next week")).toMatchObject({
+      accelerator: "Alt+CommandOrControl+J",
+    });
+    expect(
+      menuChoiceForKey(
+        entries,
+        press("j", { altKey: true, metaKey: true }),
+        true
+      )
+    ).toStrictEqual({ id: item.id, kind: "moveTo", sectionId: NEXT });
+
+    expect(choice(itemMenu(item, shelf), "Inbox")).toMatchObject({
+      accelerator: "Alt+CommandOrControl+Up",
+    });
+  });
+
+  it("shows no section keys on a section further away", () => {
+    const first = { ...item, sectionId: INBOX };
+    const entries = itemMenu(first, { ...shelf, items: [first] });
+
+    expect(choice(entries, "Later")).toMatchObject({
+      accelerator: "Alt+CommandOrControl+Down",
+    });
+    expect(choice(entries, "Next week")).not.toHaveProperty("accelerator");
+  });
+});
+
 describe(menuChoiceForKey, () => {
   const described: ShelfItem = { ...image, description: "Three problems" };
   const shelf = { ...doc, items: [...doc.items, described] };
