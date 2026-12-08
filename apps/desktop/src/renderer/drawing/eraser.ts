@@ -9,7 +9,14 @@ import { MARKS_MAX } from "@shared/drawing-scene";
 
 import { distanceBetween, distanceToSegment } from "./selection";
 import { arrowhead, RECT_RADIUS } from "./sketch";
-import type { Mark, PenMark, Point, SegmentMark, Stroke } from "./sketch";
+import type {
+  Arrowhead,
+  Mark,
+  PenMark,
+  Point,
+  SegmentMark,
+  Stroke,
+} from "./sketch";
 
 /** Pixel cuts away what the tip passes over; Object takes whole marks, as Select would pick them. */
 export const ERASER_MODES = ["pixel", "object"] as const;
@@ -340,14 +347,8 @@ const ellipseOutline = (mark: SegmentMark): readonly Point[] => {
 const side = (a: Point, b: Point, point: Point): number =>
   (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 
-/** Whether the sweep touches an arrow's filled head. */
-const touchesHead = (mark: SegmentMark, sweep: Sweep, radius: number) => {
-  const head = arrowhead(mark.from, mark.to, mark.width);
-
-  if (head === null) {
-    return false;
-  }
-
+/** Whether the tip overlaps an arrow's filled head. */
+const touchesHead = (head: Arrowhead, sweep: Sweep): boolean => {
   const corners = [head.left, head.tip, head.right] as const;
 
   const sides = corners.map((corner, index) =>
@@ -364,9 +365,62 @@ const touchesHead = (mark: SegmentMark, sweep: Sweep, radius: number) => {
         distanceBetween(sweep, {
           from: corner,
           to: corners[(index + 1) % 3] ?? corner,
-        }) < radius
+        }) < sweep.radius
     )
   );
+};
+
+/**
+ * An arrow as the sweep leaves it. It is drawn as a shaft, which stops at
+ * the head's base, and a filled head, so each is cut as itself and no piece
+ * has ink the arrow did not. The shaft is cut as a line is. The head has no
+ * pieces: touched, it goes whole; untouched, it stays as large as it was, on
+ * the piece of the shaft that still reaches it, or alone.
+ */
+const cutArrow = (
+  mark: SegmentMark,
+  sweep: Sweep
+): readonly SegmentMark[] | null => {
+  const head = arrowhead(mark.from, mark.to, mark.width);
+
+  // An arrow with no length draws nothing.
+  if (head === null) {
+    return null;
+  }
+
+  const headless = touchesHead(head, sweep);
+
+  // An arrow no longer than its head is all head.
+  if (
+    Math.hypot(head.base.x - mark.from.x, head.base.y - mark.from.y) <= GRAZE
+  ) {
+    return headless ? [] : null;
+  }
+
+  const shaft = [mark.from, head.base];
+  const pieces = cutPath(shaft, sweep, sweep.radius + mark.width / 2, false);
+
+  if (pieces === null && !headless) {
+    return null;
+  }
+
+  const lines = (pieces ?? [shaft]).map((piece): SegmentMark => ({
+    ...mark,
+    from: piece[0] ?? mark.from,
+    kind: "line",
+    to: piece.at(-1) ?? head.base,
+  }));
+
+  if (headless) {
+    return lines;
+  }
+
+  const last = lines.at(-1);
+
+  // From anywhere on the shaft the arrow is longer than its head, so the head is the same.
+  return last?.to === head.base
+    ? [...lines.slice(0, -1), { ...mark, from: last.from }]
+    : [...lines, { ...mark, from: head.base }];
 };
 
 /**
@@ -405,26 +459,19 @@ export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
     );
   }
 
-  // Touching an arrow's head takes the head: what is left of it is lines.
-  const headless =
-    mark.kind === "arrow" && touchesHead(mark, sweep, sweep.radius);
-
-  const pieces = cutPath([mark.from, mark.to], sweep, radius, false);
-
-  if (pieces === null && !headless) {
-    return null;
+  if (mark.kind === "arrow") {
+    return cutArrow(mark, sweep);
   }
 
-  return (pieces ?? [[mark.from, mark.to]]).map((piece): SegmentMark => {
-    const from = piece[0] ?? mark.from;
-    const to = piece.at(-1) ?? mark.to;
-
-    // Only the piece that keeps the tip keeps the head.
-    const kind =
-      mark.kind === "arrow" && !headless && to === mark.to ? "arrow" : "line";
-
-    return { ...mark, from, kind, to };
-  });
+  return (
+    cutPath([mark.from, mark.to], sweep, radius, false)?.map(
+      (piece): SegmentMark => ({
+        ...mark,
+        from: piece[0] ?? mark.from,
+        to: piece.at(-1) ?? mark.to,
+      })
+    ) ?? null
+  );
 };
 
 /**

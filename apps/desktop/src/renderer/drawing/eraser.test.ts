@@ -10,6 +10,7 @@ import { cutAlong, cutMark, cutMarks, startCut } from "./eraser";
 import type { Sweep } from "./eraser";
 import { toScene } from "./scene-marks";
 import { gestureMarks, NOTHING, releaseGesture } from "./selection";
+import { arrowhead } from "./sketch";
 import type { Mark, PenMark, Point, SegmentMark, TextMark } from "./sketch";
 
 const measure = (text: string, size: number): number =>
@@ -203,17 +204,76 @@ describe(cutMark, () => {
     ]);
   });
 
-  it("turns every piece of an arrow into a line when its tip, or its head, is erased", () => {
+  it("takes an arrow's head when the tip touches it, and leaves the shaft as it was drawn: a line to the head's base", () => {
     const arrow = segment("arrow", [0, 0], [100, 0]);
 
     expect([
+      // The head is 8 long and 4.8 to each side of the shaft, which stops at its base, x 92.
       piecesOf(cutMark(arrow, at(100, 0))),
-      // The head is 8 long and 4.8 to each side of the shaft: a touch on its wing.
+      // A touch on its wing.
       piecesOf(cutMark(arrow, at(94, 8))),
+      // And on the wing of a thick arrow, whose shaft stops at x 76.
+      piecesOf(cutMark(segment("arrow", [0, 0], [100, 0], 6), at(78, 15, 4))),
     ]).toStrictEqual([
-      [{ from: [0, 0], kind: "line", to: [94, 0] }],
-      [{ from: [0, 0], kind: "line", to: [100, 0] }],
+      [{ from: [0, 0], kind: "line", to: [92, 0] }],
+      [{ from: [0, 0], kind: "line", to: [92, 0] }],
+      [{ from: [0, 0], kind: "line", to: [76, 0] }],
     ]);
+  });
+
+  it("keeps an arrow's head as large as it was when the shaft is cut just before it", () => {
+    const arrow = segment("arrow", [0, 0], [100, 0], 6);
+    // The tip's edge stops at x 75, short of the head's base at 76; the cut reaches the shaft's end.
+    const pieces = cutMark(arrow, at(71, 0, 4)) ?? [];
+    const headed = pieces.find((piece) => piece.kind === "arrow");
+
+    expect([
+      piecesOf(pieces),
+      headed?.kind === "arrow" &&
+        arrowhead(headed.from, headed.to, headed.width),
+      // The head left alone is whole: the tip passes it by.
+      headed === undefined ? undefined : cutMark(headed, at(71, 0, 4)),
+    ]).toStrictEqual([
+      [
+        { from: [0, 0], kind: "line", to: [64, 0] },
+        { from: [76, 0], kind: "arrow", to: [100, 0] },
+      ],
+      arrowhead(arrow.from, arrow.to, arrow.width),
+      null,
+    ]);
+  });
+
+  it("never draws an arrow's pieces past its shaft or with another head, wherever it is cut", () => {
+    const arrow = segment("arrow", [0, 0], [100, 0], 6);
+    const head = JSON.stringify(arrowhead(arrow.from, arrow.to, arrow.width));
+
+    const strays = Array.from({ length: 111 }, (_, x) => x - 5).flatMap((x) =>
+      [-16, -8, 0, 8, 16].flatMap((y) =>
+        (cutMark(arrow, at(x, y, 4)) ?? []).filter(
+          (piece) =>
+            piece.kind === "pen" ||
+            piece.kind === "text" ||
+            piece.kind === "pin" ||
+            piece.from.x < 0 ||
+            piece.from.x > 76 ||
+            (piece.kind === "line" && piece.to.x > 76) ||
+            (piece.kind === "arrow" &&
+              JSON.stringify(arrowhead(piece.from, piece.to, piece.width)) !==
+                head)
+        )
+      )
+    );
+
+    expect(strays).toStrictEqual([]);
+  });
+
+  it("takes an arrow no longer than its head whole, or not at all", () => {
+    const short = segment("arrow", [0, 0], [20, 0], 6);
+
+    expect([
+      cutMark(short, at(15, 0, 2)),
+      cutMark(short, at(-4, 0, 2)),
+    ]).toStrictEqual([[], null]);
   });
 
   it("turns a cut box into its outline as pen strokes, the seam joined, and leaves an untouched box a box", () => {
