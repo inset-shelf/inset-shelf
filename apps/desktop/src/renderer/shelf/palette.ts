@@ -102,7 +102,8 @@ const fromMenu = (
 
     return [
       {
-        accelerator: entry.accelerator ?? null,
+        // The palette runs nothing from a key, so a list key such as Space shows like the rest.
+        accelerator: entry.accelerator ?? entry.hint ?? null,
         destructive: entry.destructive === true,
         key: `${scope}:${label}`,
         label,
