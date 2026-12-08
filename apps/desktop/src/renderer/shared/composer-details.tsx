@@ -13,7 +13,12 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
-import { Field, FieldRemove } from "@/shared/labelled-field";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { IconTip } from "@/shared/detail-buttons";
 import { DueMenu, dueLabel } from "@/shelf/item-meta";
 
 /** The Due field once added; `value` is null until a day is picked. */
@@ -33,8 +38,8 @@ export interface FocusRequest {
 }
 
 export interface ComposerDetailsProps {
-  /** Quick Capture: each field under its label, as an item's details show it, with its remove there. */
-  readonly labelled?: boolean;
+  /** Due's Pick a date…; the screenshot card's window is too short for its calendar. */
+  readonly pickDate?: boolean;
   /** null while the field is not added. */
   readonly description: string | null;
   readonly steps: readonly CaptureStep[] | null;
@@ -51,39 +56,36 @@ export interface ComposerDetailsProps {
   readonly onCalendarOpenChange: (open: boolean) => void;
 }
 
+/**
+ * One detail, compact, as Quick Capture and the screenshot card both show it: its icon, named on
+ * hover since no label heads it, then the field, then ✕ to remove it.
+ */
 const Row = ({
   children,
   icon,
   label,
-  labelled,
   onRemove,
   title,
 }: {
   readonly children: ReactNode;
   readonly icon: typeof CheckListIcon;
+  /** "next steps", in "Remove next steps". */
   readonly label: string;
-  readonly labelled: boolean;
   readonly onRemove: () => void;
-  /** Its label in details: "Next steps". */
+  /** Its name on the icon: "Next Steps". */
   readonly title: string;
-}) =>
-  labelled ? (
-    <Field
-      action={<FieldRemove label={`Remove ${label}`} onRemove={onRemove} />}
-      icon={icon}
-      label={title}
-    >
-      {children}
-    </Field>
-  ) : (
-    <div className="flex items-start gap-1.5">
-      <HugeiconsIcon
-        aria-hidden="true"
-        className="text-muted-foreground mt-1.5 shrink-0"
-        icon={icon}
-        size={14}
-      />
-      <div className="min-w-0 flex-1">{children}</div>
+}) => (
+  <section aria-label={title} className="flex items-start gap-1.5">
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="text-muted-foreground mt-1.5 flex shrink-0">
+          <HugeiconsIcon aria-hidden="true" icon={icon} size={14} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{title}</TooltipContent>
+    </Tooltip>
+    <div className="min-w-0 flex-1">{children}</div>
+    <IconTip label={`Remove ${label}`}>
       <Button
         aria-label={`Remove ${label}`}
         className="shrink-0"
@@ -94,13 +96,20 @@ const Row = ({
       >
         <HugeiconsIcon icon={Cancel01Icon} />
       </Button>
-    </div>
-  );
+    </IconTip>
+  </section>
+);
+
+/** Focus alone may only bring the caret into view; where the pane scrolls, the whole field shows. */
+const focusInView = (element: HTMLElement | null | undefined): void => {
+  element?.focus();
+  element?.scrollIntoView({ block: "nearest" });
+};
 
 /** The Description, Next Steps and Due fields a capture can carry; only the ones added show. */
 export const ComposerDetails = ({
   description,
-  labelled = false,
+  pickDate = true,
   dueKeys,
   dueMenuOpen,
   due,
@@ -121,12 +130,12 @@ export const ComposerDetails = ({
   // Only a new request acts; the fields it names are as the render left them. Due's menu opens by its prop.
   const onRequest = useEffectEvent((next: FocusRequest) => {
     if (next.field === "description") {
-      descriptionRef.current?.focus();
+      focusInView(descriptionRef.current);
     } else if (next.field === "steps") {
       const first = steps?.[0];
 
       if (first !== undefined) {
-        stepRefs.current.get(first.id)?.focus();
+        focusInView(stepRefs.current.get(first.id));
       }
     }
   });
@@ -143,7 +152,7 @@ export const ComposerDetails = ({
 
     if (id !== null) {
       focusStep.current = null;
-      stepRefs.current.get(id)?.focus();
+      focusInView(stepRefs.current.get(id));
     }
   });
 
@@ -207,7 +216,6 @@ export const ComposerDetails = ({
         <Row
           icon={TextAlignLeftIcon}
           label="description"
-          labelled={labelled}
           title="Description"
           onRemove={() => {
             onDescriptionChange(null);
@@ -235,8 +243,7 @@ export const ComposerDetails = ({
         <Row
           icon={CheckListIcon}
           label="next steps"
-          labelled={labelled}
-          title="Next steps"
+          title="Next Steps"
           onRemove={() => {
             onStepsChange(null);
             onFocusNote();
@@ -275,7 +282,6 @@ export const ComposerDetails = ({
         <Row
           icon={Calendar03Icon}
           label="due date"
-          labelled={labelled}
           title="Due"
           onRemove={() => {
             onDueChange(null);
@@ -301,6 +307,7 @@ export const ComposerDetails = ({
                 onDueChange({ value });
               }}
               open={dueMenuOpen}
+              pickDate={pickDate}
             >
               <Button
                 aria-label={

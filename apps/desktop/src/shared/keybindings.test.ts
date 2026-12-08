@@ -448,3 +448,60 @@ describe("Recording Ctrl+Plus on Windows", () => {
     ).toBeTruthy();
   });
 });
+
+describe("writeOnCapture (#167, direction D)", () => {
+  it("has no keys until asked for, so the capture keys open Quick Capture as always", () => {
+    expect(resolveShortcuts({}, true).writeOnCapture).toBeNull();
+  });
+
+  it("takes a single tap of a modifier, written as the system writes it", () => {
+    const change = changeShortcut({}, "writeOnCapture", "Shift", true);
+
+    expect(change.ok && change.keys.writeOnCapture).toBe("Shift");
+    expect(bindingText("Shift", true)).toBe("⇧");
+    expect(bindingText("Command", true)).toBe("⌘");
+  });
+
+  it("takes a key combination, as a global shortcut does", () => {
+    expect(
+      changeShortcut({}, "writeOnCapture", "Control+Alt+N", true).ok
+    ).toBeTruthy();
+  });
+
+  it("refuses a double tap, which starts a capture", () => {
+    expect(
+      changeShortcut({}, "writeOnCapture", "DoubleShift", true).ok
+    ).toBeFalsy();
+  });
+
+  it("is the only shortcut a single tap may be", () => {
+    expect(changeShortcut({}, "toggleShelf", "Shift", true).ok).toBeFalsy();
+    expect(changeShortcut({}, "newNote", "Control", true).ok).toBeFalsy();
+  });
+
+  it("works on Windows too, but not as a tap of the Windows key, which opens Start", () => {
+    expect(
+      resolveShortcuts({ writeOnCapture: "Shift" }, false).writeOnCapture
+    ).toBe("Shift");
+    expect(
+      changeShortcut({}, "writeOnCapture", "Control", false).ok
+    ).toBeTruthy();
+    expect(
+      changeShortcut({}, "writeOnCapture", "Command", false).ok
+    ).toBeFalsy();
+    expect(
+      changeShortcut({}, "writeOnCapture", "Command", true).ok
+    ).toBeTruthy();
+    expect(bindingText("Shift", false)).toBe("Shift");
+  });
+
+  it("goes back to none on reset", () => {
+    const reset = resetShortcut(
+      { writeOnCapture: "Shift" },
+      "writeOnCapture",
+      true
+    );
+
+    expect(reset.ok && reset.keys.writeOnCapture).toBeNull();
+  });
+});

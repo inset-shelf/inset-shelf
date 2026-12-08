@@ -10,13 +10,21 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 import type {
+  DetailField,
   NoteSection,
   ScreenshotView,
   ShotPlaced,
 } from "@shared/contracts";
+import { bindingText } from "@shared/keybindings";
 import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -27,8 +35,11 @@ import {
 import { screenshotBridge } from "@/shared/bridge";
 import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { tooltipText } from "@/shared/clamp";
+import { ComposerDetails } from "@/shared/composer-details";
+import { DetailButtons, LeaveOutToggle } from "@/shared/detail-buttons";
+import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
-import type { CaptureMenuItem } from "@/shared/quick-capture-composer";
+import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import { coach } from "@/tutorial/anchors";
@@ -323,28 +334,43 @@ const SaveBar = ({
  * the screenshot on its item never closes the card over them: it stays, and
  * says the screenshot is saved without them.
  */
+/** While the note is open, Return in it adds the card to the shelf: the key shows on that button. */
+const ReturnKey = ({ shown }: { readonly shown: boolean }) =>
+  // The pill is white in both themes: the key takes its ink, not the theme's.
+  shown ? (
+    <Kbd className="h-4 min-w-4 bg-current/10 px-0.5 text-inherit">↩</Kbd>
+  ) : null;
+
 /** Where the screenshot was taken, above the note, in the line the shelf's rows say it in. */
 const CardSource = ({
   source,
 }: {
   readonly source: ReturnType<typeof useCaptureSource>;
-}) =>
-  source.shown && source.from !== null ? (
-    <SourceLine context={source.from} />
-  ) : null;
+}) => {
+  if (!source.known || source.from === null) {
+    return null;
+  }
 
-/** The "+" menu's "This capture" group on the card: leave out, or put back, where it was taken. */
-const leaveOutSource = (
-  source: ReturnType<typeof useCaptureSource>
-): readonly CaptureMenuItem[] =>
-  source.known
-    ? [
-        {
-          label: source.keep ? "Leave Out Source" : "Put Back Source",
-          onSelect: source.toggle,
-        },
-      ]
-    : [];
+  // Leaving the source out, and putting it back, sits on its own line, as in Quick Capture.
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {source.keep ? (
+        <SourceLine context={source.from} />
+      ) : (
+        <p className="text-muted-foreground min-w-0 truncate text-xs line-through">
+          {source.label}
+        </p>
+      )}
+      <LeaveOutToggle
+        kept={source.keep}
+        onToggle={() => {
+          source.toggle();
+        }}
+        what="source"
+      />
+    </div>
+  );
+};
 
 /** Add a Note, mirroring Copy on the other side of Add to Shelf: the note opens beside the card, as the capture keys open it. */
 const WriteButton = ({
@@ -390,6 +416,21 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   // The section this screenshot goes to, picked with "#" or the section button; null for the default.
   const [noteSection, setNoteSection] = useState<NoteSection | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Due, next steps and a description added on the card, saved with it.
+  const fields = useComposerDetails();
+  const anyMenuOpen = menuOpen || fields.dueMenuOpen || fields.calendarOpen;
+
+  // A detail's keys, pressed while the card has the keyboard, add it here, as its button does.
+  const onField = useEffectEvent((field: DetailField) => {
+    fields.addField(field);
+  });
+
+  useEffect(() => api.on("field", onField), []);
+
+  // Main keeps the card while a menu is open, the Due menu and its calendar too.
+  useEffect(() => {
+    api.menuOpen(anyMenuOpen);
+  }, [anyMenuOpen]);
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<MarkdownFieldHandle>(null);
 
@@ -402,7 +443,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const writing = view.writing === true;
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
-  const worded = text.trim() !== "";
+  // A detail filled in counts as words do: it is a draft a newer screenshot or the timer must not take.
+  const worded = text.trim() !== "" || fields.filled;
   const { keepsWords, locked } = cardComposer(save, text);
 
   const typing = focused || menuOpen || worded;
@@ -411,7 +453,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
     api.typing(typing);
   }, [typing]);
 
-  // An open picker holds the card as a caption does: a newer screenshot must not close it.
+  // An open picker, like a caption or a detail, holds the card: a newer screenshot must not close it.
   const captioned = menuOpen || worded;
 
   useEffect(() => {
@@ -449,6 +491,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const addToShelf = (note: string = text): void => {
     if (!saving && !locked) {
       api.addToShelf({
+        details: fields.details,
         keepSource,
         note: cardCaption(note),
         section: noteSection,
@@ -480,34 +523,38 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
         >
           <QuickCaptureComposer
             defaultSectionId={view.activeSectionId}
-            addActions={{
-              attachFiles: () => {
-                api.attachFiles(seq);
-              },
-              newDrawing: () => {
-                api.newDrawing(seq);
-              },
-              newWindowLink: () => {
-                api.newWindowLink(seq);
-              },
-            }}
             ariaLabel="Caption for screenshot"
             autoFocus
             aboveField={<CardSource source={source} />}
+            // No "+": the detail buttons at the note's foot add all it would.
             canSubmitEmpty
-            captureItems={leaveOutSource(source)}
-            className="flex min-h-0 flex-1 flex-col"
-            editorClassName="min-h-12 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
+            // The note fills the pane until details come; then it keeps a line and its buttons, whole, and the pane scrolls to the details.
+            className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&_[data-slot=input-group]]:min-h-auto [&_[data-slot=input-group]]:shrink-0"
+            fieldFooter={
+              <DetailButtons
+                onAdd={(field) => {
+                  fields.addField(field);
+                }}
+                onAttach={() => {
+                  api.attachFiles(seq);
+                }}
+                onDraw={() => {
+                  api.newDrawing(seq);
+                }}
+                onLink={() => {
+                  api.newWindowLink(seq);
+                }}
+                shortcuts={view.shortcuts}
+              />
+            }
+            editorClassName="min-h-7 flex-1 overflow-y-auto py-1 pr-2 pl-1.5"
             fieldRef={fieldRef}
             footerHint={locked ? NO_CAPTION : undefined}
             onEscape={() => {
               api.dismiss(seq);
             }}
             onFocusChange={setFocused}
-            onMenuOpenChange={(open) => {
-              setMenuOpen(open);
-              api.menuOpen(open);
-            }}
+            onMenuOpenChange={setMenuOpen}
             onOpenShelf={() => {
               api.openShelf(seq);
             }}
@@ -517,14 +564,28 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               addToShelf(markdown);
             }}
             onTextChange={setText}
-            placeholder="Add a thought or press ↩ to save…"
+            placeholder="Add a note…"
             sections={view.sections}
             shortcuts={view.shortcuts}
             // Add to Shelf on the card saves, as at rest: one save action, and Return in the note presses it.
             submitShown={false}
             submitting={locked}
             text={text}
-          />
+          >
+            <ComposerDetails
+              {...fields.fieldProps}
+              dueKeys={
+                view.shortcuts.due === null
+                  ? null
+                  : bindingText(view.shortcuts.due, isMac)
+              }
+              onFocusNote={() => {
+                fieldRef.current?.focus();
+              }}
+              // The card's window is shorter than the calendar: quick days here, any day on the shelf.
+              pickDate={false}
+            />
+          </QuickCaptureComposer>
         </section>
       ) : null}
       <div
@@ -554,6 +615,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 variant="overlay"
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
+                <ReturnKey shown={writing && pill.item === null} />
               </Button>
               <WriteButton
                 keys={view.keys}
@@ -658,6 +720,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               off={sole ? ANNOTATE_OFF : undefined}
               onClick={() => {
                 api.annotate({
+                  details: fields.details,
                   keepSource,
                   note: cardCaption(text),
                   section: noteSection,

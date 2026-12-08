@@ -21,9 +21,7 @@ import type { ReactNode, Ref } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -58,12 +56,6 @@ import { SectionPicker } from "./section-picker";
  */
 export type ComposerLayout = "panel" | "inline";
 
-/** An entry of the "+" menu's last group, "This capture": what changes what Quick Capture saves. */
-export interface CaptureMenuItem {
-  readonly label: string;
-  readonly onSelect: () => void;
-}
-
 export interface QuickCaptureComposerProps {
   readonly layout?: ComposerLayout;
   readonly sections: readonly SectionSummary[];
@@ -83,7 +75,8 @@ export interface QuickCaptureComposerProps {
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
   readonly submitting?: boolean;
-  readonly addActions: AddActions;
+  /** The "+" menu at the start of the note; none where a row of buttons adds all it would (Quick Capture, the screenshot card). */
+  readonly addActions?: AddActions;
   /** Open Inset Shelf in the panel's header; the inline field has none. */
   readonly onOpenShelf?: () => void;
   readonly onMenuOpenChange?: (open: boolean) => void;
@@ -92,13 +85,15 @@ export interface QuickCaptureComposerProps {
   readonly fieldRef?: Ref<MarkdownFieldHandle>;
   readonly className?: string;
   readonly editorClassName?: string;
-  /** Quiet words left of Save, where the panel needs to say something (the keys are in Save's tooltip). */
+  /** Quiet words left of Save, where the panel needs to say something. */
   readonly footerHint?: ReactNode;
+  /** Panel: at the start of Save's row, Quick Capture's row of quiet buttons that add a detail. */
+  readonly footerStart?: ReactNode;
   readonly headerExtra?: ReactNode;
   /** Panel: between its header row and the note, what is captured. */
   readonly aboveField?: ReactNode;
-  /** Panel: the "+" menu's "This capture" group. */
-  readonly captureItems?: readonly CaptureMenuItem[];
+  /** At the foot of the note's box: the screenshot card's row of quiet buttons that add a detail. */
+  readonly fieldFooter?: ReactNode;
   /** Panel: false where another button saves, as the screenshot card's Add to Shelf: one save action. */
   readonly submitShown?: boolean;
   readonly submitLabel?: string;
@@ -125,12 +120,9 @@ const restoreFieldFocus = (
   field.current?.focus();
 };
 
-const NO_ITEMS: readonly CaptureMenuItem[] = [];
-
 const ComposerAddMenu = ({
   actions,
   buttonProps,
-  captureItems = NO_ITEMS,
   field,
   onOpenChange,
   open,
@@ -138,7 +130,6 @@ const ComposerAddMenu = ({
   side,
 }: {
   readonly actions: AddActions;
-  readonly captureItems?: readonly CaptureMenuItem[];
   readonly buttonProps?: Record<string, string>;
   readonly side: "top" | "bottom";
   readonly shortcuts: AddMenuShortcuts;
@@ -254,24 +245,6 @@ const ComposerAddMenu = ({
             >
               Due Date…
             </DropdownMenuItem>
-          </>
-        )}
-        {captureItems.length === 0 ? null : (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>This capture</DropdownMenuLabel>
-              {captureItems.map((item) => (
-                <DropdownMenuItem
-                  key={item.label}
-                  onSelect={() => {
-                    item.onSelect();
-                  }}
-                >
-                  {item.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
           </>
         )}
       </DropdownMenuContent>
@@ -430,54 +403,77 @@ const KeysForScreenReader = () => (
   </span>
 );
 
-/** Save, with its key in its tooltip as the app's icon buttons have theirs, and any words the panel must say beside it. */
+/** Save, with its key on it, and any words the panel must say beside it. */
 const PanelFooter = ({
   canSubmit,
   hint,
   hintId,
   label,
   onSubmit,
+  start,
   submitShown = true,
 }: {
   readonly canSubmit: boolean;
   readonly hint: ReactNode | undefined;
+  readonly start: ReactNode | undefined;
   readonly hintId: string;
   readonly label: string;
   readonly onSubmit: () => void;
   readonly submitShown?: boolean | undefined;
 }) => (
   <div className="flex shrink-0 items-center justify-between gap-2 empty:hidden">
-    <span
-      className="text-muted-foreground min-w-0 truncate text-xs"
-      id={hintId}
-    >
-      {hint}
-      <KeysForScreenReader />
-    </span>
+    <div className="flex min-w-0 items-center gap-2">
+      {start === undefined ? null : (
+        // Pulled out by its buttons' own padding: their icons line up with the panel's edge.
+        <div className="-ml-1 flex shrink-0 items-center gap-0.5">{start}</div>
+      )}
+      <span
+        className="text-muted-foreground min-w-0 truncate text-xs"
+        id={hintId}
+      >
+        {hint}
+        <KeysForScreenReader />
+      </span>
+    </div>
     {submitShown ? (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            disabled={!canSubmit}
-            onClick={() => {
-              if (canSubmit) {
-                onSubmit();
-              }
-            }}
-            size="xs"
-            type="button"
-          >
-            {label}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {label}
-          <Kbd>↩</Kbd>
-        </TooltipContent>
-      </Tooltip>
+      // Its key on the button itself, as the window picker's Link button carries its own.
+      <Button
+        disabled={!canSubmit}
+        onClick={() => {
+          if (canSubmit) {
+            onSubmit();
+          }
+        }}
+        size="sm"
+        type="button"
+      >
+        {label}
+        <Kbd className="ml-0.5">↩</Kbd>
+      </Button>
     ) : null}
   </div>
 );
+
+/** The "+" at the start of the note's line, where the composer has one. */
+const AddMenuAddon = ({
+  actions,
+  ...menu
+}: Omit<Parameters<typeof ComposerAddMenu>[0], "actions"> & {
+  readonly actions: AddActions | undefined;
+}) =>
+  actions === undefined ? null : (
+    <InputGroupAddon align="inline-start-top">
+      <ComposerAddMenu actions={actions} {...menu} />
+    </InputGroupAddon>
+  );
+
+/** A row at the foot of the note's box, as the screenshot card's detail buttons. */
+const FieldFoot = ({ children }: { readonly children?: ReactNode }) =>
+  children === undefined || children === null ? null : (
+    <InputGroupAddon align="block-end" className="gap-0.5 pt-0 pb-1 pl-1">
+      {children}
+    </InputGroupAddon>
+  );
 
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
@@ -531,11 +527,12 @@ export const QuickCaptureComposer = ({
   className,
   defaultSectionId,
   editorClassName,
+  fieldFooter,
   fieldRef,
   allowFeedback,
   aboveField,
-  captureItems,
   footerHint,
+  footerStart,
   headerExtra,
   layout = "panel",
   noteSection,
@@ -720,19 +717,16 @@ export const QuickCaptureComposer = ({
             }}
           />
           {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
-          <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-            <InputGroupAddon align="inline-start-top">
-              <ComposerAddMenu
-                actions={addActions}
-                buttonProps={addButtonProps}
-                captureItems={captureItems}
-                field={field}
-                onOpenChange={setAddMenuOpen}
-                open={addMenuOpen}
-                shortcuts={shortcuts}
-                side={side}
-              />
-            </InputGroupAddon>
+          <div className="flex w-full min-w-0 flex-1 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
+            <AddMenuAddon
+              actions={addActions}
+              buttonProps={addButtonProps}
+              field={field}
+              onOpenChange={setAddMenuOpen}
+              open={addMenuOpen}
+              shortcuts={shortcuts}
+              side={side}
+            />
             {chip}
 
             <MarkdownField
@@ -769,6 +763,7 @@ export const QuickCaptureComposer = ({
             />
             <FieldEnd>{fieldEnd}</FieldEnd>
           </div>
+          <FieldFoot>{fieldFooter}</FieldFoot>
         </InputGroup>
         <HashSectionPopoverContent
           activeSectionId={ticked}
@@ -789,6 +784,7 @@ export const QuickCaptureComposer = ({
         <PanelFooter
           canSubmit={canSubmit}
           hint={footerHint}
+          start={footerStart}
           hintId={hintId}
           label={submitLabelFor(noteSection, submitLabel)}
           onSubmit={() => {

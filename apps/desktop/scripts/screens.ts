@@ -34,6 +34,7 @@ import type { ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
   SCREENSHOT_COMPOSER_WIDTH_DIP,
+  SCREENSHOT_MAX_HEIGHT_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
   SCREENSHOT_PANE_GAP_DIP,
@@ -3835,18 +3836,40 @@ const menuOwnershipCheck = async (page: Page): Promise<string | null> => {
             run: pressing(`Alt+${mod}+c`),
             sends: [{ arg: b, call: "copyDetails" }],
           },
-          // Return and Space choose the highlighted entry, for B.
+          // Return and Space choose the highlighted entry, for B. Copy opens its list first, as "Move to" does.
           {
-            name: "↓ and Space on Copy",
-            run: onEntry("Copy", "Space"),
+            name: "→ on Copy, then ↓ and Space on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy", "Space")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
           },
           {
-            name: "↓ and Return on Copy",
-            run: onEntry("Copy", "Enter"),
+            name: "Return on Copy, then ↓ and Return on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "Enter")(on);
+              await onEntry("Copy", "Enter")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
           },
           // B stays shown, under the Done row the scene expanded, and opens again for the steps after.
+          {
+            name: "Space on Copy with Details in Copy's list",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy with Details", "Space")(on);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
+          },
+          {
+            name: `Alt+${mod}+C on Copy's list`,
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await on.keyboard.press(`Alt+${mod}+c`);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
+          },
           {
             name: "Space on Check Off",
             run: onEntry("Check Off", "Space"),
@@ -4292,6 +4315,14 @@ const clickEntry = (name: string) => async (on: Page) => {
     .first()
     .click();
 };
+
+/** A step that clicks an item menu's Copy, which shows its list of formats in place, then runs `inList` there. */
+const inCopyList =
+  (inList: (on: Page) => Promise<void>) => async (on: Page) => {
+    await on.getByRole("menuitem", { exact: true, name: "Copy" }).click();
+    await on.getByRole("menuitem", { name: "Back" }).waitFor();
+    await inList(on);
+  };
 
 /** Picks A and C, with ⇧-click, as ⌃-click is a right-click on a Mac. */
 const pickAAndC = async (page: Page): Promise<void> => {
@@ -5027,13 +5058,13 @@ const copyNotMadeCheck = async (
       call: "copy",
       name: "Copy in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy"),
+      run: inCopyList(clickEntry("Copy")),
     },
     {
       call: "copyWithLink",
       name: "Copy with Link in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy with Link"),
+      run: inCopyList(clickEntry("Copy with Link")),
     },
     {
       call: "copy",
@@ -8603,7 +8634,7 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await drawStroke(page, 160);
-        await page.getByRole("button", { exact: true, name: "Save" }).click();
+        await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
         await page.getByRole("alert").waitFor();
       },
       data: {
@@ -13407,6 +13438,76 @@ const buttonsIn = async (page: Page, scope: string) =>
     )
   );
 
+/** On the card with details: the note field and the details don't overlap, and the field with the keyboard shows whole in the pane. */
+const cardDetailsLaidOut = async (page: Page): Promise<string | null> =>
+  await page.evaluate(() => {
+    const group = document.querySelector("[data-slot=input-group]");
+    const pane = group?.parentElement;
+
+    if (!group || !pane) {
+      return "the card's note field is missing";
+    }
+
+    const note = group.getBoundingClientRect();
+
+    for (const button of group.querySelectorAll("button")) {
+      const box = button.getBoundingClientRect();
+
+      if (box.top < note.top - 1 || box.bottom > note.bottom + 1) {
+        return `${button.getAttribute("aria-label") ?? "a button"} spills out of the note field`;
+      }
+    }
+
+    const fields = [
+      ...document.querySelectorAll(
+        "textarea[aria-label=Description], input[aria-label^='Step ']"
+      ),
+    ];
+
+    for (const detail of fields) {
+      const box = detail.getBoundingClientRect();
+
+      if (box.top < note.bottom && box.bottom > note.top) {
+        return `${detail.getAttribute("aria-label") ?? "a detail"} draws over the note field`;
+      }
+    }
+
+    const active = document.activeElement;
+
+    if (!(active instanceof HTMLElement) || active === document.body) {
+      return "a field must keep the keyboard";
+    }
+
+    const box = active.getBoundingClientRect();
+    const seen = pane.getBoundingClientRect();
+
+    return box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1
+      ? null
+      : `${active.getAttribute("aria-label") ?? "the focused field"} has the keyboard but is scrolled out of the pane`;
+  });
+
+/** What the selector names shows whole inside the window. */
+const wholeInWindow = async (
+  page: Page,
+  selector: string
+): Promise<string | null> =>
+  await page.evaluate((which) => {
+    const element = document.querySelector(which);
+
+    if (element === null) {
+      return `${which} must show`;
+    }
+
+    const box = element.getBoundingClientRect();
+
+    return box.top >= 0 &&
+      box.left >= 0 &&
+      box.bottom <= window.innerHeight &&
+      box.right <= window.innerWidth
+      ? null
+      : `${which} is cut off by the window: ${JSON.stringify(box)}`;
+  }, selector);
+
 /**
  * Quick Capture's rules (issue #167): it uses the shelf's icon buttons, each named and with a
  * tooltip, Save is its only filled button, and no key hints stand as text beside it.
@@ -13421,7 +13522,7 @@ const captureRules =
       const saveOk =
         saves === "card"
           ? filled.length === 0
-          : filled.length === 1 && filled[0]?.words === "Save";
+          : filled.length === 1 && filled[0]?.words.startsWith("Save");
 
       if (!saveOk) {
         return `Save must be the one filled button: ${JSON.stringify(filled)}`;
@@ -13459,28 +13560,17 @@ const captureRules =
       return null;
     };
 
-/** The "+" menu's entries, without their keys. */
-const captureAddEntries = async (page: Page): Promise<string[]> => {
-  const entries = await page.getByRole("menuitem").allTextContents();
-
-  return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$/u, "").trim());
-};
-
-/** The "+" menu as the shelf's note field has it, with Paste Image. */
-const ADD_ENTRIES = [
-  "Attach Files",
-  "Take Screenshot",
-  "New Drawing",
-  "Paste Image",
-  "Link Window…",
-  "Description",
+/** Quick Capture's row on Save's line, in order: the card's row, then a screenshot and a pasted picture. */
+const CAPTURE_ROW = [
+  "Due Date",
   "Next Steps",
-  "Due Date…",
+  "Description",
+  "Link Window…",
+  "Attach Files",
+  "New Drawing",
+  "Take Screenshot",
+  "Paste Image",
 ];
-
-const openAdd = async (page: Page): Promise<void> => {
-  await page.getByRole("button", { exact: true, name: "Add" }).click();
-};
 
 /** The card at rest: the picture and Add to Shelf, no note pane, and no other save. */
 const cardAtRest = async (page: Page): Promise<string | null> => {
@@ -13488,9 +13578,7 @@ const cardAtRest = async (page: Page): Promise<string | null> => {
     .getByRole("textbox", { name: "Caption for screenshot" })
     .count();
 
-  const saves = await page
-    .getByRole("button", { exact: true, name: "Save" })
-    .count();
+  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
 
   const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
 
@@ -13505,9 +13593,7 @@ const cardWriting = async (page: Page): Promise<string | null> => {
     .getByRole("textbox", { name: "Caption for screenshot" })
     .count();
 
-  const saves = await page
-    .getByRole("button", { exact: true, name: "Save" })
-    .count();
+  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
 
   const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
 
@@ -13515,6 +13601,50 @@ const cardWriting = async (page: Page): Promise<string | null> => {
     ? null
     : `writing, the card shows its note and one save (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
 };
+
+/** Filled in on the card: a note, then Due, Next Steps and Description from the row at the note's foot; Add to Shelf sends them. */
+const CARD_FILLED = {
+  act: async (page) => {
+    await page.keyboard.type("Login error on staging");
+    await page.getByRole("button", { exact: true, name: "Due Date" }).click();
+    await page.getByRole("menuitem", { name: "Tomorrow" }).click();
+    await page.getByRole("button", { exact: true, name: "Next Steps" }).click();
+    await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+    await page.keyboard.type("Ask Anna for the logs");
+    await page
+      .getByRole("button", { exact: true, name: "Description" })
+      .click();
+    await page.getByRole("textbox", { name: "Description" }).waitFor();
+    await page.keyboard.type("Only with a fresh account");
+  },
+  check: async (page) => {
+    const laid = await cardDetailsLaidOut(page);
+
+    if (laid !== null) {
+      return laid;
+    }
+
+    await page.getByRole("button", { name: "Add to Shelf" }).click();
+
+    const [sent] = await callsTo(page, ["addToShelf"]);
+
+    return z
+      .object({
+        details: z.object({
+          description: z.literal("Only with a fresh account"),
+          due: z.iso.date(),
+          steps: z.tuple([z.literal("Ask Anna for the logs")]),
+        }),
+        note: z.literal("Login error on staging"),
+      })
+      .safeParse(sent?.arg).success
+      ? null
+      : `Add to Shelf must send the note and the details: ${JSON.stringify(sent)}`;
+  },
+  data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+  keepPointer: true,
+  page: "screenshot",
+} satisfies Omit<Scene, "name">;
 
 const CAPTURE_SCENES: readonly Scene[] = [
   {
@@ -13599,27 +13729,71 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    act: openAdd,
+    // The details' row on Save's line, left of Save: what the "+" added, as the card's row, plus a screenshot and a pasted picture. No "+" in the note.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Due Date" }).hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
     check: async (page) => {
-      const entries = await captureAddEntries(page);
+      const plus = await page
+        .getByRole("button", { exact: true, name: "Add" })
+        .count();
 
-      const wanted = [
-        ...ADD_ENTRIES,
-        "Leave Out Source",
-        "Leave Out Selected Text",
-      ];
-
-      if (!isDeepStrictEqual(entries, wanted)) {
-        return `+ lists ${JSON.stringify(entries)}, not ${JSON.stringify(wanted)}`;
+      if (plus !== 0) {
+        return "the row adds all the + would: no + in the note";
       }
 
-      const icons = await page.getByRole("menuitem").locator("svg").count();
+      const laid = await page.evaluate((names) => {
+        const save = [...document.querySelectorAll("dialog button")].find(
+          (button) => button.textContent.trim().startsWith("Save")
+        );
 
-      return icons === 0 ? null : `menu items carry no icons (${icons} found)`;
+        if (save === undefined) {
+          return "Save is missing";
+        }
+
+        const line = save.getBoundingClientRect();
+        let left = -Infinity;
+
+        for (const name of names) {
+          const button = document.querySelector(
+            `dialog button[aria-label="${name}"]`
+          );
+
+          if (button === null) {
+            return `the row must offer ${name}`;
+          }
+
+          const box = button.getBoundingClientRect();
+          const centre = box.top + box.height / 2;
+
+          if (centre < line.top || centre > line.bottom) {
+            return `${name} must sit on Save's line`;
+          }
+
+          if (box.left < left || box.right > line.left) {
+            return `${name} must sit in order, left of Save`;
+          }
+
+          ({ right: left } = box);
+        }
+
+        return null;
+      }, CAPTURE_ROW);
+
+      if (laid !== null) {
+        return laid;
+      }
+
+      const tip = await page.getByRole("tooltip").first().textContent();
+
+      return tip?.startsWith("Due Date") === true
+        ? await captureRules("dialog")(page)
+        : `Due Date's tooltip says “${tip}”`;
     },
     data: { view: capturedView() },
-    height: 620,
-    name: "capture-add-menu",
+    keepPointer: true,
+    name: "capture-detail-row",
     page: "capture",
   },
   {
@@ -13638,49 +13812,78 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Leave Out Source: its line goes, Put Back Source brings it back, and Save keeps the choice.
+    // Leave out source, on the source's line: the line stays, struck through, offers Put back source, and Save keeps the choice.
     act: async (page) => {
-      await openAdd(page);
-      await page.getByRole("menuitem", { name: "Leave Out Source" }).click();
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: "Leave out source" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
-      const shown = await page.getByText("Inset Shelf - Claude Code").count();
-      const [sent] = await callsTo(page, ["submit"]);
-
-      if (shown !== 0) {
-        return "a source left out must not show";
-      }
-
-      await openAdd(page);
-
-      const back = await page
-        .getByRole("menuitem", { name: "Put Back Source" })
+      const struck = await page
+        .locator("p.line-through", { hasText: "Inset Shelf - Claude Code" })
         .count();
 
-      return back === 1 &&
+      const back = await page
+        .getByRole("button", { name: "Put back source" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
         z.object({ keepSource: z.literal(false) }).safeParse(sent?.arg).success
         ? null
-        : `Save must keep the source out and + must offer it back (sent ${JSON.stringify(sent)}, Put Back ${back})`;
+        : `a source left out shows struck through with Put back source, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
     },
     data: { view: capturedView() },
+    keepPointer: true,
     name: "capture-leave-out-source",
     page: "capture",
   },
   {
+    // Leave out selected text, beside the quote: the quote stays, struck through, and Save leaves the words out.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "Leave out selected text" })
+        .click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+    },
+    check: async (page) => {
+      const struck = await page.locator("blockquote.line-through").count();
+
+      const back = await page
+        .getByRole("button", { name: "Put back selected text" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
+        z.object({ keepSelection: z.literal(false) }).safeParse(sent?.arg)
+          .success
+        ? null
+        : `selected text left out shows struck through with Put back selected text, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-leave-out-selection",
+    page: "capture",
+  },
+  {
     // The capture keys' second press: the item just saved is the subject; its words and source stay.
-    act: openAdd,
     check: async (page) => {
       const named = await page.getByText("Saved to Office move").count();
-      const entries = await captureAddEntries(page);
+
+      const leaveOut = await page
+        .getByRole("button", { name: /^Leave out/u })
+        .count();
 
       if (named === 0) {
         return "the panel must name what it adds to";
       }
 
-      return entries.some((entry) => entry.startsWith("Leave Out"))
-        ? `a saved item's words and source stay: ${JSON.stringify(entries)}`
-        : null;
+      return leaveOut === 0
+        ? null
+        : `a saved item's words and source stay: ${leaveOut} Leave out buttons`;
     },
     data: { view: capturedView({ editing: "Saved to Office move" }) },
     height: 620,
@@ -13688,44 +13891,198 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    check: async (page) =>
-      (await fieldFocused(page, "Quick capture note"))
-        ? await captureRules("dialog")(page)
-        : "the second press must open with the keyboard in the note",
-    data: { view: capturedView({ editing: "Saved to Office move" }) },
-    name: "capture-second-press-rest",
+    // The pitch flow, with Write a note on the last capture empty (the default): Double Shift opens Quick Capture with the keyboard in the note; typing works at once and Return saves.
+    act: async (page) => {
+      await page.keyboard.type("Ask Anna about the copy");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          keepSelection: z.literal(true),
+          text: z.literal("Ask Anna about the copy"),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `typing at once and Return must save the note with the selection: ${JSON.stringify(sent)}`;
+    },
+    data: { view: capturedView() },
+    name: "capture-pitch-return",
     page: "capture",
   },
-  ...(
-    [
-      ["macos", "⇧ ⇧"],
-      ["windows", "Shift Shift"],
-    ] as const
-  ).map(([platform, keys]): Scene => ({
-    // The receipt: where it went, and quietly what the keys do now; it never takes the keyboard.
+  {
+    // The pitch flow: Esc closes it.
+    act: async (page) => {
+      await page.keyboard.press("Escape");
+    },
     check: async (page) => {
-      const cut = await page
-        .locator("span.truncate")
-        .first()
-        .evaluate((node) => node.scrollWidth > node.clientWidth);
+      const sent = await callsTo(page, ["dismiss"]);
 
-      return cut ? "the receipt's words must fit the pill" : null;
+      return sent.length === 1
+        ? null
+        : `Esc must close Quick Capture: ${JSON.stringify(sent)}`;
     },
+    data: { view: capturedView() },
+    name: "capture-pitch-esc",
+    page: "capture",
+  },
+  {
+    // The note is one line at rest, as the shelf's note field, and grows as you type.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Quick capture note" });
+      const restBox = await field.boundingBox();
+      const rest = restBox?.height ?? 0;
+
+      if (rest > 34) {
+        return `at rest the note is ${rest} px high: one line, without room below it`;
+      }
+
+      await page.keyboard.type("One");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Two");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Three");
+
+      const grownBox = await field.boundingBox();
+      const grown = grownBox?.height ?? 0;
+
+      return grown > rest + 20
+        ? null
+        : `the note didn't grow as lines were typed (${rest} → ${grown} px)`;
+    },
+    data: { view: capturedView() },
+    name: "capture-note-one-line",
+    page: "capture",
+  },
+  {
+    // Filled in: the panel with a note, a due date, next steps and a description, each under its label as Details show it.
+    check: captureRules("dialog"),
     data: {
-      view: {
-        corner: "bottom-right",
-        hint: `${keys} add a note`,
-        kind: "notice",
-        seq: 1,
-        title: "Saved to Office move",
-        tone: "done",
-      },
+      view: capturedView({
+        draft: {
+          details: {
+            description: "Marco signs off on anything above the cap",
+            due: "2026-12-11",
+            steps: ["Ask Rieder for a second quote", "Book the lift"],
+          },
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
     },
-    name: "pill-receipt",
-    page: "toast",
-    platforms: [platform],
-    width: 340,
-  })),
+    height: 620,
+    name: "capture-filled",
+    page: "capture",
+  },
+  {
+    // The card's note stretches to the picture, with a quiet row of the details' buttons at its foot, each named on hover with its keys.
+    check: async (page) => {
+      for (const name of [
+        "Due Date",
+        "Next Steps",
+        "Description",
+        "Link Window…",
+        "Attach Files",
+        "New Drawing",
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one button at a time.
+        const found = await page
+          .getByRole("button", { exact: true, name })
+          .count();
+
+        if (found !== 1) {
+          return `the card's note must offer ${name} as a button`;
+        }
+      }
+
+      const plus = await page
+        .getByRole("button", { exact: true, name: "Add" })
+        .count();
+
+      return plus === 0
+        ? await captureRules("section", "card")(page)
+        : "the row adds what the + would: no + on the card";
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-detail-row",
+    page: "screenshot",
+  },
+  {
+    // A detail alone, with no caption, holds the card as words do: main hears it, so a newer screenshot or the timer leaves it.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Description" })
+        .click();
+      await page.getByRole("textbox", { name: "Description" }).waitFor();
+      await page.keyboard.type("Only with a fresh account");
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["captioned"]);
+
+      return sent.at(-1)?.arg === true
+        ? null
+        : `a details-only draft must hold the card: ${JSON.stringify(sent)}`;
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-details-draft",
+    page: "screenshot",
+  },
+  {
+    // The card's detail keys, as the app menu sends them while the card has the keyboard: each adds its field on the card, as its button does.
+    act: async (page) => {
+      await page.evaluate(
+        "globalThis.__emit('field', 'steps'); globalThis.__emit('field', 'description')"
+      );
+      await page.getByRole("textbox", { name: "Description" }).waitFor();
+    },
+    check: async (page) => {
+      const steps = await page.getByRole("textbox", { name: "Step 1" }).count();
+
+      return steps === 1
+        ? null
+        : "the Next Steps key must add its field on the card";
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-detail-keys",
+    page: "screenshot",
+  },
+  { ...CARD_FILLED, name: "screenshot-card-filled" },
+  {
+    // The same on the tallest card (a tall picture): more of the details show before the pane scrolls.
+    ...CARD_FILLED,
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    name: "screenshot-card-filled-tall",
+  },
+  {
+    // Due from the card's row: its quick days fit in the card's short window, whole; the calendar, taller than the card, is the shelf's.
+    act: async (page) => {
+      await page.keyboard.type("Login error on staging");
+      await page.getByRole("button", { exact: true, name: "Due Date" }).click();
+      await page.getByRole("menuitem", { name: "Tomorrow" }).waitFor();
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem", { name: "Pick a date…" }).count()) === 0
+        ? await wholeInWindow(page, "[role=menu]")
+        : "the card has no room for Pick a date…'s calendar",
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    keepPointer: true,
+    name: "screenshot-card-due-menu",
+    page: "screenshot",
+  },
+  {
+    // The pitch flow for a screenshot, with the setting empty: the card opens with its note and the keyboard, as always, with one save.
+    check: async (page) => {
+      if (!(await fieldFocused(page, "Caption for screenshot"))) {
+        return "the card must open with the keyboard in its note";
+      }
+
+      return await cardWriting(page);
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-pitch",
+    page: "screenshot",
+  },
   {
     // At rest the card is the picture and Add to Shelf, as on main; Add a Note shows with its other actions.
     check: cardAtRest,
@@ -13813,8 +14170,16 @@ const typeFirstStep = async (
   page: Page,
   note: string | RegExp
 ): Promise<void> => {
-  await page.getByRole("button", { exact: true, name: "Add" }).click();
-  await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  // Quick Capture adds it from the row on Save's line; the shelf's note field from its "+".
+  const row = page.getByRole("button", { exact: true, name: "Next Steps" });
+
+  if ((await row.count()) > 0) {
+    await row.click();
+  } else {
+    await page.getByRole("button", { exact: true, name: "Add" }).click();
+    await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  }
+
   await page.waitForFunction(
     () => document.activeElement?.getAttribute("aria-label") === "Step 1"
   );
@@ -22330,12 +22695,50 @@ const SCENES: readonly Scene[] = [
         .locator("button:not([role=checkbox])")
         .first()
         .click({ button: "right" });
-      await page
-        .getByRole("menuitem", { name: /^Copy with Details/u })
-        .waitFor();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .allTextContents();
+
+      return isDeepStrictEqual(copies, ["Copy"])
+        ? null
+        : `the item menu lists ${JSON.stringify(copies)}, not one Copy`;
     },
     data: { view: shelfView() },
     name: "shelf-item-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Copy's list: plain Copy first, with its key, then each format the item has.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+      await inCopyList(async () => {
+        // The list is open.
+      })(page);
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .evaluateAll((entries) =>
+          entries.map(
+            (entry) => entry.querySelector("span.truncate")?.textContent ?? ""
+          )
+        );
+
+      return isDeepStrictEqual(copies, [
+        "Copy",
+        "Copy with Details",
+        "Copy with Link",
+        "Copy Source",
+      ])
+        ? null
+        : `Copy's list shows ${JSON.stringify(copies)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-item-menu-copy",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -23435,6 +23838,35 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // A user's own ⌥⌘→ (Ctrl+Alt+→) for Copy with Details runs it with Copy highlighted, rather than opening Copy's list.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      await walkTo(page, "Copy");
+
+      const before = await callCount(page);
+
+      await page.keyboard.press(`Alt+${mod}+ArrowRight`);
+      await menuClosed(page);
+
+      const sent = await calls(page, before);
+
+      return isDeepStrictEqual(sent, [{ arg: uuid(10), call: "copyDetails" }])
+        ? null
+        : `Alt+${mod}+→ on Copy sent ${JSON.stringify(sent)}, not copyDetails for the item`;
+    },
+    data: {
+      shortcuts: { keys: { copyDetails: "Alt+CommandOrControl+Right" } },
+      view: shelfView(),
+    },
+    name: "shelf-menu-arrow-chord",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     // ⌘K: the shelf's actions with the user's keys, then its items.
     act: async (page) => {
       await openPalette(page);
@@ -24032,6 +24464,96 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
+    // Opened by Write a note on the last capture (#167, direction D) on the item Double Shift just saved: today's panel, saying where it went; its words and source stay.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const removable = await page
+        .getByRole("button", {
+          name: /^(?:Remove captured text|Save without)/u,
+        })
+        .count();
+
+      const typing = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .evaluate((node) => node.contains(document.activeElement));
+
+      return named === 1 && removable === 0 && typing
+        ? null
+        : `the panel must name the saved item (${named}), keep its words and source (${removable} removes) and take the keyboard (${String(typing)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        editing: "Saved to Office move",
+        selection: {
+          context: SHOT_SOURCE,
+          text: "Ship the second key before the freeze",
+        },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-saved-item",
+    page: "capture",
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("⇧ Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "⇧ Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key",
+    page: "toast",
+    width: 340,
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("Shift Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "Shift Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key-windows",
+    platforms: ["windows"],
+    page: "toast",
+    width: 340,
+  },
+  {
     // Where Quick Capture was opened from: the source chip on its own row under the field.
     data: {
       view: {
@@ -24319,9 +24841,8 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      // Section, then note, with no "+" between: ⇧⇥ from the note reaches the section button.
       await page.getByRole("textbox", { name: "Quick capture note" }).focus();
-      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
 
       const label = await page.evaluate(() =>
@@ -24330,7 +24851,7 @@ const SCENES: readonly Scene[] = [
 
       return label?.startsWith("Section for this note") === true
         ? null
-        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+        : `⇧⇥ from the note reached “${label}”, not the section button`;
     },
     data: { view: captureView() },
     name: "capture-tab-order",
@@ -24688,6 +25209,50 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-double-tap",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it, on macOS and Windows.
+    act: async (page) => {
+      await openShortcuts(page);
+
+      if (
+        (await shortcutButton(page, "writeOnCapture").textContent()) !== "None"
+      ) {
+        throw new Error(
+          "Write a note on the last capture must have no keys at first"
+        );
+      }
+
+      await shortcutButton(page, "writeOnCapture").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Shift");
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+    },
+    check: async (page) => {
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((call) => call.call === "setShortcut");
+
+      if (
+        !isDeepStrictEqual(sent?.arg, {
+          binding: "Shift",
+          id: "writeOnCapture",
+        })
+      ) {
+        return `a single tap of Shift sent ${JSON.stringify(sent)}`;
+      }
+
+      const shown = await shortcutButton(page, "writeOnCapture").textContent();
+      const expected = (await isMacPage(page)) ? "⇧" : "Shift";
+
+      return shown === expected
+        ? null
+        : `the row shows ${String(shown)}, not ${expected}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-write-note",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -26278,7 +26843,7 @@ const SCENES: readonly Scene[] = [
       const retry = await calls(page);
 
       // The user's own Save is not one a cancelled quit can stop.
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForTimeout(200);
       const both = await calls(page);
 
@@ -26351,7 +26916,7 @@ const SCENES: readonly Scene[] = [
       await page
         .getByRole("textbox", { exact: true, name: "Text" })
         .fill("Saving these words");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
       const locked = await lockedPageCheck(page);
@@ -26364,7 +26929,7 @@ const SCENES: readonly Scene[] = [
       await page.waitForTimeout(200);
 
       const saveEnabled = await page
-        .getByRole("button", { exact: true, name: "Save" })
+        .getByRole("button", { name: /^Save ?↩?$/u })
         .isEnabled();
 
       return saveEnabled ? null : "Save stayed disabled once the save ended";
@@ -26717,7 +27282,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("Enter");
       await keepSavedPng(page);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForFunction("globalThis.__png !== undefined");
 
       const saved = PngSchema.parse(await page.evaluate("globalThis.__png"));
@@ -26872,7 +27437,7 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("End");
       await page.keyboard.type(" first");
       await page.keyboard.press("Enter");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [box, text] = KEPT;
@@ -26913,7 +27478,7 @@ const SCENES: readonly Scene[] = [
       // Inside the box, so moving the pin later doesn't change the picture's frame.
       await page.keyboard.press("p");
       await clickCanvas(page, 300, 300);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [pin] = kept.pins;
@@ -26959,7 +27524,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("1");
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const second = await takeKept(page);
 
@@ -27153,7 +27718,7 @@ const SCENES: readonly Scene[] = [
 
       const saved = await savedSwatches(page);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 
@@ -27464,7 +28029,7 @@ const SCENES: readonly Scene[] = [
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
       const edge = await inkDown(page, 320, 190, 210);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 

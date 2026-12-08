@@ -27,10 +27,15 @@ export interface ScreenshotWindow {
   readonly load: () => Promise<void>;
   /** Shows the card and inline composer beside the shelf, or in the corner of the screen under the pointer without one on a display. */
   /**
-   * Shows the card alone, its note pane closed, without the keyboard, which stays in the app in
-   * front: one action, Add to Shelf. `write` opens the note.
+   * Shows the card with its note pane and the keyboard, as always; with `quiet` (#170, "Write a
+   * note on the last capture" set) alone, without the keyboard, which stays in the app in front:
+   * one action, Add to Shelf, and `write` opens the note.
    */
-  readonly show: (view: ScreenshotView, shelf: Rectangle | null) => void;
+  readonly show: (
+    view: ScreenshotView,
+    shelf: Rectangle | null,
+    options?: { readonly quiet?: boolean }
+  ) => void;
   /**
    * Opens the note pane beside the card and gives it the keyboard: the capture keys, or the card's
    * Add a Note, asked to write. `nudge` first, on Windows, where only the last input's program may take it.
@@ -209,18 +214,33 @@ export const createScreenshotWindow = (options: {
     onView: (next) => {
       listener = next;
     },
-    show: (view, shelf) => {
+    show: (view, shelf, { quiet = false } = {}) => {
       if (window.isDestroyed()) {
         return;
       }
 
-      current = { ...view, writing: false };
+      current = { ...view, writing: !quiet };
       captionActive = false;
       listener(current);
       full = placement(view, shelf);
-      window.setBounds(cardOnlyBounds(full));
-      // No app.show() and no focus: either would take the keyboard from the app in front.
-      window.showInactive();
+
+      if (quiet) {
+        window.setBounds(cardOnlyBounds(full));
+        // No app.show() and no focus: either would take the keyboard from the app in front.
+        window.showInactive();
+        clock.shown();
+
+        return;
+      }
+
+      window.setBounds(full);
+
+      if (isMac) {
+        app.show();
+      }
+
+      window.show();
+      window.focus();
       clock.shown();
     },
     write: (nudge) => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { CODE_EDITORS } from "./code-editors";
 import { fileEntry, pictureEntry, textEntry } from "./fixtures/entries";
 import { resolveShortcuts } from "./keybindings";
+import type { ShortcutMap } from "./keybindings";
 import {
   isAppChord,
   itemMenu,
@@ -25,6 +26,34 @@ const LATER = SectionIdSchema.parse(uuid(2));
 
 const labels = (entries: readonly MenuEntry[]): string[] =>
   entries.map((entry) => (entry.kind === "separator" ? "---" : entry.label));
+
+const press = (
+  key: string,
+  modifiers: Partial<MenuKeyPress> = {}
+): MenuKeyPress => ({
+  altKey: false,
+  code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+  ctrlKey: false,
+  metaKey: false,
+  repeat: false,
+  shiftKey: false,
+  ...modifiers,
+  key,
+});
+
+/** What Copy offers in an item's menu: its list's labels, or Copy alone where it has no list. */
+const copyLabels = (entries: readonly MenuEntry[]): string[] => {
+  const copy = entries.find(
+    (entry): entry is Exclude<MenuEntry, { readonly kind: "separator" }> =>
+      entry.kind !== "separator" && entry.label === "Copy"
+  );
+
+  if (copy === undefined) {
+    throw new Error("no Copy entry");
+  }
+
+  return copy.kind === "group" ? labels(copy.entries) : [copy.label];
+};
 
 const doc: ShelfDoc = {
   ...emptyShelf(INBOX),
@@ -65,12 +94,14 @@ const openOf = (item: ShelfItem) =>
   );
 
 describe(shelfMenu, () => {
-  it("starts a section and opens Archive, Settings and Help, without listing the sections", () => {
+  it("starts a section, holds Float on Top and opens Archive, Settings and Help, without listing the sections", () => {
     expect(labels(shelfMenu())).toStrictEqual([
       "Command Palette",
       "New Section",
       "---",
       "Archive",
+      "---",
+      "Float on Top",
       "---",
       "Settings",
       "Help",
@@ -78,7 +109,7 @@ describe(shelfMenu, () => {
   });
 
   it("holds New Window Link, Float on Top and the tutorial too where there is no menu bar", () => {
-    const entries = shelfMenu({ floatOnTop: true });
+    const entries = shelfMenu({ floatOnTop: true, menuBar: false });
 
     expect(labels(entries)).toStrictEqual([
       "Command Palette",
@@ -108,8 +139,8 @@ describe(shelfMenu, () => {
   });
 
   it.each([
-    ["macOS", null, []],
-    ["Windows", { floatOnTop: true }, ["New Window Link…"]],
+    ["macOS", undefined, []],
+    ["Windows", { floatOnTop: true, menuBar: false }, ["New Window Link…"]],
   ] as const)(
     "offers Snap Back Beside Window on %s only once the shelf is dragged",
     (_system, windowMenu, extra) => {
@@ -142,7 +173,7 @@ describe(shelfMenu, () => {
         commandPalette: "Shift+CommandOrControl+K",
       };
 
-      const entries = shelfMenu(null, keys);
+      const entries = shelfMenu(undefined, keys);
       const command = mac ? { metaKey: true } : { ctrlKey: true };
 
       expect(entries[0]).toMatchObject({
@@ -160,7 +191,7 @@ describe(shelfMenu, () => {
     }
 
     expect(
-      shelfMenu(null, {
+      shelfMenu(undefined, {
         ...resolveShortcuts({}, true),
         commandPalette: null,
       })[0]
@@ -168,7 +199,10 @@ describe(shelfMenu, () => {
   });
 
   it("opens the docs from Help on every system", () => {
-    for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
+    for (const entries of [
+      shelfMenu(),
+      shelfMenu({ floatOnTop: false, menuBar: false }),
+    ]) {
       expect(entries).toContainEqual(
         expect.objectContaining({ choice: { kind: "openHelp" } })
       );
@@ -176,7 +210,9 @@ describe(shelfMenu, () => {
   });
 
   it("offers Send Feedback last, only without a menu bar", () => {
-    expect(shelfMenu({ floatOnTop: false }).at(-1)).toMatchObject({
+    expect(
+      shelfMenu({ floatOnTop: false, menuBar: false }).at(-1)
+    ).toMatchObject({
       choice: { kind: "sendFeedback" },
       label: "Send Feedback…",
     });
@@ -311,14 +347,14 @@ describe(itemMenu, () => {
   it("lets an image be opened, copies it with its picture listed, and shows its colour in the swatch row", () => {
     const entries = itemMenu(image, { ...doc, items: [image] });
 
-    expect(labels(entries).slice(0, 6)).toStrictEqual([
+    expect(labels(entries).slice(0, 5)).toStrictEqual([
       "Copy",
-      "Copy with Details",
       "---",
       "Details",
       "Annotate",
       "Edit",
     ]);
+    expect(copyLabels(entries)).toStrictEqual(["Copy", "Copy with Details"]);
     expect(entries.find((entry) => entry.kind === "colors")).toStrictEqual({
       current: "blue",
       id: image.id,
@@ -434,13 +470,127 @@ describe(itemMenu, () => {
       },
     };
 
-    expect(labels(itemMenu(sourced, doc)).slice(0, 4)).toStrictEqual([
+    expect(copyLabels(itemMenu(sourced, doc))).toStrictEqual([
       "Copy",
       "Copy with Details",
       "Copy Source",
-      "---",
     ]);
-    expect(labels(itemMenu(image, doc))).not.toContain("Copy Source");
+    expect(copyLabels(itemMenu(image, doc))).not.toContain("Copy Source");
+  });
+
+  describe("Copy", () => {
+    const linked: ShelfItem = {
+      ...textEntry({ id: uuid(13), sectionId: INBOX, text: "Pricing" }),
+      context: {
+        app: "Safari",
+        appLink: null,
+        code: null,
+        title: "Pricing – Acme",
+        url: "https://example.com/pricing",
+      },
+    };
+
+    const linkedDoc = { ...doc, items: [linked] };
+
+    it("is one entry whose list starts with plain Copy and ⌘C, then each format the item has, in both places", () => {
+      for (const place of ["row", "details"] as const) {
+        const entries = itemMenu(linked, linkedDoc, true, place);
+
+        const copies = entries.filter(
+          (entry) =>
+            entry.kind !== "separator" && entry.label.startsWith("Copy")
+        );
+
+        expect(copies).toHaveLength(1);
+        expect(entries[0]).toStrictEqual({
+          entries: [
+            {
+              accelerator: "CommandOrControl+C",
+              choice: { id: linked.id, kind: "copy" },
+              enabled: true,
+              kind: "choice",
+              label: "Copy",
+            },
+            {
+              accelerator: "Alt+CommandOrControl+C",
+              choice: { id: linked.id, kind: "copyDetails" },
+              enabled: true,
+              kind: "choice",
+              label: "Copy with Details",
+            },
+            {
+              choice: { id: linked.id, kind: "copyWithLink" },
+              enabled: true,
+              kind: "choice",
+              label: "Copy with Link",
+            },
+            {
+              choice: { id: linked.id, kind: "copySource" },
+              enabled: true,
+              kind: "choice",
+              label: "Copy Source",
+            },
+          ],
+          kind: "group",
+          label: "Copy",
+        });
+      }
+    });
+
+    it("stays plain Copy, with no list, for an item with no other format", () => {
+      const plain = textEntry({ id: uuid(14), sectionId: INBOX });
+
+      expect(itemMenu(plain, { ...doc, items: [plain] })[0]).toStrictEqual({
+        accelerator: "CommandOrControl+C",
+        choice: { id: plain.id, kind: "copy" },
+        enabled: true,
+        kind: "choice",
+        label: "Copy",
+      });
+    });
+
+    const details = (keys: ShortcutMap) => {
+      const [copy] = itemMenu(linked, linkedDoc, true, "row", keys);
+
+      return copy?.kind === "group"
+        ? copy.entries.find(
+            (entry) =>
+              entry.kind === "choice" && entry.label === "Copy with Details"
+          )
+        : undefined;
+    };
+
+    it("shows the user's own key for Copy with Details, and none once they removed it", () => {
+      const own = {
+        ...resolveShortcuts({}, true),
+        copyDetails: "Shift+CommandOrControl+D",
+      };
+
+      const none = { ...resolveShortcuts({}, true), copyDetails: null };
+
+      expect(details(own)).toMatchObject({
+        accelerator: "Shift+CommandOrControl+D",
+      });
+      expect(details(none)).not.toHaveProperty("accelerator");
+    });
+
+    it("answers ⌘C, Ctrl+C and ⌥⌘C from the top of the menu, with Copy's list closed", () => {
+      const entries = itemMenu(linked, linkedDoc);
+
+      expect(
+        menuChoiceForKey(entries, press("c", { metaKey: true }), true)
+      ).toStrictEqual({ id: linked.id, kind: "copy" });
+      expect(
+        menuChoiceForKey(entries, press("c", { ctrlKey: true }), false)
+      ).toStrictEqual({ id: linked.id, kind: "copy" });
+      expect(
+        menuChoiceForKey(
+          entries,
+          press("c", { altKey: true, metaKey: true }),
+          true
+        )
+      ).toStrictEqual({ id: linked.id, kind: "copyDetails" });
+    });
   });
 
   it("offers Details on the row, not in the details the item is open in", () => {
@@ -485,12 +635,12 @@ describe(itemMenu, () => {
       ],
     };
 
-    expect(labels(itemMenu(item, doc))).not.toContain("Copy with Details");
-    expect(labels(itemMenu(withSteps, doc)).slice(0, 2)).toStrictEqual([
+    expect(copyLabels(itemMenu(item, doc))).toStrictEqual(["Copy"]);
+    expect(copyLabels(itemMenu(withSteps, doc))).toStrictEqual([
       "Copy",
       "Copy with Details",
     ]);
-    expect(labels(itemMenu(withAttachment, doc)).slice(0, 2)).toStrictEqual([
+    expect(copyLabels(itemMenu(withAttachment, doc))).toStrictEqual([
       "Copy",
       "Copy with Details",
     ]);
@@ -521,15 +671,16 @@ describe(itemMenu, () => {
 
     expect(
       (["row", "details"] as const).map((place) =>
-        labels(itemMenu(from("recall.ts"), doc, true, place)).slice(0, 2)
+        copyLabels(itemMenu(from("recall.ts"), doc, true, place))
       )
     ).toStrictEqual([
-      ["Copy", "Copy with Details"],
-      ["Copy", "Copy with Details"],
+      ["Copy", "Copy with Details", "Copy Source"],
+      ["Copy", "Copy with Details", "Copy Source"],
     ]);
-    expect(labels(itemMenu(from("README.md"), doc))).not.toContain(
-      "Copy with Details"
-    );
+    expect(copyLabels(itemMenu(from("README.md"), doc))).toStrictEqual([
+      "Copy",
+      "Copy Source",
+    ]);
   });
 
   it("opens a text item where it came from: its desktop app, else its page", () => {
@@ -734,20 +885,6 @@ describe(pickedMenu, () => {
   });
 });
 
-const press = (
-  key: string,
-  modifiers: Partial<MenuKeyPress> = {}
-): MenuKeyPress => ({
-  altKey: false,
-  code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
-  ctrlKey: false,
-  metaKey: false,
-  repeat: false,
-  shiftKey: false,
-  ...modifiers,
-  key,
-});
-
 describe(menuChoiceForKey, () => {
   const described: ShelfItem = { ...image, description: "Three problems" };
   const shelf = { ...doc, items: [...doc.items, described] };
@@ -899,7 +1036,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("starts a window link and shows Keyboard Shortcuts from the shelf's menu, which shows neither", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(
@@ -923,7 +1064,11 @@ describe("the keys the shelf's menu answers unseen", () => {
   it("shows Keyboard Shortcuts for a / that needs Shift, as Ctrl+Shift+7 types it on a German layout", () => {
     for (const [mac, modifier, entries] of [
       [true, { metaKey: true }, shelfMenu()],
-      [false, { ctrlKey: true }, shelfMenu({ floatOnTop: false })],
+      [
+        false,
+        { ctrlKey: true },
+        shelfMenu({ floatOnTop: false, menuBar: false }),
+      ],
     ] as const) {
       expect(
         menuChoiceForKey(

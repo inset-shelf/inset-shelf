@@ -1,25 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { firstMove, receiptHint } from "./second-press";
-
-describe(firstMove, () => {
-  it("reads the selection when nothing of Inset's shows", () => {
-    expect(firstMove({ card: false, receipt: false })).toBe("readSelection");
-  });
-
-  it("opens what the receipt saved, before any copy and before the card", () => {
-    expect(firstMove({ card: false, receipt: true })).toBe("editReceipt");
-    expect(firstMove({ card: true, receipt: true })).toBe("editReceipt");
-  });
-
-  it("opens the note of a screenshot card showing alone", () => {
-    expect(firstMove({ card: true, receipt: false })).toBe("writeOnCard");
-  });
-});
+import { bindingText } from "./keybindings";
+import { receiptHint } from "./second-press";
 
 describe(receiptHint, () => {
-  it("names the keys as the system writes them", () => {
-    expect(receiptHint("⇧ ⇧")).toBe("⇧ ⇧ add a note");
-    expect(receiptHint("Shift Shift")).toBe("Shift Shift add a note");
+  it("names the second key as the system writes it", () => {
+    expect(receiptHint(bindingText("Shift", true))).toBe("⇧ Add note");
+    expect(receiptHint(bindingText("Control+Alt+N", true))).toBe(
+      "⌃⌥N Add note"
+    );
   });
 });

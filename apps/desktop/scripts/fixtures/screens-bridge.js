@@ -397,6 +397,8 @@ if (page === "shelf") {
     steps: "Shift+CommandOrControl+S",
     takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
+    // None until asked for (#167, direction D); main resolves it to none on Windows.
+    writeOnCapture: null,
   };
 
   let shortcuts = {
@@ -874,6 +876,7 @@ if (page === "screenshot") {
       addToItem: logged("addToItem", nothing),
       addToShelf: logged("addToShelf", nothing),
       annotate: logged("annotate", nothing),
+      captioned: logged("captioned", nothing),
       copy: logged("copy", nothing),
       dismiss: logged("dismiss", nothing),
       draft: logged("draft", nothing),

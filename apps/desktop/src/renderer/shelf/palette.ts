@@ -3,7 +3,7 @@ import type { DetailField, ShelfCommand } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { itemMenu, pickedMenu, shelfMenu } from "@shared/menus";
-import type { MenuChoice, MenuEntry } from "@shared/menus";
+import type { MenuChoice, MenuEntry, ShelfMenuState } from "@shared/menus";
 import { groupItems, isArchived } from "@shared/shelf";
 import type { ItemId, ShelfDoc, ShelfItem } from "@shared/shelf";
 
@@ -58,11 +58,8 @@ export interface PaletteContext {
   readonly selected: ShelfItem | null;
   /** Items picked together; with several, the palette acts on them instead. */
   readonly picked: readonly ShelfItem[];
-  /** Where there is no menu bar, the shelf's menu holds Float on Top and the tutorial. */
-  readonly windowMenu: {
-    readonly floatOnTop: boolean;
-    readonly feedbackCount?: number;
-  } | null;
+  /** What the shelf's ⋯ shows, which the palette lists too. */
+  readonly menuState: ShelfMenuState;
   /** The user dragged the shelf, so Snap Back Beside Window is on offer. */
   readonly heldInPlace?: boolean;
   readonly editors: readonly CodeEditor[];
@@ -75,7 +72,12 @@ export interface PaletteContext {
   readonly details: ShelfItem | null;
 }
 
-/** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
+/**
+ * A menu's entries as palette actions: a submenu's entries carry its label,
+ * as "Move to Later", unless they already start with it, as Copy's "Copy with Link".
+ * A section's name never counts, so "Move to Later" and a section of that
+ * name stay apart as "Move to Later" and "Move to Move to Later".
+ */
 const fromMenu = (
   entries: readonly MenuEntry[],
   prefix: string,
@@ -90,7 +92,13 @@ const fromMenu = (
       return [];
     }
 
-    const label = `${prefix}${entry.label}`;
+    const named =
+      entry.choice.kind === "moveTo" || entry.choice.kind === "moveMany";
+
+    const label =
+      !named && entry.label.startsWith(prefix.trim())
+        ? entry.label
+        : `${prefix}${entry.label}`;
 
     return [
       {
@@ -265,7 +273,7 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
   const shelf = [
     ...shelfExtras(context),
     ...fromMenu(
-      shelfMenu(context.windowMenu, context.keys, context.heldInPlace),
+      shelfMenu(context.menuState, context.keys, context.heldInPlace),
       "",
       "shelf"
     ).filter((action) => !listedElsewhere(action)),

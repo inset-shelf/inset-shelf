@@ -54,7 +54,7 @@ export interface ShelfStatus {
   readonly readOnly: boolean;
   /** A capture or paste could not be completed. */
   readonly problem: string | null;
-  /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
+  /** The shelf floats above other windows; the shelf's ⋯ › Float on Top, and Window › Float on Top on macOS. */
   readonly floatOnTop: boolean;
   /** The user dragged the shelf, so it opens where they left it; Snap Back Beside Window lets go. */
   readonly heldInPlace: boolean;
@@ -600,8 +600,8 @@ export interface CaptureView {
   /** Why the window came back, as after a screenshot that could not be saved. */
   readonly error?: string;
   /**
-   * Opened by the capture keys' second press (src/shared/second-press.ts) on the item they just saved,
-   * named as "Saved to Inbox": Save adds the note and details to it.
+   * Opened by "Write a note on the last capture" on the item the capture keys just saved, named as
+   * "Saved to Inbox": Save adds the note and details to it.
    */
   readonly editing?: string;
 }
@@ -679,6 +679,8 @@ const ScreenshotSaveInput = z.object({
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
+  /** Due, next steps and a description added on the card, saved with the new item. */
+  details: z.object(CaptureDetailsFields).optional(),
 });
 
 /** What the page holds when an action hides it; main keeps it aside for the next open. */
@@ -823,6 +825,8 @@ export const toastContract = defineContract({
 export const screenshotContract = defineContract({
   events: {
     view: event<ScreenshotView | null>(),
+    /** Due, Next Steps or Description's keys, pressed while the card's note has the keyboard: the card adds that field. */
+    field: event<DetailField>(),
     ...tutorialEvents,
   },
   global: "insetScreenshot",

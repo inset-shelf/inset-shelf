@@ -1,13 +1,6 @@
-import { Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Button } from "@inset/ui/components/button";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { Truncated } from "@/shared/clamp";
 
 /** What a part of details takes to put its stops in a Tab order of its caller's. */
@@ -17,7 +10,7 @@ export interface TabKeys {
 }
 
 /**
- * A labelled part of an item's details, and of a note still being captured; the label is small
+ * A labelled part of an item's details, and of Quick Capture's linked windows; the label is small
  * and quiet, like a section name in the list, with the part's own action at its end.
  */
 export const Field = ({
@@ -47,32 +40,4 @@ export const Field = ({
     </div>
     {children}
   </section>
-);
-
-/**
- * A field's remove, at the end of its label: the app's delete icon, named by its tooltip. Not ✕,
- * which in Quick Capture means only Close.
- */
-export const FieldRemove = ({
-  label,
-  onRemove,
-}: {
-  /** "Remove due date". */
-  readonly label: string;
-  readonly onRemove: () => void;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        aria-label={label}
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Delete02Icon} />
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>{label}</TooltipContent>
-  </Tooltip>
 );
