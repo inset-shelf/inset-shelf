@@ -27961,6 +27961,11 @@ const SCENES: readonly Scene[] = [
       })()`);
       await page.keyboard.press("e");
       await dragCanvas(page, [320, 100], [320, 300], false);
+
+      // The cut shows while held, so Esc has something to put back.
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
       await page.keyboard.press("Escape");
       await page.mouse.up();
     },
@@ -27974,6 +27979,7 @@ const SCENES: readonly Scene[] = [
       );
 
       const cancelled = await page.evaluate("globalThis.__cancelled");
+      const held = await page.evaluate("globalThis.__heldAlpha");
 
       const undo = await page
         .getByRole("button", { exact: true, name: "Undo" })
@@ -27981,6 +27987,9 @@ const SCENES: readonly Scene[] = [
 
       return (
         [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
           lines.every((run) => run > 0)
             ? null
             : `Esc mid-drag must erase nothing, the lines show ${JSON.stringify(lines)}`,

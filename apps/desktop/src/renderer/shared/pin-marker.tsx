@@ -80,7 +80,7 @@ export interface PinMarkerProps {
   /** Tip to top in CSS pixels. */
   readonly height?: number;
   readonly selected?: boolean;
-  /** The drawing's Eraser has passed over it: it goes when the Eraser is let go. */
+  /** The drawing's Object eraser has passed over it: it goes when the Eraser is let go. */
   readonly faded?: boolean;
   /** A preview whose frame clips: a pin at its edge moves in just far enough to show whole. */
   readonly inset?: boolean;
