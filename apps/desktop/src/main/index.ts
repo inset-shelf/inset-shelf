@@ -193,12 +193,12 @@ import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
-import { isDrawingKey } from "./menu-keys";
 import {
   createLoginItem,
   LOGIN_ITEM_QUESTION,
   offerLoginItemRepairOnce,
 } from "./login-item";
+import { isDrawingKey } from "./menu-keys";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
