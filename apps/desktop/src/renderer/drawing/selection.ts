@@ -8,6 +8,7 @@
 import type { TextSizeKey } from "@shared/drawing-keys";
 import { SIZE_MAX } from "@shared/drawing-scene";
 
+import type { CutGesture } from "./eraser";
 import {
   arrowhead,
   isVisible,
@@ -58,7 +59,7 @@ export interface Area {
 const clamp = (value: number, low: number, high: number): number =>
   Math.min(Math.max(value, low), high);
 
-const distanceToSegment = (point: Point, a: Point, b: Point): number => {
+export const distanceToSegment = (point: Point, a: Point, b: Point): number => {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;
@@ -84,7 +85,8 @@ const crosses = (a: Probe, b: Probe): boolean =>
   side(b.from, b.to, a.from) * side(b.from, b.to, a.to) < 0 &&
   side(a.from, a.to, b.from) * side(a.from, a.to, b.to) < 0;
 
-const distanceBetween = (a: Probe, b: Probe): number =>
+/** How near two segments come: 0 when they cross. */
+export const distanceBetween = (a: Probe, b: Probe): number =>
   crosses(a, b)
     ? 0
     : Math.min(
@@ -1101,7 +1103,8 @@ export type Gesture =
       readonly to: Point;
       readonly base: Selection;
     }
-  | EraseGesture;
+  | EraseGesture
+  | CutGesture;
 
 /**
  * The Eraser held down: the marks it has passed over show faded, and go
@@ -1186,7 +1189,12 @@ export const gestureMarks = (
   measure: MeasureText,
   area?: Area
 ): readonly Mark[] => {
-  // What the Eraser passes over shows faded, still there, until it is let go.
+  // Pixel mode's cut shows live, from a working copy of the marks; an Undo under the drag drops it.
+  if (gesture?.kind === "cut") {
+    return gesture.base === marks ? gesture.marks : marks;
+  }
+
+  // What the Eraser passes over in Object mode shows faded, still there, until it is let go.
   if (
     gesture === null ||
     gesture.kind === "marquee" ||
@@ -1261,6 +1269,10 @@ export const releaseGesture = (
 
   if (gesture.kind === "erase") {
     return { marks: withoutErased(marks, gesture.erased), selection: NOTHING };
+  }
+
+  if (gesture.kind === "cut") {
+    return { marks: next, selection: NOTHING };
   }
 
   // A shape drawn is selected, as in Excalidraw; a pen stroke is not, so the next one can follow.

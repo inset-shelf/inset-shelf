@@ -23,6 +23,8 @@ import { isMac } from "@/shared/platform";
 
 import { panBy, viewOf, wheelZoom, zoomAt } from "./camera";
 import type { Camera, Layout } from "./camera";
+import { cutAlong, ERASER_SIZE, startCut } from "./eraser";
+import type { EraserSettings } from "./eraser";
 import { pinAt, pinMarkIndex } from "./pins";
 import { inkColor, measureText, paletteFor, renderSketch } from "./render";
 import {
@@ -89,6 +91,8 @@ export interface PageProps {
   readonly color: Ink;
   readonly stroke: Stroke;
   readonly size: Size;
+  /** The Eraser's mode and size. */
+  readonly eraser: EraserSettings;
   readonly dark: boolean;
   readonly image: PageImage | null;
   /** Its save or a quit is under way: clicks, drags and typing change nothing (Round 8). */
@@ -273,15 +277,14 @@ const extendDrag = (drag: DragMark, points: readonly Point[]): DragMark => {
     : { ...drag, to: last };
 };
 
-/** The Eraser's cursor, as in Excalidraw: a small ring, about as wide as the reach it erases within, light inside so it shows on dark ink too. */
-const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="#ffffff" fill-opacity="0.8" stroke="#171717" stroke-width="1.5"/></svg>'
-)}") 8 8, crosshair`;
+/** The Eraser's ring stays at least this wide on screen, so the pointer never vanishes when zoomed far out. */
+const RING_MIN = 6;
 
 const TOOL_CURSOR: Readonly<Record<Tool, string>> = {
   arrow: "crosshair",
   ellipse: "crosshair",
-  eraser: ERASER_CURSOR,
+  // The page draws the Eraser's ring in place of the pointer.
+  eraser: "none",
   line: "crosshair",
   pen: "crosshair",
   pin: "copy",
@@ -319,6 +322,29 @@ const gestureCursor = (gesture: Gesture, tool: Tool): string => {
 /** What the Eraser has passed over, shown faded until it is let go. */
 const erasedBy = (gesture: Gesture | null): ReadonlySet<Mark> | undefined =>
   gesture?.kind === "erase" ? gesture.erased : undefined;
+
+/** The Eraser's tip in place of the pointer: a ring as wide as it erases, light-edged so it shows on dark ink too. The page moves it. */
+const EraserRing = ({
+  eraser,
+  ref,
+  shown,
+  size,
+}: {
+  readonly eraser: EraserSettings;
+  readonly ref: RefObject<HTMLDivElement | null>;
+  readonly shown: boolean;
+  /** Its diameter on screen. */
+  readonly size: number;
+}) =>
+  shown ? (
+    <div
+      aria-hidden
+      className="border-foreground/80 bg-foreground/5 ring-background/70 pointer-events-none absolute size-(--ring) -translate-x-1/2 -translate-y-1/2 rounded-full border ring-1"
+      data-eraser-ring={eraser.mode}
+      ref={ref}
+      style={{ "--ring": `${Math.max(RING_MIN, size)}px` }}
+    />
+  ) : null;
 
 /** The Text tool's field is never narrower than this, near the page's right edge too: a few words stay readable. */
 const TEXT_MIN_WIDTH = 160;
@@ -601,6 +627,7 @@ export const Page = ({
   camera,
   color,
   dark,
+  eraser,
   gesture,
   hand,
   image,
@@ -793,6 +820,16 @@ export const Page = ({
     tolerance: HIT_SLOP / view.scale,
   };
 
+  // The Eraser's tip, in drawing units: its size is over the base view, as a stroke's is, so zoomed in it covers more of the screen.
+  const eraserRadius = ERASER_SIZE[eraser.stroke] / 2 / base.scale;
+
+  // In Object mode the tip takes every mark it touches, as wide as it is.
+  const eraserReach: Reach = {
+    ...reach,
+    pinRadius: reach.pinRadius + eraserRadius,
+    tolerance: Math.max(reach.tolerance, eraserRadius),
+  };
+
   const gap = OUTLINE_GAP / view.scale;
   const single = onlySelected(selection);
   const singleMark = single === null ? undefined : marks[single];
@@ -961,6 +998,24 @@ export const Page = ({
     }
   };
 
+  // The Eraser's ring follows the pointer by its style, not a render per move; it shows while the pointer is over the page.
+  const ringRef = useRef<HTMLDivElement>(null);
+  const ringAt = useRef<Point | null>(null);
+  const [overPage, setOverPage] = useState(false);
+
+  const placeRing = (): void => {
+    const ring = ringRef.current;
+    const at = ringAt.current;
+
+    if (ring !== null && at !== null) {
+      ring.style.left = `${at.x}px`;
+      ring.style.top = `${at.y}px`;
+    }
+  };
+
+  // A ring that has just appeared, as E picks the Eraser, starts where the pointer last was.
+  useLayoutEffect(placeRing);
+
   // A drag with the middle button, or with Space held, pans the page; it is never a step of the history.
   const panning = useRef<{ readonly id: number; at: Point } | null>(null);
   const [grabbing, setGrabbing] = useState(false);
@@ -1011,9 +1066,14 @@ export const Page = ({
         document.activeElement.blur();
       }
 
-      // The Eraser takes marks past the image's edge too, wherever Select would pick them.
+      // The Eraser reaches marks past the image's edge too, wherever Select would pick them.
       if (tool === "eraser") {
-        begin(event, startErase(marks, at, reach, measureText));
+        begin(
+          event,
+          eraser.mode === "pixel"
+            ? startCut(marks, at, eraserRadius, view.scale)
+            : startErase(marks, at, eraserReach, measureText)
+        );
       } else if (startsHere(at)) {
         begin(event, {
           kind: "draw",
@@ -1055,6 +1115,12 @@ export const Page = ({
     const pan = panning.current;
 
     pointerRef.current = onCanvas(event, box);
+    ringAt.current = pointerRef.current;
+    placeRing();
+
+    if (!overPage) {
+      setOverPage(true);
+    }
 
     if (pan !== null && pan.id === event.pointerId) {
       const dx = event.clientX - pan.at.x;
@@ -1086,15 +1152,15 @@ export const Page = ({
     }
 
     // Every sample, from the last one, past the image's edge too: a fast drag still meets a thin line between them.
-    if (current.kind === "erase") {
+    if (current.kind === "erase" || current.kind === "cut") {
+      const samples = coalesced(event).map((sample) =>
+        drawingPoint(sample, box)
+      );
+
       follow(
-        eraseAlong(
-          marks,
-          current,
-          coalesced(event).map((sample) => drawingPoint(sample, box)),
-          reach,
-          measureText
-        )
+        current.kind === "cut"
+          ? cutAlong(current, samples)
+          : eraseAlong(marks, current, samples, eraserReach, measureText)
       );
 
       return;
@@ -1164,6 +1230,7 @@ export const Page = ({
         onPointerDown={locked ? undefined : onPointerDown}
         onPointerLeave={() => {
           pointerRef.current = null;
+          setOverPage(false);
         }}
         onPointerMove={locked ? undefined : onPointerMove}
         // A discrete event, so the page has caught up with the gesture's end before the next click.
@@ -1195,6 +1262,14 @@ export const Page = ({
           />
         );
       })}
+      <EraserRing
+        eraser={eraser}
+        ref={ringRef}
+        shown={[tool === "eraser", overPage, !locked, !hand, !grabbing].every(
+          Boolean
+        )}
+        size={(ERASER_SIZE[eraser.stroke] * view.scale) / base.scale}
+      />
       {text === null ? null : (
         <TextField
           dark={dark}

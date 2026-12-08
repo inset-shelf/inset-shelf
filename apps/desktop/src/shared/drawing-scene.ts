@@ -38,7 +38,7 @@ const ColorSchema = z.enum(DRAWING_COLORS);
 const Ink = { color: ColorSchema, customColor: HexColorSchema.optional() };
 
 export const MARKS_MAX = 10_000;
-const POINTS_MAX = 100_000;
+export const POINTS_MAX = 100_000;
 const TEXT_MAX = 20_000;
 
 /** A pen stroke, line, arrow, box, ellipse or text; never a pin. */

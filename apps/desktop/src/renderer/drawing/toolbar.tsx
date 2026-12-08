@@ -1,10 +1,12 @@
 import {
   ArrowUpRight01Icon,
+  CancelSquareIcon,
   CircleIcon,
   Copy01Icon,
   Cursor01Icon,
   Delete02Icon,
   EraserIcon,
+  Grid3x3Icon,
   Location01Icon,
   MinusSignIcon,
   SlashIcon,
@@ -47,6 +49,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 import type { SavedColors } from "@/shared/saved-colors";
 import { coach } from "@/tutorial/anchors";
 
+import type { EraserMode } from "./eraser";
 import { inkColor } from "./render";
 import type { Shown } from "./selection";
 import { COLORS, SIZES, STROKES, TOOLS } from "./sketch";
@@ -83,6 +86,17 @@ const TOOL_ICON: Readonly<Record<Tool, typeof PencilIcon>> = {
   rect: SquareIcon,
   select: Cursor01Icon,
   text: TextIcon,
+};
+
+/** The Eraser's modes: Pixel as a grid of pixels, Object as a whole mark crossed out. */
+const ERASER_MODE_LABEL: Readonly<Record<EraserMode, string>> = {
+  object: "Object eraser",
+  pixel: "Pixel eraser",
+};
+
+const ERASER_MODE_ICON: Readonly<Record<EraserMode, typeof PencilIcon>> = {
+  object: CancelSquareIcon,
+  pixel: Grid3x3Icon,
 };
 
 const COLOR_LABEL: Readonly<Record<Color, string>> = {
@@ -154,6 +168,8 @@ export interface ToolbarProps {
   /** The stroke width and text size pickers, each hidden when null. */
   readonly stroke: Shown<Stroke> | null;
   readonly size: Shown<Size> | null;
+  /** The Eraser's mode, while it is the tool; null hides its button. */
+  readonly eraserMode: EraserMode | null;
   readonly dark: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -169,6 +185,7 @@ export interface ToolbarProps {
   /** The picker or menu has closed, whether or not it chose anything. */
   readonly onOverlayClose: () => void;
   readonly onStroke: (stroke: Stroke) => void;
+  readonly onEraserMode: (mode: EraserMode) => void;
   readonly onSize: (size: Size) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -534,10 +551,12 @@ export const Toolbar = ({
   canUndo,
   color,
   dark,
+  eraserMode,
   locked,
   onClear,
   onColor,
   onCopyAndSave,
+  onEraserMode,
   onOverlayClose,
   onOverlayOpen,
   onRedo,
@@ -636,6 +655,23 @@ export const Toolbar = ({
           presets={STROKES}
           value={stroke.value}
         />
+      )}
+      {/* The Eraser's mode beside its size: a click, or E again, switches it. */}
+      {eraserMode === null ? null : (
+        <Tip keys={TOOL_KEYS.eraser} label={ERASER_MODE_LABEL[eraserMode]}>
+          <Button
+            aria-label={ERASER_MODE_LABEL[eraserMode]}
+            data-eraser-mode={eraserMode}
+            disabled={locked}
+            onClick={() => {
+              onEraserMode(eraserMode === "pixel" ? "object" : "pixel");
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <HugeiconsIcon icon={ERASER_MODE_ICON[eraserMode]} />
+          </Button>
+        </Tip>
       )}
       {size === null ? null : (
         <PresetPicker

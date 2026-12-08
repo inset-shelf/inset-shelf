@@ -194,7 +194,7 @@ export const shortcutSheet = (
         { keys: [DRAWING_TOOL_KEYS.text], label: "Text" },
         {
           keys: [DRAWING_TOOL_KEYS.eraser],
-          label: "Eraser: click or drag over marks",
+          label: "Eraser; again to switch Pixel and Object",
         },
         {
           keys: [k("Shift+CommandOrControl+<"), k("Shift+CommandOrControl+>")],

@@ -111,8 +111,11 @@ export const TEXT_FONT = '"Excalifont", "Inter Variable", sans-serif';
 
 export const fontFor = (size: number): string => `400 ${size}px ${TEXT_FONT}`;
 
-/** Drags shorter than this many screen pixels are clicks, which draw nothing with the drag tools. */
-const MIN_DRAG = 2;
+/** Drags shorter than this many screen pixels are clicks, which draw nothing with the drag tools; the Eraser drops pieces shorter than this too. */
+export const MIN_DRAG = 2;
+
+/** Rectangles get the rounded corners the rest of the app has, in drawing units, never more than half a side. */
+export const RECT_RADIUS = 8;
 
 /** Whether a mark shows anything: a line or a shape drawn at `scale` screen pixels per drawing unit only once dragged MIN_DRAG pixels. */
 export const isVisible = (mark: Mark, scale = 1): boolean => {

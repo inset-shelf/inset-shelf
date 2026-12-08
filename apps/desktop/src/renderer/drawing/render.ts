@@ -6,6 +6,7 @@ import {
   exportFrame,
   fontFor,
   framedMarks,
+  RECT_RADIUS,
   TEXT_LEADING,
   TEXT_SIZE,
 } from "./sketch";
@@ -48,9 +49,6 @@ export const paletteFor = (dark: boolean): Palette =>
 
 /** A drawing's page in each theme, the colour of --background in styles.css; exports keep it. */
 const pageColor = (dark: boolean): string => (dark ? "#0a0a0a" : "#ffffff");
-
-/** Rectangles get the rounded corners the rest of the app has, in page pixels. */
-const RECT_RADIUS = 8;
 
 const inkIn = (ink: Ink, palette: Palette): string =>
   isHexColor(ink) ? ink : palette[ink];
