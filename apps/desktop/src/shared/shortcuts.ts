@@ -26,6 +26,7 @@ const TAG_LABEL = "Choose this note’s section";
 export const DRAWING_TOOL_KEYS = {
   arrow: "A",
   ellipse: "O",
+  eraser: "E",
   line: "L",
   pen: "X",
   pin: "P",
@@ -191,6 +192,10 @@ export const shortcutSheet = (
           label: "Rectangle, ellipse",
         },
         { keys: [DRAWING_TOOL_KEYS.text], label: "Text" },
+        {
+          keys: [DRAWING_TOOL_KEYS.eraser],
+          label: "Eraser: click or drag over marks",
+        },
         {
           keys: [k("Shift+CommandOrControl+<"), k("Shift+CommandOrControl+>")],
           label: "Shrink, grow the selected text",

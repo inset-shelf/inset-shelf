@@ -5,12 +5,14 @@ import { pinsOf } from "./pins";
 import {
   draftEdit,
   duplicateMarks,
+  eraseAlong,
   gestureMarks,
   gestureSelection,
   handleAt,
   handlesOf,
   insideSelection,
   markAt,
+  marksAlong,
   MIN_TEXT_SIZE,
   marksWithin,
   moveMarks,
@@ -20,11 +22,12 @@ import {
   resize,
   restyle,
   shownStyle,
+  startErase,
   stepTextSize,
   TEXT_STEP,
   withText,
 } from "./selection";
-import type { Reach } from "./selection";
+import type { EraseGesture, Reach } from "./selection";
 import { commit, emptyHistory, redo, undo } from "./sketch";
 import type { Mark, PenMark, SegmentMark, TextMark } from "./sketch";
 
@@ -133,6 +136,151 @@ describe(markAt, () => {
 
     expect(markAt(marks, { x: 50, y: 300 }, REACH, measure)).toBe(2);
     expect(markAt(marks, { x: 20, y: 300 }, REACH, measure)).toBe(1);
+  });
+});
+
+/** The marks the probe from `from` to `to` meets, by kind. */
+const metAlong = (
+  marks: readonly Mark[],
+  from: readonly [number, number],
+  to: readonly [number, number],
+  reach = REACH
+): string[] =>
+  marksAlong(
+    marks,
+    { from: { x: from[0], y: from[1] }, to: { x: to[0], y: to[1] } },
+    reach,
+    measure
+  ).map(summary);
+
+describe(marksAlong, () => {
+  it("meets a thin line a fast drag crosses between two samples, though neither is near it", () => {
+    expect([
+      metAlong([line], [50, 250], [50, 350]),
+      metAlong([line], [50, 250], [50, 250]),
+      metAlong([line], [50, 350], [50, 350]),
+    ]).toStrictEqual([["line"], [], []]);
+  });
+
+  it("reaches as far past a stroke as Select does, and no further", () => {
+    expect([
+      metAlong([line], [0, 307], [100, 307]),
+      metAlong([line], [0, 308], [100, 308]),
+    ]).toStrictEqual([["line"], []]);
+  });
+
+  it("reaches less far in drawing units when zoomed in, as the same screen pixels", () => {
+    const zoomed: Reach = {
+      pinHeadY: REACH.pinHeadY / 2,
+      pinRadius: REACH.pinRadius / 2,
+      tolerance: REACH.tolerance / 2,
+    };
+
+    expect([
+      metAlong([line], [0, 305], [100, 305]),
+      metAlong([line], [0, 305], [100, 305], zoomed),
+    ]).toStrictEqual([["line"], []]);
+  });
+
+  it("meets text a drag crosses with both ends outside its box", () => {
+    expect([
+      metAlong([label], [50, -20], [50, 60]),
+      metAlong([label], [120, -20], [120, 60]),
+    ]).toStrictEqual([["Hi there"], []]);
+  });
+
+  it("meets a pin by its head, and a pen's dot by its point", () => {
+    const dot: PenMark = { ...scribble, points: [{ x: 50, y: 50 }] };
+
+    expect([
+      metAlong([pin(50, 313)], [0, 292], [100, 292]),
+      metAlong([pin(50, 313)], [0, 290], [100, 290]),
+      metAlong([dot], [0, 55], [100, 55]),
+      metAlong([dot], [0, 60], [100, 60]),
+    ]).toStrictEqual([["pin"], [], ["pen"], []]);
+  });
+
+  it("meets every mark on the way, overlapping ones too", () => {
+    const over = { ...line, color: "blue" as const };
+
+    expect(metAlong([line, box, over], [50, 250], [50, 350])).toStrictEqual([
+      "line",
+      "line",
+    ]);
+  });
+});
+
+describe("the Eraser", () => {
+  it("takes only the topmost mark on a click, as Select would pick it", () => {
+    const over = { ...line, color: "blue" as const };
+    const start = startErase([line, over], { x: 20, y: 300 }, REACH, measure);
+
+    expect([...start.erased]).toStrictEqual([over]);
+  });
+
+  it("follows the path from one sample to the next, from where it last was", () => {
+    const start = startErase([line, box], { x: 50, y: 250 }, REACH, measure);
+
+    const dragged = eraseAlong(
+      [line, box],
+      start,
+      [
+        { x: 50, y: 350 },
+        { x: 150, y: 130 },
+      ],
+      REACH,
+      measure
+    );
+
+    expect([
+      start.erased.size,
+      [...dragged.erased].map(summary),
+      dragged.at,
+    ]).toStrictEqual([0, ["line", "rect"], { x: 150, y: 130 }]);
+  });
+
+  it("only fades what it passes while held, and removes it all on release as one step, the later pins renumbered", () => {
+    const first = pin(10, 10);
+    const second = pin(20, 20);
+    const marks = [first, line, second, pin(30, 30)];
+
+    const gesture: EraseGesture = {
+      at: { x: 0, y: 0 },
+      erased: new Set([first, line]),
+      kind: "erase",
+    };
+
+    const released = releaseGesture(marks, NOTHING, gesture, measure);
+
+    expect([
+      gestureMarks(marks, NOTHING, gesture, measure) === marks,
+      pinsOf(released.marks).map((each) => each.at),
+      released.selection,
+    ]).toStrictEqual([
+      true,
+      [
+        { x: 20, y: 20 },
+        { x: 30, y: 30 },
+      ],
+      NOTHING,
+    ]);
+  });
+
+  it("makes no step when it took nothing, or nothing still there", () => {
+    const marks = [line];
+
+    const release = (erased: readonly Mark[]) =>
+      releaseGesture(
+        marks,
+        NOTHING,
+        { at: { x: 0, y: 0 }, erased: new Set(erased), kind: "erase" },
+        measure
+      ).marks;
+
+    expect([release([]) === marks, release([box]) === marks]).toStrictEqual([
+      true,
+      true,
+    ]);
   });
 });
 

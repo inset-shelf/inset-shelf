@@ -65,7 +65,12 @@ export interface RenderOptions {
   readonly origin?: Point;
   /** Leaves the canvas transparent when omitted. */
   readonly background?: string;
+  /** Marks the Eraser is passing over: drawn faded, never in an export. */
+  readonly faded?: ReadonlySet<Mark>;
 }
+
+/** How strongly a mark the Eraser has passed over still shows. */
+const FADED_ALPHA = 0.25;
 
 /** A transparent canvas in the light palette, for callers that only pass a scale. */
 const LIGHT_PAGE: RenderOptions = { palette: LIGHT_PALETTE };
@@ -233,8 +238,11 @@ export const renderSketch = (
   ctx.lineJoin = "round";
 
   for (const mark of marks) {
+    ctx.globalAlpha = options.faded?.has(mark) === true ? FADED_ALPHA : 1;
     drawMark(ctx, mark, options.palette);
   }
+
+  ctx.globalAlpha = 1;
 };
 
 let measuring: OffscreenCanvasRenderingContext2D | null = null;

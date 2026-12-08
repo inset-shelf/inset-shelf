@@ -279,8 +279,8 @@ const firstTool = (opened: DrawingOpened): Tool => {
 /** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
 const FIT_PADDING = 64;
 
-/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (725 px: three saved colours, and both the stroke and the text size buttons). */
-const ZOOM_BESIDE_TOOLBAR_MIN = 1040;
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (755 px: three saved colours, and both the stroke and the text size buttons). */
+const ZOOM_BESIDE_TOOLBAR_MIN = 1070;
 
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
@@ -533,7 +533,7 @@ const Editor = ({
     setHistory(after);
   };
 
-  // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts.
+  // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts. The Eraser's marks only fade while it is held, so a lock erases none of them.
   if (locked && gesture !== null) {
     setGesture(null);
     change(shown);
@@ -785,9 +785,11 @@ const Editor = ({
     locked
       ? {}
       : {
-          // Esc lets go of the selection first; only an untouched page closes on it, so a stray key never throws work away.
+          // Esc stops the Eraser mid-drag, erasing nothing, and lets go of the selection first; only an untouched page closes on it, so a stray key never throws work away.
           onEscape: () => {
-            if (selection.size > 0) {
+            if (gesture?.kind === "erase") {
+              setGesture(null);
+            } else if (selection.size > 0) {
               setSelection(NOTHING);
             } else if (!dirty) {
               api.cancel();

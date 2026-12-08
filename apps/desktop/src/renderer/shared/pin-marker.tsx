@@ -80,6 +80,8 @@ export interface PinMarkerProps {
   /** Tip to top in CSS pixels. */
   readonly height?: number;
   readonly selected?: boolean;
+  /** The drawing's Eraser has passed over it: it goes when the Eraser is let go. */
+  readonly faded?: boolean;
   /** A preview whose frame clips: a pin at its edge moves in just far enough to show whole. */
   readonly inset?: boolean;
 }
@@ -90,6 +92,7 @@ const within = (place: string, low: number, high: number): string =>
 
 /** A numbered map pin over an image, its tip exactly on the point (or, `inset`, as near it as shows the whole pin). */
 export const PinMarker = ({
+  faded = false,
   height = PIN_HEIGHT,
   inset = false,
   left,
@@ -107,7 +110,8 @@ export const PinMarker = ({
       aria-hidden="true"
       className={cn(
         "pointer-events-none absolute top-(--pin-y) left-(--pin-x) -translate-x-(--tip-x) -translate-y-(--tip-y)",
-        selected && "pin-selected"
+        selected && "pin-selected",
+        faded && "opacity-25"
       )}
       style={{
         "--pin-x": inset ? within(left, half, half) : left,

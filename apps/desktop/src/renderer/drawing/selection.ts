@@ -75,23 +75,58 @@ const distanceToSegment = (point: Point, a: Point, b: Point): number => {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 };
 
-const distanceToPath = (point: Point, path: readonly Point[]): number => {
+/** Which side of the line through `a` and `b` a point lies: positive one way, negative the other, 0 on it. */
+const side = (a: Point, b: Point, point: Point): number =>
+  (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+
+/** Whether two segments cross, each one's ends on opposite sides of the other. */
+const crosses = (a: Probe, b: Probe): boolean =>
+  side(b.from, b.to, a.from) * side(b.from, b.to, a.to) < 0 &&
+  side(a.from, a.to, b.from) * side(a.from, a.to, b.to) < 0;
+
+const distanceBetween = (a: Probe, b: Probe): number =>
+  crosses(a, b)
+    ? 0
+    : Math.min(
+        distanceToSegment(a.from, b.from, b.to),
+        distanceToSegment(a.to, b.from, b.to),
+        distanceToSegment(b.from, a.from, a.to),
+        distanceToSegment(b.to, a.from, a.to)
+      );
+
+/** How near the probe comes to a path: a lone point (a pen's dot) by its distance to the probe. */
+const distanceToPath = (probe: Probe, path: readonly Point[]): number => {
   const [first, ...rest] = path;
 
   if (first === undefined) {
     return Number.POSITIVE_INFINITY;
   }
 
-  let nearest = Math.hypot(point.x - first.x, point.y - first.y);
+  let nearest = distanceToSegment(first, probe.from, probe.to);
   let previous = first;
 
   for (const next of rest) {
-    nearest = Math.min(nearest, distanceToSegment(point, previous, next));
+    nearest = Math.min(
+      nearest,
+      distanceBetween(probe, { from: previous, to: next })
+    );
     previous = next;
   }
 
   return nearest;
 };
+
+/**
+ * Where the pointer tests for marks: a point, as a click, or the stretch of
+ * its path between two samples, so a fast drag still meets a thin line it
+ * crossed between them.
+ */
+export interface Probe {
+  readonly from: Point;
+  readonly to: Point;
+}
+
+const pointProbe = (point: Point): Probe => ({ from: point, to: point });
 
 /** The box two corners span, whichever way they were dragged. */
 export const boxBetween = (a: Point, b: Point): Bounds => ({
@@ -178,26 +213,35 @@ const inkPaths = (
 
 const touches = (
   mark: Mark,
-  point: Point,
+  probe: Probe,
   reach: Reach,
   measure: MeasureText
 ): boolean => {
   if (mark.kind === "pin") {
-    return (
-      Math.hypot(point.x - mark.at.x, point.y - (mark.at.y + reach.pinHeadY)) <=
-      reach.pinRadius
-    );
+    const head = { x: mark.at.x, y: mark.at.y + reach.pinHeadY };
+
+    return distanceToSegment(head, probe.from, probe.to) <= reach.pinRadius;
   }
 
   if (mark.kind === "text") {
     const box = markBounds(mark, measure);
 
-    return box !== null && contains(grow(box, reach.tolerance), point);
+    if (box === null) {
+      return false;
+    }
+
+    // Inside the box, or crossing into it.
+    const around = grow(box, reach.tolerance);
+
+    return (
+      contains(around, probe.from) ||
+      distanceToPath(probe, boxOutline(around)) === 0
+    );
   }
 
   const near = mark.width / 2 + reach.tolerance;
 
-  return inkPaths(mark).some((path) => distanceToPath(point, path) <= near);
+  return inkPaths(mark).some((path) => distanceToPath(probe, path) <= near);
 };
 
 /**
@@ -218,7 +262,9 @@ export const markAt = (
     order.find((index) => {
       const mark = marks[index];
 
-      return mark?.kind === "pin" && touches(mark, point, reach, measure);
+      return (
+        mark?.kind === "pin" && touches(mark, pointProbe(point), reach, measure)
+      );
     }) ??
     order.find((index) => {
       const mark = marks[index];
@@ -226,12 +272,21 @@ export const markAt = (
       return (
         mark !== undefined &&
         mark.kind !== "pin" &&
-        touches(mark, point, reach, measure)
+        touches(mark, pointProbe(point), reach, measure)
       );
     });
 
   return hit ?? null;
 };
+
+/** Every mark the probe passes within reach of, as Select would pick it there: what the Eraser takes on its way. */
+export const marksAlong = (
+  marks: readonly Mark[],
+  probe: Probe,
+  reach: Reach,
+  measure: MeasureText
+): readonly Mark[] =>
+  marks.filter((mark) => touches(mark, probe, reach, measure));
 
 /** The marks a marquee holds entirely; a pin counts when its tip is inside. */
 export const marksWithin = (
@@ -1045,7 +1100,73 @@ export type Gesture =
       readonly from: Point;
       readonly to: Point;
       readonly base: Selection;
-    };
+    }
+  | EraseGesture;
+
+/**
+ * The Eraser held down: the marks it has passed over show faded, and go
+ * when it is let go, as one step. They are held as themselves, not by
+ * place, so an Undo under the drag never takes others instead.
+ */
+export interface EraseGesture {
+  readonly kind: "erase";
+  /** Where the pointer last was, so the next sample tests the path from there. */
+  readonly at: Point;
+  readonly erased: ReadonlySet<Mark>;
+}
+
+/** The Eraser pressed at a point: a click takes only the topmost mark there, as Select would pick it. */
+export const startErase = (
+  marks: readonly Mark[],
+  point: Point,
+  reach: Reach,
+  measure: MeasureText
+): EraseGesture => {
+  const hit = markAt(marks, point, reach, measure);
+  const mark = hit === null ? undefined : marks[hit];
+
+  return {
+    at: point,
+    erased: new Set(mark === undefined ? [] : [mark]),
+    kind: "erase",
+  };
+};
+
+/** The Eraser dragged on through `points`: every mark the path passes, from one sample to the next, is taken too. */
+export const eraseAlong = (
+  marks: readonly Mark[],
+  gesture: EraseGesture,
+  points: readonly Point[],
+  reach: Reach,
+  measure: MeasureText
+): EraseGesture => {
+  const erased = new Set(gesture.erased);
+  let from = gesture.at;
+
+  for (const to of points) {
+    for (const mark of marksAlong(marks, { from, to }, reach, measure)) {
+      erased.add(mark);
+    }
+
+    from = to;
+  }
+
+  return { at: from, erased, kind: "erase" };
+};
+
+/** The marks without those erased, through the same removal as ⌫, so later pins move up a number; the same marks when none are among them. */
+const withoutErased = (
+  marks: readonly Mark[],
+  erased: ReadonlySet<Mark>
+): readonly Mark[] => {
+  const places = new Set(
+    [...marks.entries()].flatMap(([index, mark]) =>
+      erased.has(mark) ? [index] : []
+    )
+  );
+
+  return places.size === 0 ? marks : removeMarks(marks, places);
+};
 
 const offset = (gesture: {
   readonly from: Point;
@@ -1065,7 +1186,12 @@ export const gestureMarks = (
   measure: MeasureText,
   area?: Area
 ): readonly Mark[] => {
-  if (gesture === null || gesture.kind === "marquee") {
+  // What the Eraser passes over shows faded, still there, until it is let go.
+  if (
+    gesture === null ||
+    gesture.kind === "marquee" ||
+    gesture.kind === "erase"
+  ) {
     return marks;
   }
 
@@ -1131,6 +1257,10 @@ export const releaseGesture = (
       marks,
       selection: gestureSelection(marks, selection, gesture, measure),
     };
+  }
+
+  if (gesture.kind === "erase") {
+    return { marks: withoutErased(marks, gesture.erased), selection: NOTHING };
   }
 
   // A shape drawn is selected, as in Excalidraw; a pen stroke is not, so the next one can follow.

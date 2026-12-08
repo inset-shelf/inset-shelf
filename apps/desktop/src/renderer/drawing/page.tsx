@@ -27,6 +27,7 @@ import { pinAt, pinMarkIndex } from "./pins";
 import { inkColor, measureText, paletteFor, renderSketch } from "./render";
 import {
   boxBetween,
+  eraseAlong,
   handleAt,
   handlesOf,
   insideSelection,
@@ -34,6 +35,7 @@ import {
   NOTHING,
   onlySelected,
   selectionBounds,
+  startErase,
 } from "./selection";
 import type {
   DragMark,
@@ -165,6 +167,15 @@ const pagePoint = (
   return { x: clamp(at.x, 0, box.width), y: clamp(at.y, 0, box.height) };
 };
 
+/** Every position a move went through since the last event, the last one at least. */
+const coalesced = (
+  event: PointerEvent<HTMLCanvasElement>
+): readonly { readonly clientX: number; readonly clientY: number }[] => {
+  const samples = event.nativeEvent.getCoalescedEvents();
+
+  return samples.length > 0 ? samples : [event];
+};
+
 /** A wheel's turn in page pixels, whether it counts pixels, lines or pages. */
 const wheelDelta = (event: WheelEvent, pageHeight: number): Point => {
   const unit = [1, 16, pageHeight][event.deltaMode] ?? 1;
@@ -241,7 +252,7 @@ const useFontsLoaded = (): number => {
 };
 
 const startDrag = (
-  tool: Exclude<Tool, "select" | "text" | "pin">,
+  tool: Exclude<Tool, "select" | "text" | "eraser" | "pin">,
   at: Point,
   color: Ink,
   width: number
@@ -262,9 +273,15 @@ const extendDrag = (drag: DragMark, points: readonly Point[]): DragMark => {
     : { ...drag, to: last };
 };
 
+/** The Eraser's cursor, as in Excalidraw: a small ring, about as wide as the reach it erases within, light inside so it shows on dark ink too. */
+const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="#ffffff" fill-opacity="0.8" stroke="#171717" stroke-width="1.5"/></svg>'
+)}") 8 8, crosshair`;
+
 const TOOL_CURSOR: Readonly<Record<Tool, string>> = {
   arrow: "crosshair",
   ellipse: "crosshair",
+  eraser: ERASER_CURSOR,
   line: "crosshair",
   pen: "crosshair",
   pin: "copy",
@@ -298,6 +315,10 @@ const gestureCursor = (gesture: Gesture, tool: Tool): string => {
     ? handleCursor(gesture.handle)
     : TOOL_CURSOR[tool];
 };
+
+/** What the Eraser has passed over, shown faded until it is let go. */
+const erasedBy = (gesture: Gesture | null): ReadonlySet<Mark> | undefined =>
+  gesture?.kind === "erase" ? gesture.erased : undefined;
 
 /** The Text tool's field is never narrower than this, near the page's right edge too: a few words stay readable. */
 const TEXT_MIN_WIDTH = 160;
@@ -573,7 +594,8 @@ const SelectionLayer = ({
 /**
  * The drawing surface. Select picks, moves and resizes marks; the drawing
  * tools draw with a drag; Text opens a field where it is clicked (or edits
- * the text clicked); Pin places and moves the numbered pins.
+ * the text clicked); the Eraser takes the marks and pins it passes over;
+ * Pin places and moves the numbered pins.
  */
 export const Page = ({
   camera,
@@ -660,6 +682,8 @@ export const Page = ({
           y: clamp(point.y, 0, image.height),
         };
 
+  const erasing = erasedBy(gesture);
+
   // The text being edited shows in its field, not on the canvas.
   const painted =
     text === null || text.index === null
@@ -696,10 +720,12 @@ export const Page = ({
         x: -view.origin.x / view.scale,
         y: -view.origin.y / view.scale,
       },
+      faded: erasing,
       palette: paletteFor(dark),
     });
   }, [
     dark,
+    erasing,
     fontsLoaded,
     painted,
     canvasSize,
@@ -985,7 +1011,10 @@ export const Page = ({
         document.activeElement.blur();
       }
 
-      if (startsHere(at)) {
+      // The Eraser takes marks past the image's edge too, wherever Select would pick them.
+      if (tool === "eraser") {
+        begin(event, startErase(marks, at, reach, measureText));
+      } else if (startsHere(at)) {
         begin(event, {
           kind: "draw",
           mark: startDrag(tool, at, color, STROKE_WIDTH[stroke] / base.scale),
@@ -1056,6 +1085,21 @@ export const Page = ({
       return;
     }
 
+    // Every sample, from the last one, past the image's edge too: a fast drag still meets a thin line between them.
+    if (current.kind === "erase") {
+      follow(
+        eraseAlong(
+          marks,
+          current,
+          coalesced(event).map((sample) => drawingPoint(sample, box)),
+          reach,
+          measureText
+        )
+      );
+
+      return;
+    }
+
     if (current.kind !== "draw") {
       follow({
         ...current,
@@ -1065,9 +1109,7 @@ export const Page = ({
       return;
     }
 
-    const samples = event.nativeEvent.getCoalescedEvents();
-
-    const points = (samples.length > 0 ? samples : [event]).map((sample) =>
+    const points = coalesced(event).map((sample) =>
       onImage(drawingPoint(sample, box))
     );
 
@@ -1089,7 +1131,7 @@ export const Page = ({
   }
 
   const pins = [...marks.entries()].flatMap(([index, mark]) =>
-    mark.kind === "pin" ? [{ at: mark.at, index }] : []
+    mark.kind === "pin" ? [{ at: mark.at, index, mark }] : []
   );
 
   return (
@@ -1142,6 +1184,7 @@ export const Page = ({
 
         return (
           <PinMarker
+            faded={erasing?.has(pin.mark) === true}
             height={height}
             // oxlint-disable-next-line react/no-array-index-key -- a pin's place is its number.
             key={number}

@@ -70,7 +70,7 @@ export interface PinMark {
 
 export type Mark = PenMark | SegmentMark | TextMark | PinMark;
 
-/** In Excalidraw's order: Select, the shapes, the pen, text, then the shelf's own Pin. */
+/** In Excalidraw's order: Select, the shapes, the pen, text, the eraser, then the shelf's own Pin. */
 export const TOOLS = [
   "select",
   "rect",
@@ -79,6 +79,7 @@ export const TOOLS = [
   "line",
   "pen",
   "text",
+  "eraser",
   "pin",
 ] as const;
 
