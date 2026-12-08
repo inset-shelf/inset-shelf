@@ -1071,7 +1071,7 @@ export const Page = ({
         begin(
           event,
           eraser.mode === "pixel"
-            ? startCut(marks, at, eraserRadius, view.scale)
+            ? startCut(marks, at, eraserRadius)
             : startErase(marks, at, eraserReach, measureText)
         );
       } else if (startsHere(at)) {

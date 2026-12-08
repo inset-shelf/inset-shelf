@@ -22,6 +22,13 @@ const at = (x: number, y: number, radius = 5): Sweep => ({
   to: { x, y },
 });
 
+/** A sweep of a radius-4 tip from x = 0 to x = 100, along the row `y`. */
+const along = (y: number): Sweep => ({
+  from: { x: 0, y },
+  radius: 4,
+  to: { x: 100, y },
+});
+
 const pen = (points: readonly (readonly [number, number])[]): PenMark => ({
   color: "red",
   kind: "pen",
@@ -80,8 +87,7 @@ describe(cutMark, () => {
             [0, 0],
             [100, 0],
           ]),
-          at(50, 0),
-          0
+          at(50, 0)
         )
       )
     ).toStrictEqual([
@@ -109,7 +115,7 @@ describe(cutMark, () => {
       [100, 0],
     ]);
 
-    const [piece] = cutMark(stroke, at(100, 0), 0) ?? [];
+    const [piece] = cutMark(stroke, at(100, 0)) ?? [];
 
     expect([
       piecesOf(piece === undefined ? [] : [piece]),
@@ -138,11 +144,10 @@ describe(cutMark, () => {
           [0, 0],
           [4, 0],
         ]),
-        at(2, 0),
-        0
+        at(2, 0)
       ),
-      cutMark(pen([[0, 0]]), at(3, 0), 0),
-      cutMark(pen([[0, 0]]), at(30, 0), 0),
+      cutMark(pen([[0, 0]]), at(3, 0)),
+      cutMark(pen([[0, 0]]), at(30, 0)),
     ]).toStrictEqual([[], [], null]);
   });
 
@@ -153,8 +158,7 @@ describe(cutMark, () => {
           [0, 0],
           [100, 0],
         ]),
-        at(50, 7),
-        0
+        at(50, 7)
       )
     ).toBeNull();
   });
@@ -164,8 +168,8 @@ describe(cutMark, () => {
     const reach = Math.sqrt(9 * 9 - 8 * 8);
 
     expect([
-      cutMark(segment("line", [0, 0], [100, 0], 2), at(50, 8), 0),
-      piecesOf(cutMark(segment("line", [0, 0], [100, 0], 8), at(50, 8), 0)),
+      cutMark(segment("line", [0, 0], [100, 0], 2), at(50, 8)),
+      piecesOf(cutMark(segment("line", [0, 0], [100, 0], 8), at(50, 8))),
     ]).toStrictEqual([
       null,
       [
@@ -183,7 +187,7 @@ describe(cutMark, () => {
     };
 
     expect(
-      piecesOf(cutMark(segment("line", [0, 0], [100, 0]), sweep, 0))
+      piecesOf(cutMark(segment("line", [0, 0], [100, 0]), sweep))
     ).toStrictEqual([
       { from: [0, 0], kind: "line", to: [45, 0] },
       { from: [55, 0], kind: "line", to: [100, 0] },
@@ -192,7 +196,7 @@ describe(cutMark, () => {
 
   it("splits an arrow into a line and the arrow that keeps the tip", () => {
     expect(
-      piecesOf(cutMark(segment("arrow", [0, 0], [100, 0]), at(30, 0), 0))
+      piecesOf(cutMark(segment("arrow", [0, 0], [100, 0]), at(30, 0)))
     ).toStrictEqual([
       { from: [0, 0], kind: "line", to: [24, 0] },
       { from: [36, 0], kind: "arrow", to: [100, 0] },
@@ -203,9 +207,9 @@ describe(cutMark, () => {
     const arrow = segment("arrow", [0, 0], [100, 0]);
 
     expect([
-      piecesOf(cutMark(arrow, at(100, 0), 0)),
+      piecesOf(cutMark(arrow, at(100, 0))),
       // The head is 8 long and 4.8 to each side of the shaft: a touch on its wing.
-      piecesOf(cutMark(arrow, at(94, 8), 0)),
+      piecesOf(cutMark(arrow, at(94, 8))),
     ]).toStrictEqual([
       [{ from: [0, 0], kind: "line", to: [94, 0] }],
       [{ from: [0, 0], kind: "line", to: [100, 0] }],
@@ -214,12 +218,12 @@ describe(cutMark, () => {
 
   it("turns a cut box into its outline as pen strokes, the seam joined, and leaves an untouched box a box", () => {
     const box = segment("rect", [0, 0], [100, 60]);
-    const pieces = cutMark(box, at(100, 30), 0) ?? [];
+    const pieces = cutMark(box, at(100, 30)) ?? [];
     const [piece] = pieces;
     const points = piece?.kind === "pen" ? piece.points : [];
 
     expect([
-      cutMark(box, at(50, 30), 0),
+      cutMark(box, at(50, 30)),
       pieces.length,
       piece?.kind,
       round(points[0] ?? { x: 0, y: 0 }),
@@ -236,11 +240,11 @@ describe(cutMark, () => {
     const ellipse = segment("ellipse", [0, 0], [200, 100]);
 
     const pieces =
-      cutMark(
-        ellipse,
-        { from: { x: 100, y: -10 }, radius: 3, to: { x: 100, y: 110 } },
-        0
-      ) ?? [];
+      cutMark(ellipse, {
+        from: { x: 100, y: -10 },
+        radius: 3,
+        to: { x: 100, y: 110 },
+      }) ?? [];
 
     const off = pieces.flatMap((piece) =>
       piece.kind === "pen"
@@ -272,12 +276,12 @@ describe(cutMark, () => {
     };
 
     expect([
-      cutMark(label, at(5, 5, 50), 0),
-      cutMark({ at: { x: 0, y: 0 }, kind: "pin" }, at(0, 0, 50), 0),
+      cutMark(label, at(5, 5, 50)),
+      cutMark({ at: { x: 0, y: 0 }, kind: "pin" }, at(0, 0, 50)),
     ]).toStrictEqual([null, null]);
   });
 
-  it("drops pieces too short to see", () => {
+  it("keeps a fragment too short to drag, since its round caps still show outside the tip", () => {
     expect(
       piecesOf(
         cutMark(
@@ -285,8 +289,7 @@ describe(cutMark, () => {
             [0, 0],
             [100, 0],
           ]),
-          at(93, 0),
-          2
+          at(93, 0)
         )
       )
     ).toStrictEqual([
@@ -297,7 +300,25 @@ describe(cutMark, () => {
           [87, 0],
         ],
       },
+      {
+        kind: "pen",
+        points: [
+          [99, 0],
+          [100, 0],
+        ],
+      },
     ]);
+  });
+
+  it("leaves a line alone when the tip only runs along its edge, and cuts it once they overlap", () => {
+    const line = segment("line", [0, 0], [100, 0], 6);
+
+    expect([
+      cutMark(line, along(7)),
+      cutMark(line, at(50, 7, 4)),
+      cutMark(pen([[50, 0]]), at(50, 5, 4)),
+      cutMark(line, along(6.9)),
+    ]).toStrictEqual([null, null, null, []]);
   });
 });
 
@@ -308,13 +329,13 @@ describe(cutMarks, () => {
     const pin: Mark = { at: { x: 10, y: 10 }, kind: "pin" };
     const marks = [before, cut, pin];
 
-    const next = cutMarks(marks, at(50, 0), 0);
+    const next = cutMarks(marks, at(50, 0));
 
     expect([
       next[0] === before,
       next.slice(1, 3).map((mark) => mark.kind),
       next[3] === pin,
-      cutMarks(marks, at(50, 25), 0) === marks,
+      cutMarks(marks, at(50, 25)) === marks,
     ]).toStrictEqual([true, ["line", "line"], true, true]);
   });
 
@@ -331,8 +352,8 @@ describe(cutMarks, () => {
 
     const roomy = full.slice(1);
 
-    const refused = cutMarks(full, at(50, 0), 0);
-    const allowed = cutMarks(roomy, at(50, 0), 0);
+    const refused = cutMarks(full, at(50, 0));
+    const allowed = cutMarks(roomy, at(50, 0));
 
     expect([
       refused === full,
@@ -350,11 +371,11 @@ describe(cutMarks, () => {
 
     const stroke = pen(points);
 
-    const pieces = cutMarks(
-      [stroke],
-      { from: { x: 300, y: -50 }, radius: 40, to: { x: 700, y: 50 } },
-      0
-    );
+    const pieces = cutMarks([stroke], {
+      from: { x: 300, y: -50 },
+      radius: 40,
+      to: { x: 700, y: 50 },
+    });
 
     const largest = Math.max(
       ...pieces.map((mark) => (mark.kind === "pen" ? mark.points.length : 0))
@@ -388,7 +409,7 @@ describe("the Pixel eraser's drag", () => {
   const marks: readonly Mark[] = [stroke, box, arrow];
 
   it("shows the cut live, and letting go makes it one step", () => {
-    const start = startCut(marks, { x: 100, y: -20 }, 4, 1);
+    const start = startCut(marks, { x: 100, y: -20 }, 4);
 
     const dragged = cutAlong(start, [
       { x: 100, y: 100 },
@@ -412,11 +433,11 @@ describe("the Pixel eraser's drag", () => {
   });
 
   it("makes no step for a drag that cut nothing, and drops its cut when an Undo under it changed the marks", () => {
-    const nothing = cutAlong(startCut(marks, { x: 300, y: 300 }, 4, 1), [
+    const nothing = cutAlong(startCut(marks, { x: 300, y: 300 }, 4), [
       { x: 320, y: 320 },
     ]);
 
-    const cut = cutAlong(startCut(marks, { x: 100, y: -20 }, 4, 1), [
+    const cut = cutAlong(startCut(marks, { x: 100, y: -20 }, 4), [
       { x: 100, y: 20 },
     ]);
 
@@ -430,7 +451,7 @@ describe("the Pixel eraser's drag", () => {
   });
 
   it("never cuts again at a cut's end while the pointer rests there", () => {
-    const start = startCut(marks, { x: 100, y: 0 }, 4, 1);
+    const start = startCut(marks, { x: 100, y: 0 }, 4);
 
     const rested = cutAlong(start, [
       { x: 100, y: 0 },

@@ -8,7 +8,7 @@
 import { MARKS_MAX } from "@shared/drawing-scene";
 
 import { distanceBetween, distanceToSegment } from "./selection";
-import { arrowhead, MIN_DRAG, RECT_RADIUS } from "./sketch";
+import { arrowhead, RECT_RADIUS } from "./sketch";
 import type { Mark, PenMark, Point, SegmentMark, Stroke } from "./sketch";
 
 /** Pixel cuts away what the tip passes over; Object takes whole marks, as Select would pick them. */
@@ -59,7 +59,7 @@ const lerp = (a: Point, b: Point, t: number): Point => ({
   y: a.y + (b.y - a.y) * t,
 });
 
-/** Narrows `span` to the t where `start + t × step` lies between `low` and `high`; null when no t does. */
+/** Narrows `span` to the t where `start + t × step` lies between `low` and `high`; null when no t does. A line that only runs along an edge is outside. */
 const clipSlab = (
   span: Span | null,
   start: number,
@@ -72,7 +72,7 @@ const clipSlab = (
   }
 
   if (step === 0) {
-    return start < low || start > high ? null : span;
+    return start <= low || start >= high ? null : span;
   }
 
   const a = (low - start) / step;
@@ -83,7 +83,7 @@ const clipSlab = (
   return from <= to ? [from, to] : null;
 };
 
-/** The t of the segment from `a` along `d` within `radius` of `center`. */
+/** The t of the segment from `a` along `d` nearer than `radius` to `center`. */
 const discSpan = (
   a: Point,
   d: Point,
@@ -97,7 +97,8 @@ const discSpan = (
   const qc = ax * ax + ay * ay - radius * radius;
   const root = qb * qb - 4 * qa * qc;
 
-  if (root < 0) {
+  // A line that only touches the disc is outside it.
+  if (root <= 0) {
     return null;
   }
 
@@ -107,9 +108,10 @@ const discSpan = (
 };
 
 /**
- * The part of the segment from `a` to `b`, as t from 0 to 1, within
- * `radius` of the swept stretch: the capsule around it, its two end discs
+ * The part of the segment from `a` to `b`, as t from 0 to 1, nearer than
+ * `radius` to the swept stretch: the capsule around it, its two end discs
  * and the band between. The capsule is convex, so that part is one span.
+ * A segment that only touches the capsule's edge is not in it.
  */
 const coveredSpan = (
   a: Point,
@@ -122,7 +124,7 @@ const coveredSpan = (
 
   // A repeated point: all of it or none.
   if (length === 0) {
-    return distanceToSegment(a, sweep.from, sweep.to) <= radius ? [0, 1] : null;
+    return distanceToSegment(a, sweep.from, sweep.to) < radius ? [0, 1] : null;
   }
 
   const spans = [
@@ -170,22 +172,6 @@ const coveredSpan = (
   const to = Math.min(1, Math.max(...met.map((span) => span[1])));
 
   return (to - from) * length > GRAZE ? [from, to] : null;
-};
-
-/** A path's length, in drawing units. */
-const pathLength = (path: readonly Point[]): number => {
-  let total = 0;
-
-  for (let index = 1; index < path.length; index += 1) {
-    const a = path[index - 1];
-    const b = path[index];
-
-    if (a !== undefined && b !== undefined) {
-      total += Math.hypot(b.x - a.x, b.y - a.y);
-    }
-  }
-
-  return total;
 };
 
 /** The pieces a path leaves once `spans[i]` of its segment i is cut away, each cut exactly where its span begins or ends. */
@@ -267,7 +253,7 @@ const cutPath = (
 
   // A pen's dot: gone when the tip covers it.
   if (path.length === 1) {
-    return distanceToSegment(first, sweep.from, sweep.to) <= radius ? [] : null;
+    return distanceToSegment(first, sweep.from, sweep.to) < radius ? [] : null;
   }
 
   const spans = path
@@ -378,7 +364,7 @@ const touchesHead = (mark: SegmentMark, sweep: Sweep, radius: number) => {
         distanceBetween(sweep, {
           from: corner,
           to: corners[(index + 1) % 3] ?? corner,
-        }) <= radius
+        }) < radius
     )
   );
 };
@@ -387,27 +373,20 @@ const touchesHead = (mark: SegmentMark, sweep: Sweep, radius: number) => {
  * One mark as the sweep leaves it: null when it is untouched, otherwise
  * what is left (nothing, when all of it went). A cut reaches the stroke's
  * centre line within half its width of the tip's edge, so the ink left
- * ends, with its round cap, about at the tip's edge. Pieces shorter than
- * `minLength` are dropped as too small to see.
+ * ends, with its round cap, about at the tip's edge. Every piece stays,
+ * however short: its round caps still show outside the tip.
  */
-export const cutMark = (
-  mark: Mark,
-  sweep: Sweep,
-  minLength: number
-): readonly Mark[] | null => {
+export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
   if (mark.kind === "pin" || mark.kind === "text") {
     return null;
   }
 
   const radius = sweep.radius + mark.width / 2;
 
-  const seen = (path: readonly Point[]): boolean =>
-    path.length === 1 || pathLength(path) >= minLength;
-
   if (mark.kind === "pen") {
     const pieces = cutPath(mark.points, sweep, radius, false);
 
-    return pieces?.filter(seen).map((points) => ({ ...mark, points })) ?? null;
+    return pieces?.map((points) => ({ ...mark, points })) ?? null;
   }
 
   if (mark.kind === "rect" || mark.kind === "ellipse") {
@@ -417,7 +396,7 @@ export const cutMark = (
     const pieces = cutPath(outline, sweep, radius, true);
 
     return (
-      pieces?.filter(seen).map((points): PenMark => ({
+      pieces?.map((points): PenMark => ({
         color: mark.color,
         kind: "pen",
         points,
@@ -436,18 +415,16 @@ export const cutMark = (
     return null;
   }
 
-  return (pieces ?? [[mark.from, mark.to]])
-    .filter(seen)
-    .map((piece): SegmentMark => {
-      const from = piece[0] ?? mark.from;
-      const to = piece.at(-1) ?? mark.to;
+  return (pieces ?? [[mark.from, mark.to]]).map((piece): SegmentMark => {
+    const from = piece[0] ?? mark.from;
+    const to = piece.at(-1) ?? mark.to;
 
-      // Only the piece that keeps the tip keeps the head.
-      const kind =
-        mark.kind === "arrow" && !headless && to === mark.to ? "arrow" : "line";
+    // Only the piece that keeps the tip keeps the head.
+    const kind =
+      mark.kind === "arrow" && !headless && to === mark.to ? "arrow" : "line";
 
-      return { ...mark, from, kind, to };
-    });
+    return { ...mark, from, kind, to };
+  });
 };
 
 /**
@@ -458,15 +435,14 @@ export const cutMark = (
  */
 export const cutMarks = (
   marks: readonly Mark[],
-  sweep: Sweep,
-  minLength: number
+  sweep: Sweep
 ): readonly Mark[] => {
   let count = marks.filter((mark) => mark.kind !== "pin").length;
   let cut = false;
   const next: Mark[] = [];
 
   for (const mark of marks) {
-    const pieces = cutMark(mark, sweep, minLength);
+    const pieces = cutMark(mark, sweep);
 
     if (pieces === null || count - 1 + pieces.length > MARKS_MAX) {
       next.push(mark);
@@ -494,28 +470,20 @@ export interface CutGesture {
   readonly marks: readonly Mark[];
   /** The tip's radius, in drawing units. */
   readonly radius: number;
-  /** Pieces shorter than this, in drawing units, are dropped. */
-  readonly minLength: number;
 }
 
-/** The Eraser pressed in Pixel mode, at `scale` screen pixels per drawing unit: it cuts at once under the tip. */
+/** The Eraser pressed in Pixel mode: it cuts at once under the tip. */
 export const startCut = (
   marks: readonly Mark[],
   at: Point,
-  radius: number,
-  scale: number
-): CutGesture => {
-  const minLength = MIN_DRAG / scale;
-
-  return {
-    at,
-    base: marks,
-    kind: "cut",
-    marks: cutMarks(marks, { from: at, radius, to: at }, minLength),
-    minLength,
-    radius,
-  };
-};
+  radius: number
+): CutGesture => ({
+  at,
+  base: marks,
+  kind: "cut",
+  marks: cutMarks(marks, { from: at, radius, to: at }),
+  radius,
+});
 
 /** The cut dragged on through `points`, from one sample to the next. */
 export const cutAlong = (
@@ -525,11 +493,7 @@ export const cutAlong = (
   let { at, marks } = gesture;
 
   for (const to of points) {
-    marks = cutMarks(
-      marks,
-      { from: at, radius: gesture.radius, to },
-      gesture.minLength
-    );
+    marks = cutMarks(marks, { from: at, radius: gesture.radius, to });
     at = to;
   }
 
