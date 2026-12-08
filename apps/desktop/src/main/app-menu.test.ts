@@ -36,15 +36,18 @@ const actions: AppMenuActions = {
   showShortcuts: vi.fn<() => void>(),
   selectAll: vi.fn<() => void>(),
   find: vi.fn<() => void>(),
+  commandPalette: vi.fn<() => void>(),
   item: vi.fn<(action: string) => void>(),
   newNote: vi.fn<() => void>(),
   newDrawing: vi.fn<() => void>(),
   newSection: vi.fn<() => void>(),
   openArchive: vi.fn<() => void>(),
   openHelp: vi.fn<() => void>(),
+  sendFeedback: vi.fn<() => void>(),
   openSettings: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
   setFloatOnTop: vi.fn<(on: boolean) => void>(),
+  snapBack: vi.fn<() => void>(),
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
   showMeAround: vi.fn<() => void>(),
@@ -59,6 +62,7 @@ const state: AppMenuState = {
   archiveFocused: false,
   doc,
   floatOnTop: true,
+  heldInPlace: false,
   keys: resolveShortcuts({}, true),
   setUpPermissions: true,
   update: { kind: "idle" },
@@ -74,6 +78,11 @@ const submenu = (
 
   return Array.isArray(menu) ? menu : [];
 };
+
+const windowRoles = (mac: boolean) =>
+  submenu(appMenuTemplate(state, actions, mac), "Window").map(
+    (entry) => entry.role
+  );
 
 const appMenuLabels = (setUpPermissions: boolean) =>
   submenu(
@@ -350,4 +359,24 @@ describe(appMenuTemplate, () => {
       type: "checkbox",
     });
   });
+
+  it("offers Minimize in the Window menu on macOS only", () => {
+    expect(windowRoles(true)).toContain("minimize");
+    expect(windowRoles(false)).not.toContain("minimize");
+  });
+
+  it.each([false, true])(
+    "turns Window › Snap Back Beside Window on only for a dragged shelf (%s)",
+    (heldInPlace) => {
+      const [, entry] = submenu(
+        appMenuTemplate({ ...state, heldInPlace }, actions),
+        "Window"
+      );
+
+      expect(entry).toMatchObject({
+        enabled: heldInPlace,
+        label: "Snap Back Beside Window",
+      });
+    }
+  );
 });

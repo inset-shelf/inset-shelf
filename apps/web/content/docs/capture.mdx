@@ -11,9 +11,13 @@ Select text in another app and tap **Shift** twice. Quick Capture opens with you
 
 With nothing selected, Shift twice opens an empty Quick Capture. Press **Esc** to close it.
 
+Either way, Quick Capture keeps where you opened it: the app, window, page address or code file in front. It shows as a chip at the end of the note, with or without a selection and when Quick Capture comes back after a screenshot, and the note is saved with it as its [source](/docs/sources), so a thought typed beside a browser tab links back to that page. Click `✕` on the chip to save the note without it. With a source on the chip you can save without typing anything: the item is named after the page or window, and you can edit the name later.
+
+To keep windows with the note, choose **Link Window…** from the **+** (`⇧⌘L`, `Ctrl+Shift+L` on Windows). The window picker opens over Quick Capture, with the window you were in already picked at the top, so linking it takes one `⌘↩`. The windows you link show as a row under the note, each with a remove button and **+ Description**. **Save** keeps them on the new item, as [Link Window… in Details](/docs/linked-windows) does. A note with only linked windows can be saved too, and is named after them.
+
 Select files in Finder or File Explorer and tap **Shift** twice to add them to the shelf. Files captured together share an item, up to 12 per item. A notice says how many files were added.
 
-The **+** in Quick Capture attaches files, takes a screenshot, and adds a description, next steps or a due date. A screenshot or a pasted image waits beside the note, so you can add words, details or more screenshots first. **Save** then makes one item that holds the note and every picture. Type `#` to choose the section for this note, or click the section button at the top (`⇧⇥` twice from the note reaches it). The choice is for this note only.
+The **+** in Quick Capture attaches files, takes a screenshot, links windows, and adds a description, next steps or a due date. A screenshot or a pasted image waits beside the note, so you can add words, details or more screenshots first. **Save** then makes one item that holds the note and every picture. Type `#` to choose the section for this note, or click the section button at the top (`⇧⇥` twice from the note reaches it). The choice is for this note only.
 
 - The app sends `⌘C` (`Ctrl+Insert` on Windows) to the app in front to copy your selection, then tries to restore your clipboard. Clipboard history tools may still record the copy.
 - In a Windows app that ignores `Ctrl+Insert`, Double Shift behaves as it does with no selection.
@@ -26,6 +30,8 @@ The **+** in Quick Capture attaches files, takes a screenshot, and adds a descri
 Take a screenshot and click **Add to Shelf** on the card that appears beside the shelf. This makes a new item with the screenshot attached. To [attach it to an item](/docs/attachments) you already have, drag the card's picture onto that item's open row or **Details**. A drop elsewhere on the shelf makes a new item.
 
 Point at the card or press `Tab` to reach its other actions. Use **Copy** beside **Add to Shelf**, or use the corners to dismiss the card, keep it on screen, annotate it, or save it to Downloads. You can also drag the screenshot into another app, where it drops as a file.
+
+The card shows the app, window, page or file you took the screenshot in as the same chip Quick Capture shows, and **Add to Shelf** saves it as the new item's [source](/docs/sources). Click `✕` on the chip to save the screenshot without it. A screenshot dragged onto an item you already have is attached without a source. On macOS, a screenshot saved to a file while its floating thumbnail shows reaches Inset only once the thumbnail goes, when you may be in another app, so it comes without a source. Copy it to the clipboard instead (hold `Control`), or turn off **Show Floating Thumbnail** in the Screenshot app's **Options**.
 
 The field beside the card takes a note to save with the screenshot. Type it, then press `Return` or click **Add to Shelf**. The note also goes with **Retry** and **Annotate**, and with the picture when you drag it onto the shelf off any item. Dragged onto an item, the screenshot is attached without the note, because an attachment carries no words.
 
@@ -60,4 +66,4 @@ Drag an item's words or an attachment into another app. To add files to an item 
 
 Type into the note field at the bottom of the shelf and press `Return` or `⌘↩`. Notes use Markdown. Bold, italic, inline code, lists, quotes, and links format as you type. `⇧↩` starts a new line or list entry. Press it on an empty list entry to leave the list.
 
-The note field has the same **+** as Quick Capture. **Take Screenshot** puts the picture beside the note until you press `Return`, and the note is saved as one item with its pictures attached. **Description**, **Next Steps** and **Due Date** are saved with the note. Type `#` and pick a section to put this note there. It shows as a chip at the start of the field, and `✕` or `⌫` at the start of the note takes it off. The shelf stays where you are, and the notice that follows can show you the note. A `#` you don't pick from the list stays in the text.
+The note field has the same **+** as Quick Capture. **Take Screenshot** puts the picture beside the note until you press `Return`, and the note is saved as one item with its pictures attached. **Description**, **Next Steps** and **Due Date** are saved with the note. Lines that start with `- [ ]`, `- [x]` or `- ` become [next steps](/docs/sections-and-due-dates#next-steps), here and in Quick Capture. Type `#` and pick a section to put this note there. It shows as a chip at the start of the field, and `✕` or `⌫` at the start of the note takes it off. The shelf stays where you are, and the notice that follows can show you the note. A `#` you don't pick from the list stays in the text.

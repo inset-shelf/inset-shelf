@@ -5,7 +5,7 @@ description: Shortcuts for capturing, working in the shelf, and drawing.
 
 Open **Keyboard Shortcuts** with `⌘/` (`Ctrl+/` on Windows) to see the keys for your system. On macOS it is also in the **Help** menu and the menu bar icon's menu. On Windows it is in the tray icon's menu. The tables below use macOS keys. On Windows, use `Ctrl` for `⌘` and `Alt` for `⌥`.
 
-The tables below list the defaults.
+The tables below list the defaults. If Double Shift clashes with keys you already use, such as Search Everywhere in IntelliJ IDEA, choose Double Ctrl or Double Alt (Double Control or Double Option on a Mac) under **Capture shortcut** in first-run setup, or any keys here.
 
 ## Anywhere
 
@@ -22,8 +22,8 @@ The tables below list the defaults.
 | `↑` `↓` | Move through the items. |
 | `⌘N` | Focuses the note field. |
 | `⇧⌘N` | Starts a new section. |
-| `Space` | Checks the item off. |
-| `Return` | Edits the item's words in place, with the caret at the end. |
+| `Space` | Checks the item off. It folds into its section's **Done** row. `⌘Z` puts it back. |
+| `Return` | Opens the item's Details. In Details, edits its words, with the caret at the end. |
 | `⌘C` | Copies the item's words and attachments. With several items picked, copies them as a list. |
 | `⌥⌘C` | Copies it with its link and details. |
 | `⇧⌘C` | Copies the picked items, the selected item, or the current section's unchecked items as a list. |
@@ -34,6 +34,7 @@ The tables below list the defaults.
 | `⇧⌘A` | Opens the Archive. |
 | `⌫` | Deletes it. `⌘Z` brings back the last deleted item. |
 | `⌘F` | Searches. `↓` selects the first result. |
+| `⌘K` | Opens the command palette. |
 | `⌘D` | Adds or focuses the description. |
 | `Esc` while editing an item's words | Restores any words the item had when you began editing. If you started with an empty field and typed words, keeps them and hides the shelf. |
 | `Esc` in another field | Leaves the field and keeps the keyboard on it, so `Tab` goes on from there. `Return` types in it again. |
@@ -44,6 +45,17 @@ The tables below list the defaults.
 | `⌘V` | Pastes files or a picture into the list as new items, or attaches them to the item open in Details. |
 | `⌘,` | Settings. `Esc` closes them. |
 | `Esc` | Closes a menu, returns from Details, clears a search or selection, or hides the shelf. |
+
+## Command palette
+
+Press `⌘K` (`Ctrl+K` on Windows) in the shelf, or choose **Command Palette** in the shelf's `⋯` menu, to find an item or an action by typing.
+
+- Items come from every section and match as they do in search, `due:` filters included. Choose one to select it in the list.
+- Actions are the ones that make sense now. With an item selected, its own actions come first, such as **Copy**, **Move to** a section or **Add Description**. With several items picked, the actions apply to all of them. The shelf's actions, such as **New Note** or **Settings**, follow.
+- Opened while you write a new note, the palette also offers that note's **Add Description**, **Add Next Steps** and **Set Due**. When an item is selected or picked too, the note's come first, because their keys act on the note.
+- Each action shows its keys, including ones you changed.
+
+`↑` `↓` move through the results, `Return` chooses one, and `Esc` closes the palette and puts the keyboard back where it was. `⌘F` still searches and filters the list itself.
 
 ## In a drawing
 
@@ -71,5 +83,7 @@ The tables below list the defaults.
 The two shortcuts under **Global** also accept a double tap of `⇧`, `⌃`, `⌥` or `⌘` (`Shift`, `Ctrl` or `Alt` on Windows). The app refuses keys that another shortcut or another app already uses, and says why.
 
 **Reset** next to a changed shortcut puts it back. **Reset All** puts back every shortcut.
+
+The shelf's own menus show each entry's keys at the right edge, as your changed keys, the same as the menu bar and the command palette. An entry whose shortcut you removed shows none. A key that works while the menu is open, such as `⌥⌘C` for **Copy with Details**, runs that entry for the menu's item. `Space` beside **Check Off** and `Return` beside **Edit** in Details are the list's keys: in an open menu they choose the highlighted entry. **Move to** shows `⌥⌘↑` and `⌥⌘↓` beside the sections just above and below. The tooltip on the shelf's close button shows your keys for showing or hiding the shelf.
 
 These keys are built in and can't be changed: the arrow keys, `Return`, `Space`, `⌫`, `Esc`, `⌘C`, `⌘Z`, `⌘A` and the drawing tools' letters.

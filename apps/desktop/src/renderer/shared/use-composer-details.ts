@@ -48,6 +48,12 @@ export const useComposerDetails = (
 
   const [steps, setSteps] = useState(() => seedFrom(initial).steps);
   const [due, setDue] = useState(() => seedFrom(initial).due);
+
+  // Plain bullets in the note become Next Steps unless the user keeps them as note text.
+  const [keepBullets, setKeepBullets] = useState(
+    () => initial?.keepBullets === true
+  );
+
   const [request, setRequest] = useState<FocusRequest | null>(null);
   const [dueMenuOpen, setDueMenuOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -55,6 +61,7 @@ export const useComposerDetails = (
   const details: CaptureDetails = {
     description: description ?? undefined,
     due: due?.value,
+    keepBullets: keepBullets ? true : undefined,
     steps: steps?.map((step) => step.text),
   };
 
@@ -62,6 +69,7 @@ export const useComposerDetails = (
     setDescription(null);
     setSteps(null);
     setDue(null);
+    setKeepBullets(false);
   };
 
   // Adds the field, or goes to it when it is there; the details act on the request once rendered.
@@ -101,6 +109,9 @@ export const useComposerDetails = (
     dueMenuOpen,
     fieldProps,
     filled: hasDetails(details),
+    /** Whether the note's plain `- ` bullets stay note text rather than becoming Next Steps. */
+    keepBullets,
+    handleKeepBulletsChange: setKeepBullets,
     /** Whether any field shows, even empty. */
     shown: description !== null || steps !== null || due !== null,
   };

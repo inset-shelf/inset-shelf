@@ -324,13 +324,40 @@ if (page === "shelf") {
       : [...view.notSaved, { id: op.id, undo: known ? "discard" : "delete" }];
   };
 
-  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`; `ipc: true` sends a copy, as IPC's structured clone does.
+  // Main shows an item with its words open for typing, as after a capture or a new window link: the one way an edit starts on the row.
+  let shownSeq = 0;
+
+  globalThis.__editOnRow = (id) => {
+    shownSeq += 1;
+    globalThis.__emit("view", {
+      ...view,
+      focus: { edit: true, id, seq: 1000 + shownSeq },
+    });
+  };
+
+  // `echo: "later"` sends the new view a moment after an operation, as main does over IPC; `echo: "held"` holds it until the scene calls `__releaseViews()`, or `__releaseView()` for the oldest one alone; `ipc: true` sends a copy, as IPC's structured clone does.
   const held = [];
+
+  // Main changes the shelf itself, such as a drawing it adds and checks off: the scene's view becomes main's, and later operations build on it.
+  globalThis.__mainView = (next) => {
+    view = next;
+    globalThis.__emit("view", next);
+  };
 
   globalThis.__releaseViews = () => {
     for (const next of held.splice(0)) {
       globalThis.__emit("view", next);
     }
+  };
+
+  globalThis.__releaseView = () => {
+    const next = held.shift();
+
+    if (next !== undefined) {
+      globalThis.__emit("view", next);
+    }
+
+    return held.length;
   };
 
   const echo = (shown) => {
@@ -351,6 +378,7 @@ if (page === "shelf") {
   const DEFAULT_KEYS = {
     attachFiles: "Shift+CommandOrControl+U",
     captureSelection: "DoubleShift",
+    commandPalette: "CommandOrControl+K",
     copyAsList: "Shift+CommandOrControl+C",
     copyDetails: "Alt+CommandOrControl+C",
     description: "CommandOrControl+D",
@@ -382,6 +410,46 @@ if (page === "shelf") {
 
     return Promise.resolve({ ok: true });
   };
+
+  /**
+   * `copyCompletes`: main checks off the open items a copy took, as Mark as
+   * done when copied does. Its view is sent before the copy's answer names
+   * them, as over IPC, and the answer lands before the shelf has drawn that
+   * view, which IPC doesn't rule out. `"held"` waits for the scene's
+   * `__finishCopy()` before either.
+   */
+  const completing =
+    data.copyCompletes === undefined
+      ? copied
+      : (ids) =>
+          // oxlint-disable-next-line promise/avoid-new -- the copy's answer comes after its view, or when the scene lets it go.
+          new Promise((resolve) => {
+            const finish = () => {
+              const completed = ids.filter(
+                (id) =>
+                  view.doc.items.find((entry) => entry.id === id)?.done ===
+                  false
+              );
+
+              let { doc } = view;
+
+              for (const id of completed) {
+                doc = applyOp(doc, { id, type: "toggleDone" });
+              }
+
+              view = { ...view, doc };
+              echo(view);
+              resolve(
+                completed.length === 0 ? { ok: true } : { completed, ok: true }
+              );
+            };
+
+            if (data.copyCompletes === "held") {
+              globalThis.__finishCopy = finish;
+            } else {
+              finish();
+            }
+          });
 
   globalThis.insetShelf = withFallback(
     {
@@ -437,9 +505,9 @@ if (page === "shelf") {
       hide: () => {
         globalThis.__hides += 1;
       },
-      copy: logged("copy", copied),
+      copy: logged("copy", (id) => completing([id])),
       copyDetails: logged("copyDetails", copied),
-      copyList: logged("copyList", copied),
+      copyList: logged("copyList", completing),
       copyWithLink: logged("copyWithLink", copied),
       copySource: logged("copySource", copied),
       getView: () => Promise.resolve(view),
@@ -454,9 +522,12 @@ if (page === "shelf") {
       noticeShown: (notice) => {
         globalThis.__noticesShown.push(notice);
       },
+      linkWindows: logged("linkWindows", nothing),
+      newDrawing: logged("newDrawing", nothing),
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
       openHelp: logged("openHelp", nothing),
+      saveScreenshot: logged("saveScreenshot", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {
         if (data.retryWorks !== true) {
@@ -601,16 +672,79 @@ if (page === "picker") {
 }
 
 if (page === "onboarding") {
+  // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
+  // `captureRefused`: main refuses every capture keys choice with this message.
+  let setup = {
+    capture: "ready",
+    captureKeys: "DoubleShift",
+    openAtLogin: false,
+    practiced: 0,
+    shortcutsKeys: "CommandOrControl+/",
+    ...data.setup,
+  };
+
+  /** The system changes a choice outside the app, as Startup apps can: nothing is pushed. */
+  globalThis.__changeSetup = (change) => {
+    setup = { ...setup, ...change };
+  };
+
+  // While held, reads of the choices wait for `__releaseSetup()`, then answer as the system has them by then.
+  let heldReads = null;
+
+  globalThis.__holdSetup = () => {
+    heldReads = [];
+  };
+
+  globalThis.__releaseSetup = () => {
+    const waiting = heldReads ?? [];
+
+    heldReads = null;
+
+    for (const answer of waiting) {
+      answer();
+    }
+  };
+
+  const readSetup = () => {
+    if (heldReads === null) {
+      return Promise.resolve(setup);
+    }
+
+    const { promise, resolve } = Promise.withResolvers();
+
+    heldReads.push(() => {
+      resolve(setup);
+    });
+
+    return promise;
+  };
+
   globalThis.insetOnboarding = withFallback(
     {
       allow: logged("allow", nothing),
       back: logged("back", nothing),
+      chooseCaptureKeys: logged("chooseCaptureKeys", (captureKeys) => {
+        if (data.captureRefused !== undefined) {
+          return Promise.resolve({ message: data.captureRefused, ok: false });
+        }
+
+        setup = { ...setup, captureKeys, practiced: 0 };
+        globalThis.__emit("setup", setup);
+
+        return Promise.resolve({ ok: true });
+      }),
       finish: logged("finish", nothing),
       fitHeight: nothing,
+      getSetup: readSetup,
       getView: resolved(data.view),
       next: logged("next", nothing),
       on,
+      practice: logged("practice", nothing),
       reopen: logged("reopen", nothing),
+      setOpenAtLogin: logged("setOpenAtLogin", (openAtLogin) => {
+        setup = { ...setup, openAtLogin };
+        globalThis.__emit("setup", setup);
+      }),
       skip: logged("skip", nothing),
       startDrag: logged("startDrag", nothing),
     },
