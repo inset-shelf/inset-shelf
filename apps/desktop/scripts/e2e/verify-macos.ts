@@ -1394,7 +1394,7 @@ const checkDrawing = async (): Promise<void> => {
   menuItem("File", "New Drawing…");
   await delay(1000);
 
-  const editor = ownWindow(760, 560);
+  const editor = ownWindow(780, 560);
 
   record(
     "File › New Drawing opens the editor above the shelf",
@@ -1426,7 +1426,7 @@ const checkDrawing = async (): Promise<void> => {
       items().some((item) => item.id === added.itemId),
     added?.via ?? "nothing added"
   );
-  record("the editor closes after saving", ownWindow(760, 560) === undefined);
+  record("the editor closes after saving", ownWindow(780, 560) === undefined);
 };
 
 /** The settings window's width (src/main/settings-window.ts). */
