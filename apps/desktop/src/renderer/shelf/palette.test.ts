@@ -48,7 +48,7 @@ const context = (fields: Partial<PaletteContext> = {}): PaletteContext => ({
   mac: true,
   picked: [],
   selected: null,
-  windowMenu: null,
+  menuState: { floatOnTop: false, menuBar: true },
   ...fields,
 });
 
@@ -80,6 +80,7 @@ describe(paletteActions, () => {
       "Search the Shelf",
       "Keyboard Shortcuts",
       "Archive",
+      "Float on Top",
       "Settings",
       "Help",
     ]);
@@ -99,6 +100,24 @@ describe(paletteActions, () => {
       choice: { kind: "clearDone", sectionId: LATER },
       kind: "menu",
     });
+  });
+
+  it("keeps a section whose name starts like Move to apart from one it names", () => {
+    const named = SectionIdSchema.parse(uuid(3));
+
+    const shelf = {
+      ...doc,
+      sections: [...doc.sections, { id: named, name: "Move to Later" }],
+    };
+
+    const moves = paletteActions(context({ doc: shelf, selected: marco }))
+      .target?.actions.filter((action) => action.label.startsWith("Move to"))
+      .map((action) => [action.label, action.key]);
+
+    expect(moves).toStrictEqual([
+      ["Move to Later", "item:Move to Later"],
+      ["Move to Move to Later", "item:Move to Move to Later"],
+    ]);
   });
 
   it("puts the selected item's actions first, as its menu offers them", () => {
@@ -225,12 +244,12 @@ describe(paletteActions, () => {
     expect(find(groups, "Settings")?.accelerator).toBe("CommandOrControl+,");
   });
 
-  it("holds Float on Top and the tutorial where there is no menu bar", () => {
+  it("holds Float on Top everywhere, and the tutorial where there is no menu bar", () => {
     const windows = paletteActions(
       context({
         keys: resolveShortcuts({}, false),
         mac: false,
-        windowMenu: { floatOnTop: false },
+        menuState: { floatOnTop: false, menuBar: false },
       })
     );
 
@@ -239,7 +258,20 @@ describe(paletteActions, () => {
       kind: "menu",
     });
     expect(find(windows, "Getting Started")).toBeDefined();
-    expect(find(paletteActions(context()), "Float on Top")).toBeUndefined();
+    expect(find(paletteActions(context()), "Float on Top")).toBeDefined();
+    expect(find(paletteActions(context()), "Getting Started")).toBeUndefined();
+  });
+
+  it("offers Snap Back Beside Window once the shelf is dragged", () => {
+    expect(
+      find(
+        paletteActions(context({ heldInPlace: true })),
+        "Snap Back Beside Window"
+      )?.run
+    ).toStrictEqual({ choice: { kind: "snapBack" }, kind: "menu" });
+    expect(
+      find(paletteActions(context()), "Snap Back Beside Window")
+    ).toBeUndefined();
   });
 
   it("gives every row its own key, though two say Archive", () => {
@@ -254,6 +286,24 @@ describe(paletteActions, () => {
     ].map((action) => action.key);
 
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("lists each window link once on Windows, whose menus hold them too", () => {
+    const { shelf, target } = paletteActions(
+      context({
+        mac: false,
+        selected: marco,
+        menuState: { floatOnTop: false, menuBar: false },
+      })
+    );
+
+    const keys = [...(target?.actions ?? []), ...shelf.actions].map(
+      (action) => action.key
+    );
+
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((key) => key.endsWith("Window Link…"))).toHaveLength(1);
+    expect(keys.filter((key) => key.endsWith("Link Window…"))).toHaveLength(1);
   });
 });
 

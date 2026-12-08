@@ -28,6 +28,7 @@ import {
   STEPS_MAX,
   TEXT_MAX,
   WindowIdSchema,
+  WINDOWS_MAX,
 } from "./shelf";
 import type {
   AttachmentId,
@@ -35,9 +36,10 @@ import type {
   ItemId,
   SectionId,
   ShelfDoc,
+  WindowId,
 } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
-import type { ReleaseNotes, TutorialView } from "./tutorial";
+import type { ShownRelease, TutorialView } from "./tutorial";
 
 export type Permission = "granted" | "missing" | "notNeeded";
 
@@ -52,10 +54,14 @@ export interface ShelfStatus {
   readonly readOnly: boolean;
   /** A capture or paste could not be completed. */
   readonly problem: string | null;
-  /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
+  /** The shelf floats above other windows; the shelf's ⋯ › Float on Top, and Window › Float on Top on macOS. */
   readonly floatOnTop: boolean;
+  /** The user dragged the shelf, so it opens where they left it; Snap Back Beside Window lets go. */
+  readonly heldInPlace: boolean;
   /** A quit is held because changes couldn't reach the disk; the shelf asks what to do. */
   readonly quitPrompt: QuitPrompt | null;
+  /** Feedback notes waiting for Send Feedback…; the ⋯ shows the count (Windows). */
+  readonly feedbackCount?: number;
 }
 
 /** "retrying" while Retry saves; "stillFailing" once a Retry has failed. */
@@ -245,6 +251,19 @@ const AttachmentIds = z
   .max(ATTACHMENTS_MAX)
   .readonly();
 
+/** The windows a Quick Capture note keeps, by id, each with the description typed for it. */
+const CaptureWindowsInput = z
+  .array(
+    z.object({
+      description: z.string().max(DESCRIPTION_MAX),
+      id: WindowIdSchema,
+    })
+  )
+  .max(WINDOWS_MAX)
+  .readonly();
+
+export type CaptureWindowChoice = z.output<typeof CaptureWindowsInput>[number];
+
 /**
  * The section one note goes to, picked with "#" or the section button: one there is, or one to
  * make when the note is saved. Null, where it is allowed, is the section new items go to.
@@ -252,11 +271,20 @@ const AttachmentIds = z
 const NoteSectionSchema = z.union([
   z.object({ sectionId: SectionIdSchema }),
   z.object({ newSection: z.string().trim().min(1).max(SECTION_NAME_MAX) }),
+  // "#feedback": the note goes to the Inset team's feedback, not the shelf (see shared/feedback.ts).
+  z.object({ feedback: z.literal(true) }),
 ]);
 
 export type NoteSection =
   | { readonly sectionId: SectionId }
-  | { readonly newSection: string };
+  | { readonly newSection: string }
+  | { readonly feedback: true };
+
+/** Whether a note's pick is "#feedback" rather than a section. */
+export const isFeedbackPick = (
+  section: NoteSection | null | undefined
+): section is { readonly feedback: true } =>
+  section !== null && section !== undefined && "feedback" in section;
 
 /** A note saved from a note field: where it went, so the shelf can offer to show it. */
 export type NoteResult =
@@ -266,6 +294,8 @@ export type NoteResult =
       readonly sectionId: SectionId;
       readonly sectionName: string;
     }
+  /** A "#feedback" note: kept for Send Feedback…, not on the shelf. */
+  | { readonly ok: true; readonly feedback: true }
   | { readonly ok: false; readonly message: string };
 
 /** Pictures and files attached to an item after capture (src/main/attachments.ts). */
@@ -349,6 +379,8 @@ export const shelfContract = defineContract({
     whatsNew: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
+    /** Send Feedback… in the ⋯ menu (Windows): the feedback page, in the browser. */
+    sendFeedback: send(z.void()),
     /**
      * A menu in the shelf opened (true) or the last one closed: meanwhile
      * the menu takes every key, so main holds back the menu bar's keys.
@@ -440,6 +472,8 @@ export const shelfContract = defineContract({
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
+    /** Snap Back Beside Window, in the shelf's ⋯. */
+    snapBack: send(z.void()),
     pasteImage: send(
       z
         .instanceof(Uint8Array)
@@ -524,10 +558,23 @@ export type ComposerAttachResult =
   | { readonly ok: true; readonly attachment: ComposerAttachment }
   | { readonly ok: false; readonly message: string };
 
+/** A window linked to the note in Quick Capture, waiting to be saved with it. */
+export interface CaptureLinkedWindow {
+  readonly id: WindowId;
+  /** As details names it: the page or document, else the app. */
+  readonly name: string;
+  readonly app: string | null;
+  /** A small `data:` PNG for the row under the note; empty when none was taken. */
+  readonly thumbUrl: string;
+  readonly description: string;
+}
+
 /** A Quick Capture draft put aside by an action that hid the window, put back when it opens. */
 export interface CaptureDraft {
   readonly text: string;
   readonly details: CaptureDetails | null;
+  /** False when the source chip was removed. */
+  readonly keepSource?: boolean;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
   /** The section picked for this note; none for the section new items go to. */
@@ -538,6 +585,13 @@ export interface CaptureDraft {
 export interface CaptureView {
   readonly seq: number;
   readonly selection: CaptureSelection | null;
+  /**
+   * Where Quick Capture was opened from: the app, window, page and code file in
+   * front, read with or without a selection. Saved as the note's source unless removed.
+   */
+  readonly source?: ItemContext | null;
+  /** Windows linked to the note with Link Window…, saved with it. */
+  readonly windows?: readonly CaptureLinkedWindow[];
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
@@ -563,6 +617,8 @@ export interface ScreenshotView {
   readonly sections: readonly SectionSummary[];
   readonly activeSectionId: SectionId;
   readonly shortcuts: AddMenuShortcuts;
+  /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
+  readonly source?: ItemContext | null;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -608,6 +664,8 @@ export type ShotSave =
 const Seq = z.number().int().min(0);
 
 const ScreenshotSaveInput = z.object({
+  /** False once the source chip was removed: the screenshot is saved without where it was taken. */
+  keepSource: z.boolean().optional(),
   note: z.string().max(TEXT_MAX).optional(),
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),
@@ -619,8 +677,10 @@ const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
+  keepSource: z.boolean().optional(),
   section: NoteSectionSchema.nullable().optional(),
   text: z.string().max(TEXT_MAX),
+  windows: CaptureWindowsInput.optional(),
 });
 
 const CaptureActionInput = z.object({ draft: CaptureDraftInput, seq: Seq });
@@ -684,6 +744,7 @@ export const captureContract = defineContract({
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
     newDrawing: send(CaptureActionInput),
+    /** Link Window…: the picker opens over Quick Capture, which keeps its draft; the windows chosen join the note. */
     newWindowLink: send(CaptureActionInput),
     /** The draft goes with it: plain text moves to the shelf, anything more keeps the window open. */
     openShelf: send(CaptureActionInput),
@@ -713,9 +774,11 @@ export const captureContract = defineContract({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
         keepSelection: z.boolean(),
+        keepSource: z.boolean().optional(),
         section: NoteSectionSchema.nullable(),
         seq: Seq,
         text: z.string().max(TEXT_MAX),
+        windows: CaptureWindowsInput.optional(),
       }),
       out<CaptureSubmitResult>()
     ),
@@ -901,6 +964,8 @@ export interface WindowCandidate {
   readonly title: string | null;
   /** A small PNG as a data URL. */
   readonly thumb: string;
+  /** The window that was in front when Quick Capture opened: listed first, and picked to start with. */
+  readonly front?: boolean;
 }
 
 export interface PickerView {
@@ -909,7 +974,9 @@ export interface PickerView {
   /** A new note from the windows, or windows added to an item (its words, for the header). */
   readonly target:
     | { readonly kind: "new" }
-    | { readonly kind: "item"; readonly label: string };
+    | { readonly kind: "item"; readonly label: string }
+    /** Windows for the note open in Quick Capture, which stays open under the picker. */
+    | { readonly kind: "capture" };
   readonly state:
     | { readonly kind: "loading" }
     | {
@@ -944,24 +1011,62 @@ export const pickerContract = defineContract({
 
 export type PickerContract = typeof pickerContract;
 
+/** Setup's own page after Allow access, by its step id: the capture keys. */
+export const CAPTURE_KEYS_STEP = "captureKeys";
+
+/** The capture keys setup offers: Double Shift, or Double Ctrl or Double Alt (⌥) where another app answers to it. */
+export const SetupCaptureKeysSchema = z.enum([
+  "DoubleShift",
+  "DoubleControl",
+  "DoubleAlt",
+]);
+
+export type SetupCaptureKeys = z.output<typeof SetupCaptureKeysSchema>;
+
+/**
+ * Whether the capture keys can fire now: a double tap waits for
+ * Accessibility on macOS, and keys another app holds, or a key monitor that
+ * failed to start, are unavailable.
+ */
+export type SetupCapture = "ready" | "needsAccessibility" | "unavailable";
+
+/** Inset Shelf's own choices in setup, read from the system each time, as Settings reads them. */
+export interface SetupView {
+  readonly openAtLogin: boolean;
+  /** Save the selection's keys, as Keyboard Shortcuts has them: a double tap such as "DoubleShift", other keys, or null. */
+  readonly captureKeys: string | null;
+  readonly capture: SetupCapture;
+  /** How often the practice field caught the keys since they were chosen. */
+  readonly practiced: number;
+  /** The keys that open Keyboard Shortcuts, as the user has them; null when removed. */
+  readonly shortcutsKeys: string | null;
+}
+
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */
 export const onboardingContract = defineContract({
-  events: { view: event<OnboardingView>() },
+  events: { setup: event<SetupView>(), view: event<OnboardingView>() },
   global: "insetOnboarding",
   methods: {
     /** A row's Allow, or Waiting…, which asks again. */
     allow: send(PermissionIdSchema),
     /** Back, or ←. */
     back: send(z.void()),
+    /** The capture keys page: saved through Keyboard Shortcuts' checks, or refused with why. */
+    chooseCaptureKeys: invoke(SetupCaptureKeysSchema, out<ActionResult>()),
     /** Done's buttons: start using the app, or start with the walkthrough. */
     finish: send(HandOffChoiceSchema),
     /** The page's height, so the window fits it without empty space. */
     fitHeight: send(z.number().int().min(120).max(1200)),
+    getSetup: invoke(z.void(), out<SetupView>()),
     getView: invoke(z.void(), out<OnboardingView>()),
     /** Get Started, Continue, →, or Not now on Allow access. */
     next: send(z.void()),
+    /** The practice field has focus: the capture keys are caught there, and nothing is saved. */
+    practice: send(z.boolean()),
     /** Reopen to finish, for Screen Recording. */
     reopen: send(z.void()),
+    /** Done's Open at Login switch: the login item Settings changes too. */
+    setOpenAtLogin: send(z.boolean()),
     /** Not now on Welcome: the whole flow. */
     skip: send(z.void()),
     /** The app's tile, dragged into System Settings' list as the app bundle. */
@@ -1020,7 +1125,7 @@ export type ArchiveContract = typeof archiveContract;
 export interface ChangelogView {
   /** The version installed, as package.json writes it. */
   readonly current: string;
-  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+  readonly releases: readonly ShownRelease[];
 }
 
 export const changelogContract = defineContract({

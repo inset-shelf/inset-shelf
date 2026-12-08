@@ -1,0 +1,35 @@
+# Copy to .github/workflows/ in the private inset-feedback repository.
+# Runs when an approver comments /apply on a digest issue and carries out only
+# the ticked proposals in levinbaenninger/inset-shelf.
+name: Apply feedback digest
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: feedback-apply-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: >-
+      github.event.issue.pull_request == null && contains(github.event.issue.labels.*.name, 'feedback-digest') && startsWith(github.event.comment.body, '/apply') && contains(fromJSON('["lorinsteiner","levinbaenninger"]'), github.event.comment.user.login)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Create the ticked issues and comments
+        run: node scripts/apply.mjs
+        env:
+          DIGEST_ISSUE: ${{ github.event.issue.number }}
+          FEEDBACK_INBOX_TOKEN: ${{ secrets.FEEDBACK_INBOX_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          INSET_SHELF_TOKEN: ${{ secrets.INSET_SHELF_TOKEN }}

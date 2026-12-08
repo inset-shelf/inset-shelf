@@ -503,6 +503,7 @@ const DOC = {
 
 const STATUS = {
   floatOnTop: true,
+  heldInPlace: false,
   keys: "granted",
   problem: null,
   quitPrompt: null,
@@ -827,11 +828,11 @@ const onboardingView = (
   },
   permissions: [
     {
-      features: ["Double Shift"],
+      features: ["double-tap shortcuts", "saving the text you select"],
       id: "accessibility",
       listName: "Accessibility",
       purpose:
-        "Notices Double Shift and reads the page address of what you save.",
+        "Notices double taps of Shift, Control, Option or Command, copies the text you select when you save it, and reads the page address of what you save.",
       state: rows.accessibility,
       title: "Accessibility",
     },
@@ -852,6 +853,34 @@ const onboardingView = (
 
 const NOTHING_ALLOWED = { accessibility: "allow", screen: "allow" } as const;
 const ALL_ALLOWED = { accessibility: "allowed", screen: "allowed" } as const;
+
+/** Setup on Windows: nothing to allow, so Welcome and Done. */
+const windowsOnboardingView = (current: "welcome" | "done") => ({
+  ...onboardingView(current, ALL_ALLOWED, ["welcome", "done"]),
+  focus: null,
+  permissions: [],
+  tile: null,
+});
+
+/** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
+const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
+
+const captureKeysView = (platform: Platform) => {
+  const before =
+    platform === "macos"
+      ? onboardingView("welcome", ALL_ALLOWED)
+      : windowsOnboardingView("welcome");
+
+  return {
+    ...before,
+    step: CAPTURE_KEYS_PAGE,
+    steps: [
+      ...before.steps.filter((each) => each.kind !== "done"),
+      CAPTURE_KEYS_PAGE,
+      { kind: "done" },
+    ],
+  };
+};
 
 const PageHeightSchema = z.number();
 
@@ -1064,7 +1093,11 @@ const EXAMPLE_DOC = {
   sections: [{ id: INBOX, name: "Inbox" }],
 };
 
-/** What's new as src/main/shelf-whats-new.ts writes it for a Mac, and an older release under it. */
+/** The text of What's new's "Updates when you choose", shown only once its title is opened. */
+const WHATS_NEW_UPDATES_TEXT =
+  "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.";
+
+/** What's new as src/main/changelog.ts writes it for a Mac, and an older release under it. */
 const WHATS_NEW_RELEASES = [
   {
     changes: [
@@ -1075,7 +1108,7 @@ const WHATS_NEW_RELEASES = [
       },
       {
         kind: "feature",
-        text: "Inset Shelf no longer checks or downloads by itself. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu, then Download and Restart when you’re ready.",
+        text: WHATS_NEW_UPDATES_TEXT,
         title: "Updates when you choose",
       },
       {
@@ -1103,6 +1136,51 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** A release with a change this person asked for, one other people asked for, and a fix they asked for that must not fold away. */
+const ASKED_RELEASES = [
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: "Hold Option while you tap Shift twice to speak a note instead of typing it.",
+        title: "Spoken notes",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: [
+            "Quick Capture takes a moment to appear after Double Shift. Could it open right away?",
+          ],
+        },
+        kind: "improvement",
+        text: "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up.",
+        title: "Faster Quick Capture",
+      },
+      {
+        ask: { by: "others" },
+        kind: "improvement",
+        text: "Drag a section’s dot to put it where you want it.",
+        title: "Reorder sections",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: ["Links I paste lose their page title."],
+        },
+        kind: "fix",
+        text: "Pasted links keep the page’s title.",
+        title: "Link titles",
+      },
+      {
+        kind: "fix",
+        text: "Screenshots on a second display no longer come out blank.",
+        title: "Second display screenshots",
+      },
+    ],
+    version: "0.6.0",
+  },
+];
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -1111,7 +1189,7 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several";
+  readonly whatsNew?: "one" | "several" | "asked";
 }) => {
   const done = options.done ?? 0;
 
@@ -1146,10 +1224,11 @@ const tutorialView = (options: {
         ? null
         : {
             collapsed: false,
-            releases:
-              options.whatsNew === "one"
-                ? WHATS_NEW_RELEASES.slice(0, 1)
-                : WHATS_NEW_RELEASES,
+            releases: {
+              asked: ASKED_RELEASES,
+              one: WHATS_NEW_RELEASES.slice(0, 1),
+              several: WHATS_NEW_RELEASES,
+            }[options.whatsNew],
             request: 0,
             title: "What’s new",
             tour: true,
@@ -1228,6 +1307,37 @@ const shows = async (
   (await page.getByRole(role, { name }).isVisible())
     ? null
     : `no ${role} “${String(name)}”`;
+
+/**
+ * What's new and the Changelog with ASKED_RELEASES: this person's changes
+ * lead, both of them, with their notes. `scope` holds the change sections: the
+ * shelf card's one list, or the Changelog's 0.6.0 release.
+ */
+const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
+  await firstProblem(page, [
+    async (on) => {
+      const first = await on
+        .locator(`${scope} section`)
+        .first()
+        .getAttribute("aria-label");
+
+      return first === "You asked for this"
+        ? null
+        : `this person's changes must come first (${first ?? "none"})`;
+    },
+    async (on) => {
+      const titles = await on
+        .locator("[data-asked='you'] li > :first-child")
+        .allInnerTexts();
+
+      return titles.join(",") === "Faster Quick Capture,Link titles"
+        ? null
+        : `both asked-for changes must lead, the fix too (${titles.join(",")})`;
+    },
+    async (on) => await showsText(on, "“Links I paste lose their page title.”"),
+    async (on) => await showsText(on, "Requested by users"),
+    async (on) => await showsText(on, alsoShown),
+  ]);
 
 const showsText = async (page: Page, text: string): Promise<string | null> =>
   (await page.getByText(text, { exact: true }).isVisible())
@@ -2927,6 +3037,23 @@ const calls = async (page: Page, from = 0) => {
   return all.slice(from);
 };
 
+/** Done's Open at Login switch shows `on`, and main heard exactly `sent`. */
+const openAtLoginIs = async (
+  page: Page,
+  on: boolean,
+  sent: readonly { readonly arg: boolean; readonly call: string }[]
+): Promise<string | null> => {
+  const shown = await page
+    .getByRole("switch", { name: "Open at Login" })
+    .isChecked();
+
+  const heard = await calls(page);
+
+  return shown === on && isDeepStrictEqual(heard, sent)
+    ? null
+    : `Open at Login must show ${on ? "on" : "off"} and change only on a click (shows ${shown ? "on" : "off"}, sent ${JSON.stringify(heard)})`;
+};
+
 /** The tutorial actions the page sent, each kind and id once: a page asks again until main answers. */
 const tutorialAsks = async (page: Page): Promise<readonly string[]> => {
   const sent = await calls(page);
@@ -3771,18 +3898,40 @@ const menuOwnershipCheck = async (page: Page): Promise<string | null> => {
             run: pressing(`Alt+${mod}+c`),
             sends: [{ arg: b, call: "copyDetails" }],
           },
-          // Return and Space choose the highlighted entry, for B.
+          // Return and Space choose the highlighted entry, for B. Copy opens its list first, as "Move to" does.
           {
-            name: "↓ and Space on Copy",
-            run: onEntry("Copy", "Space"),
+            name: "→ on Copy, then ↓ and Space on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy", "Space")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
           },
           {
-            name: "↓ and Return on Copy",
-            run: onEntry("Copy", "Enter"),
+            name: "Return on Copy, then ↓ and Return on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "Enter")(on);
+              await onEntry("Copy", "Enter")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
           },
           // B stays shown, under the Done row the scene expanded, and opens again for the steps after.
+          {
+            name: "Space on Copy with Details in Copy's list",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy with Details", "Space")(on);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
+          },
+          {
+            name: `Alt+${mod}+C on Copy's list`,
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await on.keyboard.press(`Alt+${mod}+c`);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
+          },
           {
             name: "Space on Check Off",
             run: onEntry("Check Off", "Space"),
@@ -4228,6 +4377,14 @@ const clickEntry = (name: string) => async (on: Page) => {
     .first()
     .click();
 };
+
+/** A step that clicks an item menu's Copy, which shows its list of formats in place, then runs `inList` there. */
+const inCopyList =
+  (inList: (on: Page) => Promise<void>) => async (on: Page) => {
+    await on.getByRole("menuitem", { exact: true, name: "Copy" }).click();
+    await on.getByRole("menuitem", { name: "Back" }).waitFor();
+    await inList(on);
+  };
 
 /** Picks A and C, with ⇧-click, as ⌃-click is a right-click on a Mac. */
 const pickAAndC = async (page: Page): Promise<void> => {
@@ -4963,13 +5120,13 @@ const copyNotMadeCheck = async (
       call: "copy",
       name: "Copy in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy"),
+      run: inCopyList(clickEntry("Copy")),
     },
     {
       call: "copyWithLink",
       name: "Copy with Link in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy with Link"),
+      run: inCopyList(clickEntry("Copy with Link")),
     },
     {
       call: "copy",
@@ -13258,6 +13415,15 @@ interface CaptureDraftFixture {
   readonly text: string;
 }
 
+/** A window in front, as Quick Capture and the screenshot card read it. */
+const SHOT_SOURCE = {
+  app: "Claude",
+  appLink: null,
+  code: null,
+  title: "Inset Shelf - Claude Code",
+  url: null,
+};
+
 const captureView = (draft?: CaptureDraftFixture): object => {
   const view = {
     activeSectionId: OFFICE,
@@ -15404,6 +15570,7 @@ const macMenuKeys = async () => {
       archiveFocused: false,
       doc: emptyShelf(SectionIdSchema.parse(INBOX)),
       floatOnTop: false,
+      heldInPlace: false,
       keys: resolveShortcuts({}, true),
       setUpPermissions: true,
       update: { kind: "idle" },
@@ -15436,6 +15603,7 @@ const macMenuKeys = async () => {
       selectSection: ignore,
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
+      snapBack: ignore,
       showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,
@@ -21806,12 +21974,50 @@ const SCENES: readonly Scene[] = [
         .locator("button:not([role=checkbox])")
         .first()
         .click({ button: "right" });
-      await page
-        .getByRole("menuitem", { name: /^Copy with Details/u })
-        .waitFor();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .allTextContents();
+
+      return isDeepStrictEqual(copies, ["Copy"])
+        ? null
+        : `the item menu lists ${JSON.stringify(copies)}, not one Copy`;
     },
     data: { view: shelfView() },
     name: "shelf-item-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Copy's list: plain Copy first, with its key, then each format the item has.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+      await inCopyList(async () => {
+        // The list is open.
+      })(page);
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .evaluateAll((entries) =>
+          entries.map(
+            (entry) => entry.querySelector("span.truncate")?.textContent ?? ""
+          )
+        );
+
+      return isDeepStrictEqual(copies, [
+        "Copy",
+        "Copy with Details",
+        "Copy with Link",
+        "Copy Source",
+      ])
+        ? null
+        : `Copy's list shows ${JSON.stringify(copies)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-item-menu-copy",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -22911,6 +23117,35 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
+    // A user's own ⌥⌘→ (Ctrl+Alt+→) for Copy with Details runs it with Copy highlighted, rather than opening Copy's list.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      await walkTo(page, "Copy");
+
+      const before = await callCount(page);
+
+      await page.keyboard.press(`Alt+${mod}+ArrowRight`);
+      await menuClosed(page);
+
+      const sent = await calls(page, before);
+
+      return isDeepStrictEqual(sent, [{ arg: uuid(10), call: "copyDetails" }])
+        ? null
+        : `Alt+${mod}+→ on Copy sent ${JSON.stringify(sent)}, not copyDetails for the item`;
+    },
+    data: {
+      shortcuts: { keys: { copyDetails: "Alt+CommandOrControl+Right" } },
+      view: shelfView(),
+    },
+    name: "shelf-menu-arrow-chord",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
     // ⌘K: the shelf's actions with the user's keys, then its items.
     act: async (page) => {
       await openPalette(page);
@@ -23507,6 +23742,34 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
+    // Where Quick Capture was opened from: the source chip on its own row under the field.
+    data: {
+      view: {
+        ...captureView(),
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-source",
+    page: "capture",
+  },
+  {
+    // With a selection, the same chip under the field; the selection shows only its words.
+    data: {
+      view: {
+        ...captureView(),
+        selection: { context: SHOT_SOURCE, text: "Ship the source chip" },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-source-selection",
+    page: "capture",
+  },
+  {
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-source",
+    page: "screenshot",
+  },
+  {
     data: {
       view: captureView({
         attachments: [WAITING_SHOT, { ...WAITING_SHOT, id: "shot-2" }],
@@ -23630,6 +23893,78 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: captureView() },
     name: "capture-hash-section",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      // "#fe" offers Add as Feedback, with the bug and the line on what sending means.
+      await page.keyboard.type("Quick Capture opens slowly #fe");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+    },
+    data: { view: captureView() },
+    name: "capture-hash-feedback",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.type("Quick Capture opens slowly #feedback");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Feedback" })
+        .waitFor();
+    },
+    check: async (page) => {
+      // ↩ on "#feedback" picks it, not a new section; the next ↩ saves it as feedback.
+      const label = await page
+        .getByRole("button", { name: "Save Feedback" })
+        .count();
+
+      await page.keyboard.press("Enter");
+
+      const sent = await submitted(page);
+
+      return label === 1 &&
+        isDeepStrictEqual(sent?.section, { feedback: true }) &&
+        sent?.text.trim() === "Quick Capture opens slowly"
+        ? null
+        : `#feedback must pick Add as Feedback and save the words as feedback (${JSON.stringify(sent)})`;
+    },
+    data: { view: captureView() },
+    name: "capture-hash-feedback-pick",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      // "#f" with a Finance section: the section stays the first choice, and Add as Feedback follows it.
+      await page.keyboard.type("Pay rent #f");
+      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
+
+      const names = await page
+        .getByRole("group", { name: "Section suggestions" })
+        .getByRole("button")
+        .allTextContents();
+
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("button", { name: "Section for this note: Finance" })
+        .waitFor();
+
+      return names[0] === "Finance" && names[1]?.startsWith("Add as Feedback")
+        ? null
+        : `“#f” must list Finance before Add as Feedback and pick it on ↩ (${JSON.stringify(names)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        activeSectionId: INBOX,
+        sections: [
+          { id: INBOX, name: "Inbox" },
+          { id: uuid(1001), name: "Finance" },
+        ],
+      },
+    },
+    name: "capture-hash-feedback-after-section",
     page: "capture",
   },
   {
@@ -24298,7 +24633,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
@@ -24315,9 +24650,12 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 340),
+        async (on) => await compact(on, 420),
         async (on) =>
-          await showsText(on, "Allow Accessibility to use Double Shift."),
+          await showsText(
+            on,
+            "Allow Accessibility to use double-tap shortcuts and saving the text you select."
+          ),
       ]),
     data: { view: onboardingView("done", NOTHING_ALLOWED) },
     name: "onboarding-done-skipped",
@@ -24326,12 +24664,338 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED, ["welcome", "done"]) },
     name: "onboarding-done-nothing-missing",
     page: "onboarding",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 300),
+        async (on) => await dotsMatch(on, 2, "Step 1 of 2"),
+        async (on) =>
+          (await on.getByText(/macOS/u).count()) === 0
+            ? null
+            : "Welcome on Windows must not mention macOS",
+      ]),
+    data: { view: windowsOnboardingView("welcome") },
+    name: "onboarding-welcome-nothing-to-allow",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // An earlier choice shows as it is, and setup sends nothing until the switch is clicked.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await openAtLoginIs(on, true, []),
+      ]),
+    data: {
+      setup: { openAtLogin: true },
+      view: onboardingView("done", ALL_ALLOWED),
+    },
+    name: "onboarding-done-open-at-login",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
+        async (on) =>
+          await openAtLoginIs(on, true, [
+            { arg: true, call: "setOpenAtLogin" },
+          ]),
+      ]),
+    data: {
+      setup: { openAtLogin: false },
+      view: windowsOnboardingView("done"),
+    },
+    name: "onboarding-done-open-at-login-click",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    act: async (page) => {
+      await page
+        .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+        .click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 520),
+        async (on) =>
+          await dotsMatch(
+            on,
+            platform === "macos" ? 4 : 3,
+            platform === "macos" ? "Step 3 of 4" : "Step 2 of 3"
+          ),
+        async (on) => await shows(on, "button", "Continue"),
+        async (on) =>
+          (await on.getByRole("button", { name: "Not now" }).count()) === 0
+            ? null
+            : "the capture keys page must offer Continue only: its choice is already made",
+        async (on) =>
+          (await on
+            .getByRole("radio", { name: /^Double (?:Control|Ctrl)/u })
+            .isChecked())
+            ? null
+            : "the chosen keys must show as chosen once main saves them",
+        async (on) =>
+          (await on
+            .getByText(/Search Everywhere in IntelliJ IDEA/u)
+            .isVisible())
+            ? null
+            : "the page must name IntelliJ IDEA's Search Everywhere",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "DoubleControl", call: "chooseCaptureKeys" },
+          ])
+            ? null
+            : `a choice must go to main as it is made (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: captureKeysView(platform) },
+    name: "onboarding-capture-keys",
+    page: "onboarding",
+    platforms: [platform],
+  })),
+  {
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "Practice field" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "Inset Shelf noticed ⇧ ⇧. Nothing was saved."),
+        async (on) =>
+          (await on.getByPlaceholder("Now tap ⇧ twice.").isVisible())
+            ? null
+            : "the focused practice field must say what to do",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [{ arg: true, call: "practice" }])
+            ? null
+            : `focusing the practice field must start practice, and nothing else (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { setup: { practiced: 1 }, view: captureKeysView("macos") },
+    name: "onboarding-capture-keys-practiced",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("radio", { name: /^Double Ctrl/u }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("alert").textContent()) ===
+          "Ctrl Ctrl is already used by Show or hide the shelf."
+            ? null
+            : "a refused choice must say why",
+        async (on) =>
+          (await on.getByRole("radio", { name: /^Double Shift/u }).isChecked())
+            ? null
+            : "a refused choice must leave the keys as they were",
+      ]),
+    data: {
+      captureRefused: "Ctrl Ctrl is already used by Show or hide the shelf.",
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-refused",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: "Allow Accessibility" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          await showsText(on, "⇧ ⇧ works once Inset Shelf has Accessibility."),
+        async (on) =>
+          (await on
+            .getByRole("textbox", { name: "Practice field" })
+            .count()) === 0
+            ? null
+            : "without Accessibility there is nothing to practice",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "accessibility", call: "allow" },
+          ])
+            ? null
+            : "Allow Accessibility must ask main for it",
+      ]),
+    data: {
+      setup: { capture: "needsAccessibility" },
+      view: captureKeysView("macos"),
+    },
+    name: "onboarding-capture-keys-no-accessibility",
+    page: "onboarding",
+  },
+  {
+    // Own keys another app took before Inset Shelf started: nothing to practice, and no Accessibility to ask for.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on
+            .getByRole("status")
+            .filter({ hasText: "isn’t available right now" })
+            .textContent()) ===
+          "Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts (Ctrl+/)."
+            ? null
+            : "unavailable keys must say so and how to pick others",
+        async (on) =>
+          (await on.getByRole("textbox", { name: "Practice field" }).count()) +
+            (await on
+              .getByRole("button", { name: "Allow Accessibility" })
+              .count()) ===
+          0
+            ? null
+            : "unavailable keys offer no practice field and no Allow Accessibility",
+      ]),
+    data: {
+      setup: { capture: "unavailable", captureKeys: "Control+Alt+Space" },
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-capture-keys-unavailable",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  ...(
+    [
+      ["Alt+CommandOrControl+K", " (Ctrl+Alt+K)", "rebound"],
+      [null, "", "removed"],
+    ] as const
+  ).map(([shortcutsKeys, hint, how]) => ({
+    // Keyboard Shortcuts' own keys rebound or removed: the message names the keys it has now, or none.
+    check: async (page: Page) =>
+      (await page
+        .getByRole("status")
+        .filter({ hasText: "isn’t available right now" })
+        .textContent()) ===
+      `Ctrl+Alt+Space isn’t available right now. Choose other keys above, or set your own in Keyboard Shortcuts${hint}.`
+        ? null
+        : `the message must name Keyboard Shortcuts' keys as they are now (${how})`,
+    data: {
+      setup: {
+        capture: "unavailable",
+        captureKeys: "Control+Alt+Space",
+        shortcutsKeys,
+      },
+      view: captureKeysView("windows"),
+    },
+    name: `onboarding-capture-keys-unavailable-shortcuts-${how}`,
+    page: "onboarding",
+    platforms: ["windows"],
+  })),
+  {
+    // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const onDone = await openAtLoginIs(page, false, []);
+
+      if (onDone !== null) {
+        return `on reaching Done: ${onDone}`;
+      }
+
+      // Back from Startup apps, which turned it on again.
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+      await page.waitForTimeout(100);
+
+      const onFocus = await openAtLoginIs(page, true, []);
+
+      if (onFocus !== null) {
+        return `on coming back to the window: ${onFocus}`;
+      }
+
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-changed-outside",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // A slow read of the login item: the switch waits for it, so a click can't act on the value from before.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const toggle = page.getByRole("switch", { name: "Open at Login" });
+
+      /** While the read is out the switch takes no click; once it lands, it shows `on` and is free again. */
+      const waitsForRead = async (on: boolean, when: string) => {
+        if (!(await toggle.isDisabled())) {
+          return `${when}: the switch must wait for the login item`;
+        }
+
+        await toggle.click({ force: true });
+        await page.evaluate("globalThis.__releaseSetup()");
+        await page.waitForTimeout(100);
+
+        if (await toggle.isDisabled()) {
+          return `${when}: the switch must be free once the login item is read`;
+        }
+
+        const shown = await openAtLoginIs(page, on, []);
+
+        return shown === null ? null : `${when}: ${shown}`;
+      };
+
+      const onDone = await waitsForRead(false, "on reaching Done");
+
+      if (onDone !== null) {
+        return onDone;
+      }
+
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+
+      const onFocus = await waitsForRead(true, "on coming back to the window");
+
+      if (onFocus !== null) {
+        return onFocus;
+      }
+
+      await toggle.click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-slow-read",
+    page: "onboarding",
+    platforms: ["windows"],
   },
   {
     act: async (page) => {
@@ -24385,6 +25049,12 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Show Me"),
         async (on) => await showsText(on, "All Releases"),
+        // Each change shows by its title alone; its text waits for a click.
+        async (on) => await showsText(on, "Updates when you choose"),
+        async (on) =>
+          (await on.getByText(WHATS_NEW_UPDATES_TEXT).count()) === 0
+            ? null
+            : "a change's text must stay hidden until its title is opened",
         // Fixes and security changes fold away under what's new.
         async (on) => await showsText(on, "Also 2 security changes"),
         async (on) =>
@@ -24402,6 +25072,68 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new",
+    page: "shelf",
+  },
+  {
+    // A title opens its text in place, by click or Return; opening another closes the first.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Updates when you choose" })
+        .click();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const title = (name: string) =>
+        page.getByRole("button", { exact: true, name });
+
+      const expanded = async (name: string) =>
+        await title(name).getAttribute("aria-expanded");
+
+      const clicked = await firstProblem(page, [
+        async (on) => await showsText(on, WHATS_NEW_UPDATES_TEXT),
+        async () =>
+          (await expanded("Updates when you choose")) === "true"
+            ? null
+            : "the clicked title must say it is expanded",
+      ]);
+
+      if (clicked !== null) {
+        return clicked;
+      }
+
+      await title("What’s new, after every update").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      const entered = await firstProblem(page, [
+        async (on) =>
+          await showsText(
+            on,
+            "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
+          ),
+        async (on) =>
+          (await on.getByText(WHATS_NEW_UPDATES_TEXT).count()) === 0
+            ? null
+            : "opening a second change must close the first",
+      ]);
+
+      if (entered !== null) {
+        return entered;
+      }
+
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      return (await expanded("What’s new, after every update")) === "false"
+        ? null
+        : "Return on an open title must close it again";
+    },
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-open-change",
     page: "shelf",
   },
   {
@@ -24486,11 +25218,14 @@ const SCENES: readonly Scene[] = [
     page: "shelf" as const,
   })),
   {
-    // Releases skipped: each one under its version, newest first.
+    // Releases skipped: one list for all of them, the range in the header.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "Version 0.2.0"),
-        async (on) => await showsText(on, "Version 0.1.22"),
+        async (on) => await showsText(on, "· 0.1.22–0.2.0"),
+        async (on) =>
+          (await on.getByText("Version 0.2.0").count()) === 0
+            ? null
+            : "skipped releases must share one list, without a heading each",
       ]),
     data: {
       tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
@@ -24498,6 +25233,61 @@ const SCENES: readonly Scene[] = [
     },
     layoutCheck: true,
     name: "tutorial-whats-new-several",
+    page: "shelf",
+  },
+  {
+    // Changes from this person's feedback lead, with what they wrote once opened; others' feedback gets a quieter tag.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Link titles" })
+        .click();
+      await page.waitForTimeout(150);
+    },
+    check: async (page) => {
+      const asked = await firstProblem(page, [
+        async (on) =>
+          await askedProblem(on, "[data-coach='whats-new']", "Also 1 fix"),
+        async (on) =>
+          (await on
+            .getByText(
+              "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up."
+            )
+            .count()) === 0
+            ? null
+            : "an asked-for change's text must stay hidden until its title is opened",
+      ]);
+
+      if (asked !== null) {
+        return asked;
+      }
+
+      // One change open at a time, across this person's changes and the rest.
+      await page
+        .getByRole("button", { exact: true, name: "Spoken notes" })
+        .focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+
+      return await firstProblem(page, [
+        async (on) =>
+          await showsText(
+            on,
+            "Hold Option while you tap Shift twice to speak a note instead of typing it."
+          ),
+        async (on) =>
+          (await on
+            .getByText("Pasted links keep the page’s title.")
+            .count()) === 0
+            ? null
+            : "opening another change must close the asked-for one",
+      ]);
+    },
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-asked",
     page: "shelf",
   },
   {
@@ -27917,6 +28707,13 @@ const SCENES: readonly Scene[] = [
         async (on) => await showsText(on, "Version 0.1.22"),
         async (on) => await showsText(on, "Installed"),
         async (on) => await showsText(on, "Safer Double Shift"),
+        // The Changelog stays the full reference: every change's text shows.
+        async (on) =>
+          (await on
+            .getByText(WHATS_NEW_UPDATES_TEXT, { exact: false })
+            .isVisible())
+            ? null
+            : "the Changelog must show each change's text",
         async (on) => {
           const kinds = await on
             .locator("[aria-label='Version 0.2.0'] [data-change-kind]")
@@ -27931,6 +28728,22 @@ const SCENES: readonly Scene[] = [
       view: { current: "0.2.0", releases: WHATS_NEW_RELEASES },
     },
     name: "changelog",
+    page: "changelog",
+  },
+  {
+    check: async (page) =>
+      await askedProblem(
+        page,
+        "[aria-label='Version 0.6.0']",
+        "Second display screenshots"
+      ),
+    data: {
+      view: {
+        current: "0.6.0",
+        releases: [...ASKED_RELEASES, ...WHATS_NEW_RELEASES],
+      },
+    },
+    name: "changelog-asked",
     page: "changelog",
   },
   {

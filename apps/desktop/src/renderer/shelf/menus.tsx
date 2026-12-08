@@ -53,6 +53,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
+import { checkboxAria } from "./menu-check";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -289,7 +290,7 @@ const ColorPage = ({
 };
 
 /**
- * A menu's entries. A group (the sections to move to) is one entry that
+ * A menu's entries. A group (Copy's formats, the sections to move to) is one entry that
  * turns the menu into its list, since a submenu has no room beside the shelf.
  */
 const Entries = ({
@@ -314,6 +315,8 @@ const Entries = ({
       case "group": {
         return (
           <DropdownMenuItem
+            // It opens a list of its own, which assistive technology announces as a submenu.
+            aria-haspopup="menu"
             // → opens it, as it would a submenu (MenuContent).
             data-menu-group={entry.label}
             key={entry.label}
@@ -343,11 +346,13 @@ const Entries = ({
       case "choice": {
         return (
           <DropdownMenuItem
+            {...checkboxAria(entry.checked)}
             disabled={!entry.enabled}
             key={entry.label}
             onSelect={() => {
               onChoose(entry.choice);
             }}
+            hint={entry.hint}
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
@@ -397,6 +402,10 @@ const pageKey = (page: Page | null): string => {
 
   return page.kind === "group" ? page.group.label : "color";
 };
+
+/** Whether a key press holds ⌥, ⌃, ⌘ or ⇧. */
+const heldModifier = (event: KeyboardEvent): boolean =>
+  event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
 const inColorPage = (target: EventTarget): boolean =>
   target instanceof Element && target.closest("[data-color-page]") !== null;
@@ -456,7 +465,10 @@ const MenuContent = ({
       return;
     }
 
-    if (event.key === "ArrowLeft" && page !== null) {
+    // A chord with an arrow, such as a user's own Ctrl+→, is a shortcut, never a move between pages.
+    const bareArrow = !heldModifier(event);
+
+    if (event.key === "ArrowLeft" && bareArrow && page !== null) {
       event.preventDefault();
       event.stopPropagation();
       setPage(null);
@@ -473,6 +485,7 @@ const MenuContent = ({
 
     if (
       event.key === "ArrowRight" &&
+      bareArrow &&
       (page?.kind === "group" || highlighted !== undefined)
     ) {
       event.preventDefault();
@@ -642,20 +655,30 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** Without a menu bar, the shelf's own menu holds Float on Top and Help. */
-const windowMenu = (floatOnTop: boolean) => (isMac ? null : { floatOnTop });
+/** The shelf's own menu holds Float on Top everywhere, and New Window Link, the tutorial and Send Feedback where there is no menu bar. */
+const shelfMenuState = (floatOnTop: boolean, feedbackCount: number) => ({
+  feedbackCount,
+  floatOnTop,
+  menuBar: isMac,
+});
 
 /** The entries for a target, or null once it is gone. */
 const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
+  heldInPlace: boolean,
+  feedbackCount: number,
   keys: ShortcutMap,
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop), keys);
+    return shelfMenu(
+      shelfMenuState(floatOnTop, feedbackCount),
+      keys,
+      heldInPlace
+    );
   }
 
   if (target.kind === "items") {
@@ -688,7 +711,9 @@ const entriesFor = (
  */
 export const PointerMenu = ({
   doc,
+  feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   isOpener,
   menu,
   onChoose,
@@ -698,6 +723,9 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
   readonly isOpener: (button: Element | null) => boolean;
   readonly onChoose: (choice: MenuChoice) => void;
@@ -712,7 +740,16 @@ export const PointerMenu = ({
   const entries =
     menu === null
       ? null
-      : entriesFor(menu.target, doc, floatOnTop, keys, editors, chatLookups);
+      : entriesFor(
+          menu.target,
+          doc,
+          floatOnTop,
+          heldInPlace,
+          feedbackCount,
+          keys,
+          editors,
+          chatLookups
+        );
 
   const onKey = (choice: MenuChoice): void => {
     onChoose(choice);
@@ -791,11 +828,16 @@ export const PointerMenu = ({
  */
 export const ShelfMenu = ({
   children,
+  feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   onChoose,
 }: {
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
+  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  readonly feedbackCount?: number;
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {
   const keys = useShortcuts();
@@ -806,7 +848,11 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        entries={shelfMenu(
+          shelfMenuState(floatOnTop, feedbackCount),
+          keys,
+          heldInPlace
+        )}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {
@@ -831,6 +877,8 @@ export interface AddActions {
   readonly attachFiles: () => void;
   readonly newDrawing: () => void;
   readonly newWindowLink: () => void;
+  /** Quick Capture links windows to the note it holds: "Link Window…" there, "New Window Link…" elsewhere. */
+  readonly newWindowLinkLabel?: string;
   /** Only where a screenshot can be taken from the card (Quick Capture). */
   readonly takeScreenshot?: () => void;
   /** Only where the note can carry details before it is saved (Quick Capture). */
