@@ -101,6 +101,12 @@ export type MenuEntry =
       readonly destructive?: boolean;
       /** The shelf's own key for this action, shown at the right edge. */
       readonly accelerator?: string;
+      /**
+       * A key that does this on the list or in details but not inside the
+       * menu, where Return and Space choose the highlighted entry: shown at
+       * the right edge like `accelerator`, never answered by the open menu.
+       */
+      readonly hint?: string;
       /** A setting that is on, ticked at the right edge. */
       readonly checked?: boolean;
     }
@@ -126,6 +132,16 @@ const keyOf = (
 
   return binding === null ? {} : { accelerator: binding };
 };
+
+/** The keys an entry shows at its right edge. */
+interface EntryKeys {
+  readonly accelerator?: string;
+  readonly hint?: string;
+}
+
+/** A list key on its entry, where that key does the entry's action. */
+const listKey = (works: boolean, key: string): EntryKeys =>
+  works ? { hint: key } : {};
 
 /** What the shelf's ⋯ shows: Float on Top's state, and whether the app has a menu bar (macOS). */
 export interface ShelfMenuState {
@@ -298,16 +314,41 @@ export const sectionMenu = (
   },
 ];
 
-const moveTo = (item: ShelfItem, doc: ShelfDoc): readonly MenuEntry[] => {
-  const others = doc.sections.filter(
-    (section) => section.id !== item.sectionId
+/**
+ * The sections an item can move to. The one just above and the one just
+ * below its own show the keys that move it there in one step.
+ */
+const moveTo = (
+  item: ShelfItem,
+  doc: ShelfDoc,
+  keys: ShortcutMap
+): readonly MenuEntry[] => {
+  const own = doc.sections.findIndex(
+    (section) => section.id === item.sectionId
   );
+
+  const neighbourKeys = (index: number): EntryKeys => {
+    if (own === -1) {
+      return {};
+    }
+
+    if (index === own - 1) {
+      return keyOf(keys, "previousSection");
+    }
+
+    return index === own + 1 ? keyOf(keys, "nextSection") : {};
+  };
+
+  const others = doc.sections
+    .map((section, index) => ({ index, section }))
+    .filter(({ section }) => section.id !== item.sectionId);
 
   return others.length === 0
     ? []
     : [
         {
-          entries: others.map((section): MenuEntry => ({
+          entries: others.map(({ index, section }): MenuEntry => ({
+            ...neighbourKeys(index),
             choice: { id: item.id, kind: "moveTo", sectionId: section.id },
             enabled: true,
             kind: "choice",
@@ -463,7 +504,8 @@ export type ItemMenuPlace = "row" | "details";
 /**
  * What a right-click on an item offers, with the keys that act on the item
  * while its menu is open. Return and Space choose the highlighted entry
- * there, as in any menu, so no entry shows them.
+ * there, as in any menu, so Edit and Check Off show them only as a `hint`:
+ * Space checks off a row in the list, Return edits the item in details.
  */
 export const itemMenu = (
   item: ShelfItem,
@@ -490,12 +532,14 @@ export const itemMenu = (
       ]),
   ...open(item, mac, keys, editors, chatLookups),
   {
+    ...listKey(place === "details", "Enter"),
     choice: { id: item.id, kind: "edit" },
     enabled: true,
     kind: "choice",
     label: "Edit",
   },
   {
+    ...listKey(place === "row", "Space"),
     choice: { id: item.id, kind: "toggleDone" },
     enabled: true,
     kind: "choice",
@@ -512,7 +556,7 @@ export const itemMenu = (
           label: "Link Window…",
         } satisfies MenuEntry,
       ]),
-  ...moveTo(item, doc),
+  ...moveTo(item, doc, keys),
   SEPARATOR,
   { current: tagOf(item), id: item.id, kind: "colors", label: "Colour" },
   SEPARATOR,
@@ -557,6 +601,7 @@ export const pickedMenu = (
     SEPARATOR,
     {
       choice: { ids, kind: "toggleMany" },
+      hint: "Space",
       enabled: true,
       kind: "choice",
       label: allDone ? "Uncheck All" : "Check Off All",
