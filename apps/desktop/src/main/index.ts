@@ -4281,17 +4281,21 @@ const start = async (): Promise<void> => {
 
     captureShots.add(updated);
 
-    // The draft put aside shows the picture as it is now.
-    if (captureStash?.attachments !== undefined) {
-      captureStash = {
-        ...captureStash,
-        attachments: captureStash.attachments.map((attachment) =>
-          attachment.id === updated.attachment.id
-            ? updated.attachment
-            : attachment
-        ),
-      };
-    }
+    // Whichever draft was put aside shows the picture as it is now.
+    const withEdited = (stash: typeof captureStash): typeof captureStash =>
+      stash?.attachments === undefined
+        ? stash
+        : {
+            ...stash,
+            attachments: stash.attachments.map((attachment) =>
+              attachment.id === updated.attachment.id
+                ? updated.attachment
+                : attachment
+            ),
+          };
+
+    captureStash = withEdited(captureStash);
+    editStash = withEdited(editStash);
 
     if (input.copy) {
       const { height, width } = drawn.getSize();
