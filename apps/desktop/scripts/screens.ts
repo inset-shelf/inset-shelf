@@ -3279,6 +3279,58 @@ const PIXEL_MARKS = [
 /** Where PIXEL_MARKS cross x = 320: the stroke, the box's top and bottom, the arrow. */
 const PIXEL_ROWS = [150, 220, 300, 370] as const;
 
+/** A pen stroke of three points, which turns a corner at (400, 150): the page draws it curved inside the corner, through (350, 181). */
+const CURVED_STROKE = {
+  color: "ink",
+  kind: "pen",
+  points: [
+    { x: 200, y: 150 },
+    { x: 400, y: 150 },
+    { x: 400, y: 400 },
+  ],
+  width: 6,
+} as const;
+
+/** Keeps the canvas's ink, an alpha for each device pixel, on the page under `name`, once something is drawn. */
+const keepInk = async (page: Page, name: string): Promise<void> => {
+  await page.waitForFunction(
+    `(() => {
+      const canvas = document.querySelector("canvas");
+      if (canvas === null || canvas.width === 0) return false;
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      const ink = data.filter((_, index) => index % 4 === 3);
+      globalThis.${name} = ink;
+      return ink.some((alpha) => alpha > 200);
+    })()`
+  );
+};
+
+/** How many device pixels of the canvas changed visibly since `keepInk(name)`, further than `beyond` CSS pixels from a point. */
+const inkChangedBeyond = async (
+  page: Page,
+  name: string,
+  x: number,
+  y: number,
+  beyond: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        const before = globalThis.${name};
+        let changed = 0;
+        for (let index = 0; index < before.length; index += 1) {
+          const dx = (index % canvas.width) / ratio - ${x};
+          const dy = Math.floor(index / canvas.width) / ratio - ${y};
+          if (Math.hypot(dx, dy) > ${beyond} && Math.abs(data[index * 4 + 3] - before[index]) > 64) changed += 1;
+        }
+        return changed;
+      })()`
+    )
+  );
+
 /** Where the mouse goes for a canvas point. */
 const onCanvasXY = async (
   page: Page,
@@ -28182,6 +28234,38 @@ const SCENES: readonly Scene[] = [
     name: held ? "drawing-eraser-pixel-held" : "drawing-eraser-pixel",
     page: "drawing",
   })),
+  {
+    // The Pixel eraser cuts a pen stroke where it is drawn, curved, not along the straight lines between its points: a click on the curve cuts it there, one at its bare corner cuts nothing, and the rest stays drawn as it was, to the pixel.
+    act: async (page) => {
+      await keepInk(page, "__uncut");
+      await page.keyboard.press("e");
+      await clickCanvas(page, 400, 150);
+      await clickCanvas(page, 350, 181);
+    },
+    check: async (page) => {
+      const cut = await inkAlpha(page, 350, 176, 186);
+      // The tip is 16 across and the stroke 6 wide: past 16 px from the click nothing may change.
+      const changed = await inkChangedBeyond(page, "__uncut", 350, 181, 16);
+      const pieces = await inkDown(page, 300, 140, 180);
+      const down = await inkAlpha(page, 400, 300, 302);
+
+      return (
+        [
+          cut === 0
+            ? null
+            : `a click on the stroke's curve must cut it there (alpha ${cut})`,
+          changed === 0 && pieces.run > 0 && down > 200
+            ? null
+            : `the rest of the stroke must stay drawn as it was: ${changed} pixels changed away from the tip (${JSON.stringify({ down, pieces })})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: [CURVED_STROKE] } },
+    name: "drawing-eraser-pixel-curve",
+    page: "drawing",
+  },
   {
     // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
     act: async (page) => {

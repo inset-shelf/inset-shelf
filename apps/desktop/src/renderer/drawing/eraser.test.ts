@@ -9,7 +9,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { cutAlong, cutMark, cutMarks, startCut } from "./eraser";
 import type { Sweep } from "./eraser";
 import { toScene } from "./scene-marks";
-import { gestureMarks, NOTHING, releaseGesture } from "./selection";
+import {
+  distanceToSegment,
+  gestureMarks,
+  NOTHING,
+  releaseGesture,
+} from "./selection";
 import { arrowhead } from "./sketch";
 import type { Mark, PenMark, Point, SegmentMark, TextMark } from "./sketch";
 
@@ -68,6 +73,63 @@ const piecesOf = (marks: readonly Mark[] | null) =>
 
     return { from: round(mark.from), kind: mark.kind, to: round(mark.to) };
   }) ?? null;
+
+const between = (a: Point, b: Point, t: number): Point => ({
+  x: a.x + (b.x - a.x) * t,
+  y: a.y + (b.y - a.y) * t,
+});
+
+/**
+ * A pen stroke as the page draws it (render.ts): from its first point, a
+ * curve through each point to the middle of the next two, and straight to
+ * its last, here as `steps` points along each stretch.
+ */
+const drawn = (points: readonly Point[], steps: number): readonly Point[] => {
+  const [first, ...rest] = points;
+
+  if (first === undefined) {
+    return [];
+  }
+
+  const path = [first];
+  let start = first;
+
+  for (const [index, control] of rest.entries()) {
+    const next = rest[index + 1];
+    const end = next === undefined ? control : between(control, next, 0.5);
+    const from = start;
+
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+
+      path.push(
+        between(between(from, control, t), between(control, end, t), t)
+      );
+    }
+
+    start = end;
+  }
+
+  return path;
+};
+
+/** How far a point is from a path. */
+const offPath = (point: Point, path: readonly Point[]): number =>
+  Math.min(
+    ...path
+      .slice(1)
+      .map((b, index) => distanceToSegment(point, path[index] ?? b, b))
+  );
+
+/** The furthest any of the marks, as pen strokes drawn, strays from the path. */
+const furthestOff = (marks: readonly Mark[], path: readonly Point[]): number =>
+  Math.max(
+    ...marks.flatMap((mark) =>
+      mark.kind === "pen"
+        ? drawn(mark.points, 8).map((point) => offPath(point, path))
+        : [Number.POSITIVE_INFINITY]
+    )
+  );
 
 /** How many marks a saved scene file of these holds, read back as a save would; null when it fails to read. */
 const saved = (marks: readonly Mark[]) =>
@@ -128,7 +190,6 @@ describe(cutMark, () => {
           kind: "pen",
           points: [
             [0, 0],
-            [50, 0],
             [94, 0],
           ],
         },
@@ -136,6 +197,67 @@ describe(cutMark, () => {
       "red",
       2,
     ]);
+  });
+
+  it("cuts a pen stroke where its ink is drawn, smoothed, not along the straight lines between its points", () => {
+    // Drawn, it curves from (0, 0) through (37.5, 12.5) to (50, 50), well inside its corner at (50, 0).
+    const corner = pen([
+      [0, 0],
+      [50, 0],
+      [50, 100],
+    ]);
+
+    const pieces = cutMark(corner, at(37.5, 12.5, 4)) ?? [];
+
+    expect([
+      pieces.map((piece) => piece.kind),
+      cutMark(corner, at(50, 0, 4)),
+      // Each piece ends where the curve leaves the tip, 5 from its middle.
+      pieces.map(
+        (piece) =>
+          piece.kind === "pen" &&
+          [piece.points[0], piece.points.at(-1)].map(
+            (end) =>
+              end !== undefined &&
+              Math.round(Math.hypot(end.x - 37.5, end.y - 12.5) * 100) / 100
+          )
+      ),
+    ]).toStrictEqual([
+      ["pen", "pen"],
+      null,
+      [
+        [39.53, 5],
+        [5, 88.39],
+      ],
+    ]);
+  });
+
+  it("keeps what is left of a cut pen stroke drawn as it was, however often it is cut again", () => {
+    const wave = pen([
+      [0, 0],
+      [40, 60],
+      [90, -20],
+      [140, 70],
+      [200, 0],
+      [260, 40],
+    ]);
+
+    const curve = drawn(wave.points, 256);
+    const middle = curve[400] ?? { x: 0, y: 0 };
+    const once = cutMark(wave, at(middle.x, middle.y, 6)) ?? [];
+    let marks: readonly Mark[] = once;
+
+    // Nibbled back from its end, a little at a time, as a slow drag along it does.
+    for (const tip of curve.slice(900).toReversed()) {
+      marks = cutMarks(marks, at(tip.x, tip.y, 3));
+    }
+
+    expect([
+      once.length,
+      furthestOff(once, curve) < 0.11,
+      marks.length,
+      furthestOff(marks, curve) < 0.11,
+    ]).toStrictEqual([2, true, 2, true]);
   });
 
   it("takes a pen stroke the tip covers whole, and a dot under it", () => {
@@ -421,6 +543,36 @@ describe(cutMarks, () => {
       allowed.length,
       saved(allowed),
     ]).toStrictEqual([true, MARKS_MAX, roomy.length + 1, MARKS_MAX]);
+  });
+
+  it("refuses a cut that would leave a pen stroke with more points than a save may hold", () => {
+    // A zigzag is drawn as curves, and a cut keeps each as several straight steps.
+    const zigzag = pen(
+      Array.from(
+        { length: POINTS_MAX * 0.7 },
+        (_, index): readonly [number, number] => [
+          index,
+          index % 2 === 0 ? 0 : 3,
+        ]
+      )
+    );
+
+    const short = pen(
+      Array.from({ length: 100 }, (_, index): readonly [number, number] => [
+        index,
+        index % 2 === 0 ? 0 : 3,
+      ])
+    );
+
+    const refused = cutMarks([zigzag], at(0, 0));
+    const allowed = cutMarks([short], at(0, 0));
+
+    expect([
+      refused[0] === zigzag,
+      saved(refused),
+      allowed[0] === short,
+      saved(allowed),
+    ]).toStrictEqual([true, 1, false, 1]);
   });
 
   it("never makes a piece with more points than its stroke, nor a point outside it", () => {

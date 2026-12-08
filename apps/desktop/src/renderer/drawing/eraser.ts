@@ -1,11 +1,11 @@
 /**
  * The Eraser's Pixel mode: it cuts away the parts of marks under its round
  * tip, swept along the drag, and keeps the rest as marks of their own. It
- * stays geometric: a cut pen stroke or line becomes shorter pieces, a cut
- * box or ellipse becomes its outline as pen strokes, and text and pins are
- * never cut, since half a word is unreadable.
+ * stays geometric: a cut line becomes shorter lines, a cut pen stroke, box
+ * or ellipse becomes pen strokes along what is left of its ink, and text
+ * and pins are never cut, since half a word is unreadable.
  */
-import { MARKS_MAX } from "@shared/drawing-scene";
+import { MARKS_MAX, POINTS_MAX } from "@shared/drawing-scene";
 
 import { distanceBetween, distanceToSegment } from "./selection";
 import { arrowhead, RECT_RADIUS } from "./sketch";
@@ -49,8 +49,11 @@ export interface Sweep {
 /** Spans of a cut shorter than this, in drawing units, are grazes and cut nothing. */
 const GRAZE = 1e-6;
 
-/** How far a sampled ellipse may stray from the true one, in drawing units. */
-const ELLIPSE_TOLERANCE = 0.1;
+/** How far a curve taken as straight steps may stray from the true one, in drawing units. */
+const CURVE_TOLERANCE = 0.1;
+
+/** Two stretches of a path whose directions differ by less than this, as a sine, run straight on. */
+const STRAIGHT = 1e-9;
 
 const ELLIPSE_MIN_STEPS = 24;
 
@@ -276,6 +279,84 @@ const cutPath = (
   return closed ? joinSeam(path, pieces) : pieces;
 };
 
+/** Adds a point to a path. The point before it goes when the path runs straight on through it, so a straight stretch stays two points however it was stepped. */
+const extend = (path: Point[], point: Point): void => {
+  const a = path.at(-2);
+  const b = path.at(-1);
+
+  if (a !== undefined && b !== undefined) {
+    const ab = { x: b.x - a.x, y: b.y - a.y };
+    const bc = { x: point.x - b.x, y: point.y - b.y };
+
+    const straight =
+      Math.abs(ab.x * bc.y - ab.y * bc.x) <=
+        STRAIGHT * Math.hypot(ab.x, ab.y) * Math.hypot(bc.x, bc.y) &&
+      ab.x * bc.x + ab.y * bc.y >= 0;
+
+    if (straight) {
+      path.pop();
+    }
+  }
+
+  path.push(point);
+};
+
+/**
+ * A pen stroke's ink, as the page draws it (render.ts): from its first
+ * point, a curve through each point to the middle of the next two, and
+ * straight to its last. Each curve is taken in steps fine enough to stray at
+ * most CURVE_TOLERANCE from it. A point given twice is a corner the page
+ * draws straight to and from, so the path of a stroke made by `cornered` is
+ * the path it was made from.
+ */
+const penPath = (points: readonly Point[]): readonly Point[] => {
+  const [first, ...rest] = points;
+
+  if (first === undefined) {
+    return [];
+  }
+
+  const path = [first];
+  let start = first;
+
+  for (const [index, control] of rest.entries()) {
+    const next = rest[index + 1];
+    const end = next === undefined ? control : lerp(control, next, 0.5);
+
+    // A curve whose middle point is one of its ends is a straight line.
+    const curved =
+      (control.x !== start.x || control.y !== start.y) &&
+      (control.x !== end.x || control.y !== end.y);
+
+    // A curve strays from n even steps by a quarter of its bend over n².
+    const bend = Math.hypot(
+      start.x - 2 * control.x + end.x,
+      start.y - 2 * control.y + end.y
+    );
+
+    const steps = curved
+      ? Math.max(1, Math.ceil(Math.sqrt(bend / (4 * CURVE_TOLERANCE))))
+      : 1;
+
+    for (let step = 1; step < steps; step += 1) {
+      const t = step / steps;
+
+      extend(path, lerp(lerp(start, control, t), lerp(control, end, t), t));
+    }
+
+    extend(path, end);
+    start = end;
+  }
+
+  return path;
+};
+
+/** A pen stroke's points for a path it is to draw exactly: each point between the ends twice, so the page's smoothing runs straight through it. */
+const cornered = (path: readonly Point[]): readonly Point[] =>
+  path.flatMap((point, index) =>
+    index === 0 || index === path.length - 1 ? [point] : [point, point]
+  );
+
 /** A box's outline, its corners rounded as the page draws them, from the middle of its top edge round and back. */
 const boxOutline = (mark: SegmentMark): readonly Point[] => {
   const left = Math.min(mark.from.x, mark.to.x);
@@ -317,7 +398,7 @@ const boxOutline = (mark: SegmentMark): readonly Point[] => {
   );
 };
 
-/** An ellipse's outline, in steps fine enough that it strays at most ELLIPSE_TOLERANCE from the true one. */
+/** An ellipse's outline, in steps fine enough that it strays at most CURVE_TOLERANCE from the true one. */
 const ellipseOutline = (mark: SegmentMark): readonly Point[] => {
   const cx = (mark.from.x + mark.to.x) / 2;
   const cy = (mark.from.y + mark.to.y) / 2;
@@ -329,7 +410,7 @@ const ellipseOutline = (mark: SegmentMark): readonly Point[] => {
     ELLIPSE_MAX_STEPS,
     Math.max(
       ELLIPSE_MIN_STEPS,
-      Math.ceil(Math.PI * Math.sqrt(Math.max(rx, ry) / (2 * ELLIPSE_TOLERANCE)))
+      Math.ceil(Math.PI * Math.sqrt(Math.max(rx, ry) / (2 * CURVE_TOLERANCE)))
     )
   );
 
@@ -428,7 +509,9 @@ const cutArrow = (
  * what is left (nothing, when all of it went). A cut reaches the stroke's
  * centre line within half its width of the tip's edge, so the ink left
  * ends, with its round cap, about at the tip's edge. Every piece stays,
- * however short: its round caps still show outside the tip.
+ * however short: its round caps still show outside the tip. A pen stroke
+ * is cut along its ink as drawn, and its pieces, as a box's or an
+ * ellipse's, are pen strokes that draw exactly what is left of it.
  */
 export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
   if (mark.kind === "pin" || mark.kind === "text") {
@@ -438,9 +521,12 @@ export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
   const radius = sweep.radius + mark.width / 2;
 
   if (mark.kind === "pen") {
-    const pieces = cutPath(mark.points, sweep, radius, false);
+    const pieces = cutPath(penPath(mark.points), sweep, radius, false);
 
-    return pieces?.map((points) => ({ ...mark, points })) ?? null;
+    return (
+      pieces?.map((path): PenMark => ({ ...mark, points: cornered(path) })) ??
+      null
+    );
   }
 
   if (mark.kind === "rect" || mark.kind === "ellipse") {
@@ -450,10 +536,10 @@ export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
     const pieces = cutPath(outline, sweep, radius, true);
 
     return (
-      pieces?.map((points): PenMark => ({
+      pieces?.map((path): PenMark => ({
         color: mark.color,
         kind: "pen",
-        points,
+        points: cornered(path),
         width: mark.width,
       })) ?? null
     );
@@ -478,7 +564,8 @@ export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
  * The marks as the sweep leaves them, each cut mark's pieces in its place,
  * so the stacking and the pins' numbers stay; the same marks when it cut
  * nothing. A cut that would take the drawing past the MARKS_MAX a saved
- * drawing may hold is refused, and that mark stays whole.
+ * drawing may hold, or leave a pen stroke of more than POINTS_MAX points,
+ * is refused, and that mark stays whole.
  */
 export const cutMarks = (
   marks: readonly Mark[],
@@ -491,7 +578,14 @@ export const cutMarks = (
   for (const mark of marks) {
     const pieces = cutMark(mark, sweep);
 
-    if (pieces === null || count - 1 + pieces.length > MARKS_MAX) {
+    const saves =
+      pieces !== null &&
+      count - 1 + pieces.length <= MARKS_MAX &&
+      pieces.every(
+        (piece) => piece.kind !== "pen" || piece.points.length <= POINTS_MAX
+      );
+
+    if (pieces === null || !saves) {
       next.push(mark);
       continue;
     }
