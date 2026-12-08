@@ -26,6 +26,104 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
+          ? "Press ⌘K, or choose Command Palette in the shelf’s ⋯ menu, to find any item or action and run it from the keyboard."
+          : "Press Ctrl+K, or choose Command Palette in the shelf’s ⋯ menu, to find any item or action and run it from the keyboard.",
+        title: "Command palette",
+      },
+      {
+        kind: "feature",
+        text: "Checked items fold under a Done row at the end of their section; click it to show them. Checking items off offers Undo.",
+        title: "Done items fold away",
+      },
+      {
+        kind: "feature",
+        text: "Once you drag the shelf, it opens there at the same size, whichever window is in front. Choose Snap Back Beside Window in the shelf’s ⋯ menu to dock it again.",
+        title: "Shelf stays where you put it",
+      },
+      {
+        kind: "feature",
+        text: "Checklist lines such as “- [ ] Pack” in a new note, in Quick Capture or the shelf’s note field, are saved as Next Steps. Turn on Keep bullets in the note to keep plain bullets as text.",
+        title: "Checklists become Next Steps",
+      },
+      {
+        kind: "feature",
+        text: "Quick Capture shows the window you came from even with nothing selected, and saves your note with it. Click ✕ on it to save without.",
+        title: "Quick Capture keeps the source",
+      },
+      {
+        kind: "feature",
+        text: mac
+          ? "Choose Link Window… in Quick Capture’s + menu, or press ⇧⌘L, to link the window in front or others to your note while Quick Capture stays open."
+          : "Choose Link Window… in Quick Capture’s + menu, or press Ctrl+Shift+L, to link the window in front or others to your note. Reopen brings a linked window to the front, or opens its page or shows its file in File Explorer, and New Window Link… is in the shelf’s ⋯ menu.",
+        title: "Link windows from Quick Capture",
+      },
+      {
+        kind: "feature",
+        text: "Type #feedback in the note field or Quick Capture and choose Add as Feedback to keep a note for the Inset team. Send Feedback… opens a form with your notes, and nothing is sent before that. A change you asked for shows “You asked for this”.",
+        title: "Send feedback",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Double-click an item or press Return to open its Details, where you edit its words."
+          : "Double-click an item or press Enter to open its Details, where you edit its words.",
+        title: "Open Details directly",
+      },
+      {
+        kind: "improvement",
+        text: mac
+          ? "Minimize the shelf with ⌘M like any other window. It no longer floats above other windows unless you turn on Float on Top in its ⋯ menu or the Window menu."
+          : "The shelf has its own taskbar button and can be minimized like any other window. It no longer floats above other windows unless you turn on Float on Top in its ⋯ menu.",
+        title: "A normal window",
+      },
+      {
+        kind: "improvement",
+        text: "An item’s menu groups Copy, Copy with Details, Copy with Link and Copy Source under one Copy entry. Their shortcuts work as before.",
+        title: "One Copy entry",
+      },
+      {
+        kind: "improvement",
+        text: "Menus show your keys beside more entries, such as Check Off, Edit and the sections next to the current one in Move to.",
+        title: "More shortcuts in menus",
+      },
+      {
+        kind: "improvement",
+        text: "First-run setup lets you choose your capture keys, try them in a practice field, and turn on Open at Login. Open at Login in Settings shows whether the app will really open when you sign in.",
+        title: "More choices in setup",
+      },
+      {
+        kind: "improvement",
+        text: "What’s new lists every release since your last update as one list of titles. Click a title to read about that change.",
+        title: "Shorter What’s new",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "shelf-menu",
+        id: "command-palette",
+        text: "Open Command Palette here to find any item or action and run it.",
+        title: "Command palette",
+      },
+      {
+        anchor: "shelf-list",
+        id: "done-row",
+        text: "Checked items fold under a Done row at the end of each section. Click it to show them.",
+        title: "Done items fold away",
+      },
+      {
+        anchor: "composer",
+        id: "add-feedback",
+        text: "Type #feedback here to keep a note for the Inset team. Nothing is sent until you choose Send Feedback….",
+        title: "Send feedback",
+      },
+    ],
+    version: "0.6.0",
+  },
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: mac
           ? "Tap Shift twice in another app to open Quick Capture with your selected text, or start from a blank note. Add a description, next steps or a due date, then press Return to save. Select files in Finder and tap Shift twice to save them directly."
           : "Tap Shift twice in another app to open Quick Capture with your selected text, or start from a blank note. Add a description, next steps or a due date, then press Enter to save. Select files in File Explorer and tap Shift twice to save them directly.",
         title: "Quick Capture window",
