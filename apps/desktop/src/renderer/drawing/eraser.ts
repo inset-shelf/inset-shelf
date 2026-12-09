@@ -9,6 +9,7 @@ import { MARKS_MAX, POINTS_MAX } from "@shared/drawing-scene";
 
 import {
   boxBetween,
+  clipProbe,
   distanceBetween,
   distanceToSegment,
   grow,
@@ -16,6 +17,7 @@ import {
 import { apart, arrowhead, inkBounds, RECT_RADIUS } from "./sketch";
 import type {
   Arrowhead,
+  Bounds,
   Mark,
   PenMark,
   Point,
@@ -711,15 +713,26 @@ export const startCut = (
   radius,
 });
 
-/** The cut dragged on through `points`, from one sample to the next. */
+/**
+ * The cut dragged on through `points`, from one sample to the next. The
+ * tip cuts only on its way through `page`, the part of the drawing the
+ * page shows: a drag may leave the page, and what is past its edge is not
+ * seen.
+ */
 export const cutAlong = (
   gesture: CutGesture,
-  points: readonly Point[]
+  points: readonly Point[],
+  page: Bounds
 ): CutGesture => {
   let { at, marks } = gesture;
 
   for (const to of points) {
-    marks = cutMarks(marks, { from: at, radius: gesture.radius, to });
+    const shown = clipProbe({ from: at, to }, page);
+
+    if (shown !== null) {
+      marks = cutMarks(marks, { ...shown, radius: gesture.radius });
+    }
+
     at = to;
   }
 

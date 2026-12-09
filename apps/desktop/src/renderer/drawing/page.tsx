@@ -684,18 +684,21 @@ export const Page = ({
     }
   }, [onLayout, base.origin.x, base.origin.y, base.scale, canvasSize]);
 
-  /** A pointer position as a point of the drawing, within what a saved drawing can hold: what it picks, moves and resizes. */
-  const drawingPoint = (
-    event: { readonly clientX: number; readonly clientY: number },
-    box: DOMRect
-  ): Point => {
-    const point = toDrawing(view, pagePoint(event, box));
+  /** A point of the page as a point of the drawing, within what a saved drawing can hold. */
+  const inDrawing = (at: Point): Point => {
+    const point = toDrawing(view, at);
 
     return {
       x: clamp(point.x, -COORDINATE_MAX, COORDINATE_MAX),
       y: clamp(point.y, -COORDINATE_MAX, COORDINATE_MAX),
     };
   };
+
+  /** A pointer position as a point of the drawing, kept on the page: what it picks, moves and resizes. */
+  const drawingPoint = (
+    event: { readonly clientX: number; readonly clientY: number },
+    box: DOMRect
+  ): Point => inDrawing(pagePoint(event, box));
 
   /** On an image, only a point on it starts a new mark, words or a pin; a click off it adds nothing. */
   const startsHere = (point: Point): boolean =>
@@ -1207,14 +1210,20 @@ export const Page = ({
 
     // Every sample, from the last one, past the image's edge too: a fast drag still meets a thin line between them.
     if (current.kind === "erase" || current.kind === "cut") {
+      // Where the pointer is, off the page too: kept on the page, a drag past its edge would erase along that edge, away from the ring. Out there it erases nothing.
       const samples = coalesced(event).map((sample) =>
-        drawingPoint(sample, box)
+        inDrawing(onCanvas(sample, box))
+      );
+
+      const shown = boxBetween(
+        inDrawing({ x: 0, y: 0 }),
+        inDrawing({ x: box.width, y: box.height })
       );
 
       follow(
         current.kind === "cut"
-          ? cutAlong(current, samples)
-          : eraseAlong(marks, current, samples, eraserReach, measureText)
+          ? cutAlong(current, samples, shown)
+          : eraseAlong(marks, current, samples, shown, eraserReach, measureText)
       );
 
       return;

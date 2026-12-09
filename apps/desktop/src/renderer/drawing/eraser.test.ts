@@ -21,6 +21,9 @@ import type { Mark, PenMark, Point, SegmentMark, TextMark } from "./sketch";
 const measure = (text: string, size: number): number =>
   (text.length * size) / 2;
 
+/** All of the drawing, for a drag the page shows whole. */
+const EVERYWHERE = { height: 2e6, width: 2e6, x: -1e6, y: -1e6 };
+
 /** A click of the tip at a point. */
 const at = (x: number, y: number, radius = 5): Sweep => ({
   from: { x, y },
@@ -660,10 +663,14 @@ describe("the Pixel eraser's drag", () => {
   it("shows the cut live, and letting go makes it one step", () => {
     const start = startCut(marks, { x: 100, y: -20 }, 4);
 
-    const dragged = cutAlong(start, [
-      { x: 100, y: 100 },
-      { x: 100, y: 220 },
-    ]);
+    const dragged = cutAlong(
+      start,
+      [
+        { x: 100, y: 100 },
+        { x: 100, y: 220 },
+      ],
+      EVERYWHERE
+    );
 
     const shown = gestureMarks(marks, NOTHING, dragged, measure);
     const released = releaseGesture(marks, NOTHING, dragged, measure);
@@ -682,13 +689,17 @@ describe("the Pixel eraser's drag", () => {
   });
 
   it("makes no step for a drag that cut nothing, and drops its cut when an Undo under it changed the marks", () => {
-    const nothing = cutAlong(startCut(marks, { x: 300, y: 300 }, 4), [
-      { x: 320, y: 320 },
-    ]);
+    const nothing = cutAlong(
+      startCut(marks, { x: 300, y: 300 }, 4),
+      [{ x: 320, y: 320 }],
+      EVERYWHERE
+    );
 
-    const cut = cutAlong(startCut(marks, { x: 100, y: -20 }, 4), [
-      { x: 100, y: 20 },
-    ]);
+    const cut = cutAlong(
+      startCut(marks, { x: 100, y: -20 }, 4),
+      [{ x: 100, y: 20 }],
+      EVERYWHERE
+    );
 
     const undone = [stroke];
 
@@ -699,13 +710,41 @@ describe("the Pixel eraser's drag", () => {
     ]).toStrictEqual([true, true, true]);
   });
 
+  it("cuts nothing off the page: a drag out past its edge and along it leaves the marks by the edge, and cuts again on its way back in", () => {
+    const page = { height: 300, width: 300, x: 0, y: 0 };
+    const edge = segment("line", [0, 2], [200, 2]);
+    const start = startCut([edge], { x: 250, y: 50 }, 4);
+
+    // Out past the top at x 250, beside the line, along the outside over it, and back in at x 100.
+    const out = cutAlong(start, [{ x: 250, y: -70 }], page);
+    const outside = cutAlong(out, [{ x: 100, y: -70 }], page);
+    const back = cutAlong(outside, [{ x: 100, y: 50 }], page);
+
+    expect([
+      outside.marks === start.marks,
+      outside.at,
+      piecesOf(back.marks),
+    ]).toStrictEqual([
+      true,
+      { x: 100, y: -70 },
+      [
+        { from: [0, 2], kind: "line", to: [95, 2] },
+        { from: [105, 2], kind: "line", to: [200, 2] },
+      ],
+    ]);
+  });
+
   it("never cuts again at a cut's end while the pointer rests there", () => {
     const start = startCut(marks, { x: 100, y: 0 }, 4);
 
-    const rested = cutAlong(start, [
-      { x: 100, y: 0 },
-      { x: 100, y: 0 },
-    ]);
+    const rested = cutAlong(
+      start,
+      [
+        { x: 100, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      EVERYWHERE
+    );
 
     expect([start.marks === marks, rested.marks === start.marks]).toStrictEqual(
       [false, true]

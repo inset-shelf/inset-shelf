@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { pinsOf } from "./pins";
 import {
+  clipProbe,
   draftEdit,
   duplicateMarks,
   eraseAlong,
@@ -36,6 +37,9 @@ const measure = (text: string, size: number): number =>
   (text.length * size) / 2;
 
 const REACH: Reach = { pinHeadY: -13, pinRadius: 9, tolerance: 6 };
+
+/** All of the drawing, for a drag the page shows whole. */
+const EVERYWHERE = { height: 2e6, width: 2e6, x: -1e6, y: -1e6 };
 
 const box: SegmentMark = {
   color: "ink",
@@ -210,6 +214,41 @@ describe(marksAlong, () => {
   });
 });
 
+describe(clipProbe, () => {
+  const page = { height: 100, width: 200, x: 0, y: 0 };
+
+  const clipped = (
+    from: readonly [number, number],
+    to: readonly [number, number]
+  ) =>
+    clipProbe(
+      { from: { x: from[0], y: from[1] }, to: { x: to[0], y: to[1] } },
+      page
+    );
+
+  it("keeps the part of a stretch in the box, its edges included, and nothing of one that misses it", () => {
+    expect([
+      clipped([50, 50], [150, 60]),
+      clipped([50, 50], [50, -50]),
+      clipped([-100, 50], [300, 50]),
+      clipped([0, 0], [200, 0]),
+      clipped([-70, 20], [-70, 80]),
+      clipped([-10, 50], [50, -10]),
+      clipped([-10, 5], [5, -10]),
+      clipped([250, 50], [250, 50]),
+    ]).toStrictEqual([
+      { from: { x: 50, y: 50 }, to: { x: 150, y: 60 } },
+      { from: { x: 50, y: 50 }, to: { x: 50, y: 0 } },
+      { from: { x: 0, y: 50 }, to: { x: 200, y: 50 } },
+      { from: { x: 0, y: 0 }, to: { x: 200, y: 0 } },
+      null,
+      { from: { x: 0, y: 40 }, to: { x: 40, y: 0 } },
+      null,
+      null,
+    ]);
+  });
+});
+
 describe("a long stroke far from the pointer", () => {
   it("is ruled out by its box, for a click and for a drag, without a walk of its points", () => {
     const long: PenMark = {
@@ -268,6 +307,7 @@ describe("the Eraser", () => {
         marks,
         start,
         points.map(([x, y]) => ({ x, y })),
+        EVERYWHERE,
         REACH,
         measure
       );
@@ -304,6 +344,7 @@ describe("the Eraser", () => {
         { x: 50, y: 350 },
         { x: 150, y: 130 },
       ],
+      EVERYWHERE,
       REACH,
       measure
     );
@@ -313,6 +354,39 @@ describe("the Eraser", () => {
       [...dragged.erased].map(summary),
       dragged.at,
     ]).toStrictEqual([0, ["line", "rect"], { x: 150, y: 130 }]);
+  });
+
+  it("takes nothing off the page: a drag out past its edge and along it leaves the marks by the edge, and takes them on its way back in", () => {
+    const page = { height: 400, width: 400, x: 0, y: 0 };
+
+    const edge: SegmentMark = {
+      ...line,
+      from: { x: 0, y: 2 },
+      to: { x: 400, y: 2 },
+    };
+
+    const start = startErase(
+      [edge, box],
+      { x: 300, y: 300 },
+      2,
+      REACH,
+      measure
+    );
+
+    const drag = (gesture: EraseGesture, x: number, y: number) =>
+      eraseAlong([edge, box], gesture, [{ x, y }], page, REACH, measure);
+
+    // Out past the right edge, up along the outside past the top, along that, and back in at x 250.
+    const out = drag(drag(start, 470, 300), 470, -70);
+    const outside = drag(out, 250, -70);
+    const back = drag(outside, 250, 200);
+
+    expect([
+      out.erased.size,
+      outside.erased.size,
+      outside.at,
+      [...back.erased].map(summary),
+    ]).toStrictEqual([0, 0, { x: 250, y: -70 }, ["line"]]);
   });
 
   it("only fades what it passes while held, and removes it all on release as one step, the later pins renumbered", () => {

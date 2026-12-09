@@ -28476,6 +28476,49 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // A Pixel drag that leaves the page erases nothing along its edge: out past the top and along it, the line just inside that edge stays.
+    act: async (page) => {
+      await page.keyboard.press("e");
+
+      const start = await onCanvas(page, 150, 60);
+      const out = await onCanvas(page, 150, -20);
+      const along = await onCanvas(page, 500, -20);
+
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(out.x, out.y, { steps: 4 });
+      await page.mouse.move(along.x, along.y, { steps: 8 });
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 0, 10);
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return edge.run > 0 && undo
+        ? null
+        : `a drag along the outside of the page's top edge must erase nothing: the line by the edge shows ${JSON.stringify(edge)}, Undo ${undo ? "off" : "on"}`;
+    },
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "ink",
+            from: { x: 200, y: 4 },
+            kind: "line",
+            to: { x: 440, y: 4 },
+            width: 3,
+          },
+        ],
+      },
+    },
+    name: "drawing-eraser-off-page",
+    page: "drawing",
+  },
+  {
     // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
     act: async (page) => {
       await page.keyboard.press("e");

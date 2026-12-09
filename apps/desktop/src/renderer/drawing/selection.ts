@@ -140,6 +140,49 @@ export interface Probe {
 
 const pointProbe = (point: Point): Probe => ({ from: point, to: point });
 
+/** The part of a stretch that lies in a box, its edges included; null when none of it does. */
+export const clipProbe = (probe: Probe, box: Bounds): Probe | null => {
+  const dx = probe.to.x - probe.from.x;
+  const dy = probe.to.y - probe.from.y;
+  // The stretch from `enter` to `leave` of its length is inside, as far as the sides looked at so far go.
+  let enter = 0;
+  let leave = 1;
+
+  for (const [start, step, low, high] of [
+    [probe.from.x, dx, box.x, box.x + box.width],
+    [probe.from.y, dy, box.y, box.y + box.height],
+  ] as const) {
+    if (step === 0) {
+      if (start < low || start > high) {
+        return null;
+      }
+    } else {
+      enter = Math.max(
+        enter,
+        Math.min((low - start) / step, (high - start) / step)
+      );
+      leave = Math.min(
+        leave,
+        Math.max((low - start) / step, (high - start) / step)
+      );
+    }
+  }
+
+  if (enter > leave) {
+    return null;
+  }
+
+  const at = (t: number): Point => ({
+    x: probe.from.x + dx * t,
+    y: probe.from.y + dy * t,
+  });
+
+  return {
+    from: enter === 0 ? probe.from : at(enter),
+    to: leave === 1 ? probe.to : at(leave),
+  };
+};
+
 /** The box two corners span, whichever way they were dragged. */
 export const boxBetween = (a: Point, b: Point): Bounds => ({
   height: Math.abs(b.y - a.y),
@@ -1163,12 +1206,15 @@ export const startErase = (
  * The Eraser dragged on through `points`: every mark the path passes, from
  * one sample to the next, is taken too. A pointer that has not left where
  * it was pressed is still a click, whatever else it reports, as a pen's
- * pressure: it takes nothing more.
+ * pressure: it takes nothing more. Nor does the path outside `page`, the
+ * part of the drawing the page shows: a drag may leave the page, and what
+ * is past its edge is not seen.
  */
 export const eraseAlong = (
   marks: readonly Mark[],
   gesture: EraseGesture,
   points: readonly Point[],
+  page: Bounds,
   reach: Reach,
   measure: MeasureText
 ): EraseGesture => {
@@ -1183,7 +1229,11 @@ export const eraseAlong = (
 
     slack = null;
 
-    for (const mark of marksAlong(marks, { from, to }, reach, measure)) {
+    const shown = clipProbe({ from, to }, page);
+
+    for (const mark of shown === null
+      ? []
+      : marksAlong(marks, shown, reach, measure)) {
       erased.add(mark);
     }
 
