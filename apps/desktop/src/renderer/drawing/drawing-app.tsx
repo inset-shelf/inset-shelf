@@ -1106,80 +1106,84 @@ const Editor = ({
         </div>
       )}
       <div className="relative flex min-h-0 flex-1" ref={areaRef}>
-<div className="relative min-w-0 flex-1">
-        <section
-          aria-label="Pins"
-          className="absolute inset-0 outline-none"
-          ref={pageRef}
-          tabIndex={-1}
-        >
-          <Page
-            camera={camera}
-            color={color}
-            dark={dark}
-            eraser={eraser}
-            gesture={gesture}
-            // Space under a held gesture waits too: a drag pans once the gesture is let go.
-            hand={hand && !holding}
-            image={pageImage(image)}
-            locked={locked}
-            marks={shown}
-            onAddPin={addPin}
-            onCamera={steer}
-            onCloseText={(keep, blurred) => {
-              closeText(keep, blurred);
-            }}
-            onGesture={setGesture}
-            onLayout={onLayout}
-            onOpenText={openText}
-            onRelease={release}
-            onSelect={select}
-            onSubmitText={() => {
-              void save(false, closeText(true).present);
-            }}
-            onTypeText={(value) => {
-              if (text !== null) {
-                setText({ ...text, value });
-              }
-            }}
-            pointerRef={pointerRef}
-            selection={shownSelection}
-            size={size}
-            stroke={stroke}
-            text={text}
-            tool={tool}
-          />
-        </section>
-        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
-        <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-          <PagePill
-            hint={tool === "pin" ? pinHint(selectedPin, pins.length, captions) : null}
-            notice={pageNotice(quitting, refused !== null)}
-          />
-          <div
-            className={cn(
-              "pointer-events-auto",
-              zoomBesideToolbar
-                ? "fixed bottom-3 left-3"
-                : "col-start-3 justify-self-end"
-            )}
+        <div className="relative min-w-0 flex-1">
+          <section
+            aria-label="Pins"
+            className="absolute inset-0 outline-none"
+            ref={pageRef}
+            tabIndex={-1}
           >
-            <ZoomControl
-              onReset={() => {
-                steer((now) => resetZoom(now, middle));
+            <Page
+              camera={camera}
+              color={color}
+              dark={dark}
+              eraser={eraser}
+              gesture={gesture}
+              // Space under a held gesture waits too: a drag pans once the gesture is let go.
+              hand={hand && !holding}
+              image={pageImage(image)}
+              locked={locked}
+              marks={shown}
+              onAddPin={addPin}
+              onCamera={steer}
+              onCloseText={(keep, blurred) => {
+                closeText(keep, blurred);
               }}
-              onZoomIn={() => {
-                zoomBy(ZOOM_STEP);
+              onGesture={setGesture}
+              onLayout={onLayout}
+              onOpenText={openText}
+              onRelease={release}
+              onSelect={select}
+              onSubmitText={() => {
+                void save(false, closeText(true).present);
               }}
-              onZoomOut={() => {
-                zoomBy(1 / ZOOM_STEP);
+              onTypeText={(value) => {
+                if (text !== null) {
+                  setText({ ...text, value });
+                }
               }}
-              percent={Math.round(view.scale * 100)}
-              tipSide={zoomBesideToolbar ? "top" : "bottom"}
+              pointerRef={pointerRef}
+              selection={shownSelection}
+              size={size}
+              stroke={stroke}
+              text={text}
+              tool={tool}
             />
+          </section>
+          {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+            <PagePill
+              hint={
+                tool === "pin"
+                  ? pinHint(selectedPin, pins.length, captions)
+                  : null
+              }
+              notice={pageNotice(quitting, refused !== null)}
+            />
+            <div
+              className={cn(
+                "pointer-events-auto",
+                zoomBesideToolbar
+                  ? "fixed bottom-3 left-3"
+                  : "col-start-3 justify-self-end"
+              )}
+            >
+              <ZoomControl
+                onReset={() => {
+                  steer((now) => resetZoom(now, middle));
+                }}
+                onZoomIn={() => {
+                  zoomBy(ZOOM_STEP);
+                }}
+                onZoomOut={() => {
+                  zoomBy(1 / ZOOM_STEP);
+                }}
+                percent={Math.round(view.scale * 100)}
+                tipSide={zoomBesideToolbar ? "top" : "bottom"}
+              />
+            </div>
           </div>
         </div>
-</div>
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
           <Toolbar
             canClear={marks.length > 0}
