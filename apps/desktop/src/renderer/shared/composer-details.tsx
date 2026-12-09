@@ -78,7 +78,7 @@ const Row = ({
   <section aria-label={title} className="flex items-start gap-1.5">
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="text-muted-foreground mt-1.5 flex shrink-0">
+        <span className="text-muted-foreground flex h-8 shrink-0 items-center">
           <HugeiconsIcon aria-hidden="true" icon={icon} size={14} />
         </span>
       </TooltipTrigger>
@@ -88,7 +88,8 @@ const Row = ({
     <IconTip label={`Remove ${label}`}>
       <Button
         aria-label={`Remove ${label}`}
-        className="shrink-0"
+        // As tall as a one-line field, so it sits on the field's first line as the icon does.
+        className="h-8 shrink-0"
         onClick={onRemove}
         size="icon-xs"
         type="button"
@@ -254,7 +255,7 @@ export const ComposerDetails = ({
               <li key={step.id}>
                 <input
                   aria-label={`Step ${String(index + 1)}`}
-                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-7 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
+                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
                   maxLength={STEP_TEXT_MAX}
                   onChange={(event) => {
                     changeStep(step.id, event.target.value);
@@ -289,7 +290,7 @@ export const ComposerDetails = ({
           }}
         >
           {/* As details show Due: the button as wide as its words. */}
-          <div className="flex min-h-7 items-center">
+          <div className="flex min-h-8 items-center">
             <DueMenu
               due={due.value}
               keys={dueKeys}

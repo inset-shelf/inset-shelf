@@ -13859,6 +13859,56 @@ const buttonsIn = async (page: Page, scope: string) =>
     )
   );
 
+/**
+ * Each detail row's icon and its ✕ sit on its field's first line: centred against a one-line
+ * field, within a pixel.
+ */
+const detailRowsCentred = async (page: Page): Promise<string | null> =>
+  await page.evaluate(() => {
+    const rows = [
+      ...document.querySelectorAll(
+        "section[aria-label=Description], section[aria-label='Next Steps'], section[aria-label=Due]"
+      ),
+    ];
+
+    if (rows.length === 0) {
+      return "no detail rows to measure";
+    }
+
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+    const middleOf = (box: DOMRect): number => box.top + box.height / 2;
+
+    for (const row of rows) {
+      const [icon] = row.children;
+      const remove = row.lastElementChild;
+
+      const field = row.querySelector(
+        "textarea, input, button[aria-label$='due date'], button[aria-label^='Set due']"
+      );
+
+      if (icon === undefined || remove === null || field === null) {
+        return `${row.getAttribute("aria-label")} has no icon, field or ✕`;
+      }
+
+      const box = field.getBoundingClientRect();
+      // A field of several lines: its first line, as tall as a one-line field.
+      const line = box.height > 40 ? box.top + 16 : middleOf(box);
+
+      for (const [name, part] of [
+        ["icon", icon],
+        ["✕", remove],
+      ] as const) {
+        const off = middleOf(part.getBoundingClientRect()) - line;
+
+        if (Math.abs(off) > 1) {
+          return `${row.getAttribute("aria-label")}'s ${name} sits ${off.toFixed(1)} px off its field's line`;
+        }
+      }
+    }
+
+    return null;
+  });
+
 /** On the card with details: the note field and the details don't overlap, and the field with the keyboard shows whole in the pane. */
 const cardDetailsLaidOut = async (page: Page): Promise<string | null> =>
   await page.evaluate(() => {
@@ -14039,7 +14089,8 @@ const CARD_FILLED = {
     await page.keyboard.type("Only with a fresh account");
   },
   check: async (page) => {
-    const laid = await cardDetailsLaidOut(page);
+    const laid =
+      (await cardDetailsLaidOut(page)) ?? (await detailRowsCentred(page));
 
     if (laid !== null) {
       return laid;
@@ -14378,8 +14429,9 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Filled in: the panel with a note, a due date, next steps and a description, each under its label as Details show it.
-    check: captureRules("dialog"),
+    // Filled in: the panel with a note, a due date, next steps and a description, each compact, its icon and ✕ on the field's line.
+    check: async (page) =>
+      (await detailRowsCentred(page)) ?? (await captureRules("dialog")(page)),
     data: {
       view: capturedView({
         draft: {
