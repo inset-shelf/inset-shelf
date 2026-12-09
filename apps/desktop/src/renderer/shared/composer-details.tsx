@@ -133,10 +133,11 @@ export const ComposerDetails = ({
     if (next.field === "description") {
       focusInView(descriptionRef.current);
     } else if (next.field === "steps") {
-      const first = steps?.[0];
+      // The step Next Steps added: the last.
+      const last = steps?.at(-1);
 
-      if (first !== undefined) {
-        focusInView(stepRefs.current.get(first.id));
+      if (last !== undefined) {
+        focusInView(stepRefs.current.get(last.id));
       }
     }
   });
@@ -172,6 +173,60 @@ export const ComposerDetails = ({
     onStepsChange(
       (steps ?? []).map((step) => (step.id === id ? { ...step, text } : step))
     );
+  };
+
+  // A step left empty goes, as on the shelf; while a press is down it waits for the release, so what was pressed stays under the pointer.
+  const pressing = useRef(false);
+  const leaving = useRef<string | null>(null);
+
+  const dropEmpty = (id: string): void => {
+    const step = steps?.find((each) => each.id === id);
+
+    if (steps === null || step === undefined || step.text.trim() !== "") {
+      return;
+    }
+
+    const rest = steps.filter((each) => each.id !== id);
+
+    onStepsChange(rest.length === 0 ? null : rest);
+  };
+
+  const released = useEffectEvent((id: string) => {
+    dropEmpty(id);
+  });
+
+  useEffect(() => {
+    const down = (): void => {
+      pressing.current = true;
+    };
+
+    const up = (): void => {
+      pressing.current = false;
+
+      const id = leaving.current;
+
+      leaving.current = null;
+
+      if (id !== null) {
+        released(id);
+      }
+    };
+
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+    };
+  }, []);
+
+  const leaveStep = (id: string): void => {
+    if (pressing.current) {
+      leaving.current = id;
+    } else {
+      dropEmpty(id);
+    }
   };
 
   const stepKey = (event: KeyboardEvent<HTMLInputElement>, index: number) => {
@@ -257,6 +312,9 @@ export const ComposerDetails = ({
                   aria-label={`Step ${String(index + 1)}`}
                   className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
                   maxLength={STEP_TEXT_MAX}
+                  onBlur={() => {
+                    leaveStep(step.id);
+                  }}
                   onChange={(event) => {
                     changeStep(step.id, event.target.value);
                   }}

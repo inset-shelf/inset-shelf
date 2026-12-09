@@ -14118,7 +14118,65 @@ const CARD_FILLED = {
   page: "screenshot",
 } satisfies Omit<Scene, "name">;
 
+/**
+ * Next Steps as the shelf writes them: Return in a step adds the next, the Steps button adds another
+ * while steps show, and an empty step goes on Backspace and on blur.
+ */
+const stepsGrow = async (page: Page): Promise<string | null> => {
+  const steps = page.getByRole("button", { exact: true, name: "Next Steps" });
+
+  const keyed = async () =>
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label")
+    );
+
+  await steps.click();
+  await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+  await page.keyboard.type("First");
+  await page.keyboard.press("Enter");
+
+  if ((await keyed()) !== "Step 2") {
+    return `Return in a step must add the next and move there, not to “${await keyed()}”`;
+  }
+
+  await page.keyboard.type("Second");
+  await steps.click();
+
+  if ((await keyed()) !== "Step 3") {
+    return `the Steps button must add another step while steps show, not focus “${await keyed()}”`;
+  }
+
+  // Empty, it goes on Backspace, back to the step before.
+  await page.keyboard.press("Backspace");
+
+  if (
+    (await page.getByRole("textbox", { name: "Step 3" }).count()) !== 0 ||
+    (await keyed()) !== "Step 2"
+  ) {
+    return "Backspace in an empty step must take it away and go back to the one before";
+  }
+
+  // Empty, it goes on blur as well.
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Step 3" }).waitFor();
+  await page.getByRole("textbox", { name: "Step 1" }).click();
+
+  const left = await page.getByRole("textbox", { name: /^Step /u }).count();
+
+  return left === 2
+    ? null
+    : `an empty step must go once it loses focus (${left} steps left)`;
+};
+
 const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // Next Steps in the panel, as on the shelf.
+    check: stepsGrow,
+    data: { view: capturedView() },
+    height: 620,
+    name: "capture-steps-grow",
+    page: "capture",
+  },
   {
     // At rest: what's captured as the shelf shows it, the note with the keyboard, the shelf's icon buttons.
     check: async (page) => {
@@ -14518,6 +14576,14 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
     name: "screenshot-card-detail-keys",
+    page: "screenshot",
+  },
+  {
+    // Next Steps on the card, as on the shelf.
+    check: stepsGrow,
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    name: "screenshot-card-steps-grow",
     page: "screenshot",
   },
   { ...CARD_FILLED, name: "screenshot-card-filled" },

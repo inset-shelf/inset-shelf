@@ -1,6 +1,7 @@
 import { hasDetails } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import type { DetailField } from "@shared/contracts";
+import { STEPS_MAX } from "@shared/shelf";
 import { useState } from "react";
 
 import type {
@@ -31,6 +32,21 @@ export const seedFrom = (
         ? null
         : steps.map((text) => ({ id: crypto.randomUUID(), text })),
   };
+};
+
+/** Next Steps' button: the first step, or one more after the last, as the shelf adds them; an empty last step is the one to write in. */
+const withNewStep = (
+  current: readonly CaptureStep[] | null
+): readonly CaptureStep[] => {
+  const last = current?.at(-1);
+
+  if (current === null || current.length === 0) {
+    return [{ id: crypto.randomUUID(), text: "" }];
+  }
+
+  return last?.text.trim() === "" || current.length >= STEPS_MAX
+    ? current
+    : [...current, { id: crypto.randomUUID(), text: "" }];
 };
 
 /**
@@ -72,12 +88,12 @@ export const useComposerDetails = (
     setKeepBullets(false);
   };
 
-  // Adds the field, or goes to it when it is there; the details act on the request once rendered.
+  // Adds the field, or goes to it when it is there (Next Steps adds a step), the details acting on the request once rendered.
   const addField = (field: DetailField): void => {
     if (field === "description") {
       setDescription((current) => current ?? "");
     } else if (field === "steps") {
-      setSteps((current) => current ?? [{ id: crypto.randomUUID(), text: "" }]);
+      setSteps((current) => withNewStep(current));
     } else {
       setDue((current) => current ?? { value: null });
       setDueMenuOpen(true);
