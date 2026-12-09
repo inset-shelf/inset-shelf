@@ -103,14 +103,11 @@ describe(capReleaseChanges, () => {
 });
 
 describe(showReleases, () => {
-  const mine = new Map([
-    ["FB-7K3Q9M", "Capture is slow"],
-    ["FB-X2C4VB", "Capture is too slow"],
-  ]);
+  const mine = new Set(["FB-7K3Q9M", "FB-X2C4VB"]);
 
-  const yours = (code: string) => mine.get(code);
+  const yours = (code: string) => mine.has(code);
 
-  it("quotes what this person wrote for a change they asked for", () => {
+  it("marks a change this person asked for", () => {
     const [shown] = showReleases(
       [
         {
@@ -129,7 +126,7 @@ describe(showReleases, () => {
     expect(shown?.changes).toStrictEqual([
       {
         ...change("improvement", "Faster capture"),
-        ask: { by: "you", notes: ["Capture is slow", "Capture is too slow"] },
+        ask: { by: "you" },
       },
     ]);
   });

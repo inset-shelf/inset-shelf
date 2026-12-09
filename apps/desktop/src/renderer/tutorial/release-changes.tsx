@@ -43,20 +43,7 @@ const RequestedByUsers = ({
     </span>
   ) : null;
 
-/** What this person wrote when they asked for a change, quoted. */
-const Notes = ({ change }: { readonly change: ShownReleaseChange }) =>
-  change.ask?.by === "you"
-    ? change.ask.notes.map((note) => (
-        <blockquote
-          className="border-foreground/15 text-muted-foreground mt-1 line-clamp-2 border-l-2 pl-2 font-normal italic"
-          key={note}
-        >
-          “{note}”
-        </blockquote>
-      ))
-    : null;
-
-/** A change as one line: its title, and its text (and notes) under it once opened. */
+/** A change as one line: its title, and its text under it once opened. */
 const Change = ({
   change,
   id,
@@ -97,7 +84,6 @@ const Change = ({
     {open ? (
       <div className="mt-0.5 pl-4" id={id}>
         <p className="text-muted-foreground">{change.text}</p>
-        <Notes change={change} />
       </div>
     ) : null}
   </li>
@@ -200,7 +186,6 @@ const Asked = ({
           >
             <span className="text-foreground font-medium">{change.title}</span>
             <span className="text-muted-foreground"> {change.text}</span>
-            <Notes change={change} />
           </li>
         );
       })}

@@ -29,7 +29,7 @@ export interface AppMenuState {
   readonly update: UpdateState;
   /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
   readonly keys: ShortcutMap;
-  /** "#feedback" notes waiting for Send Feedback…. */
+  /** Notes an earlier version saved with "#feedback", still waiting for Send Feedback…. */
   readonly feedbackCount?: number;
 }
 
