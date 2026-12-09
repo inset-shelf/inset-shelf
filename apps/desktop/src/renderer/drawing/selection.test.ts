@@ -1,4 +1,4 @@
-import { SIZE_MAX } from "@shared/drawing-scene";
+import { POINTS_MAX, SIZE_MAX } from "@shared/drawing-scene";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pinsOf } from "./pins";
@@ -207,6 +207,40 @@ describe(marksAlong, () => {
       "line",
       "line",
     ]);
+  });
+});
+
+describe("a long stroke far from the pointer", () => {
+  it("is ruled out by its box, for a click and for a drag, without a walk of its points", () => {
+    const long: PenMark = {
+      ...scribble,
+      points: Array.from({ length: POINTS_MAX }, (_, index) => ({
+        x: index % 1000,
+        y: Math.floor(index / 1000),
+      })),
+    };
+
+    const far = { x: -500, y: -500 };
+    const drag = { from: far, to: { x: -400, y: -450 } };
+    const met: unknown[] = [];
+    // The first look works the box out.
+    const first = markAt([long], far, REACH, measure);
+    const start = performance.now();
+
+    for (let round = 0; round < 1000; round += 1) {
+      met.push(
+        markAt([long], far, REACH, measure),
+        ...marksAlong([long], drag, REACH, measure)
+      );
+    }
+
+    // A walk of its points each time took 10 s; by its box, a millisecond.
+    expect([
+      first,
+      met.every((each) => each === null),
+      performance.now() - start < 500,
+      markAt([long], { x: 500, y: 50 }, REACH, measure),
+    ]).toStrictEqual([null, true, true, 0]);
   });
 });
 

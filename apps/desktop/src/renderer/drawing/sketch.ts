@@ -254,20 +254,29 @@ export type MeasureText = (text: string, size: number) => number;
 const PIN_REACH = 26;
 
 const boxAround = (points: readonly Point[], margin: number): Bounds | null => {
-  if (points.length === 0) {
+  const [first] = points;
+
+  if (first === undefined) {
     return null;
   }
 
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
-  const left = Math.min(...xs) - margin;
-  const top = Math.min(...ys) - margin;
+  let left = first.x;
+  let top = first.y;
+  let right = first.x;
+  let bottom = first.y;
+
+  for (const point of points) {
+    left = Math.min(left, point.x);
+    top = Math.min(top, point.y);
+    right = Math.max(right, point.x);
+    bottom = Math.max(bottom, point.y);
+  }
 
   return {
-    height: Math.max(...ys) + margin - top,
-    width: Math.max(...xs) + margin - left,
-    x: left,
-    y: top,
+    height: bottom - top + 2 * margin,
+    width: right - left + 2 * margin,
+    x: left - margin,
+    y: top - margin,
   };
 };
 
@@ -279,6 +288,38 @@ const segmentPoints = (mark: SegmentMark): readonly Point[] => {
     ? [mark.from, mark.to]
     : [mark.from, mark.to, head.left, head.right];
 };
+
+const inkBoxes = new WeakMap<PenMark | SegmentMark, Bounds | null>();
+
+/**
+ * The area a pen stroke, line or shape paints, including half its stroke;
+ * null for a stroke with no points. It is worked out once for each mark,
+ * which never changes, so a pointer far from a long stroke is ruled out
+ * without walking its points.
+ */
+export const inkBounds = (mark: PenMark | SegmentMark): Bounds | null => {
+  const kept = inkBoxes.get(mark);
+
+  if (kept !== undefined) {
+    return kept;
+  }
+
+  const box = boxAround(
+    mark.kind === "pen" ? mark.points : segmentPoints(mark),
+    mark.width / 2
+  );
+
+  inkBoxes.set(mark, box);
+
+  return box;
+};
+
+/** Whether two boxes share nothing, not an edge either. */
+export const apart = (a: Bounds, b: Bounds): boolean =>
+  a.x > b.x + b.width ||
+  b.x > a.x + a.width ||
+  a.y > b.y + b.height ||
+  b.y > a.y + a.height;
 
 /** The area a mark paints, including half its stroke. */
 export const markBounds = (mark: Mark, measure: MeasureText): Bounds | null => {
@@ -304,9 +345,7 @@ export const markBounds = (mark: Mark, measure: MeasureText): Bounds | null => {
     };
   }
 
-  const points = mark.kind === "pen" ? mark.points : segmentPoints(mark);
-
-  return boxAround(points, mark.width / 2);
+  return inkBounds(mark);
 };
 
 /** The box around both, or `b` alone when there is no `a`. */

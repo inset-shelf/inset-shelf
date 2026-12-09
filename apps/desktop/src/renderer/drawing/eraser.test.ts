@@ -575,6 +575,43 @@ describe(cutMarks, () => {
     ]).toStrictEqual([true, 1, false, 1]);
   });
 
+  it("rules a long stroke far from the tip out by its box, without a walk of its points", () => {
+    const long = pen(
+      Array.from(
+        { length: POINTS_MAX },
+        (_, index): readonly [number, number] => [
+          index % 1000,
+          Math.floor(index / 1000),
+        ]
+      )
+    );
+
+    const marks = [long];
+
+    const far: Sweep = {
+      from: { x: -500, y: -500 },
+      radius: 8,
+      to: { x: -400, y: -450 },
+    };
+
+    // The first look works the box out.
+    const first = cutMarks(marks, far);
+    const start = performance.now();
+    let same = true;
+
+    for (let turn = 0; turn < 1000; turn += 1) {
+      same &&= cutMarks(marks, far) === marks;
+    }
+
+    // A walk of its points each time took 5 s; by its box, a millisecond.
+    expect([
+      first === marks,
+      same,
+      performance.now() - start < 500,
+      cutMarks(marks, at(500, 50)) === marks,
+    ]).toStrictEqual([true, true, true, false]);
+  });
+
   it("never makes a piece with more points than its stroke, nor a point outside it", () => {
     const points = Array.from(
       { length: 1000 },

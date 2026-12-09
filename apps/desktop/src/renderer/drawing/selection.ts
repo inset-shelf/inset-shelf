@@ -10,7 +10,9 @@ import { SIZE_MAX } from "@shared/drawing-scene";
 
 import type { CutGesture } from "./eraser";
 import {
+  apart,
   arrowhead,
+  inkBounds,
   isVisible,
   markBounds,
   SIZES,
@@ -107,10 +109,18 @@ const distanceToPath = (probe: Probe, path: readonly Point[]): number => {
   let nearest = distanceToSegment(first, probe.from, probe.to);
   let previous = first;
 
+  // A click tests one point, which is one distance for each stretch of the path.
+  const point =
+    probe.from.x === probe.to.x && probe.from.y === probe.to.y
+      ? probe.from
+      : null;
+
   for (const next of rest) {
     nearest = Math.min(
       nearest,
-      distanceBetween(probe, { from: previous, to: next })
+      point === null
+        ? distanceBetween(probe, { from: previous, to: next })
+        : distanceToSegment(point, previous, next)
     );
     previous = next;
   }
@@ -150,7 +160,7 @@ const within = (inner: Bounds, outer: Bounds): boolean =>
   inner.x + inner.width <= outer.x + outer.width &&
   inner.y + inner.height <= outer.y + outer.height;
 
-const grow = (box: Bounds, by: number): Bounds => ({
+export const grow = (box: Bounds, by: number): Bounds => ({
   height: box.height + 2 * by,
   width: box.width + 2 * by,
   x: box.x - by,
@@ -239,6 +249,16 @@ const touches = (
       contains(around, probe.from) ||
       distanceToPath(probe, boxOutline(around)) === 0
     );
+  }
+
+  const box = inkBounds(mark);
+
+  // Most marks are nowhere near the pointer: their boxes say so without a look at their points.
+  if (
+    box === null ||
+    apart(grow(box, reach.tolerance), boxBetween(probe.from, probe.to))
+  ) {
+    return false;
   }
 
   const near = mark.width / 2 + reach.tolerance;

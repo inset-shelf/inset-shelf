@@ -7,8 +7,13 @@
  */
 import { MARKS_MAX, POINTS_MAX } from "@shared/drawing-scene";
 
-import { distanceBetween, distanceToSegment } from "./selection";
-import { arrowhead, RECT_RADIUS } from "./sketch";
+import {
+  boxBetween,
+  distanceBetween,
+  distanceToSegment,
+  grow,
+} from "./selection";
+import { apart, arrowhead, inkBounds, RECT_RADIUS } from "./sketch";
 import type {
   Arrowhead,
   Mark,
@@ -184,15 +189,41 @@ const coveredSpan = (
   return (to - from) * length > GRAZE ? [from, to] : null;
 };
 
-/** The pieces a path leaves once `spans[i]` of its segment i is cut away, each cut exactly where its span begins or ends. */
+/** A stretch of a path the tip covers: `span` of the segment from point `index` to the next. */
+interface Cut {
+  readonly index: number;
+  readonly span: Span;
+}
+
+/**
+ * The pieces a path leaves once each cut, in the path's order, is taken
+ * away, each ending exactly where its span begins or ends. The points
+ * between two cuts are copied as a run, so a long stroke costs little more
+ * than what the tip touches.
+ */
 const piecesBetween = (
   path: readonly Point[],
-  spans: readonly (Span | null)[]
+  cuts: readonly Cut[]
 ): Point[][] => {
   const pieces: Point[][] = [];
-  let piece: Point[] | null = null;
+  // Where the piece being gathered begins, when a cut left it mid-segment; the path's points from `next` on follow.
+  let start: Point | null = null;
+  let next = 0;
 
-  for (const [index, span] of spans.entries()) {
+  const gather = (until: number, end: Point | null): void => {
+    const piece = [
+      ...(start === null ? [] : [start]),
+      ...path.slice(next, until),
+      ...(end === null ? [] : [end]),
+    ];
+
+    // One point is no stretch of ink: the cut took all that was beside it.
+    if (piece.length > 1) {
+      pieces.push(piece);
+    }
+  };
+
+  for (const { index, span } of cuts) {
     const a = path[index];
     const b = path[index + 1];
 
@@ -200,29 +231,19 @@ const piecesBetween = (
       continue;
     }
 
-    if (span === null) {
-      piece ??= [a];
-      piece.push(b);
-      continue;
-    }
-
     const length = Math.hypot(b.x - a.x, b.y - a.y);
 
     // The piece before the cut ends where the capsule begins.
-    if (span[0] * length > GRAZE) {
-      piece ??= [a];
-      piece.push(lerp(a, b, span[0]));
-    }
-
-    if (piece !== null) {
-      pieces.push(piece);
-    }
+    gather(index + 1, span[0] * length > GRAZE ? lerp(a, b, span[0]) : null);
 
     // The piece after it starts where the capsule ends.
-    piece = (1 - span[1]) * length > GRAZE ? [lerp(a, b, span[1]), b] : null;
+    start = (1 - span[1]) * length > GRAZE ? lerp(a, b, span[1]) : null;
+    next = index + 1;
   }
 
-  return piece === null ? pieces : [...pieces, piece];
+  gather(path.length, null);
+
+  return pieces;
 };
 
 /** A closed outline's pieces with its first and last joined, when its seam, where it starts and ends, was never cut. */
@@ -266,15 +287,36 @@ const cutPath = (
     return distanceToSegment(first, sweep.from, sweep.to) < radius ? [] : null;
   }
 
-  const spans = path
-    .slice(1)
-    .map((b, index) => coveredSpan(path[index] ?? b, b, sweep, radius));
+  const reach = grow(boxBetween(sweep.from, sweep.to), radius);
+  const right = reach.x + reach.width;
+  const bottom = reach.y + reach.height;
+  const cuts: Cut[] = [];
 
-  if (spans.every((span) => span === null)) {
+  // Most of a long path is nowhere near the tip: only the stretches in the sweep's box are measured.
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const a = path[index];
+    const b = path[index + 1];
+
+    const near =
+      a !== undefined &&
+      b !== undefined &&
+      Math.max(a.x, b.x) >= reach.x &&
+      Math.min(a.x, b.x) <= right &&
+      Math.max(a.y, b.y) >= reach.y &&
+      Math.min(a.y, b.y) <= bottom;
+
+    const span = near ? coveredSpan(a, b, sweep, radius) : null;
+
+    if (span !== null) {
+      cuts.push({ index, span });
+    }
+  }
+
+  if (cuts.length === 0) {
     return null;
   }
 
-  const pieces = piecesBetween(path, spans);
+  const pieces = piecesBetween(path, cuts);
 
   return closed ? joinSeam(path, pieces) : pieces;
 };
@@ -309,7 +351,7 @@ const extend = (path: Point[], point: Point): void => {
  * draws straight to and from, so the path of a stroke made by `cornered` is
  * the path it was made from.
  */
-const penPath = (points: readonly Point[]): readonly Point[] => {
+const curvePath = (points: readonly Point[]): readonly Point[] => {
   const [first, ...rest] = points;
 
   if (first === undefined) {
@@ -352,10 +394,19 @@ const penPath = (points: readonly Point[]): readonly Point[] => {
 };
 
 /** A pen stroke's points for a path it is to draw exactly: each point between the ends twice, so the page's smoothing runs straight through it. */
-const cornered = (path: readonly Point[]): readonly Point[] =>
-  path.flatMap((point, index) =>
-    index === 0 || index === path.length - 1 ? [point] : [point, point]
-  );
+const cornered = (path: readonly Point[]): readonly Point[] => {
+  const points: Point[] = [];
+
+  for (const [index, point] of path.entries()) {
+    points.push(point);
+
+    if (index > 0 && index < path.length - 1) {
+      points.push(point);
+    }
+  }
+
+  return points;
+};
 
 /** A box's outline, its corners rounded as the page draws them, from the middle of its top edge round and back. */
 const boxOutline = (mark: SegmentMark): readonly Point[] => {
@@ -504,6 +555,46 @@ const cutArrow = (
     : [...lines, { ...mark, from: head.base }];
 };
 
+const inkPaths = new WeakMap<PenMark | SegmentMark, readonly Point[]>();
+
+/** The path a pen stroke's, box's or ellipse's ink follows. It is worked out once for each mark, which never changes: the drag tests it at every sample. */
+const inkPath = (mark: PenMark | SegmentMark): readonly Point[] => {
+  const kept = inkPaths.get(mark);
+
+  if (kept !== undefined) {
+    return kept;
+  }
+
+  let path: readonly Point[] = [];
+
+  if (mark.kind === "pen") {
+    path = curvePath(mark.points);
+  } else {
+    path = mark.kind === "rect" ? boxOutline(mark) : ellipseOutline(mark);
+  }
+
+  inkPaths.set(mark, path);
+
+  return path;
+};
+
+/** A pen stroke that draws exactly `path`, in the ink and width of the mark it was cut from. Its path is known, so the next sample of the drag does not work it out again. */
+const penAlong = (
+  path: readonly Point[],
+  from: PenMark | SegmentMark
+): PenMark => {
+  const piece: PenMark = {
+    color: from.color,
+    kind: "pen",
+    points: cornered(path),
+    width: from.width,
+  };
+
+  inkPaths.set(piece, path);
+
+  return piece;
+};
+
 /**
  * One mark as the sweep leaves it: null when it is untouched, otherwise
  * what is left (nothing, when all of it went). A cut reaches the stroke's
@@ -518,30 +609,24 @@ export const cutMark = (mark: Mark, sweep: Sweep): readonly Mark[] | null => {
     return null;
   }
 
-  const radius = sweep.radius + mark.width / 2;
+  const box = inkBounds(mark);
 
-  if (mark.kind === "pen") {
-    const pieces = cutPath(penPath(mark.points), sweep, radius, false);
-
-    return (
-      pieces?.map((path): PenMark => ({ ...mark, points: cornered(path) })) ??
-      null
-    );
+  // Most marks are nowhere near the tip: their boxes say so without a look at their points.
+  if (
+    box === null ||
+    apart(box, grow(boxBetween(sweep.from, sweep.to), sweep.radius))
+  ) {
+    return null;
   }
 
-  if (mark.kind === "rect" || mark.kind === "ellipse") {
-    const outline =
-      mark.kind === "rect" ? boxOutline(mark) : ellipseOutline(mark);
+  const radius = sweep.radius + mark.width / 2;
 
-    const pieces = cutPath(outline, sweep, radius, true);
-
+  // A box's or an ellipse's outline is closed; what is left of either, as of a pen stroke, is pen strokes.
+  if (mark.kind === "pen" || mark.kind === "rect" || mark.kind === "ellipse") {
     return (
-      pieces?.map((path): PenMark => ({
-        color: mark.color,
-        kind: "pen",
-        points: cornered(path),
-        width: mark.width,
-      })) ?? null
+      cutPath(inkPath(mark), sweep, radius, mark.kind !== "pen")?.map((path) =>
+        penAlong(path, mark)
+      ) ?? null
     );
   }
 
