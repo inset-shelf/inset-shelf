@@ -62,6 +62,10 @@ export const SHOT_ON_SHELF =
 export const SHOT_WORDS_STAY =
   "The screenshot wasn’t attached: in an item it keeps no caption or details. Add to Shelf keeps them with it.";
 
+/** A drop of a drag of the card's screenshot that came after Add a Note moved the screenshot to Quick Capture. */
+export const SHOT_IN_CAPTURE =
+  "The screenshot is in Quick Capture now. Save it there.";
+
 /** A press of an add while the shelf shows the screenshot nowhere, but it can still come back where the user took it off without their Undo: a new place now could end beside the old one, which Discard changes brings back. */
 export const SHOT_REMOVAL_UNSAVED =
   "The shelf hasn’t saved the screenshot’s removal yet. Add it again once it has.";
@@ -208,6 +212,8 @@ interface Held {
   failed: { readonly message: string; readonly to: "shelf" | null } | null;
   /** The write the last save waited for, until it ends: so long that save's own words stand, then the shelf's. */
   write: Promise<WriteResult> | null;
+  /** Add a Note moved it to Quick Capture, which saves it: a drop of an earlier drag adds nothing. */
+  moved?: true;
 }
 
 interface Unplaced {
@@ -809,6 +815,12 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
    */
   const dropOf = (now: Held): ShotDrop => {
     const dropped = (): Held | null => {
+      if (now.moved === true) {
+        deps.notify(SHOT_IN_CAPTURE, "failed");
+
+        return null;
+      }
+
       if (!isCard(now) && shown(now) !== null) {
         deps.notify(SHOT_ON_SHELF, "failed");
 
@@ -859,6 +871,40 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       on.now.caption = caption;
 
       return await toShelf(on.now, on.shot.png, "press");
+    },
+
+    /**
+     * Add a Note, or typing on the card: the screenshot leaves the card for Quick Capture while the
+     * shelf holds it nowhere, and the card goes. On the shelf already, it stays, and names the item
+     * to write on instead. Null while a save of it runs, or a place it had can still come back.
+     */
+    toCapture: (
+      seq: number
+    ):
+      | { readonly kind: "moved"; readonly shot: S }
+      | { readonly kind: "placed"; readonly item: ItemId }
+      | null => {
+      const on = current(seq);
+
+      if (on === null || on.now.saving !== null) {
+        return null;
+      }
+
+      const place = shown(on.now);
+
+      if (place !== null) {
+        return { item: place.at.item, kind: "placed" };
+      }
+
+      if (on.now.places.length > 0) {
+        return null;
+      }
+
+      on.now.moved = true;
+      held = null;
+      card.hide({ returnFocus: false });
+
+      return { kind: "moved", shot: on.shot };
     },
 
     /** The card's only Retry adding to “…”: only while the shelf shows the screenshot on `id`. */

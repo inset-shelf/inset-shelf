@@ -34,6 +34,7 @@ import {
   CARD_TARGET_GONE,
   cardLabel,
   createShotSaves,
+  SHOT_IN_CAPTURE,
   SHOT_ON_SHELF,
   SHOT_WORDS_STAY,
   SHOT_REMOVAL_UNSAVED,
@@ -2042,6 +2043,77 @@ describe("a drop on the shelf after the composer's words changed", () => {
       rows: [{ text: "the red banner" }],
       view: null,
     });
+  });
+});
+
+describe("a screenshot moved to Quick Capture", () => {
+  it("leaves the card for Quick Capture while the shelf holds it nowhere", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    expect(card.saves.toCapture(1)).toMatchObject({
+      kind: "moved",
+      shot: { seq: 1 },
+    });
+    expect({ rows: card.images(), view: card.view() }).toStrictEqual({
+      rows: [],
+      view: null,
+    });
+    // Its press is gone with it.
+    await expect(card.saves.addToShelf(1)).resolves.toBeNull();
+  });
+
+  it("adds nothing when a drag started before the move is dropped after it: Quick Capture holds the screenshot", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1);
+
+    card.saves.toCapture(1);
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.toBeNull();
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+      rows: card.images(),
+    }).toStrictEqual({
+      attached: 0,
+      notices: [SHOT_IN_CAPTURE, SHOT_IN_CAPTURE],
+      rows: [],
+    });
+  });
+
+  it("names the item it is already on, and stays, so it is never saved twice", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    // The shelf can't be written: the card stays with Retry for the row the add made.
+    card.failWrites({ message: "The disk is full.", ok: false });
+    await card.saves.addToShelf(1);
+
+    const [row] = card.images();
+
+    expect(card.saves.toCapture(1)).toStrictEqual({
+      item: row?.id,
+      kind: "placed",
+    });
+    expect(card.images()).toHaveLength(1);
+    expect(card.view()).not.toBeNull();
+  });
+
+  it("stays while a save of it runs", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    const pictureWritten = card.holdPicture();
+    const saving = card.saves.addToShelf(1);
+
+    expect(card.saves.toCapture(1)).toBeNull();
+    pictureWritten();
+    await saving;
   });
 });
 

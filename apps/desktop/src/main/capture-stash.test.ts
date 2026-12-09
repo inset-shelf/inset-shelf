@@ -1,7 +1,17 @@
-import { SectionIdSchema, WindowIdSchema } from "@shared/shelf";
+import {
+  ATTACHMENTS_MAX,
+  SectionIdSchema,
+  WindowIdSchema,
+} from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextStash, putAsideFor, stashedDraft } from "./capture-stash";
+import {
+  joinedStash,
+  joinPlace,
+  nextStash,
+  putAsideFor,
+  stashedDraft,
+} from "./capture-stash";
 import type { CaptureStash, PageDraft } from "./capture-stash";
 
 const SECTION = SectionIdSchema.parse(crypto.randomUUID());
@@ -303,6 +313,114 @@ describe(putAsideFor, () => {
     expect(putAsideFor(held, null, B)).toStrictEqual({
       item: undefined,
       stash: null,
+    });
+  });
+});
+
+describe(joinPlace, () => {
+  const ONE = { pictures: 1 };
+
+  it("joins the capture that shows, which takes it in its own fields", () => {
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: { pictures: 0 },
+        editStash: null,
+        open: { pictures: 2 },
+      })
+    ).toStrictEqual({ kind: "open" });
+  });
+
+  it("joins the draft that comes back next while none shows: a saved item's first", () => {
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: { pictures: 0 },
+        editStash: { pictures: 0 },
+        open: null,
+      })
+    ).toStrictEqual({ editing: true, kind: "waiting" });
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: { pictures: 0 },
+        editStash: null,
+        open: null,
+      })
+    ).toStrictEqual({ editing: false, kind: "waiting" });
+  });
+
+  it("starts a draft of its own when nothing waits", () => {
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: null,
+        editStash: null,
+        open: null,
+      })
+    ).toStrictEqual({ kind: "fresh" });
+  });
+
+  it("refuses a picture the note has no room for, and never drops one it holds", () => {
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: null,
+        editStash: null,
+        open: { pictures: ATTACHMENTS_MAX },
+      })
+    ).toStrictEqual({ kind: "full" });
+    expect(
+      joinPlace({
+        adding: ONE,
+        captureStash: { pictures: ATTACHMENTS_MAX },
+        editStash: null,
+        open: null,
+      })
+    ).toStrictEqual({ kind: "full" });
+    // Files take no picture's place.
+    expect(
+      joinPlace({
+        adding: { pictures: 0 },
+        captureStash: { pictures: ATTACHMENTS_MAX },
+        editStash: null,
+        open: null,
+      })
+    ).toStrictEqual({ editing: false, kind: "waiting" });
+  });
+});
+
+describe(joinedStash, () => {
+  const SHOT = { heightPx: 1, id: "shot-1", thumbUrl: "", widthPx: 1 };
+  const FILE = { id: "file-1", name: "Quote.pdf" };
+
+  it("adds to what waits, keeping its words, details and source", () => {
+    expect(
+      joinedStash(
+        { ...waiting, attachments: [SHOT], source: "Safari" },
+        { attachments: [{ ...SHOT, id: "shot-2" }], files: [FILE] }
+      )
+    ).toStrictEqual({
+      ...waiting,
+      attachments: [SHOT, { ...SHOT, id: "shot-2" }],
+      files: [FILE],
+      source: "Safari",
+    });
+  });
+
+  it("starts a draft with the picture and where it was taken, and the words typed on the preview", () => {
+    expect(
+      joinedStash(null, {
+        attachments: [SHOT],
+        source: "Safari",
+        text: "l",
+      })
+    ).toStrictEqual({
+      attachments: [SHOT],
+      details: null,
+      selection: null,
+      source: "Safari",
+      text: "l",
     });
   });
 });

@@ -7,6 +7,7 @@ import type {
   ComposerFile,
   NoteSection,
 } from "@shared/contracts";
+import { ATTACHMENTS_MAX } from "@shared/shelf";
 
 /**
  * A Quick Capture draft put aside when an action (attach, drawing, link, screenshot) hid the window. It
@@ -162,4 +163,89 @@ export const putAsideFor = <Stash, Item>(
   return next === null
     ? { item: undefined, stash: null }
     : { item, stash: next };
+};
+
+/** Where a picture or file that arrives for Quick Capture goes. */
+export type JoinPlace =
+  | { readonly kind: "open" }
+  | { readonly kind: "waiting"; readonly editing: boolean }
+  | { readonly kind: "fresh" }
+  | { readonly kind: "full" };
+
+/**
+ * A screenshot, drawing or file that arrives for Quick Capture joins the note being written: the
+ * capture that shows (its page takes it in its own fields), else the draft the next open brings
+ * back (a saved item's first, as `openCapture` brings it), else a draft of its own. Never past the
+ * pictures a note holds, and never by putting aside a draft it then rebuilds.
+ */
+export const joinPlace = ({
+  adding,
+  captureStash,
+  editStash,
+  open,
+}: {
+  readonly adding: { readonly pictures: number };
+  /** The capture that shows, as its page answered; null when none shows. */
+  readonly open: { readonly pictures: number } | null;
+  readonly editStash: { readonly pictures: number } | null;
+  readonly captureStash: { readonly pictures: number } | null;
+}): JoinPlace => {
+  const into = open ?? editStash ?? captureStash;
+
+  if (into === null) {
+    return { kind: "fresh" };
+  }
+
+  if (into.pictures + adding.pictures > ATTACHMENTS_MAX) {
+    return { kind: "full" };
+  }
+
+  return open === null
+    ? { editing: editStash !== null, kind: "waiting" }
+    : { kind: "open" };
+};
+
+/** The stash once what arrived joins it, or the draft it starts: its picture, files, where it was taken and the words typed on the preview. */
+export const joinedStash = <Selection, Source = unknown, Linked = unknown>(
+  stash: CaptureStash<Selection, Source, Linked> | null,
+  {
+    attachments = [],
+    files = [],
+    source,
+    text = "",
+  }: {
+    readonly attachments?: readonly ComposerAttachment[];
+    readonly files?: readonly ComposerFile[];
+    /** Where a new draft was taken; a draft that waits keeps its own. */
+    readonly source?: Source | null;
+    readonly text?: string;
+  }
+): CaptureStash<Selection, Source, Linked> => {
+  let base: CaptureStash<Selection, Source, Linked> = stash ?? {
+    details: null,
+    selection: null,
+    text: "",
+  };
+
+  if (stash === null && source !== undefined) {
+    base = { ...base, source };
+  }
+
+  let joined: CaptureStash<Selection, Source, Linked> = {
+    ...base,
+    text: `${base.text}${text}`,
+  };
+
+  const pictures = [...(base.attachments ?? []), ...attachments];
+  const waitingFiles = [...(base.files ?? []), ...files];
+
+  if (pictures.length > 0) {
+    joined = { ...joined, attachments: pictures };
+  }
+
+  if (waitingFiles.length > 0) {
+    joined = { ...joined, files: waitingFiles };
+  }
+
+  return joined;
 };
