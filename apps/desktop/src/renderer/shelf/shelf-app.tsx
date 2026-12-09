@@ -62,7 +62,7 @@ import { Checklist } from "@/tutorial/checklist";
 import { HintLayer } from "@/tutorial/hint-layer";
 import { Spotlight } from "@/tutorial/spotlight";
 import { useTutorial } from "@/tutorial/use-tutorial";
-import { WhatsNew } from "@/tutorial/whats-new";
+import { WhatsNewBadge } from "@/tutorial/whats-new";
 
 import { noteFieldTakesKeyboard } from "./arrival";
 import type { Arrival, KeyboardPlace } from "./arrival";
@@ -78,7 +78,7 @@ import type { AttachmentHandlers } from "./attachment-strip";
 import { Banners, NotSavedBanner } from "./banners";
 import { CONTROLS } from "./card-click";
 import { ChatLookups } from "./chat-lookups";
-import { CommandPalette } from "./command-palette";
+import { CommandPalette, intoPalette } from "./command-palette";
 import { Composer } from "./composer";
 import type { ComposerHandle } from "./composer";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -95,6 +95,7 @@ import type { ListBefore, SectionRows } from "./done-row";
 import { leaveWords, liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
+import { useHeaderLook } from "./header-look";
 import { HideShelfKeys } from "./hide-shelf-keys";
 import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
@@ -139,7 +140,12 @@ import { useAttachDrop } from "./use-attach-drop";
 import { nextUndoSeq, useDetails } from "./use-details";
 import { useItemDrag } from "./use-item-drag";
 import { useSearchHighlight } from "./use-search-highlight";
-import { inTextContext, isTextField, useShelfKeys } from "./use-shelf-keys";
+import {
+  dialogWithFocus,
+  inTextContext,
+  isTextField,
+  useShelfKeys,
+} from "./use-shelf-keys";
 import { useShortcuts } from "./use-shortcuts";
 import { hasWordsToCopy } from "./words-to-copy";
 
@@ -186,38 +192,37 @@ const endWalk = (): void => {
   api.tutorial({ kind: "spotlightDone" });
 };
 
-/** A tutorial card, What's new or Getting started, is at the top of the list. */
-const hasTutorialCard = (view: TutorialView): boolean =>
-  view.checklist !== null || view.whatsNew !== null;
+const openChangelog = (): void => {
+  api.openChangelog();
+};
 
-/** What's new, else Getting started, at the top of the list, out of the way of a search. */
+/** The What's new badge beside the search field, when a release has changes to show. */
+const HeaderWhatsNew = ({
+  view,
+}: {
+  readonly view: TutorialView["whatsNew"];
+}) =>
+  view === null ? null : (
+    <WhatsNewBadge
+      act={actTutorial}
+      labelClassName="in-data-[badge-look=dot]:hidden"
+      onAllReleases={openChangelog}
+      returnFocusTo="shelf-menu"
+      view={view}
+    />
+  );
+
+/** Getting started at the top of the list, out of the way of a search. */
 const ShelfChecklist = ({
   hidden,
   view,
 }: {
   readonly view: TutorialView;
   readonly hidden: boolean;
-}) => {
-  if (hidden) {
-    return null;
-  }
-
-  if (view.whatsNew !== null) {
-    return (
-      <WhatsNew
-        act={actTutorial}
-        onAllReleases={() => {
-          api.openChangelog();
-        }}
-        view={view.whatsNew}
-      />
-    );
-  }
-
-  return view.checklist === null ? null : (
+}) =>
+  hidden || view.checklist === null ? null : (
     <Checklist act={actTutorial} view={view.checklist} />
   );
-};
 
 const reveal = (id: ItemId): void => {
   requestAnimationFrame(() => {
@@ -304,8 +309,6 @@ type MainChoice = Extract<
       | "snapBack"
       | "openHelp"
       | "gettingStarted"
-      | "showMeAround"
-      | "whatsNew"
       | "changelog"
       | "sendFeedback";
   }
@@ -318,9 +321,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "openSettings",
   "sendFeedback",
   "setFloatOnTop",
-  "showMeAround",
   "snapBack",
-  "whatsNew",
 ]);
 
 const isMainChoice = (choice: MenuChoice): choice is MainChoice =>
@@ -353,18 +354,8 @@ const chooseInMain = (choice: MainChoice): void => {
       break;
     }
 
-    case "showMeAround": {
-      api.showMeAround();
-      break;
-    }
-
-    case "whatsNew": {
-      api.whatsNew();
-      break;
-    }
-
     case "changelog": {
-      api.openChangelog();
+      openChangelog();
       break;
     }
 
@@ -1126,6 +1117,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const details = useDetails({ apply, doc, listRef });
   const tutorial = useTutorial(tutorialSource);
   const examples = new Set<string>(tutorial.examples);
+  const headerRef = useRef<HTMLElement>(null);
+
+  const headerLook = useHeaderLook(headerRef, searchRef, {
+    here: view.here,
+    query,
+    whatsNew: tutorial.whatsNew,
+  });
+
   const detailsItem = details.item;
   const inDetails = detailsItem !== undefined;
 
@@ -1302,7 +1301,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     }
   }, [focus]);
 
-  const hasChecklist = hasTutorialCard(tutorial);
+  const hasChecklist = tutorial.checklist !== null;
   // An item made now comes into view. The items the shelf opens with are
   // not new, so the first paint leaves the list where it starts (on the
   // checklist while it shows), and so does deleting or moving the newest
@@ -1363,34 +1362,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
     setEditingId(id);
   };
 
-  // The walkthrough starts on the list as it is: details close, and an open menu or search with it.
+  // A release's walk starts on the list as it is: details close, and an open menu or search with it.
   const walked = useRef<number | null>(null);
-  // Help › What's New shows the card at once, as the walkthrough does: out of a search or details.
-  const askedNotes = useRef(0);
 
   const onTutorial = useEffectEvent((next: TutorialView) => {
     const seq = next.spotlight?.seq ?? null;
-    const request = next.whatsNew?.request ?? 0;
-    const walk = seq !== null && seq !== walked.current;
-    const notes = request > askedNotes.current;
 
-    walked.current = seq ?? walked.current;
-    askedNotes.current = Math.max(askedNotes.current, request);
-
-    if (walk || notes) {
+    if (seq !== null && seq !== walked.current) {
       closeDetails();
       setOpenMenu(null);
       setQuery("");
     }
 
-    // The card may be up already, scrolled past: back to the top, after details closing puts the list back where it was.
-    if (notes) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          listRef.current?.scrollTo({ top: 0 });
-        });
-      });
-    }
+    walked.current = seq ?? walked.current;
   });
 
   useEffect(() => api.on("tutorial", onTutorial), []);
@@ -2527,6 +2511,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "newNote": {
         closeDetails();
+        // A dialog holds the keyboard until it closes; a popover closes as the note field takes it.
+        setSheetOpen(false);
+        setConfirming(null);
 
         if (command.text !== undefined) {
           const { text } = command;
@@ -2615,6 +2602,26 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
   const onCommand = useEffectEvent((command: ShelfCommand) => {
     // Ignore commands from main while the quit prompt holds the shelf.
     if (status.quitPrompt !== null) {
+      return;
+    }
+
+    // A popover or dialog with the keyboard keeps the commands from the items behind it: its words can still be selected and copied, and its fields keep their edits.
+    // New Note goes through, closing it: it carries Quick Capture's draft, which Capture lets go of once it is sent.
+    // The Command Palette is a dialog too, but it answers commands itself below: ⌘K closes it, and any other command closes it and runs.
+    const dialog = dialogWithFocus();
+
+    if (
+      dialog !== null &&
+      !intoPalette(document.activeElement) &&
+      command.kind !== "newNote" &&
+      !(EDITS.has(command.kind) && isTextField(document.activeElement))
+    ) {
+      if (command.kind === "selectAll") {
+        window.getSelection()?.selectAllChildren(dialog);
+      } else if (command.kind === "copy" && wordsToCopy()) {
+        api.nativeEdit("copy");
+      }
+
       return;
     }
 
@@ -2754,8 +2761,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
   // Elsewhere than macOS, Chromium takes Ctrl+C and Ctrl+Z as its own edit
   // commands, so the menu never sees them: outside text the page answers them.
+  // In a popover or dialog it answers them over selected words too, so a
+  // second Ctrl+A selects its words again rather than the whole shelf.
   const onEditKey = useEffectEvent((event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
+
+    const inDialog =
+      dialogWithFocus() !== null && !isTextField(document.activeElement);
 
     if (
       isMac ||
@@ -2764,7 +2776,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       event.altKey ||
       event.shiftKey ||
       (key !== "a" && key !== "c" && key !== "z") ||
-      inTextContext()
+      (!inDialog && inTextContext())
     ) {
       return;
     }
@@ -2957,7 +2969,14 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col" hidden={inDetails}>
-        <header className="drag-region flex h-11 shrink-0 items-center gap-1 px-2">
+        {/* The look the search field has room for: the from-here chip, the What's new badge and the field read it (header-look.ts). */}
+        <header
+          className="drag-region flex h-11 shrink-0 items-center gap-1 px-2"
+          data-badge-look={headerLook.badge}
+          data-chip-look={headerLook.chip}
+          data-field-look={headerLook.field}
+          ref={headerRef}
+        >
           <SearchBar
             here={view.here}
             inputRef={searchRef}
@@ -2972,8 +2991,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
                 selectItem(first);
               }
             }}
+            placeholder={headerLook.placeholder}
             query={query}
           />
+          <HeaderWhatsNew view={tutorial.whatsNew} />
           <ShelfMenu
             feedbackCount={status.feedbackCount}
             floatOnTop={status.floatOnTop}
@@ -3045,7 +3066,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           ) : null}
           <ShelfChecklist hidden={searching} view={tutorial} />
           {firstRun ? (
-            <EmptyShelf underCard={hasTutorialCard(tutorial)} />
+            <EmptyShelf underCard={tutorial.checklist !== null} />
           ) : null}
           {(firstRun ? [] : groups).map((group) => {
             const open = isOpen(group.section.id);
@@ -3213,7 +3234,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         view={view}
       />
       <HintLayer act={actTutorial} view={tutorial} />
-      <Spotlight onDone={endWalk} run={tutorial.spotlight} />
+      <Spotlight
+        onDone={endWalk}
+        returnFocusTo="shelf-menu"
+        run={tutorial.spotlight}
+      />
       <ShelfToaster raised={!inDetails} />
       <Composer
         activeSectionId={doc.activeSectionId}

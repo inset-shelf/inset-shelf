@@ -270,7 +270,6 @@ import {
   SHELF_TASK_IDS,
   shelfExamples,
   shelfHints,
-  shelfSpotlight,
   shelfTasks,
   shelfTutorialExamples,
 } from "./shelf-tutorial";
@@ -897,7 +896,6 @@ const start = async (): Promise<void> => {
       }
     },
     pageVisible: (page) => pageVisible(page),
-    spotlight: shelfSpotlight(isMac),
     store: createTutorialStore(
       path.join(dataDir, "tutorial.json"),
       nodeStoreFs
@@ -3634,14 +3632,7 @@ const start = async (): Promise<void> => {
     onClosed: (how) => {
       // Done hands over to the shelf; the first run's Not now brings it up too, as it opened in its place.
       if (how !== "skipped" || !shelf.isVisible()) {
-        void (async () => {
-          await showShelf();
-
-          if (how === "showAround") {
-            // oxlint-disable-next-line no-use-before-define -- the tutorial is made after the windows it hints in.
-            tutorial.showMeAround();
-          }
-        })();
+        void showShelf();
       }
     },
     onEnded: () => {
@@ -4364,12 +4355,6 @@ const start = async (): Promise<void> => {
       },
       setFloatOnTop,
       snapBack,
-      showMeAround: () => {
-        tutorial.showMeAround();
-      },
-      whatsNew: () => {
-        tutorial.showWhatsNew();
-      },
       openChangelog: () => {
         changelogWindow.open();
       },
@@ -5374,16 +5359,6 @@ const start = async (): Promise<void> => {
               tutorial.showChecklist();
               void showShelf();
             },
-            showMeAround: () => {
-              void (async () => {
-                await showShelf();
-                tutorial.showMeAround();
-              })();
-            },
-            whatsNew: () => {
-              tutorial.showWhatsNew();
-              void showShelf();
-            },
             changelog: () => {
               changelogWindow.open();
             },
@@ -5629,21 +5604,6 @@ const start = async (): Promise<void> => {
 
       case "gettingStarted": {
         tutorial.showChecklist();
-        void showShelf({ dock: isMac });
-        break;
-      }
-
-      case "showMeAround": {
-        void (async () => {
-          await showShelf({ dock: isMac });
-          tutorial.showMeAround();
-        })();
-
-        break;
-      }
-
-      case "whatsNew": {
-        tutorial.showWhatsNew();
         void showShelf({ dock: isMac });
         break;
       }
