@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="5 December 2026">
+  <LegalPage title="Privacy" updated="9 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
@@ -243,14 +243,16 @@ const Privacy = () => (
       <li>
         <strong>Send Feedback.</strong> Opens the{" "}
         <a href="#feedback">feedback page</a> in your browser with the app’s
-        version, your system’s version and your update channel in its address.
-        The notes you marked <code>#feedback</code> go after the <code>#</code>{" "}
-        in that address, a part your browser never sends to a server; the page
-        fills them into the form, removes them from the address and keeps them
-        only in that browser tab until you send them or close it. Those notes
-        are kept in <code>feedback.json</code> next to the shelf, also after
-        they were put into the form. The app sends nothing itself; the page
-        sends your feedback only when you press Send Feedback there.
+        version, your system’s version and your update channel in its address. A
+        random feedback code goes after the <code>#</code> in that address, a
+        part your browser never sends to a server; the page fills it into the
+        form, removes it from the address and keeps it only in that browser tab
+        until you send it or close it. The app keeps only the codes it sent, in{" "}
+        <code>feedback.json</code> next to the shelf, never what you wrote.
+        Notes an earlier version kept with <code>#feedback</code> go into the
+        form the same way at the next Send Feedback, and then only their codes
+        stay. The app sends nothing itself; the page sends your feedback only
+        when you press Send Feedback there.
       </li>
     </ul>
 

@@ -1,26 +1,15 @@
 import { z } from "zod";
 
 /**
- * Feedback for the Inset team, written like a note with "#feedback". It stays
- * on this computer, out of the shelf, until Send Feedback… opens the feedback
- * form with it; the person sends it from there.
+ * Feedback for the Inset team goes through the feedback page on the Inset
+ * Shelf site: Send Feedback… opens it, and the person sends it from there.
+ * Inset keeps no feedback of its own. All it keeps, in feedback.json beside
+ * the shelf, is the random code each Send carried, so What's new can say "You
+ * asked for this", and notes an earlier version saved with "#feedback" until
+ * the next Send hands them to the page.
  */
 
-/** The word after "#" that offers Add as Feedback. */
-export const FEEDBACK_TAG = "feedback";
-
-/** What the "#" list says under Add as Feedback. */
-export const FEEDBACK_HINT =
-  "Goes to the Inset team when you choose Send Feedback. Nothing is sent before that.";
-
-/** A query typed after "#" that is on its way to "feedback": f, fe, …, feedback. */
-export const isFeedbackQuery = (query: string): boolean => {
-  const typed = query.trim().toLowerCase();
-
-  return typed !== "" && !/\s/u.test(typed) && FEEDBACK_TAG.startsWith(typed);
-};
-
-/** Send Feedback… with the number of notes waiting to go, as every menu shows it. */
+/** Send Feedback… with the number of notes an earlier version saved still waiting to go, as every menu shows it. */
 export const sendFeedbackLabel = (count: number): string =>
   count > 0 ? `Send Feedback… (${count})` : "Send Feedback…";
 
@@ -36,8 +25,8 @@ const CODE_LENGTH = 6;
 const FEEDBACK_CODE = /^FB-[A-Z0-9]{4,8}$/u;
 
 /**
- * A new random code for one note, e.g. FB-7K3Q9M. It goes with the note to
- * the Inset team; when a change ships because of it, the release notes list
+ * A new random code for one Send, e.g. FB-7K3Q9M. It goes with the feedback
+ * to the Inset team; when a change ships because of it, the release notes list
  * it, and only this computer knows whose it is.
  */
 export const newFeedbackCode = (): string => {
@@ -59,17 +48,46 @@ const FeedbackNoteSchema = z.object({
 
 export type FeedbackNote = z.infer<typeof FeedbackNoteSchema>;
 
-const SentNoteSchema = FeedbackNoteSchema.extend({ sentAt: z.string() });
-
-/** feedback.json beside the shelf: notes waiting to go, and those already put into the form. */
-export const FeedbackFileSchema = z.object({
-  pending: z.array(FeedbackNoteSchema).catch([]),
-  sent: z.array(SentNoteSchema).catch([]),
+/** A code a Send carried, kept without the words that went with it. */
+const SentCodeSchema = z.object({
+  code: z.string().regex(FEEDBACK_CODE),
+  sentAt: z.string(),
 });
 
-export type FeedbackFile = z.infer<typeof FeedbackFileSchema>;
+export type SentCode = z.infer<typeof SentCodeSchema>;
 
-export const EMPTY_FEEDBACK: FeedbackFile = { pending: [], sent: [] };
+/** The most codes kept: the oldest go first. */
+export const MAX_SENT_CODES = 500;
+
+/**
+ * feedback.json beside the shelf: notes an earlier version saved with
+ * "#feedback" that haven't gone yet, and the codes of what was sent. An
+ * earlier version also kept the words of sent notes; only their codes stay.
+ */
+export const FeedbackFileSchema = z
+  .object({
+    codes: z.array(z.unknown()).catch([]),
+    pending: z.array(FeedbackNoteSchema).catch([]),
+    sent: z.array(z.unknown()).catch([]),
+  })
+  .transform(({ codes, pending, sent }) => {
+    const kept = [...sent, ...codes].flatMap((entry) => {
+      const parsed = SentCodeSchema.safeParse(entry);
+
+      return parsed.success ? [parsed.data] : [];
+    });
+
+    const unique = kept.filter(
+      (entry, index) =>
+        kept.findIndex((other) => other.code === entry.code) === index
+    );
+
+    return { codes: unique.slice(-MAX_SENT_CODES), pending };
+  });
+
+export type FeedbackFile = z.output<typeof FeedbackFileSchema>;
+
+export const EMPTY_FEEDBACK: FeedbackFile = { codes: [], pending: [] };
 
 /** One note as Send Feedback's link carries it: its text, and its code beside it. */
 export type BatchNote = Pick<FeedbackNote, "code" | "id" | "text">;

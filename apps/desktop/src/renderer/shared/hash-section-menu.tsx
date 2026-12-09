@@ -1,12 +1,7 @@
-import {
-  Bug01Icon,
-  PlusSignIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import { PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
-import { FEEDBACK_HINT } from "@shared/feedback";
 import type { SectionId } from "@shared/shelf";
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -16,7 +11,6 @@ import { PopoverContent } from "@/components/ui/popover";
 import {
   findHashMention,
   hashSuggestions,
-  feedbackIndex,
   optionAt,
   optionCount,
   stripHashMention,
@@ -49,9 +43,7 @@ const optionName = (
     return option.section.name;
   }
 
-  return option.kind === "feedback"
-    ? `Add as feedback. ${FEEDBACK_HINT}`
-    : `Create section ${suggestions.mention.query.trim()}`;
+  return `Create section ${suggestions.mention.query.trim()}`;
 };
 
 /**
@@ -153,44 +145,6 @@ export const HashSectionPopoverContent = ({
             <span className="min-w-0 flex-1 truncate">{section.name}</span>
           </button>
         ))}
-        {suggestions.feedback ? (
-          <button
-            aria-current={
-              highlight === feedbackIndex(suggestions) ? "true" : undefined
-            }
-            className={cn(
-              "flex w-full cursor-default items-start gap-2 rounded-md px-1.5 py-1 text-left text-sm",
-              highlight === feedbackIndex(suggestions) &&
-                "bg-accent text-accent-foreground"
-            )}
-            onClick={() => {
-              onPick(feedbackIndex(suggestions));
-            }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onMouseMove={() => {
-              onHighlight(feedbackIndex(suggestions));
-            }}
-            ref={
-              highlight === feedbackIndex(suggestions)
-                ? scrollOptionIntoView
-                : undefined
-            }
-            tabIndex={-1}
-            type="button"
-          >
-            <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-              <HugeiconsIcon icon={Bug01Icon} />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">Add as Feedback</span>
-              <span className="text-muted-foreground text-xs text-pretty">
-                {FEEDBACK_HINT}
-              </span>
-            </span>
-          </button>
-        ) : null}
         {suggestions.create ? (
           <button
             aria-current={
@@ -242,7 +196,6 @@ const isAcceptKey = (event: KeyboardEvent<HTMLDivElement>): boolean =>
 export const useHashAutocomplete = ({
   enabled,
   onCreateSection,
-  onPickFeedback,
   onPicked,
   onSelectSection,
   onTextChange,
@@ -254,8 +207,6 @@ export const useHashAutocomplete = ({
   readonly sections: readonly SectionSummary[];
   readonly onSelectSection: (id: SectionId) => void;
   readonly onCreateSection?: (name: string) => void;
-  /** "#feedback": the note becomes feedback for the Inset team. Absent where that isn't offered. */
-  readonly onPickFeedback?: () => void;
   readonly onTextChange: (next: string) => void;
   readonly onPicked: () => void;
 }) => {
@@ -265,12 +216,7 @@ export const useHashAutocomplete = ({
   const [dismissedStart, setDismissedStart] = useState<number | null>(null);
 
   const raw = enabled
-    ? hashSuggestions(
-        text,
-        sections,
-        onCreateSection !== undefined,
-        onPickFeedback !== undefined
-      )
+    ? hashSuggestions(text, sections, onCreateSection !== undefined)
     : null;
 
   const suggestions =
@@ -279,13 +225,7 @@ export const useHashAutocomplete = ({
   const count = suggestions === null ? 0 : optionCount(suggestions);
 
   const currentHighlight = Math.min(highlight, Math.max(count - 1, 0));
-
-  // Add as Feedback counts as a real choice: "#feedback" then Return picks it.
-  const createOnly =
-    suggestions !== null &&
-    suggestions.rows.length === 0 &&
-    !suggestions.feedback;
-
+  const createOnly = suggestions !== null && suggestions.rows.length === 0;
   const shownHighlight = createOnly && !chosen ? -1 : currentHighlight;
 
   const choose = (index: number): void => {
@@ -312,8 +252,6 @@ export const useHashAutocomplete = ({
 
     if (option.kind === "section") {
       onSelectSection(option.section.id);
-    } else if (option.kind === "feedback") {
-      onPickFeedback?.();
     } else {
       onCreateSection?.(suggestions.mention.query.trim());
     }

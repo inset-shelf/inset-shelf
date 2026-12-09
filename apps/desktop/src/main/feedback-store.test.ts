@@ -35,18 +35,34 @@ const NOW = () => new Date("2026-12-05T15:00:00.000Z");
 
 const ANY = (): boolean => true;
 
+/** A feedback.json an earlier version left: notes waiting, and one sent with its words. */
+const legacy = (pending: readonly string[]) =>
+  JSON.stringify({
+    pending: pending.map((text, index) => ({
+      code: `FB-${"ABCDEFGH"[index] ?? "Z"}AAAAA`,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      id: `note-${index}`,
+      text,
+    })),
+    sent: [
+      {
+        code: "FB-SENT22",
+        createdAt: "2026-12-04T10:00:00.000Z",
+        id: "old",
+        sentAt: "2026-12-04T11:00:00.000Z",
+        text: "sent words",
+      },
+    ],
+  });
+
 describe(openFeedbackStore, () => {
-  it("keeps notes until a send takes them, and keeps the sent ones", async () => {
-    const { files, fs } = memoryFs();
+  it("hands waiting notes over once, and keeps only their codes", async () => {
+    const { files, fs } = memoryFs(
+      legacy(["Quick Capture is slow", "Love the shelf"])
+    );
+
     const store = await openFeedbackStore("/data", fs, NOW);
 
-    await store.add("Quick Capture is slow");
-    await store.add("Love the shelf");
-
-    expect(store.pending().map((note) => note.text)).toStrictEqual([
-      "Quick Capture is slow",
-      "Love the shelf",
-    ]);
     const batch = store.nextBatch(ANY);
 
     expect(batch.notes.map((note) => note.text)).toStrictEqual([
@@ -58,16 +74,29 @@ describe(openFeedbackStore, () => {
     await store.markSent(batch);
     expect(store.pending()).toStrictEqual([]);
 
-    const saved = FeedbackFileSchema.parse(
-      JSON.parse(files.get("/data/feedback.json") ?? "{}")
-    );
+    const saved = files.get("/data/feedback.json") ?? "";
 
+    expect(FeedbackFileSchema.parse(JSON.parse(saved))).toStrictEqual({
+      codes: [
+        { code: "FB-SENT22", sentAt: "2026-12-04T11:00:00.000Z" },
+        { code: "FB-AAAAAA", sentAt: "2026-12-05T15:00:00.000Z" },
+        { code: "FB-BAAAAA", sentAt: "2026-12-05T15:00:00.000Z" },
+      ],
+      pending: [],
+    });
     expect(
-      saved.sent.map(({ sentAt, text }) => ({ sentAt, text }))
-    ).toStrictEqual([
-      { sentAt: "2026-12-05T15:00:00.000Z", text: "Quick Capture is slow" },
-      { sentAt: "2026-12-05T15:00:00.000Z", text: "Love the shelf" },
-    ]);
+      ["Quick Capture is slow", "Love the shelf", "sent words"].filter((text) =>
+        saved.includes(text)
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("drops the words of notes already sent as soon as it opens", async () => {
+    const { files, fs } = memoryFs(legacy([]));
+    const store = await openFeedbackStore("/data", fs, NOW);
+
+    expect(files.get("/data/feedback.json")).not.toContain("sent words");
+    expect(store.isYours("FB-SENT22")).toBeTruthy();
   });
 
   it("starts empty from a missing or damaged file", async () => {
@@ -78,27 +107,12 @@ describe(openFeedbackStore, () => {
     expect(missing.nextBatch(ANY).notes).toStrictEqual([]);
   });
 
-  it("reads the notes a previous run left", async () => {
+  it("keeps what didn't fit of a long note for the next send, under the same code", async () => {
     const store = await openFeedbackStore(
       "/data",
-      memoryFs(
-        JSON.stringify({
-          pending: [{ createdAt: "x", id: "a", text: "left over" }],
-          sent: [],
-        })
-      ).fs,
+      memoryFs(legacy(["first part second part"])).fs,
       NOW
     );
-
-    expect(store.pending().map((note) => note.text)).toStrictEqual([
-      "left over",
-    ]);
-  });
-
-  it("keeps what didn't fit of a long note for the next send, under the same code", async () => {
-    const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
-
-    await store.add("first part second part");
 
     const first = store.nextBatch(
       ([note]) => (note?.text.length ?? 0) <= "first part".length
@@ -114,38 +128,24 @@ describe(openFeedbackStore, () => {
     );
   });
 
-  it("gives every note its own code, and knows what it sent with each", async () => {
-    const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
+  it("knows the codes a plain Send carried, and no others", async () => {
+    const { fs } = memoryFs();
+    const store = await openFeedbackStore("/data", fs, NOW);
 
-    await store.add("Quick Capture is slow");
-    await store.add("Love the shelf");
-    const [slow, love] = store.pending().map((note) => note.code);
+    await store.keepCode("FB-PLAIN2");
 
-    await store.markSent(
-      store.nextBatch((notes) =>
-        notes.every((note) => note.text !== "Love the shelf")
-      )
-    );
+    const again = await openFeedbackStore("/data", fs, NOW);
 
-    expect(slow).toMatch(/^FB-[A-Z0-9]{6}$/u);
-    expect(love).not.toBe(slow);
     expect([
-      store.sentWith(slow ?? ""),
-      store.sentWith(love ?? ""),
-      store.sentWith("FB-AAAAAA"),
-    ]).toStrictEqual(["Quick Capture is slow", undefined, undefined]);
+      again.isYours("FB-PLAIN2"),
+      again.isYours("FB-OTHER2"),
+    ]).toStrictEqual([true, false]);
   });
 
-  it("quotes only the note a shipped change was asked for, when two went in one Send", async () => {
+  it("marks only the change a shipped code asked for as this person's", async () => {
     const store = await openFeedbackStore("/data", memoryFs().fs, NOW);
 
-    await store.add("Capture is slow");
-    await store.add("Add a dark theme");
-    const batch = store.nextBatch(ANY);
-
-    await store.markSent(batch);
-
-    const theme = batch.notes.find((note) => note.text === "Add a dark theme");
+    await store.keepCode("FB-THEME2");
 
     const [release] = showReleases(
       [
@@ -153,29 +153,34 @@ describe(openFeedbackStore, () => {
           changes: [
             {
               kind: "feature",
-              requestedBy: [theme?.code ?? ""],
+              requestedBy: ["FB-THEME2"],
               text: "Inset follows your system's dark mode.",
               title: "Dark theme",
+            },
+            {
+              kind: "feature",
+              requestedBy: ["FB-OTHER2"],
+              text: "Sections can be colored.",
+              title: "Section colors",
             },
           ],
           version: "0.6.0",
         },
       ],
-      store.sentWith
+      store.isYours
     );
 
-    expect(batch.notes).toHaveLength(2);
-    expect(release?.changes[0]?.ask).toStrictEqual({
-      by: "you",
-      notes: ["Add a dark theme"],
-    });
+    expect(release?.changes.map((change) => change.ask)).toStrictEqual([
+      { by: "you" },
+      { by: "others" },
+    ]);
   });
 
   it("gives notes saved before codes a code once, and keeps it", async () => {
     const { files, fs } = memoryFs(
       JSON.stringify({
         pending: [{ createdAt: "x", id: "a", text: "left over" }],
-        sent: [{ createdAt: "x", id: "b", sentAt: "y", text: "sent" }],
+        sent: [],
       })
     );
 
@@ -189,10 +194,8 @@ describe(openFeedbackStore, () => {
   });
 
   it("changes nothing when the file can't be written", async () => {
-    const { fs } = memoryFs();
+    const { fs } = memoryFs(legacy(["kept"]));
     const store = await openFeedbackStore("/data", fs, NOW);
-
-    await store.add("kept");
 
     const failing = {
       ...fs,
@@ -203,11 +206,12 @@ describe(openFeedbackStore, () => {
 
     const broken = await openFeedbackStore("/data", failing, NOW);
 
-    await expect(broken.add("lost")).rejects.toThrow("disk full");
+    await expect(broken.keepCode("FB-LOST22")).rejects.toThrow("disk full");
     await expect(broken.markSent(broken.nextBatch(ANY))).rejects.toThrow(
       "disk full"
     );
     expect(broken.pending().map((note) => note.text)).toStrictEqual(["kept"]);
+    expect(broken.isYours("FB-LOST22")).toBeFalsy();
     expect(store.pending()).toHaveLength(1);
   });
 });

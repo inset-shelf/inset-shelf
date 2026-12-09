@@ -14,7 +14,11 @@ export interface FeedbackContext {
   readonly platform: NodeJS.Platform;
   /** process.getSystemVersion(): "15.2" on macOS, "10.0.26100" on Windows. */
   readonly systemVersion: string;
-  /** The "#feedback" notes going with it, each with its code, one form field each. */
+  /**
+   * The notes going with it, each with its code, one form field each: an
+   * empty note that only carries this Send's code, or notes an earlier
+   * version saved with "#feedback".
+   */
   readonly notes?: readonly Pick<BatchNote, "code" | "text">[];
 }
 
@@ -26,7 +30,7 @@ const osName = (platform: NodeJS.Platform): string => {
   return platform === "win32" ? "Windows" : platform;
 };
 
-/** The page's address with the app's version, OS, channel, feedback notes and their codes filled in, and nothing from the shelf. */
+/** The page's address with the app's version, OS, channel, and the notes and codes going with it filled in, and nothing from the shelf. */
 export const feedbackUrl = (context: FeedbackContext): string => {
   const url = new URL(FEEDBACK_PAGE);
   url.searchParams.set("v", context.version);
