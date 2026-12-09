@@ -3276,6 +3276,15 @@ const PIXEL_MARKS = [
   },
 ] as const;
 
+/** Two lines across x = 320, at y 150 and 250, for the Eraser to drag down through. */
+const ERASER_LINES = [150, 250].map((y) => ({
+  color: "ink",
+  from: { x: 200, y },
+  kind: "line",
+  to: { x: 440, y },
+  width: 3,
+}));
+
 /** Where PIXEL_MARKS cross x = 320: the stroke, the box's top and bottom, the arrow. */
 const PIXEL_ROWS = [150, 220, 300, 370] as const;
 
@@ -28052,18 +28061,7 @@ const SCENES: readonly Scene[] = [
           .join("; ") || null
       );
     },
-    data: {
-      view: {
-        ...BLANK_DRAWING,
-        marks: [150, 250].map((y) => ({
-          color: "ink",
-          from: { x: 200, y },
-          kind: "line",
-          to: { x: 440, y },
-          width: 3,
-        })),
-      },
-    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
     name: "drawing-eraser-escape",
     page: "drawing",
   },
@@ -28264,6 +28262,109 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: { ...BLANK_DRAWING, marks: [CURVED_STROKE] } },
     name: "drawing-eraser-pixel-curve",
+    page: "drawing",
+  },
+  // A Pixel drag the pointer never let go of erases nothing: capture lost without a pointer-up (a pen's or a touch's cancel) and the window losing focus both drop the cut, and the button let go afterwards makes no step.
+  ...(["capture", "blur"] as const).map((lost): Scene => ({
+    act: async (page) => {
+      await page.evaluate(`document.addEventListener("pointerdown", (event) => {
+        globalThis.__pointer = event.pointerId;
+      }, true)`);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
+
+      if (lost === "capture") {
+        await page.evaluate(
+          "document.querySelector('canvas').releasePointerCapture(globalThis.__pointer)"
+        );
+
+        // Chromium tells the page of the lost capture with the pointer's next event.
+        const next = await onCanvas(page, 320, 301);
+
+        await page.mouse.move(next.x, next.y);
+      } else {
+        await page.evaluate("window.dispatchEvent(new Event('blur'))");
+      }
+
+      await page.waitForTimeout(100);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const lines = await Promise.all(
+        [150, 250].map(async (y) => {
+          const ink = await inkDown(page, 320, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      const held = await page.evaluate("globalThis.__heldAlpha");
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
+          lines.every((run) => run > 0) && undo
+            ? null
+            : `a drag ended by ${lost === "capture" ? "a lost capture" : "the window losing focus"} must erase nothing and leave no step: the lines show ${JSON.stringify(lines)}, Undo ${undo ? "off" : "on"}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: `drawing-eraser-cancel-${lost}`,
+    page: "drawing",
+  })),
+  {
+    // Only the pointer that began a Pixel drag ends it: another pointer lifted over the page, as a second finger, leaves the cut a preview, and the first one let go makes it a step.
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+      await page.evaluate(
+        "document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 99 }))"
+      );
+      await page.waitForTimeout(100);
+
+      const early = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      await page.evaluate(`globalThis.__early = ${String(early)}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const early = await page.evaluate("globalThis.__early");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      const stepped = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      return (
+        [
+          early === false
+            ? null
+            : "another pointer lifted over the page must not end the Pixel drag",
+          cut === 0 && stepped
+            ? null
+            : `the pointer that began the drag, let go, must make its cut a step (alpha ${cut}, Undo ${stepped ? "on" : "off"})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: "drawing-eraser-other-pointer",
     page: "drawing",
   },
   {

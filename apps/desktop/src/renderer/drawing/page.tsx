@@ -880,20 +880,47 @@ export const Page = ({
     onGesture(next);
   };
 
+  // The pointer that began the gesture: only it drags it on and, let go, ends it.
+  const holder = useRef<number | null>(null);
+
   const begin = (
     event: PointerEvent<HTMLCanvasElement>,
     next: Gesture
   ): void => {
     event.currentTarget.setPointerCapture(event.pointerId);
+    holder.current = event.pointerId;
     follow(next);
   };
 
-  /** Pointer up, or capture lost (a cancel): whichever comes first ends the gesture, or the pan. */
-  const letGo = (): void => {
+  /** The Eraser's drag ended without its pointer let go: it erases nothing. */
+  const dropErasing = (): void => {
+    const last = live.current;
+
+    if (last?.kind === "erase" || last?.kind === "cut") {
+      live.current = null;
+      onGesture(null);
+    }
+  };
+
+  /**
+   * Pointer up, or its capture lost with it still down (a pen's or a
+   * touch's cancel): whichever comes first ends the pan, or the gesture of
+   * the pointer that began it. Let go, the gesture becomes a step. Cancelled,
+   * the Eraser erases nothing; the other tools keep what they made so far.
+   */
+  const letGo = (event: PointerEvent<HTMLCanvasElement>): void => {
     if (panning.current !== null) {
       stopPan();
 
       return;
+    }
+
+    if (event.pointerId !== holder.current) {
+      return;
+    }
+
+    if (event.type !== "pointerup") {
+      dropErasing();
     }
 
     const last = live.current;
@@ -904,6 +931,21 @@ export const Page = ({
       onRelease(last);
     }
   };
+
+  // The window losing focus under a held Eraser ends its drag too, with nothing erased: the button may be let go where the page never hears of it.
+  const onWindowBlur = useEffectEvent(dropErasing);
+
+  useEffect(() => {
+    const listen = (): void => {
+      onWindowBlur();
+    };
+
+    window.addEventListener("blur", listen);
+
+    return () => {
+      window.removeEventListener("blur", listen);
+    };
+  }, []);
 
   /** Pin mode: a click on a pin's head grabs it, anywhere else on the image (or a blank page) places the next pin. */
   const pinPointerDown = (
@@ -1149,6 +1191,11 @@ export const Page = ({
     if (current === null) {
       setHover(tool === "select" ? hoverAt(here) : null);
 
+      return;
+    }
+
+    // Another pointer over the page, as a second finger, leaves the gesture alone.
+    if (event.pointerId !== holder.current) {
       return;
     }
 
