@@ -11,7 +11,8 @@ import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
 import { harden, secureWebPreferences } from "./window-security";
 
-const WIDTH = 760;
+// A new drawing opens wide enough for the toolbar at full size, saved colours and both size buttons too (toolbar.tsx draws it smaller below 780).
+const WIDTH = 780;
 const HEIGHT = 560;
 
 const isMac = process.platform === "darwin";

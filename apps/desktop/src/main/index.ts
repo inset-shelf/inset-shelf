@@ -198,6 +198,7 @@ import {
   LOGIN_ITEM_QUESTION,
   offerLoginItemRepairOnce,
 } from "./login-item";
+import { isDrawingKey } from "./menu-keys";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -788,7 +789,10 @@ const start = async (): Promise<void> => {
       const contents = window.webContents;
 
       answerMenuKeys({
-        held: () => menus.isOpen(contents),
+        // The drawing's own keys come first (no key reaches a window before the drawing's exists).
+        keeps: (input) =>
+          menus.isOpen(contents) ||
+          (contents === drawing.webContents && isDrawingKey(input)),
         menu: () => Menu.getApplicationMenu()?.items ?? [],
         onKey: (listener) => {
           contents.on("before-input-event", listener);

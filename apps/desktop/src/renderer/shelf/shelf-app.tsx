@@ -3044,7 +3044,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             />
           ) : null}
           <ShelfChecklist hidden={searching} view={tutorial} />
-          {firstRun ? <EmptyShelf /> : null}
+          {firstRun ? (
+            <EmptyShelf underCard={hasTutorialCard(tutorial)} />
+          ) : null}
           {(firstRun ? [] : groups).map((group) => {
             const open = isOpen(group.section.id);
             const rows = rowsOf(group);

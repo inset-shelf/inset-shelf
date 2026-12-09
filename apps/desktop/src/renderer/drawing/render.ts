@@ -5,6 +5,8 @@ import {
   EXPORT_SCALE,
   exportFrame,
   fontFor,
+  framedMarks,
+  RECT_RADIUS,
   TEXT_LEADING,
   TEXT_SIZE,
 } from "./sketch";
@@ -48,9 +50,6 @@ export const paletteFor = (dark: boolean): Palette =>
 /** A drawing's page in each theme, the colour of --background in styles.css; exports keep it. */
 const pageColor = (dark: boolean): string => (dark ? "#0a0a0a" : "#ffffff");
 
-/** Rectangles get the rounded corners the rest of the app has, in page pixels. */
-const RECT_RADIUS = 8;
-
 const inkIn = (ink: Ink, palette: Palette): string =>
   isHexColor(ink) ? ink : palette[ink];
 
@@ -64,7 +63,12 @@ export interface RenderOptions {
   readonly origin?: Point;
   /** Leaves the canvas transparent when omitted. */
   readonly background?: string;
+  /** Marks the Eraser is passing over: drawn faded, never in an export. */
+  readonly faded?: ReadonlySet<Mark>;
 }
+
+/** How strongly a mark the Eraser has passed over still shows. */
+const FADED_ALPHA = 0.25;
 
 /** A transparent canvas in the light palette, for callers that only pass a scale. */
 const LIGHT_PAGE: RenderOptions = { palette: LIGHT_PALETTE };
@@ -232,8 +236,11 @@ export const renderSketch = (
   ctx.lineJoin = "round";
 
   for (const mark of marks) {
+    ctx.globalAlpha = options.faded?.has(mark) === true ? FADED_ALPHA : 1;
     drawMark(ctx, mark, options.palette);
   }
+
+  ctx.globalAlpha = 1;
 };
 
 let measuring: OffscreenCanvasRenderingContext2D | null = null;
@@ -267,7 +274,7 @@ export const loadFonts = async (marks: readonly Mark[]): Promise<void> => {
   }
 
   const [latin] = await Promise.all([
-    document.fonts.load(fontFor(TEXT_SIZE.thin), "Aa"),
+    document.fonts.load(fontFor(TEXT_SIZE.m), "Aa"),
     ...texts.map(
       async (mark) => await document.fonts.load(fontFor(mark.size), mark.text)
     ),
@@ -286,8 +293,11 @@ export const loadFonts = async (marks: readonly Mark[]): Promise<void> => {
 
 /**
  * A PNG of everything drawn, trimmed with padding, at twice the page's size
- * on the page as it looked: dark in the dark theme, with the frame it was
- * cut to, measured in the loaded font. Null when nothing is drawn.
+ * (smaller when that would be too large), on the page as it looked: dark in
+ * the dark theme. It comes with the frame it was cut to, measured in the
+ * loaded font, and the marks as it draws them, in its DIP: those are the
+ * marks to keep, so a drawing opened again looks as its picture does. Null
+ * when nothing is drawn.
  */
 export const exportPng = async (
   marks: readonly Mark[],
@@ -295,6 +305,7 @@ export const exportPng = async (
 ): Promise<{
   readonly png: Uint8Array<ArrayBuffer>;
   readonly frame: ExportFrame;
+  readonly marks: readonly Mark[];
 } | null> => {
   await loadFonts(marks);
 
@@ -311,15 +322,20 @@ export const exportPng = async (
     throw new Error("The drawing could not be turned into an image.");
   }
 
-  renderSketch(ctx, marks, EXPORT_SCALE, {
+  const placed = framedMarks(marks, frame);
+
+  renderSketch(ctx, placed, EXPORT_SCALE, {
     background: pageColor(dark),
-    origin: frame.origin,
     palette: paletteFor(dark),
   });
 
   const blob = await canvas.convertToBlob({ type: "image/png" });
 
-  return { frame, png: new Uint8Array(await blob.arrayBuffer()) };
+  return {
+    frame,
+    marks: placed,
+    png: new Uint8Array(await blob.arrayBuffer()),
+  };
 };
 
 export interface AnnotatedImage {
