@@ -603,6 +603,38 @@ const Editor = ({
     }
   };
 
+  /** A tool's key: E again with the Eraser in hand switches its mode, as P toggles the Pin tool. */
+  const pressTool = (next: Tool): void => {
+    if (next === "eraser" && tool === "eraser") {
+      onEraser((now) => ({
+        ...now,
+        mode: now.mode === "pixel" ? "object" : "pixel",
+      }));
+    } else {
+      pickTool(next);
+    }
+  };
+
+  // A tool's key pressed under a held gesture waits until it is let go, so the gesture, its cursor and the Eraser's ring stay what they began as. The last key pressed counts.
+  const waitingTool = useRef<Tool | null>(null);
+  const holding = gesture !== null;
+
+  const pressWaitingTool = useEffectEvent(() => {
+    const next = waitingTool.current;
+
+    waitingTool.current = null;
+
+    if (next !== null && !locked) {
+      pressTool(next);
+    }
+  });
+
+  useEffect(() => {
+    if (!holding) {
+      pressWaitingTool();
+    }
+  }, [holding]);
+
   // Takes the marks to save, so ⌘↩ in the text field can include the text it just added.
   const save = async (
     copy: boolean,
@@ -935,15 +967,11 @@ const Editor = ({
 
       return true;
     },
-    // E again with the Eraser in hand switches its mode, as P toggles the Pin tool.
     pickTool: (next) => {
-      if (next === "eraser" && tool === "eraser") {
-        onEraser((now) => ({
-          ...now,
-          mode: now.mode === "pixel" ? "object" : "pixel",
-        }));
+      if (holding) {
+        waitingTool.current = next;
       } else {
-        pickTool(next);
+        pressTool(next);
       }
     },
     redo: () => {
@@ -1033,7 +1061,8 @@ const Editor = ({
             dark={dark}
             eraser={eraser}
             gesture={gesture}
-            hand={hand}
+            // Space under a held gesture waits too: a drag pans once the gesture is let go.
+            hand={hand && !holding}
             image={pageImage(image)}
             locked={locked}
             marks={shown}

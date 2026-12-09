@@ -28419,6 +28419,63 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Space and a tool's key under a held Pixel drag wait until it is let go: the ring, the cursor and the cut stay the Pixel eraser's, and E then switches the mode.
+    act: async (page) => {
+      const [x, top] = await onCanvasXY(page, 320, 100);
+      const [, halfway] = await onCanvasXY(page, 320, 200);
+      const [, bottom] = await onCanvasXY(page, 320, 300);
+
+      await page.keyboard.press("e");
+      await page.mouse.move(x, top);
+      await page.mouse.down();
+      await page.mouse.move(x, halfway, { steps: 4 });
+      await page.keyboard.down("Space");
+      await page.keyboard.press("e");
+      await page.mouse.move(x, bottom, { steps: 4 });
+      await page.waitForTimeout(100);
+
+      const held = await page.evaluate(`(() => {
+        const canvas = document.querySelector("canvas");
+        const ring = document.querySelector("[data-eraser-ring]");
+        return JSON.stringify([getComputedStyle(canvas).cursor, canvas.dataset.tool, ring === null ? null : ring.dataset.eraserRing]);
+      })()`);
+
+      await page.evaluate(`globalThis.__held = ${JSON.stringify(held)}`);
+      await page.keyboard.up("Space");
+    },
+    check: async (page) => {
+      const held = await page.evaluate("globalThis.__held");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+
+      const mode = await page
+        .locator("[data-eraser-ring]")
+        .getAttribute("data-eraser-ring");
+
+      return (
+        [
+          held === JSON.stringify(["none", "eraser", "pixel"])
+            ? null
+            : `under a held Pixel drag, Space and E must leave the cursor, tool and ring as they were, not ${String(held)}`,
+          cut === 0
+            ? null
+            : `the drag must cut the line it crossed after the keys too (alpha ${cut})`,
+          mode === "object"
+            ? null
+            : `let go, the E pressed under the drag must switch the mode: the ring shows ${String(mode)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    keepPointer: true,
+    name: "drawing-eraser-keys-held",
+    page: "drawing",
+  },
+  {
     // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
     act: async (page) => {
       await page.keyboard.press("e");
