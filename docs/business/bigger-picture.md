@@ -1,6 +1,6 @@
 # Inset: the bigger picture
 
-**Status:** proposal for discussion between Lorin and Levin, December 2026
+**Status:** decided. Lorin and Levin went through this proposal in their decision meeting on 9 December 2026 (#126). Where they decided differently from the recommendation, the text below says what was decided, and section 11 lists every decision.
 
 **Decision it feeds:** what Inset is for, what it is not for, and how every feature, issue and website line is judged against that.
 
@@ -168,6 +168,8 @@ Three consequences answer questions 3 and 4:
 - **An empty shelf is the goal.** A full, old shelf means Inset failed. This is the opposite of task managers and note apps, which measure success by how much you put in.
 - **Every item has three ways out:** done (checked and archived), handed off (to a task app, an issue, a message, an AI chat), or let go (archived because it no longer matters). The shelf exists to make those three exits fast.
 
+**Decided:** Inset is **short-term working memory, built to empty**, accepted as written above (C leads, delivered through B). It is also the core message of the pitch, at its opening and its close.
+
 ---
 
 ## 4. What happens to the tasks we capture? (questions 5 to 8)
@@ -206,6 +208,8 @@ Every task gets sent somewhere, Inset only holds the queue.
 
 After a handoff, the item should leave the shelf (archived, with "Sent to Things" as its fate), so the shelf keeps emptying.
 
+**Decided (#157):** hand-off is **local only**. Inset never connects to a cloud service itself, so "uploads nothing" stays true. The first targets are the share sheet and the clipboard; app links come later. After sending, the item archives itself with its fate ("Sent to …"), with undo. Later this can be customised in workflows.
+
 ### Let things go
 
 A shelf that only grows becomes the backlog people fled from. Options:
@@ -214,12 +218,14 @@ A shelf that only grows becomes the backlog people fled from. Options:
 - **Auto-archive after N days untouched:** effective, but silent loss feels unsafe.
 - **A short weekly or "stale" prompt:** items untouched for a week fade and offer Keep, Send to…, or Archive in one click. Recommended, as long as it stays one gentle line, not a review ritual.
 
+**Decided (#161):** stale items fade after **7 days** (the number can be changed) and offer Keep, Send to… and Archive (#186). Nothing is archived silently. The empty state and the moment the shelf is cleared get their own design (#187). There is no extra "your shelf is long" hint, because the fade already does that job. The Archive keeps items forever.
+
 ### Where our own task features stop
 
 A clear line, so the drift has a limit:
 
-- **In:** check off, a checklist per item, a due date as a simple hint, the Now list, sections as loose groups.
-- **Out:** projects and subprojects, priorities, recurring tasks, reminders and notifications at a time, calendar views, assignees, dependencies, sync, mobile.
+- **In:** check off, a checklist per item, a due date as a simple hint, one local notification on an item's due day (#154), the Now list, sections as loose groups.
+- **Out:** projects and subprojects, priorities, recurring tasks, reminders at a time (no times, snooze or repeats), calendar views, assignees, dependencies, sync, mobile.
 
 If an issue needs something from the "out" list, the answer is a better handoff, not the feature.
 
@@ -237,6 +243,8 @@ If an issue needs something from the "out" list, the answer is a better handoff,
 
 **Recommendation:** design for **developers and technical people who switch between many windows and AI tools**, and keep the product general enough that anyone who juggles windows can use it. Enterprise and IT come later, and local-only already prepares for them.
 
+**Decided for the pitch (#158):** the pitch talks only about the group we tested: developers with many programs open at once. Lorin's proposal to shift toward high-expectation people in software (leads, busy developers, founders, C-level) is decided after the pitch, leaning toward it. We make no claims about a group we haven't tested, and we run no extra interviews for it now.
+
 ### Customisation
 
 | Option | For | Against |
@@ -245,7 +253,7 @@ If an issue needs something from the "out" list, the answer is a better handoff,
 | Customisable at the edges | Fits existing workflows without making Inset complex | Requires saying no to some requests |
 | Workflow builder (custom fields, statuses, rules, views) | Power users love it | Becomes Notion-lite. Settings pages grow, testers already forgot features (#110), more to test on two platforms |
 
-**Recommendation: opinionated inside, customisable at the edges.** People can change how things get in (shortcut, default section, which captures are allowed) and where they go out (Send to… targets, copy format, storage folder). They can't redesign the shelf's inside: no custom fields, statuses or rules. That answers "how should people customise their workflow": **they keep their workflow, and they plug Inset into its start and end.**
+**Recommendation: opinionated inside, customisable at the edges.** People can change how things get in (shortcut, default section, which captures are allowed) and where they go out (Send to… targets, copy format, storage folder). They can't redesign the shelf's inside: no custom fields or statuses. Workflow rules are decided later, when app connections and Send to… workflows are built (#157). That answers "how should people customise their workflow": **they keep their workflow, and they plug Inset into its start and end.**
 
 ---
 
@@ -277,7 +285,7 @@ Supported by: beside the window (how), knows where it came from (why it's useful
 | Keep, but quieter | Capture stays the headline. Source works in the background. The pill stays opt-out | Moat is less visible |
 | Double down (more automatic window context, #121) | Strengthens C | Risk of building more of what testers didn't value |
 
-**Recommendation: keep it automatic and quiet, measure it over weeks, then decide.** Source costs the user nothing if it needs no extra step, which is what #121 already asks for. A short test can't show the value of coming back days later. Run a longer test (section 7) before investing more.
+**Recommendation: keep it automatic and quiet, and let feedback decide.** Source costs the user nothing if it needs no extra step, which is what #121 already asks for. A short test can't show the value of coming back days later, so we invest more only when testers and users tell us it helps (section 7).
 
 ### Local-only (question 14)
 
@@ -285,7 +293,7 @@ Supported by: beside the window (how), knows where it came from (why it's useful
 
 ### AI (question 15)
 
-**Be a good feeder, not an AI product.** Make Copy with Details produce excellent context packs, name AI threads as sources, and let people send items to an AI chat the same way they send them to Things. Don't build an AI assistant into Inset now: it needs a model, which means either cloud calls (breaks the promise) or a large local model (heavy), and it moves the product's identity onto someone else's roadmap. Revisit if local models get small enough to ship.
+**Be a good feeder, not an AI product.** Make Copy with Details produce excellent context packs (decided: we stay with Copy as Markdown and build no MCP server), name AI threads as sources, and let people send items to an AI chat the same way they send them to Things. Don't build an AI assistant into Inset now: it needs a model, which means either cloud calls (breaks the promise) or a large local model (heavy), and it moves the product's identity onto someone else's roadmap. Revisit if local models get small enough to ship.
 
 ---
 
@@ -300,16 +308,17 @@ We can't claim "saves time" without measuring it, and we collect no analytics. O
 | Structured diary study with testers | Rich, honest data | Manual effort |
 | Before/after resumption test | Can show time saved, the claim we want to make | Needs design and enough people |
 
-**Recommendation:** a **two-week study with the testers** plus **local stats** they can export and send to us.
+The proposal was a two-week tester study plus local stats, with a "closed-loop rate" (share of items that leave the shelf within 7 days) as the one number to move.
 
-Measure:
+**Decided: no user tracking of any kind.** No analytics, no opt-in analytics, and no local stats either, not even ones only the user sees. No two-week study and no closed-loop rate. In Inset's words: _"We don't track users. This is our promise."_
 
-- **Closed-loop rate (the one number, question 17):** share of items that leave the shelf as done or handed off within 7 days. High means Inset helps finish things. Low means it's turning into a backlog.
-- **Shelf size over time:** should stay small and stable.
-- **Return use:** how often source, recall and linked windows are used after day 3, not day 1. This decides question 13.
-- **Self-reported "lost the thread" moments per day,** before and with Inset.
+So proof comes only from what people choose to tell us:
 
-Only after this do we make any claim about productivity on the website. Until then, #122's rules hold: no time saved, no ROI.
+- **Feedback through a link**, not inside the app: a Send Feedback… link in the shelf's ⋯ menu on both platforms (#185). No inline asks, popups or weekly prompts (#151).
+- **Feedback codes in the changelog,** so people can see that their request shipped (#164).
+- **Tester sessions** for specific changes, such as the search prototype (#189).
+
+That answers question 17: there is no number we measure. We make no claim about productivity on the website, and #122's rules hold: no time saved, no ROI.
 
 ---
 
@@ -317,13 +326,24 @@ Only after this do we make any claim about productivity on the website. Until th
 
 ### Not doing (for now)
 
-Projects, priorities, recurring tasks, timed reminders, calendar views, collaboration and sharing, accounts, cloud sync run by Inset, mobile apps, a built-in AI assistant, continuous screen recording, custom fields and workflow rules.
+**Decided (#188):** projects, priorities, recurring tasks, calendar views, collaboration and sharing, accounts, cloud sync run by Inset, mobile apps, a built-in AI assistant, continuous screen recording, custom fields.
 
-Each of these can come back if the study shows a need that handoff can't meet. Writing them down means the default answer is no.
+Two items from the proposal came **off** the list:
+
+- **Timed reminders:** a light version is allowed, one local notification on an item's due day (#154). Inset still does not become a reminder app: no times, no snooze, no repeats.
+- **Workflow rules:** decided later, when app connections and Send to… workflows are built (#157).
+
+Recorded with the list:
+
+- **Hand-off is local only:** share sheet, clipboard, later app links. No direct cloud integrations, so "uploads nothing" stays true.
+- **No user tracking,** not even local stats. That is a promise.
+- **Never capture without Double Shift.** No clipboard history, no automatic capture.
+
+Each of these can come back if people show a need that handoff can't meet. Writing them down means the default answer is no.
 
 ### A filter for every new issue
 
-Before an issue is written or built, it should pass these questions. Add them to the issue template.
+**Decided:** these questions are a **guideline** for writing and judging issues. They are not added to the issue templates.
 
 1. Does it make capturing a loose end faster or calmer, **beside the window**?
 2. Does it help an item **leave** the shelf (done, handed off, let go)?
@@ -343,8 +363,8 @@ An issue needs a yes on at least one of 1 to 3, a yes on 4, and a good answer to
 | #110 Command palette | Yes (5) | Makes features findable without more UI |
 | #121 Window context in Quick Capture | Yes (3) | Keep it automatic and optional, as the issue says |
 | #118 Storage location | Yes (4) | Keeps the promise while allowing sync by the user |
-| #120 Item name | Neutral | Pick a name that suggests short-lived ("aside", "slip") rather than permanent ("folio", "keep") |
-| #122 Website positioning | Blocked on this | Unblocked by section 10 |
+| #120 Item name | Neutral | Decided: items are called **Asides** in the app and docs (code keeps "item") |
+| #122 Website positioning | Was blocked on this | Unblocked: headline decided (section 10) |
 
 Nothing open today crosses the line into the "not doing" list. The drift is in the direction, not yet in the code. That's the right moment to set the line.
 
@@ -362,29 +382,30 @@ The app is free and MIT licensed today. Options, briefly, since this doesn't hav
 | Team/IT licence (managed settings, deployment, policy) | Local-only is a selling point for IT | Sales effort, admin features, later stage |
 | Subscription with cloud sync | Recurring revenue | Breaks the promise. Not recommended |
 
-**Recommendation:** stay free while we find out whether the closed-loop rate is good. If it is, a one-time licence or an IT licence fits the product. A subscription for sync doesn't.
+**Recommendation:** stay free for now. A one-time licence or an IT licence fits the product. A subscription for sync doesn't.
+
+**Decided (#160):** when Inset costs money, it is a **one-time licence**. When that happens is decided later.
 
 ---
 
-## 10. Recommendation in short
+## 10. Decisions in short
 
-1. **Identity:** Inset keeps the loose ends of your current work beside the window you're in, until you finish them or hand them off. It's short-term working memory, not a task manager and not an archive.
-2. **Tasks:** small and soon stay in Inset (Now, Next Steps). Big or later get handed off. Stale items get a gentle exit. A written line says where our task features stop.
-3. **Handoff:** "Send to…" through app links, the share sheet and the clipboard. Never through cloud APIs.
-4. **Customisation:** change what comes in and where it goes out, not the inside.
-5. **User:** developers and technical people who juggle windows and AI tools first.
+1. **Identity:** short-term working memory, built to empty. Inset keeps the loose ends of your current work beside the window you're in, until you finish them or hand them off. Not a task manager and not an archive. This is also the pitch's core message.
+2. **Tasks:** small and soon stay in Inset (Now, Next Steps). Big or later get handed off. Stale items fade after 7 days and offer Keep, Send to… or Archive; nothing is archived silently.
+3. **Handoff:** local only. Share sheet and clipboard first, app links later. Never through cloud APIs.
+4. **Customisation:** change what comes in and where it goes out, not the inside. Workflow rules are decided later.
+5. **User:** the pitch talks only about the group we tested, developers with many programs open. A shift in target group is decided after the pitch.
 6. **USP:** loose ends wait beside your work and get cleared. Supported by source, local-only and handoff.
-7. **AI:** a great feeder of context, not an AI product.
-8. **Proof:** two-week tester study plus local stats. The one number is the closed-loop rate.
-9. **Focus:** a written "not doing" list and a five-question filter on every issue.
+7. **AI:** a great feeder of context through Copy as Markdown, not an AI product.
+8. **Proof:** no user tracking, not even local stats. We learn from feedback people send us through a link.
+9. **Focus:** a written "not doing" list (section 8). The five-question filter is a guideline, not part of the issue templates.
+10. **Business:** free for now; later a one-time licence.
 
-### Proposed website direction for #122
+### Website headline for #122
 
-Headline candidates, none of which claim saved time:
+**Decided:** **"Park the thought. Keep working."** It is the headline everywhere: the website and the pitch's title slide. It claims no saved time.
 
-- "Park the thought. Keep working."
-- "Loose ends, beside your work."
-- "Catch it beside the window you're in. Clear it when you're done."
+The other candidates were "Loose ends, beside your work." and "Catch it beside the window you're in. Clear it when you're done."
 
 Subhead direction: _Select anything and tap Shift twice. Inset keeps it next to your work, remembers where it came from, and hands it to your task app when it's bigger than a moment. Nothing leaves your computer._
 
@@ -392,12 +413,14 @@ Subhead direction: _Select anything and tap Shift twice. Inset keeps it next to 
 
 ## 11. Decisions for Lorin and Levin
 
-1. Do we accept **"short-term working memory, built to empty"** as Inset's identity (Option C led, through B)?
-2. Do we adopt the **"not doing" list** in section 8, and the **five-question filter** for issues?
-3. Do we build **"Send to…" with app links** as the next handoff step, and rule out direct cloud integrations?
-4. Do we add a **gentle stale-item prompt**, and if so after how many days?
-5. Do we run the **two-week tester study** with local stats before investing more in source and recall?
-6. Which **headline direction** goes into #122?
-7. Do we pick an **item name** in #120 that fits "short-lived"?
+Answered in the decision meeting on 9 December 2026.
 
-Once these are decided, the roadmap (#124) can be ordered by them.
+1. Do we accept **"short-term working memory, built to empty"** as Inset's identity (Option C led, through B)? **Yes**, as written (#126).
+2. Do we adopt the **"not doing" list** in section 8, and the **five-question filter** for issues? **The list yes, with changes** (due-day notification allowed, workflow rules decided later; #188). **The filter only as a guideline**, not in the issue templates.
+3. Do we build **"Send to…" with app links** as the next handoff step, and rule out direct cloud integrations? **Local hand-off only, no cloud integrations.** Share sheet and clipboard first, app links later (#157).
+4. Do we add a **gentle stale-item prompt**, and if so after how many days? **Yes, after 7 days**, customisable (#161, #186).
+5. Do we run the **two-week tester study** with local stats before investing more in source and recall? **No.** No study and no stats: we don't track users.
+6. Which **headline direction** goes into #122? **"Park the thought. Keep working."**
+7. Do we pick an **item name** in #120 that fits "short-lived"? **Yes: Asides** (app and docs only).
+
+The roadmap (#124) is ordered by these decisions.
