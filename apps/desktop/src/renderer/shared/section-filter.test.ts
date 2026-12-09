@@ -28,6 +28,14 @@ describe(filterSections, () => {
       filterSections(sections, "in").map((row) => row.index)
     ).toStrictEqual([0, 2]);
   });
+
+  it("puts an exact name first, for the section button and # alike", () => {
+    const work = [section("Work notes"), section("Inbox"), section("Work")];
+
+    expect(
+      filterSections(work, "work").map((row) => row.section.name)
+    ).toStrictEqual(["Work", "Work notes"]);
+  });
 });
 
 describe(canCreateSection, () => {

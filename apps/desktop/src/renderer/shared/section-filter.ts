@@ -1,6 +1,10 @@
 import type { SectionSummary } from "@shared/contracts";
 
-/** Case-insensitive substring match on the name; the unfiltered index keeps ⌘1–9 hints stable. */
+/**
+ * Case-insensitive substring match on the name, an exact name first, so
+ * Return picks "Work" over "Work notes" in the section button's list and
+ * after "#" alike. The unfiltered index keeps ⌘1–9 hints stable.
+ */
 export const filterSections = (
   sections: readonly SectionSummary[],
   query: string
@@ -16,7 +20,10 @@ export const filterSections = (
     }
   }
 
-  return rows;
+  const exact = (row: { readonly section: SectionSummary }): number =>
+    needle !== "" && row.section.name.toLowerCase() === needle ? 0 : 1;
+
+  return rows.toSorted((a, b) => exact(a) - exact(b));
 };
 
 /** Whether "Create section" is offered: a query that names no existing section. */

@@ -1,12 +1,7 @@
-/* oxlint-disable jsx-a11y/prefer-tag-over-role, jsx-a11y/click-events-have-key-events -- an ARIA combobox over a custom listbox; the input handles every key and keeps focus, so the options need none. */
-import {
-  ArrowDown01Icon,
-  PlusSignIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- an ARIA combobox over a custom listbox (section-choices.tsx). */
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import { cn } from "@inset/ui/lib/utils";
 import type { SectionSummary } from "@shared/contracts";
 import { SECTION_NAME_MAX } from "@shared/shelf";
 import type { SectionId } from "@shared/shelf";
@@ -21,6 +16,7 @@ import {
 } from "@/components/ui/popover";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
+import { SectionChoices } from "./section-choices";
 import {
   canCreateSection,
   filterSections,
@@ -34,10 +30,6 @@ interface PickerProps {
   readonly onCreateSection?: (name: string) => void;
   readonly onDone: () => void;
 }
-
-const scrollIntoView = (element: HTMLElement | null): void => {
-  element?.scrollIntoView({ block: "nearest" });
-};
 
 const PickerBody = ({
   activeSectionId,
@@ -121,59 +113,15 @@ const PickerBody = ({
         id={listId}
         role="listbox"
       >
-        {rows.map(({ section }, position) => (
-          <div
-            aria-selected={position === current}
-            className={cn(
-              "flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-sm",
-              position === current && "bg-accent text-accent-foreground"
-            )}
-            id={optionId(position)}
-            key={section.id}
-            onClick={() => {
-              pick(position);
-            }}
-            onMouseMove={() => {
-              setHighlight(position);
-            }}
-            ref={position === current ? scrollIntoView : undefined}
-            role="option"
-            tabIndex={-1}
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              {section.id === activeSectionId ? (
-                <HugeiconsIcon icon={Tick02Icon} />
-              ) : null}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{section.name}</span>
-          </div>
-        ))}
-        {create ? (
-          <div
-            aria-selected={current === rows.length}
-            className={cn(
-              "flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-sm",
-              current === rows.length && "bg-accent text-accent-foreground"
-            )}
-            id={optionId(rows.length)}
-            onClick={() => {
-              pick(rows.length);
-            }}
-            onMouseMove={() => {
-              setHighlight(rows.length);
-            }}
-            ref={current === rows.length ? scrollIntoView : undefined}
-            role="option"
-            tabIndex={-1}
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <HugeiconsIcon icon={PlusSignIcon} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">
-              Create section ‘{query.trim()}’
-            </span>
-          </div>
-        ) : null}
+        <SectionChoices
+          activeSectionId={activeSectionId}
+          create={create ? query.trim() : null}
+          highlight={current}
+          mode={{ kind: "listbox", optionId }}
+          onHighlight={setHighlight}
+          onPick={pick}
+          sections={rows.map((row) => row.section)}
+        />
         {count === 0 ? (
           <p className="text-muted-foreground px-1.5 py-1 text-sm">
             No sections
