@@ -2868,6 +2868,11 @@ const start = async (): Promise<void> => {
             ),
           };
 
+    // A screenshot saved from Quick Capture is the walkthrough's screenshot task done, as one the preview adds.
+    if (shot.via === "screenshot") {
+      tutorial.complete(SHELF_TASK_IDS.screenshot);
+    }
+
     const attachment: Attachment = {
       addedAt: new Date().toISOString(),
       id: AttachmentIdSchema.parse(randomUUID()),
