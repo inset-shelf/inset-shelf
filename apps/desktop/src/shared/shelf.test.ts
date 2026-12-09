@@ -1596,33 +1596,6 @@ describe("where in the code an item came from", () => {
   });
 });
 
-const claudeContext = (url: string) => ({
-  app: "Claude",
-  appLink: null,
-  title: "Repository structure comparison - Claude Code",
-  url,
-});
-
-describe("a Claude Code session's address", () => {
-  // The address Lorin's Claude app showed in its Code tab (2026-12-07).
-  const shown = "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s";
-
-  it("keeps the session's web page for the address the Claude app's Code tab shows, also for an item saved earlier", () => {
-    expect(ContextSchema.parse(claudeContext(shown)).url).toBe(
-      "https://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s"
-    );
-  });
-
-  it("keeps every other address as it is", () => {
-    const chat = "https://claude.ai/chat/23fc82e8-8474-4242-8278-d1302d17fc50";
-
-    expect(ContextSchema.parse(claudeContext(chat)).url).toBe(chat);
-    expect(
-      ContextSchema.parse(claudeContext("https://claude.ai/epitaxy")).url
-    ).toBe("https://claude.ai/epitaxy");
-  });
-});
-
 /** Whether the shelf's first item still holds the words it was captured with. */
 const asCaptured = (doc: ShelfDoc): boolean => {
   const [item] = doc.items;

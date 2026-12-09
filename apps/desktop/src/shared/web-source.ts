@@ -164,6 +164,9 @@ export const desktopApp = (app: string | null): string | null =>
   app !== null && isServiceApp(app) ? app : null;
 
 const UUID = "[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}";
+
+/** A Claude Code session's id, as claude.ai names it in its address. */
+const CLAUDE_SESSION = "session_[\\dA-Za-z]{1,64}";
 const NOTION_PATH = "[\\w.~%-]+(?:/[\\w.~%-]+)*/?";
 const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 
@@ -173,6 +176,7 @@ const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
  */
 const APP_LINKS: readonly RegExp[] = [
   new RegExp(`^claude://claude\\.ai/(?:chat|project)/${UUID}$`, "u"),
+  new RegExp(`^claude://claude\\.ai/epitaxy/${CLAUDE_SESSION}$`, "u"),
   new RegExp(`^codex://threads/${UUID}$`, "u"),
   new RegExp(`^notion://www\\.notion\\.so/${NOTION_PATH}${NOTION_TAIL}$`, "u"),
   new RegExp(`^t3code://threads/[\\w-]+/${UUID}$`, "u"),
@@ -217,30 +221,14 @@ const CLAUDE_PAGE =
   /^https:\/\/claude\.ai\/(?<kind>chat|project)\/(?<id>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/u;
 
 /**
- * A Claude Code session's page: claude.ai/code/session_… on the web, or
- * claude.ai/epitaxy/session_… as the Claude app's Code tab shows it. The
- * Claude app has no working link to one: claude://claude.ai/code/session_…
- * is gated off in its URL handler, and can leave a blank window that freezes
- * the app (anthropics/claude-code#71722, #90988). Its web page opens the
- * session instead.
+ * A Claude Code session: claude.ai/epitaxy/session_… as the Claude app's
+ * Code tab shows it, or claude.ai/code/session_… on the web. A query or
+ * fragment (a tab, a scroll place) is not part of it.
  */
-const CLAUDE_CODE_PAGE =
-  /^https:\/\/claude\.ai\/(?:code|epitaxy)\/(?<session>session_[\dA-Za-z]{1,64})\/?(?:[?#].*)?$/u;
-
-/** Whether `url` is a Claude Code session's page. */
-const isClaudeCodeSession = (url: string | null): boolean =>
-  url !== null && CLAUDE_CODE_PAGE.test(url);
-
-/**
- * The address to keep for a page: a Claude Code session's web page
- * (claude.ai/code/session_…) for the address the Claude app's Code tab
- * shows, which only that app opens; any other address as it is.
- */
-export const pageAddress = (url: string): string => {
-  const session = CLAUDE_CODE_PAGE.exec(url)?.groups?.session;
-
-  return session === undefined ? url : `https://claude.ai/code/${session}`;
-};
+const CLAUDE_CODE_PAGE = new RegExp(
+  `^https://claude\\.ai/(?:code|epitaxy)/(?<session>${CLAUDE_SESSION})/?(?:[?#].*)?$`,
+  "u"
+);
 
 const NOTION_PAGE = new RegExp(
   `^https://(?:www\\.)?notion\\.so/(?<rest>${NOTION_PATH}${NOTION_TAIL})$`,
@@ -251,6 +239,9 @@ const NOTION_PAGE = new RegExp(
  * The link that opens an item's page inside the desktop app it came from:
  * Claude's chats and projects, Notion's pages. Null when the app has no such
  * link, or the page is not one it opens; the app is then only brought forward.
+ * A Claude Code session opens at claude://claude.ai/epitaxy/session_…, the
+ * Code tab's own address; claude://claude.ai/code/session_… is gated off in
+ * the app (anthropics/claude-code#71722) and is never made.
  * ChatGPT's threads are looked up by title instead (src/main/codex-threads.ts).
  */
 export const desktopLink = (
@@ -265,6 +256,13 @@ export const desktopLink = (
 
   if (claude !== undefined) {
     return `claude://claude.ai/${claude.kind}/${claude.id}`;
+  }
+
+  const session =
+    app === "Claude" ? CLAUDE_CODE_PAGE.exec(url)?.groups?.session : undefined;
+
+  if (session !== undefined) {
+    return `claude://claude.ai/epitaxy/${session}`;
   }
 
   const notion = app === "Notion" ? NOTION_PAGE.exec(url)?.groups : undefined;
@@ -286,10 +284,10 @@ interface AppSource {
 
 /**
  * The app an item opens in again, or null when its page opens in the
- * browser instead, as a Claude Code session's does (isClaudeCodeSession).
- * A code editor among `editors` opens the file it showed, wherever the shelf read one; a file from any other app opens nothing.
+ * browser instead. A code editor among `editors` opens the file it showed,
+ * wherever the shelf read one; a file from any other app opens nothing.
  * macOS brings any of the desktop apps forward by name;
- * elsewhere an app needs a link to open at: a Claude chat, a Notion page, a
+ * elsewhere an app needs a link to open at: a Claude chat or Code session, a Notion page, a
  * T3 Code thread.
  */
 export const openingApp = (
@@ -304,10 +302,6 @@ export const openingApp = (
   }
 
   const app = desktopApp(source?.app ?? null);
-
-  if (app === "Claude" && isClaudeCodeSession(source?.url ?? null)) {
-    return null;
-  }
 
   if (app === null || anyApp) {
     return app;

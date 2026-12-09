@@ -8,7 +8,6 @@ import {
   isAppLink,
   isPageAddress,
   linksInHtml,
-  pageAddress,
   sourceApp,
   sourceLabel,
   t3Thread,
@@ -124,10 +123,13 @@ describe(sourceLabel, () => {
   });
 
   it("names a Claude Code session as Claude, by its title", () => {
-    const session = "https://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8";
+    const session =
+      "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s";
 
-    expect(page(session, "Fix the export button - Claude Code")).toStrictEqual({
-      label: "Claude · Fix the export button",
+    expect(
+      page(session, "Repository structure comparison - Claude Code")
+    ).toStrictEqual({
+      label: "Claude · Repository structure comparison",
       service: "claude",
     });
     expect(page(session, "Claude Code")).toStrictEqual({
@@ -313,50 +315,18 @@ describe(sourceApp, () => {
     expect(sourceApp(chat, true, false)).toBe("ChatGPT");
   });
 
-  it("opens a Claude Code session's page, in the browser, on a Mac and on Windows", () => {
+  it("offers Claude on Windows for a Claude Code session, which has a link to open at", () => {
     const session = {
       app: "Claude",
       appLink: null,
       code: null,
-      title: "Fix the export button",
-      url: "https://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8",
+      title: "Repository structure comparison - Claude Code",
+      url: "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
     };
 
-    expect(sourceApp(session, true, false)).toBeNull();
-    expect(sourceApp(session, false, false)).toBeNull();
+    expect(sourceApp(session, false, false)).toBe("Claude");
     expect(
-      sourceApp(
-        { ...session, url: `${session.url}/?tab=diff#end` },
-        true,
-        false
-      )
-    ).toBeNull();
-    // Claude's home, a chat or anything else still opens in the app on a Mac.
-    expect(
-      sourceApp({ ...session, url: "https://claude.ai/code" }, true, false)
-    ).toBe("Claude");
-    expect(
-      sourceApp(
-        { ...session, url: "https://claude.ai/code/session_a-b" },
-        true,
-        false
-      )
-    ).toBe("Claude");
-  });
-
-  it("opens the session the Claude app's Code tab showed at its page, too", () => {
-    expect(
-      sourceApp(
-        {
-          app: "Claude",
-          appLink: null,
-          code: null,
-          title: "Repository structure comparison - Claude Code",
-          url: "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
-        },
-        true,
-        false
-      )
+      sourceApp({ ...session, url: "https://claude.ai/epitaxy" }, false, false)
     ).toBeNull();
   });
 });
@@ -372,13 +342,37 @@ describe(desktopLink, () => {
     expect(desktopLink("Claude", "https://claude.ai/recents")).toBeNull();
   });
 
-  it("makes no app link for a Claude Code session, whose route the app gates off", () => {
+  it("opens a Claude Code session in the Claude app, at the Code tab's own address", () => {
+    const session = "session_017xdh7zefPkKkoro33RPR3s";
+    const link = `claude://claude.ai/epitaxy/${session}`;
+
     expect(
-      desktopLink(
-        "Claude",
-        "https://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8"
-      )
-    ).toBeNull();
+      [
+        `https://claude.ai/epitaxy/${session}`,
+        `https://claude.ai/epitaxy/${session}/?tab=diff`,
+        `https://claude.ai/code/${session}`,
+        `https://claude.ai/code/${session}#end`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual(Array.from({ length: 4 }, () => link));
+    expect(isAppLink(link)).toBeTruthy();
+  });
+
+  it("makes no link for other Claude Code pages, other hosts or a browser", () => {
+    const session = "session_017xdh7zefPkKkoro33RPR3s";
+
+    expect(
+      [
+        "https://claude.ai/epitaxy",
+        "https://claude.ai/code/new",
+        "https://claude.ai/code/session_",
+        "https://claude.ai/code/session_a-b",
+        "https://claude.ai/code/cshk_017xdh7yaLfFKJSHQ2kAADENEnehKo1b2mSx8GTUu6G5P3",
+        `https://claude.ai/epitaxy/${session}/extra`,
+        `https://evil.example/epitaxy/${session}`,
+        `http://claude.ai/epitaxy/${session}`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual(Array.from({ length: 8 }, () => null));
+    expect(desktopLink("Zen", `https://claude.ai/code/${session}`)).toBeNull();
   });
 
   it("opens a Notion page in the Notion app", () => {
@@ -422,36 +416,6 @@ describe(desktopLink, () => {
   });
 });
 
-describe(pageAddress, () => {
-  it("turns the Claude app's Code tab address into the session's web page", () => {
-    expect(
-      [
-        "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
-        "https://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s/?tab=diff",
-        "https://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s#end",
-      ].map(pageAddress)
-    ).toStrictEqual(
-      Array.from(
-        { length: 3 },
-        () => "https://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s"
-      )
-    );
-  });
-
-  it("leaves every other address as it is", () => {
-    const others = [
-      "https://claude.ai/epitaxy",
-      "https://claude.ai/epitaxy/new",
-      "https://claude.ai/chat/23fc82e8-8474-4242-8278-d1302d17fc50",
-      "https://evil.example/epitaxy/session_abc",
-      "http://claude.ai/epitaxy/session_abc",
-      "https://example.com/page",
-    ];
-
-    expect(others.map(pageAddress)).toStrictEqual(others);
-  });
-});
-
 describe(t3Thread, () => {
   it("turns the address a T3 Code window shows into a link to its thread", () => {
     expect(
@@ -478,6 +442,7 @@ describe(isAppLink, () => {
       `codex://threads/${uuid}`,
       `claude://claude.ai/chat/${uuid}`,
       `claude://claude.ai/project/${uuid}`,
+      "claude://claude.ai/epitaxy/session_017xdh7zefPkKkoro33RPR3s",
       `t3code://threads/local-env/${uuid}`,
       "notion://www.notion.so/Plan-0123abcd?pvs=4#section",
     ].filter((link) => !isAppLink(link));
@@ -492,8 +457,9 @@ describe(isAppLink, () => {
       `codex://threads/${uuid}/extra`,
       `claude://evil.example/chat/${uuid}`,
       `claude://claude.ai/chat/${uuid}?x=1`,
-      "claude://claude.ai/code/session_017xdh7zSHkNWK8K1Hzrzdp8",
-      "claude://claude.ai/code/new",
+      "claude://claude.ai/code/session_017xdh7zefPkKkoro33RPR3s",
+      "claude://claude.ai/epitaxy/session_abc?x=1",
+      "claude://claude.ai/epitaxy/new",
       "notion://www.notion.so/a b",
       String.raw`notion://www.notion.so/a\b`,
       "notion://evil.example/page",
