@@ -463,8 +463,14 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const draft = cardCaption(text);
 
   useEffect(() => {
-    api.draft({ keepSource, note: draft, section: noteSection, seq });
-  }, [draft, keepSource, noteSection, seq]);
+    api.draft({
+      details: fields.details,
+      keepSource,
+      note: draft,
+      section: noteSection,
+      seq,
+    });
+  }, [draft, fields.details, keepSource, noteSection, seq]);
 
   useEffect(() => {
     const onFocus = (): void => {
@@ -663,6 +669,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({
+                details: fields.details,
                 keepSource,
                 note: cardCaption(text),
                 section: noteSection,

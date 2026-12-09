@@ -14540,7 +14540,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "screenshot",
   },
   {
-    // A detail alone, with no caption, holds the card as words do: main hears it, so a newer screenshot or the timer leaves it.
+    // A detail alone, with no caption, holds the card as words do, and main hears it: a newer screenshot or the timer leaves the card, and a drop saves it.
     act: async (page) => {
       await page
         .getByRole("button", { exact: true, name: "Description" })
@@ -14550,10 +14550,22 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const sent = await callsTo(page, ["captioned"]);
+      const drafts = await callsTo(page, ["draft"]);
 
-      return sent.at(-1)?.arg === true
+      if (sent.at(-1)?.arg !== true) {
+        return `a details-only draft must hold the card: ${JSON.stringify(sent)}`;
+      }
+
+      // Main hears the details as the words, so a drop that lands later saves them, and a drop on an item is refused.
+      return z
+        .object({
+          details: z.object({
+            description: z.literal("Only with a fresh account"),
+          }),
+        })
+        .safeParse(drafts.at(-1)?.arg).success
         ? null
-        : `a details-only draft must hold the card: ${JSON.stringify(sent)}`;
+        : `the card must tell main its details: ${JSON.stringify(drafts.at(-1))}`;
     },
     data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
     name: "screenshot-card-details-draft",

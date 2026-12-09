@@ -2045,6 +2045,77 @@ describe("a drop on the shelf after the composer's words changed", () => {
   });
 });
 
+describe("the details the composer holds", () => {
+  const DETAILS = {
+    description: "Only with a fresh account",
+    due: "2026-12-11",
+    steps: ["Ask Anna for the logs"],
+  };
+
+  it("go with Add to Shelf onto the new item", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    await card.saves.addToShelf(1, { details: DETAILS, note: "Login error" });
+
+    expect(card.images()).toMatchObject([
+      {
+        description: DETAILS.description,
+        due: DETAILS.due,
+        steps: [{ text: "Ask Anna for the logs" }],
+        text: "Login error",
+      },
+    ]);
+  });
+
+  it("go with a drop off any item, as the composer holds them when it lands", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1);
+
+    card.saves.draft(1, { details: DETAILS, note: "Login error" });
+
+    await expect(drag?.drop.onShelf(shot(1).png)).resolves.not.toBeNull();
+    expect(card.images()).toMatchObject([
+      {
+        description: DETAILS.description,
+        steps: [{ text: "Ask Anna for the logs" }],
+      },
+    ]);
+  });
+
+  it("keep the card from a drop on an item, which keeps no details, and say Add to Shelf keeps them", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+
+    const drag = card.saves.drag(1, { details: { steps: ["Ask Anna"] } });
+
+    await expect(drag?.drop.onItem(card.note, shot(1).png)).resolves.toBeNull();
+    expect({
+      attached: card.attachmentsOn(card.note),
+      notices: card.notices,
+    }).toStrictEqual({ attached: 0, notices: [SHOT_WORDS_STAY] });
+  });
+
+  it("are added once, though Retry follows a write the disk refused", async () => {
+    const card = setup();
+
+    card.saves.show(shot(1));
+    card.failWrites({ message: "The disk is full.", ok: false });
+    await card.saves.addToShelf(1, { details: DETAILS });
+    card.failWrites({ ok: true });
+    await card.saves.addToShelf(1, { details: DETAILS });
+
+    expect(card.images()).toMatchObject([
+      { steps: [{ text: "Ask Anna for the logs" }] },
+    ]);
+    expect(card.view()).toBeNull();
+  });
+});
+
 describe("a drop on an item while the composer holds words", () => {
   it("attaches nothing, keeps the card, and says Add to Shelf keeps both", async () => {
     const card = setup();

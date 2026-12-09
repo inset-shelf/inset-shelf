@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
+import { detailOps, hasDetails } from "@shared/capture-details";
+import type { CaptureDetails } from "@shared/capture-details";
 import type {
   AttachResult,
   ScreenshotView,
@@ -57,7 +60,7 @@ export const SHOT_ON_SHELF =
 
 /** A drop on an item while the card's composer holds words: an attachment keeps no caption, and the card would go over them. */
 export const SHOT_WORDS_STAY =
-  "The screenshot wasn’t attached: in an item it keeps no caption. Add to Shelf keeps your words with it.";
+  "The screenshot wasn’t attached: in an item it keeps no caption or details. Add to Shelf keeps them with it.";
 
 /** A press of an add while the shelf shows the screenshot nowhere, but it can still come back where the user took it off without their Undo: a new place now could end beside the old one, which Discard changes brings back. */
 export const SHOT_REMOVAL_UNSAVED =
@@ -98,9 +101,11 @@ export type ShotView = Omit<
   "activeSectionId" | "sections" | "shortcuts"
 >;
 
-/** The composer's words and section, which go with the screenshot when it becomes an item of its own. */
+/** The composer's words, details and section, which go with the screenshot when it becomes an item of its own. */
 export interface ShotCaption {
   readonly note?: string;
+  /** Due, next steps and a description, added to the new item once. */
+  readonly details?: CaptureDetails;
   readonly sectionId?: SectionId;
   /** Where the screenshot was taken, saved as the new item's source; none once its chip was removed. */
   readonly context?: ItemContext | null;
@@ -291,8 +296,10 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
     );
   };
 
-  /** The composer holds words, as the card last told them. */
-  const worded = (now: Held): boolean => (now.caption.note ?? "").trim() !== "";
+  /** The composer holds words or details, as the card last told them: neither goes with an attachment. */
+  const worded = (now: Held): boolean =>
+    (now.caption.note ?? "").trim() !== "" ||
+    (now.caption.details !== undefined && hasDetails(now.caption.details));
 
   /**
    * A write landed the screenshot on an item while the composer holds words.
@@ -766,6 +773,18 @@ export const createShotSaves = <S extends Shot>(deps: ShotSavesDeps<S>) => {
       }
 
       const added = deps.addItem(image, now.caption);
+
+      // The details go on the new row once; Retry for that row then finds it made, and adds none again.
+      if (added !== null && now.caption.details !== undefined) {
+        for (const op of detailOps(
+          added.item,
+          now.caption.details,
+          randomUUID
+        )) {
+          deps.apply(op);
+        }
+      }
+
       const row = added === null ? undefined : deps.item(added.item);
 
       if (added === null || row === undefined) {

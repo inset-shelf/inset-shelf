@@ -2,7 +2,7 @@ import { hasDetails } from "@shared/capture-details";
 import type { CaptureDetails } from "@shared/capture-details";
 import type { DetailField } from "@shared/contracts";
 import { STEPS_MAX } from "@shared/shelf";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import type {
   CaptureDue,
@@ -74,12 +74,16 @@ export const useComposerDetails = (
   const [dueMenuOpen, setDueMenuOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  const details: CaptureDetails = {
-    description: description ?? undefined,
-    due: due?.value,
-    keepBullets: keepBullets ? true : undefined,
-    steps: steps?.map((step) => step.text),
-  };
+  // The same object while the fields stay as they are, so a page can tell main only when they change.
+  const details: CaptureDetails = useMemo(
+    () => ({
+      description: description ?? undefined,
+      due: due?.value,
+      keepBullets: keepBullets ? true : undefined,
+      steps: steps?.map((step) => step.text),
+    }),
+    [description, due, keepBullets, steps]
+  );
 
   const clear = (): void => {
     setDescription(null);

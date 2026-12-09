@@ -5046,20 +5046,6 @@ const start = async (): Promise<void> => {
     }
   };
 
-  /** Due, next steps and a description added on the screenshot card, on the item it saved. */
-  const addCardDetails = (
-    id: ItemId | undefined,
-    details: CaptureDetails | undefined
-  ): void => {
-    if (id === undefined || details === undefined) {
-      return;
-    }
-
-    for (const op of detailOps(id, details, randomUUID)) {
-      controller.apply(op);
-    }
-  };
-
   const screenshotServer = serveContract(
     screenshotContract,
     {
@@ -5076,11 +5062,10 @@ const start = async (): Promise<void> => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
             context: await shotContext(seq, keepSource),
+            details,
             note,
             sectionId: noteSectionId(section),
           });
-
-          addCardDetails(placed?.item, details);
 
           if (placed !== null) {
             shotLanded("shelf", placed.item);
@@ -5091,11 +5076,10 @@ const start = async (): Promise<void> => {
         void (async () => {
           const placed = await shotSaves.addToShelf(seq, {
             context: await shotContext(seq, keepSource),
+            details,
             note,
             sectionId: noteSectionId(section),
           });
-
-          addCardDetails(placed?.item, details);
 
           // Not saved: the card says why and offers Retry.
           if (placed === null) {
@@ -5163,7 +5147,7 @@ const start = async (): Promise<void> => {
           shotSaves.done(current);
         }
       },
-      draft: ({ keepSource, note, section, seq }) => {
+      draft: ({ details, keepSource, note, section, seq }) => {
         const sectionId = pickedSectionId(section);
 
         if (shotSource?.seq === seq) {
@@ -5172,6 +5156,7 @@ const start = async (): Promise<void> => {
 
         shotSaves.draft(seq, {
           context: shotContextNow(seq, keepSource),
+          details,
           note,
           sectionId,
         });
@@ -5235,10 +5220,11 @@ const start = async (): Promise<void> => {
           }
         })();
       },
-      startDrag: ({ keepSource, note, section, seq }) => {
+      startDrag: ({ details, keepSource, note, section, seq }) => {
         // A copy of the drag's own: dropped back on the shelf, it goes the card's way, with the composer's caption.
         const drag = shotDrop.drag(seq, {
           context: shotContextNow(seq, keepSource),
+          details,
           note,
           sectionId: pickedSectionId(section),
         });
