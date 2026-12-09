@@ -823,7 +823,7 @@ const onboardingView = (
       "Inset Shelf works without the permissions you skipped. Set Up Permissions… in the Inset Shelf menu or the menu bar icon’s menu asks again.",
     ready:
       "Inset Shelf is ready. A short Getting started list on the shelf shows the rest.",
-    showAround: "Show Me Around",
+    showAround: null,
     start: "Start Using Inset Shelf",
   },
   permissions: [
@@ -1136,6 +1136,16 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** 0.2.0 with seven new features: five show, the other two wait behind "+2 more". */
+const MANY_FEATURES_RELEASE = {
+  changes: Array.from({ length: 7 }, (_, index) => ({
+    kind: "feature",
+    text: `What feature ${index + 1} does.`,
+    title: `Feature ${index + 1}`,
+  })),
+  version: "0.2.0",
+};
+
 /** A release with a change this person asked for, one other people asked for, and a fix they asked for that must not fold away. */
 const ASKED_RELEASES = [
   {
@@ -1146,12 +1156,7 @@ const ASKED_RELEASES = [
         title: "Spoken notes",
       },
       {
-        ask: {
-          by: "you",
-          notes: [
-            "Quick Capture takes a moment to appear after Double Shift. Could it open right away?",
-          ],
-        },
+        ask: { by: "you" },
         kind: "improvement",
         text: "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up.",
         title: "Faster Quick Capture",
@@ -1163,10 +1168,7 @@ const ASKED_RELEASES = [
         title: "Reorder sections",
       },
       {
-        ask: {
-          by: "you",
-          notes: ["Links I paste lose their page title."],
-        },
+        ask: { by: "you" },
         kind: "fix",
         text: "Pasted links keep the page’s title.",
         title: "Link titles",
@@ -1189,7 +1191,8 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several" | "asked";
+  /** many: one release with more new features than the badge lists. asked: one with changes people asked for. */
+  readonly whatsNew?: "one" | "several" | "many" | "asked";
 }) => {
   const done = options.done ?? 0;
 
@@ -1223,13 +1226,12 @@ const tutorialView = (options: {
       options.whatsNew === undefined
         ? null
         : {
-            collapsed: false,
             releases: {
               asked: ASKED_RELEASES,
+              many: [MANY_FEATURES_RELEASE],
               one: WHATS_NEW_RELEASES.slice(0, 1),
               several: WHATS_NEW_RELEASES,
             }[options.whatsNew],
-            request: 0,
             title: "What’s new",
             tour: true,
           },
@@ -1310,7 +1312,7 @@ const shows = async (
 
 /**
  * What's new and the Changelog with ASKED_RELEASES: this person's changes
- * lead, both of them, with their notes. `scope` holds the change sections: the
+ * lead, both of them. `scope` holds the change sections: the
  * shelf card's one list, or the Changelog's 0.6.0 release.
  */
 const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
@@ -1334,7 +1336,7 @@ const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
         ? null
         : `both asked-for changes must lead, the fix too (${titles.join(",")})`;
     },
-    async (on) => await showsText(on, "“Links I paste lose their page title.”"),
+    async (on) => await showsText(on, "Pasted links keep the page’s title."),
     async (on) => await showsText(on, "Requested by users"),
     async (on) => await showsText(on, alsoShown),
   ]);
@@ -1343,6 +1345,29 @@ const showsText = async (page: Page, text: string): Promise<string | null> =>
   (await page.getByText(text, { exact: true }).isVisible())
     ? null
     : `no text “${text}”`;
+
+/**
+ * The empty shelf's guide sits whole in the list, which has nothing to scroll;
+ * its steps show only when no tutorial card above already shows the ways in.
+ */
+const emptyGuideProblem = async (
+  page: Page,
+  steps: boolean
+): Promise<string | null> =>
+  await firstProblem(page, [
+    async (on) => await showsText(on, "Your shelf is empty"),
+    async (on) =>
+      (await on.evaluate(
+        `(() => { const list = document.querySelector(".shelf-list"); return list !== null && list.scrollHeight <= list.clientHeight; })()`
+      )) === true
+        ? null
+        : "the empty shelf's list must fit without scrolling",
+    async (on) =>
+      (await on.getByText("Save selected text", { exact: true }).count()) ===
+      (steps ? 1 : 0)
+        ? null
+        : `the guide's steps must ${steps ? "show" : "wait while a tutorial card shows"}`,
+  ]);
 
 const ListScrollSchema = z.object({
   scrollable: z.boolean(),
@@ -1576,7 +1601,20 @@ interface Scene {
   readonly reducedMotion?: boolean;
   /** The page's localStorage as it opens. */
   readonly storage?: Readonly<Record<string, string>>;
+  /** Inter comes only once the scene lets it in (`letInterIn`): until then the page draws in the fallback type. */
+  readonly holdInter?: boolean;
 }
+
+/** What each page that holds Inter back lets it in with. */
+const heldInter = new WeakMap<Page, AbortController>();
+
+/** Lets Inter in on a page whose scene holds it back, and waits until the page draws in it. */
+const letInterIn = async (page: Page): Promise<void> => {
+  heldInter.get(page)?.abort();
+  await page.evaluate(
+    "document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))"
+  );
+};
 
 const AppliedSchema = z.array(
   z.looseObject({
@@ -3067,6 +3105,27 @@ const tutorialAsks = async (page: Page): Promise<readonly string[]> => {
   ];
 };
 
+/** Whether Select All, pressed as `how`, selected the What's new changes' words and nothing outside them. */
+const selectsChanges = async (
+  page: Page,
+  how: string
+): Promise<string | null> => {
+  const words = String(
+    await page.evaluate(`(() => {
+      const range = getSelection();
+      const changes = document.querySelector("[role=dialog]");
+
+      return changes !== null && range.rangeCount > 0 && changes.contains(range.getRangeAt(0).commonAncestorContainer)
+        ? range.toString()
+        : "";
+    })()`)
+  );
+
+  return words.includes("· 0.2.0") && words.includes("Updates when you choose")
+    ? null
+    : `${how} in the changes must select their words, not ${JSON.stringify(words)}`;
+};
+
 const FocusSchema = z.object({
   onRow: z.boolean(),
   row: z.string().nullable(),
@@ -3153,6 +3212,43 @@ const canvasPicture = async (page: Page): Promise<string> =>
 
 const PixelsSchema = z.array(z.number());
 
+type Box = { x: number; y: number; width: number; height: number } | null;
+
+/** Whether two boxes on the page share any of it; a missing one never does. */
+const overlaps = (a: Box, b: Box): boolean =>
+  a !== null &&
+  b !== null &&
+  a.x < b.x + b.width &&
+  b.x < a.x + a.width &&
+  a.y < b.y + b.height &&
+  b.y < a.y + a.height;
+
+/** The zoom the drawing window's percentage shows. */
+const zoomShown = async (page: Page): Promise<number> =>
+  Number(await page.locator("[data-zoom]").getAttribute("data-zoom"));
+
+/** Turns of the wheel with Ctrl held over a canvas point: a pinch, as Chromium reports one. */
+const pinchCanvas = async (
+  page: Page,
+  x: number,
+  y: number,
+  deltaY: number,
+  turns: number
+): Promise<void> => {
+  const at = await onCanvas(page, x, y);
+
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+
+  for (let turn = 0; turn < turns; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another, as a pinch sends them.
+    await page.mouse.wheel(0, deltaY);
+  }
+
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(100);
+};
+
 /**
  * One column of the canvas, from `top` to `bottom`: [r, g, b, a] of its
  * first inked pixel, and how many CSS pixels are inked (a 7 px stroke is
@@ -3189,6 +3285,177 @@ const inkDown = async (
   return { color: inked[0] ?? [], run: inked.length / ratio };
 };
 
+/** A pen stroke, a box and an arrow across x = 320, for the Pixel eraser to cut through. */
+const PIXEL_MARKS = [
+  {
+    color: "ink",
+    kind: "pen",
+    points: [
+      { x: 200, y: 150 },
+      { x: 440, y: 150 },
+    ],
+    width: 3,
+  },
+  {
+    color: "ink",
+    from: { x: 240, y: 220 },
+    kind: "rect",
+    to: { x: 400, y: 300 },
+    width: 3,
+  },
+  {
+    color: "ink",
+    from: { x: 200, y: 370 },
+    kind: "arrow",
+    to: { x: 440, y: 370 },
+    width: 3,
+  },
+] as const;
+
+/** Two lines across x = 320, at y 150 and 250, for the Eraser to drag down through. */
+const ERASER_LINES = [150, 250].map((y) => ({
+  color: "ink",
+  from: { x: 200, y },
+  kind: "line",
+  to: { x: 440, y },
+  width: 3,
+}));
+
+/** Where PIXEL_MARKS cross x = 320: the stroke, the box's top and bottom, the arrow. */
+const PIXEL_ROWS = [150, 220, 300, 370] as const;
+
+/** A pen stroke of three points, which turns a corner at (400, 150): the page draws it curved inside the corner, through (350, 181). */
+const CURVED_STROKE = {
+  color: "ink",
+  kind: "pen",
+  points: [
+    { x: 200, y: 150 },
+    { x: 400, y: 150 },
+    { x: 400, y: 400 },
+  ],
+  width: 6,
+} as const;
+
+/** Keeps the canvas's ink, an alpha for each device pixel, on the page under `name`, once something is drawn. */
+const keepInk = async (page: Page, name: string): Promise<void> => {
+  await page.waitForFunction(
+    `(() => {
+      const canvas = document.querySelector("canvas");
+      if (canvas === null || canvas.width === 0) return false;
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      const ink = data.filter((_, index) => index % 4 === 3);
+      globalThis.${name} = ink;
+      return ink.some((alpha) => alpha > 200);
+    })()`
+  );
+};
+
+/** How many device pixels of the canvas changed visibly since `keepInk(name)`, further than `beyond` CSS pixels from a point. */
+const inkChangedBeyond = async (
+  page: Page,
+  name: string,
+  x: number,
+  y: number,
+  beyond: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        const before = globalThis.${name};
+        let changed = 0;
+        for (let index = 0; index < before.length; index += 1) {
+          const dx = (index % canvas.width) / ratio - ${x};
+          const dy = Math.floor(index / canvas.width) / ratio - ${y};
+          if (Math.hypot(dx, dy) > ${beyond} && Math.abs(data[index * 4 + 3] - before[index]) > 64) changed += 1;
+        }
+        return changed;
+      })()`
+    )
+  );
+
+/** Where the mouse goes for a canvas point. */
+const onCanvasXY = async (
+  page: Page,
+  x: number,
+  y: number
+): Promise<[number, number]> => {
+  const at = await onCanvas(page, x, y);
+
+  return [at.x, at.y];
+};
+
+/** The widest run of bare canvas, in CSS pixels, along row `y` from `left` to `right`: the gap an Eraser cut in a stroke there. */
+const gapAcross = async (
+  page: Page,
+  y: number,
+  left: number,
+  right: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const left = Math.round(${left} * ratio);
+        const data = canvas.getContext("2d").getImageData(left, Math.round(${y} * ratio), Math.round(${right} * ratio) - left, 1).data;
+        let widest = 0;
+        let run = 0;
+        for (let index = 3; index < data.length; index += 4) {
+          run = data[index] < 100 ? run + 1 : 0;
+          widest = Math.max(widest, run);
+        }
+        return widest / ratio;
+      })()`
+    )
+  );
+
+/** The most opaque pixel in one column of the canvas, from `top` to `bottom`: 0 where nothing is drawn, faint where a mark shows faded. */
+const inkAlpha = async (
+  page: Page,
+  x: number,
+  top: number,
+  bottom: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const top = Math.round(${top} * ratio);
+        const data = canvas.getContext("2d").getImageData(Math.round(${x} * ratio), top, 1, Math.round(${bottom} * ratio) - top).data;
+        let most = 0;
+        for (let index = 3; index < data.length; index += 4) most = Math.max(most, data[index]);
+        return most;
+      })()`
+    )
+  );
+
+/** How many CSS pixels of ink a column of the canvas holds between `top` and `bottom`, its edges' antialiasing counted by their cover: a line's thickness. */
+const inkCover = async (
+  page: Page,
+  x: number,
+  top: number,
+  bottom: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const top = Math.round(${top} * ratio);
+        const data = canvas.getContext("2d").getImageData(Math.round(${x} * ratio), top, 1, Math.round(${bottom} * ratio) - top).data;
+        let cover = 0;
+        for (let index = 3; index < data.length; index += 4) {
+          cover += data[index] / 255;
+        }
+        return cover / ratio;
+      })()`
+    )
+  );
+
 const near = (color: readonly number[], hex: string): boolean =>
   [1, 3, 5].every(
     (start, index) =>
@@ -3204,6 +3471,10 @@ const attributes = async (page: Page, selector: string, name: string) =>
       (nodes, attribute) => nodes.map((node) => node.getAttribute(attribute)),
       name
     );
+
+/** The drawing toolbar's stroke width and text size buttons, whichever show. */
+const PRESET_BUTTONS =
+  '[role="toolbar"][aria-label="Drawing tools"] > button:is([aria-label^="Stroke Width"], [aria-label^="Text Size"])';
 
 const isDark = async (page: Page): Promise<boolean> =>
   (await page.evaluate(
@@ -3276,7 +3547,7 @@ const onImage = async (
 
 /** Tabs on until the control with this name has focus. */
 const tabTo = async (page: Page, name: string): Promise<void> => {
-  for (let tab = 0; tab < 20; tab += 1) {
+  for (let tab = 0; tab < 30; tab += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
     await page.keyboard.press("Tab");
 
@@ -3448,7 +3719,10 @@ const storedColors = async (page: Page): Promise<readonly string[]> =>
 
 /** The toolbar keeps 8 px from either edge of the window, on one line. */
 const toolbarFits = async (page: Page): Promise<string | null> => {
-  const toolbar = await page.getByRole("toolbar").boundingBox();
+  const toolbar = await page
+    .getByRole("toolbar", { name: "Drawing tools" })
+    .boundingBox();
+
   const width = page.viewportSize()?.width ?? 0;
 
   return toolbar !== null &&
@@ -8825,22 +9099,119 @@ const recallChecks = async (page: Page): Promise<string | null> => {
     : `a click must open the shelf and × dismiss: ${JSON.stringify(sent)}`;
 };
 
-/** The shelf opened beside the pull request item 14 came from; item 16 too when `both`. */
+/** The shelf opened beside the pull request `count` open items came from: item 14, then 16 and on. */
 const hereView = (
   filter: boolean,
   label = "GitHub · inset/shelf #482",
-  both = false
+  count = 1
 ) => ({
   ...shelfView(),
   here: {
     filter,
-    ids: both ? [uuid(14), uuid(16)] : [uuid(14)],
+    ids: Array.from({ length: count }, (_, index) => uuid(14 + index * 2)),
     label,
     seq: 1,
   },
 });
 
+/** The badge's looks and the placeholders, from the roomiest to the most compact; the chip goes "2 from here", "Here · 2", "2". */
+const BADGE_LOOKS: readonly string[] = ["words", "dot"];
+
+const PLACEHOLDERS: readonly string[] = ["Search or due:today", "Search"];
+
+/** The chip's place from "2 from here" to "Here · 2" to "2", or -1 when it has no words, pressed. */
+const chipLook = (label: string): number => {
+  if (label === "") {
+    return -1;
+  }
+
+  if (label.endsWith("from here")) {
+    return 0;
+  }
+
+  return label.startsWith("Here ·") ? 1 : 2;
+};
+
+/** How compact the header's search is at one width: each part's place from its roomiest look, or -1 where it isn't shown. */
+const headerLook = (field: {
+  readonly badge: string;
+  readonly label: string;
+  readonly mark: boolean;
+  readonly placeholder: string;
+}) => ({
+  badge: BADGE_LOOKS.indexOf(field.badge),
+  chip: chipLook(field.label),
+  mark: field.mark ? 0 : 1,
+  placeholder: PLACEHOLDERS.indexOf(field.placeholder),
+});
+
+/** The header at one width once it has settled: two frames, so the field has been measured and drawn again. */
+const headerAtWidth = async (page: Page, width: number) => {
+  await page.setViewportSize({ height: 600, width });
+  await page.evaluate(
+    "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+  );
+
+  const field = await fieldAtWidth(page);
+
+  const fits = z
+    .boolean()
+    .parse(
+      await page.evaluate(
+        `[...document.querySelectorAll("header button")].every((button) => button.getBoundingClientRect().right <= innerWidth + 0.5)`
+      )
+    );
+
+  return {
+    ...field,
+    cut: [
+      ...(field.cut === "" ? [] : [field.cut]),
+      ...(fits ? [] : ["the header runs out of the window"]),
+    ].join(", "),
+    look: headerLook(field),
+    width,
+  };
+};
+
+/**
+ * The header swept a pixel at a time from the shelf's narrowest to 440, so
+ * both sides of every change of look are measured: what is cut, and where a
+ * part of the header gets more compact as the shelf widens.
+ */
+const sweepHeader = async (page: Page, layout: string) => {
+  const seen: Awaited<ReturnType<typeof headerAtWidth>>[] = [];
+
+  for (let width = NARROWEST; width <= 440; width += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one width after another.
+    seen.push(await headerAtWidth(page, width));
+  }
+
+  const problems = seen.flatMap((each, index) => {
+    const before = seen[index - 1];
+
+    const shrinks =
+      before === undefined
+        ? []
+        : (["badge", "chip", "mark", "placeholder"] as const).filter(
+            (part) => each.look[part] > before.look[part]
+          );
+
+    return [
+      ...(each.cut === "" ? [] : [`${layout} at ${each.width}: ${each.cut}`]),
+      ...shrinks.map(
+        (part) =>
+          `${layout} at ${each.width}: the ${part} got more compact as the shelf widened`
+      ),
+    ];
+  });
+
+  return { problems, seen };
+};
+
 const SEARCH_FIELD = "Search the shelf";
+
+/** A shelf wide enough for the header's roomiest look with the badge and the from-here chip. */
+const WIDE = 600;
 
 /** The search, and the items the list shows. */
 const listed = async (page: Page) => {
@@ -8855,10 +9226,16 @@ const listed = async (page: Page) => {
   return { ids, query };
 };
 
-/** The search field as it stands: the chip's words in view, the placeholder, and whether anything in it is cut (the chip, or what the field shows of its search or placeholder). */
+/** The search field as it stands: the chip's words in view, if it shows, the placeholder, the What's new badge's look, and whether anything in the field is cut (the chip, or what the field shows of its search or placeholder). */
 const fieldAtWidth = async (page: Page) =>
   z
-    .object({ cut: z.string(), label: z.string(), placeholder: z.string() })
+    .object({
+      badge: z.enum(["none", "dot", "words"]),
+      cut: z.string(),
+      label: z.string(),
+      mark: z.boolean(),
+      placeholder: z.string(),
+    })
     .parse(
       await page.evaluate(() => {
         const group = document.querySelector("[data-slot=input-group]");
@@ -8867,21 +9244,37 @@ const fieldAtWidth = async (page: Page) =>
 
         if (
           !(group instanceof HTMLElement) ||
-          !(input instanceof HTMLInputElement) ||
-          !(chip instanceof HTMLElement)
+          !(input instanceof HTMLInputElement)
         ) {
-          return { cut: "no field", label: "", placeholder: "" };
+          return {
+            badge: "none" as const,
+            cut: "no field",
+            label: "",
+            mark: false,
+            placeholder: "",
+          };
         }
 
         const style = getComputedStyle(input);
-        const pen = document.createElement("canvas").getContext("2d");
 
-        if (pen !== null) {
-          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        }
+        // A search with other words needs room for from:here whole, as it was typed: the field scrolls to it as it is typed or pressed.
+        const typed =
+          input.value
+            .split(" ")
+            .find((word) => word.toLowerCase() === "from:here") ?? input.value;
 
-        const words = input.value === "" ? input.placeholder : input.value;
-        const needs = pen?.measureText(words).width ?? Infinity;
+        const words = input.value === "" ? input.placeholder : typed;
+
+        // The words as the page draws them, in the field's own type.
+        const pen = document.createElement("span");
+
+        pen.style.cssText = `position: fixed; visibility: hidden; white-space: pre; font: ${style.font}; letter-spacing: ${style.letterSpacing}; font-kerning: ${style.fontKerning}`;
+        pen.textContent = words;
+        document.body.append(pen);
+
+        const needs = pen.getBoundingClientRect().width;
+
+        pen.remove();
 
         // From the field's box: Chromium no longer counts an input's padding in its clientWidth.
         const room =
@@ -8895,7 +9288,9 @@ const fieldAtWidth = async (page: Page) =>
           ...(needs > room + 0.5
             ? [`“${words}” needs ${Math.round(needs)} of ${Math.round(room)}`]
             : []),
-          ...(chip.scrollWidth > chip.clientWidth ? ["the chip"] : []),
+          ...(chip instanceof HTMLElement && chip.scrollWidth > chip.clientWidth
+            ? ["the chip"]
+            : []),
           ...([...group.querySelectorAll("button")].some(
             (button) =>
               button.getClientRects().length > 0 &&
@@ -8906,13 +9301,27 @@ const fieldAtWidth = async (page: Page) =>
             : []),
         ];
 
+        const badge = document.querySelector("header [data-whats-new]");
+
+        const badgeWords = [...(badge?.querySelectorAll("span") ?? [])].some(
+          (part) =>
+            (part.textContent ?? "") !== "" && part.getClientRects().length > 0
+        );
+
+        const look = badgeWords ? ("words" as const) : ("dot" as const);
+
         return {
+          badge: badge === null ? ("none" as const) : look,
           cut: cut.join(", "),
-          label: [...chip.querySelectorAll("span")]
+          label: [...(chip?.querySelectorAll("span") ?? [])]
             .flatMap((part) =>
               part.getClientRects().length > 0 ? [part.textContent ?? ""] : []
             )
             .join(""),
+          // The search mark before the field.
+          mark:
+            (group.querySelector("[data-align=inline-start]")?.getClientRects()
+              .length ?? 0) > 0,
           placeholder: input.placeholder,
         };
       })
@@ -9005,7 +9414,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `Return right after the click must take the filter off: ${JSON.stringify(off)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-chip",
       page: "shelf",
     },
@@ -9049,13 +9458,13 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `at 300 the chip reads “Here · 2” and the field “Search”: ${JSON.stringify({ long, placeholder, short })}`;
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-chip-narrow",
       page: "shelf",
       width: NARROWEST,
     },
     {
-      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
+      // The chip's words and the placeholder shorten only as far as the field needs to show its words whole. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
       check: async (page) => {
         const sweep = async (on: boolean) => {
           const seen: {
@@ -9102,27 +9511,31 @@ const PILL_SCENES: readonly Scene[] = (
             : `${found.label} | ${found.placeholder}`;
         };
 
+        // On, the field shows from:here rather than its placeholder.
+        const chipAt = (width: number) =>
+          on.find((each) => each.width === width)?.label;
+
         const looks = {
           off300: at(off, 300),
           off340: at(off, 340),
           off440: at(off, 440),
-          on300: at(on, 300),
-          on340: at(on, 340),
-          on440: at(on, 440),
+          on300: chipAt(300),
+          on340: chipAt(340),
+          on440: chipAt(440),
         };
 
         return isDeepStrictEqual(looks, {
           off300: "Here · 2 | Search",
           off340: "2 from here | Search",
           off440: "2 from here | Search or due:today",
-          on300: " | Search",
-          on340: " | Search",
-          on440: " | Search or due:today",
+          on300: "",
+          on340: "",
+          on440: "",
         })
           ? null
           : `the field's words at 300, 340 and 440 changed: ${JSON.stringify(looks)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-widths",
       page: "shelf",
     },
@@ -9176,7 +9589,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `From this window must filter to the items from here: ${JSON.stringify(shown)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-menu",
       page: "shelf",
     },
@@ -9186,7 +9599,7 @@ const PILL_SCENES: readonly Scene[] = (
           .getByRole("textbox", { name: SEARCH_FIELD })
           .fill(`from:here ${LONG_WORD}`);
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-no-matches-narrow",
       page: "shelf",
       width: NARROWEST,
@@ -15537,11 +15950,9 @@ const macMenuKeys = async () => {
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
       snapBack: ignore,
-      showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,
       undo: ignore,
-      whatsNew: ignore,
     }
   );
 
@@ -22972,7 +23383,7 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // The ⋯ at the top: New Section, Settings and Help, which opens the docs; a window link and Keyboard Shortcuts have their own ways in.
+    // The ⋯ at the top: New Section, Settings, Help, which opens the docs, and Send Feedback…; a window link and Keyboard Shortcuts have their own ways in.
     act: async (page) => {
       await page
         .locator("header")
@@ -22991,6 +23402,11 @@ const SCENES: readonly Scene[] = [
         return `the ⋯ menu still lists ${gone.join(", ")}`;
       }
 
+      // Send Feedback… is in the ⋯ on every system (#185).
+      if (entries.at(-1) !== "Send Feedback…") {
+        return `the ⋯ menu must end with Send Feedback… (${entries.join(", ")})`;
+      }
+
       await page.getByRole("menuitem", { name: /^Help/u }).click();
       await page.waitForTimeout(150);
 
@@ -23002,6 +23418,30 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-menu-help",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Send Feedback… in the ⋯ only opens the feedback page, on macOS and Windows alike (#185).
+    act: async (page) => {
+      await page
+        .locator("header")
+        .getByRole("button", { name: "More" })
+        .click();
+      await page.getByRole("menuitem", { name: "Send Feedback…" }).waitFor();
+    },
+    check: async (page) => {
+      await page.getByRole("menuitem", { name: "Send Feedback…" }).click();
+      await page.waitForTimeout(150);
+
+      const sent = await calls(page);
+
+      return sent.some((call) => call.call === "sendFeedback")
+        ? null
+        : "Send Feedback… in the ⋯ menu didn't open the feedback page";
+    },
+    data: { view: shelfView() },
+    name: "shelf-menu-send-feedback",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -23198,6 +23638,33 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-palette-blur",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Find with the palette's field focused closes the palette and puts the keyboard in the shelf's search, as from anywhere else.
+    check: async (page) => {
+      await openPalette(page);
+      await page.evaluate('globalThis.__emit("command", { kind: "find" })');
+      await paletteClosed(page);
+
+      const inSearch = await page
+        .waitForFunction(
+          () =>
+            document.activeElement?.getAttribute("aria-label") ===
+            "Search the shelf",
+          undefined,
+          { timeout: 2000 }
+        )
+        .then(() => true)
+        .catch(() => false);
+
+      return inSearch
+        ? null
+        : "Find from the palette didn't put the keyboard in the shelf's search";
+    },
+    data: { view: shelfView() },
+    name: "shelf-palette-find",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -23830,74 +24297,22 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
-      // "#fe" offers Add as Feedback, with the bug and the line on what sending means.
-      await page.keyboard.type("Quick Capture opens slowly #fe");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-    },
-    data: { view: captureView() },
-    name: "capture-hash-feedback",
-    page: "capture",
-  },
-  {
-    act: async (page) => {
+      // Feedback isn't kept in the app (#184): "#feedback" is only a section name, never Add as Feedback.
       await page.keyboard.type("Quick Capture opens slowly #feedback");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-      await page.keyboard.press("Enter");
-      await page
-        .getByRole("button", { name: "Section for this note: Feedback" })
-        .waitFor();
+      await page.getByRole("button", { name: /^Create section/u }).waitFor();
     },
     check: async (page) => {
-      // ↩ on "#feedback" picks it, not a new section; the next ↩ saves it as feedback.
-      const label = await page
-        .getByRole("button", { name: "Save Feedback" })
-        .count();
-
-      await page.keyboard.press("Enter");
-
-      const sent = await submitted(page);
-
-      return label === 1 &&
-        isDeepStrictEqual(sent?.section, { feedback: true }) &&
-        sent?.text.trim() === "Quick Capture opens slowly"
-        ? null
-        : `#feedback must pick Add as Feedback and save the words as feedback (${JSON.stringify(sent)})`;
-    },
-    data: { view: captureView() },
-    name: "capture-hash-feedback-pick",
-    page: "capture",
-  },
-  {
-    check: async (page) => {
-      // "#f" with a Finance section: the section stays the first choice, and Add as Feedback follows it.
-      await page.keyboard.type("Pay rent #f");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-
       const names = await page
         .getByRole("group", { name: "Section suggestions" })
         .getByRole("button")
         .allTextContents();
 
-      await page.keyboard.press("Enter");
-      await page
-        .getByRole("button", { name: "Section for this note: Finance" })
-        .waitFor();
-
-      return names[0] === "Finance" && names[1]?.startsWith("Add as Feedback")
-        ? null
-        : `“#f” must list Finance before Add as Feedback and pick it on ↩ (${JSON.stringify(names)})`;
+      return names.some((name) => name.startsWith("Add as Feedback"))
+        ? `“#feedback” must offer no feedback choice (${JSON.stringify(names)})`
+        : null;
     },
-    data: {
-      view: {
-        ...captureView(),
-        activeSectionId: INBOX,
-        sections: [
-          { id: INBOX, name: "Inbox" },
-          { id: uuid(1001), name: "Finance" },
-        ],
-      },
-    },
-    name: "capture-hash-feedback-after-section",
+    data: { view: captureView() },
+    name: "capture-hash-feedback",
     page: "capture",
   },
   {
@@ -24128,6 +24543,83 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  // Quick Capture's Open Inset Shelf hands its draft over while a popover or dialog is still open on the shelf: main closes Capture once it is sent, so the draft must land in the note field, with the layer closed and the keyboard in the field.
+  ...[
+    {
+      layer: "keyboard-shortcuts",
+      openLayer: async (page: Page) => {
+        await page.evaluate(
+          "globalThis.__emit('command', { kind: 'shortcuts' })"
+        );
+      },
+    },
+    {
+      layer: "whats-new",
+      openLayer: async (page: Page) => {
+        await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      },
+    },
+    {
+      layer: "delete-section",
+      openLayer: async (page: Page) => {
+        // The section's actions show on hover or focus: the keyboard opens them.
+        await page.getByRole("button", { name: "Office move Actions" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Delete Section" }).click();
+      },
+    },
+  ].map(({ layer, openLayer }) => ({
+    act: async (page: Page) => {
+      await openLayer(page);
+      await page.locator("[role=dialog], [role=alertdialog]").waitFor();
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "newNote", text: "Call the movers" })})`
+      );
+      await page.waitForTimeout(400);
+    },
+    check: async (page: Page) => {
+      // By its label: a modal still open hides the field from the accessibility tree.
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      const open = await page
+        .locator("[role=dialog], [role=alertdialog]")
+        .count();
+
+      const inField = z
+        .boolean()
+        .parse(
+          await page.evaluate(
+            `document.activeElement?.closest("[aria-label^='New note in']") != null`
+          )
+        );
+
+      if (typed.trim() !== "Call the movers") {
+        return `Capture's draft must land in the note field, not ${JSON.stringify(typed)}`;
+      }
+
+      if (open > 0) {
+        return "the layer must close as the draft comes in";
+      }
+
+      if (!inField) {
+        return `the note field must have the keyboard, not ${(await focusedLabel(page)) || "the page"}`;
+      }
+
+      // Closing the question answers no: the section and its items stay.
+      const sent = await calls(page);
+
+      return sent.some((each) => each.call === "apply")
+        ? "closing the layer must change nothing on the shelf"
+        : null;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(),
+    },
+    name: `shelf-capture-draft-over-${layer}`,
+    page: "shelf" as const,
+  })),
   {
     // Round 13: the drawing rows in the sheet's Pins section fit the shelf's width, keys and all.
     act: async (page) => {
@@ -24249,6 +24741,49 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-refused",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // New Note closes the sheet while it records a shortcut: recording ends with it, so the note field gets its keys and Backspace removes no shortcut.
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "newNote").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.keyboard.type("Callx");
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const changed = sent.filter(
+        (each) => each.call === "setShortcut" || each.call === "resetShortcut"
+      );
+
+      if (changed.length > 0) {
+        return `the note field's keys changed a shortcut: ${JSON.stringify(changed)}`;
+      }
+
+      const recording = sent
+        .filter((each) => each.call === "recordingShortcut")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(recording, [true, false])) {
+        return `recording told main ${JSON.stringify(recording)}`;
+      }
+
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      return typed.trim() === "Call"
+        ? null
+        : `the note field must have “Call”, not ${JSON.stringify(typed)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-new-note-while-recording",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -24418,8 +24953,31 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    check: async (page) => await emptyGuideProblem(page, true),
     data: { view: shelfView(EMPTY_DOC) },
     name: "shelf-first-run",
+    page: "shelf",
+  },
+  {
+    // What's new over an empty shelf: it waits behind its badge, so the guide shows its steps as with no tutorial.
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
+      view: shelfView(EMPTY_DOC),
+    },
+    check: async (page) => await emptyGuideProblem(page, true),
+    layoutCheck: true,
+    name: "shelf-first-run-whats-new",
+    page: "shelf",
+  },
+  {
+    // Getting started over an empty shelf, as on the first launch.
+    data: {
+      tutorial: tutorialView({ done: 0 }),
+      view: shelfView(EMPTY_DOC),
+    },
+    check: async (page) => await emptyGuideProblem(page, false),
+    layoutCheck: true,
+    name: "shelf-first-run-checklist",
     page: "shelf",
   },
   {
@@ -24561,20 +25119,15 @@ const SCENES: readonly Scene[] = [
     page: "onboarding",
   },
   {
-    act: async (page) => {
-      await page.getByRole("button", { name: "Show Me Around" }).click();
-    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
-          isDeepStrictEqual(await calls(on), [
-            { arg: "showAround", call: "finish" },
-          ])
+          (await on.getByRole("button").count()) === 2
             ? null
-            : "Show Me Around must hand over to the walkthrough",
+            : "Done must hand over with Start Using Inset Shelf alone, beside Back",
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED) },
     name: "onboarding-done",
@@ -24975,29 +25528,15 @@ const SCENES: readonly Scene[] = [
     page: "picker",
   },
   {
-    // After an update: What's new takes the checklist's place until it is closed.
+    // After an update: a quiet badge in the header, and the checklist stays where it was.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "What’s new"),
-        async (on) => await showsText(on, "· 0.2.0"),
-        async (on) => await showsText(on, "Show Me"),
-        async (on) => await showsText(on, "All Releases"),
-        // Each change shows by its title alone; its text waits for a click.
-        async (on) => await showsText(on, "Updates when you choose"),
+        async (on) => await shows(on, "button", "What’s new in 0.2.0"),
+        async (on) => await showsText(on, "Getting started"),
         async (on) =>
-          (await on.getByText(WHATS_NEW_UPDATES_TEXT).count()) === 0
+          (await on.getByText("Updates when you choose").count()) === 0
             ? null
-            : "a change's text must stay hidden until its title is opened",
-        // Fixes and security changes fold away under what's new.
-        async (on) => await showsText(on, "Also 2 security changes"),
-        async (on) =>
-          (await on.getByText("Safer Double Shift").isVisible())
-            ? "folded security changes must stay hidden until opened"
-            : null,
-        async (on) =>
-          (await on.getByText("Getting started").count()) === 0
-            ? null
-            : "the checklist must wait while What’s new shows",
+            : "the changes must wait in the badge until it is opened",
       ]),
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
@@ -25010,6 +25549,8 @@ const SCENES: readonly Scene[] = [
   {
     // A title opens its text in place, by click or Return; opening another closes the first.
     act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
       await page
         .getByRole("button", { exact: true, name: "Updates when you choose" })
         .click();
@@ -25070,88 +25611,105 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Help › What's New during a search: the search clears, so the card shows at once.
+    // The badge opens the changes; they count as seen only once closed again.
     act: async (page) => {
-      await page.getByPlaceholder("Search or due:today").fill("zzz");
-      await page.waitForTimeout(150);
-
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
-
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
     },
     check: async (page) =>
       await firstProblem(page, [
+        async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Updates when you choose"),
+        async (on) => await showsText(on, "Show Me"),
+        async (on) => await showsText(on, "All Releases"),
+        // Fixes and security changes fold away under what's new.
+        async (on) => await showsText(on, "Also 2 security changes"),
         async (on) =>
-          (await on.getByPlaceholder("Search or due:today").inputValue()) === ""
+          (await on.getByText("Safer Double Shift").isVisible())
+            ? "folded security changes must stay hidden until opened"
+            : null,
+        async (on) => {
+          const asked = await tutorialAsks(on);
+
+          return asked.length === 0
             ? null
-            : "asking for What’s New must clear the search",
+            : `opening the badge must not count as seen yet (${asked.join(", ")})`;
+        },
       ]),
     data: {
-      tutorial: tutorialView({ checklist: false }),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
       view: shelfView(EXAMPLE_DOC),
     },
-    name: "tutorial-whats-new-from-search",
+    name: "tutorial-whats-new-open",
     page: "shelf",
   },
-  ...([false, true] as const).map((fromDetails) => ({
-    // Help › What's New with the card up but scrolled past (and an item's details open): the card comes back into view.
-    act: async (page: Page) => {
+  {
+    // Escape closes the changes, which clears the badge, and leaves the shelf up, with focus on ⋯ in the badge's place.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("[role=dialog]");
+      await page.keyboard.press("Escape");
+      // Main answers at once, so the badge goes while its changes are still on their way out.
       await page.evaluate(
-        "{ const list = document.querySelector('.shelf-list'); list.scrollTop = list.scrollHeight; }"
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
       );
+      await page.waitForSelector("[role=dialog]", { state: "detached" });
+    },
+    check: async (page) => {
+      const asked = await tutorialAsks(page);
 
-      if (fromDetails) {
-        await details(page, 10);
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `closing the changes must count them as seen (${asked.join(", ")})`;
       }
 
-      await page.waitForTimeout(150);
+      if ((await hides(page)) !== 0) {
+        return "Escape must close the changes, not hide the shelf";
+      }
 
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
+      const label = await focusedLabel(page);
 
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(400);
-    },
-    check: async (page: Page) => {
-      const seen = z
-        .object({ inside: z.boolean(), scrolled: z.number() })
-        .parse(
-          await page.evaluate(`(() => {
-            const list = document.querySelector(".shelf-list:not([data-details])");
-            const card = document.querySelector("[data-coach='whats-new']");
-            if (list === null || card === null) return { inside: false, scrolled: -1 };
-            const box = card.getBoundingClientRect();
-            const view = list.getBoundingClientRect();
-            return { inside: box.top >= view.top - 1 && box.top < view.bottom, scrolled: list.scrollTop };
-          })()`)
-        );
-
-      return seen.inside
+      return label === "More"
         ? null
-        : `the What’s new card must be in view after the menu asks for it (list at ${seen.scrolled})`;
+        : `once the badge goes, focus must land on More, not ${label === "" ? "the page" : label}`;
     },
     data: {
-      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
-      view: shelfView(),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
     },
-    name: fromDetails
-      ? "tutorial-whats-new-from-details"
-      : "tutorial-whats-new-scrolled-past",
-    page: "shelf" as const,
-  })),
+    name: "tutorial-whats-new-seen",
+    page: "shelf",
+  },
+  {
+    // Show Me walks the new controls; main counts the changes as seen with it.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.getByRole("button", { name: "Show Me" }).click();
+    },
+    check: async (page) => {
+      const asked = await tutorialAsks(page);
+
+      return asked[0] === JSON.stringify({ kind: "whatsNewTour" })
+        ? null
+        : `Show Me must ask for the walk first (${asked.join(", ")})`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-show-me",
+    page: "shelf",
+  },
   {
     // Releases skipped: one list for all of them, the range in the header.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "What’s new in 0.1.22–0.2.0" })
+        .click();
+      await page.waitForSelector("[role=dialog]");
+    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "· 0.1.22–0.2.0"),
@@ -25169,8 +25727,445 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Changes from this person's feedback lead, with what they wrote once opened; others' feedback gets a quieter tag.
+    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick. The menu bar's commands stay there too: ⌥⌘↓ doesn't move the item to the next section, and ⌘A and ⌘C select and copy the changes' words, not the shelf's items. On Windows Ctrl+A is the page's own: pressed twice, or over words already picked in the changes, it still selects only the changes.
     act: async (page) => {
+      await page
+        .getByText("Check me off: click the circle or press Space", {
+          exact: true,
+        })
+        .click();
+      // From the keyboard, as a click elsewhere lets go of the pick.
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+    },
+    check: async (page) => {
+      const picked = await selectedRow(page);
+
+      for (const key of ["a", "ArrowDown"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one key after another.
+        await page.keyboard.press(key);
+      }
+
+      // ⌥⌘↓ (Ctrl+Alt+↓), as main sends it from the menu bar.
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "item", action: "nextSection" })`
+      );
+
+      const selections: (string | null)[] = [];
+
+      if (await isMacPage(page)) {
+        // ⌘A and ⌘C, as main sends them from the menu bar.
+        await page.evaluate(`(() => {
+          globalThis.__emit("command", { kind: "selectAll" });
+          globalThis.__emit("command", { kind: "copy" });
+        })()`);
+        await page.waitForTimeout(300);
+        selections.push(await selectsChanges(page, "⌘A"));
+      } else {
+        await page.keyboard.press("Control+a");
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A twice"));
+
+        // A few words picked first, by the pointer or Shift and the arrows.
+        await page.evaluate(
+          `getSelection().selectAllChildren(document.querySelector("[role=dialog] h3"))`
+        );
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A over picked words"));
+        await page.keyboard.press("Control+c");
+        await page.waitForTimeout(300);
+      }
+
+      const archived = await archivedRows(page);
+      const stillPicked = await selectedRow(page);
+      const sent = await calls(page);
+      const changed = sent.filter((each) => each.call === "apply");
+      const copied = sent.filter((each) => each.call.startsWith("copy"));
+      const edits = await page.evaluate("globalThis.__nativeEdits");
+
+      if (archived.length > 0) {
+        return `A in the changes archived ${archived.join(", ")}`;
+      }
+
+      if (changed.length > 0) {
+        return `the menu bar's commands in the changes changed the shelf: ${JSON.stringify(changed)}`;
+      }
+
+      if (copied.length > 0) {
+        return `⌘C in the changes copied shelf items: ${JSON.stringify(copied)}`;
+      }
+
+      const unselected = selections.find((problem) => problem !== null);
+
+      if (unselected !== undefined) {
+        return unselected;
+      }
+
+      if (!isDeepStrictEqual(edits, ["copy"])) {
+        return `⌘C in the changes must copy their selected words, once: ${JSON.stringify(edits)}`;
+      }
+
+      return picked !== null && stillPicked === picked
+        ? null
+        : `↓ or ⌘A in the changes moved the shelf's pick from ${picked ?? "nothing"} to ${stillPicked ?? "nothing"}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      // A section below, so ⌥⌘↓ would have somewhere to move the item.
+      view: shelfView({
+        ...EXAMPLE_DOC,
+        sections: [...EXAMPLE_DOC.sections, { id: LATER, name: "Later" }],
+      }),
+      windowsSelectAll: true,
+    },
+    name: "tutorial-whats-new-keys",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // All Releases hands off to the Changelog: the changes close and count as seen, so the badge doesn't come back.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "All Releases" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "All Releases must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-all-releases",
+    page: "shelf",
+  },
+  {
+    // "+N more" hands off to the Changelog the same way.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "+2 more" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "+2 more must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "many" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-more",
+    page: "shelf",
+  },
+  {
+    // When the walk Show Me started ends, focus lands on ⋯: the badge it started from is gone.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+      await page.keyboard.press("Enter");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2, spotlight: 1 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]");
+      await page.keyboard.press("Escape");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]", {
+        state: "detached",
+      });
+    },
+    check: async (page) => {
+      const label = await focusedLabel(page);
+
+      return label === "More"
+        ? null
+        : `when the walk ends, focus must land on More, not ${label === "" ? "the page" : label}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-walk-focus",
+    page: "shelf",
+  },
+  {
+    // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, from:here typed in capitals, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
+    check: async (page) => {
+      const layouts = [
+        { badge: true, count: 2, pressed: false, typed: "" },
+        { badge: true, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 2, pressed: true, typed: "" },
+        // With other words in the search, Clear Search shows beside the pressed chip.
+        { badge: true, count: 2, pressed: true, typed: "due:today" },
+        { badge: true, count: 12, pressed: true, typed: "due:today" },
+        // Typed in capitals, from:here is wider, and the field still shows it whole.
+        { badge: true, count: 12, pressed: true, typed: "FROM:HERE" },
+        { badge: false, count: 2, pressed: false, typed: "" },
+        { badge: false, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 0, pressed: false, typed: "" },
+      ];
+
+      const problems: string[] = [];
+
+      for (const { badge, count, pressed, typed } of layouts) {
+        const layout = `${badge ? "badge" : "no badge"}, ${count === 0 ? "no chip" : `${count} from here${pressed ? " pressed" : ""}`}${typed === "" ? "" : ` after ${typed}`}`;
+
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.setViewportSize({ height: 600, width: 440 });
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.evaluate(`(() => {
+          globalThis.__emit("tutorial", ${JSON.stringify(tutorialView(badge ? { done: 2, whatsNew: "one" } : { done: 2 }))});
+          globalThis.__emit("view", ${JSON.stringify(count === 0 ? shelfView() : hereView(false, undefined, count))});
+        })()`);
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.getByRole("textbox", { name: SEARCH_FIELD }).fill(typed);
+
+        // Typed, from:here presses the chip itself.
+        if (pressed && !typed.toLowerCase().includes("from:here")) {
+          // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+          await page
+            .getByRole("button", { name: `Show the ${count} items from here` })
+            .click();
+        }
+
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        const { problems: found, seen } = await sweepHeader(page, layout);
+        const widest = seen.at(-1);
+
+        problems.push(
+          ...found,
+          ...(widest === undefined ||
+          (badge && widest.badge !== "words") ||
+          (count > 0 && !pressed && widest.label !== `${count} from here`)
+            ? [
+                `${layout} at 440: the badge and the chip must show their words, not ${JSON.stringify(widest)}`,
+              ]
+            : [])
+        );
+      }
+
+      return problems.length === 0
+        ? null
+        : `the header's search: ${problems.slice(0, 12).join("; ")}${problems.length > 12 ? ` and ${problems.length - 12} more` : ""}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-search",
+    page: "shelf",
+  },
+  {
+    // Typing more words needs no new look: the header isn't measured again for each key, so the field's words keep coming without the header being redrawn and read back each time.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: SEARCH_FIELD });
+
+      await field.click();
+      await page.keyboard.type("m");
+      await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const seen: string[] = [];
+
+        Object.assign(globalThis, { __headerLooks: seen });
+        new MutationObserver((records) => {
+          seen.push(...records.map((record) => record.attributeName ?? ""));
+        }).observe(header ?? document, {
+          attributeFilter: [
+            "data-badge-look",
+            "data-chip-look",
+            "data-field-look",
+          ],
+        });
+      });
+      await page.keyboard.type("overs");
+      await page.waitForTimeout(200);
+
+      const written = z
+        .array(z.string())
+        .parse(await page.evaluate("globalThis.__headerLooks"));
+
+      return written.length === 0
+        ? null
+        : `typing “overs” after “m” measured the header again: ${written.length} writes of its look`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-search-typing",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // Inter arrives after the header was first measured in the fallback type, which is narrower: the header measures again, so the placeholder the fallback had room for isn't cut in Inter.
+    // The act lets Inter in, as the screenshot waits for the page's fonts.
+    act: async (page) => {
+      const held = await page.evaluate(
+        `!document.fonts.check("12px 'Inter Variable'")`
+      );
+
+      // The narrowest width where the fallback type still has room for the long placeholder.
+      let width = WIDE;
+
+      for (let next = WIDE - 1; next >= NARROWEST; next -= 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one width after another.
+        const look = await headerAtWidth(page, next);
+
+        if (look.placeholder === "Search") {
+          break;
+        }
+
+        width = next;
+      }
+
+      const { placeholder } = await headerAtWidth(page, width);
+
+      await letInterIn(page);
+      await page.evaluate(
+        `globalThis.__lateFont = ${JSON.stringify({ held, placeholder, width })}`
+      );
+    },
+    check: async (page) => {
+      const { held, placeholder, width } = z
+        .object({
+          held: z.boolean(),
+          placeholder: z.string(),
+          width: z.number(),
+        })
+        .parse(await page.evaluate("globalThis.__lateFont"));
+
+      if (!held || placeholder !== "Search or due:today") {
+        return `the header must first be measured in the fallback type with the long placeholder at ${WIDE}px: ${JSON.stringify({ held, placeholder })}`;
+      }
+
+      const after = await fieldAtWidth(page);
+
+      if (after.cut !== "") {
+        return `at ${width}px, once Inter came: ${after.cut}`;
+      }
+
+      // The look a fresh measurement in Inter picks.
+      await headerAtWidth(page, width + 1);
+
+      const fresh = await headerAtWidth(page, width);
+
+      const look = {
+        badge: fresh.badge,
+        cut: "",
+        label: fresh.label,
+        mark: fresh.mark,
+        placeholder: fresh.placeholder,
+      };
+
+      return isDeepStrictEqual(after, look)
+        ? null
+        : `at ${width}px the header kept ${JSON.stringify(after)} once Inter came, not ${JSON.stringify(look)}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    holdInter: true,
+    name: "tutorial-whats-new-search-late-font",
+    page: "shelf",
+    width: WIDE,
+  },
+  {
+    // At the narrowest shelf the badge is only its dot and the chip its mark and count: the keyboard on either shows its name, as on Filter and ⋯.
+    check: async (page) => {
+      const field = await fieldAtWidth(page);
+
+      if (field.badge !== "dot" || field.label !== "2") {
+        return `at the narrowest shelf the badge must be its dot and the chip its count: ${JSON.stringify(field)}`;
+      }
+
+      const named = async (button: Locator) => {
+        await button.focus();
+
+        const tip = await page
+          .getByRole("tooltip")
+          .first()
+          .textContent({ timeout: 2000 })
+          .catch(() => null);
+
+        await button.blur();
+        await page.getByRole("tooltip").first().waitFor({ state: "hidden" });
+
+        return tip;
+      };
+
+      const badge = await named(
+        page.getByRole("button", { name: "What’s new in 0.2.0" })
+      );
+
+      const chip = await named(
+        page.getByRole("button", { name: "Show the 2 items from here" })
+      );
+
+      return badge === "What’s new in 0.2.0" &&
+        chip === "2 open items from GitHub · inset/shelf #482"
+        ? null
+        : `the keyboard on the badge and the chip must show their names: ${JSON.stringify({ badge, chip })}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-names",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // The narrowest shelf with the badge and the from-here chip: the badge keeps its dot, the chip its window mark and count.
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-narrow",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // Changes from this person's feedback lead; others' feedback gets a quieter tag.
+    act: async (page) => {
+      await page.getByRole("button", { name: /^What’s new in/u }).click();
+      await page.waitForSelector("[role=dialog]");
       await page
         .getByRole("button", { exact: true, name: "Link titles" })
         .click();
@@ -25178,8 +26173,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const asked = await firstProblem(page, [
-        async (on) =>
-          await askedProblem(on, "[data-coach='whats-new']", "Also 1 fix"),
+        async (on) => await askedProblem(on, "[role=dialog]", "Also 1 fix"),
         async (on) =>
           (await on
             .getByText(
@@ -25553,7 +26547,7 @@ const SCENES: readonly Scene[] = [
 
       return label === "Back to the list"
         ? null
-        : `Got it must give focus back to the control that had it, not ${label ?? "the page"}`;
+        : `Got it must give focus back to the control that had it, not ${label === "" ? "the page" : label}`;
     },
     data: {
       tutorial: tutorialView({
@@ -25635,51 +26629,6 @@ const SCENES: readonly Scene[] = [
     },
     name: "tutorial-inside-tip-pointed-at",
     page: "shelf",
-  },
-  {
-    // Started from the ⋯ menu, as on Windows: its item is gone when the walk ends, so focus goes back to the ⋯ button.
-    act: async (page) => {
-      await page.locator("[data-coach='shelf-menu']").click();
-      await page.getByRole("menuitem", { name: "Show Me Around" }).click();
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true, spotlight: 1 }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]");
-      await page.waitForTimeout(400);
-      await page.keyboard.press("Escape");
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]", {
-        state: "detached",
-      });
-      await page.waitForTimeout(200);
-    },
-    check: async (page) => {
-      const label = z
-        .string()
-        .nullable()
-        .parse(
-          await page.evaluate(() => {
-            const active = document.activeElement;
-
-            return active instanceof HTMLElement
-              ? (active.dataset.coach ?? null)
-              : null;
-          })
-        );
-
-      return label === "shelf-menu"
-        ? null
-        : `focus must go back to the ⋯ button that opened the walk, not ${label ?? "the page"}`;
-    },
-    data: {
-      tutorial: tutorialView({ examples: true }),
-      view: shelfView(EXAMPLE_DOC),
-    },
-    name: "tutorial-walk-from-menu-focus",
-    page: "shelf",
-    platforms: ["windows"],
   },
   {
     act: async (page) => {
@@ -25857,6 +26806,39 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: drawingView(LOGIN_PINS, false) },
     name: "drawing-held-nudge",
+    page: "drawing",
+  },
+  {
+    // Review: its pin key pressed again while → repeats picks the same pin, so one Undo still takes the whole hold back.
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("2");
+    },
+    check: async (page) => {
+      const before = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.press("2");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.up("ArrowRight");
+
+      const held = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.press("Meta+z");
+
+      const undone = await drawingPins(page).nth(1).getAttribute("style");
+
+      if (held === before) {
+        return "holding → did not move the pin";
+      }
+
+      return undone === before
+        ? null
+        : `one Undo after holding → and pressing 2 again: ${undone}, not ${before}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-held-nudge-reselect",
     page: "drawing",
   },
   {
@@ -26595,14 +27577,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Round 13: Tab from a selected box to an ink and the stroke keeps it selected, so Return and Space restyle it.
+    // Round 13: Tab from a selected box to an ink and the stroke width keeps it selected, so Return and Space restyle it. Space opens the strokes on the one shown, Tab goes to the next one, and Return picks it and goes back to the stroke button.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await tabTo(page, "Red");
       await page.keyboard.press("Enter");
-      await tabTo(page, "Thick stroke");
+      await tabTo(page, "Stroke Width: Bold");
       await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
     },
     check: async (page) => {
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
@@ -26616,16 +27600,23 @@ const SCENES: readonly Scene[] = [
 
       const edge = await inkDown(page, 320, 190, 210);
 
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
       const problems = [
         selected === 1
           ? null
           : `${selected} marks stayed selected with focus in the toolbar`,
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        near(edge.color, red) && edge.run >= 6
+        focusedOn === "Stroke Width: Extra Bold"
           ? null
-          : `Return on Red and Space on the stroke drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
+          : `after picking Extra Bold, focus was on ${String(focusedOn)}, not the stroke button showing it`,
+        near(edge.color, red) && edge.run >= 5
+          ? null
+          : `Return on Red and on Extra Bold drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
       ].filter((problem) => problem !== null);
 
       return problems.length === 0 ? null : problems.join("; ");
@@ -26635,13 +27626,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Feedback round 13: picking an ink and the thick stroke with a box selected restyles it, one ⌘Z step each.
+    // Feedback round 13: picking an ink and a stroke width with a box selected restyles it, one ⌘Z step each.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await page.getByRole("button", { exact: true, name: "Red" }).click();
       await page
-        .getByRole("button", { exact: true, name: "Thick stroke" })
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Bold" })
         .click();
     },
     check: async (page) => {
@@ -26657,6 +27651,14 @@ const SCENES: readonly Scene[] = [
 
       const thick = await inkDown(page, 320, 190, 210);
 
+      const shown = await page
+        .getByRole("button", { name: /^Stroke Width\b/u })
+        .getAttribute("aria-label");
+
+      const textSize = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
+
       await page.keyboard.press(`${mod}+z`);
 
       const thin = await inkDown(page, 320, 190, 210);
@@ -26666,10 +27668,13 @@ const SCENES: readonly Scene[] = [
       const before = await inkDown(page, 320, 190, 210);
 
       const problems = [
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        near(thick.color, red) && thick.run >= 6
+        shown === "Stroke Width: Extra Bold" && textSize === 0
+          ? null
+          : `the stroke button showed ${String(shown)} for the restyled box, with ${textSize} text size buttons`,
+        near(thick.color, red) && thick.run >= 5
           ? null
           : `the restyled box drew ${JSON.stringify(thick)}, not a thick ${red} edge`,
         near(thin.color, red) && thin.run <= 3
@@ -26687,12 +27692,2168 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    check: toolbarFits,
+    // With text selected, the text size button, and no stroke button, opens S, M, L and XL above it. Extra Large grows the selected text, one ⌘Z step, and new words start in it; Small picked while they are typed leaves the field open and shrinks them, and ⌘⇧> grows them a step, to no size of the four.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizeButton = page.getByRole("button", { name: /^Text Size\b/u });
+
+      const strokeButtons = await page
+        .getByRole("button", { name: /^Stroke Width\b/u })
+        .count();
+
+      const pressed = await page
+        .getByRole("dialog", { name: "Text Size" })
+        .locator("[aria-pressed=true]")
+        .allTextContents();
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Extra Large" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const grown = await outline.boundingBox();
+      const shown = await sizeButton.getAttribute("aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+      // Undo lets go of the selection; a click on the words selects them again.
+      await clickCanvas(page, 310, 260);
+
+      const undone = await outline.boundingBox();
+
+      // The words' own height: the outline stands 6 px off them on every side.
+      const ratio = (box: Box): number =>
+        before === null || box === null
+          ? 0
+          : (box.height - 12) / (before.height - 12);
+
+      const fontSize = async (): Promise<number> =>
+        await field.evaluate((node) =>
+          Number(getComputedStyle(node).fontSize.replace("px", ""))
+        );
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typing");
+
+      const typed = await fontSize();
+
+      await sizeButton.click();
+      await page.getByRole("button", { exact: true, name: "Small" }).click();
+      await page.waitForTimeout(100);
+
+      const picked = {
+        focused: await field.evaluate(
+          (node) => node === document.activeElement
+        ),
+        open: await field.count(),
+        size: await fontSize(),
+        value: await field.inputValue(),
+      };
+
+      await page.keyboard.press(`${mod}+Shift+Period`);
+
+      const stepped = {
+        shown: await sizeButton.getAttribute("aria-label"),
+        size: await fontSize(),
+      };
+
+      // Esc closes only the sizes: the words stay open.
+      await sizeButton.click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+
+      const escaped = {
+        field: await field.count(),
+        sizes: await page.getByRole("dialog", { name: "Text Size" }).count(),
+      };
+
+      const problems = [
+        isDeepStrictEqual(pressed, ["Medium"]) && strokeButtons === 0
+          ? null
+          : `the open sizes pressed ${JSON.stringify(pressed)}, not Medium, beside ${strokeButtons} stroke buttons`,
+        Math.abs(ratio(grown) - 1.8) < 0.1 && shown === "Text Size: Extra Large"
+          ? null
+          : `Extra Large made the text ${ratio(grown).toFixed(2)}× as tall, not 1.8×, and the button showed ${String(shown)}`,
+        Math.abs(ratio(undone) - 1) < 0.02
+          ? null
+          : `one ⌘Z left the text ${ratio(undone).toFixed(2)}× as tall as it was`,
+        Math.abs(typed - 36) < 0.5 &&
+        picked.open === 1 &&
+        picked.focused &&
+        picked.value === "Typing" &&
+        Math.abs(picked.size - 16) < 0.5
+          ? null
+          : `Small picked while typing left ${JSON.stringify(picked)}, from ${typed}px, not 16px from 36px`,
+        Math.abs(stepped.size / picked.size - 1.1) < 0.02 &&
+        stepped.shown === "Text Size"
+          ? null
+          : `⌘⇧> while typing left ${JSON.stringify(stepped)}, from ${picked.size}px`,
+        isDeepStrictEqual(escaped, { field: 1, sizes: 0 })
+          ? null
+          : `Esc with the sizes open over typed words left ${JSON.stringify(escaped)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
     data: { view: BLANK_DRAWING },
-    name: "drawing-narrowest",
+    name: "drawing-size-text",
+    page: "drawing",
+  },
+  {
+    // Pullfrog: Text Size clicked while typing, then Tab, moves into the sizes and leaves the words open; Space on Large sizes them and hands the keyboard back, so typing goes on; Esc in the sizes does too. Focus leaving the sizes for another control, as a click on Pen, keeps the words, as focus leaving them does.
+    act: async (page) => {
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 260);
+      await page.keyboard.type("Typing");
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizes = page.getByRole("dialog", { name: "Text Size" });
+
+      const state = async () => {
+        await page.waitForTimeout(150);
+
+        return {
+          field: (await field.count()) === 0 ? null : await field.inputValue(),
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          sizes: await sizes.count(),
+        };
+      };
+
+      await page.keyboard.press("Tab");
+      const entered = await state();
+
+      if (
+        !isDeepStrictEqual(entered, {
+          field: "Typing",
+          focused: "Medium",
+          sizes: 1,
+        })
+      ) {
+        return `Tab from the words with the sizes open left ${JSON.stringify(entered)}`;
+      }
+
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+
+      const picked = {
+        ...(await state()),
+        shown: await page
+          .getByRole("button", { name: /^Text Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      await page.keyboard.type(" on");
+      const typed = await state();
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      const escaped = await state();
+
+      const reports = await dirtyReports(page);
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.getByRole("button", { exact: true, name: "Pen" }).click();
+
+      const left = {
+        ...(await state()),
+        kept: (await dirtyReports(page)) > reports,
+      };
+
+      const problems = [
+        isDeepStrictEqual(picked, {
+          field: "Typing",
+          focused: "Text",
+          shown: "Text Size: Large",
+          sizes: 0,
+        })
+          ? null
+          : `Space on Large left ${JSON.stringify(picked)}`,
+        isDeepStrictEqual(typed, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `typing after the pick left ${JSON.stringify(typed)}`,
+        isDeepStrictEqual(escaped, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `Esc in the sizes left ${JSON.stringify(escaped)}`,
+        left.field === null && left.sizes === 0 && left.kept
+          ? null
+          : `a click on Pen from the sizes left ${JSON.stringify(left)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-keys-over-words",
+    page: "drawing",
+  },
+  {
+    // Review: Space let go on Extra Large as a quit locks the page changes nothing, though the sizes are still closing.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await tabTo(page, "Text Size: Medium");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+    },
+    check: async (page) => {
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.down("Space");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...BLANK_DRAWING, quitting: true })})`
+      );
+      await page.waitForTimeout(20);
+      await page.keyboard.up("Space");
+      await page.waitForTimeout(200);
+
+      const after = {
+        box: await outline.boundingBox(),
+        reports: await dirtyReports(page),
+        shown: await page
+          .getByRole("button", { name: /^Text Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      return isDeepStrictEqual(after, {
+        box: before,
+        reports,
+        shown: "Text Size: Medium",
+      })
+        ? null
+        : `Space let go on Extra Large once a quit locked the page left ${JSON.stringify(after)}, from ${JSON.stringify({ before, reports })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-locked",
+    page: "drawing",
+  },
+  {
+    // Review: focus leaving the open strokes for something outside the page lets go of the selection, so ⌫ there removes nothing.
+    act: async (page) => {
+      await drawStroke(page, 160);
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("alert").waitFor();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 260], [440, 380]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "Show full message" }).click();
+    },
+    check: async (page) => {
+      const selected = await page.locator("[data-selected-mark]").count();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(100);
+
+      const removed = (await dirtyReports(page)) - reports;
+
+      return selected === 0 && removed === 0
+        ? null
+        : `with focus on Show full message, ${selected} marks stayed selected and Delete made ${removed} changes`;
+    },
+    data: {
+      saveFails: `The drawing could not be saved because the disk is full: ${"The shelf kept its last copy. ".repeat(30)}`,
+      view: BLANK_DRAWING,
+    },
+    name: "drawing-size-focus-leaves",
+    page: "drawing",
+  },
+  {
+    // Review: the menu bar's Duplicate and Undo leave the marks alone while focus is in the open strokes, the custom colour or a saved colour's menu, as their keys do.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const reports = await dirtyReports(page);
+
+      const menuEdits = async () => {
+        await page.evaluate('globalThis.__emit("edit", "duplicate")');
+        await page.evaluate('globalThis.__emit("edit", "undo")');
+        await page.waitForTimeout(100);
+
+        return {
+          changes: (await dirtyReports(page)) - reports,
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const strokes = {
+        ...(await menuEdits()),
+        focused: await page.evaluate(
+          "document.activeElement?.getAttribute('aria-label') ?? null"
+        ),
+      };
+
+      // The custom colour picker keeps its keys as well.
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { exact: true, name: "Custom Colour" })
+        .click();
+      await colorPicker(page).waitFor();
+
+      const colour = await menuEdits();
+
+      // So does a saved colour's right-click menu.
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #7C3AED" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
+
+      const saved = await menuEdits();
+
+      const problems = [
+        isDeepStrictEqual(strokes, { changes: 0, focused: "Bold", selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with focus on Bold left ${JSON.stringify(strokes)}`,
+        isDeepStrictEqual(colour, { changes: 0, selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with the custom colour open left ${JSON.stringify(colour)}`,
+        isDeepStrictEqual(saved, { changes: 0, selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with a saved colour's menu open left ${JSON.stringify(saved)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-menu-edit",
     page: "drawing",
     storage: SAVED_COLORS,
-    width: 680,
+  },
+  {
+    // Owner: lines and shapes take Excalidraw's three stroke widths, shown as lines, apart from the text sizes. A selected box shows only the stroke button; Thin restyles it and the next box, and with nothing selected the toolbar shows the text size for Text and the stroke width for every other tool.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+    },
+    check: async (page) => {
+      const strokes = page.getByRole("dialog", { name: "Stroke Width" });
+
+      const offered = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] button',
+        "aria-label"
+      );
+
+      const pressed = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] [aria-pressed=true]',
+        "aria-label"
+      );
+
+      const textSizes = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
+
+      await strokes.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.waitForTimeout(100);
+
+      const thin = await inkCover(page, 320, 190, 210);
+
+      // A click off the box lets go of it: the toolbar shows the next mark's, for each tool.
+      await clickCanvas(page, 800, 600);
+
+      const pickers = async (key: string) => {
+        await page.keyboard.press(key);
+
+        return await attributes(page, PRESET_BUTTONS, "aria-label");
+      };
+
+      const byTool = {
+        pen: await pickers("x"),
+        pin: await pickers("p"),
+        select: await pickers("v"),
+        text: await pickers("t"),
+      };
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+
+      const next = await inkCover(page, 640, 190, 210);
+
+      const problems = [
+        isDeepStrictEqual(offered, ["Thin", "Bold", "Extra Bold"]) &&
+        isDeepStrictEqual(pressed, ["Bold"]) &&
+        textSizes === 0
+          ? null
+          : `a selected box offered ${JSON.stringify(offered)}, pressed ${JSON.stringify(pressed)}, beside ${textSizes} text size buttons`,
+        Math.abs(thin - 1.5) < 0.3
+          ? null
+          : `Thin left the box's edge ${thin.toFixed(2)} px, not 1.5`,
+        isDeepStrictEqual(byTool, {
+          pen: ["Stroke Width: Thin"],
+          pin: ["Stroke Width: Thin"],
+          select: ["Stroke Width: Thin"],
+          text: ["Text Size: Medium"],
+        })
+          ? null
+          : `with nothing selected the toolbar showed ${JSON.stringify(byTool)}`,
+        Math.abs(next - 1.5) < 0.3
+          ? null
+          : `the next box drew a ${next.toFixed(2)} px edge, not Thin`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-stroke-picker",
+    page: "drawing",
+  },
+  {
+    // A thin box and a bold one, and words a step key grew, selected together: neither button shows a preset, and neither picker presses one.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Thin" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Bold" }).click();
+      await typeText(page, 220, 420, "In between");
+      await page.keyboard.press(`${mod}+Shift+Period`);
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [800, 520]);
+    },
+    check: async (page) => {
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const pressedIn = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        const pressed = await attributes(
+          page,
+          `[role="dialog"][aria-label="${name}"] [aria-pressed=true]`,
+          "aria-label"
+        );
+
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(150);
+
+        return pressed;
+      };
+
+      const pressed = {
+        size: await pressedIn("Text Size"),
+        stroke: await pressedIn("Stroke Width"),
+      };
+
+      const problems = [
+        isDeepStrictEqual(shown, ["Stroke Width", "Text Size"])
+          ? null
+          : `marks in between showed ${JSON.stringify(shown)}`,
+        isDeepStrictEqual(pressed, { size: [], stroke: [] })
+          ? null
+          : `the pickers pressed ${JSON.stringify(pressed)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-in-between",
+    page: "drawing",
+  },
+  {
+    // Review: opening one picker while the other is open leaves the new one open and the box and words selected: a click on Text Size with the strokes open from the keyboard, a click on Stroke Width with the sizes open, Tab and Space on Text Size with the strokes open, and the strokes from the custom colour and back.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const shown = async () => {
+        await page.waitForTimeout(400);
+
+        return {
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          open: await attributes(page, '[role="dialog"]', "aria-label"),
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const click = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        return await shown();
+      };
+
+      // Focus was in the strokes, so it goes to the sizes.
+      const fromKeys = await click("Text Size: Medium");
+
+      if (
+        !isDeepStrictEqual(fromKeys, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Text Size with the strokes open from the keyboard left ${JSON.stringify(fromKeys)}`;
+      }
+
+      // The page keeps focus, as after any click in the toolbar.
+      await page.keyboard.press("Escape");
+      await click("Text Size: Medium");
+      const clicked = await click("Stroke Width: Bold");
+
+      if (
+        !isDeepStrictEqual(clicked, {
+          focused: "Pins",
+          open: ["Stroke Width"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Stroke Width with the sizes open left ${JSON.stringify(clicked)}`;
+      }
+
+      await tabTo(page, "Text Size: Medium");
+      await page.keyboard.press("Space");
+      const pressed = await shown();
+
+      if (
+        !isDeepStrictEqual(pressed, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `Space on Text Size with the strokes open left ${JSON.stringify(pressed)}`;
+      }
+
+      // The custom colour, modal, takes focus from the strokes as it opens; left untouched, it changes nothing.
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Space");
+
+      const colour = {
+        changes: 0,
+        strokes: await shown(),
+        opened: await click("Custom Colour"),
+      };
+
+      await page.keyboard.press("Escape");
+      colour.changes = (await dirtyReports(page)) - reports;
+
+      if (
+        !isDeepStrictEqual(colour, {
+          changes: 0,
+          opened: { focused: "Color", open: ["Custom Colour"], selected: 2 },
+          strokes: { focused: "Bold", open: ["Stroke Width"], selected: 2 },
+        })
+      ) {
+        return `switching with the custom colour left ${JSON.stringify(colour)}`;
+      }
+
+      // Back from the colour: a click on Stroke Width closes it, as any click away does, and leaves focus on Custom Colour; the next click opens the strokes, and they stay open as the page takes focus back.
+      await click("Custom Colour");
+
+      const strokeButton = await page
+        .locator('[aria-label="Stroke Width: Bold"]')
+        .boundingBox();
+
+      await page.mouse.click(
+        (strokeButton?.x ?? 0) + 8,
+        (strokeButton?.y ?? 0) + 8
+      );
+
+      const back = {
+        away: await shown(),
+        strokes: await click("Stroke Width: Bold"),
+      };
+
+      return isDeepStrictEqual(back, {
+        away: { focused: "Custom Colour", open: [], selected: 2 },
+        strokes: { focused: "Pins", open: ["Stroke Width"], selected: 2 },
+      })
+        ? null
+        : `switching back from the custom colour left ${JSON.stringify(back)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-switch",
+    page: "drawing",
+  },
+  // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600, and the window's least width with three saved colours. Extra Bold thickens only the box, one ⌘Z step.
+  ...[1070, 960, 780, 680, 600].map((width): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      // The words' own outline, after the box's.
+      const outline = page.locator("[data-selected-mark]").last();
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Bold" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const thick = await inkDown(page, 320, 190, 210);
+      const after = await outline.boundingBox();
+
+      const restyled = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const undone = await inkDown(page, 320, 190, 210);
+
+      // The words keep their size.
+      const grew =
+        before === null || after === null
+          ? Number.NaN
+          : after.height - before.height;
+
+      const problems = [
+        toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8 &&
+        toolbar.height < 48
+          ? null
+          : `the toolbar must fit the window on one line: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        // Beside the toolbar, the zoom buttons keep clear of it; above it, they never meet.
+        toolbar !== null &&
+        zoom !== null &&
+        (zoom.y + zoom.height <= toolbar.y ||
+          zoom.x + zoom.width + 8 <= toolbar.x)
+          ? null
+          : `the zoom buttons ${JSON.stringify(zoom)} crowd the toolbar ${JSON.stringify(toolbar)}`,
+        isDeepStrictEqual(shown, ["Stroke Width: Bold", "Text Size: Medium"])
+          ? null
+          : `a box and words selected showed ${JSON.stringify(shown)}`,
+        thick.run >= 5 &&
+        isDeepStrictEqual(restyled, [
+          "Stroke Width: Extra Bold",
+          "Text Size: Medium",
+        ]) &&
+        Math.abs(grew) < 0.5
+          ? null
+          : `Extra Bold drew the box ${JSON.stringify(thick)}, showed ${JSON.stringify(restyled)}, and grew the outline ${grew} px`,
+        undone.run > 0 && undone.run <= 3
+          ? null
+          : `one ⌘Z left the box ${JSON.stringify(undone)}, not Bold`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: `drawing-mixed-pickers-${width}`,
+    page: "drawing",
+    // Three saved colours, the toolbar at its widest, from the window's least width up: they need more than 600.
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
+    width,
+  })),
+  {
+    // Review: widening the window past 1070 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Zoom In");
+    },
+    check: async (page) => {
+      await page.setViewportSize({
+        height: page.viewportSize()?.height ?? 560,
+        width: 1070,
+      });
+      await page.waitForTimeout(200);
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
+      const selected = await page.locator("[data-selected-mark]").count();
+      const before = await zoomShown(page);
+
+      await page.keyboard.press("Enter");
+
+      const after = await zoomShown(page);
+      const height = page.viewportSize()?.height ?? 0;
+
+      const problems = [
+        zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
+          ? null
+          : `at 1070 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+        focusedOn === "Zoom In" && selected === 1
+          ? null
+          : `crossing 1070 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+        after > before ? null : `Return then zoomed ${before}% to ${after}%`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoom-crossing",
+    page: "drawing",
+    width: 1069,
+  },
+  {
+    // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.
+    act: async (page) => {
+      await typeText(page, 200, 160, "Alpha");
+      await typeText(page, 200, 360, "Beta");
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+
+      // The words' height, the one selected alone; the outline stands 6 px off them.
+      const heightOf = async (y: number): Promise<number> => {
+        await page.keyboard.press("Escape");
+        await clickCanvas(page, 210, y);
+
+        const box = await outline.boundingBox();
+
+        return (box?.height ?? 12) - 12;
+      };
+
+      const alpha = await heightOf(160);
+      const beta = await heightOf(360);
+
+      await heightOf(160);
+      await page.keyboard.down(mod);
+      await page.keyboard.down("Shift");
+      await page.keyboard.down("Period");
+      await clickCanvas(page, 210, 360);
+      await page.keyboard.down("Period");
+      await page.keyboard.up("Period");
+      await page.keyboard.up("Shift");
+      await page.keyboard.up(mod);
+      await page.keyboard.press(`${mod}+z`);
+
+      const ratios = [
+        (await heightOf(160)) / alpha,
+        (await heightOf(360)) / beta,
+      ].map((ratio) => Math.round(ratio * 100) / 100);
+
+      return Math.abs((ratios[0] ?? 0) - 1.1) < 0.03 &&
+        Math.abs((ratios[1] ?? 0) - 1) < 0.02
+        ? null
+        : `one Undo after holding ⌘⇧> on Alpha, then on Alpha and Beta, left them ${JSON.stringify(ratios)}× as tall, not [1.1, 1]`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-held-grow-selection",
+    page: "drawing",
+  },
+  // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
+  ...[600, 680].map((width): Scene => ({
+    act: async (page) => {
+      // The Pin tool's longest hint, a pin selected, is the widest the pill gets.
+      await page.keyboard.press("1");
+    },
+    check: async (page) => {
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .first()
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .first()
+        .boundingBox();
+
+      const header = await page.locator("header").first().boundingBox();
+
+      const pill = await page
+        .locator("main p.rounded-full")
+        .first()
+        .boundingBox();
+
+      const problems = [
+        toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8 &&
+        toolbar.height < 48
+          ? null
+          : `the toolbar must fit the window on one line: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        zoom !== null &&
+        header !== null &&
+        zoom.y >= header.y + header.height &&
+        zoom.x + zoom.width <= width - 8 &&
+        zoom.x + zoom.width >= width - 16
+          ? null
+          : `the zoom buttons must sit in the top-right corner, under the header: ${JSON.stringify({ header, zoom })}`,
+        pill === null ? "the Pin tool's hint must show" : null,
+        ...(
+          [
+            ["toolbar", toolbar],
+            ["header", header],
+            ["pill", pill],
+          ] as const
+        ).map(([name, other]) =>
+          overlaps(zoom, other)
+            ? `the zoom buttons ${JSON.stringify(zoom)} cover the ${name} ${JSON.stringify(other)}`
+            : null
+        ),
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: drawingView(LOGIN_PINS, true) },
+    name: `drawing-narrowest-${width}`,
+    page: "drawing",
+    // Three saved colours, the toolbar at its widest, from the window's least width up: they need more than 600.
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
+    platforms: ["macos", "windows"],
+    width,
+  })),
+  {
+    // The Eraser (E), in Pixel mode first, takes a bite out of the stroke clicked and leaves the rest, and clears the selection it was picked with; one ⌘Z fills the bite again.
+    act: async (page) => {
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 150], [440, 150]);
+      await dragCanvas(page, [200, 250], [440, 250]);
+      await page.keyboard.press("v");
+      await clickCanvas(page, 320, 250);
+      await page.keyboard.press("e");
+      await clickCanvas(page, 320, 150);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const clicked = await inkAlpha(page, 320, 140, 160);
+      const rest = await inkDown(page, 260, 140, 160);
+      const other = await inkDown(page, 320, 240, 260);
+      const selected = await page.locator("[data-selected-mark]").count();
+
+      const pressed = await page
+        .getByRole("button", { exact: true, name: "Eraser" })
+        .getAttribute("aria-pressed");
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await inkDown(page, 320, 140, 160);
+
+      return (
+        [
+          clicked === 0 && rest.run > 0
+            ? null
+            : `a click with the Pixel eraser must cut the line there (alpha ${clicked}) and keep the rest (${JSON.stringify(rest)})`,
+          other.run > 0 ? null : "the line not clicked must stay",
+          selected === 0 && pressed === "true"
+            ? null
+            : `E must pick the Eraser (pressed ${String(pressed)}) and clear the selection (${selected} marks selected)`,
+          back.run > 0 ? null : "one ⌘Z must bring the erased bite back",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-click",
+    page: "drawing",
+  },
+  {
+    // The Object eraser (E twice) still takes whole marks: a fast drag (eight samples 37 px apart) meets every thin line it crosses between them, they show faded while it is held, the view stays still under it, and letting go takes them as one step, which one ⌘Z undoes.
+    act: async (page) => {
+      await page.keyboard.press("x");
+
+      for (const y of [150, 250, 350]) {
+        // oxlint-disable-next-line no-await-in-loop -- one stroke after another.
+        await dragCanvas(page, [200, y], [440, y]);
+      }
+
+      await dragCanvas(page, [560, 250], [800, 250]);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+      // Held down: the screenshot shows the faded lines.
+      await dragCanvas(page, [320, 100], [320, 400], false);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const rows = [150, 250, 350];
+
+      const faded = await Promise.all(
+        rows.map(async (y) => await inkAlpha(page, 380, y - 10, y + 10))
+      );
+
+      const untouched = await inkDown(page, 680, 240, 260);
+      const before = await canvasPicture(page);
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.wheel(0, 200 * ratio);
+      await page.waitForTimeout(100);
+
+      const held = await canvasPicture(page);
+
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+
+      const gone = await Promise.all(
+        rows.map(async (y) => await inkAlpha(page, 380, y - 10, y + 10))
+      );
+
+      const kept = await inkDown(page, 680, 240, 260);
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await Promise.all(
+        rows.map(async (y) => {
+          const ink = await inkDown(page, 380, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      // The step before the Eraser's draws the untouched line: no empty step between.
+      await page.keyboard.press(`${mod}+z`);
+
+      const before4 = await inkAlpha(page, 680, 240, 260);
+
+      return (
+        [
+          faded.every((alpha) => alpha > 0 && alpha < 200) && untouched.run > 0
+            ? null
+            : `held, the lines crossed must show faded (alpha ${JSON.stringify(faded)}) and the one beside them whole`,
+          held === before
+            ? null
+            : "a scroll under the held Eraser must leave the view still",
+          gone.every((alpha) => alpha === 0) && kept.run > 0
+            ? null
+            : `let go, the lines crossed must go (alpha ${JSON.stringify(gone)}) and the one beside them stay`,
+          back.every((run) => run > 0)
+            ? null
+            : `one ⌘Z must bring every erased line back, not ${JSON.stringify(back)}`,
+          before4 === 0
+            ? null
+            : "the ⌘Z after must take back the last line drawn: the erase is one step",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: "drawing-eraser-object-drag",
+    page: "drawing",
+  },
+  {
+    // Esc while the Pixel eraser is held puts back what it cut, and never closes the untouched drawing as Esc otherwise would.
+    act: async (page) => {
+      await page.evaluate(`(() => {
+        globalThis.__cancelled = false;
+        globalThis.insetDrawing.cancel = () => {
+          globalThis.__cancelled = true;
+        };
+      })()`);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+
+      // The cut shows while held, so Esc has something to put back.
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const lines = await Promise.all(
+        [150, 250].map(async (y) => {
+          const ink = await inkDown(page, 320, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      const cancelled = await page.evaluate("globalThis.__cancelled");
+      const held = await page.evaluate("globalThis.__heldAlpha");
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
+          lines.every((run) => run > 0)
+            ? null
+            : `Esc mid-drag must erase nothing, the lines show ${JSON.stringify(lines)}`,
+          cancelled === false ? null : "Esc mid-drag closed the drawing",
+          undo ? null : "Esc mid-drag must leave no step to undo",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: "drawing-eraser-escape",
+    page: "drawing",
+  },
+  {
+    // The Object eraser takes a pin by its head as ⌫ removes a selected one: the pins after it move up a number, ⌘Z puts it back, and a save sends the rest.
+    act: async (page) => {
+      await keepSavedMarks(page);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+
+      const first = await drawingPins(page).first().boundingBox();
+
+      if (first !== null) {
+        await page.mouse.click(
+          first.x + first.width / 2,
+          first.y + first.height * 0.35
+        );
+      }
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const left = await drawingPins(page).count();
+      const firstNow = await drawingPins(page).first().boundingBox();
+      const second = LOGIN_PINS[1] ?? { x: 0, y: 0 };
+
+      const second0 = await onImage(
+        page,
+        second.x / LOGIN.pixelsPerDip,
+        second.y / LOGIN.pixelsPerDip
+      );
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const undone = await drawingPins(page).count();
+
+      await page.keyboard.press(`Shift+${mod}+z`);
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      const renumbered =
+        firstNow !== null &&
+        Math.abs(firstNow.x + firstNow.width / 2 - second0.x) < 3;
+
+      return (
+        [
+          left === 2 && renumbered
+            ? null
+            : `the Eraser must take pin 1, leaving ${left} pins with pin 2 first (${JSON.stringify({ firstNow, second0 })})`,
+          undone === 3 ? null : `⌘Z must bring the pin back, ${undone} show`,
+          isDeepStrictEqual(
+            kept.pins,
+            LOGIN_PINS.slice(1).map(({ x, y }) => ({ x, y }))
+          )
+            ? null
+            : `Save sent the pins ${JSON.stringify(kept.pins)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { pictureBytes: true, view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-eraser-pin",
+    page: "drawing",
+  },
+  {
+    // In Annotate the Object eraser takes marks past the screenshot's edge as Select picks them there: a click on a line left of it, and a drag that starts off it across a line on its right. The box and words on it stay, and a save keeps only them.
+    act: async (page) => {
+      await keepSavedMarks(page);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+
+      const left = await onImage(page, -30, 300);
+
+      await page.mouse.click(left.x, left.y);
+
+      const from = await onImage(page, 975, 300);
+      const to = await onImage(page, 1005, 300);
+
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 3 });
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      return isDeepStrictEqual(kept.marks, KEPT)
+        ? null
+        : `the Eraser must take both lines off the screenshot and leave the rest: Save kept ${JSON.stringify(kept.marks)}`;
+    },
+    data: {
+      pictureBytes: true,
+      view: drawingView([], false, [
+        ...KEPT,
+        ...[-30, 990].map((x) => ({
+          color: "red",
+          from: { x, y: 100 },
+          kind: "line",
+          to: { x, y: 500 },
+          width: 3,
+        })),
+      ]),
+    },
+    name: "drawing-eraser-annotate",
+    page: "drawing",
+  },
+  // The Pixel eraser dragged down x = 320 through a pen stroke, a box and an arrow: the cut shows while it is held and stays when it is let go.
+  ...[true, false].map((held): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 420], !held);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const cut = await inkAlpha(page, 320, 100, 420);
+
+      const kept = await Promise.all(
+        PIXEL_ROWS.map(async (y) => {
+          const ink = await inkDown(page, 260, y - 6, y + 6);
+
+          return ink.run;
+        })
+      );
+
+      // The arrow's head, by its tip, still shows.
+      const head = await inkDown(page, 436, 360, 380);
+
+      if (held) {
+        await page.mouse.up();
+      }
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await Promise.all(
+        PIXEL_ROWS.map(async (y) => {
+          const ink = await inkDown(page, 320, y - 6, y + 6);
+
+          return ink.run;
+        })
+      );
+
+      const oneStep = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          cut === 0
+            ? null
+            : `${held ? "held" : "let go"}, the Pixel eraser must cut through every mark at x 320 (alpha ${cut})`,
+          kept.every((run) => run > 0) && head.run > 0
+            ? null
+            : `the rest of each mark must stay: ${JSON.stringify({ head, kept })}`,
+          back.every((run) => run > 0)
+            ? null
+            : `one ⌘Z must bring every cut back, not ${JSON.stringify(back)}`,
+          oneStep ? null : "the drag must be one step: ⌘Z left more to undo",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: PIXEL_MARKS } },
+    keepPointer: true,
+    name: held ? "drawing-eraser-pixel-held" : "drawing-eraser-pixel",
+    page: "drawing",
+  })),
+  {
+    // The Pixel eraser cuts a pen stroke where it is drawn, curved, not along the straight lines between its points: a click on the curve cuts it there, one at its bare corner cuts nothing, and the rest stays drawn as it was, to the pixel.
+    act: async (page) => {
+      await keepInk(page, "__uncut");
+      await page.keyboard.press("e");
+      await clickCanvas(page, 400, 150);
+      await clickCanvas(page, 350, 181);
+    },
+    check: async (page) => {
+      const cut = await inkAlpha(page, 350, 176, 186);
+      // The tip is 16 across and the stroke 6 wide: past 16 px from the click nothing may change.
+      const changed = await inkChangedBeyond(page, "__uncut", 350, 181, 16);
+      const pieces = await inkDown(page, 300, 140, 180);
+      const down = await inkAlpha(page, 400, 300, 302);
+
+      return (
+        [
+          cut === 0
+            ? null
+            : `a click on the stroke's curve must cut it there (alpha ${cut})`,
+          changed === 0 && pieces.run > 0 && down > 200
+            ? null
+            : `the rest of the stroke must stay drawn as it was: ${changed} pixels changed away from the tip (${JSON.stringify({ down, pieces })})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: [CURVED_STROKE] } },
+    name: "drawing-eraser-pixel-curve",
+    page: "drawing",
+  },
+  // A Pixel drag the pointer never let go of erases nothing: capture lost without a pointer-up (a pen's or a touch's cancel) and the window losing focus both drop the cut, and the button let go afterwards makes no step.
+  ...(["capture", "blur"] as const).map((lost): Scene => ({
+    act: async (page) => {
+      await page.evaluate(`document.addEventListener("pointerdown", (event) => {
+        globalThis.__pointer = event.pointerId;
+      }, true)`);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
+
+      if (lost === "capture") {
+        await page.evaluate(
+          "document.querySelector('canvas').releasePointerCapture(globalThis.__pointer)"
+        );
+
+        // Chromium tells the page of the lost capture with the pointer's next event.
+        const next = await onCanvas(page, 320, 301);
+
+        await page.mouse.move(next.x, next.y);
+      } else {
+        await page.evaluate("window.dispatchEvent(new Event('blur'))");
+      }
+
+      await page.waitForTimeout(100);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const lines = await Promise.all(
+        [150, 250].map(async (y) => {
+          const ink = await inkDown(page, 320, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      const held = await page.evaluate("globalThis.__heldAlpha");
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
+          lines.every((run) => run > 0) && undo
+            ? null
+            : `a drag ended by ${lost === "capture" ? "a lost capture" : "the window losing focus"} must erase nothing and leave no step: the lines show ${JSON.stringify(lines)}, Undo ${undo ? "off" : "on"}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: `drawing-eraser-cancel-${lost}`,
+    page: "drawing",
+  })),
+  {
+    // Only the pointer that began a Pixel drag ends it: another pointer lifted over the page, as a second finger, leaves the cut a preview, and the first one let go makes it a step.
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+      await page.evaluate(
+        "document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 99 }))"
+      );
+      await page.waitForTimeout(100);
+
+      const early = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      await page.evaluate(`globalThis.__early = ${String(early)}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const early = await page.evaluate("globalThis.__early");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      const stepped = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      return (
+        [
+          early === false
+            ? null
+            : "another pointer lifted over the page must not end the Pixel drag",
+          cut === 0 && stepped
+            ? null
+            : `the pointer that began the drag, let go, must make its cut a step (alpha ${cut}, Undo ${stepped ? "on" : "off"})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: "drawing-eraser-other-pointer",
+    page: "drawing",
+  },
+  {
+    // ⌘Z under a held Pixel drag drops its cut for good: ⇧⌘Z brings the stroke back whole, not the cut with it, and letting go erases nothing.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 150], [440, 150]);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 200], false);
+      await page.keyboard.press(`${mod}+z`);
+      await page.keyboard.press(`Shift+${mod}+z`);
+      await page.waitForTimeout(100);
+
+      const redone = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__redoneAlpha = ${redone}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const redone = Number(await page.evaluate("globalThis.__redoneAlpha"));
+      const whole = await inkDown(page, 320, 140, 160);
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const blank = await inkAlpha(page, 260, 140, 160);
+
+      const oneStep = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          redone > 200
+            ? null
+            : `Redo under the held Eraser must bring the stroke back whole, not the cut ⌘Z dropped (alpha ${redone})`,
+          whole.run > 0
+            ? null
+            : "letting go after ⌘Z and ⇧⌘Z must erase nothing",
+          blank === 0 && oneStep
+            ? null
+            : "the stroke must be the only step: the dropped cut made another",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-undo-redo",
+    page: "drawing",
+  },
+  {
+    // Space and a tool's key under a held Pixel drag wait until it is let go: the ring, the cursor and the cut stay the Pixel eraser's, and E then switches the mode.
+    act: async (page) => {
+      const [x, top] = await onCanvasXY(page, 320, 100);
+      const [, halfway] = await onCanvasXY(page, 320, 200);
+      const [, bottom] = await onCanvasXY(page, 320, 300);
+
+      await page.keyboard.press("e");
+      await page.mouse.move(x, top);
+      await page.mouse.down();
+      await page.mouse.move(x, halfway, { steps: 4 });
+      await page.keyboard.down("Space");
+      await page.keyboard.press("e");
+      await page.mouse.move(x, bottom, { steps: 4 });
+      await page.waitForTimeout(100);
+
+      const held = await page.evaluate(`(() => {
+        const canvas = document.querySelector("canvas");
+        const ring = document.querySelector("[data-eraser-ring]");
+        return JSON.stringify([getComputedStyle(canvas).cursor, canvas.dataset.tool, ring === null ? null : ring.dataset.eraserRing]);
+      })()`);
+
+      await page.evaluate(`globalThis.__held = ${JSON.stringify(held)}`);
+      await page.keyboard.up("Space");
+    },
+    check: async (page) => {
+      const held = await page.evaluate("globalThis.__held");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+
+      const mode = await page
+        .locator("[data-eraser-ring]")
+        .getAttribute("data-eraser-ring");
+
+      return (
+        [
+          held === JSON.stringify(["none", "eraser", "pixel"])
+            ? null
+            : `under a held Pixel drag, Space and E must leave the cursor, tool and ring as they were, not ${String(held)}`,
+          cut === 0
+            ? null
+            : `the drag must cut the line it crossed after the keys too (alpha ${cut})`,
+          mode === "object"
+            ? null
+            : `let go, the E pressed under the drag must switch the mode: the ring shows ${String(mode)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    keepPointer: true,
+    name: "drawing-eraser-keys-held",
+    page: "drawing",
+  },
+  {
+    // A Pixel drag that leaves the page erases nothing along its edge: out past the top and along it, the line just inside that edge stays.
+    act: async (page) => {
+      await page.keyboard.press("e");
+
+      const start = await onCanvas(page, 150, 60);
+      const out = await onCanvas(page, 150, -20);
+      const along = await onCanvas(page, 500, -20);
+
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(out.x, out.y, { steps: 4 });
+      await page.mouse.move(along.x, along.y, { steps: 8 });
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 0, 10);
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return edge.run > 0 && undo
+        ? null
+        : `a drag along the outside of the page's top edge must erase nothing: the line by the edge shows ${JSON.stringify(edge)}, Undo ${undo ? "off" : "on"}`;
+    },
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "ink",
+            from: { x: 200, y: 4 },
+            kind: "line",
+            to: { x: 440, y: 4 },
+            width: 3,
+          },
+        ],
+      },
+    },
+    name: "drawing-eraser-off-page",
+    page: "drawing",
+  },
+  {
+    // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+    },
+    check: async (page) => {
+      const mode = async () =>
+        await attributes(page, "[data-eraser-mode]", "aria-label");
+
+      const object = await mode();
+
+      await page.keyboard.press("e");
+
+      const pixel = await mode();
+
+      await page.locator("[data-eraser-mode]").click();
+
+      const clicked = await mode();
+
+      await page.keyboard.press("x");
+
+      const pen = await mode();
+
+      await page.keyboard.press("e");
+
+      const kept = await mode();
+
+      const result = [object, pixel, clicked, pen, kept];
+
+      return isDeepStrictEqual(result, [
+        ["Object eraser"],
+        ["Pixel eraser"],
+        ["Object eraser"],
+        [],
+        ["Object eraser"],
+      ])
+        ? null
+        : `E, the button and the Pen switched the mode ${JSON.stringify(result)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-modes",
+    page: "drawing",
+  },
+  // Thin, Bold and Extra Bold size the Eraser 8, 16 and 32 px across at 100%: its ring shows that, a click cuts a gap that wide out of a Bold stroke, and the Pen keeps its own Bold.
+  ...(
+    [
+      ["Thin", 8],
+      ["Bold", 16],
+      ["Extra Bold", 32],
+    ] as const
+  ).map(([name, across]): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 200], [440, 200]);
+      await page.keyboard.press("e");
+      await page.locator(PRESET_BUTTONS).click();
+      await page.getByRole("button", { exact: true, name }).click();
+      await clickCanvas(page, 320, 200);
+      await page.mouse.move(...(await onCanvasXY(page, 320, 280)));
+    },
+    check: async (page) => {
+      const ring = await page.locator("[data-eraser-ring]").boundingBox();
+      const gap = await gapAcross(page, 200, 250, 390);
+      const size = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      await page.keyboard.press("x");
+
+      const ink = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      return (
+        [
+          ring !== null && Math.abs(ring.width - across) < 1
+            ? null
+            : `the ${name} ring must be ${across} px across, not ${JSON.stringify(ring)}`,
+          Math.abs(gap - across) <= 2
+            ? null
+            : `a ${name} click must cut a gap about ${across} px wide, not ${gap}`,
+          isDeepStrictEqual(size, [`Stroke Width: ${name}`]) &&
+          isDeepStrictEqual(ink, ["Stroke Width: Bold"])
+            ? null
+            : `the Eraser showed ${JSON.stringify(size)} and the Pen ${JSON.stringify(ink)}: they must keep their own sizes`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: `drawing-eraser-size-${across}`,
+    page: "drawing",
+  })),
+  // With three saved colours, the Eraser's size and mode buttons make the toolbar no wider than a box and words selected do, so it fits wherever that toolbar fits.
+  ...[1070, 780, 680, 600].map((width): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+
+      // A box and words selected show the widest toolbar but the Eraser's: measured here, before E picks it, so the screenshot shows the Eraser's.
+      const mixed = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      await page.evaluate(`globalThis.__mixedWidth = ${mixed?.width ?? 0}`);
+      await page.keyboard.press("e");
+    },
+    check: async (page) => {
+      const mixed = {
+        width: Number(await page.evaluate("globalThis.__mixedWidth")),
+      };
+
+      const erasing = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      return (
+        [
+          erasing !== null &&
+          mixed.width > 0 &&
+          erasing.width <= mixed.width + 0.5 &&
+          erasing.x >= 8 &&
+          erasing.x + erasing.width <= width - 8 &&
+          erasing.height < 48
+            ? null
+            : `with the Eraser the toolbar spans ${JSON.stringify(erasing)} in ${width}, the widest selection's ${JSON.stringify(mixed)}`,
+          erasing !== null &&
+          zoom !== null &&
+          (zoom.y + zoom.height <= erasing.y ||
+            zoom.x + zoom.width + 8 <= erasing.x)
+            ? null
+            : `the zoom buttons ${JSON.stringify(zoom)} crowd the Eraser's toolbar ${JSON.stringify(erasing)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "ink",
+            from: { x: 200, y: 200 },
+            kind: "rect",
+            to: { x: 440, y: 340 },
+            width: 3,
+          },
+          {
+            at: { x: 220, y: 410 },
+            color: "ink",
+            kind: "text",
+            size: 20,
+            text: "Both kinds",
+          },
+        ],
+      },
+    },
+    name: `drawing-eraser-toolbar-${width}`,
+    page: "drawing",
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
+    width,
+  })),
+  {
+    // An endless page, as in Excalidraw: a pinch zooms at the pointer, ⌘0 goes back to 100%, ⇧1 fits the drawing, and Space with a drag or a scroll pans without drawing.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await typeText(page, 420, 300, "Zoomed in");
+      await page.keyboard.press("x");
+      await pinchCanvas(page, 320, 260, -10, 6);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const zoomed = await zoomShown(page);
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const reset = await zoomShown(page);
+
+      await page.keyboard.press(`${mod}+=`);
+
+      const stepped = await zoomShown(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const fitted = await canvasPicture(page);
+      const fit = await zoomShown(page);
+      const start = await onCanvas(page, 600, 400);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 150, start.y - 90, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+
+      const panned = await canvasPicture(page);
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.wheel(-150 * ratio, -90 * ratio);
+      await page.waitForTimeout(100);
+
+      const back = await canvasPicture(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const refitted = await canvasPicture(page);
+
+      return (
+        [
+          zoomed > 100
+            ? null
+            : `a pinch out must zoom in, the page shows ${zoomed}%`,
+          overlaps(toolbar, zoom)
+            ? "the zoom buttons must not cover the toolbar"
+            : null,
+          reset === 100 && stepped === 110
+            ? null
+            : `⌘0 showed ${reset}% and ⌘= then ${stepped}%, not 100% and 110%`,
+          fit === 100 ? null : `⇧1 showed ${fit}%, not 100% for a small sketch`,
+          panned === fitted ? "Space and a drag must pan the page" : null,
+          back === fitted
+            ? null
+            : "a scroll as far back must show the page as before the drag",
+          refitted === fitted
+            ? null
+            : "Space and a drag with the pen must not draw",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoomed",
+    page: "drawing",
+  },
+  {
+    // A toolbar button clicked gives the keyboard back: Space with a drag pans rather than drawing, while Space on a tool reached with Tab still presses it.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("Shift+Digit1");
+    },
+    check: async (page) => {
+      const tool = (name: string) =>
+        page.getByRole("button", { exact: true, name });
+
+      const before = await canvasPicture(page);
+
+      await tool("Pen").click();
+
+      const start = await onCanvas(page, 500, 300);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const after = await canvasPicture(page);
+
+      // Any toolbar button clicked does the same: Undo, then Space with a drag, still pans.
+      await tool("Undo").click();
+
+      const undone = await canvasPicture(page);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const afterUndo = await canvasPicture(page);
+
+      await tool("Rectangle").focus();
+      await page.keyboard.press("Space");
+
+      const pressedByKey = await tool("Rectangle").getAttribute("aria-pressed");
+
+      // Words being typed close as a tool is clicked, and the tool clicked stays picked.
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typed");
+      await tool("Ellipse").click();
+
+      const pressedAfterText =
+        await tool("Ellipse").getAttribute("aria-pressed");
+
+      return (
+        [
+          after === before
+            ? null
+            : "Space and a drag after clicking the Pen tool must pan, not draw",
+          afterUndo === undone
+            ? null
+            : "Space and a drag after clicking Undo must pan, not draw",
+          pressedByKey === "true"
+            ? null
+            : "Space on a tool reached by keyboard must pick it",
+          pressedAfterText === "true"
+            ? null
+            : "a tool clicked while typing words must stay picked",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-tool-click-space",
+    page: "drawing",
+  },
+  {
+    // Zoomed on an image, the screenshot moves and grows with the marks and pins on it.
+    act: async (page) => {
+      await pinchCanvas(page, 700, 300, -10, 8);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      /** The first pin's tip as a share of the image's width and height. */
+      const pinOnImage = async () => {
+        const image = await page.locator("img").first().boundingBox();
+        const pin = await drawingPins(page).first().boundingBox();
+
+        return image === null || pin === null
+          ? null
+          : {
+              width: image.width,
+              x: Math.round(
+                ((pin.x + pin.width / 2 - image.x) / image.width) * 100
+              ),
+            };
+      };
+
+      const zoomed = await pinOnImage();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const fitted = await pinOnImage();
+
+      return zoomed !== null &&
+        fitted !== null &&
+        zoomed.width > fitted.width * 1.3 &&
+        Math.abs(zoomed.x - fitted.x) <= 1
+        ? null
+        : `zoomed, the image and its pin must grow together: ${JSON.stringify({ fitted, zoomed })}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-annotate-zoomed",
+    page: "drawing",
+  },
+  {
+    // Words running off the screenshot's right edge: their corner handle out there grabs that corner, not the one across from it. The drag itself stays on the screenshot, so the words shrink toward their top-left.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      // Zoomed out, so the handle off the screenshot is still in the window.
+      for (let notch = 0; notch < 4; notch += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one step after another.
+        await page.keyboard.press(`${mod}+-`);
+      }
+
+      const image = await page.locator("img").first().boundingBox();
+      const perDip = (image?.width ?? 0) / (LOGIN.widthPx / LOGIN.pixelsPerDip);
+
+      await page.keyboard.press("v");
+      await page.mouse.click(
+        (image?.x ?? 0) + 930 * perDip,
+        (image?.y ?? 0) + 572 * perDip
+      );
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (image === null || before === null || corner === null) {
+        return "the words off the screenshot's edge must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      if (grab.x <= image.x + image.width + 12) {
+        return `the handle must sit off the screenshot for this check, at ${JSON.stringify(grab)}`;
+      }
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + 10, before.y + 10, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        after.width < before.width - 20
+        ? null
+        : `the corner off the screenshot must scale the words from their top-left: ${JSON.stringify({ after, before })}`;
+    },
+    data: {
+      view: drawingView([], false, [
+        {
+          at: { x: 900, y: 560 },
+          color: "red",
+          kind: "text",
+          size: 24,
+          text: "Off the edge",
+        },
+      ]),
+    },
+    name: "drawing-annotate-edge-handle",
+    page: "drawing",
+  },
+  {
+    // A click off the screenshot adds nothing: panned out of view, Pin, Pen and Text on the empty page leave the marks as they were, and ⇧P there drops its pin in the screenshot's middle.
+    act: async (page) => {
+      await keepSavedMarks(page);
+
+      const at = await onCanvas(page, 400, 300);
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(4000 * ratio, 0);
+      await page.waitForTimeout(100);
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const canvas = await page.locator("canvas").first().boundingBox();
+
+      if (image === null || canvas === null || overlaps(image, canvas)) {
+        return `the screenshot must be out of view for this check: it spans ${JSON.stringify(image)} over the page's ${JSON.stringify(canvas)}`;
+      }
+
+      await page.keyboard.press("p");
+      await clickCanvas(page, 400, 300);
+      await page.keyboard.press("x");
+      await dragCanvas(page, [300, 200], [500, 320]);
+      // The pointer is still off the screenshot, where the drag ended.
+      await page.keyboard.press("Shift+P");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 600, 240);
+
+      const fields = await page
+        .getByRole("textbox", { exact: true, name: "Text" })
+        .count();
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      const expected = {
+        marks: KEPT,
+        pins: [
+          ...LOGIN_PINS.map(({ x, y }) => ({ x, y })),
+          // The screenshot's middle, in its pixels.
+          { x: LOGIN.widthPx / 2, y: LOGIN.heightPx / 2 },
+        ],
+        width: LOGIN.widthPx,
+      };
+
+      return (
+        [
+          fields === 0
+            ? null
+            : "a click with Text off the screenshot must not open a field",
+          isDeepStrictEqual(kept, expected)
+            ? null
+            : `Save kept ${JSON.stringify(kept)}, not the marks as they were and one pin in the screenshot's middle`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: {
+      pictureBytes: true,
+      view: drawingView(LOGIN_PINS, false, KEPT),
+    },
+    name: "drawing-annotate-off-image",
+    page: "drawing",
+  },
+  {
+    // A scroll or ⌘= while a handle is held leaves the view where it is, so the box grows only by the pointer's own move; let go, a scroll pans again.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (before === null || corner === null) {
+        return "the box just drawn must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 10, grab.y + 10, { steps: 2 });
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.keyboard.press(`${mod}+=`);
+      await page.waitForTimeout(100);
+      await page.mouse.move(grab.x + 11, grab.y + 10);
+      await page.mouse.up();
+
+      const held = await zoomShown(page);
+      const after = await outline.boundingBox();
+
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.waitForTimeout(100);
+
+      const panned = await outline.boundingBox();
+
+      return (
+        [
+          after !== null &&
+          held === 100 &&
+          Math.abs(after.width - before.width - 11) < 3 &&
+          Math.abs(after.height - before.height - 10) < 3
+            ? null
+            : `a scroll and ⌘= with the handle held must leave the view at 100% and grow the box only by the pointer's 11 × 10 px: it showed ${held}%, ${JSON.stringify({ after, before })}`,
+          after !== null &&
+          panned !== null &&
+          Math.abs(after.x - 200 - panned.x) < 2
+            ? null
+            : `let go, a scroll must pan the page again: the box went from ${JSON.stringify(after)} to ${JSON.stringify(panned)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-scroll-held",
+    page: "drawing",
+  },
+  {
+    // As in Excalidraw, a pen stroke has a box's eight handles: a corner scales it, its stroke as wide as before.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("v");
+      await page.mouse.click(260, 220);
+    },
+    check: async (page) => {
+      const handles = await page.locator("[data-handle]").count();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles !== 8 || before === null || corner === null) {
+        return `a selected pen stroke showed ${handles} handles, not 8`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 120, grab.y + 40, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.width - before.width - 120) < 3 &&
+        Math.abs(after.height - before.height - 40) < 3
+        ? null
+        : `dragging its corner must grow the stroke by the drag: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-pen",
+    page: "drawing",
+  },
+  {
+    // Selected text has four corner handles; a corner drag scales its words from the opposite corner.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Resize me");
+    },
+    check: async (page) => {
+      const handles = await attributes(page, "[data-handle]", "data-handle");
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles.length !== 4 || before === null || corner === null) {
+        return `selected text showed handles ${JSON.stringify(handles)}, not its four corners`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      // The words' own box: the outline stands 6 px off it on every side.
+      const words = { height: before.height - 12, width: before.width - 12 };
+
+      await page.mouse.move(grab.x + words.width, grab.y + words.height, {
+        steps: 6,
+      });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      // Twice as large, within a few pixels of how the face measures, and still from the same top-left corner.
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        Math.abs((after.height - 12) / words.height - 2) < 0.1 &&
+        Math.abs((after.width - 12) / words.width - 2) < 0.1
+        ? null
+        : `dragging a corner must scale the text from the opposite one: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-text",
+    page: "drawing",
   },
   {
     // Just wider than where the buttons draw smaller: the widest the toolbar gets for its window.
@@ -28394,7 +31555,23 @@ const shoot = async (
     await page.addInitScript({ path: LAYOUT });
   }
 
-  await page.goto(`${origin}/${scene.page}.html`);
+  if (scene.holdInter === true) {
+    // Its signal stays up until the scene lets Inter in.
+    const gate = new AbortController();
+
+    heldInter.set(page, gate);
+    await page.route(/inter-.*\.woff2$/u, async (route) => {
+      if (!gate.signal.aborted) {
+        await once(gate.signal, "abort");
+      }
+
+      await route.continue();
+    });
+  }
+
+  await page.goto(`${origin}/${scene.page}.html`, {
+    waitUntil: scene.holdInter === true ? "domcontentloaded" : "load",
+  });
 
   if (platform === "macos") {
     await page.addStyleTag({
@@ -28402,7 +31579,11 @@ const shoot = async (
     });
   }
 
-  await page.waitForLoadState("networkidle");
+  // A held font keeps the network busy until the scene lets it in.
+  if (scene.holdInter !== true) {
+    await page.waitForLoadState("networkidle");
+  }
+
   await page.waitForTimeout(250);
 
   if (scene.act !== undefined) {

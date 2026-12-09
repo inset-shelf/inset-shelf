@@ -240,6 +240,12 @@ html[data-platform="mac"]:not(.dark) .archive-window {
   .shelf-list {
     scrollbar-gutter: stable;
   }
+
+  /* The empty shelf's guide fills the height a tutorial card above it leaves. */
+  .shelf-list:has(> .empty-shelf) {
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 /*

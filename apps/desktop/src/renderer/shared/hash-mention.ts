@@ -1,5 +1,4 @@
 import type { SectionSummary } from "@shared/contracts";
-import { FEEDBACK_TAG, isFeedbackQuery } from "@shared/feedback";
 
 import { canCreateSection, filterSections } from "./section-filter";
 
@@ -17,29 +16,17 @@ export interface HashSuggestions {
     readonly section: SectionSummary;
   }[];
   readonly create: boolean;
-  /**
-   * "#f…" on its way to "#feedback": Add as Feedback, after the sections that
-   * match, so "#f" then Return still picks a section such as Finance.
-   */
-  readonly feedback: boolean;
 }
 
-/** How many choices the list shows: the sections, Add as Feedback, then Create. */
+/** How many choices the list shows: the sections, then Create. */
 export const optionCount = (suggestions: HashSuggestions): number =>
-  suggestions.rows.length +
-  (suggestions.feedback ? 1 : 0) +
-  (suggestions.create ? 1 : 0);
-
-/** Where Add as Feedback sits in the list: right after the sections. */
-export const feedbackIndex = (suggestions: HashSuggestions): number =>
-  suggestions.rows.length;
+  suggestions.rows.length + (suggestions.create ? 1 : 0);
 
 /** What the choice at `index` is, in the order the list shows them. */
 export const optionAt = (
   suggestions: HashSuggestions,
   index: number
 ):
-  | { readonly kind: "feedback" }
   | { readonly kind: "section"; readonly section: SectionSummary }
   | { readonly kind: "create" }
   | null => {
@@ -47,10 +34,6 @@ export const optionAt = (
 
   if (row !== undefined) {
     return { kind: "section", section: row.section };
-  }
-
-  if (suggestions.feedback && index === feedbackIndex(suggestions)) {
-    return { kind: "feedback" };
   }
 
   return suggestions.create && index === optionCount(suggestions) - 1
@@ -84,8 +67,7 @@ export const findHashMention = (text: string): HashMention | null => {
 export const hashSuggestions = (
   text: string,
   sections: readonly SectionSummary[],
-  allowCreate: boolean,
-  allowFeedback = false
+  allowCreate: boolean
 ): HashSuggestions | null => {
   const mention = findHashMention(text);
 
@@ -109,20 +91,14 @@ export const hashSuggestions = (
     return aExact - bExact;
   });
 
-  const feedback = allowFeedback && isFeedbackQuery(mention.query);
-
-  // "#feedback" is Add as Feedback, not a new section of that name.
   const create =
-    allowCreate &&
-    !hasSpace &&
-    canCreateSection(sections, mention.query) &&
-    !(allowFeedback && mention.query.trim().toLowerCase() === FEEDBACK_TAG);
+    allowCreate && !hasSpace && canCreateSection(sections, mention.query);
 
-  if (rows.length === 0 && !create && !feedback) {
+  if (rows.length === 0 && !create) {
     return null;
   }
 
-  return { create, feedback, mention, rows };
+  return { create, mention, rows };
 };
 
 /** Removes the active `#query` token from `text`, trimming spaces right before it. */

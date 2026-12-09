@@ -19,7 +19,6 @@ import {
   captureContract,
   changelogContract,
   drawingContract,
-  isFeedbackPick,
   onboardingContract,
   pickerContract,
   screenshotContract,
@@ -52,7 +51,7 @@ import type {
 } from "@shared/contracts";
 import { openedMarks } from "@shared/drawing-scene";
 import { attachmentIn, ENTRY_KIND } from "@shared/entry";
-import { sendFeedbackLabel } from "@shared/feedback";
+import { newFeedbackCode } from "@shared/feedback";
 import type { Rect } from "@shared/geometry";
 import { insetUrl } from "@shared/inset-url";
 import {
@@ -198,6 +197,7 @@ import {
   LOGIN_ITEM_QUESTION,
   offerLoginItemRepairOnce,
 } from "./login-item";
+import { isDrawingKey } from "./menu-keys";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -270,7 +270,6 @@ import {
   SHELF_TASK_IDS,
   shelfExamples,
   shelfHints,
-  shelfSpotlight,
   shelfTasks,
   shelfTutorialExamples,
 } from "./shelf-tutorial";
@@ -336,10 +335,6 @@ const feedbackContext = (channel: UpdateChannel) => ({
   systemVersion: process.getSystemVersion(),
   version: app.getVersion(),
 });
-
-/** Why Save Feedback refuses a note with pictures: the form takes words only. */
-const PICTURES_NOT_FEEDBACK =
-  "Pictures can’t go with feedback. Remove them, or save the note to a section.";
 
 const delay = async (ms: number): Promise<void> => {
   await sleep(ms);
@@ -788,7 +783,10 @@ const start = async (): Promise<void> => {
       const contents = window.webContents;
 
       answerMenuKeys({
-        held: () => menus.isOpen(contents),
+        // The drawing's own keys come first (no key reaches a window before the drawing's exists).
+        keeps: (input) =>
+          menus.isOpen(contents) ||
+          (contents === drawing.webContents && isDrawingKey(input)),
         menu: () => Menu.getApplicationMenu()?.items ?? [],
         onKey: (listener) => {
           contents.on("before-input-event", listener);
@@ -898,7 +896,6 @@ const start = async (): Promise<void> => {
       }
     },
     pageVisible: (page) => pageVisible(page),
-    spotlight: shelfSpotlight(isMac),
     store: createTutorialStore(
       path.join(dataDir, "tutorial.json"),
       nodeStoreFs
@@ -910,7 +907,7 @@ const start = async (): Promise<void> => {
       current: app.getVersion(),
       releases: changelog(isMac),
       title: WHATS_NEW_TITLE,
-      yours: feedback.sentWith,
+      yours: feedback.isYours,
     },
     warn: (message) => {
       console.warn(message);
@@ -1161,21 +1158,32 @@ const start = async (): Promise<void> => {
   });
 
   /**
-   * Send Feedback…: the waiting "#feedback" notes that fit in one link go into
-   * the form, which the person sends. They count as sent only once the browser
-   * has opened; the rest wait for the next Send.
+   * Send Feedback…: opens the feedback page with a new random code, kept once
+   * the browser has opened, so What's new can say "You asked for this" when
+   * a change ships because of it. Notes an earlier version saved with
+   * "#feedback" go into the form instead, as many as fit in one link; they
+   * leave the app once the browser has opened, and the rest wait for the
+   * next Send.
    */
   const handOffFeedback = async (): Promise<void> => {
     const context = feedbackContext(updateChannel());
     const batch = feedback.nextBatch(fitsFeedbackUrl(context));
+    const code = batch.notes.length === 0 ? newFeedbackCode() : null;
 
     try {
-      await shell.openExternal(feedbackUrl({ ...context, notes: batch.notes }));
+      await shell.openExternal(
+        feedbackUrl({
+          ...context,
+          notes: code === null ? batch.notes : [{ code, text: "" }],
+        })
+      );
     } catch (error) {
       logRejected("sendFeedback", String(error));
       toast.send({
         title:
-          "The feedback page could not open. Your notes are still waiting.",
+          code === null
+            ? "The feedback page could not open. Your notes are still waiting."
+            : "The feedback page could not open.",
         tone: "failed",
         type: "notified",
       });
@@ -1184,9 +1192,11 @@ const start = async (): Promise<void> => {
     }
 
     try {
-      await feedback.markSent(batch);
+      await (code === null
+        ? feedback.markSent(batch)
+        : feedback.keepCode(code));
     } catch (error) {
-      // The form has them; at worst they show again at the next Send.
+      // The form has them; at worst waiting notes show again at the next Send.
       logRejected("sendFeedback", String(error));
     }
 
@@ -1209,36 +1219,6 @@ const start = async (): Promise<void> => {
         feedbackSending = false;
       }
     })();
-  };
-
-  /**
-   * Keeps a "#feedback" note out of the shelf, for Send Feedback…. Returns why
-   * it couldn't, or null once it is kept.
-   */
-  const saveFeedback = async (text: string): Promise<string | null> => {
-    const note = text.trim();
-
-    if (note === "") {
-      return "Write a few words to send as feedback.";
-    }
-
-    try {
-      await feedback.add(note.slice(0, 10_000));
-    } catch (error) {
-      logRejected("saveFeedback", String(error));
-
-      return "The feedback could not be saved. Try again.";
-    }
-
-    controller.setStatus({ feedbackCount: feedback.pending().length });
-    toast.send({
-      item: null,
-      title: `Saved as feedback · ${sendFeedbackLabel(feedback.pending().length)}`,
-      tone: "done",
-      type: "notified",
-    });
-
-    return null;
   };
 
   // Bound once the settings server exists.
@@ -1358,7 +1338,7 @@ const start = async (): Promise<void> => {
     current: app.getVersion(),
     releases: showReleases(
       releasesBetween(changelog(isMac), "0.0.0", app.getVersion()),
-      feedback.sentWith
+      feedback.isYours
     ),
   });
 
@@ -2415,8 +2395,7 @@ const start = async (): Promise<void> => {
   ): SectionId => {
     const { doc } = controller.view();
 
-    // Feedback never reaches the shelf; where it can't be kept apart (a screenshot), it lands as a note would.
-    if (section === null || section === undefined || isFeedbackPick(section)) {
+    if (section === null || section === undefined) {
       return doc.activeSectionId;
     }
 
@@ -2442,7 +2421,7 @@ const start = async (): Promise<void> => {
   const pickedSectionId = (
     section: NoteSection | null | undefined
   ): SectionId | undefined => {
-    if (section === null || section === undefined || isFeedbackPick(section)) {
+    if (section === null || section === undefined) {
       return undefined;
     }
 
@@ -3653,14 +3632,7 @@ const start = async (): Promise<void> => {
     onClosed: (how) => {
       // Done hands over to the shelf; the first run's Not now brings it up too, as it opened in its place.
       if (how !== "skipped" || !shelf.isVisible()) {
-        void (async () => {
-          await showShelf();
-
-          if (how === "showAround") {
-            // oxlint-disable-next-line no-use-before-define -- the tutorial is made after the windows it hints in.
-            tutorial.showMeAround();
-          }
-        })();
+        void showShelf();
       }
     },
     onEnded: () => {
@@ -4349,18 +4321,6 @@ const start = async (): Promise<void> => {
         steps,
         text,
       }): Promise<NoteResult> => {
-        if (isFeedbackPick(section)) {
-          if (waiting.length > 0) {
-            return { message: PICTURES_NOT_FEEDBACK, ok: false };
-          }
-
-          const problem = await saveFeedback(text);
-
-          return problem === null
-            ? { feedback: true, ok: true }
-            : { message: problem, ok: false };
-        }
-
         const shots = shelfShots.take(waiting);
 
         const sectionId = noteSectionId(section);
@@ -4395,12 +4355,6 @@ const start = async (): Promise<void> => {
       },
       setFloatOnTop,
       snapBack,
-      showMeAround: () => {
-        tutorial.showMeAround();
-      },
-      whatsNew: () => {
-        tutorial.showWhatsNew();
-      },
       openChangelog: () => {
         changelogWindow.open();
       },
@@ -4756,44 +4710,6 @@ const start = async (): Promise<void> => {
     return { ok: true };
   };
 
-  /** "#feedback" in Quick Capture: the typed words, or else the selection, wait for Send Feedback…; nothing reaches the shelf. */
-  const submitCaptureFeedback = async ({
-    attachments: waiting = [],
-    keepSelection,
-    seq,
-    text,
-  }: {
-    readonly attachments?: readonly string[];
-    readonly keepSelection: boolean;
-    readonly seq: number;
-    readonly text: string;
-  }): Promise<CaptureSubmitResult> => {
-    if (pendingCapture?.seq !== seq) {
-      return { message: "This capture is no longer active.", ok: false };
-    }
-
-    const selection = pendingCapture.selection?.text ?? "";
-    const words = text.trim() === "" && keepSelection ? selection : text;
-
-    if (waiting.length > 0) {
-      return { message: PICTURES_NOT_FEEDBACK, ok: false };
-    }
-
-    const problem = await saveFeedback(words);
-
-    if (problem !== null) {
-      return { message: problem, ok: false };
-    }
-
-    // A new capture may have opened while this one was saving; leave that one be.
-    if (pendingCapture?.seq === seq) {
-      endCapture();
-      captureWindow.hide({ returnFocus: true });
-    }
-
-    return { ok: true };
-  };
-
   const submitCapture = async ({
     attachments: waiting = [],
     description,
@@ -5068,10 +4984,7 @@ const start = async (): Promise<void> => {
 
         return await shootIntoCapture(draft);
       },
-      submit: async (submission) =>
-        isFeedbackPick(submission.section)
-          ? await submitCaptureFeedback(submission)
-          : await submitCapture(submission),
+      submit: async (submission) => await submitCapture(submission),
     },
     {
       appOrigin: appOrigin(),
@@ -5446,16 +5359,6 @@ const start = async (): Promise<void> => {
               tutorial.showChecklist();
               void showShelf();
             },
-            showMeAround: () => {
-              void (async () => {
-                await showShelf();
-                tutorial.showMeAround();
-              })();
-            },
-            whatsNew: () => {
-              tutorial.showWhatsNew();
-              void showShelf();
-            },
             changelog: () => {
               changelogWindow.open();
             },
@@ -5701,21 +5604,6 @@ const start = async (): Promise<void> => {
 
       case "gettingStarted": {
         tutorial.showChecklist();
-        void showShelf({ dock: isMac });
-        break;
-      }
-
-      case "showMeAround": {
-        void (async () => {
-          await showShelf({ dock: isMac });
-          tutorial.showMeAround();
-        })();
-
-        break;
-      }
-
-      case "whatsNew": {
-        tutorial.showWhatsNew();
         void showShelf({ dock: isMac });
         break;
       }

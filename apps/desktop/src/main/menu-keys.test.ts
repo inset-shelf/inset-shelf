@@ -14,6 +14,7 @@ import type { KeyInput, MenuNode } from "./menu-keys";
 
 const press = (key: string, modifiers: Partial<KeyInput> = {}): KeyInput => ({
   alt: false,
+  code: "",
   control: false,
   isAutoRepeat: false,
   key,
@@ -128,8 +129,6 @@ const actions: AppMenuActions = {
   showShortcuts: vi.fn<() => void>(),
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
-  showMeAround: vi.fn<() => void>(),
-  whatsNew: vi.fn<() => void>(),
   changelog: vi.fn<() => void>(),
   undo: vi.fn<() => void>(),
 };
@@ -279,6 +278,7 @@ describe("Plus", () => {
         matchesAccelerator(
           {
             alt: false,
+            code: "Equal",
             control: true,
             isAutoRepeat: false,
             key: "+",
