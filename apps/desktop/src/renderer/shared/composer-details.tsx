@@ -175,7 +175,7 @@ export const ComposerDetails = ({
     );
   };
 
-  // A step left empty goes, as on the shelf; while a press is down it waits for the release, so what was pressed stays under the pointer.
+  // A step left empty goes, as on the shelf; while a press is down it waits until the press's click is done, so what was pressed stays under the pointer.
   const pressing = useRef(false);
   const leaving = useRef<string | null>(null);
 
@@ -207,8 +207,11 @@ export const ComposerDetails = ({
 
       leaving.current = null;
 
+      // After the click the release makes: dropped now, the pressed button (a ✕, Next Steps) would be gone before its click lands.
       if (id !== null) {
-        released(id);
+        setTimeout(() => {
+          released(id);
+        }, 0);
       }
     };
 

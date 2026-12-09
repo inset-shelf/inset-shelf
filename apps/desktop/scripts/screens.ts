@@ -14179,11 +14179,18 @@ const stepsGrow = async (page: Page): Promise<string | null> => {
   await page.getByRole("textbox", { name: "Step 3" }).waitFor();
   await page.getByRole("textbox", { name: "Step 1" }).click();
 
-  const left = await page.getByRole("textbox", { name: /^Step /u }).count();
+  // It goes once the click that took the keyboard from it is done.
+  const gone = await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll("input[aria-label^='Step ']").length === 2,
+      undefined,
+      { timeout: 1000 }
+    )
+    .then(() => true)
+    .catch(() => false);
 
-  return left === 2
-    ? null
-    : `an empty step must go once it loses focus (${left} steps left)`;
+  return gone ? null : "an empty step must go once it loses focus";
 };
 
 const CAPTURE_SCENES: readonly Scene[] = [
@@ -14270,6 +14277,36 @@ const CAPTURE_SCENES: readonly Scene[] = [
       }),
     },
     name: "capture-attach-asks",
+    page: "capture",
+  },
+  {
+    // Next Steps' ✕ pressed before a word is typed: the field goes and the keyboard goes back to the note, so Esc still closes.
+    check: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Next Steps" })
+        .click();
+      await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+      await page.getByRole("button", { name: "Remove next steps" }).click();
+
+      // The note's editor takes the keyboard on the next frame.
+      const back = await page
+        .waitForFunction(
+          () =>
+            (document.activeElement?.closest(
+              "[aria-label='Quick capture note']"
+            ) ?? null) !== null,
+          undefined,
+          { timeout: 1000 }
+        )
+        .then(() => true)
+        .catch(() => false);
+
+      return back
+        ? null
+        : "removing an empty Next Steps must give the keyboard back to the note";
+    },
+    data: { view: capturedView() },
+    name: "capture-steps-remove-empty",
     page: "capture",
   },
   {
