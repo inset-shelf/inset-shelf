@@ -1344,6 +1344,29 @@ const showsText = async (page: Page, text: string): Promise<string | null> =>
     ? null
     : `no text “${text}”`;
 
+/**
+ * The empty shelf's guide sits whole in the list, which has nothing to scroll;
+ * its steps show only when no tutorial card above already shows the ways in.
+ */
+const emptyGuideProblem = async (
+  page: Page,
+  steps: boolean
+): Promise<string | null> =>
+  await firstProblem(page, [
+    async (on) => await showsText(on, "Your shelf is empty"),
+    async (on) =>
+      (await on.evaluate(
+        `(() => { const list = document.querySelector(".shelf-list"); return list !== null && list.scrollHeight <= list.clientHeight; })()`
+      )) === true
+        ? null
+        : "the empty shelf's list must fit without scrolling",
+    async (on) =>
+      (await on.getByText("Save selected text", { exact: true }).count()) ===
+      (steps ? 1 : 0)
+        ? null
+        : `the guide's steps must ${steps ? "show" : "wait while a tutorial card shows"}`,
+  ]);
+
 const ListScrollSchema = z.object({
   scrollable: z.boolean(),
   top: z.number(),
@@ -24485,8 +24508,31 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    check: async (page) => await emptyGuideProblem(page, true),
     data: { view: shelfView(EMPTY_DOC) },
     name: "shelf-first-run",
+    page: "shelf",
+  },
+  {
+    // What's new over an empty shelf: the guide fits under the card, whole, instead of a list's height below it.
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "several" }),
+      view: shelfView(EMPTY_DOC),
+    },
+    check: async (page) => await emptyGuideProblem(page, false),
+    layoutCheck: true,
+    name: "shelf-first-run-whats-new",
+    page: "shelf",
+  },
+  {
+    // Getting started over an empty shelf, as on the first launch.
+    data: {
+      tutorial: tutorialView({ done: 0 }),
+      view: shelfView(EMPTY_DOC),
+    },
+    check: async (page) => await emptyGuideProblem(page, false),
+    layoutCheck: true,
+    name: "shelf-first-run-checklist",
     page: "shelf",
   },
   {
