@@ -52,6 +52,7 @@ import {
   fontFor,
   isOnImage,
   markBounds,
+  MIN_DRAG,
   PLAIN_VIEW,
   SIZES,
   STROKE_WIDTH,
@@ -1072,7 +1073,13 @@ export const Page = ({
           event,
           eraser.mode === "pixel"
             ? startCut(marks, at, eraserRadius)
-            : startErase(marks, at, eraserReach, measureText)
+            : startErase(
+                marks,
+                at,
+                MIN_DRAG / view.scale,
+                eraserReach,
+                measureText
+              )
         );
       } else if (startsHere(at)) {
         begin(event, {

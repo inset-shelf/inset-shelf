@@ -247,13 +247,55 @@ describe("a long stroke far from the pointer", () => {
 describe("the Eraser", () => {
   it("takes only the topmost mark on a click, as Select would pick it", () => {
     const over = { ...line, color: "blue" as const };
-    const start = startErase([line, over], { x: 20, y: 300 }, REACH, measure);
+
+    const start = startErase(
+      [line, over],
+      { x: 20, y: 300 },
+      2,
+      REACH,
+      measure
+    );
 
     expect([...start.erased]).toStrictEqual([over]);
   });
 
+  it("stays a click while the pointer rests where it was pressed, as a pen that only presses harder, and drags once it has gone further", () => {
+    const marks = [line, { ...line, color: "blue" as const }];
+    const start = startErase(marks, { x: 20, y: 300 }, 2, REACH, measure);
+
+    const taken = (points: readonly (readonly [number, number])[]) =>
+      eraseAlong(
+        marks,
+        start,
+        points.map(([x, y]) => ({ x, y })),
+        REACH,
+        measure
+      );
+
+    const rested = taken([
+      [20, 300],
+      [21, 301],
+      [20, 300],
+    ]);
+
+    const dragged = taken([
+      [21, 301],
+      [22, 300],
+      [22, 300],
+    ]);
+
+    expect([
+      rested.erased.size,
+      rested.at,
+      rested.slack,
+      dragged.erased.size,
+      dragged.at,
+      dragged.slack,
+    ]).toStrictEqual([1, { x: 20, y: 300 }, 2, 2, { x: 22, y: 300 }, null]);
+  });
+
   it("follows the path from one sample to the next, from where it last was", () => {
-    const start = startErase([line, box], { x: 50, y: 250 }, REACH, measure);
+    const start = startErase([line, box], { x: 50, y: 250 }, 2, REACH, measure);
 
     const dragged = eraseAlong(
       [line, box],
@@ -282,6 +324,7 @@ describe("the Eraser", () => {
       at: { x: 0, y: 0 },
       erased: new Set([first, line]),
       kind: "erase",
+      slack: null,
     };
 
     const released = releaseGesture(marks, NOTHING, gesture, measure);
@@ -307,7 +350,12 @@ describe("the Eraser", () => {
       releaseGesture(
         marks,
         NOTHING,
-        { at: { x: 0, y: 0 }, erased: new Set(erased), kind: "erase" },
+        {
+          at: { x: 0, y: 0 },
+          erased: new Set(erased),
+          kind: "erase",
+          slack: null,
+        },
         measure
       ).marks;
 

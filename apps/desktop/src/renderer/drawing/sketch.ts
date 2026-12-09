@@ -111,7 +111,7 @@ export const TEXT_FONT = '"Excalifont", "Inter Variable", sans-serif';
 
 export const fontFor = (size: number): string => `400 ${size}px ${TEXT_FONT}`;
 
-/** Drags shorter than this many screen pixels are clicks, which draw nothing with the drag tools. */
+/** Drags shorter than this many screen pixels are clicks, which draw nothing with the drag tools, and take only the topmost mark with the Object eraser. */
 export const MIN_DRAG = 2;
 
 /** Rectangles get the rounded corners the rest of the app has, in drawing units, never more than half a side. */

@@ -1136,12 +1136,15 @@ export interface EraseGesture {
   /** Where the pointer last was, so the next sample tests the path from there. */
   readonly at: Point;
   readonly erased: ReadonlySet<Mark>;
+  /** While it is still a click: how far from `at`, where it was pressed, the pointer may stray and stay one, in drawing units. Null once it drags. */
+  readonly slack: number | null;
 }
 
-/** The Eraser pressed at a point: a click takes only the topmost mark there, as Select would pick it. */
+/** The Eraser pressed at a point: a click takes only the topmost mark there, as Select would pick it, until the pointer has gone `slack` from it. */
 export const startErase = (
   marks: readonly Mark[],
   point: Point,
+  slack: number,
   reach: Reach,
   measure: MeasureText
 ): EraseGesture => {
@@ -1152,10 +1155,16 @@ export const startErase = (
     at: point,
     erased: new Set(mark === undefined ? [] : [mark]),
     kind: "erase",
+    slack,
   };
 };
 
-/** The Eraser dragged on through `points`: every mark the path passes, from one sample to the next, is taken too. */
+/**
+ * The Eraser dragged on through `points`: every mark the path passes, from
+ * one sample to the next, is taken too. A pointer that has not left where
+ * it was pressed is still a click, whatever else it reports, as a pen's
+ * pressure: it takes nothing more.
+ */
 export const eraseAlong = (
   marks: readonly Mark[],
   gesture: EraseGesture,
@@ -1164,9 +1173,16 @@ export const eraseAlong = (
   measure: MeasureText
 ): EraseGesture => {
   const erased = new Set(gesture.erased);
+  let { slack } = gesture;
   let from = gesture.at;
 
   for (const to of points) {
+    if (slack !== null && Math.hypot(to.x - from.x, to.y - from.y) < slack) {
+      continue;
+    }
+
+    slack = null;
+
     for (const mark of marksAlong(marks, { from, to }, reach, measure)) {
       erased.add(mark);
     }
@@ -1174,7 +1190,7 @@ export const eraseAlong = (
     from = to;
   }
 
-  return { at: from, erased, kind: "erase" };
+  return { at: from, erased, kind: "erase", slack };
 };
 
 /** The marks without those erased, through the same removal as ⌫, so later pins move up a number; the same marks when none are among them. */
