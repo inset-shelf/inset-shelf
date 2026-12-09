@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveShortcuts } from "@shared/keybindings";
-import { shelfMenu } from "@shared/menus";
 import { emptyShelf, ItemIdSchema, SectionIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { shortcutLabels } from "@shared/shortcut";
@@ -17,7 +16,6 @@ import {
   SHELF_TASK_IDS,
   shelfExamples,
   shelfHints,
-  shelfSpotlight,
   shelfTasks,
   shelfTutorialExamples,
 } from "./shelf-tutorial";
@@ -86,7 +84,6 @@ describe("Inset Shelf's tutorial", () => {
         task.anchor === null ? [] : [task.anchor]
       ),
       ...shelfHints(true).map((hint) => hint.anchor),
-      ...shelfSpotlight(true).map((step) => step.anchor),
     ];
 
     expect(pointedAt.filter((anchor) => !anchors.has(anchor))).toStrictEqual(
@@ -94,51 +91,18 @@ describe("Inset Shelf's tutorial", () => {
     );
   });
 
-  it("ties hints to tasks it has, and has between four and six walkthrough stops", () => {
+  it("ties hints to tasks it has", () => {
     const tasks = new Set(shelfTasks(true).map((task) => task.id));
 
     expect({
       hints: shelfHints(true).flatMap((hint) =>
         hint.task === null || tasks.has(hint.task) ? [] : [hint.task]
       ),
-      steps: shelfSpotlight(true).length,
       tasks: [...tasks].toSorted(),
     }).toStrictEqual({
       hints: [],
-      steps: 6,
       tasks: Object.values(SHELF_TASK_IDS).toSorted(),
     });
-  });
-
-  it("names at the ⋯ stop only what that menu holds, Help among them", () => {
-    const words = [
-      "Float on Top",
-      "Help",
-      "Keyboard Shortcuts",
-      "New Window Link",
-      "Settings",
-    ];
-
-    const named = (mac: boolean) => {
-      const stop = shelfSpotlight(mac).find((step) => step.id === "menu");
-
-      const labels = new Set(
-        shelfMenu({ floatOnTop: false, menuBar: mac }).flatMap((entry) =>
-          entry.kind === "choice" ? [entry.label.replace("…", "")] : []
-        )
-      );
-
-      const said = words.filter((word) => stop?.text.includes(word) === true);
-
-      return {
-        missing: said.filter((word) => !labels.has(word)),
-        namesHelp: said.includes("Help"),
-      };
-    };
-
-    for (const mac of [true, false]) {
-      expect(named(mac)).toStrictEqual({ missing: [], namesHelp: true });
-    }
   });
 
   it("writes the examples' keys for the system, and gives one a source line", () => {
@@ -251,7 +215,6 @@ const firstRunTutorial = (
     home: "shelf",
     onChange: () => {},
     pageVisible: () => true,
-    spotlight: [],
     store,
     tasks: () => [],
     title: "",
