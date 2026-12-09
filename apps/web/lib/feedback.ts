@@ -26,7 +26,11 @@ export const MAX_NOTE_COUNT = 50;
 
 const MAX_CODES = 50;
 
-/** A feedback code the app makes for each note it sends, e.g. FB-7K3Q9M. */
+/**
+ * A feedback code the app makes for each Send, e.g. FB-7K3Q9M. Every note of
+ * one Send carries it, so a change made because of any of them is marked
+ * "You asked for this" in that person's app.
+ */
 const CODE = /^FB-[A-Z0-9]{4,8}$/u;
 
 /** A note's feedback code, or null when it has none or it doesn't look like one. */
@@ -50,17 +54,6 @@ export const CodesSchema = z
           .filter((code) => CODE.test(code))
       ),
     ].slice(0, MAX_CODES)
-  );
-
-/** A note's code goes with it only once: a later note with the same code keeps none. */
-const firstUseOfCodes = <T extends { readonly code: string | null }>(
-  notes: readonly T[]
-): T[] =>
-  notes.map((note, index) =>
-    note.code !== null &&
-    notes.findIndex((other) => other.code === note.code) < index
-      ? { ...note, code: null }
-      : note
   );
 
 /** The app's details: dropped, not refused, when they don't look like what the app sends. */
@@ -102,9 +95,7 @@ export const FeedbackSchema = z
         `Please send at most ${MAX_NOTE_COUNT} notes at once.`
       )
       .default([])
-      .transform((notes) =>
-        firstUseOfCodes(notes.filter((note) => note.text !== ""))
-      )
+      .transform((notes) => notes.filter((note) => note.text !== ""))
       .refine(
         (notes) =>
           notes.reduce((total, note) => total + note.text.length, 0) <=
@@ -135,7 +126,7 @@ export const LinkNotesSchema = z
     })
   )
   .catch([])
-  .transform((notes) => firstUseOfCodes(notes.slice(0, MAX_NOTE_COUNT)));
+  .transform((notes) => notes.slice(0, MAX_NOTE_COUNT));
 
 /** One note in the form: its text, and the code the app gave it, if any. */
 export type LinkNote = z.infer<typeof LinkNotesSchema>[number];
