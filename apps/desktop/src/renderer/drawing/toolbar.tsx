@@ -1,9 +1,12 @@
 import {
   ArrowUpRight01Icon,
+  CancelSquareIcon,
   CircleIcon,
   Copy01Icon,
   Cursor01Icon,
   Delete02Icon,
+  EraserIcon,
+  Grid3x3Icon,
   Location01Icon,
   MinusSignIcon,
   SlashIcon,
@@ -46,6 +49,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 import type { SavedColors } from "@/shared/saved-colors";
 import { coach } from "@/tutorial/anchors";
 
+import type { EraserMode } from "./eraser";
 import { inkColor } from "./render";
 import type { Shown } from "./selection";
 import { COLORS, SIZES, STROKES, TOOLS } from "./sketch";
@@ -63,6 +67,7 @@ import {
 const TOOL_LABEL: Readonly<Record<Tool, string>> = {
   arrow: "Arrow",
   ellipse: "Ellipse",
+  eraser: "Eraser",
   line: "Line",
   pen: "Pen",
   pin: "Pin",
@@ -74,12 +79,24 @@ const TOOL_LABEL: Readonly<Record<Tool, string>> = {
 const TOOL_ICON: Readonly<Record<Tool, typeof PencilIcon>> = {
   arrow: ArrowUpRight01Icon,
   ellipse: CircleIcon,
+  eraser: EraserIcon,
   line: SlashIcon,
   pen: PencilIcon,
   pin: Location01Icon,
   rect: SquareIcon,
   select: Cursor01Icon,
   text: TextIcon,
+};
+
+/** The Eraser's modes: Pixel as a grid of pixels, Object as a whole mark crossed out. */
+const ERASER_MODE_LABEL: Readonly<Record<EraserMode, string>> = {
+  object: "Object eraser",
+  pixel: "Pixel eraser",
+};
+
+const ERASER_MODE_ICON: Readonly<Record<EraserMode, typeof PencilIcon>> = {
+  object: CancelSquareIcon,
+  pixel: Grid3x3Icon,
 };
 
 const COLOR_LABEL: Readonly<Record<Color, string>> = {
@@ -151,6 +168,8 @@ export interface ToolbarProps {
   /** The stroke width and text size pickers, each hidden when null. */
   readonly stroke: Shown<Stroke> | null;
   readonly size: Shown<Size> | null;
+  /** The Eraser's mode, while it is the tool; null hides its button. */
+  readonly eraserMode: EraserMode | null;
   readonly dark: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -166,6 +185,7 @@ export interface ToolbarProps {
   /** The picker or menu has closed, whether or not it chose anything. */
   readonly onOverlayClose: () => void;
   readonly onStroke: (stroke: Stroke) => void;
+  readonly onEraserMode: (mode: EraserMode) => void;
   readonly onSize: (size: Size) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -199,7 +219,7 @@ const PILL =
   "bg-background/70 border-foreground/10 flex items-center gap-0.5 rounded-xl border p-1 shadow-sm backdrop-blur-xl backdrop-saturate-150";
 
 const Divider = () => (
-  <div aria-hidden className="bg-border mx-1 h-5 w-px max-[760px]:mx-0.5" />
+  <div aria-hidden className="bg-border mx-1 h-5 w-px max-[780px]:mx-0.5" />
 );
 
 /** Inks, strokes and sizes restyle what is selected or being typed, so a click on them leaves focus, and with it the selection, where it is. */
@@ -531,10 +551,12 @@ export const Toolbar = ({
   canUndo,
   color,
   dark,
+  eraserMode,
   locked,
   onClear,
   onColor,
   onCopyAndSave,
+  onEraserMode,
   onOverlayClose,
   onOverlayOpen,
   onRedo,
@@ -552,10 +574,10 @@ export const Toolbar = ({
   return (
     <div
       aria-label="Drawing tools"
-      // Below 760 wide, where the widest toolbar (three saved colours, both size buttons) would reach the edges, the buttons draw smaller, so every tool still fits on one line.
+      // Below 780 wide, where the widest toolbar (three saved colours, both size buttons) would reach the edges, the buttons draw smaller, so every tool still fits on one line.
       className={cn(
         PILL,
-        "max-[760px]:gap-0 max-[760px]:[&>[data-swatch]]:w-5.5 max-[760px]:[&>button]:size-6.5"
+        "max-[780px]:gap-0 max-[780px]:[&>[data-swatch]]:w-5.5 max-[780px]:[&>button]:size-6.5"
       )}
       role="toolbar"
     >
@@ -633,6 +655,23 @@ export const Toolbar = ({
           presets={STROKES}
           value={stroke.value}
         />
+      )}
+      {/* The Eraser's mode beside its size: a click, or E again, switches it. */}
+      {eraserMode === null ? null : (
+        <Tip keys={TOOL_KEYS.eraser} label={ERASER_MODE_LABEL[eraserMode]}>
+          <Button
+            aria-label={ERASER_MODE_LABEL[eraserMode]}
+            data-eraser-mode={eraserMode}
+            disabled={locked}
+            onClick={() => {
+              onEraserMode(eraserMode === "pixel" ? "object" : "pixel");
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <HugeiconsIcon icon={ERASER_MODE_ICON[eraserMode]} />
+          </Button>
+        </Tip>
       )}
       {size === null ? null : (
         <PresetPicker

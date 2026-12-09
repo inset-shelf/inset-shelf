@@ -4,6 +4,7 @@ import {
   ArrowMoveUpRightIcon,
   CircleIcon,
   Cursor01Icon,
+  EraserIcon,
   Location01Icon,
   RedoIcon,
   SquareIcon,
@@ -49,6 +50,7 @@ const DRAW_TOOLS: IconSvgElement[] = [
   CircleIcon,
   ArrowMoveUpRightIcon,
   TextFontIcon,
+  EraserIcon,
 ];
 
 const ToolButton = ({

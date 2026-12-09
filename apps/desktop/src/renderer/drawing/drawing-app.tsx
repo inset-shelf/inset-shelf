@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import {
   AlertDialog,
@@ -49,6 +49,8 @@ import {
   zoomAt,
 } from "./camera";
 import type { Camera, Layout } from "./camera";
+import { FIRST_ERASER } from "./eraser";
+import type { EraserSettings } from "./eraser";
 import { Page } from "./page";
 import type { PageImage } from "./page";
 import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
@@ -267,6 +269,20 @@ const hasChanges = (
 ): boolean =>
   marks !== initial && JSON.stringify(marks) !== JSON.stringify(initial);
 
+/** The marks a gesture keeps: what it shows, but for the Eraser's cut, which Esc or a lock drops, so a save or a lock keeps the marks under it. */
+const keptMarks = (
+  marks: readonly Mark[],
+  shown: readonly Mark[],
+  gesture: Gesture | null
+): readonly Mark[] => (gesture?.kind === "cut" ? marks : shown);
+
+/** With the Eraser in hand and nothing to restyle, the stroke width picker sizes the Eraser. */
+const sizesEraser = (
+  tool: Tool,
+  text: TextDraft | null,
+  selection: Selection
+): boolean => tool === "eraser" && text === null && selection.size === 0;
+
 /** Pins from details start with the Pin tool, marks kept from a save with Select, so they read as editable; else the pen. */
 const firstTool = (opened: DrawingOpened): Tool => {
   if (opened.pinMode) {
@@ -279,8 +295,8 @@ const firstTool = (opened: DrawingOpened): Tool => {
 /** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
 const FIT_PADDING = 64;
 
-/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (725 px: three saved colours, and both the stroke and the text size buttons). */
-const ZOOM_BESIDE_TOOLBAR_MIN = 1040;
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (755 px: three saved colours, and both the stroke and the text size buttons). */
+const ZOOM_BESIDE_TOOLBAR_MIN = 1070;
 
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
@@ -342,12 +358,17 @@ const closingText = (
 
 /** One drawing, on a blank page or over an image; the app remounts it for every opening. */
 const Editor = ({
+  eraser,
+  onEraser,
   opened,
   quitting,
 }: {
   readonly opened: DrawingOpened;
   /** A quit is under way: the marks wait, untouched, until it is answered. */
   readonly quitting: boolean;
+  /** The Eraser's mode and size, kept while the window is open, from one drawing to the next. */
+  readonly eraser: EraserSettings;
+  readonly onEraser: Dispatch<SetStateAction<EraserSettings>>;
 }) => {
   const { image } = opened;
   const initial = useMemo(() => opened.marks.map(fromScene), [opened.marks]);
@@ -488,13 +509,14 @@ const Editor = ({
     measureText
   );
 
-  const moving = shown !== marks;
+  const kept = keptMarks(marks, shown, gesture);
+  const moving = kept !== marks;
   // Kept between renders, so the page reports a change of the words, not every render while they are open.
   const typed = useMemo(() => withDraft(marks, text), [marks, text]);
   const changed = useMemo(() => hasChanges(typed, initial), [typed, initial]);
   const dirty = changed || moving;
-  // What a save sends: the marks, the words still being typed and a gesture still under way.
-  const toSave = withDraft(shown, text);
+  // What a save sends: the marks, the words still being typed and a gesture still under way, but never an Eraser's.
+  const toSave = withDraft(kept, text);
   // While its save, a quit or the Discard confirm is under way nothing changes the marks, so none is made that main would not get or that the prompt doesn't show (Round 8).
   const locked = saving || quitting || confirming;
 
@@ -533,10 +555,10 @@ const Editor = ({
     setHistory(after);
   };
 
-  // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts.
+  // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts. The Eraser erases only when let go, so a lock erases nothing.
   if (locked && gesture !== null) {
     setGesture(null);
-    change(shown);
+    change(kept);
   }
 
   /** P toggles the Pin tool; any other key picks its tool. Only Select and Pin keep what is selected. */
@@ -580,6 +602,38 @@ const Editor = ({
       setSelection(NOTHING);
     }
   };
+
+  /** A tool's key: E again with the Eraser in hand switches its mode, as P toggles the Pin tool. */
+  const pressTool = (next: Tool): void => {
+    if (next === "eraser" && tool === "eraser") {
+      onEraser((now) => ({
+        ...now,
+        mode: now.mode === "pixel" ? "object" : "pixel",
+      }));
+    } else {
+      pickTool(next);
+    }
+  };
+
+  // A tool's key pressed under a held gesture waits until it is let go, so the gesture, its cursor and the Eraser's ring stay what they began as. The last key pressed counts.
+  const waitingTool = useRef<Tool | null>(null);
+  const holding = gesture !== null;
+
+  const pressWaitingTool = useEffectEvent(() => {
+    const next = waitingTool.current;
+
+    waitingTool.current = null;
+
+    if (next !== null && !locked) {
+      pressTool(next);
+    }
+  });
+
+  useEffect(() => {
+    if (!holding) {
+      pressWaitingTool();
+    }
+  }, [holding]);
 
   // Takes the marks to save, so ⌘↩ in the text field can include the text it just added.
   const save = async (
@@ -747,10 +801,12 @@ const Editor = ({
     }
   };
 
+  const sizingEraser = sizesEraser(tool, text, selection);
+
   const style = shownStyle(shown, shownSelection, text, scale, tool, {
     color,
     size,
-    stroke,
+    stroke: sizingEraser ? eraser.stroke : stroke,
   });
 
   const duplicate = (): void => {
@@ -777,6 +833,11 @@ const Editor = ({
       return;
     }
 
+    // A step under a held Eraser ends its drag with nothing erased: a cut dropped by Undo never comes back with Redo.
+    if (gesture?.kind === "erase" || gesture?.kind === "cut") {
+      setGesture(null);
+    }
+
     setHistory(kind === "undo" ? undo(history) : redo(history));
     setSelection(NOTHING);
   };
@@ -785,9 +846,11 @@ const Editor = ({
     locked
       ? {}
       : {
-          // Esc lets go of the selection first; only an untouched page closes on it, so a stray key never throws work away.
+          // Esc stops the Eraser mid-drag, erasing nothing, and lets go of the selection first; only an untouched page closes on it, so a stray key never throws work away.
           onEscape: () => {
-            if (selection.size > 0) {
+            if (gesture?.kind === "erase" || gesture?.kind === "cut") {
+              setGesture(null);
+            } else if (selection.size > 0) {
               setSelection(NOTHING);
             } else if (!dirty) {
               api.cancel();
@@ -904,7 +967,13 @@ const Editor = ({
 
       return true;
     },
-    pickTool,
+    pickTool: (next) => {
+      if (holding) {
+        waitingTool.current = next;
+      } else {
+        pressTool(next);
+      }
+    },
     redo: () => {
       historyStep("redo");
     },
@@ -990,8 +1059,10 @@ const Editor = ({
             camera={camera}
             color={color}
             dark={dark}
+            eraser={eraser}
             gesture={gesture}
-            hand={hand}
+            // Space under a held gesture waits too: a drag pans once the gesture is let go.
+            hand={hand && !holding}
             image={pageImage(image)}
             locked={locked}
             marks={shown}
@@ -1085,8 +1156,16 @@ const Editor = ({
             onSize={(next) => {
               applyStyle({ size: next });
             }}
+            eraserMode={tool === "eraser" ? eraser.mode : null}
+            onEraserMode={(mode) => {
+              onEraser((now) => ({ ...now, mode }));
+            }}
             onStroke={(next) => {
-              applyStyle({ stroke: next });
+              if (sizingEraser) {
+                onEraser((now) => ({ ...now, stroke: next }));
+              } else {
+                applyStyle({ stroke: next });
+              }
             }}
             onTool={pickTool}
             onUndo={() => {
@@ -1129,6 +1208,8 @@ const Editor = ({
 /** Every opening pushes a new view, which starts over with no history: a blank page or the image. */
 export const DrawingApp = () => {
   const view = usePushedView<DrawingView | null>(load, subscribe, null);
+  // The window stays open from one drawing to the next, and so do the Eraser's mode and size.
+  const [eraser, setEraser] = useState<EraserSettings>(FIRST_ERASER);
   // The opening as it first arrived: a later push of it (a quit locking the page) brings a new copy of the same image, which must not count as a change.
   const [opened, setOpened] = useState<DrawingView | null>(null);
 
@@ -1138,7 +1219,13 @@ export const DrawingApp = () => {
 
   return view === null || opened?.seq !== view.seq ? null : (
     <>
-      <Editor key={opened.seq} opened={opened} quitting={view.quitting} />
+      <Editor
+        eraser={eraser}
+        key={opened.seq}
+        onEraser={setEraser}
+        opened={opened}
+        quitting={view.quitting}
+      />
       <PageHints act={actTutorial} source={tutorialSource} />
     </>
   );

@@ -6,6 +6,7 @@ import {
   exportFrame,
   fontFor,
   framedMarks,
+  RECT_RADIUS,
   TEXT_LEADING,
   TEXT_SIZE,
 } from "./sketch";
@@ -49,9 +50,6 @@ export const paletteFor = (dark: boolean): Palette =>
 /** A drawing's page in each theme, the colour of --background in styles.css; exports keep it. */
 const pageColor = (dark: boolean): string => (dark ? "#0a0a0a" : "#ffffff");
 
-/** Rectangles get the rounded corners the rest of the app has, in page pixels. */
-const RECT_RADIUS = 8;
-
 const inkIn = (ink: Ink, palette: Palette): string =>
   isHexColor(ink) ? ink : palette[ink];
 
@@ -65,7 +63,12 @@ export interface RenderOptions {
   readonly origin?: Point;
   /** Leaves the canvas transparent when omitted. */
   readonly background?: string;
+  /** Marks the Eraser is passing over: drawn faded, never in an export. */
+  readonly faded?: ReadonlySet<Mark>;
 }
+
+/** How strongly a mark the Eraser has passed over still shows. */
+const FADED_ALPHA = 0.25;
 
 /** A transparent canvas in the light palette, for callers that only pass a scale. */
 const LIGHT_PAGE: RenderOptions = { palette: LIGHT_PALETTE };
@@ -233,8 +236,11 @@ export const renderSketch = (
   ctx.lineJoin = "round";
 
   for (const mark of marks) {
+    ctx.globalAlpha = options.faded?.has(mark) === true ? FADED_ALPHA : 1;
     drawMark(ctx, mark, options.palette);
   }
+
+  ctx.globalAlpha = 1;
 };
 
 let measuring: OffscreenCanvasRenderingContext2D | null = null;

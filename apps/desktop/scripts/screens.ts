@@ -3249,6 +3249,154 @@ const inkDown = async (
   return { color: inked[0] ?? [], run: inked.length / ratio };
 };
 
+/** A pen stroke, a box and an arrow across x = 320, for the Pixel eraser to cut through. */
+const PIXEL_MARKS = [
+  {
+    color: "ink",
+    kind: "pen",
+    points: [
+      { x: 200, y: 150 },
+      { x: 440, y: 150 },
+    ],
+    width: 3,
+  },
+  {
+    color: "ink",
+    from: { x: 240, y: 220 },
+    kind: "rect",
+    to: { x: 400, y: 300 },
+    width: 3,
+  },
+  {
+    color: "ink",
+    from: { x: 200, y: 370 },
+    kind: "arrow",
+    to: { x: 440, y: 370 },
+    width: 3,
+  },
+] as const;
+
+/** Two lines across x = 320, at y 150 and 250, for the Eraser to drag down through. */
+const ERASER_LINES = [150, 250].map((y) => ({
+  color: "ink",
+  from: { x: 200, y },
+  kind: "line",
+  to: { x: 440, y },
+  width: 3,
+}));
+
+/** Where PIXEL_MARKS cross x = 320: the stroke, the box's top and bottom, the arrow. */
+const PIXEL_ROWS = [150, 220, 300, 370] as const;
+
+/** A pen stroke of three points, which turns a corner at (400, 150): the page draws it curved inside the corner, through (350, 181). */
+const CURVED_STROKE = {
+  color: "ink",
+  kind: "pen",
+  points: [
+    { x: 200, y: 150 },
+    { x: 400, y: 150 },
+    { x: 400, y: 400 },
+  ],
+  width: 6,
+} as const;
+
+/** Keeps the canvas's ink, an alpha for each device pixel, on the page under `name`, once something is drawn. */
+const keepInk = async (page: Page, name: string): Promise<void> => {
+  await page.waitForFunction(
+    `(() => {
+      const canvas = document.querySelector("canvas");
+      if (canvas === null || canvas.width === 0) return false;
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      const ink = data.filter((_, index) => index % 4 === 3);
+      globalThis.${name} = ink;
+      return ink.some((alpha) => alpha > 200);
+    })()`
+  );
+};
+
+/** How many device pixels of the canvas changed visibly since `keepInk(name)`, further than `beyond` CSS pixels from a point. */
+const inkChangedBeyond = async (
+  page: Page,
+  name: string,
+  x: number,
+  y: number,
+  beyond: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        const before = globalThis.${name};
+        let changed = 0;
+        for (let index = 0; index < before.length; index += 1) {
+          const dx = (index % canvas.width) / ratio - ${x};
+          const dy = Math.floor(index / canvas.width) / ratio - ${y};
+          if (Math.hypot(dx, dy) > ${beyond} && Math.abs(data[index * 4 + 3] - before[index]) > 64) changed += 1;
+        }
+        return changed;
+      })()`
+    )
+  );
+
+/** Where the mouse goes for a canvas point. */
+const onCanvasXY = async (
+  page: Page,
+  x: number,
+  y: number
+): Promise<[number, number]> => {
+  const at = await onCanvas(page, x, y);
+
+  return [at.x, at.y];
+};
+
+/** The widest run of bare canvas, in CSS pixels, along row `y` from `left` to `right`: the gap an Eraser cut in a stroke there. */
+const gapAcross = async (
+  page: Page,
+  y: number,
+  left: number,
+  right: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const left = Math.round(${left} * ratio);
+        const data = canvas.getContext("2d").getImageData(left, Math.round(${y} * ratio), Math.round(${right} * ratio) - left, 1).data;
+        let widest = 0;
+        let run = 0;
+        for (let index = 3; index < data.length; index += 4) {
+          run = data[index] < 100 ? run + 1 : 0;
+          widest = Math.max(widest, run);
+        }
+        return widest / ratio;
+      })()`
+    )
+  );
+
+/** The most opaque pixel in one column of the canvas, from `top` to `bottom`: 0 where nothing is drawn, faint where a mark shows faded. */
+const inkAlpha = async (
+  page: Page,
+  x: number,
+  top: number,
+  bottom: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const top = Math.round(${top} * ratio);
+        const data = canvas.getContext("2d").getImageData(Math.round(${x} * ratio), top, 1, Math.round(${bottom} * ratio) - top).data;
+        let most = 0;
+        for (let index = 3; index < data.length; index += 4) most = Math.max(most, data[index]);
+        return most;
+      })()`
+    )
+  );
+
 /** How many CSS pixels of ink a column of the canvas holds between `top` and `bottom`, its edges' antialiasing counted by their cover: a line's thickness. */
 const inkCover = async (
   page: Page,
@@ -27489,7 +27637,7 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600, and the window's least width with three saved colours. Extra Bold thickens only the box, one ⌘Z step.
-  ...[1040, 960, 760, 680, 600].map((width): Scene => ({
+  ...[1070, 960, 780, 680, 600].map((width): Scene => ({
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -27577,7 +27725,7 @@ const SCENES: readonly Scene[] = [
     width,
   })),
   {
-    // Review: widening the window past 1040 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    // Review: widening the window past 1070 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
@@ -27586,7 +27734,7 @@ const SCENES: readonly Scene[] = [
     check: async (page) => {
       await page.setViewportSize({
         height: page.viewportSize()?.height ?? 560,
-        width: 1040,
+        width: 1070,
       });
       await page.waitForTimeout(200);
 
@@ -27609,10 +27757,10 @@ const SCENES: readonly Scene[] = [
       const problems = [
         zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
           ? null
-          : `at 1040 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+          : `at 1070 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
         focusedOn === "Zoom In" && selected === 1
           ? null
-          : `crossing 1040 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+          : `crossing 1070 left focus on ${String(focusedOn)} and ${selected} marks selected`,
         after > before ? null : `Return then zoomed ${before}% to ${after}%`,
       ].filter((problem) => problem !== null);
 
@@ -27621,7 +27769,7 @@ const SCENES: readonly Scene[] = [
     data: { view: BLANK_DRAWING },
     name: "drawing-zoom-crossing",
     page: "drawing",
-    width: 1039,
+    width: 1069,
   },
   {
     // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.
@@ -27731,6 +27879,809 @@ const SCENES: readonly Scene[] = [
     // Three saved colours, the toolbar at its widest, from the window's least width up: they need more than 600.
     storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
     platforms: ["macos", "windows"],
+    width,
+  })),
+  {
+    // The Eraser (E), in Pixel mode first, takes a bite out of the stroke clicked and leaves the rest, and clears the selection it was picked with; one ⌘Z fills the bite again.
+    act: async (page) => {
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 150], [440, 150]);
+      await dragCanvas(page, [200, 250], [440, 250]);
+      await page.keyboard.press("v");
+      await clickCanvas(page, 320, 250);
+      await page.keyboard.press("e");
+      await clickCanvas(page, 320, 150);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const clicked = await inkAlpha(page, 320, 140, 160);
+      const rest = await inkDown(page, 260, 140, 160);
+      const other = await inkDown(page, 320, 240, 260);
+      const selected = await page.locator("[data-selected-mark]").count();
+
+      const pressed = await page
+        .getByRole("button", { exact: true, name: "Eraser" })
+        .getAttribute("aria-pressed");
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await inkDown(page, 320, 140, 160);
+
+      return (
+        [
+          clicked === 0 && rest.run > 0
+            ? null
+            : `a click with the Pixel eraser must cut the line there (alpha ${clicked}) and keep the rest (${JSON.stringify(rest)})`,
+          other.run > 0 ? null : "the line not clicked must stay",
+          selected === 0 && pressed === "true"
+            ? null
+            : `E must pick the Eraser (pressed ${String(pressed)}) and clear the selection (${selected} marks selected)`,
+          back.run > 0 ? null : "one ⌘Z must bring the erased bite back",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-click",
+    page: "drawing",
+  },
+  {
+    // The Object eraser (E twice) still takes whole marks: a fast drag (eight samples 37 px apart) meets every thin line it crosses between them, they show faded while it is held, the view stays still under it, and letting go takes them as one step, which one ⌘Z undoes.
+    act: async (page) => {
+      await page.keyboard.press("x");
+
+      for (const y of [150, 250, 350]) {
+        // oxlint-disable-next-line no-await-in-loop -- one stroke after another.
+        await dragCanvas(page, [200, y], [440, y]);
+      }
+
+      await dragCanvas(page, [560, 250], [800, 250]);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+      // Held down: the screenshot shows the faded lines.
+      await dragCanvas(page, [320, 100], [320, 400], false);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const rows = [150, 250, 350];
+
+      const faded = await Promise.all(
+        rows.map(async (y) => await inkAlpha(page, 380, y - 10, y + 10))
+      );
+
+      const untouched = await inkDown(page, 680, 240, 260);
+      const before = await canvasPicture(page);
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.wheel(0, 200 * ratio);
+      await page.waitForTimeout(100);
+
+      const held = await canvasPicture(page);
+
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+
+      const gone = await Promise.all(
+        rows.map(async (y) => await inkAlpha(page, 380, y - 10, y + 10))
+      );
+
+      const kept = await inkDown(page, 680, 240, 260);
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await Promise.all(
+        rows.map(async (y) => {
+          const ink = await inkDown(page, 380, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      // The step before the Eraser's draws the untouched line: no empty step between.
+      await page.keyboard.press(`${mod}+z`);
+
+      const before4 = await inkAlpha(page, 680, 240, 260);
+
+      return (
+        [
+          faded.every((alpha) => alpha > 0 && alpha < 200) && untouched.run > 0
+            ? null
+            : `held, the lines crossed must show faded (alpha ${JSON.stringify(faded)}) and the one beside them whole`,
+          held === before
+            ? null
+            : "a scroll under the held Eraser must leave the view still",
+          gone.every((alpha) => alpha === 0) && kept.run > 0
+            ? null
+            : `let go, the lines crossed must go (alpha ${JSON.stringify(gone)}) and the one beside them stay`,
+          back.every((run) => run > 0)
+            ? null
+            : `one ⌘Z must bring every erased line back, not ${JSON.stringify(back)}`,
+          before4 === 0
+            ? null
+            : "the ⌘Z after must take back the last line drawn: the erase is one step",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: "drawing-eraser-object-drag",
+    page: "drawing",
+  },
+  {
+    // Esc while the Pixel eraser is held puts back what it cut, and never closes the untouched drawing as Esc otherwise would.
+    act: async (page) => {
+      await page.evaluate(`(() => {
+        globalThis.__cancelled = false;
+        globalThis.insetDrawing.cancel = () => {
+          globalThis.__cancelled = true;
+        };
+      })()`);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+
+      // The cut shows while held, so Esc has something to put back.
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const lines = await Promise.all(
+        [150, 250].map(async (y) => {
+          const ink = await inkDown(page, 320, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      const cancelled = await page.evaluate("globalThis.__cancelled");
+      const held = await page.evaluate("globalThis.__heldAlpha");
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
+          lines.every((run) => run > 0)
+            ? null
+            : `Esc mid-drag must erase nothing, the lines show ${JSON.stringify(lines)}`,
+          cancelled === false ? null : "Esc mid-drag closed the drawing",
+          undo ? null : "Esc mid-drag must leave no step to undo",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: "drawing-eraser-escape",
+    page: "drawing",
+  },
+  {
+    // The Object eraser takes a pin by its head as ⌫ removes a selected one: the pins after it move up a number, ⌘Z puts it back, and a save sends the rest.
+    act: async (page) => {
+      await keepSavedMarks(page);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+
+      const first = await drawingPins(page).first().boundingBox();
+
+      if (first !== null) {
+        await page.mouse.click(
+          first.x + first.width / 2,
+          first.y + first.height * 0.35
+        );
+      }
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const left = await drawingPins(page).count();
+      const firstNow = await drawingPins(page).first().boundingBox();
+      const second = LOGIN_PINS[1] ?? { x: 0, y: 0 };
+
+      const second0 = await onImage(
+        page,
+        second.x / LOGIN.pixelsPerDip,
+        second.y / LOGIN.pixelsPerDip
+      );
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const undone = await drawingPins(page).count();
+
+      await page.keyboard.press(`Shift+${mod}+z`);
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      const renumbered =
+        firstNow !== null &&
+        Math.abs(firstNow.x + firstNow.width / 2 - second0.x) < 3;
+
+      return (
+        [
+          left === 2 && renumbered
+            ? null
+            : `the Eraser must take pin 1, leaving ${left} pins with pin 2 first (${JSON.stringify({ firstNow, second0 })})`,
+          undone === 3 ? null : `⌘Z must bring the pin back, ${undone} show`,
+          isDeepStrictEqual(
+            kept.pins,
+            LOGIN_PINS.slice(1).map(({ x, y }) => ({ x, y }))
+          )
+            ? null
+            : `Save sent the pins ${JSON.stringify(kept.pins)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { pictureBytes: true, view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-eraser-pin",
+    page: "drawing",
+  },
+  {
+    // In Annotate the Object eraser takes marks past the screenshot's edge as Select picks them there: a click on a line left of it, and a drag that starts off it across a line on its right. The box and words on it stay, and a save keeps only them.
+    act: async (page) => {
+      await keepSavedMarks(page);
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+
+      const left = await onImage(page, -30, 300);
+
+      await page.mouse.click(left.x, left.y);
+
+      const from = await onImage(page, 975, 300);
+      const to = await onImage(page, 1005, 300);
+
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 3 });
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      return isDeepStrictEqual(kept.marks, KEPT)
+        ? null
+        : `the Eraser must take both lines off the screenshot and leave the rest: Save kept ${JSON.stringify(kept.marks)}`;
+    },
+    data: {
+      pictureBytes: true,
+      view: drawingView([], false, [
+        ...KEPT,
+        ...[-30, 990].map((x) => ({
+          color: "red",
+          from: { x, y: 100 },
+          kind: "line",
+          to: { x, y: 500 },
+          width: 3,
+        })),
+      ]),
+    },
+    name: "drawing-eraser-annotate",
+    page: "drawing",
+  },
+  // The Pixel eraser dragged down x = 320 through a pen stroke, a box and an arrow: the cut shows while it is held and stays when it is let go.
+  ...[true, false].map((held): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 420], !held);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const cut = await inkAlpha(page, 320, 100, 420);
+
+      const kept = await Promise.all(
+        PIXEL_ROWS.map(async (y) => {
+          const ink = await inkDown(page, 260, y - 6, y + 6);
+
+          return ink.run;
+        })
+      );
+
+      // The arrow's head, by its tip, still shows.
+      const head = await inkDown(page, 436, 360, 380);
+
+      if (held) {
+        await page.mouse.up();
+      }
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const back = await Promise.all(
+        PIXEL_ROWS.map(async (y) => {
+          const ink = await inkDown(page, 320, y - 6, y + 6);
+
+          return ink.run;
+        })
+      );
+
+      const oneStep = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          cut === 0
+            ? null
+            : `${held ? "held" : "let go"}, the Pixel eraser must cut through every mark at x 320 (alpha ${cut})`,
+          kept.every((run) => run > 0) && head.run > 0
+            ? null
+            : `the rest of each mark must stay: ${JSON.stringify({ head, kept })}`,
+          back.every((run) => run > 0)
+            ? null
+            : `one ⌘Z must bring every cut back, not ${JSON.stringify(back)}`,
+          oneStep ? null : "the drag must be one step: ⌘Z left more to undo",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: PIXEL_MARKS } },
+    keepPointer: true,
+    name: held ? "drawing-eraser-pixel-held" : "drawing-eraser-pixel",
+    page: "drawing",
+  })),
+  {
+    // The Pixel eraser cuts a pen stroke where it is drawn, curved, not along the straight lines between its points: a click on the curve cuts it there, one at its bare corner cuts nothing, and the rest stays drawn as it was, to the pixel.
+    act: async (page) => {
+      await keepInk(page, "__uncut");
+      await page.keyboard.press("e");
+      await clickCanvas(page, 400, 150);
+      await clickCanvas(page, 350, 181);
+    },
+    check: async (page) => {
+      const cut = await inkAlpha(page, 350, 176, 186);
+      // The tip is 16 across and the stroke 6 wide: past 16 px from the click nothing may change.
+      const changed = await inkChangedBeyond(page, "__uncut", 350, 181, 16);
+      const pieces = await inkDown(page, 300, 140, 180);
+      const down = await inkAlpha(page, 400, 300, 302);
+
+      return (
+        [
+          cut === 0
+            ? null
+            : `a click on the stroke's curve must cut it there (alpha ${cut})`,
+          changed === 0 && pieces.run > 0 && down > 200
+            ? null
+            : `the rest of the stroke must stay drawn as it was: ${changed} pixels changed away from the tip (${JSON.stringify({ down, pieces })})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: [CURVED_STROKE] } },
+    name: "drawing-eraser-pixel-curve",
+    page: "drawing",
+  },
+  // A Pixel drag the pointer never let go of erases nothing: capture lost without a pointer-up (a pen's or a touch's cancel) and the window losing focus both drop the cut, and the button let go afterwards makes no step.
+  ...(["capture", "blur"] as const).map((lost): Scene => ({
+    act: async (page) => {
+      await page.evaluate(`document.addEventListener("pointerdown", (event) => {
+        globalThis.__pointer = event.pointerId;
+      }, true)`);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+
+      const held = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__heldAlpha = ${held}`);
+
+      if (lost === "capture") {
+        await page.evaluate(
+          "document.querySelector('canvas').releasePointerCapture(globalThis.__pointer)"
+        );
+
+        // Chromium tells the page of the lost capture with the pointer's next event.
+        const next = await onCanvas(page, 320, 301);
+
+        await page.mouse.move(next.x, next.y);
+      } else {
+        await page.evaluate("window.dispatchEvent(new Event('blur'))");
+      }
+
+      await page.waitForTimeout(100);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const lines = await Promise.all(
+        [150, 250].map(async (y) => {
+          const ink = await inkDown(page, 320, y - 10, y + 10);
+
+          return ink.run;
+        })
+      );
+
+      const held = await page.evaluate("globalThis.__heldAlpha");
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          held === 0
+            ? null
+            : `held, the Pixel eraser must show its cut (alpha ${String(held)})`,
+          lines.every((run) => run > 0) && undo
+            ? null
+            : `a drag ended by ${lost === "capture" ? "a lost capture" : "the window losing focus"} must erase nothing and leave no step: the lines show ${JSON.stringify(lines)}, Undo ${undo ? "off" : "on"}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: `drawing-eraser-cancel-${lost}`,
+    page: "drawing",
+  })),
+  {
+    // Only the pointer that began a Pixel drag ends it: another pointer lifted over the page, as a second finger, leaves the cut a preview, and the first one let go makes it a step.
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 300], false);
+      await page.evaluate(
+        "document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 99 }))"
+      );
+      await page.waitForTimeout(100);
+
+      const early = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      await page.evaluate(`globalThis.__early = ${String(early)}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const early = await page.evaluate("globalThis.__early");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      const stepped = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isEnabled();
+
+      return (
+        [
+          early === false
+            ? null
+            : "another pointer lifted over the page must not end the Pixel drag",
+          cut === 0 && stepped
+            ? null
+            : `the pointer that began the drag, let go, must make its cut a step (alpha ${cut}, Undo ${stepped ? "on" : "off"})`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    name: "drawing-eraser-other-pointer",
+    page: "drawing",
+  },
+  {
+    // ⌘Z under a held Pixel drag drops its cut for good: ⇧⌘Z brings the stroke back whole, not the cut with it, and letting go erases nothing.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 150], [440, 150]);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 200], false);
+      await page.keyboard.press(`${mod}+z`);
+      await page.keyboard.press(`Shift+${mod}+z`);
+      await page.waitForTimeout(100);
+
+      const redone = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__redoneAlpha = ${redone}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const redone = Number(await page.evaluate("globalThis.__redoneAlpha"));
+      const whole = await inkDown(page, 320, 140, 160);
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const blank = await inkAlpha(page, 260, 140, 160);
+
+      const oneStep = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          redone > 200
+            ? null
+            : `Redo under the held Eraser must bring the stroke back whole, not the cut ⌘Z dropped (alpha ${redone})`,
+          whole.run > 0
+            ? null
+            : "letting go after ⌘Z and ⇧⌘Z must erase nothing",
+          blank === 0 && oneStep
+            ? null
+            : "the stroke must be the only step: the dropped cut made another",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-undo-redo",
+    page: "drawing",
+  },
+  {
+    // Space and a tool's key under a held Pixel drag wait until it is let go: the ring, the cursor and the cut stay the Pixel eraser's, and E then switches the mode.
+    act: async (page) => {
+      const [x, top] = await onCanvasXY(page, 320, 100);
+      const [, halfway] = await onCanvasXY(page, 320, 200);
+      const [, bottom] = await onCanvasXY(page, 320, 300);
+
+      await page.keyboard.press("e");
+      await page.mouse.move(x, top);
+      await page.mouse.down();
+      await page.mouse.move(x, halfway, { steps: 4 });
+      await page.keyboard.down("Space");
+      await page.keyboard.press("e");
+      await page.mouse.move(x, bottom, { steps: 4 });
+      await page.waitForTimeout(100);
+
+      const held = await page.evaluate(`(() => {
+        const canvas = document.querySelector("canvas");
+        const ring = document.querySelector("[data-eraser-ring]");
+        return JSON.stringify([getComputedStyle(canvas).cursor, canvas.dataset.tool, ring === null ? null : ring.dataset.eraserRing]);
+      })()`);
+
+      await page.evaluate(`globalThis.__held = ${JSON.stringify(held)}`);
+      await page.keyboard.up("Space");
+    },
+    check: async (page) => {
+      const held = await page.evaluate("globalThis.__held");
+      const cut = await inkAlpha(page, 320, 140, 260);
+
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+
+      const mode = await page
+        .locator("[data-eraser-ring]")
+        .getAttribute("data-eraser-ring");
+
+      return (
+        [
+          held === JSON.stringify(["none", "eraser", "pixel"])
+            ? null
+            : `under a held Pixel drag, Space and E must leave the cursor, tool and ring as they were, not ${String(held)}`,
+          cut === 0
+            ? null
+            : `the drag must cut the line it crossed after the keys too (alpha ${cut})`,
+          mode === "object"
+            ? null
+            : `let go, the E pressed under the drag must switch the mode: the ring shows ${String(mode)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: { ...BLANK_DRAWING, marks: ERASER_LINES } },
+    keepPointer: true,
+    name: "drawing-eraser-keys-held",
+    page: "drawing",
+  },
+  {
+    // A Pixel drag that leaves the page erases nothing along its edge: out past the top and along it, the line just inside that edge stays.
+    act: async (page) => {
+      await page.keyboard.press("e");
+
+      const start = await onCanvas(page, 150, 60);
+      const out = await onCanvas(page, 150, -20);
+      const along = await onCanvas(page, 500, -20);
+
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(out.x, out.y, { steps: 4 });
+      await page.mouse.move(along.x, along.y, { steps: 8 });
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const edge = await inkDown(page, 320, 0, 10);
+
+      const undo = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return edge.run > 0 && undo
+        ? null
+        : `a drag along the outside of the page's top edge must erase nothing: the line by the edge shows ${JSON.stringify(edge)}, Undo ${undo ? "off" : "on"}`;
+    },
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "ink",
+            from: { x: 200, y: 4 },
+            kind: "line",
+            to: { x: 440, y: 4 },
+            width: 3,
+          },
+        ],
+      },
+    },
+    name: "drawing-eraser-off-page",
+    page: "drawing",
+  },
+  {
+    // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
+    act: async (page) => {
+      await page.keyboard.press("e");
+      await page.keyboard.press("e");
+    },
+    check: async (page) => {
+      const mode = async () =>
+        await attributes(page, "[data-eraser-mode]", "aria-label");
+
+      const object = await mode();
+
+      await page.keyboard.press("e");
+
+      const pixel = await mode();
+
+      await page.locator("[data-eraser-mode]").click();
+
+      const clicked = await mode();
+
+      await page.keyboard.press("x");
+
+      const pen = await mode();
+
+      await page.keyboard.press("e");
+
+      const kept = await mode();
+
+      const result = [object, pixel, clicked, pen, kept];
+
+      return isDeepStrictEqual(result, [
+        ["Object eraser"],
+        ["Pixel eraser"],
+        ["Object eraser"],
+        [],
+        ["Object eraser"],
+      ])
+        ? null
+        : `E, the button and the Pen switched the mode ${JSON.stringify(result)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-modes",
+    page: "drawing",
+  },
+  // Thin, Bold and Extra Bold size the Eraser 8, 16 and 32 px across at 100%: its ring shows that, a click cuts a gap that wide out of a Bold stroke, and the Pen keeps its own Bold.
+  ...(
+    [
+      ["Thin", 8],
+      ["Bold", 16],
+      ["Extra Bold", 32],
+    ] as const
+  ).map(([name, across]): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 200], [440, 200]);
+      await page.keyboard.press("e");
+      await page.locator(PRESET_BUTTONS).click();
+      await page.getByRole("button", { exact: true, name }).click();
+      await clickCanvas(page, 320, 200);
+      await page.mouse.move(...(await onCanvasXY(page, 320, 280)));
+    },
+    check: async (page) => {
+      const ring = await page.locator("[data-eraser-ring]").boundingBox();
+      const gap = await gapAcross(page, 200, 250, 390);
+      const size = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      await page.keyboard.press("x");
+
+      const ink = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      return (
+        [
+          ring !== null && Math.abs(ring.width - across) < 1
+            ? null
+            : `the ${name} ring must be ${across} px across, not ${JSON.stringify(ring)}`,
+          Math.abs(gap - across) <= 2
+            ? null
+            : `a ${name} click must cut a gap about ${across} px wide, not ${gap}`,
+          isDeepStrictEqual(size, [`Stroke Width: ${name}`]) &&
+          isDeepStrictEqual(ink, ["Stroke Width: Bold"])
+            ? null
+            : `the Eraser showed ${JSON.stringify(size)} and the Pen ${JSON.stringify(ink)}: they must keep their own sizes`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    keepPointer: true,
+    name: `drawing-eraser-size-${across}`,
+    page: "drawing",
+  })),
+  // With three saved colours, the Eraser's size and mode buttons make the toolbar no wider than a box and words selected do, so it fits wherever that toolbar fits.
+  ...[1070, 780, 680, 600].map((width): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+
+      // A box and words selected show the widest toolbar but the Eraser's: measured here, before E picks it, so the screenshot shows the Eraser's.
+      const mixed = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      await page.evaluate(`globalThis.__mixedWidth = ${mixed?.width ?? 0}`);
+      await page.keyboard.press("e");
+    },
+    check: async (page) => {
+      const mixed = {
+        width: Number(await page.evaluate("globalThis.__mixedWidth")),
+      };
+
+      const erasing = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      return (
+        [
+          erasing !== null &&
+          mixed.width > 0 &&
+          erasing.width <= mixed.width + 0.5 &&
+          erasing.x >= 8 &&
+          erasing.x + erasing.width <= width - 8 &&
+          erasing.height < 48
+            ? null
+            : `with the Eraser the toolbar spans ${JSON.stringify(erasing)} in ${width}, the widest selection's ${JSON.stringify(mixed)}`,
+          erasing !== null &&
+          zoom !== null &&
+          (zoom.y + zoom.height <= erasing.y ||
+            zoom.x + zoom.width + 8 <= erasing.x)
+            ? null
+            : `the zoom buttons ${JSON.stringify(zoom)} crowd the Eraser's toolbar ${JSON.stringify(erasing)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: {
+      view: {
+        ...BLANK_DRAWING,
+        marks: [
+          {
+            color: "ink",
+            from: { x: 200, y: 200 },
+            kind: "rect",
+            to: { x: 440, y: 340 },
+            width: 3,
+          },
+          {
+            at: { x: 220, y: 410 },
+            color: "ink",
+            kind: "text",
+            size: 20,
+            text: "Both kinds",
+          },
+        ],
+      },
+    },
+    name: `drawing-eraser-toolbar-${width}`,
+    page: "drawing",
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
     width,
   })),
   {

@@ -13,6 +13,7 @@ export interface DrawingKeyActions {
   readonly enabled: boolean;
   readonly undo: () => void;
   readonly redo: () => void;
+  /** A tool's letter: P again toggles the Pin tool, E again switches the Eraser's mode. */
   readonly pickTool: (tool: Tool) => void;
   /** ⇧P: a pin at the pointer, or the middle of the image. */
   readonly dropPin: () => void;
@@ -135,8 +136,8 @@ const selectionKey = (
 
 /**
  * The history keys and ⌘D, the view keys and Space to pan, the selection
- * and pin keys, and a plain letter for each tool (P toggles the Pin tool). A
- * text field keeps its own keys, all but ⌘⇧> and ⌘⇧<.
+ * and pin keys, and a plain letter for each tool (P toggles the Pin tool, E
+ * the Eraser's mode). A text field keeps its own keys, all but ⌘⇧> and ⌘⇧<.
  * The letter is read from the layout, so Z is found on QWERTZ keyboards too.
  */
 export const useDrawingKeys = (actions: DrawingKeyActions): void => {
@@ -192,9 +193,13 @@ export const useDrawingKeys = (actions: DrawingKeyActions): void => {
 
     const tool = toolForKey.get(event.key.toLowerCase());
 
+    // A held key picks once: P and E switch on each press, never on a held key's repeats.
     if (tool !== undefined) {
       event.preventDefault();
-      actions.pickTool(tool);
+
+      if (!event.repeat) {
+        actions.pickTool(tool);
+      }
     }
   });
 
