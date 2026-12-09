@@ -171,7 +171,7 @@ const appLine = (app: FeedbackLink, coded: boolean): string | null => {
     app.v === null ? null : `Inset Shelf ${app.v}`,
     app.channel === "nightly" ? "Nightly" : null,
     app.os,
-    coded ? "a random code for each note" : null,
+    coded ? "a random code" : null,
   ].filter((part) => part !== null);
 
   return parts.length === 0 ? null : parts.join(" · ");
@@ -188,6 +188,14 @@ const draftsOf = (notes: readonly LinkNote[]): readonly Draft[] =>
     ? [{ code: null, key: "note-0", text: "" }]
     : notes.map((note, index) => ({ ...note, key: `note-${index}` }));
 
+/**
+ * The code a new note carries: the one the app's link brought, so the app
+ * can mark a change made because of any note of this Send as "You asked for
+ * this". None when the page was opened without one.
+ */
+const sendCode = (drafts: readonly Draft[]): string | null =>
+  drafts.find((draft) => draft.code !== null)?.code ?? null;
+
 export const FeedbackForm = () => {
   const app = useBrowserValue(readLink, NO_LINK);
   // undefined until the person changes them: until then the link's values show.
@@ -200,7 +208,7 @@ export const FeedbackForm = () => {
   const face = pickedFace === undefined ? app.face : pickedFace;
   const drafts = editedDrafts ?? draftsOf(app.notes);
 
-  // What goes: the notes with words in them, each with its own code.
+  // What goes: the notes with words in them, each with its code.
   const notes = drafts
     .filter((draft) => draft.text.trim() !== "")
     .map(({ code, text }) => ({ code, text }));
@@ -412,7 +420,11 @@ export const FeedbackForm = () => {
               onClick={() => {
                 edit([
                   ...drafts,
-                  { code: null, key: crypto.randomUUID(), text: "" },
+                  {
+                    code: sendCode(drafts),
+                    key: crypto.randomUUID(),
+                    text: "",
+                  },
                 ]);
               }}
             >
