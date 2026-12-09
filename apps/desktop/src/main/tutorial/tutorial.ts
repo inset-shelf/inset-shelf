@@ -42,8 +42,8 @@ export interface TutorialWhatsNew {
   readonly releases: readonly ReleaseNotes[];
   /** The card's title, "What's new". */
   readonly title: string;
-  /** What this person wrote with a feedback code, when the code is theirs: their changes say "You asked for this". */
-  readonly yours?: (code: string) => string | undefined;
+  /** Whether this person sent a feedback code: their changes say "You asked for this". */
+  readonly yours?: (code: string) => boolean;
 }
 
 export interface TutorialDeps {

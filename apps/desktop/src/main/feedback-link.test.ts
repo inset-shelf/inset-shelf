@@ -56,6 +56,23 @@ describe(feedbackUrl, () => {
     ).toBe("");
   });
 
+  it("carries a plain Send's code with an empty note, for the page to fill", () => {
+    const url = new URL(
+      feedbackUrl({
+        channel: "stable",
+        notes: [{ code: "FB-7K3Q9M", text: "" }],
+        platform: "win32",
+        systemVersion: "10.0.26100",
+        version: "0.5.0",
+      })
+    );
+
+    expect([...new URLSearchParams(url.hash.slice(1))]).toStrictEqual([
+      ["note", ""],
+      ["code", "FB-7K3Q9M"],
+    ]);
+  });
+
   it("fits a full batch of short notes and their codes in the link", () => {
     const context = {
       channel: "nightly",

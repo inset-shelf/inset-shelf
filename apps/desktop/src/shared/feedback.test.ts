@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   feedbackBatch,
-  isFeedbackQuery,
+  FeedbackFileSchema,
+  MAX_SENT_CODES,
   newFeedbackCode,
   NO_BATCH,
   sendFeedbackLabel,
@@ -16,22 +17,8 @@ const note = (id: string, text: string) => ({
   text,
 });
 
-describe(isFeedbackQuery, () => {
-  it("matches what is on its way to feedback", () => {
-    expect(["f", "Fe", "feedb", "FEEDBACK"].map(isFeedbackQuery)).toStrictEqual(
-      [true, true, true, true]
-    );
-  });
-
-  it("leaves other words, an empty #, spaces and longer words alone", () => {
-    expect(
-      ["", "work", "feedbacks", "fe edback", "feedback "].map(isFeedbackQuery)
-    ).toStrictEqual([false, false, false, false, true]);
-  });
-});
-
 describe(sendFeedbackLabel, () => {
-  it("counts the notes waiting to go", () => {
+  it("counts the notes an earlier version saved that are still waiting", () => {
     expect([sendFeedbackLabel(0), sendFeedbackLabel(4)]).toStrictEqual([
       "Send Feedback…",
       "Send Feedback… (4)",
@@ -104,5 +91,43 @@ describe(feedbackBatch, () => {
       feedbackBatch([], upTo(10)),
       feedbackBatch([note("a", "abc")], upTo(0)),
     ]).toStrictEqual([NO_BATCH, NO_BATCH]);
+  });
+});
+
+describe("feedback.json", () => {
+  it("keeps only the codes of notes an earlier version sent, not their words", () => {
+    expect(
+      FeedbackFileSchema.parse({
+        pending: [note("a", "still waiting")],
+        sent: [
+          { ...note("b", "sent words"), sentAt: "2026-12-06T10:00:00.000Z" },
+          { code: "not a code", sentAt: "2026-12-06T10:00:00.000Z" },
+        ],
+      })
+    ).toStrictEqual({
+      codes: [{ code: "FB-BBBB", sentAt: "2026-12-06T10:00:00.000Z" }],
+      pending: [note("a", "still waiting")],
+    });
+  });
+
+  it("keeps each code once, and only the newest ones", () => {
+    const codes = Array.from({ length: MAX_SENT_CODES + 2 }, (_, index) => ({
+      code: `FB-${String(index).padStart(4, "A")}`,
+      sentAt: "2026-12-09T10:00:00.000Z",
+    }));
+
+    const parsed = FeedbackFileSchema.parse({
+      codes: [codes[0], ...codes],
+    });
+
+    expect(parsed.codes).toHaveLength(MAX_SENT_CODES);
+    expect(parsed.codes.at(-1)).toStrictEqual(codes.at(-1));
+  });
+
+  it("starts empty from anything else", () => {
+    expect(FeedbackFileSchema.parse({ codes: 3, pending: "x" })).toStrictEqual({
+      codes: [],
+      pending: [],
+    });
   });
 });

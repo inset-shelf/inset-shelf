@@ -692,14 +692,14 @@ describe("What's new", () => {
       whatsNew: {
         ...notesAt("0.3.0"),
         releases: [asked, ...RELEASES.slice(1)],
-        yours: (code) => (code === "FB-7K3Q9M" ? "Capture is slow" : undefined),
+        yours: (code) => code === "FB-7K3Q9M",
       },
     });
 
     expect(tutorial.view("shelf").whatsNew?.releases[0]?.changes).toStrictEqual(
       [
         {
-          ask: { by: "you", notes: ["Capture is slow"] },
+          ask: { by: "you" },
           kind: "feature",
           text: "What 0.3.0 brings.",
           title: "New in 0.3.0",

@@ -69,9 +69,9 @@ export interface ReleaseChange {
   readonly requestedBy?: readonly string[];
 }
 
-/** Who asked for a change: this person, with what they wrote, or other people. */
+/** Who asked for a change: this person, or other people. */
 export type ReleaseChangeAsk =
-  | { readonly by: "you"; readonly notes: readonly string[] }
+  | { readonly by: "you" }
   | { readonly by: "others" };
 
 /** A change as the What's new card and the Changelog show it: who asked for it, in place of the codes. */
@@ -85,29 +85,18 @@ export interface ShownRelease {
 }
 
 /**
- * The releases as a page shows them. `yours` gives what this person wrote
- * with a feedback code, or undefined when the code isn't theirs; without it,
- * every change with codes was asked for by others. The codes themselves stay
- * in this process.
+ * The releases as a page shows them. `yours` says whether a feedback code is
+ * one this person sent; without it, every change with codes was asked for by
+ * others. The codes themselves stay in this process.
  */
 export const showReleases = (
   releases: readonly Pick<ReleaseNotes, "version" | "changes">[],
-  yours?: (code: string) => string | undefined
+  yours?: (code: string) => boolean
 ): readonly ShownRelease[] =>
   releases.map(({ changes, version }) => ({
     changes: changes.map(({ requestedBy = [], ...change }) => {
-      const notes = [
-        ...new Set(
-          requestedBy.flatMap((code) => {
-            const note = yours?.(code);
-
-            return note === undefined ? [] : [note];
-          })
-        ),
-      ];
-
-      if (notes.length > 0) {
-        return { ...change, ask: { by: "you", notes } };
+      if (yours !== undefined && requestedBy.some(yours)) {
+        return { ...change, ask: { by: "you" } };
       }
 
       return requestedBy.length > 0

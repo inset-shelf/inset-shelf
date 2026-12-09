@@ -123,38 +123,13 @@ describe(stripHashMention, () => {
   });
 });
 
-describe("Add as Feedback", () => {
-  it("is the first choice while no section matches", () => {
-    const result = hashSuggestions("Slow capture #fe", sections, true, true);
-
-    expect(result?.feedback).toBeTruthy();
-    expect(result === null ? null : optionAt(result, 0)).toStrictEqual({
-      kind: "feedback",
-    });
-  });
-
-  it("replaces Create section for #feedback itself", () => {
-    const result = hashSuggestions("#feedback", sections, true, true);
+describe("#feedback", () => {
+  it("is an ordinary section name: feedback isn't kept in the app", () => {
+    const result = hashSuggestions("Slow capture #feedback", sections, true);
 
     expect(result === null ? null : optionCount(result)).toBe(1);
-    expect(result?.create).toBeFalsy();
-  });
-
-  it("is not offered where the field doesn't allow it", () => {
-    expect(
-      hashSuggestions("#feedback", sections, true, false)?.feedback
-    ).toBeFalsy();
-  });
-
-  it("comes after the sections that match, so #f still picks Finance", () => {
-    const finance = section("Finance");
-    const result = hashSuggestions("#f", [...sections, finance], true, true);
-
-    expect(
-      result === null ? null : [optionAt(result, 0), optionAt(result, 1)]
-    ).toStrictEqual([
-      { kind: "section", section: finance },
-      { kind: "feedback" },
-    ]);
+    expect(result === null ? null : optionAt(result, 0)).toStrictEqual({
+      kind: "create",
+    });
   });
 });

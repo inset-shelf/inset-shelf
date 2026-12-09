@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import {
   EMPTY_FEEDBACK,
   feedbackBatch,
   FeedbackFileSchema,
-  newFeedbackCode,
+  MAX_SENT_CODES,
 } from "@shared/feedback";
 import type {
   BatchNote,
@@ -17,22 +16,21 @@ import type {
 import type { StoreFs } from "./shelf-store";
 
 export interface FeedbackStore {
-  /** Notes waiting for Send Feedback…, oldest first. */
+  /** Notes an earlier version saved with "#feedback", waiting for Send Feedback…, oldest first. */
   readonly pending: () => readonly FeedbackNote[];
-  /** Keeps a "#feedback" note until it is sent; rejects when the file can't be written. */
-  readonly add: (text: string) => Promise<void>;
   /** The waiting notes that fit in one link; nothing changes until markSent. */
   readonly nextBatch: (
     fits: (notes: readonly BatchNote[]) => boolean
   ) => FeedbackBatch;
   /**
-   * Moves a batch to sent once the form has opened with it. Sent notes stay in
-   * the file, so nothing written is lost; what didn't fit of a cut note keeps
-   * waiting.
+   * Drops a batch's notes once the form has opened with them, and keeps only
+   * their codes; what didn't fit of a cut note keeps waiting.
    */
   readonly markSent: (batch: FeedbackBatch) => Promise<void>;
-  /** What this person sent with a feedback code; undefined when the code isn't theirs. */
-  readonly sentWith: (code: string) => string | undefined;
+  /** Keeps the code a plain Send Feedback… carried, once the page has opened with it. */
+  readonly keepCode: (code: string) => Promise<void>;
+  /** Whether this person sent feedback with this code. */
+  readonly isYours: (code: string) => boolean;
 }
 
 const serialize = (feedback: FeedbackFile): string =>
@@ -52,7 +50,18 @@ const readFeedback = (text: string | null): FeedbackFile => {
   }
 };
 
-/** Feedback for the Inset team, kept in feedback.json beside the shelf and never in it. */
+/** The codes with `added` last, each once, at most MAX_SENT_CODES of them. */
+const withCodes = (
+  current: FeedbackFile,
+  added: readonly string[],
+  sentAt: string
+): FeedbackFile["codes"] =>
+  [
+    ...current.codes.filter((entry) => !added.includes(entry.code)),
+    ...added.map((code) => ({ code, sentAt })),
+  ].slice(-MAX_SENT_CODES);
+
+/** feedback.json beside the shelf: the codes this person's feedback carried, and notes an earlier version left waiting. */
 export const openFeedbackStore = async (
   dataDir: string,
   fs: Pick<StoreFs, "readFile" | "writeAtomic">,
@@ -63,8 +72,9 @@ export const openFeedbackStore = async (
   const stored = await fs.readFile(file).catch((): null => null);
   let feedback = readFeedback(stored);
 
-  // A note saved before feedback codes existed got its code as it was read.
-  // Saving it now keeps that code the same on every launch.
+  // A note saved before feedback codes existed got its code as it was read,
+  // and the words of notes already sent are dropped. Saving now keeps those
+  // codes the same on every launch and leaves no sent feedback behind.
   if (
     stored !== null &&
     feedback !== EMPTY_FEEDBACK &&
@@ -98,17 +108,13 @@ export const openFeedbackStore = async (
   };
 
   return {
-    add: async (text) => {
-      const note = {
-        code: newFeedbackCode(),
-        createdAt: now().toISOString(),
-        id: randomUUID(),
-        text,
-      };
+    isYours: (code) => feedback.codes.some((entry) => entry.code === code),
+    keepCode: async (code) => {
+      const sentAt = now().toISOString();
 
       await change((current) => ({
         ...current,
-        pending: [...current.pending, note],
+        codes: withCodes(current, [code], sentAt),
       }));
     },
     markSent: async (batch) => {
@@ -117,10 +123,17 @@ export const openFeedbackStore = async (
       }
 
       const sentAt = now().toISOString();
-      const taken = new Map(batch.notes.map((note) => [note.id, note.text]));
+      const taken = new Set(batch.notes.map((note) => note.id));
       const cut = batch.rest === "" ? null : batch.notes.at(-1)?.id;
 
       await change((current) => ({
+        codes: withCodes(
+          current,
+          current.pending.flatMap((note) =>
+            taken.has(note.id) ? [note.code] : []
+          ),
+          sentAt
+        ),
         pending: current.pending.flatMap((note) => {
           if (note.id === cut) {
             return [{ ...note, text: batch.rest }];
@@ -128,18 +141,9 @@ export const openFeedbackStore = async (
 
           return taken.has(note.id) ? [] : [note];
         }),
-        sent: [
-          ...current.sent,
-          ...current.pending.flatMap((note) => {
-            const text = taken.get(note.id);
-
-            return text === undefined ? [] : [{ ...note, sentAt, text }];
-          }),
-        ],
       }));
     },
     nextBatch: (fits) => feedbackBatch(feedback.pending, fits),
     pending: () => feedback.pending,
-    sentWith: (code) => feedback.sent.find((note) => note.code === code)?.text,
   };
 };

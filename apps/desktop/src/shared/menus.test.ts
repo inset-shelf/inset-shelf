@@ -105,6 +105,7 @@ describe(shelfMenu, () => {
       "---",
       "Settings",
       "Help",
+      "Send Feedback…",
     ]);
   });
 
@@ -209,14 +210,16 @@ describe(shelfMenu, () => {
     }
   });
 
-  it("offers Send Feedback last, only without a menu bar", () => {
-    expect(
-      shelfMenu({ floatOnTop: false, menuBar: false }).at(-1)
-    ).toMatchObject({
-      choice: { kind: "sendFeedback" },
-      label: "Send Feedback…",
-    });
-    expect(shelfMenu().at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
+  it("offers Send Feedback last, with or without a menu bar", () => {
+    for (const entries of [
+      shelfMenu({ floatOnTop: false, menuBar: false }),
+      shelfMenu(),
+    ]) {
+      expect(entries.at(-1)).toMatchObject({
+        choice: { kind: "sendFeedback" },
+        label: "Send Feedback…",
+      });
+    }
   });
 });
 

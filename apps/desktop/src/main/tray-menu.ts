@@ -47,7 +47,7 @@ export interface TrayModel {
   };
   readonly version: string;
   readonly update: UpdateState;
-  /** "#feedback" notes waiting for Send Feedback…. */
+  /** Notes an earlier version saved with "#feedback", still waiting for Send Feedback…. */
   readonly feedbackCount?: number;
 }
 

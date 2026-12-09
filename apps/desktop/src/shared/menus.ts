@@ -54,7 +54,7 @@ export type MenuChoice =
   | { readonly kind: "whatsNew" }
   /** Every release's changes, in the Changelog window (Windows, where there is no Help menu). */
   | { readonly kind: "changelog" }
-  /** The feedback page in the browser, with the app's version filled in (Windows, where there is no Help menu). */
+  /** The feedback page in the browser, with the app's version filled in. */
   | { readonly kind: "sendFeedback" }
   | { readonly kind: "copy"; readonly id: ItemId }
   | { readonly kind: "copyWithLink"; readonly id: ItemId }
@@ -147,7 +147,7 @@ const listKey = (works: boolean, key: string): EntryKeys =>
 export interface ShelfMenuState {
   readonly floatOnTop: boolean;
   readonly menuBar: boolean;
-  /** Feedback notes waiting to go, shown on Send Feedback… where there is no menu bar. */
+  /** Notes saved as feedback before Send Feedback… became a plain link, still waiting to go. */
   readonly feedbackCount?: number;
 }
 
@@ -156,8 +156,9 @@ const MAC_SHELF_MENU: ShelfMenuState = { floatOnTop: false, menuBar: true };
 
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
- * section, Float on Top, open Settings, open the docs. Float on Top is here on
- * every system and in every icon place, so it is always in one spot. Without
+ * section, Float on Top, open Settings, open the docs, send feedback. Float on
+ * Top and Send Feedback are here on every system and in every icon place, so
+ * they are always in one spot. Without
  * a menu bar (Windows) it also holds what the File and Help menus would: New
  * Window Link and the tutorial. On macOS a window link (+, ⇧⌘L, File) and
  * Keyboard Shortcuts (⌘/, the Help menu, the tray) have their own ways in.
@@ -263,16 +264,12 @@ export const shelfMenu = (
     kind: "choice",
     label: "Help",
   },
-  ...(state.menuBar
-    ? []
-    : [
-        {
-          choice: { kind: "sendFeedback" },
-          enabled: true,
-          kind: "choice",
-          label: sendFeedbackLabel(state.feedbackCount ?? 0),
-        } as const,
-      ]),
+  {
+    choice: { kind: "sendFeedback" },
+    enabled: true,
+    kind: "choice",
+    label: sendFeedbackLabel(state.feedbackCount ?? 0),
+  },
 ];
 
 /** A section's ⋯ and right-click: new items here, rename, clear checked items, delete. */

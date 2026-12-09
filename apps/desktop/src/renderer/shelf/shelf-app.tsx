@@ -294,7 +294,7 @@ const ShelfPalette = ({
     />
   );
 
-/** The menu choices main carries out alone: Settings, Snap Back Beside Window, and where there is no menu bar, Float on Top, Help and Send Feedback. */
+/** The menu choices main carries out alone: Settings, Snap Back Beside Window, Send Feedback, and where there is no menu bar, Float on Top and Help. */
 type MainChoice = Extract<
   MenuChoice,
   {

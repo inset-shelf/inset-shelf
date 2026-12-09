@@ -1146,12 +1146,7 @@ const ASKED_RELEASES = [
         title: "Spoken notes",
       },
       {
-        ask: {
-          by: "you",
-          notes: [
-            "Quick Capture takes a moment to appear after Double Shift. Could it open right away?",
-          ],
-        },
+        ask: { by: "you" },
         kind: "improvement",
         text: "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up.",
         title: "Faster Quick Capture",
@@ -1163,10 +1158,7 @@ const ASKED_RELEASES = [
         title: "Reorder sections",
       },
       {
-        ask: {
-          by: "you",
-          notes: ["Links I paste lose their page title."],
-        },
+        ask: { by: "you" },
         kind: "fix",
         text: "Pasted links keep the page’s title.",
         title: "Link titles",
@@ -1310,7 +1302,7 @@ const shows = async (
 
 /**
  * What's new and the Changelog with ASKED_RELEASES: this person's changes
- * lead, both of them, with their notes. `scope` holds the change sections: the
+ * lead, both of them. `scope` holds the change sections: the
  * shelf card's one list, or the Changelog's 0.6.0 release.
  */
 const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
@@ -1334,7 +1326,7 @@ const askedProblem = async (page: Page, scope: string, alsoShown: string) =>
         ? null
         : `both asked-for changes must lead, the fix too (${titles.join(",")})`;
     },
-    async (on) => await showsText(on, "“Links I paste lose their page title.”"),
+    async (on) => await showsText(on, "Pasted links keep the page’s title."),
     async (on) => await showsText(on, "Requested by users"),
     async (on) => await showsText(on, alsoShown),
   ]);
@@ -23210,7 +23202,7 @@ const SCENES: readonly Scene[] = [
     platforms: ["macos", "windows"],
   },
   {
-    // The ⋯ at the top: New Section, Settings and Help, which opens the docs; a window link and Keyboard Shortcuts have their own ways in.
+    // The ⋯ at the top: New Section, Settings, Help, which opens the docs, and Send Feedback…; a window link and Keyboard Shortcuts have their own ways in.
     act: async (page) => {
       await page
         .locator("header")
@@ -23229,6 +23221,11 @@ const SCENES: readonly Scene[] = [
         return `the ⋯ menu still lists ${gone.join(", ")}`;
       }
 
+      // Send Feedback… is in the ⋯ on every system (#185).
+      if (entries.at(-1) !== "Send Feedback…") {
+        return `the ⋯ menu must end with Send Feedback… (${entries.join(", ")})`;
+      }
+
       await page.getByRole("menuitem", { name: /^Help/u }).click();
       await page.waitForTimeout(150);
 
@@ -23240,6 +23237,30 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-menu-help",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Send Feedback… in the ⋯ only opens the feedback page, on macOS and Windows alike (#185).
+    act: async (page) => {
+      await page
+        .locator("header")
+        .getByRole("button", { name: "More" })
+        .click();
+      await page.getByRole("menuitem", { name: "Send Feedback…" }).waitFor();
+    },
+    check: async (page) => {
+      await page.getByRole("menuitem", { name: "Send Feedback…" }).click();
+      await page.waitForTimeout(150);
+
+      const sent = await calls(page);
+
+      return sent.some((call) => call.call === "sendFeedback")
+        ? null
+        : "Send Feedback… in the ⋯ menu didn't open the feedback page";
+    },
+    data: { view: shelfView() },
+    name: "shelf-menu-send-feedback",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -24068,74 +24089,22 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
-      // "#fe" offers Add as Feedback, with the bug and the line on what sending means.
-      await page.keyboard.type("Quick Capture opens slowly #fe");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-    },
-    data: { view: captureView() },
-    name: "capture-hash-feedback",
-    page: "capture",
-  },
-  {
-    act: async (page) => {
+      // Feedback isn't kept in the app (#184): "#feedback" is only a section name, never Add as Feedback.
       await page.keyboard.type("Quick Capture opens slowly #feedback");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-      await page.keyboard.press("Enter");
-      await page
-        .getByRole("button", { name: "Section for this note: Feedback" })
-        .waitFor();
+      await page.getByRole("button", { name: /^Create section/u }).waitFor();
     },
     check: async (page) => {
-      // ↩ on "#feedback" picks it, not a new section; the next ↩ saves it as feedback.
-      const label = await page
-        .getByRole("button", { name: "Save Feedback" })
-        .count();
-
-      await page.keyboard.press("Enter");
-
-      const sent = await submitted(page);
-
-      return label === 1 &&
-        isDeepStrictEqual(sent?.section, { feedback: true }) &&
-        sent?.text.trim() === "Quick Capture opens slowly"
-        ? null
-        : `#feedback must pick Add as Feedback and save the words as feedback (${JSON.stringify(sent)})`;
-    },
-    data: { view: captureView() },
-    name: "capture-hash-feedback-pick",
-    page: "capture",
-  },
-  {
-    check: async (page) => {
-      // "#f" with a Finance section: the section stays the first choice, and Add as Feedback follows it.
-      await page.keyboard.type("Pay rent #f");
-      await page.getByRole("button", { name: /^Add as Feedback/u }).waitFor();
-
       const names = await page
         .getByRole("group", { name: "Section suggestions" })
         .getByRole("button")
         .allTextContents();
 
-      await page.keyboard.press("Enter");
-      await page
-        .getByRole("button", { name: "Section for this note: Finance" })
-        .waitFor();
-
-      return names[0] === "Finance" && names[1]?.startsWith("Add as Feedback")
-        ? null
-        : `“#f” must list Finance before Add as Feedback and pick it on ↩ (${JSON.stringify(names)})`;
+      return names.some((name) => name.startsWith("Add as Feedback"))
+        ? `“#feedback” must offer no feedback choice (${JSON.stringify(names)})`
+        : null;
     },
-    data: {
-      view: {
-        ...captureView(),
-        activeSectionId: INBOX,
-        sections: [
-          { id: INBOX, name: "Inbox" },
-          { id: uuid(1001), name: "Finance" },
-        ],
-      },
-    },
-    name: "capture-hash-feedback-after-section",
+    data: { view: captureView() },
+    name: "capture-hash-feedback",
     page: "capture",
   },
   {
@@ -25430,7 +25399,7 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Changes from this person's feedback lead, with what they wrote once opened; others' feedback gets a quieter tag.
+    // Changes from this person's feedback lead; others' feedback gets a quieter tag.
     act: async (page) => {
       await page
         .getByRole("button", { exact: true, name: "Link titles" })
