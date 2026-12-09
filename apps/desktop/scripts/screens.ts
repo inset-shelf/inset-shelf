@@ -14013,6 +14013,41 @@ const stepsGrow = async (page: Page): Promise<string | null> => {
 
 const CAPTURE_SCENES: readonly Scene[] = [
   {
+    // A waiting picture copies, and drags out as a file, as the screenshot preview's does: Copy shows with the pointer on it.
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Annotate Picture 1,/u }).hover();
+    },
+    check: async (page) => {
+      await page.getByRole("button", { name: /^Copy Picture 1,/u }).click();
+      await page
+        .getByRole("button", { name: /^Annotate Picture 1,/u })
+        .dispatchEvent("dragstart");
+
+      const sent = await callsTo(page, ["copyPicture", "dragPicture"]);
+
+      return isDeepStrictEqual(sent, [
+        { arg: { id: WAITING_SHOT.id, seq: 1 }, call: "copyPicture" },
+        { arg: { id: WAITING_SHOT.id, seq: 1 }, call: "dragPicture" },
+      ])
+        ? null
+        : `Copy and a drag of the picture must ask main for it: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...captureView({
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "",
+        }),
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "capture-picture-copy",
+    page: "capture",
+    width: CAPTURE_WIDE,
+  },
+  {
     // A screenshot with the setting empty (the default): Quick Capture opens with the picture waiting beside the note and the keyboard in the note; Return saves both, as Double Shift's note does.
     act: async (page) => {
       await page.keyboard.type("Login error on staging");

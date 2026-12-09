@@ -1,4 +1,8 @@
-import { Cancel01Icon, PaintBrush01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  Copy01Icon,
+  PaintBrush01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import type { ComposerAttachment } from "@shared/contracts";
@@ -28,10 +32,16 @@ const actionOf = (attachment: ComposerAttachment): string =>
  */
 export const WaitingPictures = ({
   attachments,
+  onCopy,
+  onDrag,
   onEdit,
   onRemove,
 }: {
   readonly attachments: readonly ComposerAttachment[];
+  /** Copies it, as the screenshot preview's Copy does. */
+  readonly onCopy: (id: string) => void;
+  /** Drags it out as a file, as the screenshot preview's picture drags. */
+  readonly onDrag: (id: string) => void;
   readonly onEdit: (id: string) => void;
   readonly onRemove: (id: string) => void;
 }) => (
@@ -50,8 +60,14 @@ export const WaitingPictures = ({
             <button
               aria-label={`${actionOf(attachment)} ${pictureName(attachment, index)}`}
               className="bg-muted ring-foreground/10 focus-visible:ring-ring relative block w-full cursor-pointer overflow-hidden rounded-lg ring-1 outline-none focus-visible:ring-2"
+              draggable
               onClick={() => {
                 onEdit(attachment.id);
+              }}
+              // Main hands the drag a file of its own, as the screenshot preview's picture does.
+              onDragStart={(event) => {
+                event.preventDefault();
+                onDrag(attachment.id);
               }}
               type="button"
             >
@@ -76,6 +92,26 @@ export const WaitingPictures = ({
               : "Draw on it or add pins"}
           </TooltipContent>
         </Tooltip>
+        {/* Copy shows with the pointer or the keyboard on the picture, as the screenshot preview's does. */}
+        <span className="absolute top-1.5 left-1.5 flex opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label={`Copy ${pictureName(attachment, index)}`}
+                className="size-6"
+                onClick={() => {
+                  onCopy(attachment.id);
+                }}
+                size="icon-xs"
+                type="button"
+                variant="overlay"
+              >
+                <HugeiconsIcon icon={Copy01Icon} size={12} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Copy</TooltipContent>
+          </Tooltip>
+        </span>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

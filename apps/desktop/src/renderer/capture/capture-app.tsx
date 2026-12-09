@@ -709,6 +709,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       {wide ? (
         <WaitingPictures
           attachments={attachments}
+          onCopy={(id) => {
+            api.copyPicture({ id, seq: view.seq });
+          }}
+          onDrag={(id) => {
+            api.dragPicture({ id, seq: view.seq });
+          }}
           onEdit={(id) => {
             api.editPicture({ draft: draft(), id, seq: view.seq });
           }}

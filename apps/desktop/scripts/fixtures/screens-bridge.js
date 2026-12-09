@@ -883,7 +883,9 @@ if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
       attachFiles: logged("attachFiles", nothing),
+      copyPicture: logged("copyPicture", nothing),
       dismiss: logged("dismiss", nothing),
+      dragPicture: logged("dragPicture", nothing),
       editPicture: logged("editPicture", nothing),
       fitHeight: nothing,
       fitWide: logged("fitWide", nothing),

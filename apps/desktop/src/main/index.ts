@@ -356,6 +356,10 @@ const feedbackContext = (channel: UpdateChannel) => ({
 const PICTURES_NOT_FEEDBACK =
   "Pictures can’t go with feedback. Remove them, or save the note to a section.";
 
+/** A picture dragged out of Quick Capture and dropped on the shelf: Save puts it there, with its note. */
+const PICTURE_IN_CAPTURE =
+  "That picture waits in Quick Capture. Save the note to add it with its words.";
+
 /** How long a screenshot that opens Quick Capture waits to read where it was taken: the app it came from is in front until then. */
 const SOURCE_READ_MS = 800;
 
@@ -2165,6 +2169,20 @@ const start = async (): Promise<void> => {
       readonly draft: PageDraft;
     };
   } | null = null;
+
+  // The copies of waiting pictures dragged out of Quick Capture: another app takes them as files; the shelf refuses them, as Save puts the picture there with its note.
+  const captureDrags = new Set<string>();
+
+  /** A drop on the shelf of a picture dragged out of Quick Capture: refused, and said why; true when it was one. */
+  const refuseCaptureDrag = (paths: readonly string[]): boolean => {
+    if (!paths.some((each) => captureDrags.has(each))) {
+      return false;
+    }
+
+    notify(PICTURE_IN_CAPTURE, "failed");
+
+    return true;
+  };
 
   // Files picked with Attach Files in Quick Capture, by id, waiting to be attached once the note is saved.
   const captureFiles = new Map<
@@ -4285,6 +4303,12 @@ const start = async (): Promise<void> => {
     opened.clear();
     // oxlint-disable-next-line no-use-before-define -- the app quits only after the card's drags are wired.
     shotDrop.sweep();
+
+    // oxlint-disable-next-line no-use-before-define -- the app quits only after Quick Capture's drags are wired.
+    for (const file of captureDrags) {
+      shotStaging.remove(file);
+    }
+
     globalShortcut.unregisterAll();
     app.exit(0);
   };
@@ -5011,7 +5035,10 @@ const start = async (): Promise<void> => {
     }: {
       readonly id: ItemId;
       readonly paths: readonly string[];
-    }): Promise<AttachResult> => await shotDrop.onItem(id, paths),
+    }): Promise<AttachResult> =>
+      refuseCaptureDrag(paths)
+        ? { attached: [], message: null }
+        : await shotDrop.onItem(id, paths),
     pasteImageTo: async ({
       bytes,
       id,
@@ -5158,7 +5185,10 @@ const start = async (): Promise<void> => {
     shelfContract,
     {
       ...attachmentHandlers,
-      addFiles: shotDrop.onShelf,
+      addFiles: async (paths) =>
+        refuseCaptureDrag(paths)
+          ? { message: "", ok: false }
+          : await shotDrop.onShelf(paths),
       apply: (op) => {
         controller.apply(op.type === "compose" ? shelfHere.typed(op) : op);
 
@@ -5944,7 +5974,10 @@ const start = async (): Promise<void> => {
     captureContract,
     {
       // Quick Capture stays open: what was typed, selected or detailed is not part of a dropped file. The card's own file goes the card's way, so a screenshot keeps one place.
-      addFiles: shotDrop.onShelf,
+      addFiles: async (paths) =>
+        refuseCaptureDrag(paths)
+          ? { message: "", ok: false }
+          : await shotDrop.onShelf(paths),
       // Attach Files: the files picked wait beside this note, as its pictures do, and are attached once it is saved; Quick Capture comes back with them, or as it was after a cancel.
       attachFiles: ({ draft, seq }) => {
         const asking = pendingCapture;
@@ -5994,6 +6027,44 @@ const start = async (): Promise<void> => {
       },
       fitHeight: captureWindow.fitHeight,
       fitWide: captureWindow.setWide,
+      copyPicture: ({ id, seq }) => {
+        const shot = captureShots.get(id);
+
+        if (pendingCapture?.seq !== seq || shot === undefined) {
+          return;
+        }
+
+        void (async () => {
+          await copyPicture(shot.image, shot.edit?.pins ?? []);
+          notify("Copied picture");
+        })();
+      },
+      dragPicture: ({ id, seq }) => {
+        const shot = captureShots.get(id);
+
+        if (pendingCapture?.seq !== seq || shot === undefined) {
+          return;
+        }
+
+        try {
+          const file = shotStaging.write(
+            path.join("capture", randomUUID()),
+            shot.via === "drawing" ? "Drawing.png" : "Screenshot.png",
+            shot.image.toPNG()
+          );
+
+          captureDrags.add(file);
+          captureWindow.webContents.startDrag({
+            file,
+            icon: shot.image.resize({ width: 128 }),
+          });
+        } catch (error) {
+          notify(
+            `The picture couldn’t be dragged: ${errorMessage(error)}`,
+            "failed"
+          );
+        }
+      },
       // A waiting picture clicked: it opens to draw and pin on, and Quick Capture comes back once the window closes.
       editPicture: ({ draft, id, seq }) => {
         const shot = captureShots.get(id);

@@ -768,6 +768,10 @@ export const captureContract = defineContract({
     fitHeight: send(z.number().int().min(80).max(700)),
     /** Pictures wait beside the note: the window is wide enough for their column. */
     fitWide: send(z.boolean()),
+    /** Copy on a picture waiting beside the note: it is copied as the shelf copies one, pins drawn in. */
+    copyPicture: send(z.object({ id: z.string().min(1).max(64), seq: Seq })),
+    /** A waiting picture dragged out: into another app it drops as a file; the shelf refuses it, as Save puts it there with the note. */
+    dragPicture: send(z.object({ id: z.string().min(1).max(64), seq: Seq })),
     /** A waiting picture clicked: the window hides with the draft aside, and the picture opens to draw and pin on; Quick Capture comes back once it closes. */
     editPicture: send(
       CaptureActionInput.extend({ id: z.string().min(1).max(64) })
