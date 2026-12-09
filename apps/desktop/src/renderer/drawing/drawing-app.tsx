@@ -801,6 +801,11 @@ const Editor = ({
       return;
     }
 
+    // A step under a held Eraser ends its drag with nothing erased: a cut dropped by Undo never comes back with Redo.
+    if (gesture?.kind === "erase" || gesture?.kind === "cut") {
+      setGesture(null);
+    }
+
     setHistory(kind === "undo" ? undo(history) : redo(history));
     setSelection(NOTHING);
   };

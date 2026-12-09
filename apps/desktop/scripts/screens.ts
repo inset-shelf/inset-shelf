@@ -28368,6 +28368,57 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // ⌘Z under a held Pixel drag drops its cut for good: ⇧⌘Z brings the stroke back whole, not the cut with it, and letting go erases nothing.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("x");
+      await dragCanvas(page, [200, 150], [440, 150]);
+      await page.keyboard.press("e");
+      await dragCanvas(page, [320, 100], [320, 200], false);
+      await page.keyboard.press(`${mod}+z`);
+      await page.keyboard.press(`Shift+${mod}+z`);
+      await page.waitForTimeout(100);
+
+      const redone = await inkAlpha(page, 320, 140, 160);
+
+      await page.evaluate(`globalThis.__redoneAlpha = ${redone}`);
+      await page.mouse.up();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const redone = Number(await page.evaluate("globalThis.__redoneAlpha"));
+      const whole = await inkDown(page, 320, 140, 160);
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const blank = await inkAlpha(page, 260, 140, 160);
+
+      const oneStep = await page
+        .getByRole("button", { exact: true, name: "Undo" })
+        .isDisabled();
+
+      return (
+        [
+          redone > 200
+            ? null
+            : `Redo under the held Eraser must bring the stroke back whole, not the cut ⌘Z dropped (alpha ${redone})`,
+          whole.run > 0
+            ? null
+            : "letting go after ⌘Z and ⇧⌘Z must erase nothing",
+          blank === 0 && oneStep
+            ? null
+            : "the stroke must be the only step: the dropped cut made another",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-eraser-undo-redo",
+    page: "drawing",
+  },
+  {
     // E again with the Eraser in hand switches Pixel and Object, as does the button beside its size; it keeps the mode through another tool.
     act: async (page) => {
       await page.keyboard.press("e");
