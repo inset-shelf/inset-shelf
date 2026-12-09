@@ -1,3 +1,5 @@
+import { pinKey, textSizeKey, viewKey } from "@shared/drawing-keys";
+import type { TextSizeKey, ViewKey } from "@shared/drawing-keys";
 import { DRAWING_TOOL_KEYS } from "@shared/shortcuts";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
@@ -11,6 +13,7 @@ export interface DrawingKeyActions {
   readonly enabled: boolean;
   readonly undo: () => void;
   readonly redo: () => void;
+  /** A tool's letter: P again toggles the Pin tool, E again switches the Eraser's mode. */
   readonly pickTool: (tool: Tool) => void;
   /** ⇧P: a pin at the pointer, or the middle of the image. */
   readonly dropPin: () => void;
@@ -24,6 +27,12 @@ export interface DrawingKeyActions {
   readonly captionPin: () => boolean;
   /** ⌘D: copies of what is selected. */
   readonly duplicate: () => void;
+  /** ⌘⇧> and ⌘⇧<: the words being typed, or the selected text, a step larger or smaller; held is true for a held key's repeats. False when there is no text to size. */
+  readonly textSize: (key: TextSizeKey, held: boolean) => boolean;
+  /** ⌘+, ⌘-, ⌘0 and ⇧1. */
+  readonly view: (key: ViewKey) => void;
+  /** Space held down: a drag pans the page instead of drawing. */
+  readonly hand: (held: boolean) => void;
 }
 
 /** Excalidraw's letters; P is the Pin tool (P toggles it), so the pen is X. */
@@ -51,8 +60,21 @@ const isControl = (target: EventTarget | null): boolean =>
   target instanceof Element &&
   target.closest("button, a[href], select, [role='button']") !== null;
 
+export const ZOOM_IN_KEYS = isMac ? "⌘+" : "Ctrl+Plus";
+
+export const ZOOM_OUT_KEYS = isMac ? "⌘-" : "Ctrl+-";
+
+export const RESET_ZOOM_KEYS = isMac ? "⌘0" : "Ctrl+0";
+
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
+/** Space types in a field and presses a focused button, so it only pans from the page. */
+const takesSpace = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest(
+    "button, input, textarea, select, [role='button'], [contenteditable]"
+  ) !== null;
 
 /** ⌘Z and ⇧⌘Z, or Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z elsewhere, and ⌘D; true when the key was one of them. */
 const commandKey = (
@@ -87,7 +109,7 @@ const commandKey = (
   return false;
 };
 
-/** ⇧P drops a pin, 1–9 select one, the arrows nudge the selection (10 px with Shift), ↩ names a pin, ⌫ removes it; true when the key was used. */
+/** ⇧P drops a pin, 1–9 select one (never ⇧1, which fits the view), the arrows nudge the selection (10 px with Shift), ↩ names a pin, ⌫ removes it; true when the key was used. */
 const selectionKey = (
   event: KeyboardEvent,
   actions: DrawingKeyActions
@@ -98,8 +120,10 @@ const selectionKey = (
     return true;
   }
 
-  if (/^[1-9]$/u.test(event.key)) {
-    actions.selectPin(Number(event.key) - 1);
+  const pin = pinKey(event, isMac);
+
+  if (pin !== null) {
+    actions.selectPin(pin);
 
     return true;
   }
@@ -123,23 +147,48 @@ const selectionKey = (
 };
 
 /**
- * The history keys and ⌘D, the selection and pin keys, and a plain letter
- * for each tool (P toggles the Pin tool). A text field keeps its own keys.
+ * The history keys and ⌘D, the view keys and Space to pan, the selection
+ * and pin keys, and a plain letter for each tool (P toggles the Pin tool, E
+ * the Eraser's mode). A text field keeps its own keys, all but ⌘⇧> and ⌘⇧<.
  * The letter is read from the layout, so Z is found on QWERTZ keyboards too.
  */
 export const useDrawingKeys = (actions: DrawingKeyActions): void => {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      !actions.enabled ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      isTextField(event.target)
-    ) {
+    if (!actions.enabled || event.defaultPrevented || event.isComposing) {
+      return;
+    }
+
+    // Before a text field's own keys, so the words being typed can be sized too.
+    const size = textSizeKey(event, isMac);
+
+    if (size !== null && actions.textSize(size, event.repeat)) {
+      event.preventDefault();
+
+      return;
+    }
+
+    if (isTextField(event.target)) {
       return;
     }
 
     if (commandKey(event, actions)) {
       event.preventDefault();
+
+      return;
+    }
+
+    const zoom = viewKey(event, isMac);
+
+    if (zoom !== null) {
+      event.preventDefault();
+      actions.view(zoom);
+
+      return;
+    }
+
+    if (event.key === " " && !takesSpace(event.target)) {
+      event.preventDefault();
+      actions.hand(true);
 
       return;
     }
@@ -156,17 +205,36 @@ export const useDrawingKeys = (actions: DrawingKeyActions): void => {
 
     const tool = toolForKey.get(event.key.toLowerCase());
 
+    // A held key picks once: P and E switch on each press, never on a held key's repeats.
     if (tool !== undefined) {
       event.preventDefault();
-      actions.pickTool(tool);
+
+      if (!event.repeat) {
+        actions.pickTool(tool);
+      }
     }
+  });
+
+  // Let go of Space anywhere, or leave the window, and drags draw again.
+  const onKeyUp = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === " ") {
+      actions.hand(false);
+    }
+  });
+
+  const onBlur = useEffectEvent(() => {
+    actions.hand(false);
   });
 
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
 };
