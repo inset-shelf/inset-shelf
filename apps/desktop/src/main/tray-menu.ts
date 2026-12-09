@@ -9,8 +9,6 @@ export type TrayAction =
   | "openArchive"
   | "setUpPermissions"
   | "gettingStarted"
-  | "showMeAround"
-  | "whatsNew"
   | "changelog"
   | "sendFeedback"
   | "openSettings"
@@ -119,8 +117,6 @@ export const trayMenu = (model: TrayModel): readonly TrayItem[] => {
     },
     // The tutorial, also here: without a Dock icon the app has no Help menu.
     { action: "gettingStarted", kind: "item", label: "Getting Started" },
-    { action: "showMeAround", kind: "item", label: "Show Me Around" },
-    { action: "whatsNew", kind: "item", label: "What’s New" },
     { action: "changelog", kind: "item", label: "Changelog" },
     {
       action: "sendFeedback",
