@@ -15,6 +15,8 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { DueMenu, dueLabel } from "@/shelf/item-meta";
 
+import { detailEnter } from "./detail-keys";
+
 /** The Due field once added; `value` is null until a day is picked. */
 export interface CaptureDue {
   readonly value: string | null;
@@ -42,6 +44,8 @@ export interface ComposerDetailsProps {
   readonly onStepsChange: (steps: readonly CaptureStep[] | null) => void;
   readonly onDueChange: (due: CaptureDue | null) => void;
   readonly onFocusNote: () => void;
+  /** Saves the note with its details: Enter in the description or a step, as in the note. */
+  readonly onSubmit: () => void;
   /** The Due menu, held here so a Due request opens it as the field appears. */
   readonly dueMenuOpen: boolean;
   readonly onDueMenuOpenChange: (open: boolean) => void;
@@ -92,6 +96,7 @@ export const ComposerDetails = ({
   onDueMenuOpenChange,
   onFocusNote,
   onStepsChange,
+  onSubmit,
   request,
   steps,
 }: ComposerDetailsProps) => {
@@ -157,7 +162,15 @@ export const ComposerDetails = ({
       return;
     }
 
-    if (event.key === "Enter") {
+    const enter = detailEnter(
+      { ...event, isComposing: event.nativeEvent.isComposing },
+      "step"
+    );
+
+    if (enter === "save") {
+      event.preventDefault();
+      onSubmit();
+    } else if (enter === "newStep") {
       event.preventDefault();
 
       if (steps.length < STEPS_MAX) {
@@ -202,7 +215,16 @@ export const ComposerDetails = ({
               onDescriptionChange(event.target.value);
             }}
             onKeyDown={(event) => {
-              toNote(event);
+              if (
+                !toNote(event) &&
+                detailEnter(
+                  { ...event, isComposing: event.nativeEvent.isComposing },
+                  "description"
+                ) === "save"
+              ) {
+                event.preventDefault();
+                onSubmit();
+              }
             }}
             placeholder="Description"
             ref={descriptionRef}

@@ -552,6 +552,9 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onFocusNote={() => {
           fieldRef.current?.focus();
         }}
+        onSubmit={() => {
+          fieldRef.current?.submit?.();
+        }}
       />
 
       {error === null ? null : (
