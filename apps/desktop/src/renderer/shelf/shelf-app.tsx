@@ -96,6 +96,7 @@ import { leaveWords, liveEdits } from "./drafts";
 import { EmptyShelf } from "./empty-shelf";
 import { useFromHere } from "./from-here";
 import { useHeaderLook } from "./header-look";
+import { HideShelfKeys } from "./hide-shelf-keys";
 import { HomeFolder, ItemRow } from "./item-row";
 import { keptItems } from "./kept-items";
 import { KnownEditors } from "./known-editors";
@@ -251,12 +252,11 @@ const paletteContext = (
   mac: isMac,
   picked,
   selected: selected ?? null,
-  windowMenu: isMac
-    ? null
-    : {
-        feedbackCount: view.status.feedbackCount,
-        floatOnTop: view.status.floatOnTop,
-      },
+  menuState: {
+    feedbackCount: view.status.feedbackCount,
+    floatOnTop: view.status.floatOnTop,
+    menuBar: isMac,
+  },
 });
 
 /** The palette while it is open, on the items in hand; each opening mounts it anew. */
@@ -380,6 +380,7 @@ const ITEM_CHOICES = new Set<MenuChoice["kind"]>([
   "copySource",
   "open",
   "openSource",
+  "linkWindow",
   "setColor",
   "edit",
   "toggleDone",
@@ -399,6 +400,7 @@ type ItemChoice = Extract<
       | "copySource"
       | "open"
       | "openSource"
+      | "linkWindow"
       | "setColor"
       | "edit"
       | "toggleDone"
@@ -442,11 +444,14 @@ const wordsToCopy = (): boolean => {
 /** Takes the props of a menu trigger wrapped around it. */
 const HeaderButton = ({
   icon,
+  keys,
   label,
   ...props
 }: {
   readonly label: string;
   readonly icon: typeof Cancel01Icon;
+  /** Its keys, after the label in the tooltip. */
+  readonly keys?: ReactNode;
 } & ComponentProps<typeof Button>) => (
   <Tooltip>
     <TooltipTrigger asChild>
@@ -454,7 +459,10 @@ const HeaderButton = ({
         <HugeiconsIcon icon={icon} />
       </Button>
     </TooltipTrigger>
-    <TooltipContent side="bottom">{label}</TooltipContent>
+    <TooltipContent side="bottom">
+      {label}
+      {keys === undefined ? null : <> {keys}</>}
+    </TooltipContent>
   </Tooltip>
 );
 
@@ -2062,6 +2070,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         break;
       }
 
+      case "linkWindow": {
+        api.linkWindows(choice.id);
+        break;
+      }
+
       case "setColor": {
         apply({ color: choice.color, id: choice.id, type: "setColor" });
         break;
@@ -2997,6 +3010,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           </ShelfMenu>
           <HeaderButton
             icon={Cancel01Icon}
+            keys={<HideShelfKeys esc={picks.length === 0} />}
             label="Hide Shelf"
             onClick={() => {
               hideShelf();
@@ -3051,7 +3065,9 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
             />
           ) : null}
           <ShelfChecklist hidden={searching} view={tutorial} />
-          {firstRun ? <EmptyShelf /> : null}
+          {firstRun ? (
+            <EmptyShelf underCard={tutorial.checklist !== null} />
+          ) : null}
           {(firstRun ? [] : groups).map((group) => {
             const open = isOpen(group.section.id);
             const rows = rowsOf(group);

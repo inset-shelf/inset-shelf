@@ -28,8 +28,12 @@ export interface ShelfWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
   readonly isVisible: () => boolean;
+  /** Minimized to the taskbar or the Dock. */
+  readonly isMinimized: () => boolean;
+  /** Un-minimizes the shelf where it was, without docking it again; reported as `restored`. */
+  readonly restore: () => void;
   readonly isFocused: () => boolean;
-  /** Where the shelf is on screen, or null while it is hidden. */
+  /** Where the shelf is on screen, or null while it is hidden or minimized. */
   readonly bounds: () => Rectangle | null;
   /**
    * Docks to the given window, or opens at the right, centred, without one.
@@ -46,7 +50,14 @@ export interface ShelfWindow {
   readonly snapBack: (target: Rect<"screen"> | null) => void;
   /** Hides and hands focus back to the app that was in front. */
   readonly hide: () => void;
-  readonly onShown: (listener: (bounds: Rectangle) => void) => void;
+  /**
+   * `opened`: a shortcut, the tray or a notice showed it, and the note field
+   * may take the keyboard. `restored`: un-minimized from the taskbar or the
+   * Dock, where the keyboard stays where it was.
+   */
+  readonly onShown: (
+    listener: (bounds: Rectangle, how: ShownHow) => void
+  ) => void;
   readonly onHidden: (listener: () => void) => void;
   /** The shelf lost the keyboard, to another window or by hiding. */
   readonly onBlur: (listener: () => void) => void;
@@ -57,9 +68,11 @@ export interface ShelfWindow {
   /** While the quit prompt shows, the shelf floats above every Inset window. */
   readonly raiseForPrompt: (on: boolean) => void;
   readonly allowClose: () => void;
-  /** On by default; the Window menu turns it off. */
+  /** Off by default, so the shelf stacks like any window; the Window menu turns it on. */
   readonly setFloatOnTop: (on: boolean) => void;
 }
+
+export type ShownHow = "opened" | "restored";
 
 export interface ShelfWindowOptions {
   readonly preload: string;
@@ -87,15 +100,21 @@ const placement = (target: Rect<"screen"> | null): Rectangle => {
 };
 
 /**
- * A window beside the window in front. It stays above other windows,
- * on every Space, until it is hidden on purpose; macOS draws its translucent
+ * A window beside the window in front. It stacks, switches, minimizes and
+ * restores like any other window, with its own taskbar entry on Windows,
+ * and stays above other windows only with Float on Top. It is on every
+ * Space, so it opens beside the window in front; macOS draws its translucent
  * sidebar material behind the content, and on Windows the page draws its own
  * rounded panel.
  */
 export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let closable = false;
-  let floating = true;
-  let onShown: (bounds: Rectangle) => void = ignore;
+  let floating = false;
+  // While the quit prompt shows, the shelf floats above the drawing window.
+  let prompting = false;
+  // show() restores a minimized shelf itself, and says it is shown once.
+  let showing = false;
+  let onShown: (bounds: Rectangle, how: ShownHow) => void = ignore;
   let onHidden: () => void = ignore;
   let onHeldChanged: (place: Rect<"screen"> | null) => void = ignore;
   /** Where Inset last put the window; a move away from it is the user's drag. */
@@ -115,9 +134,9 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     maximizable: false,
     minHeight: SHELF_MIN_HEIGHT_DIP,
     minWidth: SHELF_MIN_WIDTH_DIP,
-    minimizable: false,
+    minimizable: true,
     show: false,
-    skipTaskbar: true,
+    skipTaskbar: false,
     title: "Inset Shelf",
     transparent: ownsCorners,
     vibrancy: isMac ? "sidebar" : undefined,
@@ -136,13 +155,25 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     window.setAlwaysOnTop(true, "floating");
   };
 
-  raise();
+  /** Puts the shelf at the level it should have now: the quit prompt's, Float on Top's, or normal. */
+  const applyLevel = (): void => {
+    if (prompting) {
+      // One level above the drawing window, which floats one above the shelf.
+      window.setAlwaysOnTop(true, "floating", 2);
+    } else {
+      window.setAlwaysOnTop(floating, "floating");
+    }
+  };
+
   keepOnTop(window, { raise, wanted: () => floating });
   window.setVisibleOnAllWorkspaces(true, {
     skipTransformProcessType: true,
     visibleOnFullScreen: true,
   });
   harden(window.webContents, "shelf");
+
+  /** Hidden and minimized both count as closed: a shortcut or the tray opens it again. */
+  const shown = (): boolean => window.isVisible() && !window.isMinimized();
 
   const place = (bounds: Rectangle): void => {
     const now = window.getBounds();
@@ -181,7 +212,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
   // Inset's own placing moves the window too: only a move away from where it put it is a drag.
   window.on("moved", () => {
-    if (placing || !window.isVisible() || placed === null) {
+    if (placing || !shown() || placed === null) {
       return;
     }
 
@@ -199,7 +230,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
   // A shelf left where the user dragged it keeps the size they give it too.
   window.on("resized", () => {
-    if (!held || placing || !window.isVisible() || placed === null) {
+    if (!held || placing || !shown() || placed === null) {
       return;
     }
 
@@ -234,6 +265,20 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     onHidden();
   };
 
+  // Minimized from the taskbar, the Dock or Window › Minimize, the shelf is out of sight like a hidden one.
+  window.on("minimize", () => {
+    onHidden();
+  });
+
+  window.on("restore", () => {
+    // macOS puts back the level the shelf had when it was minimized; Float on Top or the quit prompt may have changed it since.
+    applyLevel();
+
+    if (!showing && window.isVisible()) {
+      onShown(window.getBounds(), "restored");
+    }
+  });
+
   window.on("close", (event) => {
     if (!closable) {
       event.preventDefault();
@@ -261,9 +306,15 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
       window.focus();
     },
-    bounds: () => (window.isVisible() ? window.getBounds() : null),
-    isFocused: () => window.isVisible() && window.isFocused(),
-    isVisible: () => !window.isDestroyed() && window.isVisible(),
+    bounds: () => (shown() ? window.getBounds() : null),
+    isFocused: () => shown() && window.isFocused(),
+    isVisible: () => !window.isDestroyed() && shown(),
+    isMinimized: () => !window.isDestroyed() && window.isMinimized(),
+    restore: () => {
+      if (!window.isDestroyed() && window.isMinimized()) {
+        window.restore();
+      }
+    },
     load: async () => {
       await window.loadURL(options.url);
     },
@@ -278,23 +329,31 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     },
     setFloatOnTop: (on) => {
       floating = on;
-      window.setAlwaysOnTop(on, "floating");
+
+      if (on) {
+        raise();
+      } else {
+        window.setAlwaysOnTop(false);
+      }
     },
     raiseForPrompt: (on) => {
       if (window.isDestroyed()) {
         return;
       }
 
-      // One level above the drawing window, which floats one above the shelf.
-      if (on) {
-        window.setAlwaysOnTop(true, "floating", 2);
-      } else {
-        window.setAlwaysOnTop(floating, "floating");
-      }
+      prompting = on;
+      applyLevel();
     },
     show: (target) => {
       if (window.isDestroyed()) {
         return;
+      }
+
+      // A shortcut or the tray brings a minimized shelf back where it opens.
+      if (window.isMinimized()) {
+        showing = true;
+        window.restore();
+        showing = false;
       }
 
       place(held ? heldPlace() : placement(target));
@@ -305,7 +364,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
       window.show();
       window.focus();
-      onShown(window.getBounds());
+      onShown(window.getBounds(), "opened");
     },
     isHeld: () => held,
     onHeldChanged: (listener) => {
@@ -314,7 +373,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     snapBack: (target) => {
       letGo();
 
-      if (!window.isDestroyed() && window.isVisible()) {
+      if (!window.isDestroyed() && shown()) {
         place(placement(target));
       }
     },

@@ -3,7 +3,7 @@ import type { DetailField, ShelfCommand } from "@shared/contracts";
 import { parseSearch } from "@shared/due";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
 import { itemMenu, pickedMenu, shelfMenu } from "@shared/menus";
-import type { MenuChoice, MenuEntry } from "@shared/menus";
+import type { MenuChoice, MenuEntry, ShelfMenuState } from "@shared/menus";
 import { groupItems, isArchived } from "@shared/shelf";
 import type { ItemId, ShelfDoc, ShelfItem } from "@shared/shelf";
 
@@ -58,11 +58,8 @@ export interface PaletteContext {
   readonly selected: ShelfItem | null;
   /** Items picked together; with several, the palette acts on them instead. */
   readonly picked: readonly ShelfItem[];
-  /** Where there is no menu bar, the shelf's menu holds Float on Top and the tutorial. */
-  readonly windowMenu: {
-    readonly floatOnTop: boolean;
-    readonly feedbackCount?: number;
-  } | null;
+  /** What the shelf's ⋯ shows, which the palette lists too. */
+  readonly menuState: ShelfMenuState;
   /** The user dragged the shelf, so Snap Back Beside Window is on offer. */
   readonly heldInPlace?: boolean;
   readonly editors: readonly CodeEditor[];
@@ -75,7 +72,12 @@ export interface PaletteContext {
   readonly details: ShelfItem | null;
 }
 
-/** A menu's entries as palette actions: a submenu's entries carry its label, as "Move to Later". */
+/**
+ * A menu's entries as palette actions: a submenu's entries carry its label,
+ * as "Move to Later", unless they already start with it, as Copy's "Copy with Link".
+ * A section's name never counts, so "Move to Later" and a section of that
+ * name stay apart as "Move to Later" and "Move to Move to Later".
+ */
 const fromMenu = (
   entries: readonly MenuEntry[],
   prefix: string,
@@ -90,11 +92,18 @@ const fromMenu = (
       return [];
     }
 
-    const label = `${prefix}${entry.label}`;
+    const named =
+      entry.choice.kind === "moveTo" || entry.choice.kind === "moveMany";
+
+    const label =
+      !named && entry.label.startsWith(prefix.trim())
+        ? entry.label
+        : `${prefix}${entry.label}`;
 
     return [
       {
-        accelerator: entry.accelerator ?? null,
+        // The palette runs nothing from a key, so a list key such as Space shows like the rest.
+        accelerator: entry.accelerator ?? entry.hint ?? null,
         destructive: entry.destructive === true,
         key: `${scope}:${label}`,
         label,
@@ -209,8 +218,14 @@ const shelfExtras = (context: PaletteContext): readonly PaletteAction[] => {
 /** Choices the palette lists once, from its own rows, or never: itself. */
 const LISTED_ELSEWHERE = new Set<MenuChoice["kind"]>([
   "commandPalette",
+  "linkWindow",
   "newSection",
+  "newWindowLink",
 ]);
+
+/** Whether a menu's action is one the palette lists from its own rows instead. */
+const listedElsewhere = (action: PaletteAction): boolean =>
+  action.run.kind === "menu" && LISTED_ELSEWHERE.has(action.run.choice.kind);
 
 /** The actions for the item whose details show, else for the picked items when several are picked, else for the one item in hand; null with none. */
 const targetGroup = (context: PaletteContext): PaletteGroup | null => {
@@ -240,7 +255,12 @@ const targetGroup = (context: PaletteContext): PaletteGroup | null => {
   );
 
   return {
-    actions: [...fromMenu(menu, "", "item"), ...itemExtras(keys, item.id)],
+    actions: [
+      ...fromMenu(menu, "", "item").filter(
+        (action) => !listedElsewhere(action)
+      ),
+      ...itemExtras(keys, item.id),
+    ],
     heading: "Selected Item",
   };
 };
@@ -254,14 +274,10 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
   const shelf = [
     ...shelfExtras(context),
     ...fromMenu(
-      shelfMenu(context.windowMenu, context.keys, context.heldInPlace),
+      shelfMenu(context.menuState, context.keys, context.heldInPlace),
       "",
       "shelf"
-    ).filter(
-      (action) =>
-        action.run.kind !== "menu" ||
-        !LISTED_ELSEWHERE.has(action.run.choice.kind)
-    ),
+    ).filter((action) => !listedElsewhere(action)),
   ];
 
   return {

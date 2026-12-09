@@ -5,12 +5,20 @@
  * Every function returns new marks and leaves the old ones as they were, so
  * the editor can make each edit one step of the history.
  */
+import type { TextSizeKey } from "@shared/drawing-keys";
+import { SIZE_MAX } from "@shared/drawing-scene";
+
+import type { CutGesture } from "./eraser";
 import {
+  apart,
   arrowhead,
+  inkBounds,
   isVisible,
   markBounds,
+  SIZES,
   sketchBounds,
   STROKE_WIDTH,
+  STROKES,
   TEXT_SIZE,
 } from "./sketch";
 import type {
@@ -19,10 +27,13 @@ import type {
   Mark,
   MeasureText,
   PenMark,
+  PinMark,
   Point,
   SegmentMark,
+  Size,
   Stroke,
   TextMark,
+  Tool,
 } from "./sketch";
 
 /** The marks picked, by their place among the marks; pins included. */
@@ -50,7 +61,7 @@ export interface Area {
 const clamp = (value: number, low: number, high: number): number =>
   Math.min(Math.max(value, low), high);
 
-const distanceToSegment = (point: Point, a: Point, b: Point): number => {
+export const distanceToSegment = (point: Point, a: Point, b: Point): number => {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;
@@ -67,22 +78,109 @@ const distanceToSegment = (point: Point, a: Point, b: Point): number => {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 };
 
-const distanceToPath = (point: Point, path: readonly Point[]): number => {
+/** Which side of the line through `a` and `b` a point lies: positive one way, negative the other, 0 on it. */
+const side = (a: Point, b: Point, point: Point): number =>
+  (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+
+/** Whether two segments cross, each one's ends on opposite sides of the other. */
+const crosses = (a: Probe, b: Probe): boolean =>
+  side(b.from, b.to, a.from) * side(b.from, b.to, a.to) < 0 &&
+  side(a.from, a.to, b.from) * side(a.from, a.to, b.to) < 0;
+
+/** How near two segments come: 0 when they cross. */
+export const distanceBetween = (a: Probe, b: Probe): number =>
+  crosses(a, b)
+    ? 0
+    : Math.min(
+        distanceToSegment(a.from, b.from, b.to),
+        distanceToSegment(a.to, b.from, b.to),
+        distanceToSegment(b.from, a.from, a.to),
+        distanceToSegment(b.to, a.from, a.to)
+      );
+
+/** How near the probe comes to a path: a lone point (a pen's dot) by its distance to the probe. */
+const distanceToPath = (probe: Probe, path: readonly Point[]): number => {
   const [first, ...rest] = path;
 
   if (first === undefined) {
     return Number.POSITIVE_INFINITY;
   }
 
-  let nearest = Math.hypot(point.x - first.x, point.y - first.y);
+  let nearest = distanceToSegment(first, probe.from, probe.to);
   let previous = first;
 
+  // A click tests one point, which is one distance for each stretch of the path.
+  const point =
+    probe.from.x === probe.to.x && probe.from.y === probe.to.y
+      ? probe.from
+      : null;
+
   for (const next of rest) {
-    nearest = Math.min(nearest, distanceToSegment(point, previous, next));
+    nearest = Math.min(
+      nearest,
+      point === null
+        ? distanceBetween(probe, { from: previous, to: next })
+        : distanceToSegment(point, previous, next)
+    );
     previous = next;
   }
 
   return nearest;
+};
+
+/**
+ * Where the pointer tests for marks: a point, as a click, or the stretch of
+ * its path between two samples, so a fast drag still meets a thin line it
+ * crossed between them.
+ */
+export interface Probe {
+  readonly from: Point;
+  readonly to: Point;
+}
+
+const pointProbe = (point: Point): Probe => ({ from: point, to: point });
+
+/** The part of a stretch that lies in a box, its edges included; null when none of it does. */
+export const clipProbe = (probe: Probe, box: Bounds): Probe | null => {
+  const dx = probe.to.x - probe.from.x;
+  const dy = probe.to.y - probe.from.y;
+  // The stretch from `enter` to `leave` of its length is inside, as far as the sides looked at so far go.
+  let enter = 0;
+  let leave = 1;
+
+  for (const [start, step, low, high] of [
+    [probe.from.x, dx, box.x, box.x + box.width],
+    [probe.from.y, dy, box.y, box.y + box.height],
+  ] as const) {
+    if (step === 0) {
+      if (start < low || start > high) {
+        return null;
+      }
+    } else {
+      enter = Math.max(
+        enter,
+        Math.min((low - start) / step, (high - start) / step)
+      );
+      leave = Math.min(
+        leave,
+        Math.max((low - start) / step, (high - start) / step)
+      );
+    }
+  }
+
+  if (enter > leave) {
+    return null;
+  }
+
+  const at = (t: number): Point => ({
+    x: probe.from.x + dx * t,
+    y: probe.from.y + dy * t,
+  });
+
+  return {
+    from: enter === 0 ? probe.from : at(enter),
+    to: leave === 1 ? probe.to : at(leave),
+  };
 };
 
 /** The box two corners span, whichever way they were dragged. */
@@ -105,7 +203,7 @@ const within = (inner: Bounds, outer: Bounds): boolean =>
   inner.x + inner.width <= outer.x + outer.width &&
   inner.y + inner.height <= outer.y + outer.height;
 
-const grow = (box: Bounds, by: number): Bounds => ({
+export const grow = (box: Bounds, by: number): Bounds => ({
   height: box.height + 2 * by,
   width: box.width + 2 * by,
   x: box.x - by,
@@ -170,26 +268,45 @@ const inkPaths = (
 
 const touches = (
   mark: Mark,
-  point: Point,
+  probe: Probe,
   reach: Reach,
   measure: MeasureText
 ): boolean => {
   if (mark.kind === "pin") {
-    return (
-      Math.hypot(point.x - mark.at.x, point.y - (mark.at.y + reach.pinHeadY)) <=
-      reach.pinRadius
-    );
+    const head = { x: mark.at.x, y: mark.at.y + reach.pinHeadY };
+
+    return distanceToSegment(head, probe.from, probe.to) <= reach.pinRadius;
   }
 
   if (mark.kind === "text") {
     const box = markBounds(mark, measure);
 
-    return box !== null && contains(grow(box, reach.tolerance), point);
+    if (box === null) {
+      return false;
+    }
+
+    // Inside the box, or crossing into it.
+    const around = grow(box, reach.tolerance);
+
+    return (
+      contains(around, probe.from) ||
+      distanceToPath(probe, boxOutline(around)) === 0
+    );
+  }
+
+  const box = inkBounds(mark);
+
+  // Most marks are nowhere near the pointer: their boxes say so without a look at their points.
+  if (
+    box === null ||
+    apart(grow(box, reach.tolerance), boxBetween(probe.from, probe.to))
+  ) {
+    return false;
   }
 
   const near = mark.width / 2 + reach.tolerance;
 
-  return inkPaths(mark).some((path) => distanceToPath(point, path) <= near);
+  return inkPaths(mark).some((path) => distanceToPath(probe, path) <= near);
 };
 
 /**
@@ -210,7 +327,9 @@ export const markAt = (
     order.find((index) => {
       const mark = marks[index];
 
-      return mark?.kind === "pin" && touches(mark, point, reach, measure);
+      return (
+        mark?.kind === "pin" && touches(mark, pointProbe(point), reach, measure)
+      );
     }) ??
     order.find((index) => {
       const mark = marks[index];
@@ -218,12 +337,21 @@ export const markAt = (
       return (
         mark !== undefined &&
         mark.kind !== "pin" &&
-        touches(mark, point, reach, measure)
+        touches(mark, pointProbe(point), reach, measure)
       );
     });
 
   return hit ?? null;
 };
+
+/** Every mark the probe passes within reach of, as Select would pick it there: what the Eraser takes on its way. */
+export const marksAlong = (
+  marks: readonly Mark[],
+  probe: Probe,
+  reach: Reach,
+  measure: MeasureText
+): readonly Mark[] =>
+  marks.filter((mark) => touches(mark, probe, reach, measure));
 
 /** The marks a marquee holds entirely; a pin counts when its tip is inside. */
 export const marksWithin = (
@@ -276,89 +404,349 @@ export const onlySelected = (selection: Selection): number | null => {
 
 // Handles
 
+/** Every mark Select can resize; pins only move. */
+export type ResizableMark = Exclude<Mark, PinMark>;
+
 /**
- * A grip on the one selected shape: a line's or an arrow's end, or a box's
- * or an ellipse's side or corner, -1 for the left or top edge, 1 for the
- * right or bottom, 0 for neither.
+ * A grip on the one selected mark: a line's or an arrow's end, or a side or
+ * corner of the box around any other mark, -1 for the left or top edge, 1
+ * for the right or bottom, 0 for neither.
  */
 export type Handle =
   | { readonly kind: "end"; readonly end: "from" | "to" }
   | { readonly kind: "side"; readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 };
+
+type Side = -1 | 0 | 1;
 
 export interface PlacedHandle {
   readonly handle: Handle;
   readonly at: Point;
 }
 
-const SIDES: readonly (readonly [-1 | 0 | 1, -1 | 0 | 1])[] = [
+/** Where handles sit and how far they reach, in drawing units: `padding` off the mark's box, grabbed within `reach` of their middle each way. */
+export interface Grips {
+  readonly padding: number;
+  readonly reach: number;
+}
+
+const CORNERS: readonly (readonly [Side, Side])[] = [
   [-1, -1],
   [1, -1],
   [1, 1],
   [-1, 1],
+];
+
+const SIDES: readonly (readonly [Side, Side])[] = [
+  ...CORNERS,
   [0, -1],
   [1, 0],
   [0, 1],
   [-1, 0],
 ];
 
-/** Where a mark's handles are, corners before sides; `padding` keeps a box's off its outline. None for pens, text and pins. */
-export const handlesOf = (
-  mark: Mark,
-  padding: number
-): readonly PlacedHandle[] => {
-  if (mark.kind === "line" || mark.kind === "arrow") {
-    return [
-      { at: mark.from, handle: { end: "from", kind: "end" } },
-      { at: mark.to, handle: { end: "to", kind: "end" } },
-    ];
+/** The smallest text a corner drag leaves, in drawing units: still a few legible pixels at the fit. */
+export const MIN_TEXT_SIZE = 4;
+
+const pointsBox = (points: readonly Point[]): Bounds | null => {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+
+  return points.length === 0
+    ? null
+    : boxBetween(
+        { x: Math.min(...xs), y: Math.min(...ys) },
+        { x: Math.max(...xs), y: Math.max(...ys) }
+      );
+};
+
+/** The box a mark's side and corner handles sit around: a shape's, a pen's points', or the text's. */
+const gripBox = (
+  mark: Exclude<ResizableMark, { kind: "line" | "arrow" }>,
+  measure: MeasureText
+): Bounds | null => {
+  if (mark.kind === "pen") {
+    return pointsBox(mark.points);
   }
 
-  if (mark.kind !== "rect" && mark.kind !== "ellipse") {
+  return mark.kind === "text"
+    ? markBounds(mark, measure)
+    : boxBetween(mark.from, mark.to);
+};
+
+/**
+ * Where a mark's handles are, corners first: a line's two ends, eight
+ * around a box, an ellipse or a pen stroke, and four corners around text,
+ * which only scales as a whole. A mark too small on screen for its handles
+ * to leave its middle free goes without those that would cover it, so a
+ * drag there still moves it: a line shorter than two handles' reach has no
+ * ends, and a box that narrow (or flat, as a pen dot) no handles that would
+ * stretch it that way.
+ */
+export const handlesOf = (
+  mark: ResizableMark,
+  grips: Grips,
+  measure: MeasureText
+): readonly PlacedHandle[] => {
+  if (mark.kind === "line" || mark.kind === "arrow") {
+    const span = Math.max(
+      Math.abs(mark.to.x - mark.from.x),
+      Math.abs(mark.to.y - mark.from.y)
+    );
+
+    return span <= 2 * grips.reach
+      ? []
+      : [
+          { at: mark.from, handle: { end: "from", kind: "end" } },
+          { at: mark.to, handle: { end: "to", kind: "end" } },
+        ];
+  }
+
+  const box = gripBox(mark, measure);
+
+  if (box === null) {
     return [];
   }
 
-  const box = grow(boxBetween(mark.from, mark.to), padding);
+  // A side's handle reaches `reach - padding` into the box: one this short is covered across.
+  const tooSmall = (length: number): boolean =>
+    length === 0 || length <= 2 * (grips.reach - grips.padding);
 
-  return SIDES.map(([x, y]) => ({
-    at: {
-      x: box.x + ((x + 1) / 2) * box.width,
-      y: box.y + ((y + 1) / 2) * box.height,
-    },
-    handle: { kind: "side", x, y },
-  }));
+  const around = grow(box, grips.padding);
+
+  return (mark.kind === "text" ? CORNERS : SIDES)
+    .filter(
+      ([x, y]) =>
+        (x === 0 || !tooSmall(box.width)) && (y === 0 || !tooSmall(box.height))
+    )
+    .map(([x, y]) => ({
+      at: {
+        x: around.x + ((x + 1) / 2) * around.width,
+        y: around.y + ((y + 1) / 2) * around.height,
+      },
+      handle: { kind: "side", x, y },
+    }));
 };
 
-/** The handle whose square, `reach` from its middle each way, holds a point; corners win over the sides beside them. */
+/** The handle nearest a point among those whose square, `reach` from its middle each way, holds it. */
 export const handleAt = (
-  mark: Mark,
+  mark: ResizableMark,
   point: Point,
-  reach: number,
-  padding: number
-): Handle | null =>
-  handlesOf(mark, padding).find(
-    ({ at }) =>
-      Math.abs(point.x - at.x) <= reach && Math.abs(point.y - at.y) <= reach
-  )?.handle ?? null;
+  grips: Grips,
+  measure: MeasureText
+): Handle | null => {
+  let nearest: { readonly handle: Handle; readonly distance: number } | null =
+    null;
 
-/** A shape with one handle dragged `by`: a line's end moves, or a box's sides follow. */
-export const resize = (
-  mark: SegmentMark,
-  handle: Handle,
-  by: Point
-): SegmentMark => {
-  if (handle.kind === "end") {
-    const end = mark[handle.end];
+  for (const { at, handle } of handlesOf(mark, grips, measure)) {
+    const dx = Math.abs(point.x - at.x);
+    const dy = Math.abs(point.y - at.y);
+    const distance = Math.hypot(dx, dy);
 
-    return { ...mark, [handle.end]: { x: end.x + by.x, y: end.y + by.y } };
+    if (
+      dx <= grips.reach &&
+      dy <= grips.reach &&
+      (nearest === null || distance < nearest.distance)
+    ) {
+      nearest = { distance, handle };
+    }
   }
 
-  const box = boxBetween(mark.from, mark.to);
-  const left = box.x + (handle.x === -1 ? by.x : 0);
-  const top = box.y + (handle.y === -1 ? by.y : 0);
-  const right = box.x + box.width + (handle.x === 1 ? by.x : 0);
-  const bottom = box.y + box.height + (handle.y === 1 ? by.y : 0);
+  return nearest?.handle ?? null;
+};
 
-  return { ...mark, from: { x: left, y: top }, to: { x: right, y: bottom } };
+/** Where a box's left, top, right and bottom edges went; dragged past each other, left is right of right. */
+interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * A box with one handle dragged `by`: a side moves one edge, a corner two.
+ * With `keepAspect`, a corner scales the box from the opposite one, by how
+ * far it went along the box's diagonal.
+ */
+const dragEdges = (
+  box: Bounds,
+  handle: { readonly x: Side; readonly y: Side },
+  by: Point,
+  keepAspect: boolean
+): Edges => {
+  const edges = {
+    bottom: box.y + box.height,
+    left: box.x,
+    right: box.x + box.width,
+    top: box.y,
+  };
+
+  if (!keepAspect || handle.x === 0 || handle.y === 0) {
+    return {
+      bottom: edges.bottom + (handle.y === 1 ? by.y : 0),
+      left: edges.left + (handle.x === -1 ? by.x : 0),
+      right: edges.right + (handle.x === 1 ? by.x : 0),
+      top: edges.top + (handle.y === -1 ? by.y : 0),
+    };
+  }
+
+  // From the opposite corner to the one dragged.
+  const span = { x: handle.x * box.width, y: handle.y * box.height };
+  const length = span.x * span.x + span.y * span.y;
+
+  const scale = length === 0 ? 1 : 1 + (by.x * span.x + by.y * span.y) / length;
+
+  return {
+    bottom: handle.y === 1 ? edges.top + scale * box.height : edges.bottom,
+    left: handle.x === -1 ? edges.right - scale * box.width : edges.left,
+    right: handle.x === 1 ? edges.left + scale * box.width : edges.right,
+    top: handle.y === -1 ? edges.bottom - scale * box.height : edges.top,
+  };
+};
+
+/** A coordinate from one span to another, edge to edge; a span with no length, or one that did not move, keeps it exactly where it is. */
+const remap = (
+  value: number,
+  from: number,
+  length: number,
+  to: number,
+  toEnd: number
+): number =>
+  length === 0 || (to === from && toEnd === from + length)
+    ? value
+    : to + ((value - from) / length) * (toEnd - to);
+
+/** A pen stroke stretched or squashed to the edges, its points with it; dragged past the opposite edge, it flips. */
+const resizePen = (mark: PenMark, box: Bounds, edges: Edges): PenMark => ({
+  ...mark,
+  points: mark.points.map((point) => ({
+    x: remap(point.x, box.x, box.width, edges.left, edges.right),
+    y: remap(point.y, box.y, box.height, edges.top, edges.bottom),
+  })),
+});
+
+/** Text scaled from the corner opposite the handle: its size follows the box's height; dragged past that corner, it moves to the other side of it. */
+const resizeText = (
+  mark: TextMark,
+  box: Bounds,
+  handle: { readonly x: Side; readonly y: Side },
+  edges: Edges,
+  measure: MeasureText
+): TextMark => {
+  const scale = box.height === 0 ? 1 : (edges.bottom - edges.top) / box.height;
+
+  // Text already smaller than the floor (a capped save shrank it) never grows by being shrunk.
+  const size = clamp(
+    Math.abs(scale) * mark.size,
+    Math.min(MIN_TEXT_SIZE, mark.size),
+    SIZE_MAX
+  );
+
+  const resized = markBounds({ ...mark, size }, measure) ?? box;
+  // Which way the dragged corner now lies from the opposite one.
+  const towardX = Math.sign(scale) * handle.x;
+  const towardY = Math.sign(scale) * handle.y;
+
+  const anchor = {
+    x: handle.x === 1 ? box.x : box.x + box.width,
+    y: handle.y === 1 ? box.y : box.y + box.height,
+  };
+
+  return {
+    ...mark,
+    at: {
+      x: towardX === 1 ? anchor.x : anchor.x - resized.width,
+      y: towardY === 1 ? anchor.y : anchor.y - resized.height,
+    },
+    size,
+  };
+};
+
+const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
+
+/** Whether a resize left a mark where and as large as it was. */
+const unresized = (mark: ResizableMark, next: ResizableMark): boolean => {
+  if (mark.kind === "pen" && next.kind === "pen") {
+    return mark.points.every((point, index) => {
+      const moved = next.points[index];
+
+      return moved !== undefined && samePoint(point, moved);
+    });
+  }
+
+  if (mark.kind === "text" && next.kind === "text") {
+    return mark.size === next.size && samePoint(mark.at, next.at);
+  }
+
+  return (
+    mark.kind !== "pen" &&
+    mark.kind !== "text" &&
+    next.kind !== "pen" &&
+    next.kind !== "text" &&
+    samePoint(mark.from, next.from) &&
+    samePoint(mark.to, next.to)
+  );
+};
+
+const resizedMark = (
+  mark: ResizableMark,
+  handle: Handle,
+  by: Point,
+  measure: MeasureText,
+  keepAspect: boolean
+): ResizableMark => {
+  if (mark.kind === "line" || mark.kind === "arrow") {
+    if (handle.kind !== "end") {
+      return mark;
+    }
+
+    const end = mark[handle.end];
+    const moved = { x: end.x + by.x, y: end.y + by.y };
+    const other = mark[handle.end === "from" ? "to" : "from"];
+
+    // An end dropped on the other would leave nothing to see or grab.
+    return samePoint(moved, other) ? mark : { ...mark, [handle.end]: moved };
+  }
+
+  const box = gripBox(mark, measure);
+
+  if (handle.kind === "end" || box === null) {
+    return mark;
+  }
+
+  const edges = dragEdges(box, handle, by, keepAspect || mark.kind === "text");
+
+  if (mark.kind === "pen") {
+    return resizePen(mark, box, edges);
+  }
+
+  if (mark.kind === "text") {
+    return resizeText(mark, box, handle, edges, measure);
+  }
+
+  return {
+    ...mark,
+    from: { x: edges.left, y: edges.top },
+    to: { x: edges.right, y: edges.bottom },
+  };
+};
+
+/**
+ * A mark with one handle dragged `by`: a line's end moves; a box's or a
+ * pen stroke's sides follow, its stroke as wide as it was; text scales
+ * from its opposite corner. `keepAspect` (Shift) keeps a box's or a pen's
+ * proportions on a corner. The same mark when the drag changes nothing, as
+ * text already at its smallest, so no step is made.
+ */
+export const resize = (
+  mark: ResizableMark,
+  handle: Handle,
+  by: Point,
+  measure: MeasureText,
+  keepAspect = false
+): ResizableMark => {
+  const next = resizedMark(mark, handle, by, measure, keepAspect);
+
+  return unresized(mark, next) ? mark : next;
 };
 
 // Edits
@@ -457,17 +845,61 @@ export const duplicateMarks = (
   };
 };
 
-/** What restyling sets: an ink, a stroke, or both. */
+/** How much ⌘⇧> grows text and ⌘⇧< shrinks it: 10%, by a factor one undoes the other. */
+export const TEXT_STEP = 1.1;
+
+/** A text size a step larger or smaller, kept within what a corner drag keeps: text already under MIN_TEXT_SIZE never grows by being shrunk. */
+export const steppedTextSize = (size: number, key: TextSizeKey): number =>
+  clamp(
+    key === "grow" ? size * TEXT_STEP : size / TEXT_STEP,
+    Math.min(MIN_TEXT_SIZE, size),
+    SIZE_MAX
+  );
+
+/**
+ * ⌘⇧> and ⌘⇧<: each selected text a step larger or smaller about its
+ * top-left, where its words start. The same marks come back when no text is
+ * selected or none can change, so no step is made.
+ */
+export const stepTextSize = (
+  marks: readonly Mark[],
+  selection: Selection,
+  key: TextSizeKey
+): readonly Mark[] => {
+  let changed = false;
+
+  const next = marks.map((mark, index) => {
+    if (!selection.has(index) || mark.kind !== "text") {
+      return mark;
+    }
+
+    const size = steppedTextSize(mark.size, key);
+
+    if (size === mark.size) {
+      return mark;
+    }
+
+    changed = true;
+
+    return { ...mark, size };
+  });
+
+  return changed ? next : marks;
+};
+
+/** What restyling sets: an ink, a stroke width for lines and shapes, a size for text, or several. */
 export interface Style {
   readonly color?: Ink;
   readonly stroke?: Stroke;
+  readonly size?: Size;
 }
 
 /**
- * The selected marks in another ink or stroke. Widths and text sizes are in
- * drawing units, so `scale` (screen pixels per unit) makes them the size a
- * new mark gets. Pins keep their own look. The same marks come back when
- * nothing changes, so a click on the current ink makes no step.
+ * The selected marks in another ink, stroke or size: a stroke restyles only
+ * lines, pen strokes and shapes, a size only text. Widths and text sizes
+ * are in drawing units, so `scale` (screen pixels per unit) makes them the
+ * size a new mark gets. Pins keep their own look. The same marks come back
+ * when nothing changes, so a click on the current ink makes no step.
  */
 export const restyle = (
   marks: readonly Mark[],
@@ -490,9 +922,9 @@ export const restyle = (
             ...mark,
             color,
             size:
-              style.stroke === undefined
+              style.size === undefined
                 ? mark.size
-                : TEXT_SIZE[style.stroke] / scale,
+                : TEXT_SIZE[style.size] / scale,
           }
         : {
             ...mark,
@@ -523,24 +955,54 @@ export const restyle = (
   return changed ? next : marks;
 };
 
-/** Thick or thin, as a mark shows at `scale`: nearer the thick width or size than the thin one. */
-const strokeOf = (
-  mark: Exclude<Mark, { kind: "pin" }>,
-  scale: number
-): Stroke => {
-  const [shown, sizes] =
-    mark.kind === "text"
-      ? [mark.size * scale, TEXT_SIZE]
-      : [mark.width * scale, STROKE_WIDTH];
+/**
+ * How far a mark's width or text size may be from a preset's and still be
+ * it: 1%, for rounding, well inside the 10% a step key makes.
+ */
+const PRESET_MATCH = 0.01;
 
-  return shown * 2 > sizes.thick + sizes.thin ? "thick" : "thin";
+/** The preset a width or text size, in screen pixels at the base view, was drawn or restyled in; null when it is in between, as after a corner drag or a step key. */
+const presetOf = <T extends string>(
+  shown: number,
+  presets: readonly T[],
+  pixels: Readonly<Record<T, number>>
+): T | null =>
+  presets.find(
+    (each) => Math.abs(shown - pixels[each]) <= pixels[each] * PRESET_MATCH
+  ) ?? null;
+
+/** A picker the toolbar shows, and the preset it shows as chosen. */
+export interface Shown<T> {
+  /** The preset every mark it restyles is in; null when they differ or any is in between. */
+  readonly value: T | null;
+}
+
+/** The one preset all of `presets` share, or none; no picker when there are no marks it restyles. */
+const sharedPreset = <T>(presets: readonly (T | null)[]): Shown<T> | null => {
+  if (presets.length === 0) {
+    return null;
+  }
+
+  const [first = null] = presets;
+
+  return { value: presets.every((each) => each === first) ? first : null };
 };
 
-/** The ink and stroke the marks share, for the toolbar to show; null where they differ, or when there are none to show. */
-export const sharedStyle = (
+/** What the toolbar shows: the ink, and the stroke and text size pickers, each null when it is hidden. */
+export interface ShownStyle {
+  /** The ink the marks share; null when they differ. */
+  readonly color: Ink | null;
+  /** The stroke width picker, for lines, pen strokes and shapes. */
+  readonly stroke: Shown<Stroke> | null;
+  /** The text size picker, for text. */
+  readonly size: Shown<Size> | null;
+}
+
+/** The ink and presets the marks share, with a picker for each kind among them; null when there are none to show. */
+const sharedStyle = (
   marks: readonly Mark[],
   scale: number
-): { readonly color: Ink | null; readonly stroke: Stroke | null } | null => {
+): ShownStyle | null => {
   const styled = marks.filter((mark) => mark.kind !== "pin");
   const [first] = styled;
 
@@ -552,13 +1014,29 @@ export const sharedStyle = (
     color: styled.every((mark) => mark.color === first.color)
       ? first.color
       : null,
-    stroke: styled.every(
-      (mark) => strokeOf(mark, scale) === strokeOf(first, scale)
-    )
-      ? strokeOf(first, scale)
-      : null,
+    size: sharedPreset(
+      styled.flatMap((mark) =>
+        mark.kind === "text"
+          ? [presetOf(mark.size * scale, SIZES, TEXT_SIZE)]
+          : []
+      )
+    ),
+    stroke: sharedPreset(
+      styled.flatMap((mark) =>
+        mark.kind === "text"
+          ? []
+          : [presetOf(mark.width * scale, STROKES, STROKE_WIDTH)]
+      )
+    ),
   };
 };
+
+/** The ink, stroke and text size the next mark gets. */
+export interface NextStyle {
+  readonly color: Ink;
+  readonly stroke: Stroke;
+  readonly size: Size;
+}
 
 // Text
 
@@ -592,20 +1070,33 @@ export const draftEdit = (draft: TextDraft): TextEdit => {
   return { index: draft.index, mark: isVisible(mark) ? mark : null };
 };
 
-/** The ink and stroke the toolbar shows: those of the words being typed, or of what is selected, or else the next mark's. */
+/**
+ * What the toolbar shows: the words being typed, or else what is selected,
+ * with a stroke picker when it holds a line or shape and a text size picker
+ * when it holds text, both for a mix. With neither, the next mark's, for
+ * the tool: the text size for Text, the stroke width for every other tool,
+ * Select and Pin too, so the toolbar keeps one picker and never shifts.
+ */
 export const shownStyle = (
   marks: readonly Mark[],
   selection: Selection,
   text: TextDraft | null,
   scale: number,
-  next: { readonly color: Ink; readonly stroke: Stroke }
-): { readonly color: Ink | null; readonly stroke: Stroke | null } => {
+  tool: Tool,
+  next: NextStyle
+): ShownStyle => {
   const styled =
     text === null
       ? marks.filter((_, index) => selection.has(index))
       : [draftMark(text)];
 
-  return sharedStyle(styled, scale) ?? next;
+  return (
+    sharedStyle(styled, scale) ?? {
+      color: next.color,
+      size: tool === "text" ? { value: next.size } : null,
+      stroke: tool === "text" ? null : { value: next.stroke },
+    }
+  );
 };
 
 /** The marks with the words in: added, put in place of the edited mark, or, left blank, the edited mark taken out. */
@@ -650,7 +1141,8 @@ export type DragMark = PenMark | SegmentMark;
  * becomes one step of the history when it is let go.
  */
 export type Gesture =
-  | { readonly kind: "draw"; readonly mark: DragMark }
+  /** `scale`: screen pixels per drawing unit as it was drawn, so a click draws nothing however far it is zoomed. */
+  | { readonly kind: "draw"; readonly mark: DragMark; readonly scale: number }
   /** Drags the selection; let go without moving, the selection narrows to `narrow`, the mark clicked in it. */
   | {
       readonly kind: "move";
@@ -664,6 +1156,8 @@ export type Gesture =
       readonly handle: Handle;
       readonly from: Point;
       readonly to: Point;
+      /** Shift is held: a corner keeps the shape's proportions. */
+      readonly keepAspect: boolean;
     }
   /** Picks what it spans, added to `base` (the selection when Shift began it). */
   | {
@@ -671,7 +1165,97 @@ export type Gesture =
       readonly from: Point;
       readonly to: Point;
       readonly base: Selection;
-    };
+    }
+  | EraseGesture
+  | CutGesture;
+
+/**
+ * The Eraser held down: the marks it has passed over show faded, and go
+ * when it is let go, as one step. They are held as themselves, not by
+ * place, so an Undo under the drag never takes others instead.
+ */
+export interface EraseGesture {
+  readonly kind: "erase";
+  /** Where the pointer last was, so the next sample tests the path from there. */
+  readonly at: Point;
+  readonly erased: ReadonlySet<Mark>;
+  /** While it is still a click: how far from `at`, where it was pressed, the pointer may stray and stay one, in drawing units. Null once it drags. */
+  readonly slack: number | null;
+}
+
+/** The Eraser pressed at a point: a click takes only the topmost mark there, as Select would pick it, until the pointer has gone `slack` from it. */
+export const startErase = (
+  marks: readonly Mark[],
+  point: Point,
+  slack: number,
+  reach: Reach,
+  measure: MeasureText
+): EraseGesture => {
+  const hit = markAt(marks, point, reach, measure);
+  const mark = hit === null ? undefined : marks[hit];
+
+  return {
+    at: point,
+    erased: new Set(mark === undefined ? [] : [mark]),
+    kind: "erase",
+    slack,
+  };
+};
+
+/**
+ * The Eraser dragged on through `points`: every mark the path passes, from
+ * one sample to the next, is taken too. A pointer that has not left where
+ * it was pressed is still a click, whatever else it reports, as a pen's
+ * pressure: it takes nothing more. Nor does the path outside `page`, the
+ * part of the drawing the page shows: a drag may leave the page, and what
+ * is past its edge is not seen.
+ */
+export const eraseAlong = (
+  marks: readonly Mark[],
+  gesture: EraseGesture,
+  points: readonly Point[],
+  page: Bounds,
+  reach: Reach,
+  measure: MeasureText
+): EraseGesture => {
+  const erased = new Set(gesture.erased);
+  let { slack } = gesture;
+  let from = gesture.at;
+
+  for (const to of points) {
+    if (slack !== null && Math.hypot(to.x - from.x, to.y - from.y) < slack) {
+      continue;
+    }
+
+    slack = null;
+
+    const shown = clipProbe({ from, to }, page);
+
+    for (const mark of shown === null
+      ? []
+      : marksAlong(marks, shown, reach, measure)) {
+      erased.add(mark);
+    }
+
+    from = to;
+  }
+
+  return { at: from, erased, kind: "erase", slack };
+};
+
+/** The marks without those erased, through the same removal as ⌫, so later pins move up a number; the same marks when none are among them. */
+const withoutErased = (
+  marks: readonly Mark[],
+  erased: ReadonlySet<Mark>
+): readonly Mark[] => {
+  const places = new Set(
+    [...marks.entries()].flatMap(([index, mark]) =>
+      erased.has(mark) ? [index] : []
+    )
+  );
+
+  return places.size === 0 ? marks : removeMarks(marks, places);
+};
 
 const offset = (gesture: {
   readonly from: Point;
@@ -688,14 +1272,27 @@ export const gestureMarks = (
   marks: readonly Mark[],
   selection: Selection,
   gesture: Gesture | null,
+  measure: MeasureText,
   area?: Area
 ): readonly Mark[] => {
-  if (gesture === null || gesture.kind === "marquee") {
+  // Pixel mode's cut shows live, from a working copy of the marks; an Undo under the drag drops it.
+  if (gesture?.kind === "cut") {
+    return gesture.base === marks ? gesture.marks : marks;
+  }
+
+  // What the Eraser passes over in Object mode shows faded, still there, until it is let go.
+  if (
+    gesture === null ||
+    gesture.kind === "marquee" ||
+    gesture.kind === "erase"
+  ) {
     return marks;
   }
 
   if (gesture.kind === "draw") {
-    return isVisible(gesture.mark) ? [...marks, gesture.mark] : marks;
+    return isVisible(gesture.mark, gesture.scale)
+      ? [...marks, gesture.mark]
+      : marks;
   }
 
   const by = offset(gesture);
@@ -710,12 +1307,13 @@ export const gestureMarks = (
 
   const mark = marks[gesture.index];
 
-  return mark === undefined ||
-    mark.kind === "pen" ||
-    mark.kind === "text" ||
-    mark.kind === "pin"
-    ? marks
-    : marks.with(gesture.index, resize(mark, gesture.handle, by));
+  if (mark === undefined || mark.kind === "pin") {
+    return marks;
+  }
+
+  const resized = resize(mark, gesture.handle, by, measure, gesture.keepAspect);
+
+  return resized === mark ? marks : marks.with(gesture.index, resized);
 };
 
 /** The selection as the gesture shows it: a marquee picks what it spans. */
@@ -746,13 +1344,21 @@ export const releaseGesture = (
   measure: MeasureText,
   area?: Area
 ): Edited => {
-  const next = gestureMarks(marks, selection, gesture, area);
+  const next = gestureMarks(marks, selection, gesture, measure, area);
 
   if (gesture.kind === "marquee") {
     return {
       marks,
       selection: gestureSelection(marks, selection, gesture, measure),
     };
+  }
+
+  if (gesture.kind === "erase") {
+    return { marks: withoutErased(marks, gesture.erased), selection: NOTHING };
+  }
+
+  if (gesture.kind === "cut") {
+    return { marks: next, selection: NOTHING };
   }
 
   // A shape drawn is selected, as in Excalidraw; a pen stroke is not, so the next one can follow.

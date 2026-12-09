@@ -26,6 +26,7 @@ const TAG_LABEL = "Choose this note’s section";
 export const DRAWING_TOOL_KEYS = {
   arrow: "A",
   ellipse: "O",
+  eraser: "E",
   line: "L",
   pen: "X",
   pin: "P",
@@ -191,6 +192,28 @@ export const shortcutSheet = (
           label: "Rectangle, ellipse",
         },
         { keys: [DRAWING_TOOL_KEYS.text], label: "Text" },
+        {
+          keys: [DRAWING_TOOL_KEYS.eraser],
+          label: "Eraser; again to switch Pixel and Object",
+        },
+        {
+          keys: [k("Shift+CommandOrControl+<"), k("Shift+CommandOrControl+>")],
+          label: "Shrink, grow the selected text",
+        },
+        {
+          keys: [mac ? "Space-drag" : "Space+drag", "Scroll"],
+          label: "Move around the page",
+        },
+        {
+          keys: ["Pinch", mac ? "⌘-scroll" : "Ctrl+scroll"],
+          label: "Zoom at the pointer",
+        },
+        {
+          keys: [k("CommandOrControl+Plus"), k("CommandOrControl+-")],
+          label: "Zoom in, out",
+        },
+        { keys: [k("CommandOrControl+0")], label: "Reset the zoom" },
+        { keys: [k("Shift+1")], label: "Zoom to fit everything drawn" },
         {
           keys: [k("CommandOrControl+Z"), mac ? "⇧⌘Z" : "Ctrl+Y"],
           label: "Undo, redo",

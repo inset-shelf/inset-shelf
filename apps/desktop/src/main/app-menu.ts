@@ -376,7 +376,14 @@ export const appMenuTemplate = (
         enabled: state.heldInPlace,
         label: "Snap Back Beside Window",
       },
-      ...(mac ? [SEPARATOR, { role: "front" } as const] : []),
+      ...(mac
+        ? [
+            SEPARATOR,
+            { role: "minimize" } as const,
+            SEPARATOR,
+            { role: "front" } as const,
+          ]
+        : []),
     ],
   },
   {

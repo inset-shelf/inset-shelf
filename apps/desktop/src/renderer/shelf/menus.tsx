@@ -53,6 +53,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
+import { checkboxAria } from "./menu-check";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -289,7 +290,7 @@ const ColorPage = ({
 };
 
 /**
- * A menu's entries. A group (the sections to move to) is one entry that
+ * A menu's entries. A group (Copy's formats, the sections to move to) is one entry that
  * turns the menu into its list, since a submenu has no room beside the shelf.
  */
 const Entries = ({
@@ -314,6 +315,8 @@ const Entries = ({
       case "group": {
         return (
           <DropdownMenuItem
+            // It opens a list of its own, which assistive technology announces as a submenu.
+            aria-haspopup="menu"
             // → opens it, as it would a submenu (MenuContent).
             data-menu-group={entry.label}
             key={entry.label}
@@ -343,11 +346,13 @@ const Entries = ({
       case "choice": {
         return (
           <DropdownMenuItem
+            {...checkboxAria(entry.checked)}
             disabled={!entry.enabled}
             key={entry.label}
             onSelect={() => {
               onChoose(entry.choice);
             }}
+            hint={entry.hint}
             shortcut={entry.accelerator}
             variant={entry.destructive === true ? "destructive" : "default"}
           >
@@ -397,6 +402,10 @@ const pageKey = (page: Page | null): string => {
 
   return page.kind === "group" ? page.group.label : "color";
 };
+
+/** Whether a key press holds ⌥, ⌃, ⌘ or ⇧. */
+const heldModifier = (event: KeyboardEvent): boolean =>
+  event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
 const inColorPage = (target: EventTarget): boolean =>
   target instanceof Element && target.closest("[data-color-page]") !== null;
@@ -456,7 +465,10 @@ const MenuContent = ({
       return;
     }
 
-    if (event.key === "ArrowLeft" && page !== null) {
+    // A chord with an arrow, such as a user's own Ctrl+→, is a shortcut, never a move between pages.
+    const bareArrow = !heldModifier(event);
+
+    if (event.key === "ArrowLeft" && bareArrow && page !== null) {
       event.preventDefault();
       event.stopPropagation();
       setPage(null);
@@ -473,6 +485,7 @@ const MenuContent = ({
 
     if (
       event.key === "ArrowRight" &&
+      bareArrow &&
       (page?.kind === "group" || highlighted !== undefined)
     ) {
       event.preventDefault();
@@ -642,9 +655,12 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** Without a menu bar, the shelf's own menu holds Float on Top and Help. */
-const windowMenu = (floatOnTop: boolean, feedbackCount: number) =>
-  isMac ? null : { feedbackCount, floatOnTop };
+/** The shelf's own menu holds Float on Top everywhere, and New Window Link, the tutorial and Send Feedback where there is no menu bar. */
+const shelfMenuState = (floatOnTop: boolean, feedbackCount: number) => ({
+  feedbackCount,
+  floatOnTop,
+  menuBar: isMac,
+});
 
 /** The entries for a target, or null once it is gone. */
 const entriesFor = (
@@ -658,7 +674,11 @@ const entriesFor = (
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop, feedbackCount), keys, heldInPlace);
+    return shelfMenu(
+      shelfMenuState(floatOnTop, feedbackCount),
+      keys,
+      heldInPlace
+    );
   }
 
   if (target.kind === "items") {
@@ -829,7 +849,7 @@ export const ShelfMenu = ({
       <MenuContent
         align="end"
         entries={shelfMenu(
-          windowMenu(floatOnTop, feedbackCount),
+          shelfMenuState(floatOnTop, feedbackCount),
           keys,
           heldInPlace
         )}

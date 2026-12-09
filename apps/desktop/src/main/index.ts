@@ -198,6 +198,7 @@ import {
   LOGIN_ITEM_QUESTION,
   offerLoginItemRepairOnce,
 } from "./login-item";
+import { isDrawingKey } from "./menu-keys";
 import {
   answerMenuKeys,
   createMenuOpenTracker,
@@ -306,6 +307,7 @@ import {
   hardenEveryWebContents,
   secureSession,
 } from "./window-security";
+import { bringLinkedWindowForward } from "./windows-window";
 
 const PRODUCT_NAME = "Inset Shelf";
 
@@ -565,12 +567,18 @@ const heldMenuTemplate = (
 /**
  * Reopens a linked window: its page in the browser, its file revealed in
  * Finder or Explorer (never opened, so a script or app document cannot run),
- * else its app brought forward. Every target was read by main when the
- * window was linked, never sent by a page, and is checked again here.
+ * else its app brought forward. On Windows a window that is still open is
+ * brought to the front first, and the app's file is shown, never run. Every
+ * target was read by main when the window was linked, never sent by a page,
+ * and is checked again here.
  */
-const reopenWindow = (window: WindowRef): void => {
+const reopenWindow = async (window: WindowRef): Promise<void> => {
+  if (!isMac && (await bringLinkedWindowForward(window))) {
+    return;
+  }
+
   if (window.url !== null && /^https?:\/\//u.test(window.url)) {
-    void shell.openExternal(window.url);
+    await shell.openExternal(window.url);
 
     return;
   }
@@ -780,7 +788,10 @@ const start = async (): Promise<void> => {
       const contents = window.webContents;
 
       answerMenuKeys({
-        held: () => menus.isOpen(contents),
+        // The drawing's own keys come first (no key reaches a window before the drawing's exists).
+        keeps: (input) =>
+          menus.isOpen(contents) ||
+          (contents === drawing.webContents && isDrawingKey(input)),
         menu: () => Menu.getApplicationMenu()?.items ?? [],
         onKey: (listener) => {
           contents.on("before-input-event", listener);
@@ -852,7 +863,7 @@ const start = async (): Promise<void> => {
     setTimer,
     status: {
       feedbackCount: feedback.pending().length,
-      floatOnTop: true,
+      floatOnTop: false,
       heldInPlace: shelfPlace.initial !== null,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
@@ -4138,13 +4149,21 @@ const start = async (): Promise<void> => {
     readonly id: ItemId;
     readonly windowId?: WindowRef["id"];
   }): void => {
-    const windows = controller.item(id)?.windows ?? [];
+    const windows = (controller.item(id)?.windows ?? []).filter(
+      (window) => windowId === undefined || window.id === windowId
+    );
 
-    for (const window of windows) {
-      if (windowId === undefined || window.id === windowId) {
-        reopenWindow(window);
+    // One after another, so each window comes forward in turn and the last stays in front.
+    void (async () => {
+      for (const window of windows) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- in order, on purpose
+          await reopenWindow(window);
+        } catch {
+          // A page or folder that didn't open leaves the rest to try.
+        }
       }
-    }
+    })();
   };
 
   const runNativeEdit = (
@@ -5551,9 +5570,11 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshAppMenu();
   });
-  // A click on the Dock icon brings the shelf back.
+  // A click on the Dock icon brings the shelf back: a minimized one where it was, keeping its keyboard focus.
   app.on("activate", () => {
-    if (!shelf.isVisible()) {
+    if (shelf.isMinimized()) {
+      shelf.restore();
+    } else if (!shelf.isVisible()) {
       void showShelf();
     }
   });
@@ -5564,8 +5585,12 @@ const start = async (): Promise<void> => {
   toast.onView((view) => {
     toastServer.emit("view", view);
   });
-  shelf.onShown((bounds) => {
-    shelfServer.emit("shown", null);
+  shelf.onShown((bounds, how) => {
+    // Restored from the taskbar or the Dock, the keyboard stays where it was in the shelf.
+    if (how === "opened") {
+      shelfServer.emit("shown", null);
+    }
+
     toast.send({ type: "shelfShown" });
     e2eLog("shelfShown", {
       bounds,

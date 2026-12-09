@@ -83,17 +83,25 @@ function DropdownMenuGroup({
   );
 }
 
-/** `shortcut` (an accelerator) shows at the right edge, and pressing it while the menu is open chooses the item. */
+/**
+ * `shortcut` (an accelerator) shows at the right edge, and pressing it while
+ * the menu is open chooses the item. `hint` shows the same way, for a key
+ * that works outside the menu only, such as Space on a list row.
+ */
 function DropdownMenuItem({
   children,
   className,
+  hint,
   shortcut,
   variant = "default",
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   variant?: "default" | "destructive";
   shortcut?: string;
+  hint?: string;
 }) {
+  const shown = shortcut ?? hint;
+
   return (
     <DropdownMenuPrimitive.Item
       data-accelerator={shortcut}
@@ -103,8 +111,8 @@ function DropdownMenuItem({
       {...props}
     >
       {children}
-      {shortcut === undefined ? null : (
-        <DropdownMenuShortcut>{keyText(shortcut, isMac)}</DropdownMenuShortcut>
+      {shown === undefined ? null : (
+        <DropdownMenuShortcut>{keyText(shown, isMac)}</DropdownMenuShortcut>
       )}
     </DropdownMenuPrimitive.Item>
   );
