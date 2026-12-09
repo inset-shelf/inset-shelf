@@ -748,6 +748,12 @@ export const captureContract = defineContract({
     /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
     putAside: send(CaptureActionInput),
     fitHeight: send(z.number().int().min(80).max(700)),
+    /** Pictures wait beside the note: the window is wide enough for their column. */
+    fitWide: send(z.boolean()),
+    /** A waiting picture clicked: the window hides with the draft aside, and the picture opens to draw and pin on; Quick Capture comes back once it closes. */
+    editPicture: send(
+      CaptureActionInput.extend({ id: z.string().min(1).max(64) })
+    ),
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
     newDrawing: send(CaptureActionInput),

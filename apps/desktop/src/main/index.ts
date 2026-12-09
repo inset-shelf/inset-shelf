@@ -50,7 +50,8 @@ import type {
   ShelfCommand,
   ShotSaveTo,
 } from "@shared/contracts";
-import { openedMarks } from "@shared/drawing-scene";
+import { openedMarks, sceneFileText } from "@shared/drawing-scene";
+import type { StrokeMark } from "@shared/drawing-scene";
 import { attachmentIn, ENTRY_KIND } from "@shared/entry";
 import { sendFeedbackLabel } from "@shared/feedback";
 import type { Rect } from "@shared/geometry";
@@ -80,6 +81,7 @@ import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
   archivedItems,
+  clampPins,
   isArchived,
   ItemIdSchema,
   resolveSectionId,
@@ -214,7 +216,7 @@ import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
 import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
-import { createPendingShots } from "./pending-shots";
+import { createPendingShots, shotBase, shotEdit } from "./pending-shots";
 import type { PendingShot } from "./pending-shots";
 import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
@@ -225,6 +227,7 @@ import {
   PRIVACY_PANE_URLS,
 } from "./permissions/system";
 import { createPickerWindow } from "./picker-window";
+import { drawPinMarks } from "./pin-mark";
 import { handleInsetProtocol, registerInsetScheme } from "./protocol";
 import { quietDisk } from "./quiet-disk";
 import {
@@ -2047,6 +2050,8 @@ const start = async (): Promise<void> => {
   // Screenshots and pasted pictures waiting beside a note, in Quick Capture and in the shelf's note field.
   const captureShots = createPendingShots<NativeImage>();
   const shelfShots = createPendingShots<NativeImage>();
+  // A picture waiting in Quick Capture, open in the drawing window: its id, and the window's opening that shows it.
+  let editingShot: { readonly id: string; readonly seq: number } | null = null;
 
   /** The pictures a page names, as main holds them; ones it no longer has are left out. */
   const captureAttachments = (
@@ -2573,15 +2578,34 @@ const start = async (): Promise<void> => {
   ): Promise<Attachment> => {
     const { height, width } = shot.image.getSize();
     const file = await store.writeAttachment(shot.image.toPNG());
+    const image = { file, heightPx: height, pixelsPerDip: 1, widthPx: width };
+    const { edit } = shot;
 
-    return {
+    // Marks drawn on it in Quick Capture stay editable: the picture as taken and the marks are kept beside it, as Annotate keeps them.
+    const scene =
+      edit === undefined || edit.marks.length === 0
+        ? undefined
+        : {
+            base: {
+              ...image,
+              file: await store.writeAttachment(edit.base.toPNG()),
+            },
+            file: await store.writeAttachment(
+              new TextEncoder().encode(sceneFileText(edit.marks)),
+              "json"
+            ),
+          };
+
+    const attachment: Attachment = {
       addedAt: new Date().toISOString(),
       id: AttachmentIdSchema.parse(randomUUID()),
-      image: { file, heightPx: height, pixelsPerDip: 1, widthPx: width },
+      image,
       kind: "image",
       name: shot.via === "paste" ? PASTED_NAME : ENTRY_KIND.screenshot,
-      pins: [],
+      pins: edit === undefined ? [] : clampPins(edit.pins, image),
     };
+
+    return scene === undefined ? attachment : { ...attachment, scene };
   };
 
   /**
@@ -3965,7 +3989,7 @@ const start = async (): Promise<void> => {
 
       return {
         drawing: drawingMarks(drawing.isDirty(), marks.onShelf),
-        drawingError: marks.error,
+        drawingError: currentShotEdit() === null ? marks.error : shotQuitError,
         readOnly: status.readOnly,
         saveError: status.saveError,
         unsaved: controller.unsaved(),
@@ -4158,6 +4182,152 @@ const start = async (): Promise<void> => {
     onboardingServer.emit("setup", setup.view());
   };
 
+  /**
+   * The waiting picture the drawing window works on, while the window's
+   * opening is still the one that showed it. Another opening (New Drawing,
+   * Annotate on the shelf) replacing a clean one lets go of it: its saves
+   * and its close are its own, and the draft waits for Quick Capture's next
+   * open.
+   */
+  const currentShotEdit = (): { readonly id: string } | null => {
+    if (editingShot !== null && drawing.view()?.seq !== editingShot.seq) {
+      editingShot = null;
+    }
+
+    return editingShot;
+  };
+
+  // Why the last save of a waiting picture during a held quit didn't keep it, for the quit's prompt.
+  let shotQuitError: string | null = null;
+
+  /** The waiting picture the drawing window shows, as taken. */
+  const shotInDrawing = (): {
+    readonly image: Uint8Array;
+  } | null => {
+    const editing = currentShotEdit();
+    const shot = editing === null ? undefined : captureShots.get(editing.id);
+
+    return shot === undefined ? null : { image: shotBase(shot).toPNG() };
+  };
+
+  /** Quick Capture comes back with its draft once the drawing window lets go of its picture, unless one is already open. */
+  const backToCapture = (): void => {
+    editingShot = null;
+
+    if (!captureWindow.isVisible()) {
+      openCapture(null);
+    }
+  };
+
+  /**
+   * Save in the drawing window on a picture waiting in Quick Capture: the
+   * picture waits on with the marks drawn in, and the marks and pins beside
+   * it to edit again and to save with the note. Copy and Save copies it, pins
+   * drawn in, as the shelf copies a picture.
+   */
+  const saveShotEdit = async (input: {
+    readonly copy: boolean;
+    readonly forQuit: boolean;
+    readonly png: Uint8Array | null;
+    readonly marks: readonly StrokeMark[];
+    readonly pins: readonly Pin[];
+  }): Promise<ActionResult> => {
+    // Quick Capture's draft and its pictures live only while Inset runs: a quit can't keep the marks, so Retry says so.
+    if (input.forQuit) {
+      shotQuitError =
+        "The picture waits in Quick Capture, which isn’t kept when Inset quits. Cancel the quit, save the drawing, then save the note.";
+
+      return { message: shotQuitError, ok: false };
+    }
+
+    shotQuitError = null;
+
+    const shot =
+      editingShot === null ? undefined : captureShots.get(editingShot.id);
+
+    if (shot === undefined) {
+      return {
+        message: "This picture is no longer waiting in Quick Capture.",
+        ok: false,
+      };
+    }
+
+    const base = shotBase(shot);
+
+    const drawn =
+      input.png === null
+        ? base
+        : nativeImage.createFromBuffer(Buffer.from(input.png));
+
+    if (drawn.isEmpty()) {
+      return { message: "The drawing could not be read.", ok: false };
+    }
+
+    const fresh = pendingShot(drawn, shot.via);
+    const edit = shotEdit(shot, input.marks, input.pins);
+
+    const kept: PendingShot<NativeImage> = {
+      attachment: { ...fresh.attachment, id: shot.attachment.id },
+      image: drawn,
+      via: shot.via,
+    };
+
+    const updated = edit === undefined ? kept : { ...kept, edit };
+
+    captureShots.add(updated);
+
+    // Whichever draft was put aside shows the picture as it is now.
+    const withEdited = (stash: typeof captureStash): typeof captureStash =>
+      stash?.attachments === undefined
+        ? stash
+        : {
+            ...stash,
+            attachments: stash.attachments.map((attachment) =>
+              attachment.id === updated.attachment.id
+                ? updated.attachment
+                : attachment
+            ),
+          };
+
+    captureStash = withEdited(captureStash);
+    editStash = withEdited(editStash);
+
+    if (input.copy) {
+      const { height, width } = drawn.getSize();
+
+      const png =
+        input.pins.length === 0
+          ? drawn.toPNG()
+          : nativeImage
+              .createFromBitmap(
+                Buffer.from(
+                  drawPinMarks(
+                    { data: drawn.toBitmap(), height, width },
+                    input.pins,
+                    1
+                  )
+                ),
+                { height, width }
+              )
+              .toPNG();
+
+      const copied = await gate.copyOwn({
+        "image/png": new Blob([png], { type: "image/png" }),
+      });
+
+      // The marks are kept either way; only the copy failed, and the notice says so.
+      if (!copied.ok && "message" in copied) {
+        notify(copied.message, "failed");
+      }
+    }
+
+    editingShot = null;
+    drawing.close();
+    backToCapture();
+
+    return { ok: true };
+  };
+
   const drawingServer = serveContract(
     drawingContract,
     {
@@ -4165,7 +4335,10 @@ const start = async (): Promise<void> => {
         drawing.close();
       },
       // The image the window opened on, whatever a save during a held quit has put on the shelf since.
-      getImage: async () => await drawingSaves.image(),
+      getImage: async () =>
+        shotInDrawing() === null
+          ? await drawingSaves.image()
+          : (shotInDrawing()?.image ?? null),
       getTutorial: () => tutorial.view("drawing"),
       getView: () => drawing.view(),
       menuOpen: (open) => {
@@ -4179,6 +4352,15 @@ const start = async (): Promise<void> => {
         tutorial.act("drawing", action);
       },
       save: async (drawn) => {
+        // A picture waiting in Quick Capture takes the marks itself; nothing reaches the shelf until the note is saved.
+        if (currentShotEdit() !== null) {
+          try {
+            return await saveShotEdit(drawn);
+          } finally {
+            drawing.saveEnded();
+          }
+        }
+
         const result = await drawingSaves.save(drawn);
 
         if (result.ok) {
@@ -4831,7 +5013,14 @@ const start = async (): Promise<void> => {
     drawingServer.emit("confirmClose", drawingSaves.kept());
   });
 
-  drawing.onHidden(drawingSaves.hidden);
+  drawing.onHidden(() => {
+    drawingSaves.hidden();
+
+    // Closed without a save: Quick Capture comes back with the picture as it was.
+    if (currentShotEdit() !== null) {
+      backToCapture();
+    }
+  });
 
   /** The card is done with its screenshot because the user went on from it in another window: it goes without taking the keyboard back. */
   const leaveShot = (seq: number): boolean => {
@@ -5513,6 +5702,42 @@ const start = async (): Promise<void> => {
         }
       },
       fitHeight: captureWindow.fitHeight,
+      fitWide: captureWindow.setWide,
+      // A waiting picture clicked: it opens to draw and pin on, and Quick Capture comes back once the window closes.
+      editPicture: ({ draft, id, seq }) => {
+        const shot = captureShots.get(id);
+
+        if (pendingCapture?.seq !== seq || shot === undefined) {
+          return;
+        }
+
+        if (drawing.isDirty()) {
+          keepDrawing();
+
+          return;
+        }
+
+        stashDraft(draft);
+        pendingCapture = null;
+        captureWindow.hide({ returnFocus: false });
+
+        const base = shotBase(shot);
+        const { height, width } = base.getSize();
+
+        // The shelf's own target is a new drawing, which this window never saves to while it shows the picture.
+        drawingSaves.open({ kind: "new" });
+        drawing.open({
+          image: {
+            heightPx: height,
+            pixelsPerDip: 1,
+            url: base.toDataURL(),
+            widthPx: width,
+          },
+          marks: openedMarks(shot.edit?.marks ?? [], shot.edit?.pins ?? [], 1),
+          pinMode: false,
+        });
+        editingShot = { id, seq: drawing.view()?.seq ?? -1 };
+      },
       getView: () => captureWindow.view(),
       menuOpen: (open) => {
         menus.set(captureWindow.webContents, open);

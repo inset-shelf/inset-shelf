@@ -41,6 +41,7 @@ import {
   SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
+  CAPTURE_PICTURES_DIP,
   VIEWER_MIN,
 } from "../src/shared/geometry.ts";
 import { archivedToday } from "./archive-times.ts";
@@ -864,6 +865,9 @@ const windowsOnboardingView = (current: "welcome" | "done") => ({
 });
 
 /** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
+/** Quick Capture with pictures waiting: wider, for their column beside the note (#147). */
+const CAPTURE_WIDE = 444 + CAPTURE_PICTURES_DIP;
+
 const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
 
 const captureKeysView = (platform: Platform) => {
@@ -14098,6 +14102,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     name: "capture-rest-picture",
     page: "capture",
+    width: CAPTURE_WIDE,
   },
   {
     // Details added: each under its label as an item's details show it, with its remove icon there.
@@ -25032,6 +25037,42 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-pictures",
     page: "capture",
+    width: CAPTURE_WIDE,
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Annotate Picture 2,/u }).click();
+    },
+    // #147: a waiting picture opens to draw on and pin with a click, the draft going with it; the window is wide for the pictures' column.
+    check: async (page) => {
+      const sent = await calls(page);
+      const edit = sent.find((call) => call.call === "editPicture");
+
+      const wide = sent.some(
+        (call) => call.call === "fitWide" && call.arg === true
+      );
+
+      const asked = z
+        .object({ draft: z.object({ text: z.string() }), id: z.string() })
+        .safeParse(edit?.arg);
+
+      return asked.success &&
+        asked.data.id === "shot-2" &&
+        asked.data.draft.text === "Login screen" &&
+        wide
+        ? null
+        : `clicking picture 2 sent ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT, { ...WAITING_SHOT, id: "shot-2" }],
+        details: null,
+        text: "Login screen",
+      }),
+    },
+    name: "capture-picture-edit",
+    page: "capture",
+    width: CAPTURE_WIDE,
   },
   {
     act: async (page) => {
@@ -25047,6 +25088,7 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-picture-steps",
     page: "capture",
+    width: CAPTURE_WIDE,
   },
   {
     act: async (page) => {
