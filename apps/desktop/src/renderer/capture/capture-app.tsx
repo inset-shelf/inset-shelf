@@ -11,6 +11,7 @@ import type {
   CaptureSubmitResult,
   CaptureView,
   ComposerAttachment,
+  ComposerFile,
   NoteSection,
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
@@ -32,6 +33,7 @@ import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
+import { WaitingFiles } from "@/shared/waiting-files";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
 import { LinkedWindows, useLinkedWindows } from "./capture-context";
@@ -161,6 +163,10 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
 };
 
+/** The files a draft put aside comes back with. */
+const initialFiles = (view: CaptureView): readonly ComposerFile[] =>
+  view.draft?.files ?? [];
+
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
   const [keepSelection, setKeepSelection] = useState(view.selection !== null);
@@ -177,6 +183,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(
     view.draft?.attachments ?? []
+  );
+
+  // Files picked with Attach Files, attached to the note once it is saved.
+  const [picked, setPicked] = useState<readonly ComposerFile[]>(() =>
+    initialFiles(view)
   );
 
   const fields = useComposerDetails(view.draft?.details);
@@ -200,11 +211,14 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const menuOpen = composerMenuOpen || dueMenuOpen || calendarOpen;
 
   const detailsFilled = fields.filled;
+  // What waits beside the note, saved with it: pictures, files and windows.
+  const waitingCount = attachments.length + picked.length + windows.length;
 
   const hasDraft = [
     text.trim() !== "",
     detailsFilled,
     attachments.length > 0,
+    picked.length > 0,
     windows.length > 0,
   ].some(Boolean);
 
@@ -213,6 +227,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     attachments: attachments.map((attachment) => attachment.id),
     // Keeping bullets as note text goes with the words, though it fills no field.
     details: detailsFilled || details.keepBullets === true ? details : null,
+    files: picked.map((file) => file.id),
     keepSelection,
     keepSource,
     section: noteSection,
@@ -457,6 +472,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       result = await api.submit({
         ...details,
         attachments: attachments.map((attachment) => attachment.id),
+        files: picked.map((file) => file.id),
         keepSelection,
         keepSource,
         section: noteSection,
@@ -531,6 +547,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           // A source or linked windows name a note saved without words.
           canSubmitEmpty={[
             wide,
+            picked.length > 0,
             selectionVisible,
             source.shown,
             windows.length > 0,
@@ -595,7 +612,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
           onEscape={() => {
             if (detailsFilled) {
               fields.clear();
-            } else if (attachments.length + windows.length === 0) {
+            } else if (waitingCount === 0) {
               api.dismiss(view.seq);
             } else {
               api.putAside({ draft: draft(), seq: view.seq });
@@ -619,11 +636,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               setError(null);
             }
           }}
-          placeholder={placeholderFor(
-            view,
-            selectionVisible,
-            attachments.length + windows.length
-          )}
+          placeholder={placeholderFor(view, selectionVisible, waitingCount)}
           sections={view.sections}
           shortcuts={view.shortcuts}
           submitting={submitting}
@@ -638,6 +651,14 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               fieldRef.current?.focus();
             }}
             windows={windows}
+          />
+
+          <WaitingFiles
+            files={picked}
+            onRemove={(id) => {
+              setPicked((current) => current.filter((file) => file.id !== id));
+              fieldRef.current?.focus();
+            }}
           />
 
           <NoteStepsHint

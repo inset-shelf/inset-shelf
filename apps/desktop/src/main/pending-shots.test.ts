@@ -70,6 +70,24 @@ describe(shotEdit, () => {
     expect(shotBase(drawn)).toBe("image a");
   });
 
+  it("keeps a drawing a drawing: nothing under its marks, however often it is edited", () => {
+    const drawing: PendingShot<string> = {
+      ...shot("d"),
+      edit: { base: null, marks: [line], pins: [] },
+      image: "drawn d",
+      via: "drawing",
+    };
+
+    expect(shotBase(drawing)).toBeNull();
+    expect(shotEdit(drawing, [line, line], [])?.base).toBeNull();
+    // Even emptied, it stays a drawing to open again.
+    expect(shotEdit(drawing, [], [])).toStrictEqual({
+      base: null,
+      marks: [],
+      pins: [],
+    });
+  });
+
   it("drops the edit once no mark or pin is left", () => {
     expect(shotEdit(shot("a"), [], [])).toBeUndefined();
     expect(shotBase(shot("a"))).toBe("image a");

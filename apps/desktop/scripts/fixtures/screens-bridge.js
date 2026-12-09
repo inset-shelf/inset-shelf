@@ -882,12 +882,14 @@ if (page === "toast") {
 if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
+      attachFiles: logged("attachFiles", nothing),
       dismiss: logged("dismiss", nothing),
       editPicture: logged("editPicture", nothing),
       fitHeight: nothing,
       fitWide: logged("fitWide", nothing),
       getView: resolved(data.view),
       menuOpen: nothing,
+      newDrawing: logged("newDrawing", nothing),
       on,
       pasteClipboardImage: logged("pasteClipboardImage", () =>
         Promise.resolve(

@@ -9,9 +9,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-/** "Picture 2, 1440 × 900", for the picture and its buttons. */
+/** "Picture 2, 1440 × 900", or "Drawing 2", for the picture and its buttons. */
 const pictureName = (attachment: ComposerAttachment, index: number): string =>
-  `Picture ${index + 1}, ${attachment.widthPx} × ${attachment.heightPx}`;
+  attachment.drawing === true
+    ? `Drawing ${index + 1}`
+    : `Picture ${index + 1}, ${attachment.widthPx} × ${attachment.heightPx}`;
+
+/** What a click on it does: a drawing opens to draw on again, a picture to annotate. */
+const actionOf = (attachment: ComposerAttachment): string =>
+  attachment.drawing === true ? "Edit" : "Annotate";
 
 /**
  * The screenshots and pictures waiting beside a Quick Capture note, in a
@@ -42,7 +48,7 @@ export const WaitingPictures = ({
         <Tooltip>
           <TooltipTrigger asChild>
             <button
-              aria-label={`Annotate ${pictureName(attachment, index)}`}
+              aria-label={`${actionOf(attachment)} ${pictureName(attachment, index)}`}
               className="bg-muted ring-foreground/10 focus-visible:ring-ring relative block w-full cursor-pointer overflow-hidden rounded-lg ring-1 outline-none focus-visible:ring-2"
               onClick={() => {
                 onEdit(attachment.id);
@@ -59,12 +65,16 @@ export const WaitingPictures = ({
               <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
                 <span className="flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-medium text-black shadow-sm">
                   <HugeiconsIcon icon={PaintBrush01Icon} size={14} />
-                  Annotate
+                  {actionOf(attachment)}
                 </span>
               </span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>Draw on it or add pins</TooltipContent>
+          <TooltipContent>
+            {attachment.drawing === true
+              ? "Open it to draw on again"
+              : "Draw on it or add pins"}
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -81,7 +91,9 @@ export const WaitingPictures = ({
               <HugeiconsIcon icon={Cancel01Icon} size={12} />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Remove picture</TooltipContent>
+          <TooltipContent>
+            {attachment.drawing === true ? "Remove drawing" : "Remove picture"}
+          </TooltipContent>
         </Tooltip>
       </li>
     ))}

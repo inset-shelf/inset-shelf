@@ -4,6 +4,7 @@ import type {
   CaptureDraft,
   CaptureWindowChoice,
   ComposerAttachment,
+  ComposerFile,
   NoteSection,
 } from "@shared/contracts";
 
@@ -23,6 +24,8 @@ export interface CaptureStash<Selection, Source = unknown, Linked = unknown> {
   readonly section?: NoteSection;
   /** Pictures waiting beside the note; main holds them by id. */
   readonly attachments?: readonly ComposerAttachment[];
+  /** Files picked with Attach Files; main holds their paths by id. */
+  readonly files?: readonly ComposerFile[];
 }
 
 /** What the page held when the action hid it, its pictures named by id. */
@@ -31,12 +34,26 @@ export interface PageDraft {
   readonly details: CaptureDetails | null;
   readonly keepSelection: boolean;
   readonly attachments?: readonly string[];
+  /** The waiting files the page still shows, by id. */
+  readonly files?: readonly string[] | undefined;
   readonly section?: NoteSection | null | undefined;
   /** False when the source chip was removed. */
   readonly keepSource?: boolean | undefined;
   /** The linked windows the page still shows, by id. */
   readonly windows?: readonly CaptureWindowChoice[] | undefined;
 }
+
+/** Nothing to bring back: no words, details, kept selection, pictures, files or windows. */
+const holdsNothing = (
+  draft: PageDraft,
+  filled: boolean,
+  keptSelection: boolean,
+  lists: readonly (readonly unknown[])[]
+): boolean =>
+  draft.text.trim() === "" &&
+  !filled &&
+  !keptSelection &&
+  lists.every((list) => list.length === 0);
 
 /**
  * The stash once `draft` is put aside. A capture opened from the stash replaces it, even when emptied;
@@ -46,6 +63,7 @@ export const nextStash = <Selection, Source = unknown, Linked = unknown>(
   current: CaptureStash<Selection, Source, Linked> | null,
   {
     attachments = [],
+    files = [],
     draft,
     fromStash,
     selection,
@@ -54,6 +72,8 @@ export const nextStash = <Selection, Source = unknown, Linked = unknown>(
   }: {
     /** The pictures `draft` names, as main holds them. */
     readonly attachments?: readonly ComposerAttachment[];
+    /** The files `draft` names, as main holds them. */
+    readonly files?: readonly ComposerFile[];
     readonly draft: PageDraft;
     readonly fromStash: boolean;
     readonly selection: Selection | null;
@@ -72,11 +92,7 @@ export const nextStash = <Selection, Source = unknown, Linked = unknown>(
   const kept = draft.keepSelection ? selection : null;
 
   if (
-    draft.text.trim() === "" &&
-    !filled &&
-    kept === null &&
-    attachments.length === 0 &&
-    windows.length === 0
+    holdsNothing(draft, filled, kept !== null, [attachments, files, windows])
   ) {
     return fromStash ? null : current;
   }
@@ -91,12 +107,16 @@ export const nextStash = <Selection, Source = unknown, Linked = unknown>(
     stash = { ...stash, attachments };
   }
 
-  if (source !== undefined) {
-    stash = { ...stash, source: draft.keepSource === false ? null : source };
+  if (files.length > 0) {
+    stash = { ...stash, files };
   }
 
   if (windows.length > 0) {
     stash = { ...stash, windows };
+  }
+
+  if (source !== undefined) {
+    stash = { ...stash, source: draft.keepSource === false ? null : source };
   }
 
   const section = draft.section ?? null;
@@ -110,6 +130,10 @@ export const stashedDraft = (stash: CaptureStash<unknown>): CaptureDraft => {
 
   if (stash.attachments !== undefined && stash.attachments.length > 0) {
     draft = { ...draft, attachments: stash.attachments };
+  }
+
+  if (stash.files !== undefined && stash.files.length > 0) {
+    draft = { ...draft, files: stash.files };
   }
 
   // A chip removed before the action stays removed.

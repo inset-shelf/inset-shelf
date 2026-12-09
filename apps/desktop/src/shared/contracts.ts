@@ -544,10 +544,18 @@ export interface CaptureSelection {
  */
 export interface ComposerAttachment {
   readonly id: string;
+  /** Drawn in the drawing window from Quick Capture: a click opens it to draw on again. A picture otherwise. */
+  readonly drawing?: true;
   /** A small `data:` PNG for the strip above the note. */
   readonly thumbUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
+}
+
+/** A file picked with Attach Files in Quick Capture, waiting to be attached to the note once it is saved. Main holds its path. */
+export interface ComposerFile {
+  readonly id: string;
+  readonly name: string;
 }
 
 export type ComposerAttachResult =
@@ -573,6 +581,8 @@ export interface CaptureDraft {
   readonly keepSource?: boolean;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
+  /** Files picked with Attach Files, waiting to be attached to the note. */
+  readonly files?: readonly ComposerFile[];
   /** The section picked for this note; none for the section new items go to. */
   readonly section?: NoteSection | null;
 }
@@ -682,6 +692,7 @@ const ScreenshotSaveInput = z.object({
 /** What the page holds when an action hides it; main keeps it aside for the next open. */
 const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
+  files: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
   keepSource: z.boolean().optional(),
@@ -788,6 +799,7 @@ export const captureContract = defineContract({
       z.object({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
+        files: AttachmentIds.optional(),
         keepSelection: z.boolean(),
         keepSource: z.boolean().optional(),
         section: NoteSectionSchema.nullable(),

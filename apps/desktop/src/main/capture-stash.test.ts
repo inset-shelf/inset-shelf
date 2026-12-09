@@ -249,6 +249,31 @@ describe("a stash whose source chip was removed", () => {
   });
 });
 
+describe("waiting files", () => {
+  const FILE = { id: "file-1", name: "Quote.pdf" };
+
+  it("are a draft alone, and come back with it", () => {
+    const stash = nextStash(null, {
+      draft: page({ files: [FILE.id] }),
+      files: [FILE],
+      fromStash: false,
+      selection: null,
+    });
+
+    expect(stash).toStrictEqual({
+      details: null,
+      files: [FILE],
+      selection: null,
+      text: "",
+    });
+    expect(stash === null ? null : stashedDraft(stash)).toStrictEqual({
+      details: null,
+      files: [FILE],
+      text: "",
+    });
+  });
+});
+
 describe(putAsideFor, () => {
   const A = "item-a";
   const B = "item-b";

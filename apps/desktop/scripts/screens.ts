@@ -13758,6 +13758,20 @@ const WAITING_SHOT = {
   widthPx: 1440,
 };
 
+/** A drawing made from Quick Capture, waiting beside the note. */
+const WAITING_DRAWING = {
+  drawing: true,
+  heightPx: 600,
+  id: "drawing-1",
+  thumbUrl: `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="224" height="140"><rect width="224" height="140" fill="#ffffff"/><path d="M30 100 C 60 30, 110 30, 140 90 S 190 120, 200 50" fill="none" stroke="#e5484d" stroke-width="5" stroke-linecap="round"/><circle cx="70" cy="60" r="18" fill="none" stroke="#1d1d1f" stroke-width="4"/></svg>'
+  )}`,
+  widthPx: 960,
+};
+
+/** A file picked with Attach Files, waiting to be attached once the note is saved. */
+const WAITING_FILE = { id: "file-1", name: "Quote from Rieder.pdf" };
+
 const CAPTURE_KEYS = {
   attachFiles: "Shift+CommandOrControl+U",
   description: "CommandOrControl+D",
@@ -13807,7 +13821,11 @@ const CAPTURED = {
 /** What a capture scene changes in the view: its draft, the saved item it adds to, its linked windows. */
 interface CapturedChange {
   readonly draft?: {
-    readonly attachments?: readonly (typeof WAITING_SHOT)[];
+    readonly attachments?: readonly (
+      | typeof WAITING_SHOT
+      | typeof WAITING_DRAWING
+    )[];
+    readonly files?: readonly (typeof WAITING_FILE)[];
     readonly details: {
       readonly description?: string;
       readonly due?: string;
@@ -14169,6 +14187,91 @@ const stepsGrow = async (page: Page): Promise<string | null> => {
 };
 
 const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // Attach Files and New Drawing join the note: a drawing waits beside it with the screenshot, a file under it; Save sends both, and a click on the drawing opens it to draw on again.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Edit Drawing 2" }).hover();
+    },
+    check: async (page) => {
+      const file = await page.getByText(WAITING_FILE.name).count();
+
+      if (file !== 1) {
+        return "the waiting file must show under the note";
+      }
+
+      await page.getByRole("button", { name: "Edit Drawing 2" }).click();
+
+      const edit = await callsTo(page, ["editPicture"]);
+
+      if (
+        !z
+          .object({ id: z.literal(WAITING_DRAWING.id) })
+          .safeParse(edit.at(-1)?.arg).success
+      ) {
+        return `a click on the drawing must open it to draw on: ${JSON.stringify(edit)}`;
+      }
+
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          attachments: z.tuple([
+            z.literal(WAITING_SHOT.id),
+            z.literal(WAITING_DRAWING.id),
+          ]),
+          files: z.tuple([z.literal(WAITING_FILE.id)]),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `Save must send the pictures and the file: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [WAITING_SHOT, WAITING_DRAWING],
+          details: null,
+          files: [WAITING_FILE],
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    height: 620,
+    keepPointer: true,
+    name: "capture-attachments",
+    page: "capture",
+    width: CAPTURE_WIDE,
+  },
+  {
+    // Attach Files and New Drawing ask main with the draft, the waiting file in it: main keeps it aside and brings Quick Capture back with what they add.
+    check: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Attach Files" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "New Drawing" })
+        .click();
+
+      const sent = await callsTo(page, ["attachFiles", "newDrawing"]);
+
+      const asked = z.object({
+        draft: z.object({ files: z.tuple([z.literal(WAITING_FILE.id)]) }),
+      });
+
+      return sent.length === 2 &&
+        sent.every((each) => asked.safeParse(each.arg).success)
+        ? null
+        : `Attach Files and New Drawing must hand main the draft with its files: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: capturedView({
+        draft: { details: null, files: [WAITING_FILE], text: "Quote" },
+      }),
+    },
+    name: "capture-attach-asks",
+    page: "capture",
+  },
   {
     // Next Steps in the panel, as on the shelf.
     check: stepsGrow,

@@ -8,7 +8,8 @@ import type { Pin } from "@shared/shelf";
  * with them editable and is saved with them.
  */
 export interface ShotEdit<Image> {
-  readonly base: Image;
+  /** None under a drawing: its marks are all there is. */
+  readonly base: Image | null;
   /** In the picture's pixels, as `base` is one pixel per DIP. */
   readonly marks: readonly StrokeMark[];
   readonly pins: readonly Pin[];
@@ -19,7 +20,7 @@ export interface PendingShot<Image> {
   readonly attachment: ComposerAttachment;
   /** What is shown and saved: the picture with any marks drawn in. */
   readonly image: Image;
-  readonly via: "paste" | "screenshot";
+  readonly via: "paste" | "screenshot" | "drawing";
   /** Set once the drawing window saved marks or pins on it. */
   readonly edit?: ShotEdit<Image>;
 }
@@ -97,11 +98,17 @@ export const shotEdit = <Image>(
   shot: PendingShot<Image>,
   marks: readonly StrokeMark[],
   pins: readonly Pin[]
-): ShotEdit<Image> | undefined =>
-  marks.length === 0 && pins.length === 0
+): ShotEdit<Image> | undefined => {
+  // A drawing has nothing under its marks, and stays a drawing even emptied.
+  if (shot.via === "drawing") {
+    return { base: null, marks, pins };
+  }
+
+  return marks.length === 0 && pins.length === 0
     ? undefined
     : { base: shot.edit?.base ?? shot.image, marks, pins };
+};
 
-/** The picture the drawing window opens a waiting picture on: as taken, its marks apart. */
-export const shotBase = <Image>(shot: PendingShot<Image>): Image =>
-  shot.edit?.base ?? shot.image;
+/** The picture the drawing window opens a waiting picture on: as taken, its marks apart; none for a drawing. */
+export const shotBase = <Image>(shot: PendingShot<Image>): Image | null =>
+  shot.via === "drawing" ? null : (shot.edit?.base ?? shot.image);
