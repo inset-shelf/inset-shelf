@@ -38,8 +38,6 @@ export interface FocusRequest {
 }
 
 export interface ComposerDetailsProps {
-  /** Due's Pick a date…; the screenshot card's window is too short for its calendar. */
-  readonly pickDate?: boolean;
   /** null while the field is not added. */
   readonly description: string | null;
   readonly steps: readonly CaptureStep[] | null;
@@ -110,7 +108,6 @@ const focusInView = (element: HTMLElement | null | undefined): void => {
 /** The Description, Next Steps and Due fields a capture can carry; only the ones added show. */
 export const ComposerDetails = ({
   description,
-  pickDate = true,
   dueKeys,
   dueMenuOpen,
   due,
@@ -369,7 +366,6 @@ export const ComposerDetails = ({
                 onDueChange({ value });
               }}
               open={dueMenuOpen}
-              pickDate={pickDate}
             >
               <Button
                 aria-label={

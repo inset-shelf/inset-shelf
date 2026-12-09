@@ -1,11 +1,10 @@
 import type { ScreenshotView } from "@shared/contracts";
 import {
+  cardOnlyBounds,
   rect,
   SCREENSHOT_CARD_WIDTH_DIP,
-  SCREENSHOT_COMPOSER_WIDTH_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
-  SCREENSHOT_PANE_GAP_DIP,
   screenshotCardHeight,
   screenshotWindowBounds,
 } from "@shared/geometry";
@@ -254,7 +253,7 @@ describe(createScreenshotWindow, () => {
     vi.useRealTimers();
   });
 
-  it("configures a focusable dual-pane window and places it via screenshotWindowBounds", () => {
+  it("configures a focusable card window and shows it, without the keyboard, where screenshotWindowBounds puts the card", () => {
     const shotWindow = createScreenshotWindow({
       hasOtherVisibleWindow: () => false,
       preload: "/preload/screenshot.cjs",
@@ -273,12 +272,14 @@ describe(createScreenshotWindow, () => {
       options: record?.options,
       visible: shotWindow.isVisible(),
     }).toMatchObject({
-      bounds: screenshotWindowBounds(
-        screenshotCardHeight(view.widthPx, view.heightPx),
-        rect(shelfRect.x, shelfRect.y, shelfRect.width, shelfRect.height),
-        rect(0, 0, 1440, 900)
+      bounds: cardOnlyBounds(
+        screenshotWindowBounds(
+          screenshotCardHeight(view.widthPx, view.heightPx),
+          rect(shelfRect.x, shelfRect.y, shelfRect.width, shelfRect.height),
+          rect(0, 0, 1440, 900)
+        )
       ),
-      focused: true,
+      focused: false,
       options: {
         acceptFirstMouse: true,
         backgroundColor: "#00000000",
@@ -293,17 +294,13 @@ describe(createScreenshotWindow, () => {
         show: false,
         skipTaskbar: true,
         transparent: true,
-        width:
-          SCREENSHOT_CARD_WIDTH_DIP +
-          SCREENSHOT_PANE_GAP_DIP +
-          SCREENSHOT_COMPOSER_WIDTH_DIP +
-          2 * SCREENSHOT_PAD_DIP,
+        width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
       },
       visible: true,
     });
   });
 
-  it("holds auto-dismiss while focused, hovered, held, or typing, and hides after 12 s once blurred", () => {
+  it("shows the preview without the keyboard, holds it while a click focuses it, and hides it 12 s after it is left", () => {
     const shotWindow = createScreenshotWindow({
       hasOtherVisibleWindow: () => false,
       preload: "/preload/screenshot.cjs",
@@ -312,66 +309,24 @@ describe(createScreenshotWindow, () => {
 
     shotWindow.show(makeView(), null);
 
-    // Focused: advancing past 12s must NOT dismiss.
+    // Shown without the keyboard: the app in front keeps it, and no app.show() takes it.
+    expect({
+      appShow: electronState.appShow.mock.calls.length,
+      focused: shotWindow.isFocused(),
+    }).toStrictEqual({ appShow: 0, focused: false });
+
+    // A click on it focuses it: advancing past 12 s must NOT dismiss.
+    shotWindow.dialogParent.focus();
     vi.advanceTimersByTime(15_000);
     expect(shotWindow.isVisible()).toBeTruthy();
 
-    // Blur while typing: timer does NOT start.
-    shotWindow.typing(true);
+    // Left: it goes 12 s later.
     shotWindow.dialogParent.blur();
-    vi.advanceTimersByTime(15_000);
-    expect(shotWindow.isVisible()).toBeTruthy();
-
-    // Stop typing while unfocused and not hovered/held: dismisses after 12s.
-    shotWindow.typing(false);
     vi.advanceTimersByTime(11_999);
     expect(shotWindow.isVisible()).toBeTruthy();
     vi.advanceTimersByTime(1);
     expect(shotWindow.isVisible()).toBeFalsy();
     expect(shotWindow.view()).toBeNull();
-  });
-
-  it("with Write a note on the last capture set, shows the card alone without the keyboard, and opens its note on write()", () => {
-    const shotWindow = createScreenshotWindow({
-      hasOtherVisibleWindow: () => false,
-      preload: "/preload/screenshot.cjs",
-      url: "inset://app/screenshot.html",
-    });
-
-    const [record] = electronState.records;
-    const pushed: (ScreenshotView | null)[] = [];
-    const nudge = vi.fn<() => void>();
-
-    shotWindow.onView((view) => {
-      pushed.push(view);
-    });
-    shotWindow.show(makeView(), null, { quiet: true });
-
-    const rest = { ...record?.bounds };
-
-    expect({
-      appShow: electronState.appShow.mock.calls.length,
-      focused: shotWindow.isFocused(),
-      writing: shotWindow.isWriting(),
-    }).toStrictEqual({ appShow: 0, focused: false, writing: false });
-
-    shotWindow.write(nudge);
-
-    const open = { ...record?.bounds };
-
-    expect({
-      cardEdge: (open.x ?? 0) + (open.width ?? 0),
-      focused: shotWindow.isFocused(),
-      nudged: nudge.mock.calls.length,
-      paneOnLeft: (open.width ?? 0) > (rest.width ?? 0),
-      writing: pushed.at(-1)?.writing,
-    }).toStrictEqual({
-      cardEdge: (rest.x ?? 0) + (rest.width ?? 0),
-      focused: true,
-      nudged: 1,
-      paneOnLeft: true,
-      writing: true,
-    });
   });
 
   it("cancels auto-dismiss when hover or hold becomes active", () => {
@@ -441,12 +396,8 @@ describe(createScreenshotWindow, () => {
     }).toStrictEqual({
       appShowCalls: 0,
       boundsAfter: boundsBefore,
-      // Shown with its note open, as always (`writing: true`); an update keeps that.
-      pushed: [
-        { ...initial, writing: true },
-        { ...updated, writing: true },
-      ],
-      view: { ...updated, writing: true },
+      pushed: [initial, updated],
+      view: updated,
     });
   });
 
@@ -470,6 +421,8 @@ describe(createScreenshotWindow, () => {
     expect(electronState.appHide).not.toHaveBeenCalled();
 
     shotWindow.show(makeView(), null);
+    // Focused by a click on it, as only a click focuses the preview.
+    shotWindow.dialogParent.focus();
     shotWindow.hide({ returnFocus: true });
     expect(electronState.appHide).toHaveBeenCalledTimes(
       process.platform === "darwin" ? 1 : 0

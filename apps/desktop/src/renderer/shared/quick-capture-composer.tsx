@@ -92,8 +92,6 @@ export interface QuickCaptureComposerProps {
   readonly headerExtra?: ReactNode;
   /** Panel: between its header row and the note, what is captured. */
   readonly aboveField?: ReactNode;
-  /** At the foot of the note's box: the screenshot card's row of quiet buttons that add a detail. */
-  readonly fieldFooter?: ReactNode;
   /** Panel: false where another button saves, as the screenshot card's Add to Shelf: one save action. */
   readonly submitShown?: boolean;
   readonly submitLabel?: string;
@@ -467,14 +465,6 @@ const AddMenuAddon = ({
     </InputGroupAddon>
   );
 
-/** A row at the foot of the note's box, as the screenshot card's detail buttons. */
-const FieldFoot = ({ children }: { readonly children?: ReactNode }) =>
-  children === undefined || children === null ? null : (
-    <InputGroupAddon align="block-end" className="gap-0.5 pt-0 pb-1 pl-1">
-      {children}
-    </InputGroupAddon>
-  );
-
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
@@ -527,7 +517,6 @@ export const QuickCaptureComposer = ({
   className,
   defaultSectionId,
   editorClassName,
-  fieldFooter,
   fieldRef,
   allowFeedback,
   aboveField,
@@ -763,7 +752,6 @@ export const QuickCaptureComposer = ({
             />
             <FieldEnd>{fieldEnd}</FieldEnd>
           </div>
-          <FieldFoot>{fieldFooter}</FieldFoot>
         </InputGroup>
         <HashSectionPopoverContent
           activeSectionId={ticked}

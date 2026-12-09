@@ -495,7 +495,6 @@ export const DueMenu = ({
   onOpenChange,
   onSet,
   open,
-  pickDate = true,
 }: {
   readonly children: ReactNode;
   readonly due: string | null;
@@ -507,8 +506,6 @@ export const DueMenu = ({
   /** Pick a date…'s calendar opened or closed, for a window that makes room for it. */
   readonly onCalendarOpenChange?: (open: boolean) => void;
   readonly onSet: (due: string | null) => void;
-  /** Pick a date…, left out where the window has no room for its calendar. */
-  readonly pickDate?: boolean;
 }) => {
   const [calendar, setCalendar] = useState(false);
 
@@ -570,16 +567,14 @@ export const DueMenu = ({
               </DropdownMenuItem>
             );
           })}
-          {pickDate || due !== null ? <DropdownMenuSeparator /> : null}
-          {pickDate ? (
-            <DropdownMenuItem
-              onSelect={() => {
-                picking.current = true;
-              }}
-            >
-              Pick a date…
-            </DropdownMenuItem>
-          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              picking.current = true;
+            }}
+          >
+            Pick a date…
+          </DropdownMenuItem>
           {due === null ? null : (
             <DropdownMenuItem
               onSelect={() => {

@@ -21,6 +21,7 @@ export type E2eEvent =
   | "drawingShown"
   // The screenshot card showed, at `bounds` on the display with `workArea`.
   | "screenshotShown"
+  | "screenshotInCapture"
   /** The screenshot card's own file came back in a drop on the shelf, and went the card's way: `to` an item, or the shelf. */
   | "shotDropped"
   | "saveFailed"

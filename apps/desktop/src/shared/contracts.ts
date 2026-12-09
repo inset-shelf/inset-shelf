@@ -632,8 +632,6 @@ export interface ScreenshotView {
   readonly source?: ItemContext | null;
   /** The capture keys as this system writes them ("⇧ ⇧"): they open the note, as the card's Add a Note says. */
   readonly keys?: string;
-  /** The note pane is open beside the card, with the keyboard; at rest the card shows alone. */
-  readonly writing?: boolean;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -738,7 +736,16 @@ interface UnsayCommand {
 }
 
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
+/** A screenshot, drawing or files that arrived for the open capture: they join its note, and typed words follow its words. */
+interface JoinCommand {
+  readonly kind: "join";
+  readonly attachments: readonly ComposerAttachment[];
+  readonly files: readonly ComposerFile[];
+  readonly text: string;
+}
+
 export type CaptureCommand =
+  | JoinCommand
   | OpenShelfCommand
   | SayCommand
   | UnsayCommand
@@ -833,8 +840,6 @@ export const toastContract = defineContract({
 export const screenshotContract = defineContract({
   events: {
     view: event<ScreenshotView | null>(),
-    /** Due, Next Steps or Description's keys, pressed while the card's note has the keyboard: the card adds that field. */
-    field: event<DetailField>(),
     ...tutorialEvents,
   },
   global: "insetScreenshot",
@@ -845,29 +850,19 @@ export const screenshotContract = defineContract({
     addToItem: send(z.object({ id: ItemIdSchema, seq: Seq })),
     /** Adds it to the shelf and opens it to draw on. */
     annotate: send(ScreenshotSaveInput),
-    attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
-    /** The composer's words and section as they stand, sent as they change: main never closes the card over words only the composer holds. */
-    draft: send(ScreenshotSaveInput),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
     /** Keeps the card on screen until it is used or dismissed. */
     hold: send(Seq),
     /** The pointer is on the card, which then stays. */
     hover: send(z.boolean()),
-    menuOpen: send(z.boolean()),
-    newDrawing: send(Seq),
-    newWindowLink: send(Seq),
-    openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
+    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it becomes an item of its own. */
     startDrag: send(ScreenshotSaveInput),
-    /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
-    captioned: send(z.boolean()),
-    /** Add a Note on the card: the note pane opens beside it, with the keyboard. */
-    write: send(Seq),
-    typing: send(z.boolean()),
+    /** Add a Note, or a key typed on the card: the screenshot moves to Quick Capture, the key's words with it. */
+    write: send(z.object({ seq: Seq, text: z.string().max(16).optional() })),
   },
   name: "screenshot",
 });

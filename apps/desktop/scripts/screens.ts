@@ -33,11 +33,8 @@ import { fellBackMessage, goneMessage } from "../src/shared/code-place.ts";
 import type { ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
-  SCREENSHOT_COMPOSER_WIDTH_DIP,
-  SCREENSHOT_MAX_HEIGHT_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
-  SCREENSHOT_PANE_GAP_DIP,
   SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
@@ -11317,51 +11314,6 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "attach-details-paste",
     },
     {
-      // Words typed in the composer go with Add to Shelf as its caption, and with a drag of the picture, which adds them when it lands on the shelf off any item.
-      act: async (page) => {
-        await page
-          .getByRole("textbox", { name: "Caption for screenshot" })
-          .click();
-        await page.keyboard.type("Login error");
-        await page.waitForTimeout(100);
-      },
-      check: async (page) => {
-        if (
-          (await page.getByRole("button", { name: /^Add to “/u }).count()) > 0
-        ) {
-          return "the card names an item to add to";
-        }
-
-        const before = await callCount(page);
-
-        await page
-          .getByRole("button", {
-            exact: true,
-            name: "Drag the screenshot onto an item or into another app",
-          })
-          .dispatchEvent("dragstart");
-        await page
-          .getByRole("button", { exact: true, name: "Add to Shelf" })
-          .click();
-
-        const sent = await calls(page, before);
-
-        const caption = (call: string) =>
-          ShotSaveSchema.safeParse(sent.find((each) => each.call === call)?.arg)
-            .data;
-
-        return ["startDrag", "addToShelf"].every(
-          (call) =>
-            caption(call)?.seq === 1 && caption(call)?.note === "Login error"
-        )
-          ? null
-          : `the drag and Add to Shelf sent ${JSON.stringify(sent)}, not the caption`;
-      },
-      data: { view: SCREENSHOT_VIEW },
-      name: "screenshot-caption",
-      page: "screenshot",
-    },
-    {
       // Files over details: they attach to the item open there, which lights as an open row does; a drop's own notice offers Undo.
       act: async (page) => {
         await details(page, 906);
@@ -13927,127 +13879,53 @@ const detailRowsCentred = async (page: Page): Promise<string | null> =>
     return null;
   });
 
-/** On the card with details: the note field and the details don't overlap, and the field with the keyboard shows whole in the pane. */
-const cardDetailsLaidOut = async (page: Page): Promise<string | null> =>
-  await page.evaluate(() => {
-    const group = document.querySelector("[data-slot=input-group]");
-    const pane = group?.parentElement;
-
-    if (!group || !pane) {
-      return "the card's note field is missing";
-    }
-
-    const note = group.getBoundingClientRect();
-
-    for (const button of group.querySelectorAll("button")) {
-      const box = button.getBoundingClientRect();
-
-      if (box.top < note.top - 1 || box.bottom > note.bottom + 1) {
-        return `${button.getAttribute("aria-label") ?? "a button"} spills out of the note field`;
-      }
-    }
-
-    const fields = [
-      ...document.querySelectorAll(
-        "textarea[aria-label=Description], input[aria-label^='Step ']"
-      ),
-    ];
-
-    for (const detail of fields) {
-      const box = detail.getBoundingClientRect();
-
-      if (box.top < note.bottom && box.bottom > note.top) {
-        return `${detail.getAttribute("aria-label") ?? "a detail"} draws over the note field`;
-      }
-    }
-
-    const active = document.activeElement;
-
-    if (!(active instanceof HTMLElement) || active === document.body) {
-      return "a field must keep the keyboard";
-    }
-
-    const box = active.getBoundingClientRect();
-    const seen = pane.getBoundingClientRect();
-
-    return box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1
-      ? null
-      : `${active.getAttribute("aria-label") ?? "the focused field"} has the keyboard but is scrolled out of the pane`;
-  });
-
-/** What the selector names shows whole inside the window. */
-const wholeInWindow = async (
-  page: Page,
-  selector: string
-): Promise<string | null> =>
-  await page.evaluate((which) => {
-    const element = document.querySelector(which);
-
-    if (element === null) {
-      return `${which} must show`;
-    }
-
-    const box = element.getBoundingClientRect();
-
-    return box.top >= 0 &&
-      box.left >= 0 &&
-      box.bottom <= window.innerHeight &&
-      box.right <= window.innerWidth
-      ? null
-      : `${which} is cut off by the window: ${JSON.stringify(box)}`;
-  }, selector);
-
 /**
  * Quick Capture's rules (issue #167): it uses the shelf's icon buttons, each named and with a
  * tooltip, Save is its only filled button, and no key hints stand as text beside it.
  */
 const captureRules =
-  // The card's note has no Save of its own: Add to Shelf on the card is its one save.
-  (scope: string, saves: "Save" | "card" = "Save") =>
-    async (page: Page): Promise<string | null> => {
-      const buttons = await buttonsIn(page, scope);
-      const filled = buttons.filter((button) => button.variant === "default");
+  (scope: string) =>
+  async (page: Page): Promise<string | null> => {
+    const buttons = await buttonsIn(page, scope);
+    const filled = buttons.filter((button) => button.variant === "default");
 
-      const saveOk =
-        saves === "card"
-          ? filled.length === 0
-          : filled.length === 1 && filled[0]?.words.startsWith("Save");
+    const saveOk = filled.length === 1 && filled[0]?.words.startsWith("Save");
 
-      if (!saveOk) {
-        return `Save must be the one filled button: ${JSON.stringify(filled)}`;
+    if (!saveOk) {
+      return `Save must be the one filled button: ${JSON.stringify(filled)}`;
+    }
+
+    const hints = await page.getByText(/↩ Save|esc Close/u).count();
+
+    if (hints > 0) {
+      return "the keys belong in tooltips, not as text beside Save";
+    }
+
+    for (const button of buttons.filter((each) => each.words === "")) {
+      if (button.label === "") {
+        return "an icon button has no name";
       }
 
-      const hints = await page.getByText(/↩ Save|esc Close/u).count();
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      await page
+        .locator(`${scope} button[aria-label="${button.label}"]`)
+        .first()
+        .hover();
 
-      if (hints > 0) {
-        return "the keys belong in tooltips, not as text beside Save";
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      const tip = await page
+        .getByRole("tooltip")
+        .first()
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      if (tip === null || tip.trim() === "") {
+        return `“${button.label}” shows no tooltip`;
       }
+    }
 
-      for (const button of buttons.filter((each) => each.words === "")) {
-        if (button.label === "") {
-          return "an icon button has no name";
-        }
-
-        // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
-        await page
-          .locator(`${scope} button[aria-label="${button.label}"]`)
-          .first()
-          .hover();
-
-        // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
-        const tip = await page
-          .getByRole("tooltip")
-          .first()
-          .textContent({ timeout: 2000 })
-          .catch(() => null);
-
-        if (tip === null || tip.trim() === "") {
-          return `“${button.label}” shows no tooltip`;
-        }
-      }
-
-      return null;
-    };
+    return null;
+  };
 
 /** Quick Capture's row on Save's line, in order: the card's row, then a screenshot and a pasted picture. */
 const CAPTURE_ROW = [
@@ -14075,66 +13953,6 @@ const cardAtRest = async (page: Page): Promise<string | null> => {
     ? null
     : `at rest the card shows one action and no note (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
 };
-
-/** The card writing: its note open beside it, and still one save, Add to Shelf. */
-const cardWriting = async (page: Page): Promise<string | null> => {
-  const notes = await page
-    .getByRole("textbox", { name: "Caption for screenshot" })
-    .count();
-
-  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
-
-  const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
-
-  return notes === 1 && saves === 0 && adds === 1
-    ? null
-    : `writing, the card shows its note and one save (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
-};
-
-/** Filled in on the card: a note, then Due, Next Steps and Description from the row at the note's foot; Add to Shelf sends them. */
-const CARD_FILLED = {
-  act: async (page) => {
-    await page.keyboard.type("Login error on staging");
-    await page.getByRole("button", { exact: true, name: "Due Date" }).click();
-    await page.getByRole("menuitem", { name: "Tomorrow" }).click();
-    await page.getByRole("button", { exact: true, name: "Next Steps" }).click();
-    await page.getByRole("textbox", { name: "Step 1" }).waitFor();
-    await page.keyboard.type("Ask Anna for the logs");
-    await page
-      .getByRole("button", { exact: true, name: "Description" })
-      .click();
-    await page.getByRole("textbox", { name: "Description" }).waitFor();
-    await page.keyboard.type("Only with a fresh account");
-  },
-  check: async (page) => {
-    const laid =
-      (await cardDetailsLaidOut(page)) ?? (await detailRowsCentred(page));
-
-    if (laid !== null) {
-      return laid;
-    }
-
-    await page.getByRole("button", { name: "Add to Shelf" }).click();
-
-    const [sent] = await callsTo(page, ["addToShelf"]);
-
-    return z
-      .object({
-        details: z.object({
-          description: z.literal("Only with a fresh account"),
-          due: z.iso.date(),
-          steps: z.tuple([z.literal("Ask Anna for the logs")]),
-        }),
-        note: z.literal("Login error on staging"),
-      })
-      .safeParse(sent?.arg).success
-      ? null
-      : `Add to Shelf must send the note and the details: ${JSON.stringify(sent)}`;
-  },
-  data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-  keepPointer: true,
-  page: "screenshot",
-} satisfies Omit<Scene, "name">;
 
 /**
  * Next Steps as the shelf writes them: Return in a step adds the next, the Steps button adds another
@@ -14194,6 +14012,38 @@ const stepsGrow = async (page: Page): Promise<string | null> => {
 };
 
 const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // A screenshot with the setting empty (the default): Quick Capture opens with the picture waiting beside the note and the keyboard in the note; Return saves both, as Double Shift's note does.
+    act: async (page) => {
+      await page.keyboard.type("Login error on staging");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          attachments: z.tuple([z.literal(WAITING_SHOT.id)]),
+          text: z.literal("Login error on staging"),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `Return must save the note with the screenshot: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...captureView({
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "",
+        }),
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-screenshot",
+    page: "capture",
+    width: CAPTURE_WIDE,
+  },
   {
     // Attach Files and New Drawing join the note: a drawing waits beside it with the screenshot, a file under it; Save sends both, and a click on the drawing opens it to draw on again.
     act: async (page) => {
@@ -14647,134 +14497,6 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // The card's note stretches to the picture, with a quiet row of the details' buttons at its foot, each named on hover with its keys.
-    check: async (page) => {
-      for (const name of [
-        "Due Date",
-        "Next Steps",
-        "Description",
-        "Link Window…",
-        "Attach Files",
-        "New Drawing",
-      ]) {
-        // oxlint-disable-next-line no-await-in-loop -- one button at a time.
-        const found = await page
-          .getByRole("button", { exact: true, name })
-          .count();
-
-        if (found !== 1) {
-          return `the card's note must offer ${name} as a button`;
-        }
-      }
-
-      const plus = await page
-        .getByRole("button", { exact: true, name: "Add" })
-        .count();
-
-      return plus === 0
-        ? await captureRules("section", "card")(page)
-        : "the row adds what the + would: no + on the card";
-    },
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    name: "screenshot-card-detail-row",
-    page: "screenshot",
-  },
-  {
-    // A detail alone, with no caption, holds the card as words do, and main hears it: a newer screenshot or the timer leaves the card, and a drop saves it.
-    act: async (page) => {
-      await page
-        .getByRole("button", { exact: true, name: "Description" })
-        .click();
-      await page.getByRole("textbox", { name: "Description" }).waitFor();
-      await page.keyboard.type("Only with a fresh account");
-    },
-    check: async (page) => {
-      const sent = await callsTo(page, ["captioned"]);
-      const drafts = await callsTo(page, ["draft"]);
-
-      if (sent.at(-1)?.arg !== true) {
-        return `a details-only draft must hold the card: ${JSON.stringify(sent)}`;
-      }
-
-      // Main hears the details as the words, so a drop that lands later saves them, and a drop on an item is refused.
-      return z
-        .object({
-          details: z.object({
-            description: z.literal("Only with a fresh account"),
-          }),
-        })
-        .safeParse(drafts.at(-1)?.arg).success
-        ? null
-        : `the card must tell main its details: ${JSON.stringify(drafts.at(-1))}`;
-    },
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    name: "screenshot-card-details-draft",
-    page: "screenshot",
-  },
-  {
-    // The card's detail keys, as the app menu sends them while the card has the keyboard: each adds its field on the card, as its button does.
-    act: async (page) => {
-      await page.evaluate(
-        "globalThis.__emit('field', 'steps'); globalThis.__emit('field', 'description')"
-      );
-      await page.getByRole("textbox", { name: "Description" }).waitFor();
-    },
-    check: async (page) => {
-      const steps = await page.getByRole("textbox", { name: "Step 1" }).count();
-
-      return steps === 1
-        ? null
-        : "the Next Steps key must add its field on the card";
-    },
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    name: "screenshot-card-detail-keys",
-    page: "screenshot",
-  },
-  {
-    // Next Steps on the card, as on the shelf.
-    check: stepsGrow,
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
-    name: "screenshot-card-steps-grow",
-    page: "screenshot",
-  },
-  { ...CARD_FILLED, name: "screenshot-card-filled" },
-  {
-    // The same on the tallest card (a tall picture): more of the details show before the pane scrolls.
-    ...CARD_FILLED,
-    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
-    name: "screenshot-card-filled-tall",
-  },
-  {
-    // Due from the card's row: its quick days fit in the card's short window, whole; the calendar, taller than the card, is the shelf's.
-    act: async (page) => {
-      await page.keyboard.type("Login error on staging");
-      await page.getByRole("button", { exact: true, name: "Due Date" }).click();
-      await page.getByRole("menuitem", { name: "Tomorrow" }).waitFor();
-    },
-    check: async (page) =>
-      (await page.getByRole("menuitem", { name: "Pick a date…" }).count()) === 0
-        ? await wholeInWindow(page, "[role=menu]")
-        : "the card has no room for Pick a date…'s calendar",
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    keepPointer: true,
-    name: "screenshot-card-due-menu",
-    page: "screenshot",
-  },
-  {
-    // The pitch flow for a screenshot, with the setting empty: the card opens with its note and the keyboard, as always, with one save.
-    check: async (page) => {
-      if (!(await fieldFocused(page, "Caption for screenshot"))) {
-        return "the card must open with the keyboard in its note";
-      }
-
-      return await cardWriting(page);
-    },
-    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
-    name: "screenshot-card-pitch",
-    page: "screenshot",
-  },
-  {
     // At rest the card is the picture and Add to Shelf, as on main; Add a Note shows with its other actions.
     check: cardAtRest,
     data: {
@@ -14782,15 +14504,13 @@ const CAPTURE_SCENES: readonly Scene[] = [
         ...SCREENSHOT_VIEW,
         keys: "⇧ ⇧",
         source: SHOT_SOURCE,
-        writing: false,
       },
     },
     name: "screenshot-card-rest",
     page: "screenshot",
-    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
   },
   {
-    // Pointing at it shows Add a Note beside Add to Shelf, mirroring Copy; it asks main to open the note.
+    // Pointing at it shows Add a Note beside Add to Shelf, mirroring Copy; it asks main to move the screenshot to Quick Capture.
     act: async (page) => {
       await page.getByRole("button", { name: "Add to Shelf" }).hover();
       await page.getByRole("button", { name: "Add a Note" }).click();
@@ -14798,44 +14518,39 @@ const CAPTURE_SCENES: readonly Scene[] = [
     check: async (page) => {
       const sent = await callsTo(page, ["write", "addToShelf"]);
 
-      return isDeepStrictEqual(sent, [{ arg: 1, call: "write" }])
+      return isDeepStrictEqual(sent, [{ arg: { seq: 1 }, call: "write" }])
         ? await cardAtRest(page)
-        : `Add a Note must ask main to open the note, once: ${JSON.stringify(sent)}`;
+        : `Add a Note must ask main to move the screenshot to Quick Capture, once: ${JSON.stringify(sent)}`;
     },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
         keys: "⇧ ⇧",
         source: SHOT_SOURCE,
-        writing: false,
       },
     },
     keepPointer: true,
     name: "screenshot-card-add-note",
     page: "screenshot",
-    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
   },
   {
-    // The capture keys while it shows: main opens the note beside it (writing), with one save.
+    // A key typed on the preview starts its note in Quick Capture, with that key; the preview has no note of its own.
     act: async (page) => {
-      await page.evaluate(
-        `globalThis.__emit("view", ${JSON.stringify({ ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE, writing: true })})`
-      );
+      await page.getByRole("button", { name: "Add to Shelf" }).focus();
+      await page.keyboard.press("l");
     },
     check: async (page) => {
-      const pane = await cardWriting(page);
+      const sent = await callsTo(page, ["write"]);
+      const notes = await page.getByRole("textbox").count();
 
-      return pane ?? (await captureRules("section", "card")(page));
+      return isDeepStrictEqual(sent, [
+        { arg: { seq: 1, text: "l" }, call: "write" },
+      ]) && notes === 0
+        ? null
+        : `a typed key must move the screenshot to Quick Capture with it, and the preview hold no note (${JSON.stringify(sent)}, ${notes} fields)`;
     },
-    data: {
-      view: {
-        ...SCREENSHOT_VIEW,
-        keys: "⇧ ⇧",
-        source: SHOT_SOURCE,
-        writing: false,
-      },
-    },
-    name: "screenshot-card-writing",
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-type",
     page: "screenshot",
   },
 ];
@@ -32554,13 +32269,10 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },
   // src/main/screenshot-window.ts: the card beside its composer, at its lowest.
+  // The preview alone: its note is written in Quick Capture.
   screenshot: {
     height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
-    width:
-      SCREENSHOT_CARD_WIDTH_DIP +
-      SCREENSHOT_PANE_GAP_DIP +
-      SCREENSHOT_COMPOSER_WIDTH_DIP +
-      2 * SCREENSHOT_PAD_DIP,
+    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
   },
   settings: { height: 1000, width: 420 },
   // What users get by default: the width the shelf opens at, and the height it always opens at.

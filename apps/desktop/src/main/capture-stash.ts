@@ -165,6 +165,12 @@ export const putAsideFor = <Stash, Item>(
     : { item, stash: next };
 };
 
+/** How many pictures a stash holds, for `joinPlace`; null for none. */
+export const picturesIn = (
+  stash: { readonly attachments?: readonly unknown[] } | null
+): { readonly pictures: number } | null =>
+  stash === null ? null : { pictures: stash.attachments?.length ?? 0 };
+
 /** Where a picture or file that arrives for Quick Capture goes. */
 export type JoinPlace =
   | { readonly kind: "open" }

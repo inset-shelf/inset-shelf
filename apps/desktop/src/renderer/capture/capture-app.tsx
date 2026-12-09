@@ -275,6 +275,22 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     })();
   };
 
+  // What arrived for this note while it shows: a screenshot, a drawing or files join it, and the keyboard comes back to the note.
+  const joinWaiting = ({
+    attachments: pictures,
+    files: arrived,
+    text: typed,
+  }: Extract<CaptureCommand, { readonly kind: "join" }>): void => {
+    setAttachments((current) => [...current, ...pictures]);
+    setPicked((current) => [...current, ...arrived]);
+
+    if (typed !== "") {
+      setText((current) => `${current}${typed}`);
+    }
+
+    fieldRef.current?.focus();
+  };
+
   // The shelf key, pressed here, comes by main: only this page holds the draft.
   const onCommand = useEffectEvent((command: CaptureCommand) => {
     // Its reply names the ask, so it is answered apart from the kinds that need nothing from the command.
@@ -294,6 +310,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       return;
     }
 
+    if (command.kind === "join") {
+      joinWaiting(command);
+
+      return;
+    }
+
     if (command.kind === "unsay") {
       const { line } = command;
 
@@ -304,7 +326,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     // A Record, so a new kind fails typecheck until it is handled here.
     const handlers: Record<
-      Exclude<CaptureCommand["kind"], "say" | "stashDraft" | "unsay">,
+      Exclude<CaptureCommand["kind"], "join" | "say" | "stashDraft" | "unsay">,
       () => void
     > = {
       attachFiles: () => {
