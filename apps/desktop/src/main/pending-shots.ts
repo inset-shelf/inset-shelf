@@ -2,6 +2,8 @@ import type { ComposerAttachment } from "@shared/contracts";
 import type { StrokeMark } from "@shared/drawing-scene";
 import type { Pin } from "@shared/shelf";
 
+import { DRAWING_PIXELS_PER_DIP } from "./drawing-save";
+
 /**
  * What the drawing window did to a waiting picture: the picture as taken,
  * and the marks drawn into `image` and the pins over it, so it opens again
@@ -112,3 +114,10 @@ export const shotEdit = <Image>(
 /** The picture the drawing window opens a waiting picture on: as taken, its marks apart; none for a drawing. */
 export const shotBase = <Image>(shot: PendingShot<Image>): Image | null =>
   shot.via === "drawing" ? null : (shot.edit?.base ?? shot.image);
+
+/**
+ * Its pixels per DIP: a drawing keeps the drawing window's export scale, as a New Drawing made on
+ * the shelf does, so its pins open where they were placed; a screenshot or pasted picture is one.
+ */
+export const shotPixelsPerDip = <Image>({ via }: PendingShot<Image>): number =>
+  via === "drawing" ? DRAWING_PIXELS_PER_DIP : 1;

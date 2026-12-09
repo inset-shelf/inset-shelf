@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createPendingShots, shotBase, shotEdit } from "./pending-shots";
+import { DRAWING_PIXELS_PER_DIP } from "./drawing-save";
+import {
+  createPendingShots,
+  shotBase,
+  shotEdit,
+  shotPixelsPerDip,
+} from "./pending-shots";
 import type { PendingShot } from "./pending-shots";
 
 const shot = (id: string): PendingShot<string> => ({
@@ -91,5 +97,15 @@ describe(shotEdit, () => {
   it("drops the edit once no mark or pin is left", () => {
     expect(shotEdit(shot("a"), [], [])).toBeUndefined();
     expect(shotBase(shot("a"))).toBe("image a");
+  });
+});
+
+describe(shotPixelsPerDip, () => {
+  it("keeps a drawing at the drawing window's export scale, as a drawing made on the shelf, and a picture at one pixel per DIP", () => {
+    expect(shotPixelsPerDip({ ...shot("d"), via: "drawing" })).toBe(
+      DRAWING_PIXELS_PER_DIP
+    );
+    expect(shotPixelsPerDip(shot("s"))).toBe(1);
+    expect(shotPixelsPerDip({ ...shot("p"), via: "paste" })).toBe(1);
   });
 });

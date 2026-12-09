@@ -155,6 +155,7 @@ import {
   updatePromptText,
 } from "./automatic-update-check";
 import { askInFront, boxDesk } from "./box-owner";
+import { createCaptureDrags } from "./capture-drags";
 import {
   joinedStash,
   joinPlace,
@@ -224,7 +225,12 @@ import { openApp, openAppAt } from "./open-app";
 import { fileIsThere, openCode } from "./open-code";
 import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
-import { createPendingShots, shotBase, shotEdit } from "./pending-shots";
+import {
+  createPendingShots,
+  shotBase,
+  shotEdit,
+  shotPixelsPerDip,
+} from "./pending-shots";
 import type { PendingShot } from "./pending-shots";
 import { appBundlePath, createAppTile } from "./permissions/bundle";
 import { createOnboarding } from "./permissions/onboarding";
@@ -2171,11 +2177,11 @@ const start = async (): Promise<void> => {
   } | null = null;
 
   // The copies of waiting pictures dragged out of Quick Capture: another app takes them as files; the shelf refuses them, as Save puts the picture there with its note.
-  const captureDrags = new Set<string>();
+  const captureDrags = createCaptureDrags();
 
   /** A drop on the shelf of a picture dragged out of Quick Capture: refused, and said why; true when it was one. */
   const refuseCaptureDrag = (paths: readonly string[]): boolean => {
-    if (!paths.some((each) => captureDrags.has(each))) {
+    if (!captureDrags.holds(paths)) {
       return false;
     }
 
@@ -2846,7 +2852,14 @@ const start = async (): Promise<void> => {
   ): Promise<Attachment> => {
     const { height, width } = shot.image.getSize();
     const file = await store.writeAttachment(shot.image.toPNG());
-    const image = { file, heightPx: height, pixelsPerDip: 1, widthPx: width };
+
+    const image = {
+      file,
+      heightPx: height,
+      pixelsPerDip: shotPixelsPerDip(shot),
+      widthPx: width,
+    };
+
     const { edit } = shot;
 
     // Marks drawn on it in Quick Capture stay editable: the picture as taken and the marks are kept beside it, as Annotate keeps them.
@@ -4310,7 +4323,7 @@ const start = async (): Promise<void> => {
     shotDrop.sweep();
 
     // oxlint-disable-next-line no-use-before-define -- the app quits only after Quick Capture's drags are wired.
-    for (const file of captureDrags) {
+    for (const file of captureDrags.files()) {
       shotStaging.remove(file);
     }
 
@@ -4577,7 +4590,8 @@ const start = async (): Promise<void> => {
   /** Copies a waiting picture as the shelf copies one, its pins drawn in; a failure says why in a notice. */
   const copyPicture = async (
     image: NativeImage,
-    pins: readonly Pin[]
+    pins: readonly Pin[],
+    pixelsPerDip: number
   ): Promise<void> => {
     const { height, width } = image.getSize();
 
@@ -4587,7 +4601,11 @@ const start = async (): Promise<void> => {
         : nativeImage
             .createFromBitmap(
               Buffer.from(
-                drawPinMarks({ data: image.toBitmap(), height, width }, pins, 1)
+                drawPinMarks(
+                  { data: image.toBitmap(), height, width },
+                  pins,
+                  pixelsPerDip
+                )
               ),
               { height, width }
             )
@@ -4673,7 +4691,7 @@ const start = async (): Promise<void> => {
 
     // The marks are kept either way; only the copy can fail, and the notice says so.
     if (input.copy) {
-      await copyPicture(drawn, input.pins);
+      await copyPicture(drawn, input.pins, shotPixelsPerDip(updated));
     }
 
     editingShot = null;
@@ -6040,7 +6058,11 @@ const start = async (): Promise<void> => {
         }
 
         void (async () => {
-          await copyPicture(shot.image, shot.edit?.pins ?? []);
+          await copyPicture(
+            shot.image,
+            shot.edit?.pins ?? [],
+            shotPixelsPerDip(shot)
+          );
           notify("Copied picture");
         })();
       },
@@ -6104,7 +6126,11 @@ const start = async (): Promise<void> => {
                   url: base.toDataURL(),
                   widthPx: size.width,
                 },
-          marks: openedMarks(shot.edit?.marks ?? [], shot.edit?.pins ?? [], 1),
+          marks: openedMarks(
+            shot.edit?.marks ?? [],
+            shot.edit?.pins ?? [],
+            shotPixelsPerDip(shot)
+          ),
           pinMode: false,
         });
         editingShot = { id, seq: drawing.view()?.seq ?? -1 };
