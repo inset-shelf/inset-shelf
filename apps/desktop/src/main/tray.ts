@@ -73,6 +73,7 @@ export const createTray = (options: TrayOptions): ShelfTray => {
   };
 
   const buildMenu = (): Menu =>
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Electron builds the menu natively.
     Menu.buildFromTemplate(
       trayMenu(options.model()).map((item) => toMenuItem(item, options.run))
     );

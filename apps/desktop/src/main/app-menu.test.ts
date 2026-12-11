@@ -320,7 +320,7 @@ describe(appMenuTemplate, () => {
       entry: (typeof items)[number] | undefined,
       triggeredByAccelerator: boolean
     ): void => {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the Item menu's clicks never read their menu item.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unsafe-class-instance-assignment -- SAFETY: the Item menu's clicks never read their menu item.
       const menuItem = {} as MenuItem;
 
       entry?.click?.(menuItem, undefined, { triggeredByAccelerator });

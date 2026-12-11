@@ -254,7 +254,7 @@ describe(holdMenuBarKeys, () => {
       ? file.submenu[0]?.click
       : undefined;
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the click under test never reads its menu item.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unsafe-class-instance-assignment -- SAFETY: the click under test never reads its menu item.
     const item = {} as MenuItem;
 
     newSection?.(item, undefined, { triggeredByAccelerator: true });

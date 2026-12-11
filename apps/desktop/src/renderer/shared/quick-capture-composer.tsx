@@ -413,14 +413,12 @@ const focusOnBlankClick = (
   target: EventTarget,
   field: { readonly current: MarkdownFieldHandle | null }
 ): void => {
-  if (
-    !(
-      target instanceof HTMLElement &&
-      target.closest(
-        "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
-      ) !== null
-    )
-  ) {
+  if (!(
+    target instanceof HTMLElement &&
+    target.closest(
+      "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+    ) !== null
+  )) {
     field.current?.focus();
   }
 };

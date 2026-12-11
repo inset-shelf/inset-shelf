@@ -286,6 +286,7 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
         failed();
       });
 
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Electron's autoUpdater is a native EventEmitter.
       retire = listenersAddedBy(squirrel, "update-downloaded", () => {
         autoUpdater.quitAndInstall(true, true);
       });
