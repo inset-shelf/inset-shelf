@@ -1085,7 +1085,7 @@ const EXAMPLE_DOC = {
         app: null,
         appLink: null,
         title: "Inset Shelf user guide",
-        url: "https://inset-shelf.levexis.workers.dev/docs",
+        url: "https://inset-shelf.com/docs",
       }
     ),
   ],

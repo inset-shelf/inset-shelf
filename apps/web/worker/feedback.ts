@@ -274,7 +274,7 @@ const TriageSchema = z.object({
     .array(
       z.object({
         id: z.string().max(64),
-        // e.g. levinbaenninger/inset-shelf#151
+        // e.g. inset-shelf/inset-shelf#151
         issue: z
           .string()
           .regex(/^[\w.-]+\/[\w.-]+#\d+$/u)
