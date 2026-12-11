@@ -471,13 +471,21 @@ const AddMenuAddon = ({
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
+  box: EventTarget,
   field: { readonly current: MarkdownFieldHandle | null }
 ): void => {
+  // A click in a popover opened from the field (a window's description) reaches here through React, not the page: it isn't the field's.
+  if (
+    !(target instanceof Node && box instanceof Node && box.contains(target))
+  ) {
+    return;
+  }
+
   if (
     !(
       target instanceof HTMLElement &&
       target.closest(
-        "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+        "button, input, textarea, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
       ) !== null
     )
   ) {
@@ -699,7 +707,7 @@ export const QuickCaptureComposer = ({
         <InputGroup
           className="h-auto min-h-0 flex-1 flex-col items-stretch"
           onClick={(event) => {
-            focusOnBlankClick(event.target, field);
+            focusOnBlankClick(event.target, event.currentTarget, field);
           }}
         >
           <AttachmentStrip

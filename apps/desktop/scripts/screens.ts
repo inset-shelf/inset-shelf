@@ -14098,6 +14098,45 @@ const attachmentsTidy = async (
 
 const CAPTURE_SCENES: readonly Scene[] = [
   {
+    // A linked window's chip: its name opens a field for what it's for, which takes clicks and typing; the note keeps its words.
+    check: async (page) => {
+      await page
+        .getByRole("button", { name: "Issue 167 · GitHub: what it’s for" })
+        .click();
+
+      const description = page.getByRole("textbox", {
+        name: "Description of Issue 167 · GitHub",
+      });
+
+      await description.waitFor();
+      await description.click();
+      // The note's editor would take the keyboard a frame after a click that bubbled to its field.
+      await page.waitForTimeout(100);
+      await page.keyboard.type("the spec");
+
+      const value = await description.inputValue().catch(() => null);
+
+      return value === "the spec"
+        ? null
+        : `a click in the window's description must keep it open for typing (it holds “${value}”)`;
+    },
+    data: {
+      view: capturedView({
+        windows: [
+          {
+            app: "Safari",
+            description: "",
+            id: "window-1",
+            name: "Issue 167 · GitHub",
+            thumbUrl: "",
+          },
+        ],
+      }),
+    },
+    name: "capture-window-describe",
+    page: "capture",
+  },
+  {
     // Five things waiting (two screenshots, a drawing, two files): one row in the note's field, the panel no taller than with one.
     check: async (page) => await attachmentsTidy(page, 5),
     data: {
