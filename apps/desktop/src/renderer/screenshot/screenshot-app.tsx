@@ -1,6 +1,10 @@
-import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon, NoteEditIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import {
+  JoinedButtons,
+  JoinedButtonsRule,
+} from "@inset/ui/components/joined-buttons";
 import { cn } from "@inset/ui/lib/utils";
 import type { ScreenshotView, ShotPlaced } from "@shared/contracts";
 import type { ItemId } from "@shared/shelf";
@@ -28,7 +32,6 @@ import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
 import { fitName } from "./fit-name";
-import { VariantActions } from "./preview-variants";
 
 const api = screenshotBridge();
 
@@ -63,10 +66,7 @@ const MoreMenu = ({
   onHold,
   onOpenChange,
   onSaveToDownloads,
-  small = false,
 }: {
-  /** The prototypes' ⋯: the shelf's icon button size, as their Add to Shelf has the shelf's button size. */
-  readonly small?: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly annotateOff: string | undefined;
   readonly held: boolean;
@@ -80,15 +80,8 @@ const MoreMenu = ({
     <Tooltip>
       <TooltipTrigger asChild>
         <DropdownMenuTrigger asChild>
-          <Button
-            aria-label="More"
-            size={small ? "icon-sm" : "icon-round"}
-            variant="overlay"
-          >
-            <HugeiconsIcon
-              icon={MoreHorizontalIcon}
-              strokeWidth={small ? undefined : 2}
-            />
+          <Button aria-label="More" size="icon-sm" variant="overlay">
+            <HugeiconsIcon icon={MoreHorizontalIcon} />
           </Button>
         </DropdownMenuTrigger>
       </TooltipTrigger>
@@ -309,12 +302,7 @@ const SaveBar = ({ save }: { readonly save: ScreenshotView["save"] }) =>
  * another app it drops as a file. Its note is written in Quick Capture: Add a Note, or a key typed
  * on it, moves the screenshot there.
  */
-/**
- * Add a Note, just over Add to Shelf while the pointer or the keyboard is on the preview: the
- * screenshot moves to Quick Capture, to write its note there. It takes no room in the row, so Add to
- * Shelf stays in the card's middle, under the pointer coming to it; beside it, the two wouldn't fit
- * the card without moving it.
- */
+/** The note half of Add to Shelf │ ✎: the screenshot moves to Quick Capture, to write its note there. */
 const WriteButton = ({
   keys,
   onWrite,
@@ -322,19 +310,22 @@ const WriteButton = ({
   readonly keys: string | undefined;
   readonly onWrite: () => void;
 }) => (
-  <span className="absolute bottom-full left-1/2 mb-1.5 hidden -translate-x-1/2 group-hover:flex group-has-[:focus-visible]:flex group-data-[failed]:flex">
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button onClick={onWrite} size="pill-sm" variant="overlay-badge">
-          Add a Note
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>
-        Add a Note
-        {keys === undefined ? null : <Kbd>{keys}</Kbd>}
-      </TooltipContent>
-    </Tooltip>
-  </span>
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button
+        aria-label="Add a Note"
+        onClick={onWrite}
+        size="icon-sm-end"
+        variant="overlay-joined"
+      >
+        <HugeiconsIcon icon={NoteEditIcon} />
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>
+      Add a Note
+      {keys === undefined ? null : <Kbd>{keys}</Kbd>}
+    </TooltipContent>
+  </Tooltip>
 );
 
 /** A key that types a character: on the preview, it starts the note in Quick Capture. Space, Return and Tab keep acting on its buttons. */
@@ -351,7 +342,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [held, setHeld] = useState(false);
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
-  const style = view.previewStyle;
   // While the ⋯ menu is open, and for the Esc that closes it: that Esc closes only the menu.
   const menuOpen = useRef(false);
 
@@ -421,33 +411,11 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       >
         <div className="relative min-h-0 flex-1">
           {/*
-          First in the card, so Tab lands on Add to Shelf first, then Add a Note; drawn above the picture and its dimming.
-          Add to Shelf is in the card's middle; with the pointer or the keyboard on the card, Add a Note shows just over it without moving it. Under the only Retry, a line names its item.
+          First in the card, so Tab lands on Add to Shelf first, then Add a Note; drawn above the picture and its scrims.
+          Add to Shelf │ ✎ is one joined control in the card's middle, always in view; the note half keeps its width whatever Add to Shelf reads (Saving…, Retry). Under the only Retry, a line names its item.
         */}
-          <div
-            className={cn(
-              "absolute bottom-3 z-10 flex flex-col items-center gap-y-1",
-              // The prototypes' pills are wider than Add to Shelf alone: the card's width, not the room between its corners.
-              style === undefined ? "inset-x-12" : "inset-x-3"
-            )}
-          >
-            {style === undefined ? null : (
-              <VariantActions
-                addLabel={pill.label}
-                addName={pill.name}
-                onAdd={() => {
-                  add(pill.item);
-                }}
-                onWrite={() => {
-                  api.write({ seq });
-                }}
-                saving={saving}
-                variant={style}
-              />
-            )}
-            <div
-              className={cn("relative flex", style !== undefined && "hidden")}
-            >
+          <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-y-1">
+            <JoinedButtons>
               {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
               <Button
                 aria-disabled={saving ? true : undefined}
@@ -456,18 +424,19 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 onClick={() => {
                   add(pill.item);
                 }}
-                size="pill-sm"
-                variant="overlay"
+                size="sm-start"
+                variant="overlay-joined"
               >
                 <Steady labels={PILL_LABELS} shown={pill.label} />
               </Button>
+              <JoinedButtonsRule />
               <WriteButton
                 keys={view.keys}
                 onWrite={() => {
                   api.write({ seq });
                 }}
               />
-            </div>
+            </JoinedButtons>
             {line === null ? null : (
               // The pill's name already says it all to a screen reader.
               <p aria-hidden="true" className={FOOT_CAPTION}>
@@ -487,25 +456,32 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             <img
               alt="New screenshot"
-              className={cn(
-                "h-full w-full object-cover transition duration-200",
-                // The prototypes keep the picture sharp, dimmed at most, so what is saved stays in view.
-                style === undefined &&
-                  "group-hover:blur-xs group-has-[:focus-visible]:blur-xs group-data-[failed]:blur-xs"
-              )}
+              // Sharp, never blurred: what is saved stays in view; the scrims below only darken it a little.
+              className="h-full w-full object-cover"
               draggable={false}
               src={view.imageUrl}
             />
           </button>
-          {/* The line under the pill is white words with no pill of their own: the picture's foot darkens under them, so they read on a white picture too. */}
-          {line === null ? null : (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-t from-black/80 via-black/60 to-transparent" />
-          )}
-          {/* Add a Note and ⋯ show while the pointer is on the card or the keyboard is on one of them; around them the picture still drags. */}
+          {/* The picture's foot darkens under the pill, always, so its edge shows on a white picture; under Retry's line it darkens more, for the white words with no pill of their own. */}
           <div
             className={cn(
-              "pointer-events-none absolute inset-0",
-              style === undefined ? "bg-black/35" : "bg-black/10",
+              "pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t to-transparent",
+              line === null
+                ? "h-16 from-black/35"
+                : "h-14 from-black/80 via-black/60"
+            )}
+          />
+          {/* Add a Note and ⋯ show while the pointer is on the card or the keyboard is on one of them; around them the picture still drags. */}
+          {/* With the pointer or the keyboard on it: the picture dims a little, and its top-right corner more, under ⋯. */}
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 bg-black/15",
+              REVEAL
+            )}
+          />
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 bg-linear-to-bl from-black/35 via-transparent to-transparent",
               REVEAL
             )}
           />
@@ -517,7 +493,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             <div className="absolute top-2.5 right-2.5">
               <MoreMenu
-                small={style !== undefined}
                 annotateOff={sole ? ANNOTATE_OFF : undefined}
                 held={held}
                 onAnnotate={() => {
