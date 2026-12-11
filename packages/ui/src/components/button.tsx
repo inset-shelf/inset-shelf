@@ -27,9 +27,9 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
-        /** White on a picture, whatever the theme: the screenshot card's controls. A dark rim keeps its edge on a white picture; focus draws a dark ring inside a white one, which shows on light and dark pictures alike. */
+        /** White on a picture, whatever the theme: the screenshot card's controls. No rim or shadow: the picture darkens under them instead. Focus draws a dark ring inside a white one, which shows on light and dark pictures alike. */
         overlay:
-          "bg-white text-neutral-900 shadow-md ring-1 ring-black/30 hover:bg-neutral-100 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100",
+          "bg-white text-neutral-900 hover:bg-neutral-100 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100",
         /** A half of `JoinedButtons` on a picture: the overlay's white, its shadow and rim on the group; pressed darker, focus drawn inside so it stays clear of the other half. */
         "overlay-joined":
           "bg-white text-neutral-900 hover:bg-neutral-100 focus-visible:relative focus-visible:z-10 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-inset active:bg-neutral-200 active:not-aria-[haspopup]:translate-y-0 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100 dark:active:bg-neutral-200",

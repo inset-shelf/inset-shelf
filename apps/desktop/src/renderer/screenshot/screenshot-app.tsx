@@ -467,7 +467,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             className={cn(
               "pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t to-transparent",
               line === null
-                ? "h-16 from-black/35"
+                ? "h-16 from-black/40"
                 : "h-14 from-black/80 via-black/60"
             )}
           />
@@ -475,13 +475,13 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           {/* With the pointer or the keyboard on it: the picture dims a little, and its top-right corner more, under ⋯. */}
           <div
             className={cn(
-              "pointer-events-none absolute inset-0 bg-black/15",
+              "pointer-events-none absolute inset-0 bg-black/5",
               REVEAL
             )}
           />
           <div
             className={cn(
-              "pointer-events-none absolute inset-0 bg-linear-to-bl from-black/35 via-transparent to-transparent",
+              "pointer-events-none absolute top-0 right-0 size-32 bg-black/50 mask-radial-from-0% mask-radial-to-100% mask-radial-farthest-side mask-radial-at-top-right",
               REVEAL
             )}
           />

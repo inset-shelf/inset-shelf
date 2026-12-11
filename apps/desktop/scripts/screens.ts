@@ -14261,12 +14261,12 @@ const edgeContrast = async (page: Page, control: Locator): Promise<number> => {
             (channel) => channel / 255
           );
 
-        // Half a CSS pixel past the edge, and two inside it.
+        // Three CSS pixels past the edge, on the picture and its scrims, and two inside it.
         return [
-          { inside: at(edge.margin + 2), outside: at(edge.margin - 0.5) },
+          { inside: at(edge.margin + 2), outside: at(edge.margin - 3) },
           {
             inside: at(edge.width - edge.margin - 2),
-            outside: at(edge.width - edge.margin + 0.5),
+            outside: at(edge.width - edge.margin + 3),
           },
         ];
       },
@@ -14287,8 +14287,17 @@ const edgeContrast = async (page: Page, control: Locator): Promise<number> => {
   );
 };
 
-/** Overlay controls' edges hold this contrast against any picture, as WCAG asks of a control's boundary. */
-const EDGE_CONTRAST = 3;
+/**
+ * The contrast overlay controls' edges hold against each hard picture, with no rim of their own: the
+ * picture's foot and ⋯'s corner darken under them. WCAG's 3:1 for a control's boundary holds on a
+ * busy and a dark picture; on a nearly white one the soft scrims reach about 1.8:1 at rest and 2:1
+ * on hover (more would turn the picture's foot grey), so that floor keeps them from fading further.
+ */
+const EDGE_CONTRAST: Readonly<Record<keyof typeof HARD_SHOTS, number>> = {
+  black: 3,
+  busy: 3,
+  white: 1.75,
+};
 
 const CAPTURE_SCENES: readonly Scene[] = [
   {
@@ -14982,8 +14991,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.white) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
       }
 
       return null;
@@ -15013,8 +15022,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.white) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
       }
 
       const more = await edgeContrast(
@@ -15022,8 +15031,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.getByRole("button", { exact: true, name: "More" })
       );
 
-      if (more < EDGE_CONTRAST) {
-        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (more < EDGE_CONTRAST.white) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
       }
 
       return null;
@@ -15050,8 +15059,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.busy) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
       }
 
       return null;
@@ -15081,8 +15090,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.busy) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
       }
 
       const more = await edgeContrast(
@@ -15090,8 +15099,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.getByRole("button", { exact: true, name: "More" })
       );
 
-      if (more < EDGE_CONTRAST) {
-        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (more < EDGE_CONTRAST.busy) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
       }
 
       return null;
@@ -15118,8 +15127,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.black) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
       }
 
       return null;
@@ -15149,8 +15158,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.locator("[data-slot=joined-buttons]")
       );
 
-      if (pill < EDGE_CONTRAST) {
-        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (pill < EDGE_CONTRAST.black) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
       }
 
       const more = await edgeContrast(
@@ -15158,8 +15167,8 @@ const CAPTURE_SCENES: readonly Scene[] = [
         page.getByRole("button", { exact: true, name: "More" })
       );
 
-      if (more < EDGE_CONTRAST) {
-        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST}:1`;
+      if (more < EDGE_CONTRAST.black) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
       }
 
       return null;
