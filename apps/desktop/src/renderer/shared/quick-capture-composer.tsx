@@ -451,20 +451,20 @@ const focusOnBlankClick = (
   field: { readonly current: MarkdownFieldHandle | null }
 ): void => {
   // A click in a popover opened from the field (a window's description) reaches here through React, not the page: it isn't the field's.
-  if (
-    !(target instanceof Node && box instanceof Node && box.contains(target))
-  ) {
+  if (!(
+    target instanceof Node &&
+    box instanceof Node &&
+    box.contains(target)
+  )) {
     return;
   }
 
-  if (
-    !(
-      target instanceof HTMLElement &&
-      target.closest(
-        "button, input, textarea, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
-      ) !== null
-    )
-  ) {
+  if (!(
+    target instanceof HTMLElement &&
+    target.closest(
+      "button, input, textarea, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+    ) !== null
+  )) {
     field.current?.focus();
   }
 };

@@ -420,6 +420,7 @@ const withFormats = (
 ): readonly ClipboardItem[] => items.filter((item) => item.types.length > 0);
 
 const readClipboard = async (): Promise<readonly ClipboardItem[]> =>
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Electron builds the clipboard's items natively.
   withFormats(await clipboard.read());
 
 /** The clipboard's change counter, so a read's private-mark check and its data are known to be one copy. */
