@@ -26706,7 +26706,7 @@ const SCENES: readonly Scene[] = [
         navigator.userAgent.includes("Mac")
       );
 
-      const line = `Pin 2: drag or use the arrow keys to move, ${mac ? "⌫" : "Del"} removes it`;
+      const line = `Pin 2: drag or use the arrow keys to move, ${mac ? "↩" : "Enter"} adds a caption, ${mac ? "⌫" : "Del"} removes it`;
 
       return (await page.getByText(line, { exact: true }).isVisible())
         ? null
@@ -26720,6 +26720,185 @@ const SCENES: readonly Scene[] = [
   {
     data: { view: drawingView([], true) },
     name: "drawing-pin-hint",
+    page: "drawing",
+  },
+  {
+    // #145: the pins' captions show beside the page, in number order, a pin with none waiting for one.
+    check: async (page) => {
+      const captions = await page
+        .getByRole("textbox", { name: /^Caption for pin/u })
+        .evaluateAll((fields) =>
+          fields.map((field) =>
+            field instanceof HTMLTextAreaElement ? field.value : ""
+          )
+        );
+
+      return isDeepStrictEqual(captions, [
+        "Title too close to the field",
+        "Error text says nothing useful",
+        "",
+      ])
+        ? null
+        : `the captions beside the pins read ${JSON.stringify(captions)}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-captions",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("3");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Sign in button");
+    },
+    // #145: ↩ on a selected pin names it in place; the words are one Undo step, and a save sends them with the pin.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Caption for pin 3" });
+      const typed = await field.inputValue();
+
+      await page.keyboard.press("Enter");
+
+      const focusBack = await page.evaluate(
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Pins" &&
+          document.activeElement.tagName === "SECTION"
+      );
+
+      const stillSelected = await selectedPin(page).count();
+
+      if (typed !== "Sign in button" || !focusBack || stillSelected !== 1) {
+        return `typed “${typed}”, focus back on the page ${focusBack}, ${stillSelected} pins selected after ↩`;
+      }
+
+      await page.keyboard.press("Meta+Enter");
+      await page.waitForTimeout(200);
+
+      const saved = await page.evaluate("globalThis.__savedPins");
+
+      const want = [
+        ...LOGIN_PINS.slice(0, 2),
+        { x: 1210, y: 900, label: "Sign in button" },
+      ];
+
+      return isDeepStrictEqual(saved, want)
+        ? null
+        : `the save sent the pins ${JSON.stringify(saved)}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-edit",
+    page: "drawing",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("1");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(" now");
+      await page.keyboard.press("Enter");
+    },
+    // The caption's keystrokes undo as one step, back to the label it opened with.
+    check: async (page) => {
+      await page.keyboard.press("Meta+z");
+
+      const value = await page
+        .getByRole("textbox", { name: "Caption for pin 1" })
+        .inputValue();
+
+      return value === "Title too close to the field"
+        ? null
+        : `one Undo left the caption “${value}”`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-undo",
+    page: "drawing",
+    platforms: ["macos"],
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("1");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+P");
+    },
+    // A pin added after a caption was typed keeps the page's keys: its new caption doesn't take focus, so ⌫ removes it.
+    check: async (page) => {
+      const onPage = await page.evaluate(
+        () => document.activeElement?.tagName === "SECTION"
+      );
+
+      await page.keyboard.press("Backspace");
+
+      const pins = await drawingPins(page).count();
+
+      return onPage && pins === 3
+        ? null
+        : `after ⇧P the page had focus ${onPage}, and ⌫ left ${pins} of 3 pins`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-new-pin",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("2");
+      await page.getByRole("button", { exact: true, name: "Select" }).focus();
+      await page.keyboard.press("Enter");
+    },
+    // Return on a focused tool presses it, as on any button; it doesn't open the selected pin's caption.
+    check: async (page) => {
+      const inCaption = await page.evaluate(
+        () => document.activeElement instanceof HTMLTextAreaElement
+      );
+
+      const pressed = await page
+        .getByRole("button", { exact: true, name: "Select" })
+        .getAttribute("aria-pressed");
+
+      return !inCaption && pressed === "true"
+        ? null
+        : `Return on Select opened a caption ${inCaption}, Select pressed ${pressed}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-pin-caption-toolbar-enter",
+    page: "drawing",
+  },
+  {
+    act: async (page) => {
+      await page.keyboard.press("p");
+
+      const box = await page.locator("canvas").boundingBox();
+
+      if (box !== null) {
+        await page.mouse.click(box.x + box.width - 40, box.y + 120);
+      }
+    },
+    // A blank page keeps its whole width: its marks stay where they were drawn, so no list may open over them.
+    check: async (page) => {
+      const list = await page
+        .getByRole("complementary", { name: "Pin captions" })
+        .count();
+
+      const pins = await drawingPins(page).count();
+
+      // Nor does it offer ↩ for one: the hint leaves it out, and the key leaves the page's focus where it is.
+      const hint = await page.getByText(/adds a caption/u).count();
+
+      await page.keyboard.press("Enter");
+
+      const onPage = await page.evaluate(
+        () => document.activeElement?.tagName === "SECTION"
+      );
+
+      return list === 0 && pins === 1 && hint === 0 && onPage
+        ? null
+        : `a pin on a blank page showed ${list} caption lists, ${pins} pins, ${hint} caption hints; page focus after ↩ ${onPage}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pin-blank-page",
     page: "drawing",
   },
   {

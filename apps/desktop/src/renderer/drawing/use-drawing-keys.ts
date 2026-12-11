@@ -23,6 +23,8 @@ export interface DrawingKeyActions {
   readonly remove: () => boolean;
   /** The arrow keys, 10 with Shift; held is true for a held key's repeats. False when nothing is selected. */
   readonly nudge: (dx: number, dy: number, held: boolean) => boolean;
+  /** ↩ with one pin selected: its caption takes focus; false when no pin is, so the key does nothing. */
+  readonly captionPin: () => boolean;
   /** ⌘D: copies of what is selected. */
   readonly duplicate: () => void;
   /** ⌘⇧> and ⌘⇧<: the words being typed, or the selected text, a step larger or smaller; held is true for a held key's repeats. False when there is no text to size. */
@@ -52,6 +54,11 @@ export const UNDO_KEYS = isMac ? "⌘Z" : "Ctrl+Z";
 export const REDO_KEYS = isMac ? "⇧⌘Z" : "Ctrl+Y";
 
 export const SAVE_KEYS = isMac ? "⌘↩" : "Ctrl+Enter";
+
+/** A control that answers Return itself. */
+const isControl = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("button, a[href], select, [role='button']") !== null;
 
 export const ZOOM_IN_KEYS = isMac ? "⌘+" : "Ctrl+Plus";
 
@@ -102,7 +109,7 @@ const commandKey = (
   return false;
 };
 
-/** ⇧P drops a pin, 1–9 select one (never ⇧1, which fits the view), the arrows nudge the selection (10 px with Shift), ⌫ removes it; true when the key was used. */
+/** ⇧P drops a pin, 1–9 select one (never ⇧1, which fits the view), the arrows nudge the selection (10 px with Shift), ↩ names a pin, ⌫ removes it; true when the key was used. */
 const selectionKey = (
   event: KeyboardEvent,
   actions: DrawingKeyActions
@@ -127,6 +134,11 @@ const selectionKey = (
     const step = event.shiftKey ? 10 : 1;
 
     return actions.nudge(nudge[0] * step, nudge[1] * step, event.repeat);
+  }
+
+  // Only from the page: a focused button, such as a tool, keeps Return to press it.
+  if (event.key === "Enter" && !event.shiftKey) {
+    return !isControl(event.target) && actions.captionPin();
   }
 
   return (

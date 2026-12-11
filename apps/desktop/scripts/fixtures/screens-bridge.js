@@ -831,6 +831,8 @@ if (page === "drawing") {
       on,
       // `holdSave`: the save waits until the scene calls `__releaseSave()`, then fails as a full disk, so the page stays open.
       save: (drawing) => {
+        // The pins as sent, labels and all, for scenes that check what a caption saved.
+        globalThis.__savedPins = drawing.pins;
         globalThis.__calls.push({
           arg: {
             copy: drawing.copy,

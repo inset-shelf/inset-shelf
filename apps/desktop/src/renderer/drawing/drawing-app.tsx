@@ -53,7 +53,15 @@ import { FIRST_ERASER } from "./eraser";
 import type { EraserSettings } from "./eraser";
 import { Page } from "./page";
 import type { PageImage } from "./page";
-import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
+import { isCaptionField, PinCaptions } from "./pin-captions";
+import type { CaptionedPin } from "./pin-captions";
+import {
+  nudgeStep,
+  pinIndexOf,
+  pinMarkIndex,
+  pinsOf,
+  withPinCaption,
+} from "./pins";
 import { exportAnnotated, exportPng, measureText } from "./render";
 import { fromScene, toScene } from "./scene-marks";
 import {
@@ -263,6 +271,12 @@ const pageImage = (image: DrawingImage | null): PageImage | null =>
       };
 
 /** Something to save: the marks (words still being typed among them) differ from those the page opened with. */
+/** The pins in number order, with their place among the marks, for the captions beside the page. */
+const captionedPins = (marks: readonly Mark[]): readonly CaptionedPin[] =>
+  [...marks.entries()].flatMap(([markIndex, mark]) =>
+    mark.kind === "pin" ? [{ label: mark.label ?? "", markIndex }] : []
+  );
+
 const hasChanges = (
   marks: readonly Mark[],
   initial: readonly Mark[]
@@ -310,10 +324,19 @@ const pageNotice = (quitting: boolean, refused: boolean): string | null => {
   return refused ? "Save or discard this drawing to open another" : null;
 };
 
-const pinHint = (selectedPin: number | null, pinCount: number): string =>
-  selectedPin === null
-    ? `Click to place pin ${pinCount + 1}`
-    : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Backspace", isMac)} removes it`;
+const pinHint = (
+  selectedPin: number | null,
+  pinCount: number,
+  captions: boolean
+): string => {
+  if (selectedPin === null) {
+    return `Click to place pin ${pinCount + 1}`;
+  }
+
+  const caption = captions ? `, ${keyText("Enter", isMac)} adds a caption` : "";
+
+  return `Pin ${selectedPin + 1}: drag or use the arrow keys to move${caption}, ${keyText("Backspace", isMac)} removes it`;
+};
 
 /** The pill over the page: the page's notice, otherwise the Pin tool's hint; it wraps rather than run under the zoom buttons beside it. */
 const PagePill = ({
@@ -490,6 +513,8 @@ const Editor = ({
   const dark = useDark() && image === null;
   const marks = history.present;
   const pins = pinsOf(marks);
+  // Pin captions beside a picture only: the picture refits to the room left, while a blank page's marks keep their place and would end up under the list.
+  const captions = image !== null;
 
   const bounds =
     image === null
@@ -649,6 +674,28 @@ const Editor = ({
     setProblem(null);
     setProblem(await saveDrawing(copy, forQuit, list, image, dark));
     setSaving(false);
+  };
+
+  // The history step a caption being typed began, so its keystrokes undo as one step.
+  const captioning = useRef<History | null>(null);
+  // Bumped by ↩ on a selected pin: its caption takes focus.
+  const [captionFocusSeq, setCaptionFocusSeq] = useState(0);
+
+  /** A pin's caption typed: the first keystroke is a step, the rest change it in place. */
+  const captionPin = (markIndex: number, label: string): void => {
+    const next = withPinCaption(marks, markIndex, label);
+
+    if (next === marks) {
+      return;
+    }
+
+    const after =
+      captioning.current === history
+        ? amend(history, next)
+        : commit(history, next);
+
+    captioning.current = after;
+    setHistory(after);
   };
 
   // The layout the camera was last placed over, so a new fit keeps the zoomed view where it was.
@@ -826,7 +873,8 @@ const Editor = ({
    * steps never move under the words being typed (review 4501523118).
    */
   const historyStep = (kind: "undo" | "redo"): void => {
-    if (text !== null) {
+    // A pin's caption is a text field too: the menu's Undo is its own while it has focus.
+    if (text !== null || isCaptionField(document.activeElement)) {
       // oxlint-disable-next-line typescript/no-deprecated -- the field's own undo, as the menu's role would run it; there is no other API for it.
       document.execCommand(kind);
 
@@ -987,6 +1035,15 @@ const Editor = ({
 
       return true;
     },
+    captionPin: () => {
+      if (!captions || pinIndexOf(marks, onlySelected(selection)) === null) {
+        return false;
+      }
+
+      setCaptionFocusSeq((seq) => seq + 1);
+
+      return true;
+    },
     selectPin: (index) => {
       const at = pinMarkIndex(marks, index);
 
@@ -1048,77 +1105,83 @@ const Editor = ({
           </Clamp>
         </div>
       )}
-      <div className="relative min-h-0 flex-1" ref={areaRef}>
-        <section
-          aria-label="Pins"
-          className="absolute inset-0 outline-none"
-          ref={pageRef}
-          tabIndex={-1}
-        >
-          <Page
-            camera={camera}
-            color={color}
-            dark={dark}
-            eraser={eraser}
-            gesture={gesture}
-            // Space under a held gesture waits too: a drag pans once the gesture is let go.
-            hand={hand && !holding}
-            image={pageImage(image)}
-            locked={locked}
-            marks={shown}
-            onAddPin={addPin}
-            onCamera={steer}
-            onCloseText={(keep, blurred) => {
-              closeText(keep, blurred);
-            }}
-            onGesture={setGesture}
-            onLayout={onLayout}
-            onOpenText={openText}
-            onRelease={release}
-            onSelect={select}
-            onSubmitText={() => {
-              void save(false, closeText(true).present);
-            }}
-            onTypeText={(value) => {
-              if (text !== null) {
-                setText({ ...text, value });
-              }
-            }}
-            pointerRef={pointerRef}
-            selection={shownSelection}
-            size={size}
-            stroke={stroke}
-            text={text}
-            tool={tool}
-          />
-        </section>
-        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
-        <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-          <PagePill
-            hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
-            notice={pageNotice(quitting, refused !== null)}
-          />
-          <div
-            className={cn(
-              "pointer-events-auto",
-              zoomBesideToolbar
-                ? "fixed bottom-3 left-3"
-                : "col-start-3 justify-self-end"
-            )}
+      <div className="relative flex min-h-0 flex-1" ref={areaRef}>
+        <div className="relative min-w-0 flex-1">
+          <section
+            aria-label="Pins"
+            className="absolute inset-0 outline-none"
+            ref={pageRef}
+            tabIndex={-1}
           >
-            <ZoomControl
-              onReset={() => {
-                steer((now) => resetZoom(now, middle));
+            <Page
+              camera={camera}
+              color={color}
+              dark={dark}
+              eraser={eraser}
+              gesture={gesture}
+              // Space under a held gesture waits too: a drag pans once the gesture is let go.
+              hand={hand && !holding}
+              image={pageImage(image)}
+              locked={locked}
+              marks={shown}
+              onAddPin={addPin}
+              onCamera={steer}
+              onCloseText={(keep, blurred) => {
+                closeText(keep, blurred);
               }}
-              onZoomIn={() => {
-                zoomBy(ZOOM_STEP);
+              onGesture={setGesture}
+              onLayout={onLayout}
+              onOpenText={openText}
+              onRelease={release}
+              onSelect={select}
+              onSubmitText={() => {
+                void save(false, closeText(true).present);
               }}
-              onZoomOut={() => {
-                zoomBy(1 / ZOOM_STEP);
+              onTypeText={(value) => {
+                if (text !== null) {
+                  setText({ ...text, value });
+                }
               }}
-              percent={Math.round(view.scale * 100)}
-              tipSide={zoomBesideToolbar ? "top" : "bottom"}
+              pointerRef={pointerRef}
+              selection={shownSelection}
+              size={size}
+              stroke={stroke}
+              text={text}
+              tool={tool}
             />
+          </section>
+          {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+            <PagePill
+              hint={
+                tool === "pin"
+                  ? pinHint(selectedPin, pins.length, captions)
+                  : null
+              }
+              notice={pageNotice(quitting, refused !== null)}
+            />
+            <div
+              className={cn(
+                "pointer-events-auto",
+                zoomBesideToolbar
+                  ? "fixed bottom-3 left-3"
+                  : "col-start-3 justify-self-end"
+              )}
+            >
+              <ZoomControl
+                onReset={() => {
+                  steer((now) => resetZoom(now, middle));
+                }}
+                onZoomIn={() => {
+                  zoomBy(ZOOM_STEP);
+                }}
+                onZoomOut={() => {
+                  zoomBy(1 / ZOOM_STEP);
+                }}
+                percent={Math.round(view.scale * 100)}
+                tipSide={zoomBesideToolbar ? "top" : "bottom"}
+              />
+            </div>
           </div>
         </div>
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
@@ -1176,6 +1239,24 @@ const Editor = ({
             tool={tool}
           />
         </div>
+        <PinCaptions
+          focusSeq={captionFocusSeq}
+          locked={locked}
+          onCaption={captionPin}
+          onDone={() => {
+            captioning.current = null;
+            pageRef.current?.focus({ preventScroll: true });
+          }}
+          onFocusPin={(markIndex) => {
+            captioning.current = null;
+
+            if (onlySelected(selection) !== markIndex) {
+              setSelection(new Set([markIndex]));
+            }
+          }}
+          pins={captions ? captionedPins(marks) : []}
+          selectedMark={onlySelected(selection)}
+        />
       </div>
       <AlertDialog onOpenChange={setConfirming} open={confirming}>
         <AlertDialogContent>

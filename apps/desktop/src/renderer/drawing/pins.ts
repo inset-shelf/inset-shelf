@@ -1,3 +1,5 @@
+import { PIN_LABEL_MAX } from "@shared/shelf";
+
 import type { Mark, PinMark, Point } from "./sketch";
 
 /** The pins among the marks, in number order: pin 1 first. */
@@ -62,4 +64,33 @@ export const pinAt = (
   }
 
   return null;
+};
+
+/**
+ * The marks with the pin at `markIndex` captioned `label`, cut to what a
+ * caption holds and kept on one line; an empty caption takes the label off,
+ * as the shelf stores it. The same marks when nothing changes, or that mark
+ * is no pin.
+ */
+export const withPinCaption = (
+  marks: readonly Mark[],
+  markIndex: number,
+  label: string
+): readonly Mark[] => {
+  const mark = marks[markIndex];
+
+  if (mark?.kind !== "pin") {
+    return marks;
+  }
+
+  const text = label.replaceAll(/\s*\n\s*/gu, " ").slice(0, PIN_LABEL_MAX);
+
+  if (text === (mark.label ?? "")) {
+    return marks;
+  }
+
+  const pin: PinMark =
+    text === "" ? { at: mark.at, kind: "pin" } : { ...mark, label: text };
+
+  return marks.toSpliced(markIndex, 1, pin);
 };
