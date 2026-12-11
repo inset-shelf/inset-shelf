@@ -3,6 +3,8 @@
   // Serves the feedback inbox (/api/feedback); every other address is a static file from out/.
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
+  // The zone must be in the same Cloudflare account as this Worker.
+  "routes": [{ "pattern": "inset-shelf.com", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": true,
   "previews": {},
