@@ -1,0 +1,9 @@
+// Deployed by hand, once, to the old personal account: it replaces the site Worker there,
+// so inset-shelf.levexis.workers.dev redirects to inset-shelf.com. See README.md.
+{
+  "name": "inset-shelf",
+  "main": "worker/legacy-redirect.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+}

@@ -36,7 +36,7 @@ const DOCS: ItemContext = {
   appLink: null,
   code: null,
   title: "Introduction · Inset Shelf docs",
-  url: "https://inset-shelf.levexis.workers.dev/docs",
+  url: "https://inset-shelf.com/docs",
 };
 
 const T3_CODE: ItemContext = {
@@ -50,14 +50,14 @@ const T3_CODE: ItemContext = {
 /** Another tab in Zen under the docs page's title: only its address tells the two apart. */
 const TWIN: ItemContext = {
   ...DOCS,
-  url: "https://inset-shelf.levexis.workers.dev/docs/introduction",
+  url: "https://inset-shelf.com/docs/introduction",
 };
 
 /** A page in Zen the shelf holds no note from. */
 const PRICING: ItemContext = {
   ...DOCS,
   title: "Pricing · Inset Shelf",
-  url: "https://inset-shelf.levexis.workers.dev/pricing",
+  url: "https://inset-shelf.com/pricing",
 };
 
 /** The window in front as the shelf's opening reads it: no page address. */

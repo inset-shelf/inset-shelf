@@ -655,7 +655,7 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** The shelf's own menu holds Float on Top everywhere, and New Window Link, the tutorial and Send Feedback where there is no menu bar. */
+/** The shelf's own menu holds Float on Top and Send Feedback everywhere, and New Window Link and the tutorial where there is no menu bar. */
 const shelfMenuState = (floatOnTop: boolean, feedbackCount: number) => ({
   feedbackCount,
   floatOnTop,
@@ -724,7 +724,7 @@ export const PointerMenu = ({
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
   readonly heldInPlace: boolean;
-  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  /** Notes saved as feedback by an earlier version, still waiting to go, shown on Send Feedback…. */
   readonly feedbackCount?: number;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
   readonly isOpener: (button: Element | null) => boolean;
@@ -836,7 +836,7 @@ export const ShelfMenu = ({
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
   readonly heldInPlace: boolean;
-  /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
+  /** Notes saved as feedback by an earlier version, still waiting to go, shown on Send Feedback…. */
   readonly feedbackCount?: number;
   readonly onChoose: (choice: MenuChoice) => void;
 }) => {

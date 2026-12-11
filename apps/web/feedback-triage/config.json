@@ -1,9 +1,9 @@
 {
-  "inboxUrl": "https://inset-shelf.levexis.workers.dev/api/feedback",
-  "targetRepo": "levinbaenninger/inset-shelf",
+  "inboxUrl": "https://inset-shelf.com/api/feedback",
+  "targetRepo": "inset-shelf/inset-shelf",
   "issueFields": {
-    "Priority": 50468776,
-    "Effort": 50468779
+    "Priority": 51231310,
+    "Effort": 51231313
   },
   "issueTypes": ["Feature", "Bug", "Task"],
   "labels": ["enhancement", "bug", "documentation", "accessibility"]

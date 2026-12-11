@@ -52,10 +52,6 @@ const noteSectionLabel = (
     return defaultName;
   }
 
-  if ("feedback" in section) {
-    return "Feedback";
-  }
-
   return "newSection" in section
     ? section.newSection
     : (sections.find((one) => one.id === section.sectionId)?.name ??
@@ -308,10 +304,7 @@ export const Composer = ({
 
       setSubmitting(false);
 
-      if (result.ok && "feedback" in result) {
-        // Kept for Send Feedback…; main's notice says so, and nothing lands on the shelf.
-        settle(sent);
-      } else if (result.ok) {
+      if (result.ok) {
         settle(sent);
         onSaved({
           itemId: result.itemId,
@@ -380,7 +373,6 @@ export const Composer = ({
         }
         fieldRef={field}
         defaultSectionId={activeSectionId}
-        allowFeedback
         layout="inline"
         noteSection={noteSection}
         onNoteSectionChange={setNoteSection}

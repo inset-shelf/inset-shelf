@@ -167,7 +167,7 @@ describe(handleFeedback, () => {
       ]);
     });
 
-    it("leaves out notes left empty, and gives a repeated code to its first note only", async () => {
+    it("leaves out notes left empty, and keeps a code shared by the notes of one Send on each", async () => {
       await send({
         notes: [
           { code: "FB-7K3Q9M", text: "   " },
@@ -180,7 +180,7 @@ describe(handleFeedback, () => {
         rows("SELECT notes, codes FROM feedback ORDER BY seq")
       ).toStrictEqual([
         { codes: '["FB-X2C4VB"]', notes: "one" },
-        { codes: "[]", notes: "two" },
+        { codes: '["FB-X2C4VB"]', notes: "two" },
       ]);
     });
 
@@ -345,7 +345,7 @@ describe(handleFeedback, () => {
             entries: [
               {
                 id: "id-2",
-                issue: "levinbaenninger/inset-shelf#200",
+                issue: "inset-shelf/inset-shelf#200",
                 status: "linked",
               },
             ],
@@ -361,7 +361,7 @@ describe(handleFeedback, () => {
       ).toStrictEqual([
         {
           id: "id-2",
-          linked_issue: "levinbaenninger/inset-shelf#200",
+          linked_issue: "inset-shelf/inset-shelf#200",
           theme: "Slow capture",
           triage_status: "linked",
         },

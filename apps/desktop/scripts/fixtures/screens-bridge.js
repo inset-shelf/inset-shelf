@@ -565,6 +565,7 @@ if (page === "shelf") {
       newWindowLink: logged("newWindowLink", nothing),
       openArchive: logged("openArchive", nothing),
       openHelp: logged("openHelp", nothing),
+      sendFeedback: logged("sendFeedback", nothing),
       saveScreenshot: logged("saveScreenshot", nothing),
       // `retryWorks`: the disk has room again, so Retry saves every change.
       retrySave: logged("retrySave", () => {

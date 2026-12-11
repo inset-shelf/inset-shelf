@@ -83,6 +83,7 @@ describe(paletteActions, () => {
       "Float on Top",
       "Settings",
       "Help",
+      "Send Feedback…",
     ]);
   });
 

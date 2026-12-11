@@ -4,12 +4,12 @@ import { channelToKeep, updateFeed } from "./update-feed";
 
 const STABLE = {
   channel: "latest",
-  url: "https://github.com/levinbaenninger/inset-shelf/releases/latest/download",
+  url: "https://github.com/inset-shelf/inset-shelf/releases/latest/download",
 };
 
 const NIGHTLY = {
   channel: "nightly",
-  url: "https://github.com/levinbaenninger/inset-shelf/releases/download/nightly",
+  url: "https://github.com/inset-shelf/inset-shelf/releases/download/nightly",
 };
 
 describe(updateFeed, () => {

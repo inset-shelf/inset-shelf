@@ -1,6 +1,6 @@
-export const SITE_URL = "https://inset-shelf.levexis.workers.dev";
+export const SITE_URL = "https://inset-shelf.com";
 
-export const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
+export const REPO_URL = "https://github.com/inset-shelf/inset-shelf";
 
 export const RELEASES_URL = `${REPO_URL}/releases`;
 

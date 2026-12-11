@@ -1,6 +1,6 @@
 # Feedback triage (templates for the private repository)
 
-These files belong in a **separate private repository** (`levinbaenninger/inset-feedback`), not here: `inset-shelf` is public and so are its Actions logs, and the triage reads raw feedback. They are kept here, next to the inbox API they call (`../worker/feedback.ts`), so changes to both are reviewed together. Copy them over when they change; this repository never runs them.
+These files belong in a **separate private repository** (`inset-shelf/feedback`), not here: `inset-shelf` is public and so are its Actions logs, and the triage reads raw feedback. They are kept here, next to the inbox API they call (`../worker/feedback.ts`), so changes to both are reviewed together. Copy them over when they change; this repository never runs them.
 
 | File here | Goes to | What it does |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ These files belong in a **separate private repository** (`levinbaenninger/inset-
 3. A separate job gets that output as `work/digest.json`; `post-digest.mjs` checks it, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
 4. Lorin ticks proposals and comments `/apply`. `apply.mjs` creates the issues with labels, issue type, Priority and Effort, or the comments, adds the feedback codes, marks the entries `linked` (with the issue) or `ignored`, and reports back on the digest. Running `/apply` again only carries out newly ticked proposals.
 
-Each entry is one note with its own code. The notes of one Send share a `submission_id` and its face, and the digest counts that face once per submission in each theme. Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
+Each entry is one note with its code. The notes of one Send share a `submission_id`, its face and its code (older app versions gave each note a code of its own), and the digest counts that face once per submission in each theme. Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
 
 ## Setup in the private repository
 
@@ -28,4 +28,4 @@ Each entry is one note with its own code. The notes of one Send share a `submiss
 Secrets:
 
 - `FEEDBACK_INBOX_TOKEN`: the same value as the Worker secret of that name.
-- `INSET_SHELF_TOKEN`: a fine-grained personal access token with access to `levinbaenninger/inset-shelf` only, permission **Issues: Read and write**, nothing else.
+- `INSET_SHELF_TOKEN`: a fine-grained personal access token with the `inset-shelf` organization as resource owner and access to `inset-shelf/inset-shelf` only, permission **Issues: Read and write**, nothing else.

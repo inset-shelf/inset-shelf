@@ -633,7 +633,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
         }}
-        allowFeedback
         // Everything waiting with the note, in one row inside its field: pictures, then files and windows.
         attachments={attachments}
         onRemoveAttachment={removePicture}

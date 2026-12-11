@@ -1,4 +1,4 @@
-# Copy to .github/workflows/ in the private inset-feedback repository, never into
+# Copy to .github/workflows/ in the private inset-shelf/feedback repository, never into
 # inset-shelf: that repository and its Actions logs are public.
 #
 # The agent is Pullfrog, with the model key set in the Pullfrog console, so this

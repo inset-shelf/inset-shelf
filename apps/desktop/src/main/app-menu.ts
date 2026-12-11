@@ -8,7 +8,7 @@ import type { MenuItemConstructorOptions } from "electron";
 import { updateMenuItem } from "./update-state";
 import type { UpdateState } from "./update-state";
 
-const SITE_URL = "https://inset-shelf.levexis.workers.dev";
+const SITE_URL = "https://inset-shelf.com";
 
 /** The docs on the Inset Shelf site (apps/web): Help in the menu bar and in the shelf's ⋯ open them. */
 export const HELP_URL = `${SITE_URL}/docs`;
@@ -29,7 +29,7 @@ export interface AppMenuState {
   readonly update: UpdateState;
   /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
   readonly keys: ShortcutMap;
-  /** "#feedback" notes waiting for Send Feedback…. */
+  /** Notes an earlier version saved with "#feedback", still waiting for Send Feedback…. */
   readonly feedbackCount?: number;
 }
 
