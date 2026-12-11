@@ -27,9 +27,12 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
-        /** White on a picture, whatever the theme: the screenshot card's controls. Focus draws a dark ring inside a white one, which shows on light and dark pictures alike. */
+        /** White on a picture, whatever the theme: the screenshot card's controls. No rim or shadow: the picture darkens under them instead. Focus draws a dark ring inside a white one, which shows on light and dark pictures alike. */
         overlay:
-          "bg-white text-neutral-900 shadow-md hover:bg-neutral-100 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100",
+          "bg-white text-neutral-900 hover:bg-neutral-100 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100",
+        /** A half of `JoinedButtons` on a picture: the overlay's white, its shadow and rim on the group; pressed darker, focus drawn inside so it stays clear of the other half. */
+        "overlay-joined":
+          "bg-white text-neutral-900 hover:bg-neutral-100 focus-visible:relative focus-visible:z-10 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-inset active:bg-neutral-200 active:not-aria-[haspopup]:translate-y-0 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100 dark:active:bg-neutral-200",
         /** A remove badge on a tile's corner: dark glass with a light rim, which shows on a white picture and in the dark theme alike. */
         "overlay-badge":
           "bg-black/70 text-white ring-1 ring-white/80 hover:bg-black/85 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900",
@@ -47,6 +50,12 @@ const buttonVariants = cva(
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        /** The first half of `JoinedButtons`: sm, square on its right. */
+        "sm-start":
+          "h-7 gap-1 rounded-none rounded-l-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem]",
+        /** The last half of `JoinedButtons`: an icon a fixed width, as tall as sm, square on its left. */
+        "icon-sm-end":
+          "h-7 w-8 rounded-none rounded-r-[min(var(--radius-md),12px)] [&_svg:not([class*='size-'])]:size-4",
         /** A strip's “+N”: sm with a 4px inset. With -ml-1 in a gap-1.5 strip its words start one gap after the last tile. */
         count: "h-7 rounded-[min(var(--radius-md),12px)] px-1 text-[0.8rem]",
         lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",

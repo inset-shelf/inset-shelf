@@ -1,12 +1,17 @@
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { cn } from "@inset/ui/lib/utils";
 import { noteStepRoom } from "@shared/capture-details";
 import type {
   CaptureCommand,
   CaptureSubmitResult,
   CaptureView,
   ComposerAttachment,
+  ComposerFile,
   NoteSection,
 } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
@@ -20,23 +25,24 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { addFiles, captureBridge } from "@/shared/bridge";
+import { SourceLine, useCaptureSource } from "@/shared/capture-source";
 import { ComposerDetails } from "@/shared/composer-details";
+import { DetailButtons, LeaveOutToggle } from "@/shared/detail-buttons";
 import { NoteStepsHint } from "@/shared/note-steps-hint";
 import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
-import { useSourceChip } from "@/shared/source-chip";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
-import { LinkedWindows, useLinkedWindows } from "./capture-context";
+import { useLinkedWindows } from "./capture-context";
 
 const api = captureBridge();
 
 const CAPTURE_OUTER_PAD_Y = 24;
 
-// Room under the panel for the "+" menu (seven entries and a separator), and for Pick a date…'s calendar.
-const CAPTURE_MENU_ROOM = 250;
+// Room under the panel for the "+" menu (up to eleven entries and a group's label), and for Pick a date…'s calendar.
+const CAPTURE_MENU_ROOM = 380;
 const CAPTURE_CALENDAR_ROOM = 330;
 const CAPTURE_MIN_FIT = 80;
 const CAPTURE_MAX_FIT = 700;
@@ -50,10 +56,101 @@ const hasFiles = (event: DragEvent): boolean =>
   event.dataTransfer?.types.includes("Files") === true;
 
 /** With a selection, pictures or windows, Save works with no words; otherwise the field invites a note. */
-const placeholderFor = (selectionVisible: boolean, waiting: number): string =>
-  selectionVisible || waiting > 0
-    ? "Add a note or press ↩ to save…"
+const placeholderFor = (
+  view: CaptureView,
+  selectionVisible: boolean,
+  waiting: number
+): string => {
+  if (view.editing !== undefined) {
+    return "Add a note to it…";
+  }
+
+  return selectionVisible || waiting > 0
+    ? "Add a note…"
     : "Jot down a thought, or #section…";
+};
+
+/**
+ * What is being captured, between the panel's header and the note: the item the capture keys
+ * saved, when they opened it again; the selected words, quoted as the shelf quotes; and where they
+ * came from, as a row on the shelf says it. The words and the source each leave out, and come back,
+ * from their own line; left out, they stay there struck through. Opened on a saved item, its words
+ * and source stay as they are, so neither offers it.
+ */
+const Captured = ({
+  editing,
+  selection,
+  source,
+}: {
+  readonly editing: string | undefined;
+  readonly selection: {
+    readonly text: string | null;
+    readonly kept: boolean;
+    readonly toggle: () => void;
+  };
+  readonly source: ReturnType<typeof useCaptureSource>;
+}) => {
+  const choose = editing === undefined;
+  const quote = selection.text;
+  const from = source.known ? source.from : null;
+
+  return editing === undefined && quote === null && from === null ? null : (
+    <div className="flex min-w-0 flex-col gap-1">
+      {editing === undefined ? null : (
+        <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+          <HugeiconsIcon
+            className="shrink-0"
+            icon={CheckmarkCircle02Icon}
+            size={12}
+          />
+          {editing}
+        </p>
+      )}
+      {quote === null ? null : (
+        <div className="flex min-w-0 items-start gap-1">
+          {/* The shelf's quote (markdown.tsx), in the note's own colour: the words are what is captured. */}
+          <blockquote
+            className={cn(
+              "border-foreground/20 line-clamp-3 min-w-0 flex-1 border-l-2 pl-2 text-sm leading-snug break-words",
+              !selection.kept && "text-muted-foreground line-through"
+            )}
+          >
+            {quote}
+          </blockquote>
+          {choose ? (
+            <LeaveOutToggle
+              kept={selection.kept}
+              onToggle={() => {
+                selection.toggle();
+              }}
+              what="selected text"
+            />
+          ) : null}
+        </div>
+      )}
+      {from === null ? null : (
+        <div className="flex min-w-0 items-center gap-1">
+          {source.keep ? (
+            <SourceLine context={from} />
+          ) : (
+            <p className="text-muted-foreground min-w-0 truncate text-xs line-through">
+              {source.label}
+            </p>
+          )}
+          {choose ? (
+            <LeaveOutToggle
+              kept={source.keep}
+              onToggle={() => {
+                source.toggle();
+              }}
+              what="source"
+            />
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+};
 
 /** Room under the panel for whatever popup is open. */
 const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
@@ -63,6 +160,10 @@ const popupRoom = (menuOpen: boolean, calendarOpen: boolean): number => {
 
   return menuOpen ? CAPTURE_MENU_ROOM : 0;
 };
+
+/** The files a draft put aside comes back with. */
+const initialFiles = (view: CaptureView): readonly ComposerFile[] =>
+  view.draft?.files ?? [];
 
 const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   const [text, setText] = useState(view.draft?.text ?? "");
@@ -82,6 +183,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     view.draft?.attachments ?? []
   );
 
+  // Files picked with Attach Files, attached to the note once it is saved.
+  const [picked, setPicked] = useState<readonly ComposerFile[]>(() =>
+    initialFiles(view)
+  );
+
   const fields = useComposerDetails(view.draft?.details);
   const { addField, calendarOpen, details, dueMenuOpen } = fields;
   const [submitting, setSubmitting] = useState(false);
@@ -91,27 +197,26 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
   const selectionVisible = view.selection !== null && keepSelection;
 
-  // The selection names its own source; without one shown, the chip does.
-  // One chip for where the note came from, with or without a selection.
-  const sourceChip = useSourceChip({
-    onRemoved: () => {
-      fieldRef.current?.focus();
-    },
+  // Where the note came from, with or without a selection.
+  const source = useCaptureSource({
     keepAtFirst: view.draft?.keepSource ?? true,
     selection: view.selection,
     source: view.source,
   });
 
-  const keepSource = sourceChip.keep;
+  const keepSource = source.keep;
 
   const menuOpen = composerMenuOpen || dueMenuOpen || calendarOpen;
 
   const detailsFilled = fields.filled;
+  // What waits beside the note, saved with it: pictures, files and windows.
+  const waitingCount = attachments.length + picked.length + windows.length;
 
   const hasDraft = [
     text.trim() !== "",
     detailsFilled,
     attachments.length > 0,
+    picked.length > 0,
     windows.length > 0,
   ].some(Boolean);
 
@@ -120,6 +225,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     attachments: attachments.map((attachment) => attachment.id),
     // Keeping bullets as note text goes with the words, though it fills no field.
     details: detailsFilled || details.keepBullets === true ? details : null,
+    files: picked.map((file) => file.id),
     keepSelection,
     keepSource,
     section: noteSection,
@@ -130,6 +236,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   useEffect(() => {
     api.setHasDraft(hasDraft);
   }, [hasDraft]);
+
+  const removePicture = (id: string): void => {
+    setAttachments((current) =>
+      current.filter((attachment) => attachment.id !== id)
+    );
+  };
 
   // Main makes room under the window for an open menu.
   useEffect(() => {
@@ -154,6 +266,22 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     })();
   };
 
+  // What arrived for this note while it shows: a screenshot, a drawing or files join it, and the keyboard comes back to the note.
+  const joinWaiting = ({
+    attachments: pictures,
+    files: arrived,
+    text: typed,
+  }: Extract<CaptureCommand, { readonly kind: "join" }>): void => {
+    setAttachments((current) => [...current, ...pictures]);
+    setPicked((current) => [...current, ...arrived]);
+
+    if (typed !== "") {
+      setText((current) => `${current}${typed}`);
+    }
+
+    fieldRef.current?.focus();
+  };
+
   // The shelf key, pressed here, comes by main: only this page holds the draft.
   const onCommand = useEffectEvent((command: CaptureCommand) => {
     // Its reply names the ask, so it is answered apart from the kinds that need nothing from the command.
@@ -173,6 +301,12 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       return;
     }
 
+    if (command.kind === "join") {
+      joinWaiting(command);
+
+      return;
+    }
+
     if (command.kind === "unsay") {
       const { line } = command;
 
@@ -183,7 +317,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
 
     // A Record, so a new kind fails typecheck until it is handled here.
     const handlers: Record<
-      Exclude<CaptureCommand["kind"], "say" | "stashDraft" | "unsay">,
+      Exclude<CaptureCommand["kind"], "join" | "say" | "stashDraft" | "unsay">,
       () => void
     > = {
       attachFiles: () => {
@@ -351,6 +485,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       result = await api.submit({
         ...details,
         attachments: attachments.map((attachment) => attachment.id),
+        files: picked.map((file) => file.id),
         keepSelection,
         keepSource,
         section: noteSection,
@@ -403,71 +538,56 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       open
       ref={panelRef}
     >
-      {selectionVisible && view.selection !== null ? (
-        <div className="bg-muted/70 border-pin flex items-start gap-2 rounded-lg border-l-2 px-2.5 py-2">
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-3 text-sm leading-snug break-words">
-              {view.selection.text}
-            </p>
-          </div>
-          <Button
-            aria-label="Remove captured text"
-            className="shrink-0"
-            onClick={() => {
-              setKeepSelection(false);
-              fieldRef.current?.focus();
-            }}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} />
-          </Button>
-        </div>
-      ) : null}
-
       <QuickCaptureComposer
         defaultSectionId={view.activeSectionId}
-        addActions={{
-          attachFiles: () => {
-            api.attachFiles({ draft: draft(), seq: view.seq });
-          },
-          newDrawing: () => {
-            api.newDrawing({ draft: draft(), seq: view.seq });
-          },
-          newWindowLink: () => {
-            api.newWindowLink({ draft: draft(), seq: view.seq });
-          },
-          newWindowLinkLabel: "Link Window…",
-          details: {
-            description: () => {
-              addField("description");
-            },
-            due: () => {
-              addField("due");
-            },
-            steps: () => {
-              addField("steps");
-            },
-          },
-          takeScreenshot,
-        }}
         ariaLabel="Quick capture note"
         autoFocus
         // A source or linked windows name a note saved without words.
         canSubmitEmpty={[
+          attachments.length > 0,
+          picked.length > 0,
           selectionVisible,
-          sourceChip.shown,
+          source.shown,
           windows.length > 0,
         ].some(Boolean)}
-        underField={sourceChip.chip}
-        editorClassName="max-h-60 min-h-10 overflow-y-auto py-1.25 pr-2.5 pl-1.5"
+        aboveField={
+          <Captured
+            editing={view.editing}
+            selection={{
+              kept: keepSelection,
+              text: view.selection?.text ?? null,
+              toggle: () => {
+                setKeepSelection((kept) => !kept);
+              },
+            }}
+            source={source}
+          />
+        }
+        // No "+": the row on Save's line adds all it would.
+        footerStart={
+          <DetailButtons
+            onAdd={addField}
+            onAttach={() => {
+              api.attachFiles({ draft: draft(), seq: view.seq });
+            }}
+            onDraw={() => {
+              api.newDrawing({ draft: draft(), seq: view.seq });
+            }}
+            onLink={() => {
+              api.newWindowLink({ draft: draft(), seq: view.seq });
+            }}
+            onScreenshot={takeScreenshot}
+            shortcuts={view.shortcuts}
+          />
+        }
+        // One line at rest, as the shelf's note field, growing as you type.
+        editorClassName="max-h-60 overflow-y-auto"
         fieldRef={fieldRef}
         headerExtra={
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                aria-label="Dismiss"
+                aria-label="Close"
                 onClick={() => {
                   api.dismiss(view.seq);
                 }}
@@ -479,7 +599,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              Dismiss
+              Close
               <Kbd>Esc</Kbd>
             </TooltipContent>
           </Tooltip>
@@ -489,21 +609,44 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         onEscape={() => {
           if (detailsFilled) {
             fields.clear();
-          } else if (attachments.length + windows.length === 0) {
+          } else if (waitingCount === 0) {
             api.dismiss(view.seq);
           } else {
             api.putAside({ draft: draft(), seq: view.seq });
           }
         }}
-        attachments={attachments}
-        onRemoveAttachment={(id) => {
-          setAttachments((current) =>
-            current.filter((attachment) => attachment.id !== id)
-          );
-        }}
         onMenuOpenChange={setComposerMenuOpen}
         onOpenShelf={() => {
           api.openShelf({ draft: draft(), seq: view.seq });
+        }}
+        // Everything waiting with the note, in one row inside its field: pictures, then files and windows.
+        attachments={attachments}
+        onRemoveAttachment={removePicture}
+        strip={{
+          files: picked,
+          onDescribeWindow: (id, description) => {
+            linkedWindows.describe(id, description);
+          },
+          onRemoveFile: (id) => {
+            setPicked((current) => current.filter((file) => file.id !== id));
+            fieldRef.current?.focus();
+          },
+          onRemoveWindow: (id) => {
+            linkedWindows.remove(id);
+            fieldRef.current?.focus();
+          },
+          pictures: {
+            onCopy: (id) => {
+              api.copyPicture({ id, seq: view.seq });
+            },
+            onDrag: (id) => {
+              api.dragPicture({ id, seq: view.seq });
+            },
+            onOpen: (id) => {
+              api.editPicture({ draft: draft(), id, seq: view.seq });
+            },
+          },
+          windows,
         }}
         noteSection={noteSection}
         onNoteSectionChange={setNoteSection}
@@ -517,41 +660,27 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             setError(null);
           }
         }}
-        placeholder={placeholderFor(
-          selectionVisible,
-          attachments.length + windows.length
-        )}
+        placeholder={placeholderFor(view, selectionVisible, waitingCount)}
         sections={view.sections}
         shortcuts={view.shortcuts}
         submitting={submitting}
         text={text}
-      />
+      >
+        <NoteStepsHint
+          keepBullets={fields.keepBullets}
+          note={text}
+          onKeepBulletsChange={fields.handleKeepBulletsChange}
+          room={noteStepRoom(fields.details.steps)}
+        />
 
-      <LinkedWindows
-        onDescription={(id, description) => {
-          linkedWindows.describe(id, description);
-        }}
-        onRemove={(id) => {
-          linkedWindows.remove(id);
-          fieldRef.current?.focus();
-        }}
-        windows={windows}
-      />
-
-      <NoteStepsHint
-        keepBullets={fields.keepBullets}
-        note={text}
-        onKeepBulletsChange={fields.handleKeepBulletsChange}
-        room={noteStepRoom(fields.details.steps)}
-      />
-
-      <ComposerDetails
-        {...fields.fieldProps}
-        dueKeys={dueKeys}
-        onFocusNote={() => {
-          fieldRef.current?.focus();
-        }}
-      />
+        <ComposerDetails
+          {...fields.fieldProps}
+          dueKeys={dueKeys}
+          onFocusNote={() => {
+            fieldRef.current?.focus();
+          }}
+        />
+      </QuickCaptureComposer>
 
       {error === null ? null : (
         <p className="text-destructive text-xs" role="alert">

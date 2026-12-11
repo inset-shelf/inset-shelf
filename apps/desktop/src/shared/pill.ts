@@ -34,6 +34,8 @@ export type PillBody =
       readonly seq: number;
       readonly title: string;
       readonly tone: NoticeTone;
+      /** Quiet words after the title: what a key does now, as the receipt's "⇧ ⇧ add a note". */
+      readonly hint?: string;
     }
   | {
       readonly kind: "recall";
@@ -54,6 +56,11 @@ interface Notice {
   readonly tone: NoticeTone;
   /** The item a click opens the shelf at. */
   readonly item: ItemId | null;
+  /** How long it stays, when not NOTICE_MS: the capture receipt (src/shared/second-press.ts). */
+  readonly ms?: number;
+  readonly hint?: string;
+  /** Main's number for the capture receipt this notice is: its key works until the notice leaves the screen. */
+  readonly receipt?: number;
 }
 
 export type Shown =
@@ -85,6 +92,12 @@ export type PillEvent =
       readonly tone: NoticeTone;
       /** What it says was saved: a click opens the shelf at that item. */
       readonly item?: ItemId | null;
+      /** How long it stays, when not NOTICE_MS. */
+      readonly ms?: number;
+      /** Quiet words after the title. */
+      readonly hint?: string;
+      /** Main's number for the capture receipt this notice is. */
+      readonly receipt?: number;
     }
   | { readonly type: "hover"; readonly on: boolean }
   | { readonly type: "timeout"; readonly seq: number }
@@ -133,6 +146,8 @@ export type PillEffect =
       readonly label: string;
       readonly window: Rect<"screen"> | null;
     }
+  /** The capture receipt's notice left the screen, however it went: its key no longer writes on it. */
+  | { readonly type: "receiptEnded"; readonly receipt: number }
   /** The recall pill went, and how, for when to show the next one. */
   | {
       readonly type: "recallEnded";
@@ -215,9 +230,18 @@ const showNotice = (state: PillState, notice: Notice): PillStep => {
       {
         at: "pointer",
         type: "show",
-        view: { kind: "notice", seq, title: notice.title, tone: notice.tone },
+        view:
+          notice.hint === undefined
+            ? { kind: "notice", seq, title: notice.title, tone: notice.tone }
+            : {
+                hint: notice.hint,
+                kind: "notice",
+                seq,
+                title: notice.title,
+                tone: notice.tone,
+              },
       },
-      { ms: NOTICE_MS, seq, type: "timer" },
+      { ms: notice.ms ?? NOTICE_MS, seq, type: "timer" },
     ],
     state: { seq, shown: { ...notice, hovered: false, kind: "notice" } },
   };
@@ -280,12 +304,25 @@ const HANDLERS: Handlers = {
     };
   },
 
-  notified: (state, event) =>
-    arrived(state, {
+  notified: (state, event) => {
+    const notice: Notice = {
       item: event.item ?? null,
       title: event.title,
       tone: event.tone,
-    }),
+    };
+
+    const timed = event.ms === undefined ? notice : { ...notice, ms: event.ms };
+
+    const hinted =
+      event.hint === undefined ? timed : { ...timed, hint: event.hint };
+
+    return arrived(
+      state,
+      event.receipt === undefined
+        ? hinted
+        : { ...hinted, receipt: event.receipt }
+    );
+  },
 
   dismissed: (state, event) =>
     isCurrent(state, event.seq) && state.shown.kind === "recall"
@@ -354,5 +391,27 @@ const handle = <T extends PillEvent["type"]>(
   return handler(state, event);
 };
 
-export const stepPill = (state: PillState, event: PillEvent): PillStep =>
-  handle(state, event);
+/** The receipt a step took off the screen, hidden or replaced; a hover keeps it. */
+const receiptGone = (before: PillState, after: PillState): number | null => {
+  const { shown } = before;
+
+  if (shown.kind !== "notice" || shown.receipt === undefined) {
+    return null;
+  }
+
+  return after.seq === before.seq && after.shown.kind === "notice"
+    ? null
+    : shown.receipt;
+};
+
+export const stepPill = (state: PillState, event: PillEvent): PillStep => {
+  const step = handle(state, event);
+  const receipt = receiptGone(state, step.state);
+
+  return receipt === null
+    ? step
+    : {
+        effects: [...step.effects, { receipt, type: "receiptEnded" }],
+        state: step.state,
+      };
+};

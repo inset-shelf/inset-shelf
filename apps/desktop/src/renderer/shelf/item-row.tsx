@@ -128,11 +128,27 @@ const SERVICE_ICON: Record<Service, typeof Link01Icon> = {
   youtube: YoutubeIcon,
 };
 
+/** The icon a source line shows: the code editor's, the site's, a link's, or none for a plain window. */
+export const sourceIcon = (
+  context: ItemContext,
+  found: { readonly code?: unknown; readonly service: Service | null }
+): typeof Link01Icon | null => {
+  if (found.code !== undefined) {
+    return CodeIcon;
+  }
+
+  if (found.service !== null) {
+    return SERVICE_ICON[found.service];
+  }
+
+  return context.url === null ? null : Link01Icon;
+};
+
 /**
  * "site · page": the page's part leaves the line whole, its " · " with it,
  * when too little of it would fit to read, so no line ends on a bare "· …".
  */
-const SourceText = ({ label }: { readonly label: string }) => {
+export const SourceText = ({ label }: { readonly label: string }) => {
   const at = label.indexOf(" · ");
 
   if (at === -1) {

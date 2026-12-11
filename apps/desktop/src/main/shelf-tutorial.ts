@@ -95,7 +95,7 @@ export const shelfTasks = (
     },
     {
       anchor: null,
-      how: `Press ${keys.screenshot} and drag over an area. Add a note or click Save on the card that appears, or drag the card onto an open item.`,
+      how: `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
       title: "Capture part of the screen",
@@ -146,7 +146,7 @@ export const shelfHints = (
       page: "screenshot",
       placement: "inside",
       task: SHELF_TASK_IDS.screenshot,
-      text: "Hover for Copy and Add to Shelf. Drag the card onto an open item to attach it, or into another app as a file.",
+      text: "Hover for Copy and Add to Shelf, or start typing to write a note in Quick Capture. Drag the card onto an open item to attach it, or into another app as a file.",
       title: null,
     },
     {

@@ -9,7 +9,12 @@ import {
   SHORTCUTS,
   tapBinding,
 } from "@shared/keybindings";
-import type { ShortcutId } from "@shared/keybindings";
+import type { ShortcutId, ShortcutScope } from "@shared/keybindings";
+import {
+  armAnyLoneTap,
+  DISARMED_LONE_TAP,
+  stepLoneTap,
+} from "@shared/lone-tap";
 import { shortcutSheet } from "@shared/shortcuts";
 import type { ShortcutRow } from "@shared/shortcuts";
 import { Dialog } from "radix-ui";
@@ -30,10 +35,14 @@ interface RowProblem {
   readonly message: string;
 }
 
+const RECORDING_HINTS: Readonly<Record<ShortcutScope, string>> = {
+  afterCapture: `Tap ${isMac ? "⇧, ⌃, ⌥ or ⌘" : "Shift, Ctrl or Alt"} once, or press the new keys. Esc cancels, ${isMac ? "⌫" : "Backspace"} removes the shortcut.`,
+  app: `Press the new keys with ${isMac ? "⌘" : "Ctrl"}. Esc cancels, ${isMac ? "⌫" : "Backspace"} removes the shortcut.`,
+  global: `Press the new keys, or tap ${isMac ? "⇧, ⌃, ⌥ or ⌘" : "Shift, Ctrl or Alt"} twice. Esc cancels, ${isMac ? "⌫" : "Backspace"} removes the shortcut.`,
+};
+
 const recordingHint = (id: ShortcutId): string =>
-  SHORTCUTS[id].scope === "global"
-    ? `Press the new keys, or tap ${isMac ? "⇧, ⌃, ⌥ or ⌘" : "Shift, Ctrl or Alt"} twice. Esc cancels, ${isMac ? "⌫" : "Backspace"} removes the shortcut.`
-    : `Press the new keys with ${isMac ? "⌘" : "Ctrl"}. Esc cancels, ${isMac ? "⌫" : "Backspace"} removes the shortcut.`;
+  RECORDING_HINTS[SHORTCUTS[id].scope];
 
 /**
  * Listens for the new keys while a row records: every key press goes to
@@ -54,6 +63,7 @@ const useRecorder = (
       const { scope } = SHORTCUTS[target];
       const release = holdMenuOpen();
       let taps = INITIAL_TAP_STATES;
+      let lone = DISARMED_LONE_TAP;
 
       api.recordingShortcut(true);
 
@@ -63,6 +73,26 @@ const useRecorder = (
 
         if (event.isComposing) {
           return;
+        }
+
+        // Writing on the last capture takes a single tap: a modifier pressed and let go alone.
+        if (scope === "afterCapture") {
+          const step = stepLoneTap(
+            lone.watching.length === 0 ? armAnyLoneTap() : lone,
+            {
+              at: event.timeStamp,
+              code: event.code,
+              type: event.type === "keydown" ? "down" : "up",
+            }
+          );
+
+          ({ state: lone } = step);
+
+          if (step.fired !== null) {
+            keys(target, step.fired);
+
+            return;
+          }
         }
 
         if (scope === "global") {
@@ -416,7 +446,7 @@ export const ShortcutSheet = ({
                 group.rows.length > 0 &&
                 group.rows.every(
                   (row) =>
-                    row.id !== undefined && SHORTCUTS[row.id].scope === "global"
+                    row.id !== undefined && SHORTCUTS[row.id].scope !== "app"
                 );
 
               return (
