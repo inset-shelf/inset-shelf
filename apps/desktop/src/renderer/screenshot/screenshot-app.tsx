@@ -1,11 +1,4 @@
-import {
-  Cancel01Icon,
-  Copy01Icon,
-  Download01Icon,
-  NoteEditIcon,
-  PaintBrush01Icon,
-  PinIcon,
-} from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -14,6 +7,13 @@ import type { ItemId } from "@shared/shelf";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
@@ -46,59 +46,77 @@ const load = async (): Promise<ScreenshotView | null> => await api.getView();
 const subscribe = (listener: (view: ScreenshotView | null) => void) =>
   api.on("view", listener);
 
-/** A round white button in a corner of the card, named on hover. With `off` it stays in its corner, dimmed, can't be pressed, and says that reason on hover. */
-const CornerButton = ({
-  className,
-  icon,
-  label,
-  off,
-  onClick,
-  pressed,
-}: {
-  readonly className: string;
-  readonly icon: typeof Cancel01Icon;
-  readonly label: string;
-  readonly off?: string;
-  readonly onClick: () => void;
-  readonly pressed?: boolean;
-}) => {
-  const button = (
-    <Button
-      aria-label={label}
-      aria-pressed={pressed}
-      disabled={off !== undefined}
-      onClick={onClick}
-      size="icon-round"
-      variant="overlay"
-    >
-      <HugeiconsIcon icon={icon} strokeWidth={pressed === true ? 2.5 : 2} />
-    </Button>
-  );
+/** The preview's Copy key, which the app menu's Copy reaches it with. */
+const COPY_KEYS = "CommandOrControl+C";
 
-  return (
-    <div className={cn("absolute", className)}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          {/* A disabled button takes no pointer: the span around it does, among corners that let the pointer through to the picture, and says why the button is off. */}
-          {off === undefined ? (
-            button
-          ) : (
-            <span className="pointer-events-auto flex">{button}</span>
+/**
+ * The preview's ⋯, in its top-right corner: everything but Add to Shelf and Add a Note. Annotate is
+ * off, saying why, while Retry is the only add; Keep on Screen reads Kept on Screen once pressed.
+ */
+const MoreMenu = ({
+  annotateOff,
+  held,
+  onAnnotate,
+  onCopy,
+  onDismiss,
+  onHold,
+  onOpenChange,
+  onSaveToDownloads,
+}: {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly annotateOff: string | undefined;
+  readonly held: boolean;
+  readonly onAnnotate: () => void;
+  readonly onCopy: () => void;
+  readonly onDismiss: () => void;
+  readonly onHold: () => void;
+  readonly onSaveToDownloads: () => void;
+}) => (
+  <DropdownMenu modal={false} onOpenChange={onOpenChange}>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <DropdownMenuTrigger asChild>
+          <Button aria-label="More" size="icon-round" variant="overlay">
+            <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+          </Button>
+        </DropdownMenuTrigger>
+      </TooltipTrigger>
+      <TooltipContent>More</TooltipContent>
+    </Tooltip>
+    {/* Beside the ⋯, from the card's top: the window is little taller than the card, and below the ⋯ the last entry wouldn't fit. */}
+    <DropdownMenuContent align="start" className="min-w-48" side="left">
+      <DropdownMenuItem
+        disabled={annotateOff !== undefined}
+        onSelect={onAnnotate}
+      >
+        {/* Off, it says where to annotate instead, under its name. */}
+        <span className="flex flex-col">
+          Annotate
+          {annotateOff === undefined ? null : (
+            <span className="text-muted-foreground text-xs">{annotateOff}</span>
           )}
-        </TooltipTrigger>
-        <TooltipContent>{off ?? label}</TooltipContent>
-      </Tooltip>
-    </div>
-  );
-};
+        </span>
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={onCopy} shortcut={COPY_KEYS}>
+        Copy
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={onSaveToDownloads}>
+        Save to Downloads
+      </DropdownMenuItem>
+      <DropdownMenuItem disabled={held} onSelect={onHold}>
+        {held ? "Kept on Screen" : "Keep on Screen"}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem hint="Esc" onSelect={onDismiss}>
+        Dismiss
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
 
 /** Shows with the card's other actions: while the pointer or the keyboard is on the card, and while a failed save keeps it open. */
 const REVEAL =
   "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[failed]:opacity-100";
-
-/** Takes clicks only while it shows. */
-const REVEAL_CLICKS =
-  "group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-data-[failed]:pointer-events-auto";
 
 /** Every label a button can read, drawn in one place so its size never changes; only `shown` can be seen. */
 const Steady = ({
@@ -280,42 +298,33 @@ const SaveBar = ({ save }: { readonly save: ScreenshotView["save"] }) =>
  * another app it drops as a file. Its note is written in Quick Capture: Add a Note, or a key typed
  * on it, moves the screenshot there.
  */
-/** Add a Note, mirroring Copy on the other side of Add to Shelf: the screenshot moves to Quick Capture, to write its note there. */
+/**
+ * Add a Note, just over Add to Shelf while the pointer or the keyboard is on the preview: the
+ * screenshot moves to Quick Capture, to write its note there. It takes no room in the row, so Add to
+ * Shelf stays in the card's middle, under the pointer coming to it; beside it, the two wouldn't fit
+ * the card without moving it.
+ */
 const WriteButton = ({
   keys,
   onWrite,
-  shown,
 }: {
   readonly keys: string | undefined;
   readonly onWrite: () => void;
-  readonly shown: boolean;
-}) =>
-  shown ? (
-    <span
-      className={cn(
-        "pointer-events-none absolute inset-y-0 right-full mr-1.5 flex items-center",
-        REVEAL,
-        REVEAL_CLICKS
-      )}
-    >
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            aria-label="Add a Note"
-            onClick={onWrite}
-            size="icon-round-xs"
-            variant="overlay"
-          >
-            <HugeiconsIcon icon={NoteEditIcon} strokeWidth={2} />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
+}) => (
+  <span className="absolute bottom-full left-1/2 mb-1.5 hidden -translate-x-1/2 group-hover:flex group-has-[:focus-visible]:flex group-data-[failed]:flex">
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button onClick={onWrite} size="pill-sm" variant="overlay-badge">
           Add a Note
-          {keys === undefined ? null : <Kbd>{keys}</Kbd>}
-        </TooltipContent>
-      </Tooltip>
-    </span>
-  ) : null;
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        Add a Note
+        {keys === undefined ? null : <Kbd>{keys}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
+  </span>
+);
 
 /** A key that types a character: on the preview, it starts the note in Quick Capture. Space, Return and Tab keep acting on its buttons. */
 const typesWords = (event: globalThis.KeyboardEvent): boolean =>
@@ -331,11 +340,31 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [held, setHeld] = useState(false);
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
+  // While the ⋯ menu is open, and for the Esc that closes it: that Esc closes only the menu.
+  const menuOpen = useRef(false);
+
+  // ⌘C, by the app menu's Copy, copies the screenshot, as Copy in its ⋯ does.
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent): void => {
+      event.preventDefault();
+      api.copy(seq);
+    };
+
+    document.addEventListener("copy", onCopy);
+
+    return () => {
+      document.removeEventListener("copy", onCopy);
+    };
+  }, [seq]);
 
   // Esc dismisses it; a typed character starts its note in Quick Capture, with that character.
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.defaultPrevented) {
+        return;
+      }
+
+      if (menuOpen.current) {
         return;
       }
 
@@ -380,8 +409,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
       >
         <div className="relative min-h-0 flex-1">
           {/*
-          First in the card, so Tab lands on Add to Shelf first, then Copy; drawn above the picture and its dimming.
-          Add to Shelf is in the card's middle, and Copy shows beside it without taking room in the row, so it never moves; under the only Retry, a line names its item, between the corner buttons.
+          First in the card, so Tab lands on Add to Shelf first, then Add a Note; drawn above the picture and its dimming.
+          Add to Shelf is in the card's middle; with the pointer or the keyboard on the card, Add a Note shows just over it without moving it. Under the only Retry, a line names its item.
         */}
           <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
             <div className="relative flex">
@@ -403,32 +432,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
                 onWrite={() => {
                   api.write({ seq });
                 }}
-                shown
               />
-              {/* An icon, not the word: beside Add to Shelf in the card's middle, the word would reach under the corner button. */}
-              <span
-                className={cn(
-                  "pointer-events-none absolute inset-y-0 left-full ml-1.5 flex items-center",
-                  REVEAL,
-                  REVEAL_CLICKS
-                )}
-              >
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      aria-label="Copy"
-                      onClick={() => {
-                        api.copy(seq);
-                      }}
-                      size="icon-round-xs"
-                      variant="overlay"
-                    >
-                      <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Copy</TooltipContent>
-                </Tooltip>
-              </span>
             </div>
             {line === null ? null : (
               // The pill's name already says it all to a screen reader.
@@ -458,7 +462,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           {line === null ? null : (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-t from-black/80 via-black/60 to-transparent" />
           )}
-          {/* The other actions show while the pointer is on the card or the keyboard is on one of them; between them the picture still drags. */}
+          {/* Add a Note and ⋯ show while the pointer is on the card or the keyboard is on one of them; around them the picture still drags. */}
           <div
             className={cn(
               "pointer-events-none absolute inset-0 bg-black/35",
@@ -471,41 +475,38 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
               REVEAL
             )}
           >
-            <CornerButton
-              className="top-2.5 left-2.5"
-              icon={Cancel01Icon}
-              label="Dismiss"
-              onClick={() => {
-                api.dismiss(seq);
-              }}
-            />
-            <CornerButton
-              className="top-2.5 right-2.5"
-              icon={PinIcon}
-              label={held ? "Kept on Screen" : "Keep on Screen"}
-              onClick={() => {
-                setHeld(true);
-                api.hold(seq);
-              }}
-              pressed={held}
-            />
-            <CornerButton
-              className="bottom-2.5 left-2.5"
-              icon={PaintBrush01Icon}
-              label="Annotate"
-              off={sole ? ANNOTATE_OFF : undefined}
-              onClick={() => {
-                api.annotate({ seq });
-              }}
-            />
-            <CornerButton
-              className="right-2.5 bottom-2.5"
-              icon={Download01Icon}
-              label="Save to Downloads"
-              onClick={() => {
-                api.saveToDownloads(seq);
-              }}
-            />
+            <div className="absolute top-2.5 right-2.5">
+              <MoreMenu
+                annotateOff={sole ? ANNOTATE_OFF : undefined}
+                held={held}
+                onAnnotate={() => {
+                  api.annotate({ seq });
+                }}
+                onCopy={() => {
+                  api.copy(seq);
+                }}
+                onDismiss={() => {
+                  api.dismiss(seq);
+                }}
+                onHold={() => {
+                  setHeld(true);
+                  api.hold(seq);
+                }}
+                onOpenChange={(open) => {
+                  if (open) {
+                    menuOpen.current = true;
+                  } else {
+                    // After the keydown that closed it has passed the page.
+                    setTimeout(() => {
+                      menuOpen.current = false;
+                    }, 0);
+                  }
+                }}
+                onSaveToDownloads={() => {
+                  api.saveToDownloads(seq);
+                }}
+              />
+            </div>
           </div>
         </div>
         <SaveBar save={save} />

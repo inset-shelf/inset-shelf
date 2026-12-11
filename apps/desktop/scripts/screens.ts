@@ -7029,7 +7029,39 @@ const cardMiddle = async (
     : null;
 };
 
-/** The failed card: its message in two lines at most under the picture, every action in view without hover. */
+/** What the preview's ⋯ holds, rather than a button of its own. */
+const MENU_ACTIONS = new Set([
+  "Annotate",
+  "Copy",
+  "Save to Downloads",
+  "Keep on Screen",
+  "Dismiss",
+]);
+
+/** Opens the preview's ⋯ menu, once its entries show. */
+const openMore = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { exact: true, name: "More" }).click();
+  await page.getByRole("menu").waitFor();
+};
+
+/** Closes the preview's ⋯ menu with Esc, once its entries have gone. */
+const closeMore = async (page: Page): Promise<void> => {
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" });
+};
+
+/** The preview's ⋯ menu entries, keys left out; the menu closes again after. */
+const moreEntries = async (page: Page): Promise<string[]> => {
+  await openMore(page);
+
+  const entries = await page.getByRole("menuitem").allTextContents();
+
+  await closeMore(page);
+
+  return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$|Esc$/u, "").trim());
+};
+
+/** The failed card: its message in two lines at most under the picture, every action in view without hover, the rest in its ⋯. */
 const failedCardCheck = (names: readonly string[]) =>
   async function check(page: Page): Promise<string | null> {
     const lines = z.object({ height: z.number(), line: z.number() }).parse(
@@ -7055,12 +7087,25 @@ const failedCardCheck = (names: readonly string[]) =>
       return `the failure takes ${Math.round(lines.height / lines.line)} lines, not 2`;
     }
 
-    for (const name of names) {
+    const inMenu = names.filter((each) => MENU_ACTIONS.has(each));
+
+    for (const name of [
+      ...names.filter((each) => !MENU_ACTIONS.has(each)),
+      ...(inMenu.length > 0 ? ["More"] : []),
+    ]) {
       // oxlint-disable-next-line no-await-in-loop -- one button after another.
       const problem = await cardButtonUsable(page, name);
 
       if (problem !== null) {
         return problem;
+      }
+    }
+
+    const offered = await moreEntries(page);
+
+    for (const wanted of inMenu) {
+      if (!offered.some((entry) => entry.startsWith(wanted))) {
+        return `the ⋯ menu doesn't offer ${wanted}: ${JSON.stringify(offered)}`;
       }
     }
 
@@ -8650,37 +8695,65 @@ const STRESS_SCENES: readonly Scene[] = (
           page.getByRole("button", { exact: true, name: "Add to Shelf" })
         );
 
-        const copy = await boxOf(
-          page.getByRole("button", { exact: true, name: "Copy" })
+        const note = await boxOf(
+          page.getByRole("button", { exact: true, name: "Add a Note" })
+        );
+
+        const more = await boxOf(
+          page.getByRole("button", { exact: true, name: "More" })
         );
 
         const atRest = z
           .number()
           .parse(await page.evaluate("globalThis.__atRest"));
 
-        // Copy shows in a slot kept for it: Add to Shelf stays under the pointer.
+        // Add a Note shows over Add to Shelf, taking no room: Add to Shelf stays under the pointer.
         if (Math.abs(add.left - atRest) > 0.5) {
-          return `Add to Shelf moved from ${atRest} to ${add.left} when Copy showed`;
+          return `Add to Shelf moved from ${atRest} to ${add.left} when Add a Note showed`;
         }
 
-        // Add to Shelf leads: Copy beside it, no larger.
         if (
-          tall(copy) > tall(add) ||
-          Math.abs(middle(add) - middle(copy)) > 0.5
+          note.bottom > add.top ||
+          Math.abs(note.left + note.right - add.left - add.right) > 1
         ) {
-          return "Copy isn't beside Add to Shelf, or is larger";
+          return "Add a Note must sit centred just over Add to Shelf";
         }
 
-        if (copy.left < add.right) {
-          return "Add to Shelf doesn't come first";
-        }
+        // Hover shows three things: Add to Shelf, Add a Note and ⋯.
+        const shown: readonly string[] = z.array(z.string()).parse(
+          await page.evaluate(() =>
+            [...document.querySelectorAll("button")].flatMap((button) => {
+              let seen = button.getBoundingClientRect().width > 0;
 
-        const corner = await boxOf(
-          page.getByRole("button", { name: "Save to Downloads" })
+              for (
+                let element: Element | null = button;
+                element !== null && seen;
+                element = element.parentElement
+              ) {
+                seen = Number(getComputedStyle(element).opacity) > 0.5;
+              }
+
+              return seen && !button.hasAttribute("draggable")
+                ? [
+                    button.getAttribute("aria-label") ??
+                      button.textContent.trim(),
+                  ]
+                : [];
+            })
+          )
         );
 
-        if (copy.right > corner.left - 4) {
-          return `Copy reaches the corner button (${copy.right} against ${corner.left})`;
+        if (
+          shown.length !== 3 ||
+          !["Add a Note", "Add to Shelf", "More"].every((name) =>
+            shown.includes(name)
+          )
+        ) {
+          return `hover must show Add to Shelf, Add a Note and ⋯ only: ${JSON.stringify(shown)}`;
+        }
+
+        if (more.top > add.top || more.right < add.right) {
+          return "⋯ must sit in the card's top-right corner";
         }
 
         return await cardMiddle(page, add);
@@ -10220,21 +10293,18 @@ const retryOnlySays = async (
     return placeCut;
   }
 
-  await page.getByRole("button", { name: "Annotate" }).hover({ force: true });
+  // Annotate, off in the ⋯ menu, says under its name where to annotate instead.
+  await openMore(page);
 
-  const tip = await page
-    .getByRole("tooltip")
-    .first()
-    .textContent({ timeout: 2000 })
-    .catch(() => null);
+  const offWords =
+    (await page.getByRole("menuitem", { name: /^Annotate/u }).textContent()) ??
+    "";
 
-  if (tip !== ANNOTATE_OFF) {
-    return `the dimmed Annotate must say “${ANNOTATE_OFF}” on hover: ${String(tip)}`;
+  await closeMore(page);
+
+  if (!offWords.includes(ANNOTATE_OFF)) {
+    return `the off Annotate must say “${ANNOTATE_OFF}”: ${offWords}`;
   }
-
-  // In steps: the tip closes on the moves after the pointer left the button.
-  await page.mouse.move(0, 0, { steps: 4 });
-  await page.getByRole("tooltip").first().waitFor({ state: "hidden" });
 
   if (!(await tabToFailure(page))) {
     return "Tab never reached the failure message";
@@ -10288,21 +10358,27 @@ const retryOnly = (
       return "the item's name under Retry reaches a corner button";
     }
 
-    // Annotate would add it to the shelf: it stays in its corner, off.
-    const annotate = page.getByRole("button", { name: "Annotate" });
-
     const unsaid = await retryOnlySays(page, message);
 
     if (unsaid !== null) {
       return unsaid;
     }
 
+    // Annotate would add it to the shelf: in the ⋯ menu it shows, off.
     const before = await callCount(page);
+
+    await openMore(page);
+
+    const annotate = page.getByRole("menuitem", { name: /^Annotate/u });
 
     await annotate.click({ force: true });
 
-    if ((await annotate.isEnabled()) || (await callCount(page)) > before) {
-      return "Annotate can still be pressed while Retry is the only add";
+    const annotateOff = (await annotate.getAttribute("data-disabled")) !== null;
+
+    await page.keyboard.press("Escape");
+
+    if (!annotateOff || (await callCount(page)) > before) {
+      return "Annotate can still be chosen while Retry is the only add";
     }
 
     const pillBox = await boxOf(pill);
@@ -11571,7 +11647,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         // Any other control keeps the keyboard through both changes.
         await pushCard(page, CARD_OFF);
-        await page.getByRole("button", { name: "Copy" }).focus();
+        await page.getByRole("button", { exact: true, name: "More" }).focus();
         await pushCard(page, CARD_SOLE);
 
         const kept = [await cardFocus(page)];
@@ -11579,9 +11655,9 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         await pushCard(page, CARD_OFF);
         kept.push(await cardFocus(page));
 
-        if (kept.some((on) => on !== "Copy")) {
+        if (kept.some((on) => on !== "More")) {
           problems.push(
-            `the keyboard was on Copy and went to ${JSON.stringify(kept)}`
+            `the keyboard was on ⋯ and went to ${JSON.stringify(kept)}`
           );
         }
 
@@ -13846,7 +13922,8 @@ const detailRowsCentred = async (page: Page): Promise<string | null> =>
 
     for (const row of rows) {
       const [icon] = row.children;
-      const remove = row.lastElementChild;
+      // Its ✕, or its first step's.
+      const remove = row.querySelector("button[aria-label^='Remove']");
 
       const field = row.querySelector(
         "textarea, input, button[aria-label$='due date'], button[aria-label^='Set due']"
@@ -14321,13 +14398,70 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Next Steps' ✕ pressed before a word is typed: the field goes and the keyboard goes back to the note, so Esc still closes.
+    // Each step has its own ✕: three steps, the middle one's ✕ takes that step, and the keyboard goes to the step that took its place; the icon shows once, on the first line.
+    check: async (page) => {
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+
+      const left = await page
+        .getByRole("textbox", { name: /^Step /u })
+        .evaluateAll((fields) =>
+          fields.map((field) =>
+            field instanceof HTMLInputElement ? field.value : ""
+          )
+        );
+
+      if (
+        !isDeepStrictEqual(left, ["Ask Rieder for a quote", "Book the lift"])
+      ) {
+        return `removing step 2 left ${JSON.stringify(left)}`;
+      }
+
+      const on = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label')"
+      );
+
+      if (on !== "Step 2") {
+        return `the keyboard must go to the step that took its place, not “${String(on)}”`;
+      }
+
+      const icons = await page
+        .locator("section[aria-label='Next Steps'] > span svg")
+        .count();
+
+      const crosses = await page
+        .getByRole("button", { name: /^Remove step /u })
+        .count();
+
+      return icons === 1 && crosses === 2
+        ? null
+        : `Next Steps must show its icon once and a ✕ per step (${icons} icons, ${crosses} ✕)`;
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            steps: [
+              "Ask Rieder for a quote",
+              "Measure the stairs",
+              "Book the lift",
+            ],
+          },
+          text: "Office move",
+        },
+      }),
+    },
+    height: 620,
+    name: "capture-steps-remove-middle",
+    page: "capture",
+  },
+  {
+    // The only step's ✕ pressed before a word is typed: Next Steps goes and the keyboard goes back to the note, so Esc still closes.
     check: async (page) => {
       await page
         .getByRole("button", { exact: true, name: "Next Steps" })
         .click();
       await page.getByRole("textbox", { name: "Step 1" }).waitFor();
-      await page.getByRole("button", { name: "Remove next steps" }).click();
+      await page.getByRole("button", { name: "Remove step 1" }).click();
 
       // The note's editor takes the keyboard on the next frame.
       const back = await page
@@ -14394,11 +14528,11 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Details added: each under its label as an item's details show it, with its remove icon there.
+    // Details added: each on its line with its icon, and a ✕ for the detail, or for each step.
     check: async (page) => {
       for (const name of [
         "Remove description",
-        "Remove next steps",
+        "Remove step 1",
         "Remove due date",
       ]) {
         // oxlint-disable-next-line no-await-in-loop -- one field at a time.
@@ -14721,6 +14855,50 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     keepPointer: true,
     name: "screenshot-card-add-note",
+    page: "screenshot",
+  },
+  {
+    // The ⋯ menu: everything but Add to Shelf and Add a Note, in words, with no icons; Copy shows its key, Dismiss Esc; Copy from it copies.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Add to Shelf" }).hover();
+      await openMore(page);
+    },
+    check: async (page) => {
+      const texts = await page.getByRole("menuitem").allTextContents();
+      const entries = texts.map((entry) => entry.trim());
+
+      const icons = await page.getByRole("menuitem").locator("svg").count();
+
+      const wanted = [
+        "Annotate",
+        `Copy${(await isMacPage(page)) ? "⌘C" : "Ctrl+C"}`,
+        "Save to Downloads",
+        "Keep on Screen",
+        "DismissEsc",
+      ];
+
+      if (!isDeepStrictEqual(entries, wanted) || icons !== 0) {
+        return `the ⋯ menu lists ${JSON.stringify(entries)} with ${icons} icons, not ${JSON.stringify(wanted)} without`;
+      }
+
+      const box = await boxOf(page.getByRole("menu"));
+      const size = page.viewportSize();
+
+      if (size === null || box.bottom > size.height || box.left < 0) {
+        return "the ⋯ menu runs out of the preview's window";
+      }
+
+      await page.getByRole("menuitem", { name: /^Copy/u }).click();
+
+      const sent = await callsTo(page, ["copy"]);
+
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "copy" }])
+        ? null
+        : `Copy in the ⋯ menu must copy the screenshot: ${JSON.stringify(sent)}`;
+    },
+    data: { view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE } },
+    keepPointer: true,
+    name: "screenshot-card-menu",
     page: "screenshot",
   },
   {

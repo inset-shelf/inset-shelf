@@ -58,6 +58,28 @@ export interface ComposerDetailsProps {
  * One detail, compact, as Quick Capture and the screenshot card both show it: its icon, named on
  * hover since no label heads it, then the field, then ✕ to remove it.
  */
+/** A detail's ✕, or one step's: as tall as a one-line field, so it sits on the field's line as the icon does. */
+const RemoveButton = ({
+  label,
+  onRemove,
+}: {
+  readonly label: string;
+  readonly onRemove: () => void;
+}) => (
+  <IconTip label={label}>
+    <Button
+      aria-label={label}
+      className="h-8 shrink-0"
+      onClick={onRemove}
+      size="icon-xs"
+      type="button"
+      variant="ghost"
+    >
+      <HugeiconsIcon icon={Cancel01Icon} />
+    </Button>
+  </IconTip>
+);
+
 const Row = ({
   children,
   icon,
@@ -69,7 +91,8 @@ const Row = ({
   readonly icon: typeof CheckListIcon;
   /** "next steps", in "Remove next steps". */
   readonly label: string;
-  readonly onRemove: () => void;
+  /** None where each line has its own ✕, as Next Steps' steps do. */
+  readonly onRemove?: () => void;
   /** Its name on the icon: "Next Steps". */
   readonly title: string;
 }) => (
@@ -83,19 +106,9 @@ const Row = ({
       <TooltipContent>{title}</TooltipContent>
     </Tooltip>
     <div className="min-w-0 flex-1">{children}</div>
-    <IconTip label={`Remove ${label}`}>
-      <Button
-        aria-label={`Remove ${label}`}
-        // As tall as a one-line field, so it sits on the field's first line as the icon does.
-        className="h-8 shrink-0"
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <HugeiconsIcon icon={Cancel01Icon} />
-      </Button>
-    </IconTip>
+    {onRemove === undefined ? null : (
+      <RemoveButton label={`Remove ${label}`} onRemove={onRemove} />
+    )}
   </section>
 );
 
@@ -229,6 +242,26 @@ export const ComposerDetails = ({
     }
   };
 
+  // A step's ✕: the keyboard goes to the step that takes its place, else the one before, else the note once none is left.
+  const removeStep = (index: number): void => {
+    if (steps === null) {
+      return;
+    }
+
+    const rest = steps.toSpliced(index, 1);
+    const next = rest[index] ?? rest[index - 1];
+
+    if (next === undefined) {
+      onStepsChange(null);
+      onFocusNote();
+
+      return;
+    }
+
+    focusStep.current = next.id;
+    onStepsChange(rest);
+  };
+
   const stepKey = (event: KeyboardEvent<HTMLInputElement>, index: number) => {
     if (toNote(event) || event.nativeEvent.isComposing || steps === null) {
       return;
@@ -296,21 +329,14 @@ export const ComposerDetails = ({
       )}
 
       {steps === null ? null : (
-        <Row
-          icon={CheckListIcon}
-          label="next steps"
-          title="Next Steps"
-          onRemove={() => {
-            onStepsChange(null);
-            onFocusNote();
-          }}
-        >
+        <Row icon={CheckListIcon} label="next steps" title="Next Steps">
+          {/* Each step has its own ✕; the last one gone takes Next Steps with it. */}
           <ul className="flex flex-col gap-1">
             {steps.map((step, index) => (
-              <li key={step.id}>
+              <li className="flex items-start gap-1.5" key={step.id}>
                 <input
                   aria-label={`Step ${String(index + 1)}`}
-                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
+                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
                   maxLength={STEP_TEXT_MAX}
                   onBlur={() => {
                     leaveStep(step.id);
@@ -330,6 +356,12 @@ export const ComposerDetails = ({
                     }
                   }}
                   value={step.text}
+                />
+                <RemoveButton
+                  label={`Remove step ${String(index + 1)}`}
+                  onRemove={() => {
+                    removeStep(index);
+                  }}
                 />
               </li>
             ))}
