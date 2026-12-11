@@ -19,7 +19,7 @@
     {
       "binding": "FEEDBACK_DB",
       "database_name": "inset-feedback",
-      "database_id": "962f44f5-dd6b-4a22-b3af-05385e047359",
+      "database_id": "2f28ab82-27a5-4aca-8c4a-c070eace3d77",
       "migrations_dir": "migrations",
     },
   ],
