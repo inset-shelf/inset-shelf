@@ -177,7 +177,7 @@ import {
   readableClipboard,
   sameClipboard,
 } from "./clipboard-match";
-import { itemsConcealed, readUnconcealed } from "./clipboard-privacy";
+import { readUnconcealed } from "./clipboard-privacy";
 import { createSequenceReader, sequenceCommand } from "./clipboard-sequence";
 import { lineInFile } from "./code-line";
 import { chatGptThreadLink } from "./codex-threads";
@@ -6158,35 +6158,6 @@ const start = async (): Promise<void> => {
             captureWindow.hide({ returnFocus: false });
           }
         })();
-      },
-      // Paste Image in the "+" menu: the clipboard's picture, as ⌘V would paste it.
-      pasteClipboardImage: async (seq) => {
-        if (pendingCapture?.seq !== seq) {
-          return { message: "This capture is no longer active.", ok: false };
-        }
-
-        const items = await readClipboard();
-        const item = items.find(({ types }) => types.includes("image/png"));
-
-        const png =
-          item === undefined || (await itemsConcealed(items))
-            ? null
-            : await item.getType("image/png");
-
-        const image =
-          png instanceof Blob
-            ? nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer()))
-            : null;
-
-        if (image === null || image.isEmpty()) {
-          return { message: "The clipboard holds no picture.", ok: false };
-        }
-
-        const pasted = pendingShot(image, "paste");
-
-        captureShots.add(pasted);
-
-        return { attachment: pasted.attachment, ok: true };
       },
       pasteImage: ({ bytes, seq }) => {
         if (pendingCapture?.seq !== seq) {

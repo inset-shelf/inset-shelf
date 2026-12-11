@@ -893,13 +893,6 @@ if (page === "capture") {
       menuOpen: nothing,
       newDrawing: logged("newDrawing", nothing),
       on,
-      pasteClipboardImage: logged("pasteClipboardImage", () =>
-        Promise.resolve(
-          data.clipboardImage === undefined
-            ? { message: "The clipboard holds no picture.", ok: false }
-            : { attachment: data.clipboardImage, ok: true }
-        )
-      ),
       setHasDraft: nothing,
       submit: logged("submit", ok),
     },

@@ -781,8 +781,6 @@ export const captureContract = defineContract({
       out<ComposerAttachResult>()
     ),
     setHasDraft: send(z.boolean()),
-    /** Paste Image in the Add menu: the picture on the clipboard waits beside the note, as a pasted one does. */
-    pasteClipboardImage: invoke(Seq, out<ComposerAttachResult>()),
     /** The page's answer to the `stashDraft` command: its draft, for main to keep aside before a new selection replaces it. */
     stashDraft: send(
       z.object({

@@ -14004,17 +14004,51 @@ const captureRules =
     return null;
   };
 
-/** Quick Capture's row on Save's line, in order: the card's row, then a screenshot and a pasted picture. */
+/** Quick Capture's row on Save's line, in the order the details show under the note, then a window, files, a drawing and a screenshot. ⌘V pastes a picture with no button. */
 const CAPTURE_ROW = [
-  "Due Date",
-  "Next Steps",
   "Description",
+  "Next Steps",
+  "Due Date",
   "Link Window…",
   "Attach Files",
   "New Drawing",
   "Take Screenshot",
-  "Paste Image",
 ];
+
+/** What a field looks like: border, radius, fill, padding, type, line and height. */
+const detailFieldLook = async (locator: Locator) =>
+  z.array(z.string()).parse(
+    await locator.evaluate((field) => {
+      const style = getComputedStyle(field);
+
+      return [
+        style.borderTopWidth,
+        style.borderTopColor,
+        style.borderTopLeftRadius,
+        style.backgroundColor,
+        style.paddingLeft,
+        style.paddingTop,
+        style.fontSize,
+        style.lineHeight,
+        String(field.getBoundingClientRect().height),
+      ];
+    })
+  );
+
+/** Description's box and a step's field look the same: border, radius, fill, padding, type and a one-line height. */
+const detailFieldsMatch = async (page: Page): Promise<string | null> => {
+  const description = await detailFieldLook(
+    page.getByRole("textbox", { exact: true, name: "Description" })
+  );
+
+  const firstStep = await detailFieldLook(
+    page.getByRole("textbox", { name: "Step 1" })
+  );
+
+  return isDeepStrictEqual(description, firstStep)
+    ? null
+    : `Description and a step must look alike: ${JSON.stringify({ description, firstStep })}`;
+};
 
 /** The card at rest: the picture and Add to Shelf, no note pane, and no other save. */
 const cardAtRest = async (page: Page): Promise<string | null> => {
@@ -14922,9 +14956,11 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Filled in: the panel with a note, a due date, next steps and a description, each compact, its icon and ✕ on the field's line.
+    // Filled in: the panel with a note, a description, next steps and a due date, each compact, its icon and ✕ on the field's line; the description and the steps one look.
     check: async (page) =>
-      (await detailRowsCentred(page)) ?? (await captureRules("dialog")(page)),
+      (await detailRowsCentred(page)) ??
+      (await detailFieldsMatch(page)) ??
+      (await captureRules("dialog")(page)),
     data: {
       view: capturedView({
         draft: {

@@ -4,7 +4,6 @@ import {
   Calendar03Icon,
   Camera01Icon,
   CheckListIcon,
-  ImageAdd01Icon,
   Link01Icon,
   PenTool01Icon,
   TextAlignLeftIcon,
@@ -74,19 +73,16 @@ const QuietButton = ({
 
 export type DetailButtonField = "due" | "steps" | "description";
 
-/** ⌘V pastes a picture anywhere in Quick Capture; the button says so. */
-const PASTE_KEYS = "CommandOrControl+V";
-
 /**
- * What a capture can add, as quiet icon buttons: Due, Next Steps and Description, then a window,
- * files and a drawing. Quick Capture adds a screenshot and a pasted picture after them.
+ * What a capture can add, as quiet icon buttons, in the order the details show under the note:
+ * Description, Next Steps and Due, then a window, files and a drawing. Quick Capture adds a
+ * screenshot after them; ⌘V pastes a picture with no button of its own.
  */
 export const DetailButtons = ({
   onAdd,
   onAttach,
   onDraw,
   onLink,
-  onPaste,
   onScreenshot,
   shortcuts,
 }: {
@@ -94,17 +90,16 @@ export const DetailButtons = ({
   readonly onAttach: () => void;
   readonly onDraw: () => void;
   readonly onLink: () => void;
-  readonly onPaste?: () => void;
   readonly onScreenshot?: () => void;
   readonly shortcuts: AddMenuShortcuts;
 }) => (
   <>
     <QuietButton
-      icon={Calendar03Icon}
-      keys={shortcuts.due}
-      label="Due Date"
+      icon={TextAlignLeftIcon}
+      keys={shortcuts.description}
+      label="Description"
       onClick={() => {
-        onAdd("due");
+        onAdd("description");
       }}
     />
     <QuietButton
@@ -116,11 +111,11 @@ export const DetailButtons = ({
       }}
     />
     <QuietButton
-      icon={TextAlignLeftIcon}
-      keys={shortcuts.description}
-      label="Description"
+      icon={Calendar03Icon}
+      keys={shortcuts.due}
+      label="Due Date"
       onClick={() => {
-        onAdd("description");
+        onAdd("due");
       }}
     />
     <QuietButton
@@ -147,14 +142,6 @@ export const DetailButtons = ({
         keys={shortcuts.takeScreenshot}
         label="Take Screenshot"
         onClick={onScreenshot}
-      />
-    )}
-    {onPaste === undefined ? null : (
-      <QuietButton
-        icon={ImageAdd01Icon}
-        keys={PASTE_KEYS}
-        label="Paste Image"
-        onClick={onPaste}
       />
     )}
   </>

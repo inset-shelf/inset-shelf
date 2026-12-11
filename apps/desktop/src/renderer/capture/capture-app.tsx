@@ -506,19 +506,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
     }
   };
 
-  const pasteImage = (): void => {
-    void (async () => {
-      const result = await api.pasteClipboardImage(view.seq);
-
-      if (result.ok) {
-        setAttachments((current) => [...current, result.attachment]);
-        fieldRef.current?.focus();
-      } else if (result.message !== "") {
-        setError(result.message);
-      }
-    })();
-  };
-
   const dueKeys =
     view.shortcuts.due === null ? null : bindingText(view.shortcuts.due, isMac);
 
@@ -589,7 +576,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
             onLink={() => {
               api.newWindowLink({ draft: draft(), seq: view.seq });
             }}
-            onPaste={pasteImage}
             onScreenshot={takeScreenshot}
             shortcuts={view.shortcuts}
           />
