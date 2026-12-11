@@ -34,7 +34,8 @@ export const IconTip = ({
   readonly keys?: string | null;
   readonly label: string;
 }) => (
-  <Tooltip>
+  // Its tip can't be pointed at: sliding along a row of these, the pointer's path to a wide tip would keep the last one open over the next button.
+  <Tooltip disableHoverableContent>
     <TooltipTrigger asChild>{children}</TooltipTrigger>
     <TooltipContent>
       {label}

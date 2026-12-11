@@ -5479,6 +5479,9 @@ const middle = (box: z.infer<typeof BoxSchema>): number =>
 
 const tall = (box: z.infer<typeof BoxSchema>): number => box.bottom - box.top;
 
+const middleX = (box: z.infer<typeof BoxSchema>): number =>
+  (box.left + box.right) / 2;
+
 const focusedLabel = async (page: Page): Promise<string> =>
   String(
     await page.evaluate(
@@ -14329,6 +14332,33 @@ const EDGE_CONTRAST: Readonly<Record<keyof typeof HARD_SHOTS, number>> = {
 };
 
 const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // Sliding along the row: each icon's tooltip follows the pointer, as on Windows the last one stayed over its neighbour.
+    check: async (page) => {
+      const next = await boxOf(
+        page.getByRole("button", { exact: true, name: "Next Steps" })
+      );
+
+      const due = await boxOf(
+        page.getByRole("button", { exact: true, name: "Due Date" })
+      );
+
+      await page.mouse.move(middleX(next), middle(next));
+      await page.getByRole("tooltip").first().waitFor();
+      await page.mouse.move(middleX(due), middle(due), { steps: 2 });
+      await page.waitForTimeout(400);
+
+      const tips = await page.getByRole("tooltip").allTextContents();
+
+      return tips.length === 1 && tips[0]?.startsWith("Due Date")
+        ? null
+        : `sliding to Due Date must show its tooltip alone, not ${JSON.stringify(tips)}`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-row-tooltips-slide",
+    page: "capture",
+  },
   {
     // A linked window's chip: its name opens a field for what it's for, which takes clicks and typing; the note keeps its words.
     check: async (page) => {
