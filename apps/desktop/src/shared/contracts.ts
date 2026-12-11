@@ -636,8 +636,8 @@ export interface ScreenshotView {
   readonly previewStyle?: PreviewStyle;
 }
 
-/** The preview prototypes: A, the receipt's look; B, one pill with a note half; C, no buttons, keys in a caption. */
-export type PreviewStyle = "receipt" | "split" | "caption";
+/** The preview prototypes, both B: Add to Shelf and a note button side by side (B1), or one joined pill (B2). */
+export type PreviewStyle = "split" | "joined";
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
 export type ShotSaveTo = "shelf" | "item";

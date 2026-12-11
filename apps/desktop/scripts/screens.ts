@@ -33,6 +33,7 @@ import { fellBackMessage, goneMessage } from "../src/shared/code-place.ts";
 import type { ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
+  SCREENSHOT_MAX_HEIGHT_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
   SHELF_HEIGHT_DIP,
@@ -14858,26 +14859,39 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "screenshot",
   },
   {
-    // Prototype A: the receipt's look, two halves, always in view: at rest.
-    check: async (page) =>
-      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a wide screenshot's card: at rest; Add to Shelf and the note button the same height.
+    check: async (page) => {
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const note = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add a Note" })
+      );
+
+      return Math.abs(tall(add) - tall(note)) <= 0.5 &&
+        Math.abs(middle(add) - middle(note)) <= 0.5
         ? null
-        : "the picture must show",
+        : `the note button must be as tall as Add to Shelf, on its line (${tall(add)} and ${tall(note)})`;
+    },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
         keys: "⇧ ⇧",
-        previewStyle: "receipt",
+        previewStyle: "split",
         source: SHOT_SOURCE,
       },
     },
-    name: "screenshot-variant-a-rest",
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    name: "screenshot-variant-b1-wide-rest",
   },
   {
-    // Prototype A: the receipt's look, two halves, always in view: pointed at, the picture dimmed, not blurred.
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a wide screenshot's card: pointed at, the picture dimmed, not blurred; ⋯ as tall as the buttons.
     act: async (page) => {
-      await pointAtCard(page, 140, 90);
+      await pointAtCard(page, 140, 60);
       await page.waitForTimeout(300);
     },
     check: async (page) => {
@@ -14885,65 +14899,123 @@ const CAPTURE_SCENES: readonly Scene[] = [
         .getByRole("img", { name: "New screenshot" })
         .evaluate((image) => getComputedStyle(image).filter);
 
-      return filter === "none"
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const more = await boxOf(
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (filter !== "none") {
+        return `the picture must stay sharp: ${filter}`;
+      }
+
+      return Math.abs(tall(more) - tall(add)) <= 0.5
         ? null
-        : `the picture must stay sharp: ${filter}`;
+        : `⋯ must be as tall as Add to Shelf (${tall(more)} and ${tall(add)})`;
     },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
-        keys: "⇧ ⇧",
-        previewStyle: "receipt",
-        source: SHOT_SOURCE,
-      },
-    },
-    keepPointer: true,
-    name: "screenshot-variant-a-hover",
-    page: "screenshot",
-  },
-  {
-    // Prototype A: the receipt's look, two halves, always in view: its ⋯ menu.
-    act: async (page) => {
-      await pointAtCard(page, 140, 90);
-      await openMore(page);
-    },
-    check: async (page) =>
-      (await page.getByRole("menuitem").count()) >= 5
-        ? null
-        : "the ⋯ menu must hold the preview's other actions",
-    data: {
-      view: {
-        ...SCREENSHOT_VIEW,
-        keys: "⇧ ⇧",
-        previewStyle: "receipt",
-        source: SHOT_SOURCE,
-      },
-    },
-    keepPointer: true,
-    name: "screenshot-variant-a-menu",
-    page: "screenshot",
-  },
-  {
-    // Prototype B: Add to Shelf with a note half: at rest.
-    check: async (page) =>
-      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
-        ? null
-        : "the picture must show",
-    data: {
-      view: {
-        ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
         keys: "⇧ ⇧",
         previewStyle: "split",
         source: SHOT_SOURCE,
       },
     },
-    name: "screenshot-variant-b-rest",
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-wide-hover",
   },
   {
-    // Prototype B: Add to Shelf with a note half: pointed at, the picture dimmed, not blurred.
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a wide screenshot's card: its ⋯ menu.
     act: async (page) => {
-      await pointAtCard(page, 140, 90);
+      await pointAtCard(page, 140, 60);
+      await openMore(page);
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem").count()) === 5
+        ? null
+        : "the ⋯ menu must hold the preview's other actions",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-wide-menu",
+  },
+  {
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a wide screenshot's card: the note button's tooltip.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Add a Note" })
+        .hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
+    check: async (page) =>
+      (await page.getByRole("tooltip").first().textContent()) === "Add a Note"
+        ? null
+        : "the note button's tooltip must say Add a Note",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-wide-tooltip",
+  },
+  {
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a tall screenshot's card: at rest; Add to Shelf and the note button the same height.
+    check: async (page) => {
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const note = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add a Note" })
+      );
+
+      return Math.abs(tall(add) - tall(note)) <= 0.5 &&
+        Math.abs(middle(add) - middle(note)) <= 0.5
+        ? null
+        : `the note button must be as tall as Add to Shelf, on its line (${tall(add)} and ${tall(note)})`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    name: "screenshot-variant-b1-tall-rest",
+  },
+  {
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a tall screenshot's card: pointed at, the picture dimmed, not blurred; ⋯ as tall as the buttons.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
       await page.waitForTimeout(300);
     },
     check: async (page) => {
@@ -14951,65 +15023,123 @@ const CAPTURE_SCENES: readonly Scene[] = [
         .getByRole("img", { name: "New screenshot" })
         .evaluate((image) => getComputedStyle(image).filter);
 
-      return filter === "none"
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const more = await boxOf(
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (filter !== "none") {
+        return `the picture must stay sharp: ${filter}`;
+      }
+
+      return Math.abs(tall(more) - tall(add)) <= 0.5
         ? null
-        : `the picture must stay sharp: ${filter}`;
+        : `⋯ must be as tall as Add to Shelf (${tall(more)} and ${tall(add)})`;
     },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
         keys: "⇧ ⇧",
         previewStyle: "split",
         source: SHOT_SOURCE,
       },
     },
-    keepPointer: true,
-    name: "screenshot-variant-b-hover",
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-tall-hover",
   },
   {
-    // Prototype B: Add to Shelf with a note half: its ⋯ menu.
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a tall screenshot's card: its ⋯ menu.
     act: async (page) => {
-      await pointAtCard(page, 140, 90);
+      await pointAtCard(page, 140, 60);
       await openMore(page);
     },
     check: async (page) =>
-      (await page.getByRole("menuitem").count()) >= 5
+      (await page.getByRole("menuitem").count()) === 5
         ? null
         : "the ⋯ menu must hold the preview's other actions",
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
         keys: "⇧ ⇧",
         previewStyle: "split",
         source: SHOT_SOURCE,
       },
     },
-    keepPointer: true,
-    name: "screenshot-variant-b-menu",
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-tall-menu",
   },
   {
-    // Prototype C: no buttons, keys in a caption, a click writes: at rest.
+    // Prototype B1: Add to Shelf and a square note button, an even gap apart, on a tall screenshot's card: the note button's tooltip.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Add a Note" })
+        .hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
     check: async (page) =>
-      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
+      (await page.getByRole("tooltip").first().textContent()) === "Add a Note"
         ? null
-        : "the picture must show",
+        : "the note button's tooltip must say Add a Note",
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
         keys: "⇧ ⇧",
-        previewStyle: "caption",
+        previewStyle: "split",
         source: SHOT_SOURCE,
       },
     },
-    name: "screenshot-variant-c-rest",
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b1-tall-tooltip",
   },
   {
-    // Prototype C: no buttons, keys in a caption, a click writes: pointed at, the picture dimmed, not blurred.
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a wide screenshot's card: at rest; Add to Shelf and the note button the same height.
+    check: async (page) => {
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const note = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add a Note" })
+      );
+
+      return Math.abs(tall(add) - tall(note)) <= 0.5 &&
+        Math.abs(middle(add) - middle(note)) <= 0.5
+        ? null
+        : `the note button must be as tall as Add to Shelf, on its line (${tall(add)} and ${tall(note)})`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    name: "screenshot-variant-b2-wide-rest",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a wide screenshot's card: pointed at, the picture dimmed, not blurred; ⋯ as tall as the buttons.
     act: async (page) => {
-      await pointAtCard(page, 140, 90);
+      await pointAtCard(page, 140, 60);
       await page.waitForTimeout(300);
     },
     check: async (page) => {
@@ -15017,43 +15147,212 @@ const CAPTURE_SCENES: readonly Scene[] = [
         .getByRole("img", { name: "New screenshot" })
         .evaluate((image) => getComputedStyle(image).filter);
 
-      return filter === "none"
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const more = await boxOf(
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (filter !== "none") {
+        return `the picture must stay sharp: ${filter}`;
+      }
+
+      return Math.abs(tall(more) - tall(add)) <= 0.5
         ? null
-        : `the picture must stay sharp: ${filter}`;
+        : `⋯ must be as tall as Add to Shelf (${tall(more)} and ${tall(add)})`;
     },
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
         keys: "⇧ ⇧",
-        previewStyle: "caption",
+        previewStyle: "joined",
         source: SHOT_SOURCE,
       },
     },
-    keepPointer: true,
-    name: "screenshot-variant-c-hover",
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-wide-hover",
   },
   {
-    // Prototype C: no buttons, keys in a caption, a click writes: its ⋯ menu.
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a wide screenshot's card: its ⋯ menu.
     act: async (page) => {
-      await pointAtCard(page, 140, 90);
+      await pointAtCard(page, 140, 60);
       await openMore(page);
     },
     check: async (page) =>
-      (await page.getByRole("menuitem").count()) >= 5
+      (await page.getByRole("menuitem").count()) === 5
         ? null
         : "the ⋯ menu must hold the preview's other actions",
     data: {
       view: {
         ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
         keys: "⇧ ⇧",
-        previewStyle: "caption",
+        previewStyle: "joined",
         source: SHOT_SOURCE,
       },
     },
-    keepPointer: true,
-    name: "screenshot-variant-c-menu",
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
     page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-wide-menu",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a wide screenshot's card: the note button's tooltip.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Add a Note" })
+        .hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
+    check: async (page) =>
+      (await page.getByRole("tooltip").first().textContent()) === "Add a Note"
+        ? null
+        : "the note button's tooltip must say Add a Note",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 500,
+        widthPx: 1600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-wide-tooltip",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a tall screenshot's card: at rest; Add to Shelf and the note button the same height.
+    check: async (page) => {
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const note = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add a Note" })
+      );
+
+      return Math.abs(tall(add) - tall(note)) <= 0.5 &&
+        Math.abs(middle(add) - middle(note)) <= 0.5
+        ? null
+        : `the note button must be as tall as Add to Shelf, on its line (${tall(add)} and ${tall(note)})`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    name: "screenshot-variant-b2-tall-rest",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a tall screenshot's card: pointed at, the picture dimmed, not blurred; ⋯ as tall as the buttons.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const filter = await page
+        .getByRole("img", { name: "New screenshot" })
+        .evaluate((image) => getComputedStyle(image).filter);
+
+      const add = await boxOf(
+        page.getByRole("button", { exact: true, name: "Add to Shelf" })
+      );
+
+      const more = await boxOf(
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (filter !== "none") {
+        return `the picture must stay sharp: ${filter}`;
+      }
+
+      return Math.abs(tall(more) - tall(add)) <= 0.5
+        ? null
+        : `⋯ must be as tall as Add to Shelf (${tall(more)} and ${tall(add)})`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-tall-hover",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a tall screenshot's card: its ⋯ menu.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
+      await openMore(page);
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem").count()) === 5
+        ? null
+        : "the ⋯ menu must hold the preview's other actions",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-tall-menu",
+  },
+  {
+    // Prototype B2: one joined pill, Add to Shelf │ ✎, on a tall screenshot's card: the note button's tooltip.
+    act: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Add a Note" })
+        .hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
+    check: async (page) =>
+      (await page.getByRole("tooltip").first().textContent()) === "Add a Note"
+        ? null
+        : "the note button's tooltip must say Add a Note",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1200,
+        widthPx: 600,
+        keys: "⇧ ⇧",
+        previewStyle: "joined",
+        source: SHOT_SOURCE,
+      },
+    },
+    height: SCREENSHOT_MAX_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
+    page: "screenshot",
+    keepPointer: true,
+    name: "screenshot-variant-b2-tall-tooltip",
   },
   {
     // The ⋯ menu: everything but Add to Shelf and Add a Note, in words, with no icons; Copy shows its key, Dismiss Esc; Copy from it copies.

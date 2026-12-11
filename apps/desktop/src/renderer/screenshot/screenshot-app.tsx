@@ -28,7 +28,7 @@ import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
 import { fitName } from "./fit-name";
-import { KeysCaption, VariantActions } from "./preview-variants";
+import { VariantActions } from "./preview-variants";
 
 const api = screenshotBridge();
 
@@ -63,10 +63,10 @@ const MoreMenu = ({
   onHold,
   onOpenChange,
   onSaveToDownloads,
-  addEntry,
+  small = false,
 }: {
-  /** C: Add to Shelf has no button over the picture, so it leads the menu. */
-  readonly addEntry?: { readonly label: string; readonly onAdd: () => void };
+  /** The prototypes' ⋯: the shelf's icon button size, as their Add to Shelf has the shelf's button size. */
+  readonly small?: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly annotateOff: string | undefined;
   readonly held: boolean;
@@ -80,8 +80,15 @@ const MoreMenu = ({
     <Tooltip>
       <TooltipTrigger asChild>
         <DropdownMenuTrigger asChild>
-          <Button aria-label="More" size="icon-round" variant="overlay">
-            <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+          <Button
+            aria-label="More"
+            size={small ? "icon-sm" : "icon-round"}
+            variant="overlay"
+          >
+            <HugeiconsIcon
+              icon={MoreHorizontalIcon}
+              strokeWidth={small ? undefined : 2}
+            />
           </Button>
         </DropdownMenuTrigger>
       </TooltipTrigger>
@@ -89,18 +96,6 @@ const MoreMenu = ({
     </Tooltip>
     {/* Beside the ⋯, from the card's top: the window is little taller than the card, and below the ⋯ the last entry wouldn't fit. */}
     <DropdownMenuContent align="start" className="min-w-48" side="left">
-      {addEntry === undefined ? null : (
-        <>
-          <DropdownMenuItem
-            onSelect={() => {
-              addEntry.onAdd();
-            }}
-          >
-            {addEntry.label}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </>
-      )}
       <DropdownMenuItem
         disabled={annotateOff !== undefined}
         onSelect={onAnnotate}
@@ -438,7 +433,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             {style === undefined ? null : (
               <VariantActions
-                addKeys={view.keys}
                 addLabel={pill.label}
                 addName={pill.name}
                 onAdd={() => {
@@ -485,14 +479,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             aria-label="Drag the screenshot onto an item or into another app"
             className="block h-full w-full cursor-grab active:cursor-grabbing"
             draggable
-            // C: no button over the picture; a click on it writes a note.
-            onClick={
-              style === "caption"
-                ? () => {
-                    api.write({ seq });
-                  }
-                : undefined
-            }
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({ seq });
@@ -531,16 +517,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             <div className="absolute top-2.5 right-2.5">
               <MoreMenu
-                addEntry={
-                  style === "caption"
-                    ? {
-                        label: pill.label,
-                        onAdd: () => {
-                          add(pill.item);
-                        },
-                      }
-                    : undefined
-                }
+                small={style !== undefined}
                 annotateOff={sole ? ANNOTATE_OFF : undefined}
                 held={held}
                 onAnnotate={() => {
@@ -573,9 +550,6 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             </div>
           </div>
         </div>
-        {style === "caption" ? (
-          <KeysCaption addKeys={view.keys} saving={saving} />
-        ) : null}
         <SaveBar save={save} />
       </div>
     </main>

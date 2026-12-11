@@ -1,10 +1,8 @@
 import { NoteEditIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import { cn } from "@inset/ui/lib/utils";
 import type { PreviewStyle } from "@shared/contracts";
 
-import { NOTICE_CLASS } from "@/components/ui/notice";
 import {
   Tooltip,
   TooltipContent,
@@ -13,8 +11,8 @@ import {
 
 /**
  * Prototypes of the screenshot preview's actions for the owner to pick from (#168): the view
- * names one in `previewStyle`, which only the screen scenes set. Each keeps the picture in
- * view, dimmed at most, and ⋯ for the rest.
+ * names one in `previewStyle`, which only the screen scenes set. Both are B, Add to Shelf with a
+ * note button, at the shelf's own button size (`sm`, as Quick Capture's Save), white on the picture.
  */
 interface VariantProps {
   /** The pill's words now: Add to Shelf, Saving…, Retry. */
@@ -23,104 +21,89 @@ interface VariantProps {
   readonly saving: boolean;
   readonly onAdd: () => void;
   readonly onWrite: () => void;
-  /** The capture keys, "⇧ ⇧", which add it. A note has no key before it is added: a lone key while it shows is for the app in front. */
-  readonly addKeys: string | undefined;
 }
 
-const KEYS = "text-muted-foreground font-normal";
-
-/** A: the text capture's receipt, as a pill of two halves: Add to Shelf and its keys, then Add note and its key. Always in view. */
-const ReceiptPill = ({
-  addKeys,
-  addLabel,
-  addName,
-  onAdd,
-  onWrite,
-  saving,
-}: VariantProps) => (
-  <div className={cn(NOTICE_CLASS, "gap-0 p-0 font-medium whitespace-nowrap")}>
-    <button
-      aria-disabled={saving ? true : undefined}
-      aria-label={addName}
-      className="hover:bg-accent focus-visible:ring-ring/50 flex items-center gap-1.5 rounded-l-2xl py-1.5 pr-2.5 pl-3 outline-none focus-visible:ring-2"
-      onClick={onAdd}
-      type="button"
-    >
-      {addLabel}
-      {addKeys === undefined || saving ? null : (
-        <span className={KEYS}>{addKeys}</span>
-      )}
-    </button>
-    <span aria-hidden="true" className="bg-border h-3.5 w-px shrink-0" />
-    <button
-      className="hover:bg-accent focus-visible:ring-ring/50 flex items-center gap-1.5 rounded-r-2xl py-1.5 pr-3 pl-2.5 outline-none focus-visible:ring-2"
-      onClick={onWrite}
-      type="button"
-    >
-      Add note
-    </button>
-  </div>
+const NoteTip = ({ children }: { readonly children: React.ReactNode }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent>Add a Note</TooltipContent>
+  </Tooltip>
 );
 
-/** B: Add to Shelf, with a small note button set against its right end, as one control. */
-const SplitPill = ({
+/** B1: Add to Shelf, then a square note button of the same height and look, an even gap apart. */
+const SplitButtons = ({
   addLabel,
   addName,
   onAdd,
   onWrite,
   saving,
 }: VariantProps) => (
-  <div className="flex items-center gap-0.5">
+  <div className="flex items-center gap-1">
     <Button
       aria-disabled={saving ? true : undefined}
       aria-label={addName}
       onClick={onAdd}
-      size="pill-sm"
+      size="sm"
       variant="overlay"
     >
       {addLabel}
     </Button>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          aria-label="Add a Note"
-          onClick={onWrite}
-          size="icon-round-xs"
-          variant="overlay"
-        >
-          <HugeiconsIcon icon={NoteEditIcon} strokeWidth={2} />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>Add a Note</TooltipContent>
-    </Tooltip>
+    <NoteTip>
+      <Button
+        aria-label="Add a Note"
+        onClick={onWrite}
+        size="icon-sm"
+        variant="overlay"
+      >
+        <HugeiconsIcon icon={NoteEditIcon} />
+      </Button>
+    </NoteTip>
   </div>
 );
 
-/** The actions over the picture, by the style the scenes name. C has none: its keys are in the caption under the picture. */
+/** A half of the joined pill: the white overlay's ink and hover, no surface of its own. */
+const SEGMENT =
+  "flex h-7 items-center justify-center text-xs font-medium text-black outline-none hover:bg-black/5 focus-visible:bg-black/10";
+
+/** B2: one white pill, Add to Shelf │ ✎, a thin rule between and the note half a fixed width. */
+const JoinedPill = ({
+  addLabel,
+  addName,
+  onAdd,
+  onWrite,
+  saving,
+}: VariantProps) => (
+  <div className="flex items-center overflow-hidden rounded-lg bg-white shadow-md">
+    <button
+      aria-disabled={saving ? true : undefined}
+      aria-label={addName}
+      className={`${SEGMENT} px-2.5`}
+      onClick={onAdd}
+      type="button"
+    >
+      {addLabel}
+    </button>
+    <span aria-hidden="true" className="h-4 w-px bg-black/15" />
+    <NoteTip>
+      <button
+        aria-label="Add a Note"
+        className={`${SEGMENT} w-8`}
+        onClick={onWrite}
+        type="button"
+      >
+        <HugeiconsIcon className="size-4" icon={NoteEditIcon} />
+      </button>
+    </NoteTip>
+  </div>
+);
+
+/** The actions over the picture, by the take the scenes name. */
 export const VariantActions = ({
   variant,
   ...props
-}: VariantProps & { readonly variant: PreviewStyle }) => {
-  if (variant === "receipt") {
-    return <ReceiptPill {...props} />;
-  }
-
-  return variant === "split" ? <SplitPill {...props} /> : null;
-};
-
-/** C: a quiet line under the picture with what the keys do; clicking the picture writes a note, ⋯ holds the rest. */
-export const KeysCaption = ({
-  addKeys,
-  saving,
-}: {
-  readonly addKeys: string | undefined;
-  readonly saving: boolean;
-}) => (
-  <p className="bg-popover text-muted-foreground shrink-0 px-3 py-1.5 text-center text-xs">
-    {saving ? (
-      "Saving…"
-    ) : (
-      <>{addKeys ?? "⇧ ⇧"} Add to Shelf · Click to write a note</>
-    )}
-  </p>
-);
+}: VariantProps & { readonly variant: PreviewStyle }) =>
+  variant === "joined" ? (
+    <JoinedPill {...props} />
+  ) : (
+    <SplitButtons {...props} />
+  );
