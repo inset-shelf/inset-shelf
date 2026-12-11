@@ -13980,6 +13980,9 @@ const captureRules =
         return "an icon button has no name";
       }
 
+      // From off the window, so a button the pointer is already on gets a fresh hover.
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      await page.mouse.move(0, 0);
       // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
       await page
         .locator(`${scope} button[aria-label="${button.label}"]`)
@@ -14781,7 +14784,7 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     check: async (page) => {
       const struck = await page
-        .locator("p.line-through", { hasText: "Inset Shelf - Claude Code" })
+        .locator("p.line-through", { hasText: "Inset Shelf" })
         .count();
 
       const back = await page
