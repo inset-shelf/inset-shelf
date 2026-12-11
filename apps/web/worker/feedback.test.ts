@@ -345,7 +345,7 @@ describe(handleFeedback, () => {
             entries: [
               {
                 id: "id-2",
-                issue: "levinbaenninger/inset-shelf#200",
+                issue: "inset-shelf/inset-shelf#200",
                 status: "linked",
               },
             ],
@@ -361,7 +361,7 @@ describe(handleFeedback, () => {
       ).toStrictEqual([
         {
           id: "id-2",
-          linked_issue: "levinbaenninger/inset-shelf#200",
+          linked_issue: "inset-shelf/inset-shelf#200",
           theme: "Slow capture",
           triage_status: "linked",
         },

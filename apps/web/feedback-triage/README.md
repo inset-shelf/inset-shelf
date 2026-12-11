@@ -1,6 +1,6 @@
 # Feedback triage (templates for the private repository)
 
-These files belong in a **separate private repository** (`levinbaenninger/inset-feedback`), not here: `inset-shelf` is public and so are its Actions logs, and the triage reads raw feedback. They are kept here, next to the inbox API they call (`../worker/feedback.ts`), so changes to both are reviewed together. Copy them over when they change; this repository never runs them.
+These files belong in a **separate private repository** (`inset-shelf/feedback`), not here: `inset-shelf` is public and so are its Actions logs, and the triage reads raw feedback. They are kept here, next to the inbox API they call (`../worker/feedback.ts`), so changes to both are reviewed together. Copy them over when they change; this repository never runs them.
 
 | File here | Goes to | What it does |
 | --- | --- | --- |
@@ -28,4 +28,4 @@ Each entry is one note with its code. The notes of one Send share a `submission_
 Secrets:
 
 - `FEEDBACK_INBOX_TOKEN`: the same value as the Worker secret of that name.
-- `INSET_SHELF_TOKEN`: a fine-grained personal access token with access to `levinbaenninger/inset-shelf` only, permission **Issues: Read and write**, nothing else.
+- `INSET_SHELF_TOKEN`: a fine-grained personal access token with the `inset-shelf` organization as resource owner and access to `inset-shelf/inset-shelf` only, permission **Issues: Read and write**, nothing else.
