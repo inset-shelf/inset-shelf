@@ -22,10 +22,10 @@ const Page = async ({ params }: Props) => {
     notFound();
   }
 
-  const Body = page.data.body;
+  const { body: Body, toc } = await page.data.load();
 
   return (
-    <DocsPage toc={page.data.toc}>
+    <DocsPage toc={toc}>
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
       <DocsBody>
