@@ -6,7 +6,7 @@ import type { UpdateChannel } from "@shared/settings";
  * Feedback opens it in the browser; Inset itself sends nothing, the person
  * presses Send there.
  */
-export const FEEDBACK_PAGE = "https://inset-shelf.levexis.workers.dev/feedback";
+export const FEEDBACK_PAGE = "https://inset-shelf.com/feedback";
 
 export interface FeedbackContext {
   readonly version: string;

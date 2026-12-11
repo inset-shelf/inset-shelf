@@ -27,7 +27,7 @@ import {
   stableSkipReason,
 } from "./versions.ts";
 
-const REPO_URL = "https://github.com/levinbaenninger/inset-shelf";
+const REPO_URL = "https://github.com/inset-shelf/inset-shelf";
 
 /**
  * What ships in the app. Builds, notes and the nightly's "anything new?" all

@@ -1,6 +1,6 @@
 # Copy to .github/workflows/ in the private inset-feedback repository.
 # Runs when an approver comments /apply on a digest issue and carries out only
-# the ticked proposals in levinbaenninger/inset-shelf.
+# the ticked proposals in inset-shelf/inset-shelf.
 name: Apply feedback digest
 on:
   issue_comment:

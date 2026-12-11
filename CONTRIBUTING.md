@@ -1,6 +1,6 @@
 # Contributing to Inset Shelf
 
-[Open an issue](https://github.com/levinbaenninger/inset-shelf/issues/new/choose) for a bug or a feature idea.
+[Open an issue](https://github.com/inset-shelf/inset-shelf/issues/new/choose) for a bug or a feature idea.
 
 - For a bug, give the app version, your operating system, and the shortest steps that show the problem.
 - For a feature, say what you tried to do and where the app fell short.

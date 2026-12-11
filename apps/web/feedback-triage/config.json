@@ -1,6 +1,6 @@
 {
-  "inboxUrl": "https://inset-shelf.levexis.workers.dev/api/feedback",
-  "targetRepo": "levinbaenninger/inset-shelf",
+  "inboxUrl": "https://inset-shelf.com/api/feedback",
+  "targetRepo": "inset-shelf/inset-shelf",
   "issueFields": {
     "Priority": 50468776,
     "Effort": 50468779

@@ -17,7 +17,7 @@ describe(feedbackUrl, () => {
         version: "0.5.0-nightly.20261205.1",
       })
     ).toBe(
-      "https://inset-shelf.levexis.workers.dev/feedback?v=0.5.0-nightly.20261205.1&os=macOS+15.2&channel=nightly"
+      "https://inset-shelf.com/feedback?v=0.5.0-nightly.20261205.1&os=macOS+15.2&channel=nightly"
     );
   });
 

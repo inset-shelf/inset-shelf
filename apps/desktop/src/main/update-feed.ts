@@ -1,7 +1,7 @@
 import { channelOf } from "@shared/settings";
 import type { Settings, UpdateChannel } from "@shared/settings";
 
-const RELEASES = "https://github.com/levinbaenninger/inset-shelf/releases";
+const RELEASES = "https://github.com/inset-shelf/inset-shelf/releases";
 
 /** Where electron-updater looks: `channel` names the file, latest-mac.yml or nightly.yml. */
 export interface UpdateFeed {
