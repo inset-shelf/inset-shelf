@@ -73,7 +73,11 @@ export const shortcutSheet = (
   return [
     {
       note: "Works in every app",
-      rows: [own("captureSelection"), own("toggleShelf")],
+      rows: [
+        own("captureSelection"),
+        own("writeOnCapture"),
+        own("toggleShelf"),
+      ],
       title: "Global",
     },
     {

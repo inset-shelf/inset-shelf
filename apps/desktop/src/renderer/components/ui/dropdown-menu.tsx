@@ -1,6 +1,6 @@
 import { ArrowRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { keyText } from "@shared/shortcut";
+import { bindingText } from "@shared/keybindings";
 import { cn } from "cn";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import * as React from "react";
@@ -112,7 +112,7 @@ function DropdownMenuItem({
     >
       {children}
       {shown === undefined ? null : (
-        <DropdownMenuShortcut>{keyText(shown, isMac)}</DropdownMenuShortcut>
+        <DropdownMenuShortcut>{bindingText(shown, isMac)}</DropdownMenuShortcut>
       )}
     </DropdownMenuPrimitive.Item>
   );

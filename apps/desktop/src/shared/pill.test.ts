@@ -63,6 +63,68 @@ describe("the capture notice", () => {
     ).toContain("hide");
   });
 
+  it("stays as long as a receipt asks", () => {
+    const { effects } = run([{ ...CAPTURED, ms: 4000 }]);
+
+    expect(effects.at(-1)).toStrictEqual({ ms: 4000, seq: 1, type: "timer" });
+  });
+
+  it("says a receipt ended only once it leaves the screen, holding it while the pointer is on it", () => {
+    const receipt: PillEvent = {
+      ...CAPTURED,
+      hint: "⇧ Add note",
+      ms: 3500,
+      receipt: 7,
+    };
+
+    const held = run([receipt, { on: true, type: "hover" }]);
+
+    // Past its time, still under the pointer: the receipt and its key are still on offer.
+    expect(types(held.effects)).not.toContain("receiptEnded");
+
+    const left = run([{ on: false, type: "hover" }], held.state);
+
+    expect(types(left.effects)).not.toContain("receiptEnded");
+
+    const gone = run([{ seq: 1, type: "timeout" }], left.state);
+
+    expect(gone.effects).toContainEqual({ receipt: 7, type: "receiptEnded" });
+  });
+
+  it.each([
+    ["a newer notice", { title: "Copied", tone: "done", type: "notified" }],
+    ["the shelf showing", { type: "shelfShown" }],
+    ["a click on it", { seq: 1, type: "opened" }],
+  ] as const)("says a receipt ended when %s takes its place", (_, event) => {
+    const { effects } = run([{ ...CAPTURED, receipt: 7 }, event]);
+
+    expect(
+      effects.filter((effect) => effect.type === "receiptEnded")
+    ).toStrictEqual([{ receipt: 7, type: "receiptEnded" }]);
+  });
+
+  it("says nothing ended for a plain notice", () => {
+    const { effects } = run([CAPTURED, { seq: 1, type: "timeout" }]);
+
+    expect(types(effects)).not.toContain("receiptEnded");
+  });
+
+  it("shows a receipt's quiet hint after its title", () => {
+    const { effects } = run([{ ...CAPTURED, hint: "⇧ ⇧ add a note" }]);
+
+    expect(effects).toContainEqual({
+      at: "pointer",
+      type: "show",
+      view: {
+        hint: "⇧ ⇧ add a note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Inbox",
+        tone: "done",
+      },
+    });
+  });
+
   it("stays while the pointer is on it, takes its click, and hides soon after the pointer leaves", () => {
     const on = run([CAPTURED, { on: true, type: "hover" }]);
 

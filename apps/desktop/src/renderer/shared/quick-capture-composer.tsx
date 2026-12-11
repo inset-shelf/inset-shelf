@@ -43,6 +43,7 @@ import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
 
 import { AttachmentStrip } from "./attachment-strip";
+import type { StripExtras } from "./attachment-strip";
 import {
   HashSectionPopoverContent,
   useHashAutocomplete,
@@ -73,7 +74,8 @@ export interface QuickCaptureComposerProps {
   readonly ariaLabel: string;
   readonly canSubmitEmpty?: boolean;
   readonly submitting?: boolean;
-  readonly addActions: AddActions;
+  /** The "+" menu at the start of the note; none where a row of buttons adds all it would (Quick Capture, the screenshot card). */
+  readonly addActions?: AddActions;
   /** Open Inset Shelf in the panel's header; the inline field has none. */
   readonly onOpenShelf?: () => void;
   readonly onMenuOpenChange?: (open: boolean) => void;
@@ -82,12 +84,21 @@ export interface QuickCaptureComposerProps {
   readonly fieldRef?: Ref<MarkdownFieldHandle>;
   readonly className?: string;
   readonly editorClassName?: string;
+  /** Quiet words left of Save, where the panel needs to say something. */
   readonly footerHint?: ReactNode;
+  /** Panel: at the start of Save's row, Quick Capture's row of quiet buttons that add a detail. */
+  readonly footerStart?: ReactNode;
   readonly headerExtra?: ReactNode;
+  /** Panel: between its header row and the note, what is captured. */
+  readonly aboveField?: ReactNode;
+  /** Panel: false where another button saves, as the screenshot card's Add to Shelf: one save action. */
+  readonly submitShown?: boolean;
   readonly submitLabel?: string;
   /** Screenshots and pictures waiting to be saved with the note, shown above it. */
   readonly attachments?: readonly ComposerAttachment[];
   readonly onRemoveAttachment?: (id: string) => void;
+  /** Quick Capture: what its pictures do besides Remove, and the files and windows in the same row. */
+  readonly strip?: StripExtras;
   /** ↑ in an empty field (inline): the shelf moves into its list. */
   readonly onLeaveUp?: () => void;
   /** The tutorial's anchor on the "+". */
@@ -135,11 +146,18 @@ const ComposerAddMenu = ({
 
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange} open={open}>
-      <DropdownMenuTrigger asChild>
-        <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
-          <HugeiconsIcon icon={PlusSignIcon} />
-        </InputGroupButton>
-      </DropdownMenuTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <InputGroupButton aria-label="Add" size="icon-xs" {...buttonProps}>
+              <HugeiconsIcon icon={PlusSignIcon} />
+            </InputGroupButton>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          Add files, a picture, a window or details
+        </TooltipContent>
+      </Tooltip>
       <DropdownMenuContent
         align="start"
         onCloseAutoFocus={(event) => {
@@ -182,6 +200,15 @@ const ComposerAddMenu = ({
         >
           New Drawing
         </DropdownMenuItem>
+        {actions.pasteImage === undefined ? null : (
+          <DropdownMenuItem
+            onSelect={() => {
+              actions.pasteImage?.();
+            }}
+          >
+            Paste Image
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onSelect={() => {
             actions.newWindowLink();
@@ -345,78 +372,97 @@ const PanelCorner = ({
   </div>
 );
 
-/** One key and what it does, in the footer. */
-const Hint = ({
-  keys,
-  label,
-}: {
-  readonly keys: string;
-  readonly label: string;
-}) => (
-  <span className="whitespace-nowrap">
-    <span className="text-foreground/75 font-medium">{keys}</span> {label}
+/** The keys the field answers, read out with it by a screen reader; Save's tooltip shows them. */
+const KeysForScreenReader = () => (
+  <span className="sr-only">
+    Return saves, Shift Return starts a new line, and # chooses this note’s
+    section.
   </span>
 );
 
-const Dot = () => <span aria-hidden="true"> · </span>;
-
-/** The keys the field answers, read out with it by a screen reader. */
-const DefaultHint = () => (
-  <>
-    <Hint keys="↩" label="Save" />
-    <Dot />
-    <Hint keys="⇧↩" label="New line" />
-    <Dot />
-    <Hint keys="#" label="Section" />
-    <span className="sr-only"> (type # to choose this note’s section)</span>
-  </>
-);
-
-/** The keys the field answers, which describe it to a screen reader, and Save. */
+/** Save, with its key on it, and any words the panel must say beside it. */
 const PanelFooter = ({
   canSubmit,
   hint,
   hintId,
   label,
   onSubmit,
+  start,
+  submitShown = true,
 }: {
   readonly canSubmit: boolean;
   readonly hint: ReactNode | undefined;
+  readonly start: ReactNode | undefined;
   readonly hintId: string;
   readonly label: string;
   readonly onSubmit: () => void;
+  readonly submitShown?: boolean | undefined;
 }) => (
-  <div className="flex shrink-0 items-center justify-between gap-2">
-    <span
-      className="text-muted-foreground min-w-0 truncate text-xs"
-      id={hintId}
-    >
-      {hint ?? <DefaultHint />}
-    </span>
-    <Button
-      disabled={!canSubmit}
-      onClick={() => {
-        if (canSubmit) {
-          onSubmit();
-        }
-      }}
-      size="xs"
-      type="button"
-    >
-      {label}
-    </Button>
+  <div className="flex shrink-0 items-center justify-between gap-2 empty:hidden">
+    <div className="flex min-w-0 items-center gap-2">
+      {start === undefined ? null : (
+        // Pulled out by its buttons' own padding: their icons line up with the panel's edge.
+        <div className="-ml-1 flex shrink-0 items-center gap-0.5">{start}</div>
+      )}
+      <span
+        className="text-muted-foreground min-w-0 truncate text-xs"
+        id={hintId}
+      >
+        {hint}
+        <KeysForScreenReader />
+      </span>
+    </div>
+    {submitShown ? (
+      // Its key on the button itself, as the window picker's Link button carries its own.
+      <Button
+        disabled={!canSubmit}
+        onClick={() => {
+          if (canSubmit) {
+            onSubmit();
+          }
+        }}
+        size="sm"
+        type="button"
+      >
+        {label}
+        <Kbd className="ml-0.5">↩</Kbd>
+      </Button>
+    ) : null}
   </div>
 );
+
+/** The "+" at the start of the note's line, where the composer has one. */
+const AddMenuAddon = ({
+  actions,
+  ...menu
+}: Omit<Parameters<typeof ComposerAddMenu>[0], "actions"> & {
+  readonly actions: AddActions | undefined;
+}) =>
+  actions === undefined ? null : (
+    <InputGroupAddon align="inline-start-top">
+      <ComposerAddMenu actions={actions} {...menu} />
+    </InputGroupAddon>
+  );
 
 /** Focuses the note on a click into the field's empty space, not on its buttons or text. */
 const focusOnBlankClick = (
   target: EventTarget,
+  box: EventTarget,
   field: { readonly current: MarkdownFieldHandle | null }
 ): void => {
+  // A click in a popover opened from the field (a window's description) reaches here through React, not the page: it isn't the field's.
+  if (!(
+    target instanceof Node &&
+    box instanceof Node &&
+    box.contains(target)
+  )) {
+    return;
+  }
+
   if (!(
     target instanceof HTMLElement &&
     target.closest(
-      "button, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
+      "button, input, textarea, [role='menu'], [data-slot='input-group-addon'], .ProseMirror"
     ) !== null
   )) {
     field.current?.focus();
@@ -459,7 +505,9 @@ export const QuickCaptureComposer = ({
   defaultSectionId,
   editorClassName,
   fieldRef,
+  aboveField,
   footerHint,
+  footerStart,
   headerExtra,
   layout = "panel",
   noteSection,
@@ -470,12 +518,14 @@ export const QuickCaptureComposer = ({
   onNoteSectionChange,
   onOpenShelf,
   onRemoveAttachment,
+  strip,
   onSubmit,
   onTextChange,
   placeholder,
   sections,
   shortcuts,
   submitLabel = "Save",
+  submitShown,
   submitting = false,
   text,
 }: QuickCaptureComposerProps) => {
@@ -624,15 +674,18 @@ export const QuickCaptureComposer = ({
         </div>
       ) : null}
 
+      {aboveField}
+
       <Popover modal={false} open={hash.open}>
         <PopoverAnchor virtualRef={caretAnchor} />
         <InputGroup
           className="h-auto min-h-0 flex-1 flex-col items-stretch"
           onClick={(event) => {
-            focusOnBlankClick(event.target, field);
+            focusOnBlankClick(event.target, event.currentTarget, field);
           }}
         >
           <AttachmentStrip
+            {...strip}
             attachments={attachments}
             onRemove={(id) => {
               onRemoveAttachment?.(id);
@@ -640,18 +693,16 @@ export const QuickCaptureComposer = ({
             }}
           />
           {/* The note keeps at least half the line: a chip at its end that doesn't fit wraps under it. */}
-          <div className="flex w-full min-w-0 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
-            <InputGroupAddon align="inline-start-top">
-              <ComposerAddMenu
-                actions={addActions}
-                buttonProps={addButtonProps}
-                field={field}
-                onOpenChange={setAddMenuOpen}
-                open={addMenuOpen}
-                shortcuts={shortcuts}
-                side={side}
-              />
-            </InputGroupAddon>
+          <div className="flex w-full min-w-0 flex-1 flex-wrap items-start [&>:has(>[data-slot=input-group-control])]:min-w-1/2">
+            <AddMenuAddon
+              actions={addActions}
+              buttonProps={addButtonProps}
+              field={field}
+              onOpenChange={setAddMenuOpen}
+              open={addMenuOpen}
+              shortcuts={shortcuts}
+              side={side}
+            />
             {chip}
 
             <MarkdownField
@@ -708,11 +759,13 @@ export const QuickCaptureComposer = ({
         <PanelFooter
           canSubmit={canSubmit}
           hint={footerHint}
+          start={footerStart}
           hintId={hintId}
           label={submitLabel}
           onSubmit={() => {
             submit(text);
           }}
+          submitShown={submitShown}
         />
       ) : null}
 

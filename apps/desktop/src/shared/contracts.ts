@@ -533,10 +533,18 @@ export interface CaptureSelection {
  */
 export interface ComposerAttachment {
   readonly id: string;
+  /** Drawn in the drawing window from Quick Capture: a click opens it to draw on again. A picture otherwise. */
+  readonly drawing?: true;
   /** A small `data:` PNG for the strip above the note. */
   readonly thumbUrl: string;
   readonly widthPx: number;
   readonly heightPx: number;
+}
+
+/** A file picked with Attach Files in Quick Capture, waiting to be attached to the note once it is saved. Main holds its path. */
+export interface ComposerFile {
+  readonly id: string;
+  readonly name: string;
 }
 
 export type ComposerAttachResult =
@@ -562,6 +570,8 @@ export interface CaptureDraft {
   readonly keepSource?: boolean;
   /** Screenshots and pasted pictures waiting to be saved with the note. */
   readonly attachments?: readonly ComposerAttachment[];
+  /** Files picked with Attach Files, waiting to be attached to the note. */
+  readonly files?: readonly ComposerFile[];
   /** The section picked for this note; none for the section new items go to. */
   readonly section?: NoteSection | null;
 }
@@ -584,6 +594,11 @@ export interface CaptureView {
   readonly draft?: CaptureDraft;
   /** Why the window came back, as after a screenshot that could not be saved. */
   readonly error?: string;
+  /**
+   * Opened by "Write a note on the last capture" on the item the capture keys just saved, named as
+   * "Saved to Inbox": Save adds the note and details to it.
+   */
+  readonly editing?: string;
 }
 
 export type CaptureSubmitResult =
@@ -604,6 +619,8 @@ export interface ScreenshotView {
   readonly shortcuts: AddMenuShortcuts;
   /** The window in front when the screenshot was taken, read just after: saved as its source unless removed. */
   readonly source?: ItemContext | null;
+  /** The capture keys as this system writes them ("⇧ ⇧"): they open the note, as the card's Add a Note says. */
+  readonly keys?: string;
 }
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
@@ -655,11 +672,14 @@ const ScreenshotSaveInput = z.object({
   /** The section picked for this screenshot; none for where new items go. */
   section: NoteSectionSchema.nullable().optional(),
   seq: Seq,
+  /** Due, next steps and a description added on the card, saved with the new item. */
+  details: z.object(CaptureDetailsFields).optional(),
 });
 
 /** What the page holds when an action hides it; main keeps it aside for the next open. */
 const CaptureDraftInput = z.object({
   attachments: AttachmentIds.optional(),
+  files: AttachmentIds.optional(),
   details: z.object(CaptureDetailsFields).nullable(),
   keepSelection: z.boolean(),
   keepSource: z.boolean().optional(),
@@ -705,7 +725,16 @@ interface UnsayCommand {
 }
 
 /** Something main asks the capture page to do; a new kind is one more `|` member. */
+/** A screenshot, drawing or files that arrived for the open capture: they join its note, and typed words follow its words. */
+interface JoinCommand {
+  readonly kind: "join";
+  readonly attachments: readonly ComposerAttachment[];
+  readonly files: readonly ComposerFile[];
+  readonly text: string;
+}
+
 export type CaptureCommand =
+  | JoinCommand
   | OpenShelfCommand
   | SayCommand
   | UnsayCommand
@@ -726,6 +755,14 @@ export const captureContract = defineContract({
     /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
     putAside: send(CaptureActionInput),
     fitHeight: send(z.number().int().min(80).max(700)),
+    /** Copy on a picture waiting beside the note: it is copied as the shelf copies one, pins drawn in. */
+    copyPicture: send(z.object({ id: z.string().min(1).max(64), seq: Seq })),
+    /** A waiting picture dragged out: into another app it drops as a file; the shelf refuses it, as Save puts it there with the note. */
+    dragPicture: send(z.object({ id: z.string().min(1).max(64), seq: Seq })),
+    /** A waiting picture clicked: the window hides with the draft aside, and the picture opens to draw and pin on; Quick Capture comes back once it closes. */
+    editPicture: send(
+      CaptureActionInput.extend({ id: z.string().min(1).max(64) })
+    ),
     getView: invoke(z.void(), out<CaptureView | null>()),
     menuOpen: send(z.boolean()),
     newDrawing: send(CaptureActionInput),
@@ -758,6 +795,7 @@ export const captureContract = defineContract({
       z.object({
         ...CaptureDetailsFields,
         attachments: AttachmentIds.optional(),
+        files: AttachmentIds.optional(),
         keepSelection: z.boolean(),
         keepSource: z.boolean().optional(),
         section: NoteSectionSchema.nullable(),
@@ -801,27 +839,19 @@ export const screenshotContract = defineContract({
     addToItem: send(z.object({ id: ItemIdSchema, seq: Seq })),
     /** Adds it to the shelf and opens it to draw on. */
     annotate: send(ScreenshotSaveInput),
-    attachFiles: send(Seq),
     copy: send(Seq),
     dismiss: send(Seq),
-    /** The composer's words and section as they stand, sent as they change: main never closes the card over words only the composer holds. */
-    draft: send(ScreenshotSaveInput),
     getView: invoke(z.void(), out<ScreenshotView | null>()),
     /** Keeps the card on screen until it is used or dismissed. */
     hold: send(Seq),
     /** The pointer is on the card, which then stays. */
     hover: send(z.boolean()),
-    menuOpen: send(z.boolean()),
-    newDrawing: send(Seq),
-    newWindowLink: send(Seq),
-    openShelf: send(Seq),
     /** Saves it as a PNG in the Downloads folder. */
     saveToDownloads: send(Seq),
-    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it takes the composer's caption. */
+    /** Drags the screenshot out as a file: onto an item in the shelf, or into another app. Dropped on the shelf off any item, it becomes an item of its own. */
     startDrag: send(ScreenshotSaveInput),
-    /** Whether the caption holds text: a newer screenshot must not replace a card with one. */
-    captioned: send(z.boolean()),
-    typing: send(z.boolean()),
+    /** Add a Note, or a key typed on the card: the screenshot moves to Quick Capture, the key's words with it. */
+    write: send(z.object({ seq: Seq, text: z.string().max(16).optional() })),
   },
   name: "screenshot",
 });

@@ -33,10 +33,8 @@ import { fellBackMessage, goneMessage } from "../src/shared/code-place.ts";
 import type { ItemAction } from "../src/shared/contracts.ts";
 import {
   SCREENSHOT_CARD_WIDTH_DIP,
-  SCREENSHOT_COMPOSER_WIDTH_DIP,
   SCREENSHOT_MIN_HEIGHT_DIP,
   SCREENSHOT_PAD_DIP,
-  SCREENSHOT_PANE_GAP_DIP,
   SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
@@ -5481,6 +5479,9 @@ const middle = (box: z.infer<typeof BoxSchema>): number =>
 
 const tall = (box: z.infer<typeof BoxSchema>): number => box.bottom - box.top;
 
+const middleX = (box: z.infer<typeof BoxSchema>): number =>
+  (box.left + box.right) / 2;
+
 const focusedLabel = async (page: Page): Promise<string> =>
   String(
     await page.evaluate(
@@ -6888,6 +6889,8 @@ const editedInPlace = async (page: Page, n: number): Promise<string | null> => {
 };
 
 const SCREENSHOT_VIEW = {
+  // With the note pane open, as the capture keys or Add a Note leave it: the card's scenes type and save there.
+  writing: true,
   activeSectionId: INBOX,
   heightPx: LOGIN.heightPx,
   imageUrl: `/.fixtures/${LOGIN.file}`,
@@ -7007,13 +7010,19 @@ const pointAtCard = async (page: Page, x: number, y: number): Promise<void> => {
   await page.mouse.move(card.left + x, card.top + y);
 };
 
-/** Add to Shelf sits in the card's middle, whatever shows beside it. */
+/** Add to Shelf │ ✎, the pill `add` is the first half of, sits in the card's middle, whatever it reads. */
 const cardMiddle = async (
   page: Page,
   add: { readonly left: number; readonly right: number }
 ): Promise<string | null> => {
   const card = await boxOf(shotCard(page));
-  const at = (add.left + add.right) / 2;
+  const pill = await boxOf(page.locator("[data-slot=joined-buttons]"));
+
+  if (add.left < pill.left || add.right > pill.right) {
+    return "Add to Shelf must be part of the joined pill";
+  }
+
+  const at = (pill.left + pill.right) / 2;
   const centre = (card.left + card.right) / 2;
 
   return Math.abs(at - centre) > 0.5
@@ -7021,7 +7030,39 @@ const cardMiddle = async (
     : null;
 };
 
-/** The failed card: its message in two lines at most under the picture, every action in view without hover. */
+/** What the preview's ⋯ holds, rather than a button of its own. */
+const MENU_ACTIONS = new Set([
+  "Annotate",
+  "Copy",
+  "Save to Downloads",
+  "Keep on Screen",
+  "Dismiss",
+]);
+
+/** Opens the preview's ⋯ menu, once its entries show. */
+const openMore = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { exact: true, name: "More" }).click();
+  await page.getByRole("menu").waitFor();
+};
+
+/** Closes the preview's ⋯ menu with Esc, once its entries have gone. */
+const closeMore = async (page: Page): Promise<void> => {
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" });
+};
+
+/** The preview's ⋯ menu entries, keys left out; the menu closes again after. */
+const moreEntries = async (page: Page): Promise<string[]> => {
+  await openMore(page);
+
+  const entries = await page.getByRole("menuitem").allTextContents();
+
+  await closeMore(page);
+
+  return entries.map((entry) => entry.replace(/[⇧⌘⌥⌃].*$|Esc$/u, "").trim());
+};
+
+/** The failed card: its message in two lines at most under the picture, every action in view without hover, the rest in its ⋯. */
 const failedCardCheck = (names: readonly string[]) =>
   async function check(page: Page): Promise<string | null> {
     const lines = z.object({ height: z.number(), line: z.number() }).parse(
@@ -7047,12 +7088,25 @@ const failedCardCheck = (names: readonly string[]) =>
       return `the failure takes ${Math.round(lines.height / lines.line)} lines, not 2`;
     }
 
-    for (const name of names) {
+    const inMenu = names.filter((each) => MENU_ACTIONS.has(each));
+
+    for (const name of [
+      ...names.filter((each) => !MENU_ACTIONS.has(each)),
+      ...(inMenu.length > 0 ? ["More"] : []),
+    ]) {
       // oxlint-disable-next-line no-await-in-loop -- one button after another.
       const problem = await cardButtonUsable(page, name);
 
       if (problem !== null) {
         return problem;
+      }
+    }
+
+    const offered = await moreEntries(page);
+
+    for (const wanted of inMenu) {
+      if (!offered.some((entry) => entry.startsWith(wanted))) {
+        return `the ⋯ menu doesn't offer ${wanted}: ${JSON.stringify(offered)}`;
       }
     }
 
@@ -8642,37 +8696,68 @@ const STRESS_SCENES: readonly Scene[] = (
           page.getByRole("button", { exact: true, name: "Add to Shelf" })
         );
 
-        const copy = await boxOf(
-          page.getByRole("button", { exact: true, name: "Copy" })
+        const note = await boxOf(
+          page.getByRole("button", { exact: true, name: "Add a Note" })
+        );
+
+        const more = await boxOf(
+          page.getByRole("button", { exact: true, name: "More" })
         );
 
         const atRest = z
           .number()
           .parse(await page.evaluate("globalThis.__atRest"));
 
-        // Copy shows in a slot kept for it: Add to Shelf stays under the pointer.
+        // Add to Shelf │ ✎ is in view at rest, and stays where it was when the pointer comes.
         if (Math.abs(add.left - atRest) > 0.5) {
-          return `Add to Shelf moved from ${atRest} to ${add.left} when Copy showed`;
+          return `Add to Shelf moved from ${atRest} to ${add.left} on hover`;
         }
 
-        // Add to Shelf leads: Copy beside it, no larger.
+        // The note half: as tall as Add to Shelf, on its line, joined to its right.
         if (
-          tall(copy) > tall(add) ||
-          Math.abs(middle(add) - middle(copy)) > 0.5
+          Math.abs(tall(note) - tall(add)) > 0.5 ||
+          Math.abs(middle(note) - middle(add)) > 0.5 ||
+          note.left < add.right ||
+          note.left - add.right > 2
         ) {
-          return "Copy isn't beside Add to Shelf, or is larger";
+          return "Add a Note must be the joined pill's right half, as tall as Add to Shelf";
         }
 
-        if (copy.left < add.right) {
-          return "Add to Shelf doesn't come first";
-        }
+        // Hover shows three things: Add to Shelf, Add a Note and ⋯.
+        const shown: readonly string[] = z.array(z.string()).parse(
+          await page.evaluate(() =>
+            [...document.querySelectorAll("button")].flatMap((button) => {
+              let seen = button.getBoundingClientRect().width > 0;
 
-        const corner = await boxOf(
-          page.getByRole("button", { name: "Save to Downloads" })
+              for (
+                let element: Element | null = button;
+                element !== null && seen;
+                element = element.parentElement
+              ) {
+                seen = Number(getComputedStyle(element).opacity) > 0.5;
+              }
+
+              return seen && !button.hasAttribute("draggable")
+                ? [
+                    button.getAttribute("aria-label") ??
+                      button.textContent.trim(),
+                  ]
+                : [];
+            })
+          )
         );
 
-        if (copy.right > corner.left - 4) {
-          return `Copy reaches the corner button (${copy.right} against ${corner.left})`;
+        if (
+          shown.length !== 3 ||
+          !["Add a Note", "Add to Shelf", "More"].every((name) =>
+            shown.includes(name)
+          )
+        ) {
+          return `hover must show Add to Shelf, Add a Note and ⋯ only: ${JSON.stringify(shown)}`;
+        }
+
+        if (more.top > add.top || more.right < add.right) {
+          return "⋯ must sit in the card's top-right corner";
         }
 
         return await cardMiddle(page, add);
@@ -8901,7 +8986,7 @@ const DRAWING_STRESS_SCENES: readonly Scene[] = (
     {
       act: async (page) => {
         await drawStroke(page, 160);
-        await page.getByRole("button", { exact: true, name: "Save" }).click();
+        await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
         await page.getByRole("alert").waitFor();
       },
       data: {
@@ -10212,21 +10297,18 @@ const retryOnlySays = async (
     return placeCut;
   }
 
-  await page.getByRole("button", { name: "Annotate" }).hover({ force: true });
+  // Annotate, off in the ⋯ menu, says under its name where to annotate instead.
+  await openMore(page);
 
-  const tip = await page
-    .getByRole("tooltip")
-    .first()
-    .textContent({ timeout: 2000 })
-    .catch(() => null);
+  const offWords =
+    (await page.getByRole("menuitem", { name: /^Annotate/u }).textContent()) ??
+    "";
 
-  if (tip !== ANNOTATE_OFF) {
-    return `the dimmed Annotate must say “${ANNOTATE_OFF}” on hover: ${String(tip)}`;
+  await closeMore(page);
+
+  if (!offWords.includes(ANNOTATE_OFF)) {
+    return `the off Annotate must say “${ANNOTATE_OFF}”: ${offWords}`;
   }
-
-  // In steps: the tip closes on the moves after the pointer left the button.
-  await page.mouse.move(0, 0, { steps: 4 });
-  await page.getByRole("tooltip").first().waitFor({ state: "hidden" });
 
   if (!(await tabToFailure(page))) {
     return "Tab never reached the failure message";
@@ -10280,21 +10362,27 @@ const retryOnly = (
       return "the item's name under Retry reaches a corner button";
     }
 
-    // Annotate would add it to the shelf: it stays in its corner, off.
-    const annotate = page.getByRole("button", { name: "Annotate" });
-
     const unsaid = await retryOnlySays(page, message);
 
     if (unsaid !== null) {
       return unsaid;
     }
 
+    // Annotate would add it to the shelf: in the ⋯ menu it shows, off.
     const before = await callCount(page);
+
+    await openMore(page);
+
+    const annotate = page.getByRole("menuitem", { name: /^Annotate/u });
 
     await annotate.click({ force: true });
 
-    if ((await annotate.isEnabled()) || (await callCount(page)) > before) {
-      return "Annotate can still be pressed while Retry is the only add";
+    const annotateOff = (await annotate.getAttribute("data-disabled")) !== null;
+
+    await page.keyboard.press("Escape");
+
+    if (!annotateOff || (await callCount(page)) > before) {
+      return "Annotate can still be chosen while Retry is the only add";
     }
 
     const pillBox = await boxOf(pill);
@@ -11302,51 +11390,6 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
       name: "attach-details-paste",
     },
     {
-      // Words typed in the composer go with Add to Shelf as its caption, and with a drag of the picture, which adds them when it lands on the shelf off any item.
-      act: async (page) => {
-        await page
-          .getByRole("textbox", { name: "Caption for screenshot" })
-          .click();
-        await page.keyboard.type("Login error");
-        await page.waitForTimeout(100);
-      },
-      check: async (page) => {
-        if (
-          (await page.getByRole("button", { name: /^Add to “/u }).count()) > 0
-        ) {
-          return "the card names an item to add to";
-        }
-
-        const before = await callCount(page);
-
-        await page
-          .getByRole("button", {
-            exact: true,
-            name: "Drag the screenshot onto an item or into another app",
-          })
-          .dispatchEvent("dragstart");
-        await page
-          .getByRole("button", { exact: true, name: "Add to Shelf" })
-          .click();
-
-        const sent = await calls(page, before);
-
-        const caption = (call: string) =>
-          ShotSaveSchema.safeParse(sent.find((each) => each.call === call)?.arg)
-            .data;
-
-        return ["startDrag", "addToShelf"].every(
-          (call) =>
-            caption(call)?.seq === 1 && caption(call)?.note === "Login error"
-        )
-          ? null
-          : `the drag and Add to Shelf sent ${JSON.stringify(sent)}, not the caption`;
-      },
-      data: { view: SCREENSHOT_VIEW },
-      name: "screenshot-caption",
-      page: "screenshot",
-    },
-    {
       // Files over details: they attach to the item open there, which lights as an open row does; a drop's own notice offers Undo.
       act: async (page) => {
         await details(page, 906);
@@ -11608,7 +11651,7 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
 
         // Any other control keeps the keyboard through both changes.
         await pushCard(page, CARD_OFF);
-        await page.getByRole("button", { name: "Copy" }).focus();
+        await page.getByRole("button", { exact: true, name: "More" }).focus();
         await pushCard(page, CARD_SOLE);
 
         const kept = [await cardFocus(page)];
@@ -11616,9 +11659,9 @@ const ATTACHMENT_SCENES: readonly Scene[] = (
         await pushCard(page, CARD_OFF);
         kept.push(await cardFocus(page));
 
-        if (kept.some((on) => on !== "Copy")) {
+        if (kept.some((on) => on !== "More")) {
           problems.push(
-            `the keyboard was on Copy and went to ${JSON.stringify(kept)}`
+            `the keyboard was on ⋯ and went to ${JSON.stringify(kept)}`
           );
         }
 
@@ -13743,6 +13786,20 @@ const WAITING_SHOT = {
   widthPx: 1440,
 };
 
+/** A drawing made from Quick Capture, waiting beside the note. */
+const WAITING_DRAWING = {
+  drawing: true,
+  heightPx: 600,
+  id: "drawing-1",
+  thumbUrl: `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="224" height="140"><rect width="224" height="140" fill="#ffffff"/><path d="M30 100 C 60 30, 110 30, 140 90 S 190 120, 200 50" fill="none" stroke="#e5484d" stroke-width="5" stroke-linecap="round"/><circle cx="70" cy="60" r="18" fill="none" stroke="#1d1d1f" stroke-width="4"/></svg>'
+  )}`,
+  widthPx: 960,
+};
+
+/** A file picked with Attach Files, waiting to be attached once the note is saved. */
+const WAITING_FILE = { id: "file-1", name: "Quote from Rieder.pdf" };
+
 const CAPTURE_KEYS = {
   attachFiles: "Shift+CommandOrControl+U",
   description: "CommandOrControl+D",
@@ -13782,6 +13839,1481 @@ const captureView = (draft?: CaptureDraftFixture): object => {
   return draft === undefined ? view : { ...view, draft };
 };
 
+/** A selection Quick Capture opened on, from the window in front. */
+const CAPTURED = {
+  context: SHOT_SOURCE,
+  text: "Ship the reworked panel before Friday",
+};
+
+/** Quick Capture on a selection, with where it came from. */
+/** What a capture scene changes in the view: its draft, the saved item it adds to, its linked windows. */
+interface CapturedChange {
+  readonly draft?: {
+    readonly attachments?: readonly (
+      | typeof WAITING_SHOT
+      | typeof WAITING_DRAWING
+    )[];
+    readonly files?: readonly (typeof WAITING_FILE)[];
+    readonly details: {
+      readonly description?: string;
+      readonly due?: string;
+      readonly steps?: readonly string[];
+    } | null;
+    readonly text: string;
+  };
+  readonly editing?: string;
+  readonly windows?: readonly {
+    readonly app: string;
+    readonly description: string;
+    readonly id: string;
+    readonly name: string;
+    readonly thumbUrl: string;
+  }[];
+}
+
+const capturedView = (change: CapturedChange = {}) => ({
+  ...captureView(),
+  selection: CAPTURED,
+  source: SHOT_SOURCE,
+  ...change,
+});
+
+/** Whether the keyboard is in the page's note field, named `name`. */
+const fieldFocused = async (page: Page, name: string): Promise<boolean> =>
+  await page
+    .getByRole("textbox", { name })
+    .evaluate(
+      (node) =>
+        node === document.activeElement || node.contains(document.activeElement)
+    );
+
+const ButtonsSchema = z.array(
+  z.object({ label: z.string(), variant: z.string(), words: z.string() })
+);
+
+/** Every visible button in `scope`: its words, its accessible label, and its look. */
+const buttonsIn = async (page: Page, scope: string) =>
+  ButtonsSchema.parse(
+    await page.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})]
+        .filter((button) => button.getClientRects().length > 0 && !button.classList.contains("sr-only"))
+        .map((button) => ({
+          label: button.getAttribute("aria-label") ?? "",
+          variant: button.dataset.variant ?? "",
+          words: button.textContent.trim(),
+        }))`
+    )
+  );
+
+/**
+ * Each detail row's icon and its ✕ sit on its field's first line: centred against a one-line
+ * field, within a pixel.
+ */
+const detailRowsCentred = async (page: Page): Promise<string | null> =>
+  await page.evaluate(() => {
+    const rows = [
+      ...document.querySelectorAll(
+        "section[aria-label=Description], section[aria-label='Next Steps'], section[aria-label=Due]"
+      ),
+    ];
+
+    if (rows.length === 0) {
+      return "no detail rows to measure";
+    }
+
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- it runs in the page, which sees nothing outside this function.
+    const middleOf = (box: DOMRect): number => box.top + box.height / 2;
+
+    for (const row of rows) {
+      const [icon] = row.children;
+      // Its ✕, or its first step's.
+      const remove = row.querySelector("button[aria-label^='Remove']");
+
+      const field = row.querySelector(
+        "textarea, input, button[aria-label$='due date'], button[aria-label^='Set due']"
+      );
+
+      if (icon === undefined || remove === null || field === null) {
+        return `${row.getAttribute("aria-label")} has no icon, field or ✕`;
+      }
+
+      const box = field.getBoundingClientRect();
+      // A field of several lines: its first line, as tall as a one-line field.
+      const line = box.height > 40 ? box.top + 16 : middleOf(box);
+
+      for (const [name, part] of [
+        ["icon", icon],
+        ["✕", remove],
+      ] as const) {
+        const off = middleOf(part.getBoundingClientRect()) - line;
+
+        if (Math.abs(off) > 1) {
+          return `${row.getAttribute("aria-label")}'s ${name} sits ${off.toFixed(1)} px off its field's line`;
+        }
+      }
+    }
+
+    return null;
+  });
+
+/**
+ * Quick Capture's rules (issue #167): it uses the shelf's icon buttons, each named and with a
+ * tooltip, Save is its only filled button, and no key hints stand as text beside it.
+ */
+const captureRules =
+  (scope: string) =>
+  async (page: Page): Promise<string | null> => {
+    const buttons = await buttonsIn(page, scope);
+    const filled = buttons.filter((button) => button.variant === "default");
+
+    const saveOk = filled.length === 1 && filled[0]?.words.startsWith("Save");
+
+    if (!saveOk) {
+      return `Save must be the one filled button: ${JSON.stringify(filled)}`;
+    }
+
+    const hints = await page.getByText(/↩ Save|esc Close/u).count();
+
+    if (hints > 0) {
+      return "the keys belong in tooltips, not as text beside Save";
+    }
+
+    for (const button of buttons.filter((each) => each.words === "")) {
+      if (button.label === "") {
+        return "an icon button has no name";
+      }
+
+      // From off the window, so a button the pointer is already on gets a fresh hover.
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      await page.mouse.move(0, 0);
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      await page
+        .locator(`${scope} button[aria-label="${button.label}"]`)
+        .first()
+        .hover();
+
+      // oxlint-disable-next-line no-await-in-loop -- one tooltip at a time.
+      const tip = await page
+        .getByRole("tooltip")
+        .first()
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+
+      if (tip === null || tip.trim() === "") {
+        return `“${button.label}” shows no tooltip`;
+      }
+    }
+
+    return null;
+  };
+
+/** Quick Capture's row on Save's line, in the order the details show under the note, then a window, files, a drawing and a screenshot. ⌘V pastes a picture with no button. */
+const CAPTURE_ROW = [
+  "Description",
+  "Next Steps",
+  "Due Date",
+  "Link Window…",
+  "Attach Files",
+  "New Drawing",
+  "Take Screenshot",
+];
+
+/** What a field looks like: border, radius, fill, padding, type, line and height. */
+const detailFieldLook = async (locator: Locator) =>
+  z.array(z.string()).parse(
+    await locator.evaluate((field) => {
+      const style = getComputedStyle(field);
+
+      return [
+        style.borderTopWidth,
+        style.borderTopColor,
+        style.borderTopLeftRadius,
+        style.backgroundColor,
+        style.paddingLeft,
+        style.paddingTop,
+        style.fontSize,
+        style.lineHeight,
+        String(field.getBoundingClientRect().height),
+      ];
+    })
+  );
+
+/** Description's box and a step's field look the same: border, radius, fill, padding, type and a one-line height. */
+const detailFieldsMatch = async (page: Page): Promise<string | null> => {
+  const description = await detailFieldLook(
+    page.getByRole("textbox", { exact: true, name: "Description" })
+  );
+
+  const firstStep = await detailFieldLook(
+    page.getByRole("textbox", { name: "Step 1" })
+  );
+
+  return isDeepStrictEqual(description, firstStep)
+    ? null
+    : `Description and a step must look alike: ${JSON.stringify({ description, firstStep })}`;
+};
+
+/** The card at rest: the picture and Add to Shelf, no note pane, and no other save. */
+const cardAtRest = async (page: Page): Promise<string | null> => {
+  const notes = await page
+    .getByRole("textbox", { name: "Caption for screenshot" })
+    .count();
+
+  const saves = await page.getByRole("button", { name: /^Save ?↩?$/u }).count();
+
+  const adds = await page.getByRole("button", { name: "Add to Shelf" }).count();
+
+  return notes === 0 && saves === 0 && adds === 1
+    ? null
+    : `at rest the card shows one action and no note (notes ${notes}, Save ${saves}, Add to Shelf ${adds})`;
+};
+
+/**
+ * Next Steps as the shelf writes them: Return in a step adds the next, the Steps button adds another
+ * while steps show, and an empty step goes on Backspace and on blur.
+ */
+const stepsGrow = async (page: Page): Promise<string | null> => {
+  const steps = page.getByRole("button", { exact: true, name: "Next Steps" });
+
+  const keyed = async () =>
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label")
+    );
+
+  await steps.click();
+  await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+  await page.keyboard.type("First");
+  await page.keyboard.press("Enter");
+
+  if ((await keyed()) !== "Step 2") {
+    return `Return in a step must add the next and move there, not to “${await keyed()}”`;
+  }
+
+  await page.keyboard.type("Second");
+  await steps.click();
+
+  if ((await keyed()) !== "Step 3") {
+    return `the Steps button must add another step while steps show, not focus “${await keyed()}”`;
+  }
+
+  // Empty, it goes on Backspace, back to the step before.
+  await page.keyboard.press("Backspace");
+
+  if (
+    (await page.getByRole("textbox", { name: "Step 3" }).count()) !== 0 ||
+    (await keyed()) !== "Step 2"
+  ) {
+    return "Backspace in an empty step must take it away and go back to the one before";
+  }
+
+  // Empty, it goes on blur as well.
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Step 3" }).waitFor();
+  await page.getByRole("textbox", { name: "Step 1" }).click();
+
+  // It goes once the click that took the keyboard from it is done.
+  const gone = await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll("input[aria-label^='Step ']").length === 2,
+      undefined,
+      { timeout: 1000 }
+    )
+    .then(() => true)
+    .catch(() => false);
+
+  return gone ? null : "an empty step must go once it loses focus";
+};
+
+/**
+ * Quick Capture with things waiting: they sit inside the note's field, pictures in one row and files
+ * and windows in another, so the panel grows by two rows at most, and nothing in them, the note or
+ * the footer overlaps.
+ */
+const attachmentsTidy = async (
+  page: Page,
+  count: number
+): Promise<string | null> =>
+  await page.evaluate(
+    ({ expected }) => {
+      const panel = document.querySelector("dialog");
+
+      const row = document.querySelector(
+        "fieldset[aria-label$='to save with the note']"
+      );
+
+      if (panel === null || row === null) {
+        return "Quick Capture shows no row of what waits with the note";
+      }
+
+      const rows = [...row.querySelectorAll(":scope > ul")];
+      const items = rows.flatMap((each) => [...each.children]);
+
+      if (rows.length > 2) {
+        return `what waits takes ${rows.length} rows, not two at most`;
+      }
+
+      if (items.length !== expected) {
+        return `the row shows ${items.length} things, not ${expected}`;
+      }
+
+      const field = row.closest("[data-slot=input-group]");
+
+      if (field === null) {
+        return "the row must sit inside the note's field";
+      }
+
+      const rowBox = row.getBoundingClientRect();
+
+      // Each row holds its own, however many there are: it scrolls sideways, never wraps.
+      for (const list of rows) {
+        const listBox = list.getBoundingClientRect();
+
+        for (const each of list.children) {
+          const box = each.getBoundingClientRect();
+
+          if (box.top < listBox.top - 1 || box.bottom > listBox.bottom + 1) {
+            return "a row of what waits must not wrap";
+          }
+        }
+      }
+
+      // The row scrolls sideways rather than widening the panel.
+      if (rowBox.right > panel.getBoundingClientRect().right) {
+        return "the row runs past the panel";
+      }
+
+      const note = field.querySelector("[data-slot=input-group-control]");
+
+      const save = [...panel.querySelectorAll("button")].find((button) =>
+        button.textContent.trim().startsWith("Save")
+      );
+
+      if (note === null || save === undefined) {
+        return "the note and Save must show";
+      }
+
+      const noteBox = note.getBoundingClientRect();
+      const saveBox = save.getBoundingClientRect();
+
+      if (noteBox.top < rowBox.bottom - 1) {
+        return "the note must start under the row";
+      }
+
+      if (saveBox.top < field.getBoundingClientRect().bottom - 1) {
+        return "Save must sit under the note's field";
+      }
+
+      // As tall as a row of thumbnails and a row of chips over a one-line note, and the panel's top and footer.
+      const { height } = panel.getBoundingClientRect();
+
+      return height <= 380
+        ? null
+        : `the panel grew to ${Math.round(height)} px with ${expected} things waiting`;
+    },
+    { expected: count }
+  );
+
+/** Hard screenshots for the preview's controls: a nearly all-white page, a busy colourful one and a nearly black one. */
+const HARD_SHOTS = {
+  black: `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#0b0b0d"/><rect x="120" y="120" width="600" height="40" rx="8" fill="#1c1c22"/><rect x="120" y="200" width="900" height="24" rx="6" fill="#16161b"/><rect x="120" y="860" width="1360" height="60" rx="10" fill="#141418"/></svg>'
+  )}`,
+  busy: `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000">${Array.from(
+      { length: 80 },
+      (_, index) =>
+        `<rect x="${(index % 10) * 160}" y="${Math.floor(index / 10) * 125}" width="160" height="125" fill="hsl(${(index * 47) % 360} 85% ${index % 3 === 0 ? 92 : 50}%)"/>`
+    ).join("")}</svg>`
+  )}`,
+  white: `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#ffffff"/><rect x="120" y="120" width="600" height="40" rx="8" fill="#f4f4f5"/><rect x="120" y="200" width="900" height="24" rx="6" fill="#f7f7f8"/><rect x="0" y="860" width="1600" height="140" fill="#fdfdfd"/></svg>'
+  )}`,
+} as const;
+
+const EdgeSchema = z.object({
+  inside: z.array(z.number()),
+  outside: z.array(z.number()),
+});
+
+/** Relative luminance of an sRGB colour, channels 0–1. */
+const lumaOf = (rgb: readonly number[]): number => {
+  const [r = 0, g = 0, b = 0] = rgb.map((c) =>
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  );
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * How well an overlay control's edge shows against the picture: the contrast between its own
+ * surface just inside its left and right edges and what is painted just outside them (its rim, the
+ * scrims and the picture), the worse of the two. Read from a screenshot of the page, so every
+ * layer counts as it is drawn.
+ */
+const edgeContrast = async (page: Page, control: Locator): Promise<number> => {
+  const box = await boxOf(control);
+  const margin = 4;
+
+  const clip = {
+    height: box.bottom - box.top,
+    width: box.right - box.left + 2 * margin,
+    x: box.left - margin,
+    y: box.top,
+  };
+
+  const shot = await page.screenshot({ clip });
+
+  const sides = z.array(EdgeSchema).parse(
+    await page.evaluate(
+      async ({ edge, url }) => {
+        const image = new Image();
+
+        image.src = url;
+        await image.decode();
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = image.width;
+        canvas.height = image.height;
+
+        const context = canvas.getContext("2d");
+
+        if (context === null) {
+          throw new Error("no 2D canvas");
+        }
+
+        context.drawImage(image, 0, 0);
+
+        const ratio = image.width / edge.width;
+        const row = Math.round(image.height / 2);
+
+        const at = (x: number): number[] =>
+          [...context.getImageData(Math.round(x * ratio), row, 1, 1).data].map(
+            (channel) => channel / 255
+          );
+
+        // Three CSS pixels past the edge, on the picture and its scrims, and two inside it.
+        return [
+          { inside: at(edge.margin + 2), outside: at(edge.margin - 3) },
+          {
+            inside: at(edge.width - edge.margin - 2),
+            outside: at(edge.width - edge.margin + 3),
+          },
+        ];
+      },
+      {
+        edge: { margin, width: clip.width },
+        url: `data:image/png;base64,${shot.toString("base64")}`,
+      }
+    )
+  );
+
+  return Math.min(
+    ...sides.map(({ inside, outside }) => {
+      const a = lumaOf(inside);
+      const b = lumaOf(outside);
+
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    })
+  );
+};
+
+/**
+ * The contrast overlay controls' edges hold against each hard picture, with no rim of their own: the
+ * picture's foot and ⋯'s corner darken under them. WCAG's 3:1 for a control's boundary holds on a
+ * busy and a dark picture; on a nearly white one the soft scrims reach about 1.8:1 at rest and 2:1
+ * on hover (more would turn the picture's foot grey), so that floor keeps them from fading further.
+ */
+const EDGE_CONTRAST: Readonly<Record<keyof typeof HARD_SHOTS, number>> = {
+  black: 3,
+  busy: 3,
+  white: 1.75,
+};
+
+const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // Sliding along the row: each icon's tooltip follows the pointer, as on Windows the last one stayed over its neighbour.
+    check: async (page) => {
+      const next = await boxOf(
+        page.getByRole("button", { exact: true, name: "Next Steps" })
+      );
+
+      const due = await boxOf(
+        page.getByRole("button", { exact: true, name: "Due Date" })
+      );
+
+      await page.mouse.move(middleX(next), middle(next));
+      await page.getByRole("tooltip").first().waitFor();
+      await page.mouse.move(middleX(due), middle(due), { steps: 2 });
+      await page.waitForTimeout(400);
+
+      const tips = await page.getByRole("tooltip").allTextContents();
+
+      return tips.length === 1 && tips[0]?.startsWith("Due Date")
+        ? null
+        : `sliding to Due Date must show its tooltip alone, not ${JSON.stringify(tips)}`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-row-tooltips-slide",
+    page: "capture",
+  },
+  {
+    // A linked window's chip: its name opens a field for what it's for, which takes clicks and typing; the note keeps its words.
+    check: async (page) => {
+      await page
+        .getByRole("button", { name: "Issue 167 · GitHub: what it’s for" })
+        .click();
+
+      const description = page.getByRole("textbox", {
+        name: "Description of Issue 167 · GitHub",
+      });
+
+      await description.waitFor();
+      await description.click();
+      // The note's editor would take the keyboard a frame after a click that bubbled to its field.
+      await page.waitForTimeout(100);
+      await page.keyboard.type("the spec");
+
+      const value = await description.inputValue().catch(() => null);
+
+      return value === "the spec"
+        ? null
+        : `a click in the window's description must keep it open for typing (it holds “${value}”)`;
+    },
+    data: {
+      view: capturedView({
+        windows: [
+          {
+            app: "Safari",
+            description: "",
+            id: "window-1",
+            name: "Issue 167 · GitHub",
+            thumbUrl: "",
+          },
+        ],
+      }),
+    },
+    name: "capture-window-describe",
+    page: "capture",
+  },
+  {
+    // Five things waiting (two screenshots, a drawing, two files): one row in the note's field, the panel no taller than with one.
+    check: async (page) => await attachmentsTidy(page, 5),
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [
+            WAITING_SHOT,
+            { ...WAITING_SHOT, id: "shot-2" },
+            WAITING_DRAWING,
+          ],
+          details: null,
+          files: [WAITING_FILE, { id: "file-2", name: "Floor plan v3.pdf" }],
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    name: "capture-attachments-five",
+    page: "capture",
+  },
+  {
+    // One screenshot waiting: its thumbnail inside the note's field.
+    check: async (page) => await attachmentsTidy(page, 1),
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "Login error on staging",
+        },
+      }),
+    },
+    name: "capture-attachments-one",
+    page: "capture",
+  },
+  {
+    // A waiting picture copies, and drags out as a file, as the screenshot preview's does: Copy shows with the pointer on it.
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Annotate Picture 1,/u }).hover();
+    },
+    check: async (page) => {
+      await page.getByRole("button", { name: /^Copy Picture 1,/u }).click();
+      await page
+        .getByRole("button", { name: /^Annotate Picture 1,/u })
+        .dispatchEvent("dragstart");
+
+      const sent = await callsTo(page, ["copyPicture", "dragPicture"]);
+
+      return isDeepStrictEqual(sent, [
+        { arg: { id: WAITING_SHOT.id, seq: 1 }, call: "copyPicture" },
+        { arg: { id: WAITING_SHOT.id, seq: 1 }, call: "dragPicture" },
+      ])
+        ? null
+        : `Copy and a drag of the picture must ask main for it: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...captureView({
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "",
+        }),
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "capture-picture-copy",
+    page: "capture",
+  },
+  {
+    // A screenshot with the setting empty (the default): Quick Capture opens with the picture waiting beside the note and the keyboard in the note; Return saves both, as Double Shift's note does.
+    act: async (page) => {
+      await page.keyboard.type("Login error on staging");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          attachments: z.tuple([z.literal(WAITING_SHOT.id)]),
+          text: z.literal("Login error on staging"),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `Return must save the note with the screenshot: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...captureView({
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "",
+        }),
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-screenshot",
+    page: "capture",
+  },
+  {
+    // Attach Files and New Drawing join the note: a drawing waits beside it with the screenshot, a file under it; Save sends both, and a click on the drawing opens it to draw on again.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Edit Drawing 2" }).hover();
+    },
+    check: async (page) => {
+      const file = await page.getByText(WAITING_FILE.name).count();
+
+      if (file !== 1) {
+        return "the waiting file must show under the note";
+      }
+
+      await page.getByRole("button", { name: "Edit Drawing 2" }).click();
+
+      const edit = await callsTo(page, ["editPicture"]);
+
+      if (
+        !z
+          .object({ id: z.literal(WAITING_DRAWING.id) })
+          .safeParse(edit.at(-1)?.arg).success
+      ) {
+        return `a click on the drawing must open it to draw on: ${JSON.stringify(edit)}`;
+      }
+
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          attachments: z.tuple([
+            z.literal(WAITING_SHOT.id),
+            z.literal(WAITING_DRAWING.id),
+          ]),
+          files: z.tuple([z.literal(WAITING_FILE.id)]),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `Save must send the pictures and the file: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [WAITING_SHOT, WAITING_DRAWING],
+          details: null,
+          files: [WAITING_FILE],
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    height: 620,
+    keepPointer: true,
+    name: "capture-attachments",
+    page: "capture",
+  },
+  {
+    // Attach Files and New Drawing ask main with the draft, the waiting file in it: main keeps it aside and brings Quick Capture back with what they add.
+    check: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Attach Files" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "New Drawing" })
+        .click();
+
+      const sent = await callsTo(page, ["attachFiles", "newDrawing"]);
+
+      const asked = z.object({
+        draft: z.object({ files: z.tuple([z.literal(WAITING_FILE.id)]) }),
+      });
+
+      return sent.length === 2 &&
+        sent.every((each) => asked.safeParse(each.arg).success)
+        ? null
+        : `Attach Files and New Drawing must hand main the draft with its files: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: capturedView({
+        draft: { details: null, files: [WAITING_FILE], text: "Quote" },
+      }),
+    },
+    name: "capture-attach-asks",
+    page: "capture",
+  },
+  {
+    // Each step has its own ✕: three steps, the middle one's ✕ takes that step, and the keyboard goes to the step that took its place; the icon shows once, on the first line.
+    check: async (page) => {
+      await page.getByRole("button", { name: "Remove step 2" }).click();
+
+      const left = await page
+        .getByRole("textbox", { name: /^Step /u })
+        .evaluateAll((fields) =>
+          fields.map((field) =>
+            field instanceof HTMLInputElement ? field.value : ""
+          )
+        );
+
+      if (
+        !isDeepStrictEqual(left, ["Ask Rieder for a quote", "Book the lift"])
+      ) {
+        return `removing step 2 left ${JSON.stringify(left)}`;
+      }
+
+      const on = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label')"
+      );
+
+      if (on !== "Step 2") {
+        return `the keyboard must go to the step that took its place, not “${String(on)}”`;
+      }
+
+      const icons = await page
+        .locator("section[aria-label='Next Steps'] > span svg")
+        .count();
+
+      const crosses = await page
+        .getByRole("button", { name: /^Remove step /u })
+        .count();
+
+      return icons === 1 && crosses === 2
+        ? null
+        : `Next Steps must show its icon once and a ✕ per step (${icons} icons, ${crosses} ✕)`;
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            steps: [
+              "Ask Rieder for a quote",
+              "Measure the stairs",
+              "Book the lift",
+            ],
+          },
+          text: "Office move",
+        },
+      }),
+    },
+    height: 620,
+    name: "capture-steps-remove-middle",
+    page: "capture",
+  },
+  {
+    // The only step's ✕ pressed before a word is typed: Next Steps goes and the keyboard goes back to the note, so Esc still closes.
+    check: async (page) => {
+      await page
+        .getByRole("button", { exact: true, name: "Next Steps" })
+        .click();
+      await page.getByRole("textbox", { name: "Step 1" }).waitFor();
+      await page.getByRole("button", { name: "Remove step 1" }).click();
+
+      // The note's editor takes the keyboard on the next frame.
+      const back = await page
+        .waitForFunction(
+          () =>
+            (document.activeElement?.closest(
+              "[aria-label='Quick capture note']"
+            ) ?? null) !== null,
+          undefined,
+          { timeout: 1000 }
+        )
+        .then(() => true)
+        .catch(() => false);
+
+      return back
+        ? null
+        : "removing an empty Next Steps must give the keyboard back to the note";
+    },
+    data: { view: capturedView() },
+    name: "capture-steps-remove-empty",
+    page: "capture",
+  },
+  {
+    // Next Steps in the panel, as on the shelf.
+    check: stepsGrow,
+    data: { view: capturedView() },
+    height: 620,
+    name: "capture-steps-grow",
+    page: "capture",
+  },
+  {
+    // At rest: what's captured as the shelf shows it, the note with the keyboard, the shelf's icon buttons.
+    check: async (page) => {
+      if (!(await fieldFocused(page, "Quick capture note"))) {
+        return "Quick Capture must open with the keyboard in its note";
+      }
+
+      const chip = await page
+        .getByRole("button", { name: /^Save without/u })
+        .count();
+
+      return chip === 0
+        ? await captureRules("dialog")(page)
+        : "the source is a quiet line, not a chip with ✕";
+    },
+    data: { view: capturedView() },
+    name: "capture-rest-selection",
+    page: "capture",
+  },
+  {
+    check: captureRules("dialog"),
+    data: { view: captureView() },
+    name: "capture-rest-empty",
+    page: "capture",
+  },
+  {
+    check: captureRules("dialog"),
+    data: {
+      view: capturedView({
+        draft: { attachments: [WAITING_SHOT], details: null, text: "" },
+      }),
+    },
+    name: "capture-rest-picture",
+    page: "capture",
+  },
+  {
+    // Details added: each on its line with its icon, and a ✕ for the detail, or for each step.
+    check: async (page) => {
+      for (const name of [
+        "Remove description",
+        "Remove step 1",
+        "Remove due date",
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one field at a time.
+        const found = await page
+          .getByRole("button", { exact: true, name })
+          .count();
+
+        if (found !== 1) {
+          return `“${name}” must be the field's remove`;
+        }
+      }
+
+      return await captureRules("dialog")(page);
+    },
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            description: "Ask Anna for the copy first",
+            due: "2026-12-11",
+            steps: ["Draft the panel", "Screenshot each state"],
+          },
+          text: "Owner wants one thing to look at",
+        },
+        windows: [
+          {
+            app: "Safari",
+            description: "",
+            id: "window-1",
+            name: "Issue 167 · GitHub",
+            thumbUrl: "",
+          },
+        ],
+      }),
+    },
+    height: 620,
+    name: "capture-details-added",
+    page: "capture",
+  },
+  {
+    // The details' row on Save's line, left of Save: what the "+" added, as the card's row, plus a screenshot and a pasted picture. No "+" in the note.
+    act: async (page) => {
+      await page.getByRole("button", { exact: true, name: "Due Date" }).hover();
+      await page.getByRole("tooltip").first().waitFor();
+    },
+    check: async (page) => {
+      const plus = await page
+        .getByRole("button", { exact: true, name: "Add" })
+        .count();
+
+      if (plus !== 0) {
+        return "the row adds all the + would: no + in the note";
+      }
+
+      const laid = await page.evaluate((names) => {
+        const save = [...document.querySelectorAll("dialog button")].find(
+          (button) => button.textContent.trim().startsWith("Save")
+        );
+
+        if (save === undefined) {
+          return "Save is missing";
+        }
+
+        const line = save.getBoundingClientRect();
+        let left = -Infinity;
+
+        for (const name of names) {
+          const button = document.querySelector(
+            `dialog button[aria-label="${name}"]`
+          );
+
+          if (button === null) {
+            return `the row must offer ${name}`;
+          }
+
+          const box = button.getBoundingClientRect();
+          const centre = box.top + box.height / 2;
+
+          if (centre < line.top || centre > line.bottom) {
+            return `${name} must sit on Save's line`;
+          }
+
+          if (box.left < left || box.right > line.left) {
+            return `${name} must sit in order, left of Save`;
+          }
+
+          ({ right: left } = box);
+        }
+
+        return null;
+      }, CAPTURE_ROW);
+
+      if (laid !== null) {
+        return laid;
+      }
+
+      const tip = await page.getByRole("tooltip").first().textContent();
+
+      return tip?.startsWith("Due Date") === true
+        ? await captureRules("dialog")(page)
+        : `Due Date's tooltip says “${tip}”`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-detail-row",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: /^Section for this note/u })
+        .click();
+    },
+    check: async (page) => {
+      const options = await page.getByRole("option").count();
+
+      return options > 0 ? null : "the section menu must list the sections";
+    },
+    data: { view: capturedView() },
+    name: "capture-section-menu",
+    page: "capture",
+  },
+  {
+    // Leave out source, on the source's line: the line stays, struck through, offers Put back source, and Save keeps the choice.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Leave out source" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+    },
+    check: async (page) => {
+      const struck = await page
+        .locator("p.line-through", { hasText: "Inset Shelf" })
+        .count();
+
+      const back = await page
+        .getByRole("button", { name: "Put back source" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
+        z.object({ keepSource: z.literal(false) }).safeParse(sent?.arg).success
+        ? null
+        : `a source left out shows struck through with Put back source, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-leave-out-source",
+    page: "capture",
+  },
+  {
+    // Leave out selected text, beside the quote: the quote stays, struck through, and Save leaves the words out.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "Leave out selected text" })
+        .click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
+    },
+    check: async (page) => {
+      const struck = await page.locator("blockquote.line-through").count();
+
+      const back = await page
+        .getByRole("button", { name: "Put back selected text" })
+        .count();
+
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return struck === 1 &&
+        back === 1 &&
+        z.object({ keepSelection: z.literal(false) }).safeParse(sent?.arg)
+          .success
+        ? null
+        : `selected text left out shows struck through with Put back selected text, and Save keeps it out (struck ${struck}, Put back ${back}, sent ${JSON.stringify(sent)})`;
+    },
+    data: { view: capturedView() },
+    keepPointer: true,
+    name: "capture-leave-out-selection",
+    page: "capture",
+  },
+  {
+    // The capture keys' second press: the item just saved is the subject; its words and source stay.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const leaveOut = await page
+        .getByRole("button", { name: /^Leave out/u })
+        .count();
+
+      if (named === 0) {
+        return "the panel must name what it adds to";
+      }
+
+      return leaveOut === 0
+        ? null
+        : `a saved item's words and source stay: ${leaveOut} Leave out buttons`;
+    },
+    data: { view: capturedView({ editing: "Saved to Office move" }) },
+    height: 620,
+    name: "capture-second-press",
+    page: "capture",
+  },
+  {
+    // The pitch flow, with Write a note on the last capture empty (the default): Double Shift opens Quick Capture with the keyboard in the note; typing works at once and Return saves.
+    act: async (page) => {
+      await page.keyboard.type("Ask Anna about the copy");
+      await page.keyboard.press("Enter");
+    },
+    check: async (page) => {
+      const [sent] = await callsTo(page, ["submit"]);
+
+      return z
+        .object({
+          keepSelection: z.literal(true),
+          text: z.literal("Ask Anna about the copy"),
+        })
+        .safeParse(sent?.arg).success
+        ? null
+        : `typing at once and Return must save the note with the selection: ${JSON.stringify(sent)}`;
+    },
+    data: { view: capturedView() },
+    name: "capture-pitch-return",
+    page: "capture",
+  },
+  {
+    // The pitch flow: Esc closes it.
+    act: async (page) => {
+      await page.keyboard.press("Escape");
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["dismiss"]);
+
+      return sent.length === 1
+        ? null
+        : `Esc must close Quick Capture: ${JSON.stringify(sent)}`;
+    },
+    data: { view: capturedView() },
+    name: "capture-pitch-esc",
+    page: "capture",
+  },
+  {
+    // The note is one line at rest, as the shelf's note field, and grows as you type.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: "Quick capture note" });
+      const restBox = await field.boundingBox();
+      const rest = restBox?.height ?? 0;
+
+      if (rest > 34) {
+        return `at rest the note is ${rest} px high: one line, without room below it`;
+      }
+
+      await page.keyboard.type("One");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Two");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Three");
+
+      const grownBox = await field.boundingBox();
+      const grown = grownBox?.height ?? 0;
+
+      return grown > rest + 20
+        ? null
+        : `the note didn't grow as lines were typed (${rest} → ${grown} px)`;
+    },
+    data: { view: capturedView() },
+    name: "capture-note-one-line",
+    page: "capture",
+  },
+  {
+    // Filled in: the panel with a note, a description, next steps and a due date, each compact, its icon and ✕ on the field's line; the description and the steps one look.
+    check: async (page) =>
+      (await detailRowsCentred(page)) ??
+      (await detailFieldsMatch(page)) ??
+      (await captureRules("dialog")(page)),
+    data: {
+      view: capturedView({
+        draft: {
+          details: {
+            description: "Marco signs off on anything above the cap",
+            due: "2026-12-11",
+            steps: ["Ask Rieder for a second quote", "Book the lift"],
+          },
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    height: 620,
+    name: "capture-filled",
+    page: "capture",
+  },
+  {
+    // At rest the card is the picture and Add to Shelf, as on main; Add a Note shows with its other actions.
+    check: cardAtRest,
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-card-rest",
+    page: "screenshot",
+  },
+  {
+    // Pointing at it shows Add a Note beside Add to Shelf, mirroring Copy; it asks main to move the screenshot to Quick Capture.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Add to Shelf" }).hover();
+      await page.getByRole("button", { name: "Add a Note" }).click();
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["write", "addToShelf"]);
+
+      return isDeepStrictEqual(sent, [{ arg: { seq: 1 }, call: "write" }])
+        ? await cardAtRest(page)
+        : `Add a Note must ask main to move the screenshot to Quick Capture, once: ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-card-add-note",
+    page: "screenshot",
+  },
+  {
+    // The preview on a nearly all-white page, at rest: Add to Shelf │ ✎ keep a clear edge.
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.white) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.white,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    name: "screenshot-preview-white-rest",
+    page: "screenshot",
+  },
+  {
+    // The preview on a nearly all-white page, pointed at: Add to Shelf │ ✎ and ⋯ keep a clear edge.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.white) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
+      }
+
+      const more = await edgeContrast(
+        page,
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (more < EDGE_CONTRAST.white) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.white}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.white,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-preview-white-hover",
+    page: "screenshot",
+  },
+  {
+    // The preview on a busy, colourful page, at rest: Add to Shelf │ ✎ keep a clear edge.
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.busy) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.busy,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    name: "screenshot-preview-busy-rest",
+    page: "screenshot",
+  },
+  {
+    // The preview on a busy, colourful page, pointed at: Add to Shelf │ ✎ and ⋯ keep a clear edge.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.busy) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
+      }
+
+      const more = await edgeContrast(
+        page,
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (more < EDGE_CONTRAST.busy) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.busy}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.busy,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-preview-busy-hover",
+    page: "screenshot",
+  },
+  {
+    // The preview on a nearly black page, at rest: Add to Shelf │ ✎ keep a clear edge.
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.black) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.black,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    name: "screenshot-preview-black-rest",
+    page: "screenshot",
+  },
+  {
+    // The preview on a nearly black page, pointed at: Add to Shelf │ ✎ and ⋯ keep a clear edge.
+    act: async (page) => {
+      await pointAtCard(page, 140, 60);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const pill = await edgeContrast(
+        page,
+        page.locator("[data-slot=joined-buttons]")
+      );
+
+      if (pill < EDGE_CONTRAST.black) {
+        return `the pill's edge has ${pill.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
+      }
+
+      const more = await edgeContrast(
+        page,
+        page.getByRole("button", { exact: true, name: "More" })
+      );
+
+      if (more < EDGE_CONTRAST.black) {
+        return `⋯'s edge has ${more.toFixed(2)}:1 against the picture, under ${EDGE_CONTRAST.black}:1`;
+      }
+
+      return null;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        heightPx: 1000,
+        imageUrl: HARD_SHOTS.black,
+        keys: "⇧ ⇧",
+        source: SHOT_SOURCE,
+        widthPx: 1600,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-preview-black-hover",
+    page: "screenshot",
+  },
+  {
+    // The ⋯ menu: everything but Add to Shelf and Add a Note, in words, with no icons; Copy shows its key, Dismiss Esc; Copy from it copies.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Add to Shelf" }).hover();
+      await openMore(page);
+    },
+    check: async (page) => {
+      const texts = await page.getByRole("menuitem").allTextContents();
+      const entries = texts.map((entry) => entry.trim());
+
+      const icons = await page.getByRole("menuitem").locator("svg").count();
+
+      const wanted = [
+        "Annotate",
+        `Copy${(await isMacPage(page)) ? "⌘C" : "Ctrl+C"}`,
+        "Save to Downloads",
+        "Keep on Screen",
+        "DismissEsc",
+      ];
+
+      if (!isDeepStrictEqual(entries, wanted) || icons !== 0) {
+        return `the ⋯ menu lists ${JSON.stringify(entries)} with ${icons} icons, not ${JSON.stringify(wanted)} without`;
+      }
+
+      const box = await boxOf(page.getByRole("menu"));
+      const size = page.viewportSize();
+
+      if (size === null || box.bottom > size.height || box.left < 0) {
+        return "the ⋯ menu runs out of the preview's window";
+      }
+
+      await page.getByRole("menuitem", { name: /^Copy/u }).click();
+
+      const sent = await callsTo(page, ["copy"]);
+
+      return isDeepStrictEqual(sent, [{ arg: 1, call: "copy" }])
+        ? null
+        : `Copy in the ⋯ menu must copy the screenshot: ${JSON.stringify(sent)}`;
+    },
+    data: { view: { ...SCREENSHOT_VIEW, keys: "⇧ ⇧", source: SHOT_SOURCE } },
+    keepPointer: true,
+    name: "screenshot-card-menu",
+    page: "screenshot",
+  },
+  {
+    // A key typed on the preview starts its note in Quick Capture, with that key; the preview has no note of its own.
+    act: async (page) => {
+      await page.getByRole("button", { name: "Add to Shelf" }).focus();
+      await page.keyboard.press("l");
+    },
+    check: async (page) => {
+      const sent = await callsTo(page, ["write"]);
+      const notes = await page.getByRole("textbox").count();
+
+      return isDeepStrictEqual(sent, [
+        { arg: { seq: 1, text: "l" }, call: "write" },
+      ]) && notes === 0
+        ? null
+        : `a typed key must move the screenshot to Quick Capture with it, and the preview hold no note (${JSON.stringify(sent)}, ${notes} fields)`;
+    },
+    data: { view: { ...SCREENSHOT_VIEW, source: SHOT_SOURCE } },
+    name: "screenshot-card-type",
+    page: "screenshot",
+  },
+];
+
 /** What Double Shift says when another app held the clipboard (src/main/selection-problem.ts). */
 const CLIPBOARD_BUSY =
   "Another app was using the clipboard, so your selection wasn't copied. Try again.";
@@ -13803,8 +15335,16 @@ const typeFirstStep = async (
   page: Page,
   note: string | RegExp
 ): Promise<void> => {
-  await page.getByRole("button", { exact: true, name: "Add" }).click();
-  await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  // Quick Capture adds it from the row on Save's line; the shelf's note field from its "+".
+  const row = page.getByRole("button", { exact: true, name: "Next Steps" });
+
+  if ((await row.count()) > 0) {
+    await row.click();
+  } else {
+    await page.getByRole("button", { exact: true, name: "Add" }).click();
+    await page.getByRole("menuitem", { name: /^Next Steps/u }).click();
+  }
+
   await page.waitForFunction(
     () => document.activeElement?.getAttribute("aria-label") === "Step 1"
   );
@@ -24136,10 +25676,101 @@ const SCENES: readonly Scene[] = [
     name: "shelf-composer-picture-steps",
     page: "shelf",
   },
+  ...CAPTURE_SCENES,
   {
     data: { view: captureView() },
     name: "capture-empty",
     page: "capture",
+  },
+  {
+    // Opened by Write a note on the last capture (#167, direction D) on the item Double Shift just saved: today's panel, saying where it went; its words and source stay.
+    check: async (page) => {
+      const named = await page.getByText("Saved to Office move").count();
+
+      const removable = await page
+        .getByRole("button", {
+          name: /^(?:Remove captured text|Save without)/u,
+        })
+        .count();
+
+      const typing = await page
+        .getByRole("textbox", { name: "Quick capture note" })
+        .evaluate((node) => node.contains(document.activeElement));
+
+      return named === 1 && removable === 0 && typing
+        ? null
+        : `the panel must name the saved item (${named}), keep its words and source (${removable} removes) and take the keyboard (${String(typing)})`;
+    },
+    data: {
+      view: {
+        ...captureView(),
+        editing: "Saved to Office move",
+        selection: {
+          context: SHOT_SOURCE,
+          text: "Ship the second key before the freeze",
+        },
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "capture-saved-item",
+    page: "capture",
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("⇧ Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "⇧ Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key",
+    page: "toast",
+    width: 340,
+  },
+  {
+    // The receipt with Write a note on the last capture set: where the selection went, and the key, quietly; it never takes the keyboard.
+    check: async (page) => {
+      const cut = await page
+        .locator("span.truncate")
+        .first()
+        .evaluate((node) => node.scrollWidth > node.clientWidth);
+
+      const hint = await page.getByText("Shift Add note").count();
+
+      return !cut && hint === 1
+        ? null
+        : `the receipt must name the key and fit (cut ${String(cut)}, hint ${hint})`;
+    },
+    data: {
+      view: {
+        corner: "bottom-right",
+        hint: "Shift Add note",
+        kind: "notice",
+        seq: 1,
+        title: "Saved to Office move",
+        tone: "done",
+      },
+    },
+    name: "pill-receipt-second-key-windows",
+    platforms: ["windows"],
+    page: "toast",
+    width: 340,
   },
   {
     // Where Quick Capture was opened from: the source chip on its own row under the field.
@@ -24178,6 +25809,35 @@ const SCENES: readonly Scene[] = [
       }),
     },
     name: "capture-pictures",
+    page: "capture",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Annotate Picture 2,/u }).click();
+    },
+    // #147: a waiting picture, a thumbnail in the note's field, opens to draw on and pin with a click, the draft going with it.
+    check: async (page) => {
+      const sent = await calls(page);
+      const edit = sent.find((call) => call.call === "editPicture");
+
+      const asked = z
+        .object({ draft: z.object({ text: z.string() }), id: z.string() })
+        .safeParse(edit?.arg);
+
+      return asked.success &&
+        asked.data.id === "shot-2" &&
+        asked.data.draft.text === "Login screen"
+        ? null
+        : `clicking picture 2 sent ${JSON.stringify(sent)}`;
+    },
+    data: {
+      view: captureView({
+        attachments: [WAITING_SHOT, { ...WAITING_SHOT, id: "shot-2" }],
+        details: null,
+        text: "Login screen",
+      }),
+    },
+    name: "capture-picture-edit",
     page: "capture",
   },
   {
@@ -24340,9 +26000,8 @@ const SCENES: readonly Scene[] = [
   },
   {
     check: async (page) => {
-      // Section, Add, note: ⇧⇥ twice from the note reaches the section button.
+      // Section, then note, with no "+" between: ⇧⇥ from the note reaches the section button.
       await page.getByRole("textbox", { name: "Quick capture note" }).focus();
-      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
 
       const label = await page.evaluate(() =>
@@ -24351,7 +26010,7 @@ const SCENES: readonly Scene[] = [
 
       return label?.startsWith("Section for this note") === true
         ? null
-        : `⇧⇥ twice from the note reached “${label}”, not the section button`;
+        : `⇧⇥ from the note reached “${label}”, not the section button`;
     },
     data: { view: captureView() },
     name: "capture-tab-order",
@@ -24829,6 +26488,50 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-double-tap",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Write a note on the last capture (#167, direction D): none until asked for, and a single tap of Shift sets it, on macOS and Windows.
+    act: async (page) => {
+      await openShortcuts(page);
+
+      if (
+        (await shortcutButton(page, "writeOnCapture").textContent()) !== "None"
+      ) {
+        throw new Error(
+          "Write a note on the last capture must have no keys at first"
+        );
+      }
+
+      await shortcutButton(page, "writeOnCapture").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Shift");
+      await page.getByText("Press keys…").waitFor({ state: "detached" });
+    },
+    check: async (page) => {
+      const sentCalls = await calls(page);
+      const sent = sentCalls.find((call) => call.call === "setShortcut");
+
+      if (
+        !isDeepStrictEqual(sent?.arg, {
+          binding: "Shift",
+          id: "writeOnCapture",
+        })
+      ) {
+        return `a single tap of Shift sent ${JSON.stringify(sent)}`;
+      }
+
+      const shown = await shortcutButton(page, "writeOnCapture").textContent();
+      const expected = (await isMacPage(page)) ? "⇧" : "Shift";
+
+      return shown === expected
+        ? null
+        : `the row shows ${String(shown)}, not ${expected}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-write-note",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -26866,7 +28569,7 @@ const SCENES: readonly Scene[] = [
       const retry = await calls(page);
 
       // The user's own Save is not one a cancelled quit can stop.
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForTimeout(200);
       const both = await calls(page);
 
@@ -26939,7 +28642,7 @@ const SCENES: readonly Scene[] = [
       await page
         .getByRole("textbox", { exact: true, name: "Text" })
         .fill("Saving these words");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
     },
     check: async (page) => {
       const locked = await lockedPageCheck(page);
@@ -26952,7 +28655,7 @@ const SCENES: readonly Scene[] = [
       await page.waitForTimeout(200);
 
       const saveEnabled = await page
-        .getByRole("button", { exact: true, name: "Save" })
+        .getByRole("button", { name: /^Save ?↩?$/u })
         .isEnabled();
 
       return saveEnabled ? null : "Save stayed disabled once the save ended";
@@ -27305,7 +29008,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("Enter");
       await keepSavedPng(page);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
       await page.waitForFunction("globalThis.__png !== undefined");
 
       const saved = PngSchema.parse(await page.evaluate("globalThis.__png"));
@@ -27460,7 +29163,7 @@ const SCENES: readonly Scene[] = [
       await page.keyboard.press("End");
       await page.keyboard.type(" first");
       await page.keyboard.press("Enter");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [box, text] = KEPT;
@@ -27501,7 +29204,7 @@ const SCENES: readonly Scene[] = [
       // Inside the box, so moving the pin later doesn't change the picture's frame.
       await page.keyboard.press("p");
       await clickCanvas(page, 300, 300);
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const kept = await takeKept(page);
       const [pin] = kept.pins;
@@ -27547,7 +29250,7 @@ const SCENES: readonly Scene[] = [
 
       await page.keyboard.press("1");
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const second = await takeKept(page);
 
@@ -29920,7 +31623,7 @@ const SCENES: readonly Scene[] = [
 
       const saved = await savedSwatches(page);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 
@@ -30231,7 +31934,7 @@ const SCENES: readonly Scene[] = [
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
       const edge = await inkDown(page, 320, 190, 210);
 
-      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("button", { name: /^Save ?↩?$/u }).click();
 
       const { marks } = await takeKept(page);
 
@@ -31294,13 +32997,10 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   onboarding: { height: 640, width: 460 },
   picker: { height: 520, width: 600 },
   // src/main/screenshot-window.ts: the card beside its composer, at its lowest.
+  // The preview alone: its note is written in Quick Capture.
   screenshot: {
     height: SCREENSHOT_MIN_HEIGHT_DIP + 2 * SCREENSHOT_PAD_DIP,
-    width:
-      SCREENSHOT_CARD_WIDTH_DIP +
-      SCREENSHOT_PANE_GAP_DIP +
-      SCREENSHOT_COMPOSER_WIDTH_DIP +
-      2 * SCREENSHOT_PAD_DIP,
+    width: SCREENSHOT_CARD_WIDTH_DIP + 2 * SCREENSHOT_PAD_DIP,
   },
   settings: { height: 1000, width: 420 },
   // What users get by default: the width the shelf opens at, and the height it always opens at.

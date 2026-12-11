@@ -428,6 +428,8 @@ if (page === "shelf") {
     steps: "Shift+CommandOrControl+S",
     takeScreenshot: "Shift+CommandOrControl+P",
     toggleShelf: "Control+Alt+S",
+    // None until asked for (#167, direction D); main resolves it to none on Windows.
+    writeOnCapture: null,
   };
 
   let shortcuts = {
@@ -881,10 +883,15 @@ if (page === "toast") {
 if (page === "capture") {
   globalThis.insetCapture = withFallback(
     {
+      attachFiles: logged("attachFiles", nothing),
+      copyPicture: logged("copyPicture", nothing),
       dismiss: logged("dismiss", nothing),
+      dragPicture: logged("dragPicture", nothing),
+      editPicture: logged("editPicture", nothing),
       fitHeight: nothing,
       getView: resolved(data.view),
       menuOpen: nothing,
+      newDrawing: logged("newDrawing", nothing),
       on,
       setHasDraft: nothing,
       submit: logged("submit", ok),
@@ -902,12 +909,14 @@ if (page === "screenshot") {
       addToItem: logged("addToItem", nothing),
       addToShelf: logged("addToShelf", nothing),
       annotate: logged("annotate", nothing),
+      captioned: logged("captioned", nothing),
       copy: logged("copy", nothing),
       dismiss: logged("dismiss", nothing),
       draft: logged("draft", nothing),
       getTutorial: resolved(data.tutorial),
       getView: resolved(data.view),
       hold: logged("hold", nothing),
+      write: logged("write", nothing),
       hover: (held) => {
         globalThis.__hover.push(held);
       },

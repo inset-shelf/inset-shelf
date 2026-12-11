@@ -10,6 +10,8 @@ export type E2eEvent =
   | "shelfShown"
   | "shelfHidden"
   | "doubleTap"
+  /** The capture keys saved a selection or a screenshot card at once, and its receipt showed. */
+  | "receiptShown"
   /** Quick Capture opened, on a selection or empty. */
   | "captureShown"
   /** Quick Capture, already open, came forward and showed `line` in its page. */
@@ -19,6 +21,7 @@ export type E2eEvent =
   | "drawingShown"
   // The screenshot card showed, at `bounds` on the display with `workArea`.
   | "screenshotShown"
+  | "screenshotInCapture"
   /** The screenshot card's own file came back in a drop on the shelf, and went the card's way: `to` an item, or the shelf. */
   | "shotDropped"
   | "saveFailed"

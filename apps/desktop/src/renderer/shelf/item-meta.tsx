@@ -303,12 +303,14 @@ export const PinLegend = ({
 export const reopenLabel = (window: WindowRef): string | null =>
   sharedReopenLabel(window, isMac);
 
-/** A linked window's picture, or its app's initial where there is none. */
-export const WindowThumb = ({
+/** A window's picture from `src`, or its app's initial where there is none: a linked window, or one about to be linked. */
+export const ThumbBox = ({
+  app,
   className,
-  window,
+  src,
 }: {
-  readonly window: WindowRef;
+  readonly app: string | null;
+  readonly src: string | null;
   readonly className?: string;
 }) => (
   <span
@@ -317,19 +319,34 @@ export const WindowThumb = ({
       className
     )}
   >
-    {window.thumb === null ? (
+    {src === null ? (
       <span className="text-muted-foreground flex size-full items-center justify-center text-xs font-medium">
-        {(window.app ?? "?").slice(0, 1)}
+        {(app ?? "?").slice(0, 1)}
       </span>
     ) : (
       <img
         alt=""
         className="size-full object-cover object-top"
         draggable={false}
-        src={insetUrl.attachment(window.thumb.file)}
+        src={src}
       />
     )}
   </span>
+);
+
+/** A linked window's picture, or its app's initial where there is none. */
+export const WindowThumb = ({
+  className,
+  window,
+}: {
+  readonly window: WindowRef;
+  readonly className?: string;
+}) => (
+  <ThumbBox
+    app={window.app}
+    className={className}
+    src={window.thumb === null ? null : insetUrl.attachment(window.thumb.file)}
+  />
 );
 
 /**
@@ -498,7 +515,7 @@ export const DueMenu = ({
   };
 
   // Pick a date… opens the calendar once the menu has closed, so the menu doesn't take focus back to the trigger.
-  const pickDate = useRef(false);
+  const picking = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // A press outside closed the calendar: the keyboard goes where that press aims, not back to Due.
   const pressedOutside = useRef(false);
@@ -522,9 +539,9 @@ export const DueMenu = ({
           align="start"
           className="min-w-52"
           onCloseAutoFocus={(event) => {
-            if (pickDate.current) {
+            if (picking.current) {
               event.preventDefault();
-              pickDate.current = false;
+              picking.current = false;
               showCalendar(true);
             }
           }}
@@ -553,7 +570,7 @@ export const DueMenu = ({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => {
-              pickDate.current = true;
+              picking.current = true;
             }}
           >
             Pick a date…

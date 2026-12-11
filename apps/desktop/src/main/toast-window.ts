@@ -23,10 +23,16 @@ import type { WebContents } from "electron";
 import { harden, secureWebPreferences } from "./window-security";
 
 /** The window is clear; the pill is drawn inside it, hugging the corner nearest the pointer, with room for its shadow. */
-const sizeOf = (view: PillBody): Size<"screen"> =>
-  view.kind === "notice" && view.tone === "failed"
-    ? size(360, 72)
+const sizeOf = (view: PillBody): Size<"screen"> => {
+  if (view.kind === "notice" && view.tone === "failed") {
+    return size(360, 72);
+  }
+
+  // The capture receipt says where it went and, quietly, what the keys do now.
+  return view.kind === "notice" && view.hint !== undefined
+    ? size(340, 44)
     : size(260, 44);
+};
 
 export interface ToastWindow {
   readonly webContents: WebContents;
@@ -61,6 +67,8 @@ export const createToastWindow = (options: {
   readonly openRecall: (
     recalled: Omit<Extract<PillEffect, { type: "openRecall" }>, "type">
   ) => void;
+  /** The capture receipt's notice left the screen: its key no longer writes on it. */
+  readonly receiptEnded: (receipt: number) => void;
   /** The recall pill went: clicked, closed or left alone. */
   readonly recallEnded: (
     place: PlaceKey,
@@ -210,6 +218,11 @@ export const createToastWindow = (options: {
 
       case "openRecall": {
         options.openRecall(effect);
+        break;
+      }
+
+      case "receiptEnded": {
+        options.receiptEnded(effect.receipt);
         break;
       }
 

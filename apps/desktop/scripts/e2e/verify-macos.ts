@@ -1781,6 +1781,43 @@ const clickInCard = async (name: string, attempts = 10): Promise<boolean> => {
  * Saving…, the failed write keeps the card with Retry and Copy in view,
  * Retry adds the screenshot once, and the card goes.
  */
+/**
+ * A screenshot with Write a note on the last capture empty (the default): Quick Capture opens with
+ * the picture waiting beside the note and the keyboard in the note, and Return saves one item that
+ * holds it.
+ */
+const checkScreenshotCapture = async (): Promise<void> => {
+  const mark = events().length;
+  const before = items().length;
+
+  takeScreenshot();
+
+  const joined = await waitFor("screenshotInCapture", mark);
+  const opened = await waitFor("captureShown", mark);
+
+  record(
+    "a screenshot opens Quick Capture with the picture",
+    joined !== undefined && opened !== undefined
+  );
+
+  if (opened === undefined) {
+    return;
+  }
+
+  await delay(600);
+  record("Return reaches Quick Capture", captureKey("return"));
+  await waitFor("itemAdded", mark);
+  await delay(1500);
+
+  const added = items().slice(before);
+
+  record(
+    "Return saves one item with the screenshot attached",
+    added.length === 1 && added[0]?.attachments?.length === 1,
+    `${added.length} added, ${added[0]?.attachments?.length ?? 0} attachments`
+  );
+};
+
 const checkScreenshotCard = async (): Promise<void> => {
   const mark = events().length;
   const before = items().length;
@@ -4357,6 +4394,12 @@ interface SeededTrial {
 }
 
 /** Round 6's trials: each seeds its data folder before launch, then runs. */
+/** The trials that drive the screenshot card, which shows only with Write a note on the last capture set. */
+const CARD_TRIALS = new Set(["card", "card-drop", "reroute"]);
+
+/** That key for them: a combination no trial presses, registered only while a receipt shows. */
+const CARD_KEY = "Alt+CommandOrControl+Shift+K";
+
 const SEEDED_TRIALS = new Map(
   Object.entries({
     annotate: {
@@ -4475,9 +4518,15 @@ const main = async (): Promise<void> => {
     path.join(userData, "onboarding.json"),
     `${JSON.stringify({ status: "finished", step: { kind: "done" }, version: 2 })}\n`
   );
+  // The screenshot card shows only with Write a note on the last capture set; without it a
+  // screenshot opens Quick Capture (the screenshot-capture trial).
   writeFileSync(
     path.join(userData, "settings.json"),
-    `${JSON.stringify({ screenshotCards: true })}\n`
+    `${JSON.stringify(
+      CARD_TRIALS.has(only)
+        ? { screenshotCards: true, shortcuts: { writeOnCapture: CARD_KEY } }
+        : { screenshotCards: true }
+    )}\n`
   );
   // The tutorial is done too: no examples on the shelf, no checklist, no hint over the strokes the test draws.
   writeFileSync(
@@ -4527,6 +4576,8 @@ const main = async (): Promise<void> => {
         await checkCodePlace();
       } else if (only === "card") {
         await checkScreenshotCard();
+      } else if (only === "screenshot-capture") {
+        await checkScreenshotCapture();
       } else if (only === "added" || only === "added-failed") {
         await checkAddedNotice(only === "added-failed");
       } else if (seeded === undefined) {
