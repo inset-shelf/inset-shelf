@@ -6049,7 +6049,6 @@ const start = async (): Promise<void> => {
         }
       },
       fitHeight: captureWindow.fitHeight,
-      fitWide: captureWindow.setWide,
       copyPicture: ({ id, seq }) => {
         const shot = captureShots.get(id);
 

@@ -33,11 +33,9 @@ import { isMac } from "@/shared/platform";
 import { QuickCaptureComposer } from "@/shared/quick-capture-composer";
 import { useComposerDetails } from "@/shared/use-composer-details";
 import { usePushedView } from "@/shared/use-pushed-view";
-import { WaitingFiles } from "@/shared/waiting-files";
 import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 
-import { LinkedWindows, useLinkedWindows } from "./capture-context";
-import { WaitingPictures } from "./waiting-pictures";
+import { useLinkedWindows } from "./capture-context";
 
 const api = captureBridge();
 
@@ -238,13 +236,6 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   useEffect(() => {
     api.setHasDraft(hasDraft);
   }, [hasDraft]);
-
-  // Pictures waiting beside the note: main widens the window for their column.
-  const wide = attachments.length > 0;
-
-  useEffect(() => {
-    api.fitWide(wide);
-  }, [wide]);
 
   const removePicture = (id: string): void => {
     setAttachments((current) =>
@@ -534,7 +525,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
   return (
     <dialog
       aria-label="Quick capture"
-      className="bg-popover text-popover-foreground border-foreground/15 static m-0 flex w-full items-start gap-3 rounded-xl border p-3 shadow-lg"
+      className="bg-popover text-popover-foreground border-foreground/15 static m-0 flex w-full flex-col gap-2.5 rounded-xl border p-3 shadow-lg"
       onKeyDown={(event) => {
         if (event.defaultPrevented || menuOpen || event.key !== "Escape") {
           return;
@@ -560,170 +551,157 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
       open
       ref={panelRef}
     >
-      {/* The note on the left; pictures waiting beside it, on the right, as the screenshot card holds its picture. */}
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        <QuickCaptureComposer
-          defaultSectionId={view.activeSectionId}
-          ariaLabel="Quick capture note"
-          autoFocus
-          // A source or linked windows name a note saved without words.
-          canSubmitEmpty={[
-            wide,
-            picked.length > 0,
-            selectionVisible,
-            source.shown,
-            windows.length > 0,
-          ].some(Boolean)}
-          aboveField={
-            <Captured
-              editing={view.editing}
-              selection={{
-                kept: keepSelection,
-                text: view.selection?.text ?? null,
-                toggle: () => {
-                  setKeepSelection((kept) => !kept);
-                },
-              }}
-              source={source}
-            />
+      <QuickCaptureComposer
+        defaultSectionId={view.activeSectionId}
+        ariaLabel="Quick capture note"
+        autoFocus
+        // A source or linked windows name a note saved without words.
+        canSubmitEmpty={[
+          attachments.length > 0,
+          picked.length > 0,
+          selectionVisible,
+          source.shown,
+          windows.length > 0,
+        ].some(Boolean)}
+        aboveField={
+          <Captured
+            editing={view.editing}
+            selection={{
+              kept: keepSelection,
+              text: view.selection?.text ?? null,
+              toggle: () => {
+                setKeepSelection((kept) => !kept);
+              },
+            }}
+            source={source}
+          />
+        }
+        // No "+": the row on Save's line adds all it would.
+        footerStart={
+          <DetailButtons
+            onAdd={addField}
+            onAttach={() => {
+              api.attachFiles({ draft: draft(), seq: view.seq });
+            }}
+            onDraw={() => {
+              api.newDrawing({ draft: draft(), seq: view.seq });
+            }}
+            onLink={() => {
+              api.newWindowLink({ draft: draft(), seq: view.seq });
+            }}
+            onPaste={pasteImage}
+            onScreenshot={takeScreenshot}
+            shortcuts={view.shortcuts}
+          />
+        }
+        // One line at rest, as the shelf's note field, growing as you type.
+        editorClassName="max-h-60 overflow-y-auto"
+        fieldRef={fieldRef}
+        headerExtra={
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label="Close"
+                onClick={() => {
+                  api.dismiss(view.seq);
+                }}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              Close
+              <Kbd>Esc</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        }
+        // The note is empty here: the details clear next, and only then does Esc close. With pictures
+        // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
+        onEscape={() => {
+          if (detailsFilled) {
+            fields.clear();
+          } else if (waitingCount === 0) {
+            api.dismiss(view.seq);
+          } else {
+            api.putAside({ draft: draft(), seq: view.seq });
           }
-          // No "+": the row on Save's line adds all it would.
-          footerStart={
-            <DetailButtons
-              onAdd={addField}
-              onAttach={() => {
-                api.attachFiles({ draft: draft(), seq: view.seq });
-              }}
-              onDraw={() => {
-                api.newDrawing({ draft: draft(), seq: view.seq });
-              }}
-              onLink={() => {
-                api.newWindowLink({ draft: draft(), seq: view.seq });
-              }}
-              onPaste={pasteImage}
-              onScreenshot={takeScreenshot}
-              shortcuts={view.shortcuts}
-            />
+        }}
+        onMenuOpenChange={setComposerMenuOpen}
+        onOpenShelf={() => {
+          api.openShelf({ draft: draft(), seq: view.seq });
+        }}
+        allowFeedback
+        // Everything waiting with the note, in one row inside its field: pictures, then files and windows.
+        attachments={attachments}
+        onRemoveAttachment={removePicture}
+        strip={{
+          files: picked,
+          onDescribeWindow: (id, description) => {
+            linkedWindows.describe(id, description);
+          },
+          onRemoveFile: (id) => {
+            setPicked((current) => current.filter((file) => file.id !== id));
+            fieldRef.current?.focus();
+          },
+          onRemoveWindow: (id) => {
+            linkedWindows.remove(id);
+            fieldRef.current?.focus();
+          },
+          pictures: {
+            onCopy: (id) => {
+              api.copyPicture({ id, seq: view.seq });
+            },
+            onDrag: (id) => {
+              api.dragPicture({ id, seq: view.seq });
+            },
+            onOpen: (id) => {
+              api.editPicture({ draft: draft(), id, seq: view.seq });
+            },
+          },
+          windows,
+        }}
+        noteSection={noteSection}
+        onNoteSectionChange={setNoteSection}
+        onSubmit={(markdown) => {
+          void handleSubmit(markdown);
+        }}
+        onTextChange={(next) => {
+          setText(next);
+
+          if (error !== null) {
+            setError(null);
           }
-          // One line at rest, as the shelf's note field, growing as you type.
-          editorClassName="max-h-60 overflow-y-auto"
-          fieldRef={fieldRef}
-          headerExtra={
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label="Close"
-                  onClick={() => {
-                    api.dismiss(view.seq);
-                  }}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <HugeiconsIcon icon={Cancel01Icon} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                Close
-                <Kbd>Esc</Kbd>
-              </TooltipContent>
-            </Tooltip>
-          }
-          // The note is empty here: the details clear next, and only then does Esc close. With pictures
-          // or windows waiting it puts the draft aside instead, for the next open: a stray Esc can't lose them.
-          onEscape={() => {
-            if (detailsFilled) {
-              fields.clear();
-            } else if (waitingCount === 0) {
-              api.dismiss(view.seq);
-            } else {
-              api.putAside({ draft: draft(), seq: view.seq });
-            }
-          }}
-          // The pictures show in their own column beside the composer, not above the note.
-          onMenuOpenChange={setComposerMenuOpen}
-          onOpenShelf={() => {
-            api.openShelf({ draft: draft(), seq: view.seq });
-          }}
-          allowFeedback
-          noteSection={noteSection}
-          onNoteSectionChange={setNoteSection}
-          onSubmit={(markdown) => {
-            void handleSubmit(markdown);
-          }}
-          onTextChange={(next) => {
-            setText(next);
+        }}
+        placeholder={placeholderFor(view, selectionVisible, waitingCount)}
+        sections={view.sections}
+        shortcuts={view.shortcuts}
+        submitting={submitting}
+        text={text}
+      >
+        <NoteStepsHint
+          keepBullets={fields.keepBullets}
+          note={text}
+          onKeepBulletsChange={fields.handleKeepBulletsChange}
+          room={noteStepRoom(fields.details.steps)}
+        />
 
-            if (error !== null) {
-              setError(null);
-            }
-          }}
-          placeholder={placeholderFor(view, selectionVisible, waitingCount)}
-          sections={view.sections}
-          shortcuts={view.shortcuts}
-          submitting={submitting}
-          text={text}
-        >
-          <LinkedWindows
-            onDescription={(id, description) => {
-              linkedWindows.describe(id, description);
-            }}
-            onRemove={(id) => {
-              linkedWindows.remove(id);
-              fieldRef.current?.focus();
-            }}
-            windows={windows}
-          />
-
-          <WaitingFiles
-            files={picked}
-            onRemove={(id) => {
-              setPicked((current) => current.filter((file) => file.id !== id));
-              fieldRef.current?.focus();
-            }}
-          />
-
-          <NoteStepsHint
-            keepBullets={fields.keepBullets}
-            note={text}
-            onKeepBulletsChange={fields.handleKeepBulletsChange}
-            room={noteStepRoom(fields.details.steps)}
-          />
-
-          <ComposerDetails
-            {...fields.fieldProps}
-            dueKeys={dueKeys}
-            onFocusNote={() => {
-              fieldRef.current?.focus();
-            }}
-          />
-        </QuickCaptureComposer>
-
-        {error === null ? null : (
-          <p className="text-destructive text-xs" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-
-      {wide ? (
-        <WaitingPictures
-          attachments={attachments}
-          onCopy={(id) => {
-            api.copyPicture({ id, seq: view.seq });
-          }}
-          onDrag={(id) => {
-            api.dragPicture({ id, seq: view.seq });
-          }}
-          onEdit={(id) => {
-            api.editPicture({ draft: draft(), id, seq: view.seq });
-          }}
-          onRemove={(id) => {
-            removePicture(id);
+        <ComposerDetails
+          {...fields.fieldProps}
+          dueKeys={dueKeys}
+          onFocusNote={() => {
             fieldRef.current?.focus();
           }}
         />
-      ) : null}
+      </QuickCaptureComposer>
+
+      {error === null ? null : (
+        <p className="text-destructive text-xs" role="alert">
+          {error}
+        </p>
+      )}
     </dialog>
   );
 };

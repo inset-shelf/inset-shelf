@@ -888,7 +888,6 @@ if (page === "capture") {
       dragPicture: logged("dragPicture", nothing),
       editPicture: logged("editPicture", nothing),
       fitHeight: nothing,
-      fitWide: logged("fitWide", nothing),
       getView: resolved(data.view),
       menuOpen: nothing,
       newDrawing: logged("newDrawing", nothing),

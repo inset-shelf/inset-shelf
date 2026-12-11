@@ -38,7 +38,6 @@ import {
   SHELF_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
   SHELF_WIDTH_DIP,
-  CAPTURE_PICTURES_DIP,
   VIEWER_MIN,
 } from "../src/shared/geometry.ts";
 import { archivedToday } from "./archive-times.ts";
@@ -862,9 +861,6 @@ const windowsOnboardingView = (current: "welcome" | "done") => ({
 });
 
 /** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
-/** Quick Capture with pictures waiting: wider, for their column beside the note (#147). */
-const CAPTURE_WIDE = 444 + CAPTURE_PICTURES_DIP;
-
 const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
 
 const captureKeysView = (platform: Platform) => {
@@ -14011,7 +14007,131 @@ const stepsGrow = async (page: Page): Promise<string | null> => {
   return gone ? null : "an empty step must go once it loses focus";
 };
 
+/**
+ * Quick Capture with things waiting: they sit inside the note's field, pictures in one row and files
+ * and windows in another, so the panel grows by two rows at most, and nothing in them, the note or
+ * the footer overlaps.
+ */
+const attachmentsTidy = async (
+  page: Page,
+  count: number
+): Promise<string | null> =>
+  await page.evaluate(
+    ({ expected }) => {
+      const panel = document.querySelector("dialog");
+
+      const row = document.querySelector(
+        "fieldset[aria-label$='to save with the note']"
+      );
+
+      if (panel === null || row === null) {
+        return "Quick Capture shows no row of what waits with the note";
+      }
+
+      const rows = [...row.querySelectorAll(":scope > ul")];
+      const items = rows.flatMap((each) => [...each.children]);
+
+      if (rows.length > 2) {
+        return `what waits takes ${rows.length} rows, not two at most`;
+      }
+
+      if (items.length !== expected) {
+        return `the row shows ${items.length} things, not ${expected}`;
+      }
+
+      const field = row.closest("[data-slot=input-group]");
+
+      if (field === null) {
+        return "the row must sit inside the note's field";
+      }
+
+      const rowBox = row.getBoundingClientRect();
+
+      // Each row holds its own, however many there are: it scrolls sideways, never wraps.
+      for (const list of rows) {
+        const listBox = list.getBoundingClientRect();
+
+        for (const each of list.children) {
+          const box = each.getBoundingClientRect();
+
+          if (box.top < listBox.top - 1 || box.bottom > listBox.bottom + 1) {
+            return "a row of what waits must not wrap";
+          }
+        }
+      }
+
+      // The row scrolls sideways rather than widening the panel.
+      if (rowBox.right > panel.getBoundingClientRect().right) {
+        return "the row runs past the panel";
+      }
+
+      const note = field.querySelector("[data-slot=input-group-control]");
+
+      const save = [...panel.querySelectorAll("button")].find((button) =>
+        button.textContent.trim().startsWith("Save")
+      );
+
+      if (note === null || save === undefined) {
+        return "the note and Save must show";
+      }
+
+      const noteBox = note.getBoundingClientRect();
+      const saveBox = save.getBoundingClientRect();
+
+      if (noteBox.top < rowBox.bottom - 1) {
+        return "the note must start under the row";
+      }
+
+      if (saveBox.top < field.getBoundingClientRect().bottom - 1) {
+        return "Save must sit under the note's field";
+      }
+
+      // As tall as a row of thumbnails and a row of chips over a one-line note, and the panel's top and footer.
+      const { height } = panel.getBoundingClientRect();
+
+      return height <= 380
+        ? null
+        : `the panel grew to ${Math.round(height)} px with ${expected} things waiting`;
+    },
+    { expected: count }
+  );
+
 const CAPTURE_SCENES: readonly Scene[] = [
+  {
+    // Five things waiting (two screenshots, a drawing, two files): one row in the note's field, the panel no taller than with one.
+    check: async (page) => await attachmentsTidy(page, 5),
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [
+            WAITING_SHOT,
+            { ...WAITING_SHOT, id: "shot-2" },
+            WAITING_DRAWING,
+          ],
+          details: null,
+          files: [WAITING_FILE, { id: "file-2", name: "Floor plan v3.pdf" }],
+          text: "Chairs are CHF 280 over the cap",
+        },
+      }),
+    },
+    name: "capture-attachments-five",
+    page: "capture",
+  },
+  {
+    // One screenshot waiting: its thumbnail inside the note's field.
+    check: async (page) => await attachmentsTidy(page, 1),
+    data: {
+      view: capturedView({
+        draft: {
+          attachments: [WAITING_SHOT],
+          details: null,
+          text: "Login error on staging",
+        },
+      }),
+    },
+    name: "capture-attachments-one",
+    page: "capture",
+  },
   {
     // A waiting picture copies, and drags out as a file, as the screenshot preview's does: Copy shows with the pointer on it.
     act: async (page) => {
@@ -14045,7 +14165,6 @@ const CAPTURE_SCENES: readonly Scene[] = [
     keepPointer: true,
     name: "capture-picture-copy",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     // A screenshot with the setting empty (the default): Quick Capture opens with the picture waiting beside the note and the keyboard in the note; Return saves both, as Double Shift's note does.
@@ -14077,7 +14196,6 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     name: "capture-screenshot",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     // Attach Files and New Drawing join the note: a drawing waits beside it with the screenshot, a file under it; Save sends both, and a click on the drawing opens it to draw on again.
@@ -14133,7 +14251,6 @@ const CAPTURE_SCENES: readonly Scene[] = [
     keepPointer: true,
     name: "capture-attachments",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     // Attach Files and New Drawing ask main with the draft, the waiting file in it: main keeps it aside and brings Quick Capture back with what they add.
@@ -14236,7 +14353,6 @@ const CAPTURE_SCENES: readonly Scene[] = [
     },
     name: "capture-rest-picture",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     // Details added: each under its label as an item's details show it, with its remove icon there.
@@ -25057,20 +25173,15 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-pictures",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     act: async (page) => {
       await page.getByRole("button", { name: /^Annotate Picture 2,/u }).click();
     },
-    // #147: a waiting picture opens to draw on and pin with a click, the draft going with it; the window is wide for the pictures' column.
+    // #147: a waiting picture, a thumbnail in the note's field, opens to draw on and pin with a click, the draft going with it.
     check: async (page) => {
       const sent = await calls(page);
       const edit = sent.find((call) => call.call === "editPicture");
-
-      const wide = sent.some(
-        (call) => call.call === "fitWide" && call.arg === true
-      );
 
       const asked = z
         .object({ draft: z.object({ text: z.string() }), id: z.string() })
@@ -25078,8 +25189,7 @@ const SCENES: readonly Scene[] = [
 
       return asked.success &&
         asked.data.id === "shot-2" &&
-        asked.data.draft.text === "Login screen" &&
-        wide
+        asked.data.draft.text === "Login screen"
         ? null
         : `clicking picture 2 sent ${JSON.stringify(sent)}`;
     },
@@ -25092,7 +25202,6 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-picture-edit",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     act: async (page) => {
@@ -25108,7 +25217,6 @@ const SCENES: readonly Scene[] = [
     },
     name: "capture-picture-steps",
     page: "capture",
-    width: CAPTURE_WIDE,
   },
   {
     act: async (page) => {

@@ -43,6 +43,7 @@ import type { MarkdownFieldHandle } from "@/shelf/markdown-field";
 import type { AddActions } from "@/shelf/menus";
 
 import { AttachmentStrip } from "./attachment-strip";
+import type { StripExtras } from "./attachment-strip";
 import {
   HashSectionPopoverContent,
   useHashAutocomplete,
@@ -98,6 +99,8 @@ export interface QuickCaptureComposerProps {
   /** Screenshots and pictures waiting to be saved with the note, shown above it. */
   readonly attachments?: readonly ComposerAttachment[];
   readonly onRemoveAttachment?: (id: string) => void;
+  /** Quick Capture: what its pictures do besides Remove, and the files and windows in the same row. */
+  readonly strip?: StripExtras;
   /** ↑ in an empty field (inline): the shelf moves into its list. */
   readonly onLeaveUp?: () => void;
   /** The tutorial's anchor on the "+". */
@@ -532,6 +535,7 @@ export const QuickCaptureComposer = ({
   onNoteSectionChange,
   onOpenShelf,
   onRemoveAttachment,
+  strip,
   onSubmit,
   onTextChange,
   placeholder,
@@ -699,6 +703,7 @@ export const QuickCaptureComposer = ({
           }}
         >
           <AttachmentStrip
+            {...strip}
             attachments={attachments}
             onRemove={(id) => {
               onRemoveAttachment?.(id);

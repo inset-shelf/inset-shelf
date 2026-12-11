@@ -3,7 +3,6 @@ import {
   CAPTURE_MIN_HEIGHT_DIP,
   CAPTURE_SHADOW_PAD_DIP,
   CAPTURE_WIDTH_DIP,
-  captureWidth,
   captureWindowBounds,
   rect,
 } from "@shared/geometry";
@@ -26,8 +25,6 @@ export interface CaptureWindow {
   readonly update: (view: CaptureView) => void;
   readonly hide: (options?: { readonly returnFocus?: boolean }) => void;
   readonly fitHeight: (height: number) => void;
-  /** Pictures wait beside the note: the window grows to the right for their column, or back. */
-  readonly setWide: (wide: boolean) => void;
   readonly setHasDraft: (hasDraft: boolean) => void;
   /** Whether the page holds a draft: a blur then leaves the window open. */
   readonly hasDraft: () => boolean;
@@ -66,7 +63,6 @@ export const createCaptureWindow = (options: {
   let closable = false;
   let hasDraft = false;
   let lastHeight = CAPTURE_MIN_HEIGHT_DIP;
-  let wide = false;
   let listener: (view: CaptureView | null) => void = ignore;
 
   const window = new BrowserWindow({
@@ -169,29 +165,6 @@ export const createCaptureWindow = (options: {
 
       window.setBounds({ ...bounds, height: clampedHeight, y: clampedY });
     },
-    setWide: (next) => {
-      if (next === wide) {
-        return;
-      }
-
-      wide = next;
-
-      if (window.isDestroyed() || !window.isVisible()) {
-        return;
-      }
-
-      const bounds = window.getBounds();
-      const { workArea } = screen.getDisplayMatching(bounds);
-      const width = Math.min(captureWidth(wide), workArea.width);
-
-      // It keeps its left edge, unless the wider window would run past the screen's right.
-      const x = Math.max(
-        workArea.x,
-        Math.min(bounds.x, workArea.x + workArea.width - width)
-      );
-
-      window.setBounds({ ...bounds, width, x });
-    },
     focus: () => {
       if (window.isDestroyed() || !window.isVisible()) {
         return;
@@ -227,15 +200,13 @@ export const createCaptureWindow = (options: {
 
       current = view;
       hasDraft = false;
-      // A draft that comes back with pictures opens wide at once, so it doesn't jump once the page says so.
-      wide = (view.draft?.attachments?.length ?? 0) > 0;
       listener(view);
 
       const { workArea } = screen.getDisplayNearestPoint(
         screen.getCursorScreenPoint()
       );
 
-      const placed = captureWindowBounds(lastHeight, toRect(workArea), wide);
+      const placed = captureWindowBounds(lastHeight, toRect(workArea));
 
       window.setBounds(placed);
       options.nudge();

@@ -382,25 +382,18 @@ export const CAPTURE_MIN_HEIGHT_DIP = 96;
 export const CAPTURE_MAX_HEIGHT_DIP = 380;
 export const CAPTURE_SHADOW_PAD_DIP = 12;
 
-/** Quick Capture grows by this to the right while pictures wait beside the note (#147): a gap and their column. */
-export const CAPTURE_PICTURES_DIP = 252;
-
-/** Quick Capture's width, its shadow's room included: wider while pictures wait beside the note. */
-export const captureWidth = (wide: boolean): number =>
-  CAPTURE_WIDTH_DIP +
-  (wide ? CAPTURE_PICTURES_DIP : 0) +
-  2 * CAPTURE_SHADOW_PAD_DIP;
-
 /**
  * Places the floating quick-capture window horizontally centred in the upper
  * third of `workArea`, clamping width and height so it never overflows.
  */
 export const captureWindowBounds = (
   height: number,
-  workArea: Rect<"screen">,
-  wide = false
+  workArea: Rect<"screen">
 ): Rect<"screen"> => {
-  const totalWidth = Math.min(captureWidth(wide), workArea.width);
+  const totalWidth = Math.min(
+    CAPTURE_WIDTH_DIP + 2 * CAPTURE_SHADOW_PAD_DIP,
+    workArea.width
+  );
 
   const clampedHeight = Math.round(
     clamp(

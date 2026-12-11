@@ -766,8 +766,6 @@ export const captureContract = defineContract({
     /** Esc with pictures waiting: the window hides and the draft waits for the next open, so no screenshot is lost to a stray key. */
     putAside: send(CaptureActionInput),
     fitHeight: send(z.number().int().min(80).max(700)),
-    /** Pictures wait beside the note: the window is wide enough for their column. */
-    fitWide: send(z.boolean()),
     /** Copy on a picture waiting beside the note: it is copied as the shelf copies one, pins drawn in. */
     copyPicture: send(z.object({ id: z.string().min(1).max(64), seq: Seq })),
     /** A waiting picture dragged out: into another app it drops as a file; the shelf refuses it, as Save puts it there with the note. */
