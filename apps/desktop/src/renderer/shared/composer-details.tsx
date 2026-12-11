@@ -6,12 +6,14 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
+import { cn } from "@inset/ui/lib/utils";
 import type { DetailField } from "@shared/contracts";
 import { dueChipText } from "@shared/due";
 import { DESCRIPTION_MAX, STEP_TEXT_MAX, STEPS_MAX } from "@shared/shelf";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
@@ -58,6 +60,12 @@ export interface ComposerDetailsProps {
  * One detail, compact, as Quick Capture and the screenshot card both show it: its icon, named on
  * hover since no label heads it, then the field, then ✕ to remove it.
  */
+/**
+ * What Description's box and each step's field share over the ui box look (border, radius, fill,
+ * focus ring): their padding, type and line, so a one-line description is exactly as tall as a step.
+ */
+const DETAIL_FIELD = "px-2.5 py-1.25 text-sm leading-5";
+
 /** A detail's ✕, or one step's: as tall as a one-line field, so it sits on the field's line as the icon does. */
 const RemoveButton = ({
   label,
@@ -313,7 +321,7 @@ export const ComposerDetails = ({
         >
           <Textarea
             aria-label="Description"
-            className="max-h-32 min-h-8 resize-none px-2 py-1 text-sm"
+            className={cn(DETAIL_FIELD, "max-h-32 min-h-8 resize-none")}
             maxLength={DESCRIPTION_MAX}
             onChange={(event) => {
               onDescriptionChange(event.target.value);
@@ -334,9 +342,9 @@ export const ComposerDetails = ({
           <ul className="flex flex-col gap-1">
             {steps.map((step, index) => (
               <li className="flex items-start gap-1.5" key={step.id}>
-                <input
+                <Input
                   aria-label={`Step ${String(index + 1)}`}
-                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
+                  className={cn(DETAIL_FIELD, "h-8 flex-1")}
                   maxLength={STEP_TEXT_MAX}
                   onBlur={() => {
                     leaveStep(step.id);
