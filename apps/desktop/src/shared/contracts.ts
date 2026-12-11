@@ -632,7 +632,12 @@ export interface ScreenshotView {
   readonly source?: ItemContext | null;
   /** The capture keys as this system writes them ("⇧ ⇧"): they open the note, as the card's Add a Note says. */
   readonly keys?: string;
+  /** A prototype of the preview's actions, for the owner to pick from (#168); only the screen scenes set it. */
+  readonly previewStyle?: PreviewStyle;
 }
+
+/** The preview prototypes: A, the receipt's look; B, one pill with a note half; C, no buttons, keys in a caption. */
+export type PreviewStyle = "receipt" | "split" | "caption";
 
 /** Which add saves the screenshot: Add to Shelf, or a drop on an item. */
 export type ShotSaveTo = "shelf" | "item";

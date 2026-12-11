@@ -14858,6 +14858,204 @@ const CAPTURE_SCENES: readonly Scene[] = [
     page: "screenshot",
   },
   {
+    // Prototype A: the receipt's look, two halves, always in view: at rest.
+    check: async (page) =>
+      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
+        ? null
+        : "the picture must show",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "receipt",
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-variant-a-rest",
+    page: "screenshot",
+  },
+  {
+    // Prototype A: the receipt's look, two halves, always in view: pointed at, the picture dimmed, not blurred.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const filter = await page
+        .getByRole("img", { name: "New screenshot" })
+        .evaluate((image) => getComputedStyle(image).filter);
+
+      return filter === "none"
+        ? null
+        : `the picture must stay sharp: ${filter}`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "receipt",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-a-hover",
+    page: "screenshot",
+  },
+  {
+    // Prototype A: the receipt's look, two halves, always in view: its ⋯ menu.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await openMore(page);
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem").count()) >= 5
+        ? null
+        : "the ⋯ menu must hold the preview's other actions",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "receipt",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-a-menu",
+    page: "screenshot",
+  },
+  {
+    // Prototype B: Add to Shelf with a note half: at rest.
+    check: async (page) =>
+      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
+        ? null
+        : "the picture must show",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-variant-b-rest",
+    page: "screenshot",
+  },
+  {
+    // Prototype B: Add to Shelf with a note half: pointed at, the picture dimmed, not blurred.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const filter = await page
+        .getByRole("img", { name: "New screenshot" })
+        .evaluate((image) => getComputedStyle(image).filter);
+
+      return filter === "none"
+        ? null
+        : `the picture must stay sharp: ${filter}`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-b-hover",
+    page: "screenshot",
+  },
+  {
+    // Prototype B: Add to Shelf with a note half: its ⋯ menu.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await openMore(page);
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem").count()) >= 5
+        ? null
+        : "the ⋯ menu must hold the preview's other actions",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "split",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-b-menu",
+    page: "screenshot",
+  },
+  {
+    // Prototype C: no buttons, keys in a caption, a click writes: at rest.
+    check: async (page) =>
+      (await page.getByRole("img", { name: "New screenshot" }).isVisible())
+        ? null
+        : "the picture must show",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "caption",
+        source: SHOT_SOURCE,
+      },
+    },
+    name: "screenshot-variant-c-rest",
+    page: "screenshot",
+  },
+  {
+    // Prototype C: no buttons, keys in a caption, a click writes: pointed at, the picture dimmed, not blurred.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await page.waitForTimeout(300);
+    },
+    check: async (page) => {
+      const filter = await page
+        .getByRole("img", { name: "New screenshot" })
+        .evaluate((image) => getComputedStyle(image).filter);
+
+      return filter === "none"
+        ? null
+        : `the picture must stay sharp: ${filter}`;
+    },
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "caption",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-c-hover",
+    page: "screenshot",
+  },
+  {
+    // Prototype C: no buttons, keys in a caption, a click writes: its ⋯ menu.
+    act: async (page) => {
+      await pointAtCard(page, 140, 90);
+      await openMore(page);
+    },
+    check: async (page) =>
+      (await page.getByRole("menuitem").count()) >= 5
+        ? null
+        : "the ⋯ menu must hold the preview's other actions",
+    data: {
+      view: {
+        ...SCREENSHOT_VIEW,
+        keys: "⇧ ⇧",
+        previewStyle: "caption",
+        source: SHOT_SOURCE,
+      },
+    },
+    keepPointer: true,
+    name: "screenshot-variant-c-menu",
+    page: "screenshot",
+  },
+  {
     // The ⋯ menu: everything but Add to Shelf and Add a Note, in words, with no icons; Copy shows its key, Dismiss Esc; Copy from it copies.
     act: async (page) => {
       await page.getByRole("button", { name: "Add to Shelf" }).hover();

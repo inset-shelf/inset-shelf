@@ -28,6 +28,7 @@ import { PageHints } from "@/tutorial/hint-layer";
 
 import { cardAdds, PILL_LABEL } from "./card-adds";
 import { fitName } from "./fit-name";
+import { KeysCaption, VariantActions } from "./preview-variants";
 
 const api = screenshotBridge();
 
@@ -62,7 +63,10 @@ const MoreMenu = ({
   onHold,
   onOpenChange,
   onSaveToDownloads,
+  addEntry,
 }: {
+  /** C: Add to Shelf has no button over the picture, so it leads the menu. */
+  readonly addEntry?: { readonly label: string; readonly onAdd: () => void };
   readonly onOpenChange: (open: boolean) => void;
   readonly annotateOff: string | undefined;
   readonly held: boolean;
@@ -85,6 +89,18 @@ const MoreMenu = ({
     </Tooltip>
     {/* Beside the ⋯, from the card's top: the window is little taller than the card, and below the ⋯ the last entry wouldn't fit. */}
     <DropdownMenuContent align="start" className="min-w-48" side="left">
+      {addEntry === undefined ? null : (
+        <>
+          <DropdownMenuItem
+            onSelect={() => {
+              addEntry.onAdd();
+            }}
+          >
+            {addEntry.label}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
       <DropdownMenuItem
         disabled={annotateOff !== undefined}
         onSelect={onAnnotate}
@@ -340,6 +356,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
   const [held, setHeld] = useState(false);
   const saving = save.state === "saving";
   const { line, pill, sole } = cardAdds(view);
+  const style = view.previewStyle;
   // While the ⋯ menu is open, and for the Esc that closes it: that Esc closes only the menu.
   const menuOpen = useRef(false);
 
@@ -412,8 +429,31 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           First in the card, so Tab lands on Add to Shelf first, then Add a Note; drawn above the picture and its dimming.
           Add to Shelf is in the card's middle; with the pointer or the keyboard on the card, Add a Note shows just over it without moving it. Under the only Retry, a line names its item.
         */}
-          <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
-            <div className="relative flex">
+          <div
+            className={cn(
+              "absolute bottom-3 z-10 flex flex-col items-center gap-y-1",
+              // The prototypes' pills are wider than Add to Shelf alone: the card's width, not the room between its corners.
+              style === undefined ? "inset-x-12" : "inset-x-3"
+            )}
+          >
+            {style === undefined ? null : (
+              <VariantActions
+                addKeys={view.keys}
+                addLabel={pill.label}
+                addName={pill.name}
+                onAdd={() => {
+                  add(pill.item);
+                }}
+                onWrite={() => {
+                  api.write({ seq });
+                }}
+                saving={saving}
+                variant={style}
+              />
+            )}
+            <div
+              className={cn("relative flex", style !== undefined && "hidden")}
+            >
               {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
               <Button
                 aria-disabled={saving ? true : undefined}
@@ -445,6 +485,14 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             aria-label="Drag the screenshot onto an item or into another app"
             className="block h-full w-full cursor-grab active:cursor-grabbing"
             draggable
+            // C: no button over the picture; a click on it writes a note.
+            onClick={
+              style === "caption"
+                ? () => {
+                    api.write({ seq });
+                  }
+                : undefined
+            }
             onDragStart={(event) => {
               event.preventDefault();
               api.startDrag({ seq });
@@ -453,7 +501,12 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             <img
               alt="New screenshot"
-              className="h-full w-full object-cover transition duration-200 group-hover:blur-xs group-has-[:focus-visible]:blur-xs group-data-[failed]:blur-xs"
+              className={cn(
+                "h-full w-full object-cover transition duration-200",
+                // The prototypes keep the picture sharp, dimmed at most, so what is saved stays in view.
+                style === undefined &&
+                  "group-hover:blur-xs group-has-[:focus-visible]:blur-xs group-data-[failed]:blur-xs"
+              )}
               draggable={false}
               src={view.imageUrl}
             />
@@ -465,7 +518,8 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           {/* Add a Note and ⋯ show while the pointer is on the card or the keyboard is on one of them; around them the picture still drags. */}
           <div
             className={cn(
-              "pointer-events-none absolute inset-0 bg-black/35",
+              "pointer-events-none absolute inset-0",
+              style === undefined ? "bg-black/35" : "bg-black/10",
               REVEAL
             )}
           />
@@ -477,6 +531,16 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           >
             <div className="absolute top-2.5 right-2.5">
               <MoreMenu
+                addEntry={
+                  style === "caption"
+                    ? {
+                        label: pill.label,
+                        onAdd: () => {
+                          add(pill.item);
+                        },
+                      }
+                    : undefined
+                }
                 annotateOff={sole ? ANNOTATE_OFF : undefined}
                 held={held}
                 onAnnotate={() => {
@@ -509,6 +573,9 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
             </div>
           </div>
         </div>
+        {style === "caption" ? (
+          <KeysCaption addKeys={view.keys} saving={saving} />
+        ) : null}
         <SaveBar save={save} />
       </div>
     </main>
