@@ -414,7 +414,7 @@ const Card = ({ view }: { readonly view: ScreenshotView }) => {
           First in the card, so Tab lands on Add to Shelf first, then Add a Note; drawn above the picture and its scrims.
           Add to Shelf │ ✎ is one joined control in the card's middle, always in view; the note half keeps its width whatever Add to Shelf reads (Saving…, Retry). Under the only Retry, a line names its item.
         */}
-          <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-y-1">
+          <div className="absolute inset-x-12 bottom-3 z-10 flex flex-col items-center gap-y-1">
             <JoinedButtons>
               {/* Keyed by its add, so React never turns it into the button of another add: a press goes where the button said when the keyboard came to it. */}
               <Button
