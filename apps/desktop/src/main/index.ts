@@ -976,6 +976,16 @@ const start = async (): Promise<void> => {
 
   menus.watch(shelf.webContents, shelf.dialogParent);
 
+  if (isMac) {
+    // The shelf stays on the Space it opened on; leaving that Space closes it, so an open shelf is one the user sees.
+    systemPreferences.subscribeWorkspaceNotification(
+      "NSWorkspaceActiveSpaceDidChangeNotification",
+      () => {
+        shelf.leaveSpace();
+      }
+    );
+  }
+
   const updateChannel = () =>
     effectiveUpdateChannel(settings.current(), app.getVersion());
 

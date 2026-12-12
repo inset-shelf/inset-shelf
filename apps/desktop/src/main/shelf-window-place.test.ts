@@ -133,11 +133,16 @@ vi.mock("electron", () => {
     show(): void {
       this.visible = true;
     }
+
+    showInactive(): void {
+      this.visible = true;
+    }
   }
 
   return {
     app: {
       hide: (): void => undefined,
+      isHidden: (): boolean => true,
       isPackaged: true,
       show: (): void => undefined,
     },
