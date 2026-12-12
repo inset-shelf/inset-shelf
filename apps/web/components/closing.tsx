@@ -1,3 +1,4 @@
+import { AllDownloads } from "./all-downloads";
 import { DownloadButtons } from "./download-buttons";
 import { SkyFrame } from "./sky-frame";
 
@@ -12,6 +13,7 @@ export const Closing = () => (
         installs one.
       </p>
       <DownloadButtons className="mt-8" />
+      <AllDownloads />
     </SkyFrame>
   </section>
 );
