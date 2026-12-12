@@ -10,7 +10,7 @@ import { SectionIdSchema } from "@shared/shelf";
 import type { BrowserWindowConstructorOptions } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createCaptureWindow, showOnThisSpace } from "./capture-window";
+import { createCaptureWindow } from "./capture-window";
 
 const electronState = vi.hoisted(() => {
   const workArea = { height: 900, width: 1440, x: 0, y: 0 };
@@ -646,81 +646,5 @@ describe(createCaptureWindow, () => {
 
     expect(capture.isVisible()).toBeFalsy();
     expect(capture.isFocused()).toBeFalsy();
-  });
-});
-
-/** A window for showOnThisSpace that records what it was asked to do. */
-const fakePanel = (steps: string[]) => ({
-  focus: () => {
-    steps.push("focus");
-  },
-  setVisibleOnAllWorkspaces: (
-    on: boolean,
-    options?: { visibleOnFullScreen?: boolean }
-  ) => {
-    steps.push(
-      `everySpace:${String(on)}:${String(options?.visibleOnFullScreen)}`
-    );
-  },
-  show: () => {
-    steps.push("show");
-  },
-  showInactive: () => {
-    steps.push("showInactive");
-  },
-});
-
-describe(showOnThisSpace, () => {
-  it("on macOS puts the panel on this Space before a hidden Inset is unhidden, so macOS doesn't switch to another Space", () => {
-    const steps: string[] = [];
-
-    showOnThisSpace(fakePanel(steps), {
-      appHidden: () => true,
-      mac: true,
-      unhideApp: () => {
-        steps.push("unhideApp");
-      },
-    });
-
-    expect(steps).toStrictEqual([
-      "everySpace:true:true",
-      "showInactive",
-      "unhideApp",
-      "show",
-      "focus",
-    ]);
-  });
-
-  it("on macOS leaves an Inset that isn't hidden as it is", () => {
-    const steps: string[] = [];
-
-    showOnThisSpace(fakePanel(steps), {
-      appHidden: () => false,
-      mac: true,
-      unhideApp: () => {
-        steps.push("unhideApp");
-      },
-    });
-
-    expect(steps).toStrictEqual([
-      "everySpace:true:true",
-      "showInactive",
-      "show",
-      "focus",
-    ]);
-  });
-
-  it("on Windows only shows and focuses, as before", () => {
-    const steps: string[] = [];
-
-    showOnThisSpace(fakePanel(steps), {
-      appHidden: () => true,
-      mac: false,
-      unhideApp: () => {
-        steps.push("unhideApp");
-      },
-    });
-
-    expect(steps).toStrictEqual(["show", "focus"]);
   });
 });

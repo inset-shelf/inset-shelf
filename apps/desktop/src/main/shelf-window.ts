@@ -13,6 +13,7 @@ import type { Rectangle, WebContents } from "electron";
 
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
+import { ON_EVERY_SPACE, showOnThisSpace } from "./show-on-this-space";
 import { harden, secureWebPreferences } from "./window-security";
 
 const isMac = process.platform === "darwin";
@@ -166,10 +167,8 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   };
 
   keepOnTop(window, { raise, wanted: () => floating });
-  window.setVisibleOnAllWorkspaces(true, {
-    skipTransformProcessType: true,
-    visibleOnFullScreen: true,
-  });
+  // One Space at a time (over apps in full screen too); opening it moves it to the Space you are on.
+  window.setVisibleOnAllWorkspaces(false, ON_EVERY_SPACE);
   harden(window.webContents, "shelf");
 
   /** Hidden and minimized both count as closed: a shortcut or the tray opens it again. */
@@ -358,12 +357,14 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
 
       place(held ? heldPlace() : placement(target));
 
-      if (isMac) {
-        app.show();
-      }
-
-      window.show();
-      window.focus();
+      showOnThisSpace(window, {
+        appHidden: () => isMac && app.isHidden(),
+        everySpace: false,
+        mac: isMac,
+        unhideApp: () => {
+          app.show();
+        },
+      });
       onShown(window.getBounds(), "opened");
     },
     isHeld: () => held,

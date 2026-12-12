@@ -130,6 +130,11 @@ vi.mock("electron", () => {
       this.visible = true;
     }
 
+    showInactive(): void {
+      this.alive();
+      this.visible = true;
+    }
+
     private alive(): void {
       if (this.dead) {
         throw new TypeError("Object has been destroyed");
@@ -142,6 +147,7 @@ vi.mock("electron", () => {
   return {
     app: {
       hide: (): void => undefined,
+      isHidden: (): boolean => true,
       isPackaged: true,
       show: (): void => undefined,
     },

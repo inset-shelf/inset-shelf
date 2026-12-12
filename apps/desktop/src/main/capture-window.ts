@@ -12,6 +12,7 @@ import type { Rectangle, WebContents } from "electron";
 
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
+import { ON_EVERY_SPACE, showOnThisSpace } from "./show-on-this-space";
 import { harden, secureWebPreferences } from "./window-security";
 
 const isMac = process.platform === "darwin";
@@ -38,51 +39,6 @@ export interface CaptureWindow {
 }
 
 const ignore = (): void => undefined;
-
-/** The part of a BrowserWindow that `showOnThisSpace` drives. */
-export interface SpaceWindow {
-  readonly setVisibleOnAllWorkspaces: BrowserWindow["setVisibleOnAllWorkspaces"];
-  readonly showInactive: () => void;
-  readonly show: () => void;
-  readonly focus: () => void;
-}
-
-/** Every Space, and over apps in full screen; the process stays a regular app with its Dock icon. */
-const ON_EVERY_SPACE = {
-  skipTransformProcessType: true,
-  visibleOnFullScreen: true,
-} as const;
-
-/**
- * Shows Quick Capture with the keyboard on the Space the user is on.
- *
- * On macOS, Inset hides itself to hand the keyboard back, and unhiding it activates the app. With
- * no Inset window on the current Space, macOS then switches to the Space that holds its other open
- * windows (Settings, Archive, a drawing…), and Quick Capture opened over there. So the panel, which
- * joins every Space and doesn't activate the app, is put on screen here first; then a hidden Inset
- * is unhidden, which finds one of its windows on this Space and stays; then the panel takes the keys.
- */
-export const showOnThisSpace = (
-  window: SpaceWindow,
-  options: {
-    readonly mac: boolean;
-    /** Whether Inset is hidden (macOS), so its windows can't show until it is unhidden. */
-    readonly appHidden: () => boolean;
-    readonly unhideApp: () => void;
-  }
-): void => {
-  if (options.mac) {
-    window.setVisibleOnAllWorkspaces(true, ON_EVERY_SPACE);
-    window.showInactive();
-
-    if (options.appHidden()) {
-      options.unhideApp();
-    }
-  }
-
-  window.show();
-  window.focus();
-};
 
 const toRect = (bounds: Rectangle): Rect<"screen"> =>
   rect(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -141,6 +97,7 @@ export const createCaptureWindow = (options: {
   const bringForward = (): void => {
     showOnThisSpace(window, {
       appHidden: () => isMac && app.isHidden(),
+      everySpace: true,
       mac: isMac,
       unhideApp: () => {
         app.show();
