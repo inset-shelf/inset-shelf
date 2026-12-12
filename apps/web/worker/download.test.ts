@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { handleDownload } from "./download";
+import { handleDownload, latestTagFromGitHub } from "./download";
 
 const RELEASES = "https://github.com/inset-shelf/inset-shelf/releases";
 
@@ -31,13 +31,16 @@ describe("download redirect", () => {
     );
   });
 
-  it("sends a portable zip to the file of the latest tag", async () => {
-    const reply = await get("/download/win-arm64-zip");
+  it.each(["mac-arm64", "mac-x64", "win-x64", "win-arm64"])(
+    "sends the %s zip to the file of the latest tag",
+    async (arch) => {
+      const reply = await get(`/download/${arch}-zip`);
 
-    expect(reply?.headers.get("Location")).toBe(
-      `${RELEASES}/download/v0.5.1/inset-shelf-0.5.1-win-arm64.zip`
-    );
-  });
+      expect(reply?.headers.get("Location")).toBe(
+        `${RELEASES}/download/v0.5.1/inset-shelf-0.5.1-${arch}.zip`
+      );
+    }
+  );
 
   it("falls back to the latest release page when the tag is unknown", async () => {
     const reply = await get("/download/win-x64-zip", null);
@@ -58,5 +61,35 @@ describe("download redirect", () => {
 
     expect(head?.status).toBe(302);
     expect(post?.status).toBe(405);
+  });
+});
+
+describe("latest tag", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads the tag from the releases/latest redirect", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          new Response(null, {
+            headers: { Location: `${RELEASES}/tag/v0.6.0` },
+            status: 302,
+          })
+        )
+    );
+
+    await expect(latestTagFromGitHub()).resolves.toBe("v0.6.0");
+  });
+
+  it("gives null when GitHub can't be reached, so zips fall back", async () => {
+    vi.stubGlobal("fetch", async () => {
+      await Promise.resolve();
+      throw new TypeError("network error");
+    });
+
+    await expect(latestTagFromGitHub()).resolves.toBeNull();
   });
 });

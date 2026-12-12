@@ -9,6 +9,37 @@ export const DOWNLOADS = {
   windows: "/download/win-x64",
 } as const;
 
+// Every build of a release, for people who want a zip instead of an installer.
+export const DOWNLOAD_VARIANTS = [
+  {
+    platform: "Mac, Apple silicon",
+    files: [
+      { href: DOWNLOADS.mac, label: "Disk image (.dmg)" },
+      { href: "/download/mac-arm64-zip", label: "Zip" },
+    ],
+  },
+  {
+    platform: "Mac, Intel",
+    files: [
+      { href: DOWNLOADS.macIntel, label: "Disk image (.dmg)" },
+      { href: "/download/mac-x64-zip", label: "Zip" },
+    ],
+  },
+  {
+    platform: "Windows x64",
+    files: [
+      { href: DOWNLOADS.windows, label: "Installer (.exe)" },
+      { href: "/download/win-x64-zip", label: "Portable zip" },
+    ],
+  },
+  {
+    platform: "Windows on Arm",
+    files: [{ href: "/download/win-arm64-zip", label: "Portable zip" }],
+  },
+] as const;
+
+export const ALL_DOWNLOADS = "/#all-downloads";
+
 export const CONTACT_EMAIL = "levin@baenninger.me";
 
 export const NAV_LINKS = [

@@ -1,7 +1,7 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 
-import { DOWNLOADS, FIRST_OPEN } from "@/lib/site";
+import { ALL_DOWNLOADS, DOWNLOADS, FIRST_OPEN } from "@/lib/site";
 
 import { AppleGlyph, WindowsGlyph } from "./glyphs";
 
@@ -60,7 +60,16 @@ export const DownloadButtons = ({
         <a href={DOWNLOADS.macIntel} className={SMALL_LINK}>
           Intel Mac?
         </a>
+        <span aria-hidden="true" className="mx-2">
+          ·
+        </span>
       </span>
+      {/* Not in the menu, whose sheet would stay open over the list. */}
+      {!stacked && (
+        <a href={ALL_DOWNLOADS} className={SMALL_LINK}>
+          Zip and other downloads
+        </a>
+      )}
       <span className="mt-1 block">{FIRST_OPEN}</span>
     </p>
   </div>

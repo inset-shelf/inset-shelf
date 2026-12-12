@@ -1,4 +1,4 @@
-import { DOWNLOADS, NAV_LINKS } from "@/lib/site";
+import { ALL_DOWNLOADS, DOWNLOADS, NAV_LINKS } from "@/lib/site";
 
 import { Logo } from "./logo";
 
@@ -10,6 +10,7 @@ const COLUMNS = [
       { href: DOWNLOADS.mac, label: "macOS, Apple silicon" },
       { href: DOWNLOADS.macIntel, label: "macOS, Intel" },
       { href: DOWNLOADS.windows, label: "Windows 11" },
+      { href: ALL_DOWNLOADS, label: "All downloads" },
     ],
   },
   {

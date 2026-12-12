@@ -4,12 +4,13 @@ import { Download01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { DropdownMenu } from "radix-ui";
 
-import { DOWNLOADS } from "@/lib/site";
+import { ALL_DOWNLOADS, DOWNLOADS } from "@/lib/site";
 
 const DOWNLOAD_CHOICES = [
   { label: "Apple silicon", url: DOWNLOADS.mac },
   { label: "Intel Mac", url: DOWNLOADS.macIntel },
   { label: "Windows", url: DOWNLOADS.windows },
+  { label: "All downloads", url: ALL_DOWNLOADS },
 ];
 
 const ICON_BUTTON =

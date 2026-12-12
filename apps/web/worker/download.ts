@@ -1,7 +1,7 @@
 // /download/:target answers with a redirect to the newest stable build, so the
 // site's buttons and docs link to inset-shelf.com instead of the release host.
 // The installers and SHA256SUMS.txt keep the same name in every release; the
-// portable zips carry the version, so for them the Worker first asks which tag
+// zips carry the version, so for them the Worker first asks which tag
 // is the latest. #198 adds download counting here.
 const RELEASES = "https://github.com/inset-shelf/inset-shelf/releases";
 
@@ -12,7 +12,12 @@ const FIXED = new Map<string, string>([
   ["checksums", "SHA256SUMS.txt"],
 ]);
 
-const ZIPS = new Set(["win-x64-zip", "win-arm64-zip"]);
+const ZIPS = new Set([
+  "mac-arm64-zip",
+  "mac-x64-zip",
+  "win-x64-zip",
+  "win-arm64-zip",
+]);
 
 const PREFIX = "/download/";
 
@@ -24,7 +29,14 @@ export interface DownloadDeps {
 // releases/latest answers with a redirect to releases/tag/<tag>. Unlike the
 // REST API it has no per-IP rate limit for unauthenticated callers.
 export const latestTagFromGitHub: DownloadDeps["latestTag"] = async () => {
-  const reply = await fetch(`${RELEASES}/latest`, { redirect: "manual" });
+  let reply: Response;
+
+  try {
+    reply = await fetch(`${RELEASES}/latest`, { redirect: "manual" });
+  } catch {
+    // A DNS failure, reset or timeout: the caller falls back to the release page.
+    return null;
+  }
 
   const tag = /\/releases\/tag\/(?<tag>[^/?#]+)$/u.exec(
     reply.headers.get("Location") ?? ""

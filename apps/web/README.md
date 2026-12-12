@@ -10,7 +10,9 @@ vp run build   # writes the static site to out/
 vp run preview # serves out/ with wrangler, as Cloudflare will
 ```
 
-Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
+`vp run dev` has no Worker, so the download buttons answer 404 there. Try them with `vp run preview`.
+
+Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below) and for `/download/*` (the download redirects, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
 
 - Root directory: `apps/web`
 - Build variables: `SKIP_DEPENDENCY_INSTALL=1`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY=<Turnstile site key>`
@@ -21,6 +23,20 @@ Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-s
 App versions released before the move to `inset-shelf.com` open `inset-shelf.levexis.workers.dev` for Help and Send Feedback…. That address belongs to the old personal Cloudflare account, where `worker/legacy-redirect.ts` answers it with a redirect to the same path on `inset-shelf.com`. Keep it running. To change it, log in to that account and run `npx wrangler deploy --config legacy-redirect.jsonc` here.
 
 The app windows on the page are drawn in HTML with the renderer's own classes and light theme (`components/app-ui.tsx`); compare them with `vp run screens` in `apps/desktop`. `components/react-bits/` holds the free [React Bits](https://reactbits.dev) components the page uses (Grainient, ScrollReveal, LogoLoop), installed from its shadcn registry. Their license is in `components/react-bits/LICENSE.txt`, and the site serves it at `/third-party-notices.txt`.
+
+## Downloads
+
+The site never links to the release host directly. Every download button and docs link goes to `/download/:target`, and `worker/download.ts` answers with a `302` to the file in the latest stable release:
+
+| Target | File |
+| --- | --- |
+| `mac-arm64`, `mac-x64` | the disk image (`Inset-Shelf-mac-<arch>.dmg`) |
+| `mac-arm64-zip`, `mac-x64-zip` | the app in a zip (`inset-shelf-<version>-mac-<arch>.zip`) |
+| `win-x64` | the installer (`Inset-Shelf-win-x64.exe`) |
+| `win-x64-zip`, `win-arm64-zip` | the portable zip (`inset-shelf-<version>-win-<arch>.zip`) |
+| `checksums` | `SHA256SUMS.txt` |
+
+The zips carry the version in their name, so for them the Worker reads the latest tag from the `releases/latest` redirect first. If that fails, it sends the visitor to the latest release page. Any other target is a `404`.
 
 ## Feedback inbox
 
