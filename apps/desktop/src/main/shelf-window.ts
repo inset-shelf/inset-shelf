@@ -52,6 +52,11 @@ export interface ShelfWindow {
   /** Hides and hands focus back to the app that was in front. */
   readonly hide: () => void;
   /**
+   * The user went to another Space (macOS). The shelf lives on one Space, so it closes rather than
+   * stay open where nobody sees it; opening it again brings it to the Space the user is on.
+   */
+  readonly leaveSpace: () => void;
+  /**
    * `opened`: a shortcut, the tray or a notice showed it, and the note field
    * may take the keyboard. `restored`: un-minimized from the taskbar or the
    * Dock, where the keyboard stays where it was.
@@ -103,8 +108,9 @@ const placement = (target: Rect<"screen"> | null): Rectangle => {
 /**
  * A window beside the window in front. It stacks, switches, minimizes and
  * restores like any other window, with its own taskbar entry on Windows,
- * and stays above other windows only with Float on Top. It is on every
- * Space, so it opens beside the window in front; macOS draws its translucent
+ * and stays above other windows only with Float on Top. On macOS it lives
+ * on one Space: it opens on the Space the user is on, beside the window in
+ * front, and closes when the user leaves that Space. macOS draws its translucent
  * sidebar material behind the content, and on Windows the page draws its own
  * rounded panel.
  */
@@ -296,6 +302,15 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       closable = true;
     },
     hide,
+    leaveSpace: () => {
+      if (window.isDestroyed() || !shown()) {
+        return;
+      }
+
+      // The keyboard is already with whatever the user went to, so nothing is handed back.
+      window.hide();
+      onHidden();
+    },
     dialogParent: window,
     focus: () => {
       // From another app's window in front, macOS brings Inset forward first.

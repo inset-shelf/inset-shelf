@@ -135,6 +135,11 @@ vi.mock("electron", () => {
       this.visible = true;
     }
 
+    hide(): void {
+      this.alive();
+      this.visible = false;
+    }
+
     private alive(): void {
       if (this.dead) {
         throw new TypeError("Object has been destroyed");
@@ -358,6 +363,21 @@ describe("the shelf as a normal window (#103)", () => {
       events: ["opened", "hidden", "opened"],
       minimized: { bounds: null, visible: false },
       restored: true,
+    });
+  });
+
+  it("closes when the user leaves its Space, and only while it is open", () => {
+    const { events, shelf } = normalShelf();
+
+    shelf.leaveSpace();
+    shelf.show(null);
+    shelf.leaveSpace();
+    const left = shelf.isVisible();
+    shelf.leaveSpace();
+
+    expect({ events, left }).toStrictEqual({
+      events: ["opened", "hidden"],
+      left: false,
     });
   });
 
