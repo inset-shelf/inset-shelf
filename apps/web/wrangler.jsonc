@@ -1,6 +1,6 @@
 {
   "name": "inset-shelf",
-  // Serves the feedback inbox (/api/feedback); every other address is a static file from out/.
+  // Serves the feedback inbox (/api/feedback) and the download redirects (/download/:target); every other address is a static file from out/.
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   // The zone must be in the same Cloudflare account as this Worker.
@@ -12,7 +12,7 @@
     "directory": "./out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/feedback", "/api/feedback/*"],
+    "run_worker_first": ["/api/feedback", "/api/feedback/*", "/download/*"],
   },
   // The private feedback inbox. `pnpm run deploy` applies migrations/ before each deploy.
   "d1_databases": [

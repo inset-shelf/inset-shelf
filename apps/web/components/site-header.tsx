@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  Cancel01Icon,
-  GithubIcon,
-  Menu01Icon,
-} from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Menu01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -17,7 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { NAV_LINKS, REPO_URL } from "@/lib/site";
+import { NAV_LINKS } from "@/lib/site";
 
 import { DownloadButtons } from "./download-buttons";
 import { Logo } from "./logo";
@@ -86,22 +82,9 @@ export const SiteHeader = () => {
           </ul>
         </nav>
 
-        <a
-          href={REPO_URL}
-          aria-label="Inset Shelf on GitHub"
-          title="Inset Shelf on GitHub"
-          className="text-foreground/75 hover:text-foreground ml-auto hidden size-9 items-center justify-center rounded-md transition-colors hover:bg-black/5 sm:flex"
-        >
-          <HugeiconsIcon
-            icon={GithubIcon}
-            size={20}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        </a>
         <Button
           asChild
-          className="ml-2 hidden h-9 rounded-[9px] px-4 sm:inline-flex"
+          className="ml-auto hidden h-9 rounded-[9px] px-4 sm:inline-flex"
         >
           {/* A browser can't tell an Intel Mac from Apple silicon, so this leads to the buttons for each build. */}
           <a href="#download">Download</a>
@@ -141,20 +124,18 @@ export const SiteHeader = () => {
             </div>
             <nav aria-label="Menu" className="grid gap-8 px-7 pt-4">
               <ul className="grid">
-                {[...NAV_LINKS, { href: REPO_URL, label: "GitHub" }].map(
-                  (link) => (
-                    <li key={link.href}>
-                      <SheetClose asChild>
-                        <a
-                          href={link.href}
-                          className="flex h-14 items-center border-b text-lg font-medium tracking-[-0.02em]"
-                        >
-                          {link.label}
-                        </a>
-                      </SheetClose>
-                    </li>
-                  )
-                )}
+                {NAV_LINKS.map((link) => (
+                  <li key={link.href}>
+                    <SheetClose asChild>
+                      <a
+                        href={link.href}
+                        className="flex h-14 items-center border-b text-lg font-medium tracking-[-0.02em]"
+                      >
+                        {link.label}
+                      </a>
+                    </SheetClose>
+                  </li>
+                ))}
               </ul>
               <DownloadButtons stacked />
             </nav>

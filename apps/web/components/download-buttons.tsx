@@ -1,7 +1,7 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
 
-import { DOWNLOADS, FIRST_OPEN, RELEASES_URL } from "@/lib/site";
+import { DOWNLOADS, FIRST_OPEN } from "@/lib/site";
 
 import { AppleGlyph, WindowsGlyph } from "./glyphs";
 
@@ -60,13 +60,7 @@ export const DownloadButtons = ({
         <a href={DOWNLOADS.macIntel} className={SMALL_LINK}>
           Intel Mac?
         </a>
-        <span aria-hidden="true" className="mx-2">
-          ·
-        </span>
       </span>
-      <a href={RELEASES_URL} className={SMALL_LINK}>
-        All releases
-      </a>
       <span className="mt-1 block">{FIRST_OPEN}</span>
     </p>
   </div>

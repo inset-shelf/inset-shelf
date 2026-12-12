@@ -3,17 +3,17 @@ title: Updates and versions
 description: The app checks for an update when it starts and every hour after. You choose whether to download and install it.
 ---
 
-Public releases of Inset Shelf have version numbers such as `v0.1.15`. The download links on this site fetch the release marked **Latest**. [GitHub releases](https://github.com/inset-shelf/inset-shelf/releases)
+Public releases of Inset Shelf have version numbers such as `v0.1.15`. The download links on this site fetch the latest stable release.
 
 ## How the app updates
 
-The app asks GitHub for the latest release when it starts, every hour while it runs, and whenever you choose **Check for Updates…**. Nothing is downloaded or installed until you choose to.
+The app checks for the latest release when it starts, every hour while it runs, and whenever you choose **Check for Updates…**. Nothing is downloaded or installed until you choose to.
 
 When the app finds a newer version at launch, a dialog offers **Update** or **Continue with Current Version**. When the hourly check finds one, the same dialog waits until you next open the shelf, so it never interrupts your work in another app. **Update** downloads the new version, asks about unsaved work, and restarts the app to install it.
 
 If you continue, the dialog sleeps: the next hourly check looks for the latest release again and asks once more the next time you open the shelf. You can also update from the menu bar icon's menu or the **Inset Shelf** menu:
 
-1. **Check for Updates…** asks GitHub for the latest release and tells you whether there is a newer one.
+1. **Check for Updates…** looks for the latest release and tells you whether there is a newer one.
 2. **Download Update to v…** appears when there is. Nothing is downloaded until you choose it.
 3. **Restart to Update to v…** appears once the download is done. The update installs only when you choose it; quitting the app does not install it.
 
@@ -24,11 +24,9 @@ The menu bar icon's menu always shows the running version.
 Inset Shelf has two update channels. Choose one under **Updates** in Settings.
 
 - **Stable** gets the tested releases. Most people should stay here.
-- **Nightly** gets a new build each day something in the app changed, so new features arrive first and may have bugs. Nightly builds are the releases marked **Pre-release** on GitHub. You also get every stable release.
+- **Nightly** gets a new build each day something in the app changed, so new features arrive first and may have bugs. You also get every stable release.
 
 Changing the channel checks for that channel's newest version right away. Going back from Nightly to Stable offers the latest stable version, which can be older than your nightly. You can't change the channel while a check or download is running.
-
-Each release page on GitHub lists what changed since the previous release.
 
 ## What's new
 
@@ -42,7 +40,7 @@ A new install shows no badge: **Getting started** covers everything there. With 
 
 ## Changelog
 
-The **Changelog** window lists the versions whose notes ship with the app, up to the one you have, newest first, with all their changes. Older versions are on [GitHub releases](https://github.com/inset-shelf/inset-shelf/releases). Open it with **All Releases** in the What's new list, or choose **Changelog** in one of these menus:
+The **Changelog** window lists the versions whose notes ship with the app, up to the one you have, newest first, with all their changes. Open it with **All Releases** in the What's new list, or choose **Changelog** in one of these menus:
 
 - **Help** on macOS.
 - The shelf's **⋯** menu on Windows.
@@ -58,4 +56,4 @@ The Mac releases use the same self-signed certificate so an update keeps your pe
 
 Only the installer (`.exe`) can update from the menu. The portable zip copies can't; to update one, download the new zip.
 
-The Windows build isn't signed yet. Until it is, the only integrity check on an update is the SHA-512 in GitHub's release feed. To check a download by hand, see [Check a download](/docs/install#check-a-download).
+The Windows build isn't signed yet. Until it is, the only integrity check on an update is the SHA-512 in the release feed. To check a download by hand, see [Check a download](/docs/install#check-a-download).

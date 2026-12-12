@@ -1,10 +1,10 @@
 "use client";
 
-import { Download01Icon, GithubIcon } from "@hugeicons/core-free-icons";
+import { Download01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { DropdownMenu } from "radix-ui";
 
-import { DOWNLOADS, REPO_URL } from "@/lib/site";
+import { DOWNLOADS } from "@/lib/site";
 
 const DOWNLOAD_CHOICES = [
   { label: "Apple silicon", url: DOWNLOADS.mac },
@@ -17,14 +17,6 @@ const ICON_BUTTON =
 
 export const DocsActions = () => (
   <div className="bg-fd-secondary/50 text-fd-muted-foreground flex w-fit items-center gap-0.5 self-start rounded-lg border p-0.5">
-    <a
-      href={REPO_URL}
-      aria-label="Inset Shelf on GitHub"
-      title="Inset Shelf on GitHub"
-      className={ICON_BUTTON}
-    >
-      <HugeiconsIcon icon={GithubIcon} size={18} aria-hidden="true" />
-    </a>
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
         <button

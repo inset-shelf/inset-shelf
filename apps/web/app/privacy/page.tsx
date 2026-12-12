@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { LegalPage } from "@/components/legal-page";
-import { CONTACT_EMAIL, RELEASES_URL } from "@/lib/site";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy · Inset Shelf",
@@ -119,11 +119,11 @@ const Privacy = () => (
       </li>
     </ul>
 
-    <h2>Downloads and links to GitHub</h2>
+    <h2>Downloads</h2>
     <p>
-      The download buttons and the links to the source code, releases and issues
-      go to GitHub (GitHub, Inc.). Once you follow one, GitHub processes your
-      request under the{" "}
+      Downloads and update checks are served by GitHub (GitHub, Inc.). A
+      download button first reaches this site, which forwards it to the file on
+      GitHub. From there, GitHub processes your request under the{" "}
       <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">
         GitHub Privacy Statement
       </a>
@@ -229,12 +229,12 @@ const Privacy = () => (
       <li>
         <strong>Updates.</strong> When the app starts, every hour while it runs,
         when you check for updates and when you change the update channel in
-        Settings: the app asks <a href={RELEASES_URL}>GitHub Releases</a> for
-        the latest release on your channel and downloads it from there only when
-        you choose to. That is a newer build, or, when you switch from Nightly
-        back to Stable, the latest stable build, which can be older. GitHub sees
-        the request, including your IP address. A copy run from a portable zip
-        doesn’t check.
+        Settings: the app asks GitHub (GitHub, Inc.), where the releases are
+        published, for the latest release on your channel and downloads it from
+        there only when you choose to. That is a newer build, or, when you
+        switch from Nightly back to Stable, the latest stable build, which can
+        be older. GitHub sees the request, including your IP address. A copy run
+        from a portable zip doesn’t check.
       </li>
       <li>
         <strong>Links you open.</strong> Opening an item’s page or a link in a

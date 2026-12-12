@@ -1,10 +1,4 @@
-import {
-  DOWNLOADS,
-  ISSUES_URL,
-  NAV_LINKS,
-  RELEASES_URL,
-  REPO_URL,
-} from "@/lib/site";
+import { DOWNLOADS, NAV_LINKS } from "@/lib/site";
 
 import { Logo } from "./logo";
 
@@ -16,14 +10,13 @@ const COLUMNS = [
       { href: DOWNLOADS.mac, label: "macOS, Apple silicon" },
       { href: DOWNLOADS.macIntel, label: "macOS, Intel" },
       { href: DOWNLOADS.windows, label: "Windows 11" },
-      { href: RELEASES_URL, label: "All releases" },
     ],
   },
   {
-    title: "Project",
+    title: "Help",
     links: [
-      { href: REPO_URL, label: "Source on GitHub" },
-      { href: ISSUES_URL, label: "Report an issue" },
+      { href: "/docs/install", label: "Install guide" },
+      { href: "/docs/feedback", label: "Send feedback" },
     ],
   },
   {
