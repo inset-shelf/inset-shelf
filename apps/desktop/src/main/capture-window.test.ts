@@ -37,6 +37,8 @@ const electronState = vi.hoisted(() => {
   const steps: string[] = [];
   const appHide = vi.fn<() => void>();
   const appShow = vi.fn<() => void>();
+  /** Inset is hidden when Quick Capture opens, as after the shelf hands the keyboard back. */
+  const appIsHidden = vi.fn<() => boolean>(() => true);
 
   class FakeWindow {
     readonly webContents = {
@@ -158,6 +160,12 @@ const electronState = vi.hoisted(() => {
       this.record.visible = true;
     }
 
+    showInactive(): void {
+      this.alive();
+      steps.push("showInactive");
+      this.record.visible = true;
+    }
+
     private alive(): void {
       if (this.record.destroyed) {
         throw new TypeError("Object has been destroyed");
@@ -167,6 +175,7 @@ const electronState = vi.hoisted(() => {
 
   return {
     appHide,
+    appIsHidden,
     appShow,
     cursor,
     FakeWindow,
@@ -180,6 +189,7 @@ const electronState = vi.hoisted(() => {
 vi.mock("electron", () => ({
   app: {
     hide: electronState.appHide,
+    isHidden: electronState.appIsHidden,
     isPackaged: true,
     show: electronState.appShow,
   },
@@ -582,9 +592,14 @@ describe(createCaptureWindow, () => {
     electronState.steps.length = 0;
     capture.focus();
 
+    const order =
+      process.platform === "darwin"
+        ? ["nudge", "showInactive", "show", "focus"]
+        : ["nudge", "show", "focus"];
+
     expect({ cameForward: electronState.steps, shown }).toStrictEqual({
-      cameForward: ["nudge", "show", "focus"],
-      shown: ["nudge", "show", "focus"],
+      cameForward: order,
+      shown: order,
     });
   });
 
