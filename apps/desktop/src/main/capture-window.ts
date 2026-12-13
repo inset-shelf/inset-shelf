@@ -12,6 +12,7 @@ import type { Rectangle, WebContents } from "electron";
 
 import { hideWindow } from "./hide-window";
 import { keepOnTop } from "./keep-on-top";
+import { ON_EVERY_SPACE, showOnThisSpace } from "./show-on-this-space";
 import { harden, secureWebPreferences } from "./window-security";
 
 const isMac = process.platform === "darwin";
@@ -90,11 +91,19 @@ export const createCaptureWindow = (options: {
 
   raise();
   keepOnTop(window, { raise, wanted: () => true });
-  window.setVisibleOnAllWorkspaces(true, {
-    skipTransformProcessType: true,
-    visibleOnFullScreen: true,
-  });
+  window.setVisibleOnAllWorkspaces(true, ON_EVERY_SPACE);
   harden(window.webContents, "capture");
+
+  const bringForward = (): void => {
+    showOnThisSpace(window, {
+      appHidden: () => isMac && app.isHidden(),
+      everySpace: true,
+      mac: isMac,
+      unhideApp: () => {
+        app.show();
+      },
+    });
+  };
 
   const hide = ({
     returnFocus = true,
@@ -171,13 +180,7 @@ export const createCaptureWindow = (options: {
       }
 
       options.nudge();
-
-      if (isMac) {
-        app.show();
-      }
-
-      window.show();
-      window.focus();
+      bringForward();
     },
     hide,
     isFocused: () =>
@@ -210,13 +213,7 @@ export const createCaptureWindow = (options: {
 
       window.setBounds(placed);
       options.nudge();
-
-      if (isMac) {
-        app.show();
-      }
-
-      window.show();
-      window.focus();
+      bringForward();
     },
     update: (view) => {
       if (current === null) {
