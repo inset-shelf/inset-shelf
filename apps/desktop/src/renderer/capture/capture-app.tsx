@@ -96,7 +96,7 @@ const Captured = ({
   source,
 }: {
   readonly editing: string | undefined;
-  /** The window it opened from is still being read for its page or file. */
+  /** The window it opened from is still being read: a placeholder holds its line until something is known. */
   readonly loading: boolean;
   readonly selection: {
     readonly text: string | null;
@@ -148,14 +148,7 @@ const Captured = ({
       )}
       {from === null && loading ? <SourceReading /> : null}
       {from === null ? null : (
-        <div
-          aria-busy={loading}
-          className={cn(
-            "flex min-w-0 items-center gap-1",
-            // Still being read: the line breathes quietly until its page or file is in, from when the wait is long enough to notice.
-            loading && "motion-safe:animate-pulse-late"
-          )}
-        >
+        <div className="flex min-w-0 items-center gap-1">
           {source.keep ? (
             <SourceLine context={from} />
           ) : (
