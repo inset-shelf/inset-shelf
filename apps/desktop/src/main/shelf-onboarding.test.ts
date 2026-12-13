@@ -696,8 +696,7 @@ describe(createShelfSetup, () => {
         ok: true,
       });
 
-      const shelf =
-        platform === "darwin" ? "Control+Alt+S" : "Control+Alt+Shift+X";
+      const shelf = platform === "darwin" ? "Control+Alt+S" : "Alt+Shift+K";
 
       expect([setup.view(), shortcuts()]).toMatchObject([
         { captureKeys: "DoubleAlt", ide: "jetbrains", shelfKeys: shelf },
@@ -719,7 +718,7 @@ describe(createShelfSetup, () => {
 
   it("keeps the keys as they were when the IDE's keys are taken, and says why", async () => {
     const { setup, shortcuts } = setUp("win32", {
-      shortcuts: { writeOnCapture: "Control+Alt+Shift+X" },
+      shortcuts: { writeOnCapture: "Alt+Shift+K" },
     });
 
     const result = await setup.chooseIde("jetbrains");
@@ -727,22 +726,22 @@ describe(createShelfSetup, () => {
     expect([result, setup.view().ide, shortcuts()]).toStrictEqual([
       {
         message:
-          "Ctrl+Shift+Alt+X is already used by Write a note on the last capture.",
+          "Shift+Alt+K is already used by Write a note on the last capture.",
         ok: false,
       },
       "jetbrains",
-      { writeOnCapture: "Control+Alt+Shift+X" },
+      { writeOnCapture: "Alt+Shift+K" },
     ]);
   });
 
   it("chooses the shelf's keys through Keyboard Shortcuts' save", async () => {
     const { changes, setup, shortcuts } = setUp("darwin");
 
-    await setup.chooseShelfKeys("Control+Alt+Shift+X");
+    await setup.chooseShelfKeys("Alt+Shift+K");
 
     expect([setup.view().shelfKeys, shortcuts(), changes()]).toStrictEqual([
-      "Control+Alt+Shift+X",
-      { toggleShelf: "Control+Alt+Shift+X" },
+      "Alt+Shift+K",
+      { toggleShelf: "Alt+Shift+K" },
       1,
     ]);
   });
@@ -772,7 +771,7 @@ describe(createShelfSetup, () => {
       1,
     ]);
 
-    changeShortcuts({ toggleShelf: "Control+Alt+Shift+X" });
+    changeShortcuts({ toggleShelf: "Alt+Shift+K" });
 
     expect(setup.view().practicedShelf).toBe(0);
 

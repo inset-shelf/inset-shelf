@@ -6,7 +6,7 @@ import { idePreset, presetChange } from "./setup-presets";
 describe(presetChange, () => {
   it.each([
     [true, "Control+Alt+S"],
-    [false, "Control+Alt+Shift+X"],
+    [false, "Alt+Shift+K"],
   ] as const)(
     "gives JetBrains users Double Alt and shelf keys IntelliJ leaves free (mac %s)",
     (mac, shelf) => {
@@ -23,7 +23,7 @@ describe(presetChange, () => {
     "keeps the defaults for %s, and stores no change for them",
     (ide) => {
       const change = presetChange(
-        { captureSelection: "DoubleAlt", toggleShelf: "Control+Alt+Shift+X" },
+        { captureSelection: "DoubleAlt", toggleShelf: "Alt+Shift+K" },
         ide,
         false
       );
@@ -43,14 +43,14 @@ describe(presetChange, () => {
 
   it("refuses, with why, when another shortcut already has the IDE's keys", () => {
     const change = presetChange(
-      { writeOnCapture: "Control+Alt+Shift+X" },
+      { writeOnCapture: "Alt+Shift+K" },
       "jetbrains",
       false
     );
 
     expect(change).toStrictEqual({
       message:
-        "Ctrl+Shift+Alt+X is already used by Write a note on the last capture.",
+        "Shift+Alt+K is already used by Write a note on the last capture.",
       ok: false,
     });
   });
