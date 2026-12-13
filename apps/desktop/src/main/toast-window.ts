@@ -34,6 +34,13 @@ const sizeOf = (view: PillBody): Size<"screen"> => {
     : size(260, 44);
 };
 
+/**
+ * How long after a notice is shown its window is looked at again. On macOS,
+ * Quick Capture hands the keyboard back by hiding Inset, and that hide takes
+ * the notice of a fast save with it once the system gets to it.
+ */
+export const RESHOW_CHECK_MS = 100;
+
 export interface ToastWindow {
   readonly webContents: WebContents;
   readonly load: () => Promise<void>;
@@ -61,6 +68,8 @@ const workAreaAt = (point: Point<"screen">): Rect<"screen"> => {
 export const createToastWindow = (options: {
   readonly preload: string;
   readonly url: string;
+  /** The system it runs on, when not this one. */
+  readonly platform?: NodeJS.Platform;
   /** A click on the pill: the shelf opens at the item it named. */
   readonly openShelf: (item: ItemId | null) => void;
   /** A click on the recall pill: the shelf opens beside the window the pill was shown for, filtered to its items. */
@@ -78,11 +87,14 @@ export const createToastWindow = (options: {
   let state: PillState = INITIAL_PILL;
   let current: PillView | null = null;
   let timer: NodeJS.Timeout | undefined;
+  let reshowCheck: NodeJS.Timeout | undefined;
   let closable = false;
   let listener: (view: PillView) => void = ignore;
   // An event raised while effects run steps after them.
   const queue: PillEvent[] = [];
   let stepping = false;
+
+  const isMac = (options.platform ?? process.platform) === "darwin";
 
   const window = new BrowserWindow({
     backgroundColor: "#00000000",
@@ -94,7 +106,7 @@ export const createToastWindow = (options: {
     show: false,
     skipTaskbar: true,
     transparent: true,
-    type: process.platform === "darwin" ? "panel" : undefined,
+    type: isMac ? "panel" : undefined,
     webPreferences: secureWebPreferences(options.preload),
     width: 260,
   });
@@ -165,13 +177,39 @@ export const createToastWindow = (options: {
     );
   };
 
+  /**
+   * Puts the notice numbered `seq` back on screen if the system hid its window
+   * while the pill still shows it. The page and the notice's timer are as they
+   * were, and Inset is not brought forward.
+   */
+  const reshowIfHidden = (seq: number): void => {
+    if (
+      !window.isDestroyed() &&
+      state.seq === seq &&
+      state.shown.kind === "notice" &&
+      !window.isVisible()
+    ) {
+      window.showInactive();
+    }
+  };
+
   const run = (effect: PillEffect): void => {
     switch (effect.type) {
       case "show": {
+        clearTimeout(reshowCheck);
+
         if (effect.at === "window") {
           showInWindow(effect.view, effect.window);
         } else {
           showBesidePointer(effect.view);
+        }
+
+        if (isMac && effect.view.kind === "notice") {
+          const { seq } = effect.view;
+
+          reshowCheck = setTimeout(() => {
+            reshowIfHidden(seq);
+          }, RESHOW_CHECK_MS);
         }
 
         break;
