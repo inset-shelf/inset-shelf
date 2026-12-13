@@ -231,6 +231,20 @@ export const frontWindow = async (
     readonly chatLookups?: boolean;
   } = {}
 ): Promise<FrontWindow> => {
+  const started = performance.now();
+
+  /** Development builds say what each read found and how long it took, to trace a source that never shows. */
+  const traced = (found: FrontWindow, why: string): FrontWindow => {
+    if (!app.isPackaged) {
+      console.info(
+        `[front-window] ${options.address === false ? "quick" : "full"} read, ${Math.round(performance.now() - started)} ms: ${why}`,
+        JSON.stringify({ context: found.context, id: found.id, own: found.own })
+      );
+    }
+
+    return found;
+  };
+
   try {
     const trusted =
       !isMac || systemPreferences.isTrustedAccessibilityClient(false);
@@ -243,15 +257,15 @@ export const frontWindow = async (
     });
 
     if (front === undefined) {
-      return NOTHING;
+      return traced(NOTHING, "no window in front");
     }
 
     if (front.owner.processId === process.pid) {
-      return OWN_FRONT;
+      return traced(OWN_FRONT, "Inset in front");
     }
 
     if (isWindowsShell(front.title, front.owner.path)) {
-      return NOTHING;
+      return traced(NOTHING, "the Windows shell");
     }
 
     const { height, width, x, y } = toDip(front.bounds);
@@ -297,13 +311,16 @@ export const frontWindow = async (
       })
     );
 
-    return {
-      bounds: onDisplay ? bounds : null,
-      context,
-      id: front.id,
-      own: false,
-    };
-  } catch {
-    return NOTHING;
+    return traced(
+      {
+        bounds: onDisplay ? bounds : null,
+        context,
+        id: front.id,
+        own: false,
+      },
+      `${front.owner.name} (pid ${front.owner.processId})`
+    );
+  } catch (error) {
+    return traced(NOTHING, `failed: ${String(error)}`);
   }
 };
