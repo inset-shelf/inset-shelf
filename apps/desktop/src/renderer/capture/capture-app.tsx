@@ -350,7 +350,11 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         api.attachFiles({ draft: draft(), seq: view.seq });
       },
       description: () => {
-        addField("description");
+        if (selectionVisible) {
+          fieldRef.current?.focus();
+        } else {
+          addField("description");
+        }
       },
       due: () => {
         addField("due");
@@ -583,6 +587,13 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
               kept: keepSelection,
               text: view.selection?.text ?? null,
               toggle: () => {
+                if (
+                  !keepSelection &&
+                  fields.fieldProps.description?.trim() === ""
+                ) {
+                  fields.fieldProps.onDescriptionChange(null);
+                }
+
                 setKeepSelection((kept) => !kept);
               },
             }}
@@ -593,6 +604,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
         // No "+": the row on Save's line adds all it would.
         footerStart={
           <DetailButtons
+            noteIsDescription={selectionVisible}
             onAdd={addField}
             onAttach={() => {
               api.attachFiles({ draft: draft(), seq: view.seq });
