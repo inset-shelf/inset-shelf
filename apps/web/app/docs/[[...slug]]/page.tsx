@@ -8,6 +8,7 @@ import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { FeedbackButton } from "@/components/docs/feedback-button";
 import { source } from "@/lib/source";
 
 interface Props {
@@ -32,6 +33,7 @@ const Page = async ({ params }: Props) => {
         <Body
           components={{
             ...defaultMdxComponents,
+            FeedbackButton,
             a: createRelativeLink(source, page),
           }}
         />
