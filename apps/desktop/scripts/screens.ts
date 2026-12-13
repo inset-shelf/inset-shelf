@@ -25792,18 +25792,6 @@ const SCENES: readonly Scene[] = [
     page: "capture",
   },
   {
-    // Opened before the window it came from was read in full: the app and title so far, breathing quietly until the page is in.
-    data: {
-      view: {
-        ...captureView(),
-        source: SHOT_SOURCE,
-        sourceLoading: true,
-      },
-    },
-    name: "capture-source-loading",
-    page: "capture",
-  },
-  {
     // Opened with nothing read yet: a quiet placeholder where the source line comes.
     check: async (page) =>
       (await page.getByRole("status").count()) === 1
