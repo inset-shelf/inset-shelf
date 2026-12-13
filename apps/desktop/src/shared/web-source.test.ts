@@ -357,29 +357,28 @@ describe(desktopLink, () => {
     expect(isAppLink(link)).toBeTruthy();
   });
 
-  it("opens a Claude Code project thread in the Claude app", () => {
+  it("opens a Claude Code project in the Claude app, and its threads in the browser", () => {
     const project = "chan_01HbF1q7uj688TA3MLPeKxSy";
     const thread = "cmsg_01HbF1q7uj688TA3MLPeKxSyLWp4ZJjKxRfBoncY7oxjzr";
-    const link = `claude://claude.ai/epitaxy/project/${project}?thread=${thread}`;
+    const link = `claude://claude.ai/epitaxy/project/${project}`;
 
     expect(
       [
-        `https://claude.ai/epitaxy/project/${project}?thread=${thread}`,
-        `https://claude.ai/code/project/${project}?thread=${thread}`,
-        `https://claude.ai/epitaxy/project/${project}?tab=files&thread=${thread}`,
+        `https://claude.ai/epitaxy/project/${project}`,
+        `https://claude.ai/code/project/${project}/`,
       ].map((url) => desktopLink("Claude", url))
-    ).toStrictEqual(Array.from({ length: 3 }, () => link));
-    expect(
-      desktopLink("Claude", `https://claude.ai/epitaxy/project/${project}`)
-    ).toBe(`claude://claude.ai/epitaxy/project/${project}`);
+    ).toStrictEqual([link, link]);
     expect(isAppLink(link)).toBeTruthy();
     expect(
       [
-        `https://claude.ai/epitaxy/project/${project}?thread=x`,
-        `https://claude.ai/epitaxy/project/chan_?thread=${thread}`,
-        `https://evil.example/epitaxy/project/${project}?thread=${thread}`,
+        // The app opens the project but drops the thread, so a thread is no app link.
+        `https://claude.ai/epitaxy/project/${project}?thread=${thread}`,
+        `https://claude.ai/code/project/${project}?thread=${thread}`,
+        `https://claude.ai/epitaxy/project/chan_`,
+        `https://evil.example/epitaxy/project/${project}`,
       ].map((url) => desktopLink("Claude", url))
-    ).toStrictEqual([null, null, null]);
+    ).toStrictEqual([null, null, null, null]);
+    expect(isAppLink(`${link}?thread=${thread}`)).toBeFalsy();
     expect(
       desktopLink("Zen", `https://claude.ai/epitaxy/project/${project}`)
     ).toBeNull();
