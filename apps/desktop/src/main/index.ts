@@ -2444,7 +2444,7 @@ const start = async (): Promise<void> => {
     let frontId = openedOn;
 
     if (early !== undefined) {
-      const quick = await settleWithin(early, SOURCE_READ_MS, delay);
+      const quick = await settleWithin(early, LATE_SOURCE_MS, delay);
       const capture = pendingCapture;
 
       if (capture?.seq !== seq || capture.sourceLoading !== true) {

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { CODE_EDITORS, codeEditor, codePlace } from "@shared/code-editors";
 import { rect, workAreaOf } from "@shared/geometry";
@@ -19,8 +20,10 @@ import { gatedLookups } from "./chat-lookups";
 import type { ChatLookups } from "./chat-lookups";
 import { chatGptThreadLink } from "./codex-threads";
 import { E2E_EDITORS } from "./e2e-log";
+import { readFrontApp } from "./front-app";
 import { NO_WINDOW, readFocusedWindow } from "./page-address";
 import type { FocusedWindow, WebArea } from "./page-address";
+import { errorMessage } from "./save-error";
 import { t3ThreadTitle } from "./t3-threads";
 import { isTaskbarWindow } from "./taskbar-window";
 import type { FrontKind } from "./tray-menu";
@@ -202,6 +205,101 @@ const shownBy = async (
     : { ...read, areas: [...read.areas, { title: "", url: copied }] };
 };
 
+/**
+ * How long get-windows may take before the app in front is read another way. It answers in tens
+ * of milliseconds, yet was seen to hang for half a minute and then fail with a Claude window in front.
+ */
+const GET_WINDOWS_MS = 500;
+
+/** The window in front as get-windows has it, or as much of it as the app in front gives. */
+interface Front {
+  readonly bounds: Rectangle | null;
+  readonly id: number | null;
+  readonly owner: {
+    readonly name: string;
+    readonly path: string;
+    readonly processId: number;
+  };
+  readonly title: string;
+  readonly url?: string;
+}
+
+/** A window's bounds in DIP, as the shelf is placed. */
+const screenRect = (bounds: Rectangle | null): Rect<"screen"> | null => {
+  if (bounds === null) {
+    return null;
+  }
+
+  const { height, width, x, y } = toDip(bounds);
+
+  return rect<"screen">(x, y, width, height);
+};
+
+const isOnDisplay = (bounds: Rect<"screen">): boolean =>
+  workAreaOf(
+    bounds,
+    screen.getAllDisplays().map(({ workArea }) => workArea)
+  ) !== null;
+
+/** get-windows' window, with the page address only a macOS browser's has. */
+const asFront = (
+  window: Awaited<ReturnType<typeof activeWindow>>
+): Front | undefined =>
+  window === undefined
+    ? undefined
+    : { ...window, url: "url" in window ? window.url : undefined };
+
+/**
+ * get-windows' answer, or, when it fails or is slow, the app in front with its window's title
+ * (no bounds or id: the shelf then docks where it last did). macOS.
+ */
+const listedOrFrontApp = async (
+  listed: ReturnType<typeof activeWindow>,
+  notes: string[]
+): Promise<Front | undefined> => {
+  const late = Symbol("late");
+
+  const answer = await Promise.race([
+    (async () => {
+      try {
+        return { window: await listed };
+      } catch (error) {
+        notes.push(`get-windows failed: ${errorMessage(error)}`);
+
+        return null;
+      }
+    })(),
+    sleep(GET_WINDOWS_MS, late, { ref: false }),
+  ]);
+
+  if (answer !== late && answer !== null) {
+    const { window } = answer;
+
+    return asFront(window);
+  }
+
+  if (answer === late) {
+    notes.push(`get-windows took over ${GET_WINDOWS_MS} ms`);
+  }
+
+  const inFront = await readFrontApp();
+
+  if (inFront === null) {
+    notes.push("the app in front couldn't be read either");
+
+    return undefined;
+  }
+
+  notes.push("read from the app in front");
+
+  return {
+    bounds: null,
+    id: null,
+    owner: { name: inFront.name, path: inFront.path, processId: inFront.pid },
+    title: inFront.title,
+  };
+};
+
 /** The editors main knows: the registry, and the desktop test's stand-in under its log. */
 export const EDITORS = [...CODE_EDITORS, ...E2E_EDITORS];
 
@@ -232,12 +330,14 @@ export const frontWindow = async (
   } = {}
 ): Promise<FrontWindow> => {
   const started = performance.now();
+  /** What went wrong on the way, for the trace. */
+  const notes: string[] = [];
 
   /** Development builds say what each read found and how long it took, to trace a source that never shows. */
   const traced = (found: FrontWindow, why: string): FrontWindow => {
     if (!app.isPackaged) {
       console.info(
-        `[front-window] ${options.address === false ? "quick" : "full"} read, ${Math.round(performance.now() - started)} ms: ${why}`,
+        `[front-window] ${options.address === false ? "quick" : "full"} read, ${Math.round(performance.now() - started)} ms: ${[why, ...notes].join("; ")}`,
         JSON.stringify({ context: found.context, id: found.id, own: found.own })
       );
     }
@@ -249,12 +349,16 @@ export const frontWindow = async (
     const trusted =
       !isMac || systemPreferences.isTrustedAccessibilityClient(false);
 
-    const front = await activeWindow({
+    const listed = activeWindow({
       accessibilityPermission: trusted && options.address !== false,
       screenRecordingPermission:
         !isMac ||
         systemPreferences.getMediaAccessStatus("screen") === "granted",
     });
+
+    const front = isMac
+      ? await listedOrFrontApp(listed, notes)
+      : asFront(await listed);
 
     if (front === undefined) {
       return traced(NOTHING, "no window in front");
@@ -268,14 +372,8 @@ export const frontWindow = async (
       return traced(NOTHING, "the Windows shell");
     }
 
-    const { height, width, x, y } = toDip(front.bounds);
-    const bounds = rect<"screen">(x, y, width, height);
-
-    const onDisplay =
-      workAreaOf(
-        bounds,
-        screen.getAllDisplays().map(({ workArea }) => workArea)
-      ) !== null;
+    const bounds = screenRect(front.bounds);
+    const onDisplay = bounds !== null && isOnDisplay(bounds);
 
     const owner = orNull(front.owner.name);
 
@@ -300,7 +398,7 @@ export const frontWindow = async (
         app: owner,
         code: codePlace(codeEditor(owner, EDITORS), document, title, owner),
         title,
-        url: "url" in front ? pageUrl(front.url) : null,
+        url: front.url === undefined ? null : pageUrl(front.url),
       },
       shown?.areas ?? null,
       gatedLookups(options.chatLookups === true, {
