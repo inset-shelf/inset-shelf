@@ -269,6 +269,7 @@ import {
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
+import { settleWithin } from "./settle-within";
 import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
@@ -360,6 +361,21 @@ const feedbackContext = (channel: UpdateChannel) => ({
 /** A picture dragged out of Quick Capture and dropped on the shelf: Save puts it there, with its note. */
 const PICTURE_IN_CAPTURE =
   "That picture waits in Quick Capture. Save the note to add it with its words.";
+
+/**
+ * How long the shelf's shortcut waits for the full read of the window in front before it uses the
+ * quick one. An app slow to answer (a busy browser asked for its address) held the shelf for many
+ * seconds.
+ */
+const SHELF_FRONT_READ_MS = 800;
+
+/** No read in time: the shelf opens beside the window it was last docked to. */
+const OWN_FRONT = {
+  bounds: null,
+  context: null,
+  id: null,
+  own: true,
+} as const;
 
 /** How long a screenshot that opens Quick Capture waits to read where it was taken: the app it came from is in front until then. */
 const SOURCE_READ_MS = 800;
@@ -1102,9 +1118,20 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    const front = await frontWindow({
-      chatLookups: settings.current().chatLookups,
-    });
+    // The full read can wait on the app in front, as a browser asked for its page's address; the
+    // shelf doesn't wait past a moment for it, and docks by the quick read (no address) instead.
+    const front =
+      (await settleWithin(
+        frontWindow({ chatLookups: settings.current().chatLookups }),
+        SHELF_FRONT_READ_MS,
+        delay
+      )) ??
+      (await settleWithin(
+        frontWindow({ address: false }),
+        SHELF_FRONT_READ_MS,
+        delay
+      )) ??
+      OWN_FRONT;
 
     shelfHere.opened(front.own ? null : front.context);
     emitShelfView();
