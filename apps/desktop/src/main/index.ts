@@ -203,7 +203,13 @@ import {
 import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
 import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
-import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
+import {
+  EDITORS,
+  frontKind,
+  frontWindow,
+  frontWindowId,
+  OWN_FRONT,
+} from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
@@ -368,14 +374,6 @@ const PICTURE_IN_CAPTURE =
  * seconds.
  */
 const SHELF_FRONT_READ_MS = 800;
-
-/** No read in time: the shelf opens beside the window it was last docked to. */
-const OWN_FRONT = {
-  bounds: null,
-  context: null,
-  id: null,
-  own: true,
-} as const;
 
 /** How long a screenshot that opens Quick Capture waits to read where it was taken: the app it came from is in front until then. */
 const SOURCE_READ_MS = 800;
@@ -1131,6 +1129,7 @@ const start = async (): Promise<void> => {
         SHELF_FRONT_READ_MS,
         delay
       )) ??
+      // No read in time: the shelf opens beside the window it was last docked to.
       OWN_FRONT;
 
     shelfHere.opened(front.own ? null : front.context);
@@ -3345,9 +3344,16 @@ const start = async (): Promise<void> => {
 
       /** The window in front, kept as the note's source with or without a selection. */
       const origin = async (): Promise<CaptureOrigin> => {
-        const read = await front;
+        // Quick Capture doesn't wait on an app slow to answer (a browser asked for its address): past a moment the quick read, without the address, names the source.
+        const read =
+          (await settleWithin(front, SOURCE_READ_MS, delay)) ??
+          (await settleWithin(
+            frontWindow({ address: false }),
+            SOURCE_READ_MS,
+            delay
+          ));
 
-        return { frontId: read.id, source: read.context };
+        return { frontId: read?.id ?? null, source: read?.context ?? null };
       };
 
       const problem = selectionProblem(result);

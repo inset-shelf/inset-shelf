@@ -58,7 +58,8 @@ const NOTHING: FrontWindow = {
   own: false,
 };
 
-const OWN: FrontWindow = { ...NOTHING, own: true };
+/** One of Inset's own windows is in front: the shelf opens beside the window it was last docked to. */
+export const OWN_FRONT: FrontWindow = { ...NOTHING, own: true };
 
 const isMac = process.platform === "darwin";
 
@@ -246,7 +247,7 @@ export const frontWindow = async (
     }
 
     if (front.owner.processId === process.pid) {
-      return OWN;
+      return OWN_FRONT;
     }
 
     if (isWindowsShell(front.title, front.owner.path)) {
