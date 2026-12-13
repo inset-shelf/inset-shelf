@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -216,11 +217,20 @@ const shownBy = async (
 const GET_WINDOWS_MS = 500;
 
 /**
- * The same for the full read, which may wait on a busy browser's Apple Event for its address, so
- * it gets longer. Its fallback reads the page too (the accessibility tree), so a window where
- * get-windows hangs (Claude) still gets its address within a few seconds.
+ * The same for the full read, which may wait on a busy browser's Apple Event for its address: a
+ * slow answer is not a hang, and its window id and address fill in late.
  */
-const GET_WINDOWS_FULL_MS = 2000;
+const GET_WINDOWS_FULL_MS = 10_000;
+
+/**
+ * How long a full read still waits once a quick read found get-windows hung (with a Claude window
+ * in front it hangs whole, not just on the address). Its fallback reads the page through the
+ * accessibility tree when asked to, so that window still gets its address within a few seconds.
+ */
+const GET_WINDOWS_HUNG_MS = 1500;
+
+/** Tells full reads waiting on get-windows that a quick read found it hung. */
+const hangs = new EventTarget();
 
 /** The window in front as get-windows has it, or as much of it as the app in front gives. */
 interface Front {
@@ -270,7 +280,8 @@ const listedOrFrontApp = async (
   notes: string[]
 ): Promise<Front | undefined> => {
   const late = Symbol("late");
-  const ms = address === false ? GET_WINDOWS_MS : GET_WINDOWS_FULL_MS;
+  const quick = address === false;
+  const done = new AbortController();
 
   const answer = await Promise.race([
     (async () => {
@@ -282,8 +293,25 @@ const listedOrFrontApp = async (
         return null;
       }
     })(),
-    sleep(ms, late, { ref: false }),
+    sleep(quick ? GET_WINDOWS_MS : GET_WINDOWS_FULL_MS, late, {
+      ref: false,
+      signal: done.signal,
+    }).catch(() => null),
+    ...(quick
+      ? []
+      : [
+          (async (): Promise<typeof late> => {
+            await once(hangs, "hung", { signal: done.signal });
+
+            return await sleep(GET_WINDOWS_HUNG_MS, late, {
+              ref: false,
+              signal: done.signal,
+            });
+          })().catch(() => null),
+        ]),
   ]);
+
+  done.abort();
 
   if (answer !== late && answer !== null) {
     const { window } = answer;
@@ -292,7 +320,11 @@ const listedOrFrontApp = async (
   }
 
   if (answer === late) {
-    notes.push(`get-windows took over ${ms} ms`);
+    notes.push("get-windows hung");
+
+    if (quick) {
+      hangs.dispatchEvent(new Event("hung"));
+    }
   }
 
   const inFront = await readFrontApp();
