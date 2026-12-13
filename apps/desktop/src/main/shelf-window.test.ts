@@ -367,15 +367,36 @@ describe("the shelf as a normal window (#103)", () => {
   });
 
   it("closes when the user leaves its Space, and only while it is open", () => {
+    vi.useFakeTimers();
     const { events, shelf } = normalShelf();
 
     shelf.leaveSpace();
     shelf.show(null);
+    vi.runAllTimers();
+    vi.useRealTimers();
     shelf.leaveSpace();
     const left = shelf.isVisible();
     shelf.leaveSpace();
 
     expect({ events, left }).toStrictEqual({
+      events: ["opened", "hidden"],
+      left: false,
+    });
+  });
+
+  it("on macOS stays open through the Space change its own opening causes, then closes on the next", () => {
+    vi.useFakeTimers();
+    const { events, shelf } = normalShelf();
+
+    shelf.show(null);
+    shelf.leaveSpace();
+    const arriving = shelf.isVisible();
+    vi.runAllTimers();
+    vi.useRealTimers();
+    shelf.leaveSpace();
+
+    expect({ arriving, events, left: shelf.isVisible() }).toStrictEqual({
+      arriving: process.platform === "darwin",
       events: ["opened", "hidden"],
       left: false,
     });

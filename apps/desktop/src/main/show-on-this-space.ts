@@ -23,18 +23,26 @@ export const ON_EVERY_SPACE = {
  * joins every Space and is put on screen here without activating; then a hidden Inset is unhidden,
  * which finds one of its windows on this Space and stays; then the window takes the keys.
  *
- * With `everySpace` false (the shelf), the window then leaves the other Spaces again and stays on
- * this one, so the next time it opens it moves to wherever the user is then.
+ * A one-Space window (the shelf) leaves the other Spaces again once macOS has put it on this one,
+ * through `later`. Leaving them at once, in the same turn as the show, lets macOS keep the window on
+ * the Space it was on before and switch the user there as Inset activates.
  */
+export type Spaces =
+  /** Stays on every Space (Quick Capture). */
+  | { readonly everySpace: true }
+  /** Stays on the Space it opened on (the shelf); `later` runs the step that leaves the others, once the window is here. */
+  | {
+      readonly everySpace: false;
+      readonly later: (leaveOtherSpaces: () => void) => void;
+    };
+
 export const showOnThisSpace = (
   window: SpaceWindow,
-  options: {
+  options: Spaces & {
     readonly mac: boolean;
     /** Whether Inset is hidden (macOS), so its windows can't show until it is unhidden. */
     readonly appHidden: () => boolean;
     readonly unhideApp: () => void;
-    /** Stays on every Space (Quick Capture), or only on the one it was opened on (the shelf). */
-    readonly everySpace: boolean;
   }
 ): void => {
   if (options.mac) {
@@ -50,6 +58,8 @@ export const showOnThisSpace = (
   window.focus();
 
   if (options.mac && !options.everySpace) {
-    window.setVisibleOnAllWorkspaces(false, ON_EVERY_SPACE);
+    options.later(() => {
+      window.setVisibleOnAllWorkspaces(false, ON_EVERY_SPACE);
+    });
   }
 };

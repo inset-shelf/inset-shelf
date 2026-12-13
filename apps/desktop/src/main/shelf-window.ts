@@ -89,6 +89,13 @@ export interface ShelfWindowOptions {
 
 const ignore = (): void => undefined;
 
+/**
+ * How long an opened shelf stays on every Space before it keeps to the one it opened on. Long enough
+ * for macOS to have it on screen there, so leaving the other Spaces doesn't send it, and the user,
+ * back to where it was. Meanwhile a Space change doesn't close it: it is the one the opening caused.
+ */
+const SETTLE_ON_SPACE_MS = 300;
+
 const toRect = (bounds: Rectangle): Rect<"screen"> =>
   rect(bounds.x, bounds.y, bounds.width, bounds.height);
 
@@ -119,6 +126,8 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let floating = false;
   // While the quit prompt shows, the shelf floats above the drawing window.
   let prompting = false;
+  // Set while a shelf just opened is still on every Space, before it settles on the one the user is on.
+  let arriving: ReturnType<typeof setTimeout> | null = null;
   // show() restores a minimized shelf itself, and says it is shown once.
   let showing = false;
   let onShown: (bounds: Rectangle, how: ShownHow) => void = ignore;
@@ -303,7 +312,8 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     },
     hide,
     leaveSpace: () => {
-      if (window.isDestroyed() || !shown()) {
+      // A Space change while the shelf is still arriving is the one opening it caused, not the user leaving.
+      if (arriving !== null || window.isDestroyed() || !shown()) {
         return;
       }
 
@@ -375,6 +385,19 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       showOnThisSpace(window, {
         appHidden: () => isMac && app.isHidden(),
         everySpace: false,
+        later: (leaveOtherSpaces) => {
+          if (arriving !== null) {
+            clearTimeout(arriving);
+          }
+
+          arriving = setTimeout(() => {
+            arriving = null;
+
+            if (!window.isDestroyed()) {
+              leaveOtherSpaces();
+            }
+          }, SETTLE_ON_SPACE_MS);
+        },
         mac: isMac,
         unhideApp: () => {
           app.show();

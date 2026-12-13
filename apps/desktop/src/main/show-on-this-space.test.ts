@@ -65,26 +65,40 @@ describe(showOnThisSpace, () => {
     ]);
   });
 
-  it("on macOS keeps a one-Space window (the shelf) on this Space once it is shown, still over full-screen apps", () => {
+  it("on macOS keeps a one-Space window (the shelf) on this Space only later, once it is here, still over full-screen apps", () => {
     const steps: string[] = [];
+    const pending: (() => void)[] = [];
 
     showOnThisSpace(fakeWindow(steps), {
       appHidden: () => true,
       everySpace: false,
+      later: (leaveOtherSpaces) => {
+        steps.push("later");
+        pending.push(leaveOtherSpaces);
+      },
       mac: true,
       unhideApp: () => {
         steps.push("unhideApp");
       },
     });
 
-    expect(steps).toStrictEqual([
-      "everySpace:true:true",
-      "showInactive",
-      "unhideApp",
-      "show",
-      "focus",
-      "everySpace:false:true",
-    ]);
+    const shown = [...steps];
+
+    for (const run of pending) {
+      run();
+    }
+
+    expect({ settled: steps.slice(shown.length), shown }).toStrictEqual({
+      settled: ["everySpace:false:true"],
+      shown: [
+        "everySpace:true:true",
+        "showInactive",
+        "unhideApp",
+        "show",
+        "focus",
+        "later",
+      ],
+    });
   });
 
   it("on Windows only shows and focuses, as before", () => {
@@ -93,6 +107,9 @@ describe(showOnThisSpace, () => {
     showOnThisSpace(fakeWindow(steps), {
       appHidden: () => true,
       everySpace: false,
+      later: () => {
+        steps.push("later");
+      },
       mac: false,
       unhideApp: () => {
         steps.push("unhideApp");
