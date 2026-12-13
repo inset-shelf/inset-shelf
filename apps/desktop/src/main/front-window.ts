@@ -33,10 +33,14 @@ import { documentPath } from "./window-origin";
 export const frontWindowId = async (): Promise<number | null> => {
   try {
     // Neither permission is needed for the id, and asking for neither keeps the call quick.
-    const front = await activeWindow({
-      accessibilityPermission: false,
-      screenRecordingPermission: false,
-    });
+    const front = await Promise.race([
+      activeWindow({
+        accessibilityPermission: false,
+        screenRecordingPermission: false,
+      }),
+      // get-windows was seen to hang for half a minute: an id not read in time is one that can't be.
+      sleep(GET_WINDOWS_MS, undefined, { ref: false }),
+    ]);
 
     return front?.id ?? null;
   } catch {
@@ -211,6 +215,12 @@ const shownBy = async (
  */
 const GET_WINDOWS_MS = 500;
 
+/**
+ * The same for the full read, which may wait on a busy browser's Apple Event for its address: its
+ * callers wait on it themselves, so only a hang falls back, and the page address still comes in.
+ */
+const GET_WINDOWS_FULL_MS = 10_000;
+
 /** The window in front as get-windows has it, or as much of it as the app in front gives. */
 interface Front {
   readonly bounds: Rectangle | null;
@@ -255,9 +265,11 @@ const asFront = (
  */
 const listedOrFrontApp = async (
   listed: ReturnType<typeof activeWindow>,
+  address: boolean | undefined,
   notes: string[]
 ): Promise<Front | undefined> => {
   const late = Symbol("late");
+  const ms = address === false ? GET_WINDOWS_MS : GET_WINDOWS_FULL_MS;
 
   const answer = await Promise.race([
     (async () => {
@@ -269,7 +281,7 @@ const listedOrFrontApp = async (
         return null;
       }
     })(),
-    sleep(GET_WINDOWS_MS, late, { ref: false }),
+    sleep(ms, late, { ref: false }),
   ]);
 
   if (answer !== late && answer !== null) {
@@ -279,7 +291,7 @@ const listedOrFrontApp = async (
   }
 
   if (answer === late) {
-    notes.push(`get-windows took over ${GET_WINDOWS_MS} ms`);
+    notes.push(`get-windows took over ${ms} ms`);
   }
 
   const inFront = await readFrontApp();
@@ -357,7 +369,7 @@ export const frontWindow = async (
     });
 
     const front = isMac
-      ? await listedOrFrontApp(listed, notes)
+      ? await listedOrFrontApp(listed, options.address, notes)
       : asFront(await listed);
 
     if (front === undefined) {
