@@ -1419,18 +1419,17 @@ const start = async (): Promise<void> => {
     );
   };
 
+  const savedTo = (sectionId?: SectionId): string =>
+    `Saved to ${sectionNameFor(sectionId)}`;
+
   /**
-   * Says where something was saved while the shelf is hidden, once the disk
-   * holds it; says why not when it doesn't. A click on it opens the shelf at
-   * that item.
+   * Says what was saved, in `title`'s words, once the disk holds it; says why
+   * not when it doesn't. A click on it opens the shelf at that item.
    */
-  const noticeSaved = (
-    sectionId: SectionId | undefined,
-    item: ItemId | null
-  ): void => {
+  const noticeSaved = (item: ItemId | null, title: string): void => {
     const saved = savedNotice({
       item,
-      title: `Saved to ${sectionNameFor(sectionId)}`,
+      title,
       written: withinWait(
         controller.persisted(controller.snapshot().rev),
         setTimer
@@ -2374,7 +2373,7 @@ const start = async (): Promise<void> => {
       : {
           ...view,
           activeSectionId: edited.sectionId,
-          editing: `Saved to ${sectionNameFor(edited.sectionId)}`,
+          editing: savedTo(edited.sectionId),
         };
   };
 
@@ -2845,7 +2844,7 @@ const start = async (): Promise<void> => {
     if (shelfWasVisible) {
       controller.focus(saved);
     } else {
-      noticeSaved(undefined, saved);
+      noticeSaved(saved, savedTo());
     }
 
     return { ok: true };
@@ -3242,7 +3241,7 @@ const start = async (): Promise<void> => {
         item: id,
         ms: RECEIPT_MS,
         receipt: token,
-        title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
+        title: savedTo(controller.item(id)?.sectionId),
         tone: "done",
         type: "notified",
       } as const;
@@ -5739,39 +5738,15 @@ const start = async (): Promise<void> => {
   });
 
   /**
-   * The saved notice for a selection Quick Capture kept, once the disk holds
-   * it; it says why not when the disk doesn't hold it.
+   * Quick Capture's Save: an open shelf shows the item, and the notice says
+   * what was saved whether the shelf is open or not.
    */
-  const noticeCaptured = (id: ItemId, title: string): void => {
-    void (async () => {
-      const written = await withinWait(
-        controller.persisted(controller.snapshot().rev),
-        setTimer
-      );
-
-      if (!written.ok) {
-        toast.send({
-          title: written.message,
-          tone: "failed",
-          type: "notified",
-        });
-
-        return;
-      }
-
-      toast.send({ item: id, title, tone: "done", type: "notified" });
-    })();
-  };
-
-  /** The shelf shows what was just added, or a notice names where it went. */
-  const showAdded = (id: ItemId | null, sectionId: SectionId): void => {
-    if (shelf.isVisible()) {
-      if (id !== null) {
-        controller.focus(id);
-      }
-    } else {
-      noticeSaved(sectionId, id);
+  const confirmCapture = (id: ItemId | null, title: string): void => {
+    if (id !== null && shelf.isVisible()) {
+      controller.focus(id);
     }
+
+    noticeSaved(id, title);
   };
 
   /** The windows linked in Quick Capture, at the end of the new item's list. */
@@ -5841,7 +5816,7 @@ const start = async (): Promise<void> => {
 
     attachLinked(id, linked);
     attachWaitingFiles(id, filePaths);
-    showAdded(id, sectionId);
+    confirmCapture(id, savedTo(sectionId));
 
     return { ok: true };
   };
@@ -5987,11 +5962,7 @@ const start = async (): Promise<void> => {
       controller.apply({ attachments: attached, id, type: "attach" });
     }
 
-    if (shelf.isVisible()) {
-      controller.focus(id);
-    } else {
-      noticeCaptured(id, "Added to the saved item");
-    }
+    confirmCapture(id, "Added to the saved item");
 
     return { ok: true };
   };
@@ -6083,13 +6054,7 @@ const start = async (): Promise<void> => {
         });
       }
 
-      if (shelf.isVisible()) {
-        if (id !== null) {
-          controller.focus(id);
-        }
-      } else if (id !== null) {
-        noticeCaptured(id, `Saved to ${sectionNameFor(sectionId)}`);
-      }
+      confirmCapture(id, savedTo(sectionId));
 
       return { ok: true };
     }
