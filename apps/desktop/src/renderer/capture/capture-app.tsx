@@ -72,7 +72,10 @@ const placeholderFor = (
 
 /** Where the capture came from, while it is still being read: a quiet placeholder the source line takes over. */
 const SourceReading = () => (
-  <output aria-busy className="flex min-w-0 items-center gap-1 text-xs">
+  <output
+    aria-busy
+    className="animate-appear-late flex min-w-0 items-center gap-1 text-xs"
+  >
     <span className="sr-only">Reading where this came from…</span>
     <span className="bg-muted size-3 shrink-0 rounded-sm motion-safe:animate-pulse" />
     <span className="bg-muted h-2.5 w-28 rounded-sm motion-safe:animate-pulse" />
@@ -149,8 +152,8 @@ const Captured = ({
           aria-busy={loading}
           className={cn(
             "flex min-w-0 items-center gap-1",
-            // Still being read: the line breathes quietly until its page or file is in.
-            loading && "motion-safe:animate-pulse"
+            // Still being read: the line breathes quietly until its page or file is in, from when the wait is long enough to notice.
+            loading && "motion-safe:animate-pulse-late"
           )}
         >
           {source.keep ? (

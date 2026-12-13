@@ -5,6 +5,23 @@
   --font-sans: "Inter Variable", sans-serif;
   /* A granted permission in the onboarding (src/renderer/onboarding/): Allowed, and Try it's success. */
   --color-granted: var(--granted);
+  /* A "still reading" mark that shows only when the wait is long enough to notice: a quick read never flashes it. */
+  --animate-appear-late: appear-late 200ms ease-out 400ms both;
+  /* Tailwind's pulse, from the same moment on. */
+  --animate-pulse-late: pulse-late 2s cubic-bezier(0.4, 0, 0.6, 1) 400ms
+    infinite;
+
+  @keyframes pulse-late {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  @keyframes appear-late {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /*

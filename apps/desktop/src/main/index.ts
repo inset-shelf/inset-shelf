@@ -2142,6 +2142,8 @@ const start = async (): Promise<void> => {
     readonly frontId: number | null;
     /** The full read, still out: `source` is the quick read's (no page address) until it is back. */
     readonly late?: Promise<FrontWindow>;
+    /** The quick read, still out too: `source` is empty until it is back. */
+    readonly early?: Promise<FrontWindow>;
   }
 
   const NO_ORIGIN: CaptureOrigin = { frontId: null, source: null };
@@ -2423,16 +2425,48 @@ const start = async (): Promise<void> => {
     e2eLog("captureShown", { line: error });
 
     if (pendingCapture.sourceLoading === true && origin.late !== undefined) {
-      void fillCaptureSource(pendingCapture.seq, origin.late, origin.frontId);
+      void fillCaptureSource(pendingCapture.seq, origin);
     }
   };
 
-  /** The full read, back late, gives the open capture its source: the page or file the quick read left out. */
+  /**
+   * The reads, back late, give the open capture its source: the quick one the app and window, as
+   * soon as it is in, then the full one the page or file the quick read left out.
+   */
   const fillCaptureSource = async (
     seq: number,
-    full: Promise<FrontWindow>,
-    frontId: number | null
+    { early, frontId: openedOn, late: full }: CaptureOrigin
   ): Promise<void> => {
+    if (full === undefined) {
+      return;
+    }
+
+    let frontId = openedOn;
+
+    if (early !== undefined) {
+      const quick = await settleWithin(early, SOURCE_READ_MS, delay);
+      const capture = pendingCapture;
+
+      if (capture?.seq !== seq || capture.sourceLoading !== true) {
+        return;
+      }
+
+      // Unless the full read beat it: that one fills in below.
+      if (quick !== null && !quick.own && capture.source === null) {
+        frontId = quick.id;
+        pendingCapture = {
+          ...capture,
+          frontId: quick.id,
+          selection:
+            capture.selection === null
+              ? null
+              : { ...capture.selection, context: quick.context },
+          source: quick.context,
+        };
+        captureWindow.update(captureViewFor(pendingCapture));
+      }
+    }
+
     const late = await settleWithin(full, LATE_SOURCE_MS, delay);
     const capture = pendingCapture;
 
@@ -3453,16 +3487,17 @@ const start = async (): Promise<void> => {
 
       /** The window in front, kept as the note's source with or without a selection. */
       const origin = async (): Promise<CaptureOrigin> => {
-        const ready = await settleWithin(front, FULL_READ_READY_MS, delay);
+        // Quick Capture waits on no read: it opens with whatever is in by now (the copy took its moment), and the rest fills in.
+        const ready = await settleWithin(front, 0, delay);
 
         if (ready !== null) {
           return { frontId: ready.id, source: ready.context };
         }
 
-        // Quick Capture doesn't wait on an app slow to answer (a browser asked for its address): it opens with the quick read, and the full one fills in.
-        const read = await settleWithin(quickFront, SOURCE_READ_MS, delay);
+        const read = await settleWithin(quickFront, 0, delay);
 
         return {
+          early: read === null ? quickFront : undefined,
           frontId: read?.id ?? null,
           late: front,
           source: read?.context ?? null,
