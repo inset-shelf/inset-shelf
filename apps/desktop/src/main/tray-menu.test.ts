@@ -100,9 +100,9 @@ describe(trayMenu, () => {
     expect(
       trayMenu({
         ...base,
-        keys: { ...base.keys, toggleShelf: "Alt+Shift+Q" },
+        keys: { ...base.keys, toggleShelf: "Alt+Shift+K" },
       })[0]
-    ).toMatchObject({ accelerator: "Alt+Shift+Q" });
+    ).toMatchObject({ accelerator: "Alt+Shift+K" });
     expect(
       trayMenu({ ...base, keys: { ...base.keys, toggleShelf: null } })[0]
     ).not.toHaveProperty("accelerator");
