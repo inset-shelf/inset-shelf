@@ -34,14 +34,28 @@ import { documentPath } from "./window-origin";
 export const frontWindowId = async (): Promise<number | null> => {
   try {
     // Neither permission is needed for the id, and asking for neither keeps the call quick.
+    if (stuck > 0) {
+      return null;
+    }
+
+    const listed = activeWindow({
+      accessibilityPermission: false,
+      screenRecordingPermission: false,
+    });
+
+    const late = Symbol("late");
+
+    // get-windows was seen to hang for half a minute: an id not read in time is one that can't be.
     const front = await Promise.race([
-      activeWindow({
-        accessibilityPermission: false,
-        screenRecordingPermission: false,
-      }),
-      // get-windows was seen to hang for half a minute: an id not read in time is one that can't be.
-      sleep(GET_WINDOWS_MS, undefined, { ref: false }),
+      listed,
+      sleep(GET_WINDOWS_MS, late, { ref: false }),
     ]);
+
+    if (front === late) {
+      markStuck(listed);
+
+      return null;
+    }
 
     return front?.id ?? null;
   } catch {
@@ -232,6 +246,22 @@ const GET_WINDOWS_HUNG_MS = 1500;
 /** Tells full reads waiting on get-windows that a quick read found it hung. */
 const hangs = new EventTarget();
 
+/**
+ * get-windows calls still running past their limit. Each hung one keeps a process busy (seen at
+ * 14% CPU each, while macOS's replayd was stuck), so none is started while one still hangs.
+ */
+let stuck = 0;
+
+/** Counts `listed` as stuck until it ends, however it ends. */
+const markStuck = (listed: Promise<unknown>): void => {
+  stuck += 1;
+  void listed
+    .catch(() => null)
+    .finally(() => {
+      stuck -= 1;
+    });
+};
+
 /** The window in front as get-windows has it, or as much of it as the app in front gives. */
 interface Front {
   readonly bounds: Rectangle | null;
@@ -275,10 +305,16 @@ const asFront = (
  * (no bounds or id: the shelf then docks where it last did). macOS.
  */
 const listedOrFrontApp = async (
-  listed: ReturnType<typeof activeWindow>,
+  listed: ReturnType<typeof activeWindow> | null,
   address: boolean | undefined,
   notes: string[]
 ): Promise<Front | undefined> => {
+  if (listed === null) {
+    notes.push("get-windows still hung");
+
+    return await frontAppRead(notes);
+  }
+
   const late = Symbol("late");
   const quick = address === false;
   const done = new AbortController();
@@ -321,12 +357,18 @@ const listedOrFrontApp = async (
 
   if (answer === late) {
     notes.push("get-windows hung");
+    markStuck(listed);
 
     if (quick) {
       hangs.dispatchEvent(new Event("hung"));
     }
   }
 
+  return await frontAppRead(notes);
+};
+
+/** The app in front and its window's title, read without get-windows. */
+const frontAppRead = async (notes: string[]): Promise<Front | undefined> => {
   const inFront = await readFrontApp();
 
   if (inFront === null) {
@@ -343,6 +385,29 @@ const listedOrFrontApp = async (
     owner: { name: inFront.name, path: inFront.path, processId: inFront.pid },
     title: inFront.title,
   };
+};
+
+/** The window in front: get-windows' answer, or on macOS the app in front when it hangs. */
+const readFront = async (
+  trusted: boolean,
+  address: boolean | undefined,
+  notes: string[]
+): Promise<Front | undefined> => {
+  const options = {
+    accessibilityPermission: trusted && address !== false,
+    screenRecordingPermission:
+      !isMac || systemPreferences.getMediaAccessStatus("screen") === "granted",
+  };
+
+  if (!isMac) {
+    return asFront(await activeWindow(options));
+  }
+
+  return await listedOrFrontApp(
+    stuck > 0 ? null : activeWindow(options),
+    address,
+    notes
+  );
 };
 
 /** The editors main knows: the registry, and the desktop test's stand-in under its log. */
@@ -394,16 +459,7 @@ export const frontWindow = async (
     const trusted =
       !isMac || systemPreferences.isTrustedAccessibilityClient(false);
 
-    const listed = activeWindow({
-      accessibilityPermission: trusted && options.address !== false,
-      screenRecordingPermission:
-        !isMac ||
-        systemPreferences.getMediaAccessStatus("screen") === "granted",
-    });
-
-    const front = isMac
-      ? await listedOrFrontApp(listed, options.address, notes)
-      : asFront(await listed);
+    const front = await readFront(trusted, options.address, notes);
 
     if (front === undefined) {
       return traced(NOTHING, "no window in front");
