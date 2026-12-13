@@ -160,7 +160,7 @@ export const CaptureKeys = ({
                 type="radio"
               />
               <span className="flex-1">
-                {choice === "Control+Alt+K"
+                {choice === "Control+Alt+Shift+X"
                   ? "Free in JetBrains IDEs"
                   : "Default"}
               </span>

@@ -696,13 +696,12 @@ describe(createShelfSetup, () => {
         ok: true,
       });
 
+      const shelf =
+        platform === "darwin" ? "Control+Alt+S" : "Control+Alt+Shift+X";
+
       expect([setup.view(), shortcuts()]).toMatchObject([
-        {
-          captureKeys: "DoubleAlt",
-          ide: "jetbrains",
-          shelfKeys: "Control+Alt+K",
-        },
-        { captureSelection: "DoubleAlt", toggleShelf: "Control+Alt+K" },
+        { captureKeys: "DoubleAlt", ide: "jetbrains", shelfKeys: shelf },
+        { captureSelection: "DoubleAlt" },
       ]);
 
       await setup.chooseIde("vscode");
@@ -720,7 +719,7 @@ describe(createShelfSetup, () => {
 
   it("keeps the keys as they were when the IDE's keys are taken, and says why", async () => {
     const { setup, shortcuts } = setUp("win32", {
-      shortcuts: { writeOnCapture: "Control+Alt+K" },
+      shortcuts: { writeOnCapture: "Control+Alt+Shift+X" },
     });
 
     const result = await setup.chooseIde("jetbrains");
@@ -728,22 +727,22 @@ describe(createShelfSetup, () => {
     expect([result, setup.view().ide, shortcuts()]).toStrictEqual([
       {
         message:
-          "Ctrl+Alt+K is already used by Write a note on the last capture.",
+          "Ctrl+Shift+Alt+X is already used by Write a note on the last capture.",
         ok: false,
       },
       "jetbrains",
-      { writeOnCapture: "Control+Alt+K" },
+      { writeOnCapture: "Control+Alt+Shift+X" },
     ]);
   });
 
   it("chooses the shelf's keys through Keyboard Shortcuts' save", async () => {
     const { changes, setup, shortcuts } = setUp("darwin");
 
-    await setup.chooseShelfKeys("Control+Alt+K");
+    await setup.chooseShelfKeys("Control+Alt+Shift+X");
 
     expect([setup.view().shelfKeys, shortcuts(), changes()]).toStrictEqual([
-      "Control+Alt+K",
-      { toggleShelf: "Control+Alt+K" },
+      "Control+Alt+Shift+X",
+      { toggleShelf: "Control+Alt+Shift+X" },
       1,
     ]);
   });
@@ -773,7 +772,7 @@ describe(createShelfSetup, () => {
       1,
     ]);
 
-    changeShortcuts({ toggleShelf: "Control+Alt+K" });
+    changeShortcuts({ toggleShelf: "Control+Alt+Shift+X" });
 
     expect(setup.view().practicedShelf).toBe(0);
 

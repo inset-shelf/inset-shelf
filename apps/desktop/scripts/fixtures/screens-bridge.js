@@ -732,7 +732,12 @@ if (page === "onboarding") {
 
   // Each IDE's keys, as main sets them (src/shared/setup-presets.ts).
   const presets = {
-    jetbrains: { captureKeys: "DoubleAlt", shelfKeys: "Control+Alt+K" },
+    jetbrains: {
+      captureKeys: "DoubleAlt",
+      shelfKeys: navigator.userAgent.includes("Mac")
+        ? "Control+Alt+S"
+        : "Control+Alt+Shift+X",
+    },
     other: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },
     vscode: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },
   };

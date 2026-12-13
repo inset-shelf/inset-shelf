@@ -1,6 +1,6 @@
 import type { ActionResult, SetupView } from "@shared/contracts";
 import { bindingText } from "@shared/keybindings";
-import { IDE_PRESETS } from "@shared/setup-presets";
+import { idePreset } from "@shared/setup-presets";
 import type { Ide, Work } from "@shared/setup-presets";
 import { useState } from "react";
 
@@ -49,7 +49,7 @@ export const YourWork = ({
   readonly chooseIde: (ide: Ide) => Promise<ActionResult>;
 }) => {
   const [refused, setRefused] = useState<string | null>(null);
-  const preset = setup.ide === null ? null : IDE_PRESETS[setup.ide];
+  const preset = setup.ide === null ? null : idePreset(setup.ide, isMac);
 
   return (
     <>
@@ -65,6 +65,8 @@ export const YourWork = ({
                 checked={setup.work === choice.work}
                 name="work"
                 onChange={() => {
+                  // A refused IDE belongs to the question below, which other work hides.
+                  setRefused(null);
                   chooseWork(choice.work);
                 }}
                 type="radio"

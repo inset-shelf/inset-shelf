@@ -15,10 +15,13 @@ export type Ide = z.output<typeof IdeSchema>;
 
 /**
  * The keys setup offers for Show or hide the shelf: the default, and one
- * that JetBrains IDEs leave free (their Settings open with Ctrl+Alt+S on
- * Windows and Linux).
+ * that JetBrains IDEs leave free on Windows, where their plugins use every
+ * Ctrl+Alt+letter (Settings is Ctrl+Alt+S, Commit and Push Ctrl+Alt+K).
  */
-export const SetupShelfKeysSchema = z.enum(["Control+Alt+S", "Control+Alt+K"]);
+export const SetupShelfKeysSchema = z.enum([
+  "Control+Alt+S",
+  "Control+Alt+Shift+X",
+]);
 
 export type SetupShelfKeys = z.output<typeof SetupShelfKeysSchema>;
 
@@ -27,32 +30,38 @@ export interface ShortcutPreset {
   readonly toggleShelf: SetupShelfKeys;
 }
 
-/**
- * Each IDE's shortcuts, checked against its default keymaps (issue #209).
- * VS Code and its forks have no double-tap shortcuts, and leave Ctrl+Alt+S
- * (⌃⌥S) free. JetBrains IDEs answer Double Shift with Search Everywhere and
- * Double Ctrl with Run Anything, and open Settings with Ctrl+Alt+S on
- * Windows; Double Alt (⌥) and Ctrl+Alt+K (⌃⌥K) are free there on both
- * systems, so both get the same keys.
- */
-export const IDE_PRESETS: Readonly<Record<Ide, ShortcutPreset>> = {
-  jetbrains: { captureSelection: "DoubleAlt", toggleShelf: "Control+Alt+K" },
-  other: { captureSelection: "DoubleShift", toggleShelf: "Control+Alt+S" },
-  vscode: { captureSelection: "DoubleShift", toggleShelf: "Control+Alt+S" },
+const DEFAULTS: ShortcutPreset = {
+  captureSelection: "DoubleShift",
+  toggleShelf: "Control+Alt+S",
 };
 
 /**
+ * Each IDE's shortcuts, checked against its default keymaps, plugins
+ * included (issue #209). VS Code and its forks have no double-tap
+ * shortcuts and leave Ctrl+Alt+S (⌃⌥S) free. JetBrains IDEs answer Double
+ * Shift with Search Everywhere and Double Ctrl with Run Anything, but leave
+ * Double Alt (⌥) free. On Windows they use Ctrl+Alt+S for Settings, so the
+ * shelf gets Ctrl+Shift+Alt+X; on a Mac their keys use ⌘⌥, so ⌃⌥S stays.
+ */
+export const idePreset = (ide: Ide, mac: boolean): ShortcutPreset =>
+  ide === "jetbrains"
+    ? {
+        captureSelection: "DoubleAlt",
+        toggleShelf: mac ? "Control+Alt+S" : "Control+Alt+Shift+X",
+      }
+    : DEFAULTS;
+
+/**
  * Both shortcuts set to an IDE's keys, with Keyboard Shortcuts' checks:
- * refused, with why, when either can't take them. The shelf's keys go
- * first when they leave Ctrl+Alt+S, then the capture keys, so neither
- * meets the other's old keys on the way.
+ * refused, with why, when either can't take them. The shelf's keys change
+ * first, then the capture keys.
  */
 export const presetChange = (
   overrides: ShortcutOverrides,
   ide: Ide,
   mac: boolean
 ): ShortcutChange => {
-  const preset = IDE_PRESETS[ide];
+  const preset = idePreset(ide, mac);
 
   const shelf = changeShortcut(
     overrides,
