@@ -860,10 +860,13 @@ const windowsOnboardingView = (current: "welcome" | "done") => ({
   tile: null,
 });
 
-/** Setup's own page, the capture keys: after Allow access on macOS, after Welcome on Windows. */
-const CAPTURE_KEYS_PAGE = { id: "captureKeys", kind: "app" } as const;
+/** Setup's own pages: your work, the shortcuts, the extras; after Allow access on macOS, after Welcome on Windows. */
+const SETUP_PAGES = ["work", "captureKeys", "extras"] as const;
 
-const captureKeysView = (platform: Platform) => {
+const setupPageView = (
+  platform: Platform,
+  id: (typeof SETUP_PAGES)[number]
+) => {
   const before =
     platform === "macos"
       ? onboardingView("welcome", ALL_ALLOWED)
@@ -871,14 +874,17 @@ const captureKeysView = (platform: Platform) => {
 
   return {
     ...before,
-    step: CAPTURE_KEYS_PAGE,
+    step: { id, kind: "app" },
     steps: [
       ...before.steps.filter((each) => each.kind !== "done"),
-      CAPTURE_KEYS_PAGE,
+      ...SETUP_PAGES.map((each) => ({ id: each, kind: "app" })),
       { kind: "done" },
     ],
   };
 };
+
+const captureKeysView = (platform: Platform) =>
+  setupPageView(platform, "captureKeys");
 
 const PageHeightSchema = z.number();
 
@@ -13756,6 +13762,8 @@ const settingsView = (version: string, channelCanChange = true) => ({
     screenshotCards: false,
     shortcuts: {},
     updateChannel: null,
+    work: null,
+    ide: null,
   },
   tips: true,
   version,
@@ -26918,12 +26926,12 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 520),
+        async (on) => await compact(on, 640),
         async (on) =>
           await dotsMatch(
             on,
-            platform === "macos" ? 4 : 3,
-            platform === "macos" ? "Step 3 of 4" : "Step 2 of 3"
+            platform === "macos" ? 6 : 5,
+            platform === "macos" ? "Step 4 of 6" : "Step 3 of 5"
           ),
         async (on) => await shows(on, "button", "Continue"),
         async (on) =>
@@ -27082,6 +27090,173 @@ const SCENES: readonly Scene[] = [
     name: `onboarding-capture-keys-unavailable-shortcuts-${how}`,
     page: "onboarding",
     platforms: ["windows"],
+  })),
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    // Software development asks for the IDE, and JetBrains sets keys IntelliJ leaves free.
+    act: async (page) => {
+      await page.getByRole("radio", { name: "Software development" }).click();
+      await page.getByRole("radio", { name: /^JetBrains/u }).click();
+      await page.getByRole("status").waitFor();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 600),
+        async (on) =>
+          await dotsMatch(
+            on,
+            platform === "macos" ? 6 : 5,
+            platform === "macos" ? "Step 3 of 6" : "Step 2 of 5"
+          ),
+        async (on) =>
+          (await on.getByRole("status").textContent()) ===
+          (platform === "macos"
+            ? "Save with ⌥ ⌥ and show the shelf with ⌃⌥K, keys your IDE leaves free. You can change both next."
+            : "Save with Alt Alt and show the shelf with Ctrl+Alt+K, keys your IDE leaves free. You can change both next.")
+            ? null
+            : `the page must say which keys the IDE got (${await on.getByRole("status").textContent()})`,
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "development", call: "chooseWork" },
+            { arg: "jetbrains", call: "chooseIde" },
+          ])
+            ? null
+            : `each answer must go to main as it is given (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: setupPageView(platform, "work") },
+    name: "onboarding-work-jetbrains",
+    page: "onboarding",
+    platforms: [platform],
+  })),
+  {
+    // Product people don't get the IDE question.
+    act: async (page) => {
+      await page.getByRole("radio", { name: "Product or design" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 420),
+        async (on) =>
+          (await on.getByText("Which IDE do you use?").count()) === 0
+            ? null
+            : "only software development asks for an IDE",
+      ]),
+    data: { view: setupPageView("windows", "work") },
+    name: "onboarding-work-product",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // The IDE's keys are taken: the answer stays, the keys don't change, and the page says why.
+    act: async (page) => {
+      await page.getByRole("radio", { name: /^JetBrains/u }).click();
+      await page.getByRole("alert").waitFor();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("alert").textContent()) ===
+          "Ctrl+Alt+K is already used by Write a note on the last capture."
+            ? null
+            : "a refused IDE must say why",
+        async (on) =>
+          (await on.getByRole("status").count()) === 0
+            ? null
+            : "a refused IDE must not claim the keys were set",
+      ]),
+    data: {
+      ideRefused:
+        "Ctrl+Alt+K is already used by Write a note on the last capture.",
+      setup: { work: "development" },
+      view: setupPageView("windows", "work"),
+    },
+    name: "onboarding-work-ide-refused",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("radio", { name: /Ctrl\+Alt\+K/u }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) =>
+          (await on.getByRole("radio", { name: /Ctrl\+Alt\+K/u }).isChecked())
+            ? null
+            : "the shelf's chosen keys must show as chosen",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: "Control+Alt+K", call: "chooseShelfKeys" },
+          ])
+            ? null
+            : `the shelf's keys must go to main as they are chosen (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: captureKeysView("windows") },
+    name: "onboarding-shortcuts-shelf-keys",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    check: async (page) =>
+      await showsText(
+        page,
+        "Inset Shelf noticed ⇧ ⇧ and ⌃⌥S. Nothing was saved."
+      ),
+    data: {
+      setup: { practiced: 1, practicedShelf: 2 },
+      view: captureKeysView("macos"),
+    },
+    name: "onboarding-shortcuts-practiced-both",
+    page: "onboarding",
+  },
+  {
+    check: async (page) =>
+      (await page
+        .getByRole("status")
+        .filter({ hasText: "isn’t available right now: another app" })
+        .textContent()) ===
+      "Ctrl+Alt+K isn’t available right now: another app uses it. Choose other keys above."
+        ? null
+        : "shelf keys another app holds must say so",
+    data: {
+      setup: { shelfKeys: "Control+Alt+K", shelfReady: false },
+      view: captureKeysView("windows"),
+    },
+    name: "onboarding-shortcuts-shelf-unavailable",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  ...(["macos", "windows"] as const).map((platform): Scene => ({
+    act: async (page) => {
+      await page
+        .getByRole("switch", { name: "Look up chat titles and links" })
+        .click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 420),
+        async (on) =>
+          (await on
+            .getByRole("switch", { name: "Show new screenshots" })
+            .getAttribute("aria-checked")) === "false"
+            ? null
+            : "screenshot cards stay off until turned on",
+        async (on) =>
+          (await on
+            .getByRole("switch", { name: "Look up chat titles and links" })
+            .getAttribute("aria-checked")) === "true"
+            ? null
+            : "the switched extra must show as on once main saves it",
+        async (on) =>
+          isDeepStrictEqual(await calls(on), [
+            { arg: { key: "chatLookups", on: true }, call: "setExtra" },
+          ])
+            ? null
+            : `a switch must go to main as it is switched (${JSON.stringify(await calls(on))})`,
+      ]),
+    data: { view: setupPageView(platform, "extras") },
+    name: "onboarding-extras",
+    page: "onboarding",
+    platforms: [platform],
   })),
   {
     // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.

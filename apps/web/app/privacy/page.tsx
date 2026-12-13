@@ -141,6 +141,9 @@ const Privacy = () => (
         an <code>attachments</code> folder and the settings in{" "}
         <code>settings.json</code> next to it. Once you drag the shelf,{" "}
         <code>shelf-place.json</code> there keeps where you left it on screen.
+        What you tell setup about your work and your IDE is kept in{" "}
+        <code>settings.json</code> too, only to choose your shortcuts, and is
+        never sent anywhere.
       </li>
       <li>
         Next to it, <code>shelf.json.prev</code> keeps the shelf as it was

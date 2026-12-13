@@ -55,6 +55,8 @@ describe(readSettings, () => {
       screenshotCards: true,
       shortcuts: {},
       updateChannel: null,
+      work: null,
+      ide: null,
     });
   });
 

@@ -76,7 +76,12 @@ import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { RECEIPT_MS, receiptHint } from "@shared/second-press";
 import { effectiveUpdateChannel } from "@shared/settings";
-import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
+import type {
+  IconPlace,
+  Settings,
+  SettingsView,
+  UpdateChannel,
+} from "@shared/settings";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -3495,6 +3500,12 @@ const start = async (): Promise<void> => {
       toggleShelf: () => {
         e2eLog("toggleKeys");
 
+        // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
+        if (setup.catchShelf()) {
+          // Practice on setup's shortcuts page: the shelf stays as it is.
+          return;
+        }
+
         // Over Quick Capture the key opens the shelf with the draft, which only the page has.
         if (captureWindow.isFocused()) {
           sendCaptureCommand?.({ kind: "openShelf" });
@@ -4379,6 +4390,16 @@ const start = async (): Promise<void> => {
           isMac
         )
       ),
+    mac: isMac,
+    overrides: () => settings.current().shortcuts,
+    saveShortcuts,
+    saveSettings: (change) => {
+      // oxlint-disable-next-line no-use-before-define -- Settings' own save is made with its window, below.
+      changeSettings(change);
+    },
+    settings: () => settings.current(),
+    shelfKeys: () => currentShortcuts().toggleShelf,
+    shelfRegistered: () => !globalKeys.unavailable().includes("toggleShelf"),
   });
 
   const onboarding = createOnboarding({
@@ -6979,6 +7000,64 @@ const start = async (): Promise<void> => {
     version: app.getVersion(),
   });
 
+  /** A change from Settings, or from setup's own pages: saved, then the app follows it. */
+  const changeSettings = (change: Partial<Settings>): void => {
+    const channelChanges =
+      effectiveUpdateChannel(
+        { ...settings.current(), ...change },
+        app.getVersion()
+      ) !== updateChannel();
+
+    if (channelChanges) {
+      // A check, download or restart under way belongs to the channel it started on.
+      if (!settingsView().channelCanChange) {
+        // oxlint-disable-next-line no-use-before-define -- the window's server is made just below.
+        settingsServer.emit("view", settingsView());
+
+        return;
+      }
+
+      // Before the save, so nothing the old channel found can be taken meanwhile.
+      updater.reset();
+      heldOffer.clear();
+    }
+
+    void updateSettings(change, {
+      current: settings.current,
+      follow: () => {
+        if (settings.current().screenshotCards) {
+          startScreenshots();
+        } else {
+          screenshots.stop();
+          screenshotCard.hide();
+        }
+
+        recall.sync();
+        // What an item offers to open follows chat lookups, in a shelf that is open too.
+        emitShelfView();
+
+        // The user just chose this channel, so look for its newest version now.
+        if (channelChanges && updater.state().kind === "idle") {
+          automaticCheck.begin("now", { quiet: false });
+          updater.check();
+        }
+      },
+      placeIcon,
+      save: async (next) => {
+        try {
+          await settings.update(next);
+        } catch (error) {
+          console.warn(`Settings not saved: ${errorMessage(error)}`);
+        }
+      },
+      showView: () => {
+        // oxlint-disable-next-line no-use-before-define -- the window's server is made just below.
+        settingsServer.emit("view", settingsView());
+      },
+      window: settingsWindow,
+    });
+  };
+
   const settingsServer = serveContract(
     settingsContract,
     {
@@ -7008,60 +7087,7 @@ const start = async (): Promise<void> => {
         tutorial.setTips(on);
         settingsServer.emit("view", settingsView());
       },
-      update: (change) => {
-        const channelChanges =
-          effectiveUpdateChannel(
-            { ...settings.current(), ...change },
-            app.getVersion()
-          ) !== updateChannel();
-
-        if (channelChanges) {
-          // A check, download or restart under way belongs to the channel it started on.
-          if (!settingsView().channelCanChange) {
-            settingsServer.emit("view", settingsView());
-
-            return;
-          }
-
-          // Before the save, so nothing the old channel found can be taken meanwhile.
-          updater.reset();
-          heldOffer.clear();
-        }
-
-        void updateSettings(change, {
-          current: settings.current,
-          follow: () => {
-            if (settings.current().screenshotCards) {
-              startScreenshots();
-            } else {
-              screenshots.stop();
-              screenshotCard.hide();
-            }
-
-            recall.sync();
-            // What an item offers to open follows chat lookups, in a shelf that is open too.
-            emitShelfView();
-
-            // The user just chose this channel, so look for its newest version now.
-            if (channelChanges && updater.state().kind === "idle") {
-              automaticCheck.begin("now", { quiet: false });
-              updater.check();
-            }
-          },
-          placeIcon,
-          save: async (next) => {
-            try {
-              await settings.update(next);
-            } catch (error) {
-              console.warn(`Settings not saved: ${errorMessage(error)}`);
-            }
-          },
-          showView: () => {
-            settingsServer.emit("view", settingsView());
-          },
-          window: settingsWindow,
-        });
-      },
+      update: changeSettings,
     },
     {
       appOrigin: appOrigin(),
