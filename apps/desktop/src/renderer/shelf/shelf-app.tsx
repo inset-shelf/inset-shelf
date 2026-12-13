@@ -2979,6 +2979,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         >
           <SearchBar
             here={view.here}
+            hereLoading={view.hereLoading === true}
             inputRef={searchRef}
             onChange={setQuery}
             onHide={() => {

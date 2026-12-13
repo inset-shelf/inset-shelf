@@ -167,6 +167,10 @@ const UUID = "[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}";
 
 /** A Claude Code session's id, as claude.ai names it in its address. */
 const CLAUDE_SESSION = "session_[\\dA-Za-z]{1,64}";
+
+/** A Claude Code project, and optionally one of its threads, as claude.ai names them in its address. */
+const CLAUDE_PROJECT = "chan_[\\dA-Za-z]{1,64}";
+const CLAUDE_THREAD = "cmsg_[\\dA-Za-z]{1,64}";
 const NOTION_PATH = "[\\w.~%-]+(?:/[\\w.~%-]+)*/?";
 const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 
@@ -177,6 +181,7 @@ const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 const APP_LINKS: readonly RegExp[] = [
   new RegExp(`^claude://claude\\.ai/(?:chat|project)/${UUID}$`, "u"),
   new RegExp(`^claude://claude\\.ai/epitaxy/${CLAUDE_SESSION}$`, "u"),
+  new RegExp(`^claude://claude\\.ai/epitaxy/project/${CLAUDE_PROJECT}$`, "u"),
   new RegExp(`^codex://threads/${UUID}$`, "u"),
   new RegExp(`^notion://www\\.notion\\.so/${NOTION_PATH}${NOTION_TAIL}$`, "u"),
   new RegExp(`^t3code://threads/[\\w-]+/${UUID}$`, "u"),
@@ -219,6 +224,16 @@ export const t3Thread = (
 
 const CLAUDE_PAGE =
   /^https:\/\/claude\.ai\/(?<kind>chat|project)\/(?<id>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/u;
+
+/** A Claude Code project, at one of its threads or none: claude.ai/epitaxy/project/chan_…?thread=cmsg_…. */
+const CLAUDE_PROJECT_PAGE = new RegExp(
+  `^https://claude\\.ai/(?:code|epitaxy)/project/(?<project>${CLAUDE_PROJECT})/?(?:\\?(?:[^#]*&)?thread=(?<thread>${CLAUDE_THREAD})(?:&[^#]*)?)?(?:#.*)?$`,
+  "u"
+);
+
+/** A page of one thread in a Claude Code project, which the Claude app can't open at. */
+const isClaudeThread = (url: string | null): boolean =>
+  url !== null && CLAUDE_PROJECT_PAGE.exec(url)?.groups?.thread !== undefined;
 
 /**
  * A Claude Code session: claude.ai/epitaxy/session_… as the Claude app's
@@ -265,6 +280,16 @@ export const desktopLink = (
     return `claude://claude.ai/epitaxy/${session}`;
   }
 
+  const project =
+    app === "Claude" ? CLAUDE_PROJECT_PAGE.exec(url)?.groups : undefined;
+
+  // A thread opens in the browser: the Claude app opens its project but drops ?thread= (Lorin tested, 13.12.2026).
+  if (project?.project !== undefined) {
+    return project.thread === undefined
+      ? `claude://claude.ai/epitaxy/project/${project.project}`
+      : null;
+  }
+
   const notion = app === "Notion" ? NOTION_PAGE.exec(url)?.groups : undefined;
 
   const link =
@@ -302,6 +327,11 @@ export const openingApp = (
   }
 
   const app = desktopApp(source?.app ?? null);
+
+  // A Claude project thread opens in the browser: the app would show only its project.
+  if (app === "Claude" && isClaudeThread(source?.url ?? null)) {
+    return null;
+  }
 
   if (app === null || anyApp) {
     return app;

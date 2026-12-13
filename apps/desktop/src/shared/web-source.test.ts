@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  openingApp,
   allowDevAppLinks,
   chatGptTitleToFind,
   desktopApp,
@@ -355,6 +356,48 @@ describe(desktopLink, () => {
       ].map((url) => desktopLink("Claude", url))
     ).toStrictEqual(Array.from({ length: 4 }, () => link));
     expect(isAppLink(link)).toBeTruthy();
+  });
+
+  it("opens a Claude Code project in the Claude app, and its threads in the browser", () => {
+    const project = "chan_01HbF1q7uj688TA3MLPeKxSy";
+    const thread = "cmsg_01HbF1q7uj688TA3MLPeKxSyLWp4ZJjKxRfBoncY7oxjzr";
+    const link = `claude://claude.ai/epitaxy/project/${project}`;
+
+    expect(
+      [
+        `https://claude.ai/epitaxy/project/${project}`,
+        `https://claude.ai/code/project/${project}/`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual([link, link]);
+    expect([link, `${link}?thread=${thread}`].map(isAppLink)).toStrictEqual([
+      true,
+      false,
+    ]);
+    expect(
+      [
+        // The app opens the project but drops the thread, so a thread is no app link.
+        `https://claude.ai/epitaxy/project/${project}?thread=${thread}`,
+        `https://claude.ai/code/project/${project}?thread=${thread}`,
+        `https://claude.ai/epitaxy/project/chan_`,
+        `https://evil.example/epitaxy/project/${project}`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual([null, null, null, null]);
+    expect(
+      desktopLink("Zen", `https://claude.ai/epitaxy/project/${project}`)
+    ).toBeNull();
+  });
+
+  it("brings Claude forward for a project, not for one of its threads", () => {
+    const projectPage =
+      "https://claude.ai/epitaxy/project/chan_01HbF1q7uj688TA3MLPeKxSy";
+
+    // Not brought forward by name on macOS either: the thread opens in the browser.
+    expect(
+      [`${projectPage}?thread=cmsg_01HbF1q7uj688TA3MLPeKxSy`, projectPage].map(
+        (url) =>
+          openingApp({ app: "Claude", appLink: null, code: null, url }, true)
+      )
+    ).toStrictEqual([null, "Claude"]);
   });
 
   it("makes no link for other Claude Code pages, other hosts or a browser", () => {

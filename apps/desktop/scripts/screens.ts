@@ -9465,6 +9465,14 @@ const PILL_SCENES: readonly Scene[] = (
       page: "shelf",
     },
     {
+      // Opened before the window beside it was read in full: a quiet mark where its chip may come, at the narrowest shelf too.
+      data: { view: { ...shelfView(), hereLoading: true } },
+      layoutCheck: true,
+      name: "shelf-here-loading",
+      page: "shelf",
+      width: NARROWEST,
+    },
+    {
       // On, at the shelf's narrowest: the chip keeps its words, tinted, and the field its room.
       data: { view: hereView(true, `Safari · ${LONG_TITLE}`) },
       layoutCheck: true,
@@ -25781,6 +25789,34 @@ const SCENES: readonly Scene[] = [
       },
     },
     name: "capture-source",
+    page: "capture",
+  },
+  {
+    // Opened before the window it came from was read in full: the app and title so far, breathing quietly until the page is in.
+    data: {
+      view: {
+        ...captureView(),
+        source: SHOT_SOURCE,
+        sourceLoading: true,
+      },
+    },
+    name: "capture-source-loading",
+    page: "capture",
+  },
+  {
+    // Opened with nothing read yet: a quiet placeholder where the source line comes.
+    check: async (page) =>
+      (await page.getByRole("status").count()) === 1
+        ? null
+        : "a capture still reading its source must show one status placeholder",
+    data: {
+      view: {
+        ...captureView(),
+        source: null,
+        sourceLoading: true,
+      },
+    },
+    name: "capture-source-reading",
     page: "capture",
   },
   {
