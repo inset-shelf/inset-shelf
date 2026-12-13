@@ -1089,6 +1089,12 @@ const start = async (): Promise<void> => {
       lastTarget = bounds;
     },
     changed: () => {
+      // The shelf follows another window now: the late source of the one it opened beside no longer counts.
+      if (shelfHereLoading) {
+        shelfOpening += 1;
+        shelfHereLoading = false;
+      }
+
       emitShelfView();
     },
     doc: () => controller.view().doc,
@@ -6918,6 +6924,13 @@ const start = async (): Promise<void> => {
   let shelfLeft: ShelfLeft | null = null;
 
   shelf.onBlur(() => {
+    // Another window took the keyboard: a source still out for the one the shelf opened beside would name a window it has left.
+    if (shelfHereLoading) {
+      shelfOpening += 1;
+      shelfHereLoading = false;
+      emitShelfView();
+    }
+
     shelfHere.left();
 
     const at = performance.now();
