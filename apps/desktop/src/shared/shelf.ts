@@ -2335,6 +2335,12 @@ export const sourceLines = (context: ItemContext | null): readonly string[] =>
         ),
       ];
 
+/** Links in the selection that lead somewhere other than the source page. */
+export const linksBesideSource = (
+  item: Pick<ShelfItem, "context" | "links">
+): ShelfItem["links"] =>
+  item.links.filter((link) => link.url !== item.context?.url);
+
 /** Copy Source: the item's source, one part per line. */
 export const itemSourceText = (item: ShelfItem): string =>
   sourceLines(item.context).join("\n");

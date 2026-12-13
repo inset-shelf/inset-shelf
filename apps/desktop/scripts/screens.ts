@@ -6331,7 +6331,10 @@ const STRESS_TEXT = {
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
   html: null,
-  links: [{ text: LONG_PAGE, url: LONG_URL }],
+  links: [
+    { text: LONG_PAGE, url: LONG_URL },
+    { text: LONG_PAGE, url: "https://angebote.rieder-moebel.ch/2026-114" },
+  ],
   steps: LONG_STEPS,
   text: LONG_TITLE,
   via: "selection",
@@ -7867,6 +7870,17 @@ const STRESS_SCENES: readonly Scene[] = (
         await page.locator("[data-details]").evaluate((element) => {
           element.scrollTop = element.scrollHeight;
         });
+      },
+      check: async (page) => {
+        const source = detailsSource(page);
+        const text = await source.textContent();
+        const buttons = await source.getByRole("button").count();
+
+        return buttons === 2 &&
+          !text.includes(LONG_URL) &&
+          !text.includes("Safari")
+          ? null
+          : "Source must show the source once and the distinct link in the selection";
       },
       data: { view: stressView() },
       name: "stress-details-text-end",
@@ -20665,10 +20679,7 @@ const editCueDetailsCheck = async (page: Page): Promise<string | null> => {
       name: "Description's label",
     },
     {
-      at: page
-        .getByRole("list", { name: "Whole source" })
-        .getByRole("listitem")
-        .first(),
+      at: page.locator('[data-details] [data-coach="item-source"]'),
       name: "the source",
     },
     {

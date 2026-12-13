@@ -29,6 +29,7 @@ import {
   htmlWithPicture,
   itemsInSection,
   itemSourceText,
+  linksBesideSource,
   itemText,
   itemTextWithLink,
   nearestPreset,
@@ -1769,6 +1770,38 @@ describe("an added file's origin", () => {
       [0, 0],
       [0, 0],
     ]);
+  });
+});
+
+describe(linksBesideSource, () => {
+  it("leaves out a link to the very page the source line opens, and keeps the rest", () => {
+    const page = "https://example.com/guide";
+
+    expect(
+      linksBesideSource({
+        context: {
+          app: "Safari",
+          appLink: null,
+          code: null,
+          title: "Guide",
+          url: page,
+        },
+        links: [
+          { text: "Guide", url: page },
+          { text: "Setup", url: `${page}#setup` },
+          { text: "Other", url: "https://example.org/" },
+        ],
+      })
+    ).toStrictEqual([
+      { text: "Setup", url: `${page}#setup` },
+      { text: "Other", url: "https://example.org/" },
+    ]);
+  });
+
+  it("keeps every link of an item with no page", () => {
+    const links = [{ text: "Guide", url: "https://example.com/guide" }];
+
+    expect(linksBesideSource({ context: null, links })).toStrictEqual(links);
   });
 });
 
