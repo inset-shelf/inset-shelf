@@ -8,6 +8,7 @@ import {
 } from "@shared/code-place";
 import type { CodePlace } from "@shared/code-place";
 import { isLocalAbsolutePath } from "@shared/local-path";
+import type { ShelfItem } from "@shared/shelf";
 
 import type { QuietDisk } from "./quiet-disk";
 
@@ -30,16 +31,15 @@ export interface CodeSystem {
   readonly notify: (message: string) => void;
 }
 
+/** Edits on the shelf leave the original selection in place. Typed notes have no selection. */
+export const wordsToFind = (
+  item: Pick<ShelfItem, "captured" | "text"> | undefined
+): string | null => (item === undefined ? null : (item.captured ?? item.text));
+
 /** What the shelf says when a code item's file is on a mounted network share, which a path alone does not show before the click. */
 const networkMessage = (place: CodePlace): string =>
   `${fileName(place)} is on a network drive, and Inset opens only files on this computer`;
 
-/**
- * The line to open a code item's file at: where its words are in the file
- * now, looked for only while `text` is still the text it was captured with.
- * An item edited since, or one saved before its words were marked, opens
- * at no line, as does one whose words are not there once or can't be read.
- */
 const lineToOpen = async (
   place: CodePlace,
   text: string | null,
@@ -57,17 +57,9 @@ const lineToOpen = async (
 };
 
 /**
- * Opens a code item's file in its editor, at the line its words are on now
- * when it holds the words it was captured with (`text`). Only an item whose
- * app has a row among `editors`, and whose file is on this computer, starts
- * anything: for any other nothing is looked at, opened or shown. A file on a
- * network share mounted here reads as a path on this computer, so the shelf
- * says why it stays closed. Only an
- * address the row builds opens, and only when its scheme is registered here;
- * only then is the file read for its line. A file no address opens as itself
- * is shown in its folder, as its tooltip says. When the editor was to open it
- * and can't, the file is shown in its folder and the shelf says so. A file
- * that is gone opens nothing: the shelf says so and the editor comes forward.
+ * Open the local file in its registered editor. Jump to a line only if the
+ * original words match once. If the editor cannot open the file, reveal it
+ * in its folder. If the file has gone, notify the user and bring the editor forward.
  */
 export const openCode = async (
   app: string | null,

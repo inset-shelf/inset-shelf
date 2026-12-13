@@ -13,7 +13,7 @@ import { textMark } from "@shared/code-place";
 import type { CodePlace } from "@shared/code-place";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { fileIsThere, openCode } from "./open-code";
+import { fileIsThere, openCode, wordsToFind } from "./open-code";
 import type { CodeSystem } from "./open-code";
 import { quietDisk } from "./quiet-disk";
 
@@ -111,8 +111,24 @@ describe(openCode, () => {
     ]);
   });
 
+  it("opens at the line of the words it was captured with after its own were edited", async () => {
+    const mac = system(true, ["vscode"]);
+    const words = wordsToFind({ captured: CAPTURED, text: "retry(2);" });
+
+    await openCode("Code", PLACE, words, CODE_EDITORS, mac);
+
+    expect(mac.asked).toStrictEqual([
+      LOOK,
+      "open vscode://file/Users/anna/My%20Code/proj/a.ts:12",
+    ]);
+  });
+
+  it("looks for a typed note's own words, which it was captured with", () => {
+    expect(wordsToFind({ captured: null, text: CAPTURED })).toBe(CAPTURED);
+  });
+
   it.each([
-    ["its words were edited since the capture", PLACE, "other();"],
+    ["its words are not the ones it was marked with", PLACE, "other();"],
     [
       "it was saved before its words were marked",
       { ...PLACE, mark: undefined },
