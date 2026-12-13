@@ -1,10 +1,4 @@
-import {
-  DOWNLOADS,
-  ISSUES_URL,
-  NAV_LINKS,
-  RELEASES_URL,
-  REPO_URL,
-} from "@/lib/site";
+import { ALL_DOWNLOADS, DOWNLOADS, NAV_LINKS } from "@/lib/site";
 
 import { Logo } from "./logo";
 
@@ -16,14 +10,14 @@ const COLUMNS = [
       { href: DOWNLOADS.mac, label: "macOS, Apple silicon" },
       { href: DOWNLOADS.macIntel, label: "macOS, Intel" },
       { href: DOWNLOADS.windows, label: "Windows 11" },
-      { href: RELEASES_URL, label: "All releases" },
+      { href: ALL_DOWNLOADS, label: "All downloads" },
     ],
   },
   {
-    title: "Project",
+    title: "Help",
     links: [
-      { href: REPO_URL, label: "Source on GitHub" },
-      { href: ISSUES_URL, label: "Report an issue" },
+      { href: "/docs/install", label: "Install guide" },
+      { href: "/docs/feedback", label: "Send feedback" },
     ],
   },
   {
@@ -41,8 +35,8 @@ export const SiteFooter = () => (
       <div className="flex max-w-[34ch] flex-col items-start gap-4">
         <Logo />
         <p className="text-muted-foreground text-[15px]">
-          A side window for what you mean to come back to, beside the window you
-          work in.
+          Short-term working memory, beside the window you work in. Park the
+          thought, keep working.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4 md:gap-x-16">

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { LegalPage } from "@/components/legal-page";
-import { CONTACT_EMAIL, ISSUES_URL } from "@/lib/site";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Imprint · Inset Shelf",
@@ -21,16 +21,16 @@ const Imprint = () => (
       and the app is free to download.
     </p>
     <p>
-      For bugs and questions about the app, the quickest way is an{" "}
-      <a href={ISSUES_URL}>issue on GitHub</a>.
+      For bugs and questions about the app, use{" "}
+      <a href="/docs/feedback">Send Feedback</a> in the app or write to the
+      address above.
     </p>
 
     <h2>Links to other websites</h2>
     <p>
-      This site links to other websites, mostly GitHub, where the downloads and
-      the source code are. Their owners are responsible for what they publish.
-      If a link leads somewhere it shouldn’t, please write and it will be
-      removed.
+      This site links to other websites. Their owners are responsible for what
+      they publish. If a link leads somewhere it shouldn’t, please write and it
+      will be removed.
     </p>
 
     <h2>Trademarks</h2>
