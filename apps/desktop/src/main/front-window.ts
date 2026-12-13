@@ -216,10 +216,11 @@ const shownBy = async (
 const GET_WINDOWS_MS = 500;
 
 /**
- * The same for the full read, which may wait on a busy browser's Apple Event for its address: its
- * callers wait on it themselves, so only a hang falls back, and the page address still comes in.
+ * The same for the full read, which may wait on a busy browser's Apple Event for its address, so
+ * it gets longer. Its fallback reads the page too (the accessibility tree), so a window where
+ * get-windows hangs (Claude) still gets its address within a few seconds.
  */
-const GET_WINDOWS_FULL_MS = 10_000;
+const GET_WINDOWS_FULL_MS = 2000;
 
 /** The window in front as get-windows has it, or as much of it as the app in front gives. */
 interface Front {

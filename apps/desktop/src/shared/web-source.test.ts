@@ -357,6 +357,34 @@ describe(desktopLink, () => {
     expect(isAppLink(link)).toBeTruthy();
   });
 
+  it("opens a Claude Code project thread in the Claude app", () => {
+    const project = "chan_01HbF1q7uj688TA3MLPeKxSy";
+    const thread = "cmsg_01HbF1q7uj688TA3MLPeKxSyLWp4ZJjKxRfBoncY7oxjzr";
+    const link = `claude://claude.ai/epitaxy/project/${project}?thread=${thread}`;
+
+    expect(
+      [
+        `https://claude.ai/epitaxy/project/${project}?thread=${thread}`,
+        `https://claude.ai/code/project/${project}?thread=${thread}`,
+        `https://claude.ai/epitaxy/project/${project}?tab=files&thread=${thread}`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual(Array.from({ length: 3 }, () => link));
+    expect(
+      desktopLink("Claude", `https://claude.ai/epitaxy/project/${project}`)
+    ).toBe(`claude://claude.ai/epitaxy/project/${project}`);
+    expect(isAppLink(link)).toBeTruthy();
+    expect(
+      [
+        `https://claude.ai/epitaxy/project/${project}?thread=x`,
+        `https://claude.ai/epitaxy/project/chan_?thread=${thread}`,
+        `https://evil.example/epitaxy/project/${project}?thread=${thread}`,
+      ].map((url) => desktopLink("Claude", url))
+    ).toStrictEqual([null, null, null]);
+    expect(
+      desktopLink("Zen", `https://claude.ai/epitaxy/project/${project}`)
+    ).toBeNull();
+  });
+
   it("makes no link for other Claude Code pages, other hosts or a browser", () => {
     const session = "session_017xdh7zefPkKkoro33RPR3s";
 

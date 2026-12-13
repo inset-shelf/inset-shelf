@@ -167,6 +167,10 @@ const UUID = "[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}";
 
 /** A Claude Code session's id, as claude.ai names it in its address. */
 const CLAUDE_SESSION = "session_[\\dA-Za-z]{1,64}";
+
+/** A Claude Code project, and optionally one of its threads, as claude.ai names them in its address. */
+const CLAUDE_PROJECT = "chan_[\\dA-Za-z]{1,64}";
+const CLAUDE_THREAD = "cmsg_[\\dA-Za-z]{1,64}";
 const NOTION_PATH = "[\\w.~%-]+(?:/[\\w.~%-]+)*/?";
 const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 
@@ -177,6 +181,10 @@ const NOTION_TAIL = "(?:\\?[\\w.~%=&/+-]*)?(?:#[\\w.~%=&/-]*)?";
 const APP_LINKS: readonly RegExp[] = [
   new RegExp(`^claude://claude\\.ai/(?:chat|project)/${UUID}$`, "u"),
   new RegExp(`^claude://claude\\.ai/epitaxy/${CLAUDE_SESSION}$`, "u"),
+  new RegExp(
+    `^claude://claude\\.ai/epitaxy/project/${CLAUDE_PROJECT}(?:\\?thread=${CLAUDE_THREAD})?$`,
+    "u"
+  ),
   new RegExp(`^codex://threads/${UUID}$`, "u"),
   new RegExp(`^notion://www\\.notion\\.so/${NOTION_PATH}${NOTION_TAIL}$`, "u"),
   new RegExp(`^t3code://threads/[\\w-]+/${UUID}$`, "u"),
@@ -219,6 +227,12 @@ export const t3Thread = (
 
 const CLAUDE_PAGE =
   /^https:\/\/claude\.ai\/(?<kind>chat|project)\/(?<id>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/u;
+
+/** A Claude Code project, at one of its threads or none: claude.ai/epitaxy/project/chan_…?thread=cmsg_…. */
+const CLAUDE_PROJECT_PAGE = new RegExp(
+  `^https://claude\\.ai/(?:code|epitaxy)/project/(?<project>${CLAUDE_PROJECT})/?(?:\\?(?:[^#]*&)?thread=(?<thread>${CLAUDE_THREAD})(?:&[^#]*)?)?(?:#.*)?$`,
+  "u"
+);
 
 /**
  * A Claude Code session: claude.ai/epitaxy/session_… as the Claude app's
@@ -263,6 +277,13 @@ export const desktopLink = (
 
   if (session !== undefined) {
     return `claude://claude.ai/epitaxy/${session}`;
+  }
+
+  const project =
+    app === "Claude" ? CLAUDE_PROJECT_PAGE.exec(url)?.groups : undefined;
+
+  if (project?.project !== undefined) {
+    return `claude://claude.ai/epitaxy/project/${project.project}${project.thread === undefined ? "" : `?thread=${project.thread}`}`;
   }
 
   const notion = app === "Notion" ? NOTION_PAGE.exec(url)?.groups : undefined;
