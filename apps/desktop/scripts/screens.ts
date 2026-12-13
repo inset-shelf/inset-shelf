@@ -27111,7 +27111,7 @@ const SCENES: readonly Scene[] = [
           (await on.getByRole("status").textContent()) ===
           (platform === "macos"
             ? "Save with ⌥ ⌥ and show the shelf with ⌃⌥S, keys your IDE leaves free. You can change both next."
-            : "Save with Alt Alt and show the shelf with Shift+Alt+K, keys your IDE leaves free. You can change both next.")
+            : "Save with Alt Alt and show the shelf with Shift+Alt+Q, keys your IDE leaves free. You can change both next.")
             ? null
             : `the page must say which keys the IDE got (${await on.getByRole("status").textContent()})`,
         async (on) =>
@@ -27155,7 +27155,7 @@ const SCENES: readonly Scene[] = [
       await firstProblem(page, [
         async (on) =>
           (await on.getByRole("alert").textContent()) ===
-          "Shift+Alt+K is already used by Write a note on the last capture."
+          "Shift+Alt+Q is already used by Write a note on the last capture."
             ? null
             : "a refused IDE must say why",
         async (on) =>
@@ -27165,7 +27165,7 @@ const SCENES: readonly Scene[] = [
       ]),
     data: {
       ideRefused:
-        "Shift+Alt+K is already used by Write a note on the last capture.",
+        "Shift+Alt+Q is already used by Write a note on the last capture.",
       setup: { work: "development" },
       view: setupPageView("windows", "work"),
     },
@@ -27175,17 +27175,17 @@ const SCENES: readonly Scene[] = [
   },
   {
     act: async (page) => {
-      await page.getByRole("radio", { name: /Shift\+Alt\+K/u }).click();
+      await page.getByRole("radio", { name: /Shift\+Alt\+Q/u }).click();
     },
     check: async (page) =>
       await firstProblem(page, [
         async (on) =>
-          (await on.getByRole("radio", { name: /Shift\+Alt\+K/u }).isChecked())
+          (await on.getByRole("radio", { name: /Shift\+Alt\+Q/u }).isChecked())
             ? null
             : "the shelf's chosen keys must show as chosen",
         async (on) =>
           isDeepStrictEqual(await calls(on), [
-            { arg: "Alt+Shift+K", call: "chooseShelfKeys" },
+            { arg: "Alt+Shift+Q", call: "chooseShelfKeys" },
           ])
             ? null
             : `the shelf's keys must go to main as they are chosen (${JSON.stringify(await calls(on))})`,
@@ -27214,11 +27214,11 @@ const SCENES: readonly Scene[] = [
         .getByRole("status")
         .filter({ hasText: "isn’t available right now: another app" })
         .textContent()) ===
-      "Shift+Alt+K isn’t available right now: another app uses it. Choose other keys above."
+      "Shift+Alt+Q isn’t available right now: another app uses it. Choose other keys above."
         ? null
         : "shelf keys another app holds must say so",
     data: {
-      setup: { shelfKeys: "Alt+Shift+K", shelfReady: false },
+      setup: { shelfKeys: "Alt+Shift+Q", shelfReady: false },
       view: captureKeysView("windows"),
     },
     name: "onboarding-shortcuts-shelf-unavailable",

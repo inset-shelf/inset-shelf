@@ -362,7 +362,7 @@ describe(bindingText, () => {
 
 describe(normalizeBinding, () => {
   it("writes the modifiers in one order", () => {
-    expect(normalizeBinding("CommandOrControl+Shift+Alt+K")).toBe(
+    expect(normalizeBinding("CommandOrControl+Shift+Alt+Q")).toBe(
       "Alt+Shift+CommandOrControl+K"
     );
     expect(normalizeBinding("Shift+Shift+K")).toBeNull();

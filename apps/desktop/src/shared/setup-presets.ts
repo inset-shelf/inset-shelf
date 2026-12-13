@@ -17,9 +17,9 @@ export type Ide = z.output<typeof IdeSchema>;
  * The keys setup offers for Show or hide the shelf: the default, and on
  * Windows one that JetBrains IDEs leave free, since their plugins use every
  * Ctrl+Alt+letter there (Settings is Ctrl+Alt+S, Commit and Push
- * Ctrl+Alt+K). On a Mac, ⌥⇧K types a character, so it isn't offered there.
+ * Ctrl+Alt+K). On a Mac, ⌥⇧Q types a character, so it isn't offered there.
  */
-export const SetupShelfKeysSchema = z.enum(["Control+Alt+S", "Alt+Shift+K"]);
+export const SetupShelfKeysSchema = z.enum(["Control+Alt+S", "Alt+Shift+Q"]);
 
 export type SetupShelfKeys = z.output<typeof SetupShelfKeysSchema>;
 
@@ -39,13 +39,13 @@ const DEFAULTS: ShortcutPreset = {
  * shortcuts and leave Ctrl+Alt+S (⌃⌥S) free. JetBrains IDEs answer Double
  * Shift with Search Everywhere and Double Ctrl with Run Anything, but leave
  * Double Alt (⌥) free. On Windows they use Ctrl+Alt+S for Settings, so the
- * shelf gets Shift+Alt+K; on a Mac their keys use ⌘⌥, so ⌃⌥S stays.
+ * shelf gets Shift+Alt+Q; on a Mac their keys use ⌘⌥, so ⌃⌥S stays.
  */
 export const idePreset = (ide: Ide, mac: boolean): ShortcutPreset =>
   ide === "jetbrains"
     ? {
         captureSelection: "DoubleAlt",
-        toggleShelf: mac ? "Control+Alt+S" : "Alt+Shift+K",
+        toggleShelf: mac ? "Control+Alt+S" : "Alt+Shift+Q",
       }
     : DEFAULTS;
 

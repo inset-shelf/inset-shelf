@@ -736,7 +736,7 @@ if (page === "onboarding") {
       captureKeys: "DoubleAlt",
       shelfKeys: navigator.userAgent.includes("Mac")
         ? "Control+Alt+S"
-        : "Alt+Shift+K",
+        : "Alt+Shift+Q",
     },
     other: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },
     vscode: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },

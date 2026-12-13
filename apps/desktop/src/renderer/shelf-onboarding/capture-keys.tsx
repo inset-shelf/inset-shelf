@@ -32,7 +32,7 @@ const howToPress = (keys: string): string => {
     : `tap ${text.split(" ")[0] ?? text} twice`;
 };
 
-// On a Mac ⌃⌥S is free in JetBrains IDEs too, and ⌥⇧K would type a character.
+// On a Mac ⌃⌥S is free in JetBrains IDEs too, and ⌥⇧Q would type a character.
 const SHELF_CHOICES: readonly SetupShelfKeys[] = isMac
   ? ["Control+Alt+S"]
   : SetupShelfKeysSchema.options;
@@ -163,7 +163,7 @@ export const CaptureKeys = ({
                 type="radio"
               />
               <span className="flex-1">
-                {choice === "Alt+Shift+K"
+                {choice === "Alt+Shift+Q"
                   ? "Free in JetBrains IDEs"
                   : "Default"}
               </span>
