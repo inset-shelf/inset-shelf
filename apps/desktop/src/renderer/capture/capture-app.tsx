@@ -70,6 +70,15 @@ const placeholderFor = (
     : "Jot down a thought, or #section…";
 };
 
+/** Where the capture came from, while it is still being read: a quiet placeholder the source line takes over. */
+const SourceReading = () => (
+  <output aria-busy className="flex min-w-0 items-center gap-1 text-xs">
+    <span className="sr-only">Reading where this came from…</span>
+    <span className="bg-muted size-3 shrink-0 rounded-sm motion-safe:animate-pulse" />
+    <span className="bg-muted h-2.5 w-28 rounded-sm motion-safe:animate-pulse" />
+  </output>
+);
+
 /**
  * What is being captured, between the panel's header and the note: the item the capture keys
  * saved, when they opened it again; the selected words, quoted as the shelf quotes; and where they
@@ -79,10 +88,13 @@ const placeholderFor = (
  */
 const Captured = ({
   editing,
+  loading,
   selection,
   source,
 }: {
   readonly editing: string | undefined;
+  /** The window it opened from is still being read for its page or file. */
+  readonly loading: boolean;
   readonly selection: {
     readonly text: string | null;
     readonly kept: boolean;
@@ -94,7 +106,10 @@ const Captured = ({
   const quote = selection.text;
   const from = source.known ? source.from : null;
 
-  return editing === undefined && quote === null && from === null ? null : (
+  return editing === undefined &&
+    quote === null &&
+    from === null &&
+    !loading ? null : (
     <div className="flex min-w-0 flex-col gap-1">
       {editing === undefined ? null : (
         <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
@@ -128,8 +143,16 @@ const Captured = ({
           ) : null}
         </div>
       )}
+      {from === null && loading ? <SourceReading /> : null}
       {from === null ? null : (
-        <div className="flex min-w-0 items-center gap-1">
+        <div
+          aria-busy={loading}
+          className={cn(
+            "flex min-w-0 items-center gap-1",
+            // Still being read: the line breathes quietly until its page or file is in.
+            loading && "motion-safe:animate-pulse"
+          )}
+        >
           {source.keep ? (
             <SourceLine context={from} />
           ) : (
@@ -560,6 +583,7 @@ const CapturePanel = ({ view }: { readonly view: CaptureView }) => {
                 setKeepSelection((kept) => !kept);
               },
             }}
+            loading={view.sourceLoading === true}
             source={source}
           />
         }

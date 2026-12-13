@@ -1,4 +1,5 @@
 import {
+  AppWindowMacIcon,
   Calendar03Icon,
   Cancel01Icon,
   FilterHorizontalIcon,
@@ -216,6 +217,7 @@ export const DueSuggestions = ({
  */
 export const SearchBar = ({
   here,
+  hereLoading = false,
   inputRef,
   onChange,
   onHide,
@@ -231,6 +233,8 @@ export const SearchBar = ({
   readonly inputRef: RefObject<HTMLInputElement | null>;
   /** Recall: the open items from the window the shelf opened beside. */
   readonly here?: ShelfHere | null;
+  /** The window the shelf opened beside is still being read for its page or file. */
+  readonly hereLoading?: boolean;
   /** As long as the field has room for (header-look.ts). */
   readonly placeholder: string;
 }) => {
@@ -299,6 +303,16 @@ export const SearchBar = ({
         className="in-data-[chip-look=count]:gap-1 in-data-[field-look=bare]:gap-0.5 in-data-[field-look=bare]:pr-1"
       >
         {/* The chip keeps the keyboard, so Return on it turns the filter off again. */}
+        {/* While the window beside the shelf is still being read, a quiet mark where its chip may come. */}
+        {hereLoading &&
+        (here === null || here === undefined || here.ids.length === 0) ? (
+          <output
+            aria-label="Reading the window beside the shelf"
+            className="text-muted-foreground/60 flex shrink-0 items-center px-1 motion-safe:animate-pulse"
+          >
+            <HugeiconsIcon icon={AppWindowMacIcon} size={14} />
+          </output>
+        ) : null}
         <FromHereChip here={here} onChange={onChange} query={query} />
         {query === "" ? null : (
           <InputGroupButton
