@@ -103,7 +103,6 @@ import type {
   Pin,
   SectionId,
   ShelfImage,
-  ShelfItem,
   WindowRef,
 } from "@shared/shelf";
 import { showReleases } from "@shared/tutorial";
@@ -112,7 +111,6 @@ import {
   chatGptTitleToFind,
   desktopLink,
   isAppLink,
-  isPageAddress,
   openingApp,
 } from "@shared/web-source";
 import { windowName } from "@shared/window-title";
@@ -228,7 +226,7 @@ import {
 import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
-import { fileIsThere, openCode } from "./open-code";
+import { fileIsThere, openCode, wordsToFind } from "./open-code";
 import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
 import {
@@ -308,6 +306,7 @@ import { shotFromFront } from "./shot-taken";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
 import { keepUndoubted, screenshotTaker } from "./take-screenshot";
+import { pageToOpen } from "./text-fragment";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -651,31 +650,6 @@ const reopenWindow = async (window: WindowRef): Promise<void> => {
   if (window.app !== null && isMac) {
     openApp(window.app);
   }
-};
-
-/**
- * The addresses an item may open: the page it came from, the links copied
- * with it, and, for a link written in a Markdown note, any address that
- * appears in its own words.
- */
-const itemAddresses = (
-  item: ShelfItem | undefined,
-  asked?: string
-): readonly string[] => {
-  if (item === undefined) {
-    return [];
-  }
-
-  const page = item.context?.url ?? null;
-
-  const written =
-    asked !== undefined && item.text.includes(asked) ? [asked] : [];
-
-  return [
-    ...(page === null ? [] : [page]),
-    ...item.links.map((link) => link.url),
-    ...written,
-  ];
 };
 
 const pad = (value: number): string => String(value).padStart(2, "0");
@@ -1419,18 +1393,17 @@ const start = async (): Promise<void> => {
     );
   };
 
+  const savedTo = (sectionId?: SectionId): string =>
+    `Saved to ${sectionNameFor(sectionId)}`;
+
   /**
-   * Says where something was saved while the shelf is hidden, once the disk
-   * holds it; says why not when it doesn't. A click on it opens the shelf at
-   * that item.
+   * Says what was saved, in `title`'s words, once the disk holds it; says why
+   * not when it doesn't. A click on it opens the shelf at that item.
    */
-  const noticeSaved = (
-    sectionId: SectionId | undefined,
-    item: ItemId | null
-  ): void => {
+  const noticeSaved = (item: ItemId | null, title: string): void => {
     const saved = savedNotice({
       item,
-      title: `Saved to ${sectionNameFor(sectionId)}`,
+      title,
       written: withinWait(
         controller.persisted(controller.snapshot().rev),
         setTimer
@@ -1543,7 +1516,6 @@ const start = async (): Promise<void> => {
   /** Where main may look for a code item's file with no chance of a system prompt (src/main/quiet-disk.ts). */
   const codeDisk = quietDisk({ home });
 
-  /** Opens a code item's file in the editor it came from (src/main/open-code.ts), at the line its words are on now. */
   const openCodeItem = async (
     name: string | null,
     place: CodePlace,
@@ -1583,7 +1555,7 @@ const start = async (): Promise<void> => {
 
     // An item from a code editor opens its file there again, by an address only main builds.
     if (url === undefined && context !== null && context.code !== null) {
-      await openCodeItem(context.app, context.code, item?.text ?? null);
+      await openCodeItem(context.app, context.code, wordsToFind(item));
 
       return;
     }
@@ -1628,13 +1600,9 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    // Only the item's own page or a link in it opens, and only as a web page (http or https).
-    const target =
-      url === undefined
-        ? (context?.url ?? null)
-        : itemAddresses(item, url).find((known) => known === url);
+    const target = pageToOpen(item, url);
 
-    if (target !== undefined && target !== null && isPageAddress(target)) {
+    if (target !== null) {
       await shell.openExternal(target);
     }
   };
@@ -2374,7 +2342,7 @@ const start = async (): Promise<void> => {
       : {
           ...view,
           activeSectionId: edited.sectionId,
-          editing: `Saved to ${sectionNameFor(edited.sectionId)}`,
+          editing: savedTo(edited.sectionId),
         };
   };
 
@@ -2845,7 +2813,7 @@ const start = async (): Promise<void> => {
     if (shelfWasVisible) {
       controller.focus(saved);
     } else {
-      noticeSaved(undefined, saved);
+      noticeSaved(saved, savedTo());
     }
 
     return { ok: true };
@@ -3242,7 +3210,7 @@ const start = async (): Promise<void> => {
         item: id,
         ms: RECEIPT_MS,
         receipt: token,
-        title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
+        title: savedTo(controller.item(id)?.sectionId),
         tone: "done",
         type: "notified",
       } as const;
@@ -5739,39 +5707,15 @@ const start = async (): Promise<void> => {
   });
 
   /**
-   * The saved notice for a selection Quick Capture kept, once the disk holds
-   * it; it says why not when the disk doesn't hold it.
+   * Quick Capture's Save: an open shelf shows the item, and the notice says
+   * what was saved whether the shelf is open or not.
    */
-  const noticeCaptured = (id: ItemId, title: string): void => {
-    void (async () => {
-      const written = await withinWait(
-        controller.persisted(controller.snapshot().rev),
-        setTimer
-      );
-
-      if (!written.ok) {
-        toast.send({
-          title: written.message,
-          tone: "failed",
-          type: "notified",
-        });
-
-        return;
-      }
-
-      toast.send({ item: id, title, tone: "done", type: "notified" });
-    })();
-  };
-
-  /** The shelf shows what was just added, or a notice names where it went. */
-  const showAdded = (id: ItemId | null, sectionId: SectionId): void => {
-    if (shelf.isVisible()) {
-      if (id !== null) {
-        controller.focus(id);
-      }
-    } else {
-      noticeSaved(sectionId, id);
+  const confirmCapture = (id: ItemId | null, title: string): void => {
+    if (id !== null && shelf.isVisible()) {
+      controller.focus(id);
     }
+
+    noticeSaved(id, title);
   };
 
   /** The windows linked in Quick Capture, at the end of the new item's list. */
@@ -5841,7 +5785,7 @@ const start = async (): Promise<void> => {
 
     attachLinked(id, linked);
     attachWaitingFiles(id, filePaths);
-    showAdded(id, sectionId);
+    confirmCapture(id, savedTo(sectionId));
 
     return { ok: true };
   };
@@ -5987,11 +5931,7 @@ const start = async (): Promise<void> => {
       controller.apply({ attachments: attached, id, type: "attach" });
     }
 
-    if (shelf.isVisible()) {
-      controller.focus(id);
-    } else {
-      noticeCaptured(id, "Added to the saved item");
-    }
+    confirmCapture(id, "Added to the saved item");
 
     return { ok: true };
   };
@@ -6083,13 +6023,7 @@ const start = async (): Promise<void> => {
         });
       }
 
-      if (shelf.isVisible()) {
-        if (id !== null) {
-          controller.focus(id);
-        }
-      } else if (id !== null) {
-        noticeCaptured(id, `Saved to ${sectionNameFor(sectionId)}`);
-      }
+      confirmCapture(id, savedTo(sectionId));
 
       return { ok: true };
     }

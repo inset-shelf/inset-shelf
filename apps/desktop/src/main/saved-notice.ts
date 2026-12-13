@@ -6,10 +6,10 @@ import type { WriteResult } from "./shelf-store";
 export const NOT_ADDED = "That couldn’t be added to the shelf.";
 
 /**
- * What the notice says for something Quick Capture saved while the shelf is
- * hidden, once the disk holds it or couldn't. Only a written item reads
- * “Saved to …” and links to it. A refused write says why: the item is still
- * on the shelf, where the banner offers Retry.
+ * What the notice says for something just saved, once the disk holds it or
+ * couldn't. Only a written item reads `title` and links to it. A refused
+ * write says why: the item is still on the shelf, where the banner offers
+ * Retry.
  */
 export const savedNotice = async ({
   item,

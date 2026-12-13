@@ -319,13 +319,7 @@ export const ArchiveCard = ({
             picture={parts.picture}
           />
         ) : null}
-        {open && item.links.length > 0 ? (
-          <LinkList
-            links={item.links}
-            onOpenLink={onOpenLink}
-            sourceUrl={item.context?.url ?? null}
-          />
-        ) : null}
+        {open ? <LinkList item={item} onOpenLink={onOpenLink} /> : null}
         <SourceRow
           badges={[]}
           onOpenLink={() => {

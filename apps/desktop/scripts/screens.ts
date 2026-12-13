@@ -6331,7 +6331,10 @@ const STRESS_TEXT = {
   description: LONG_DESCRIPTION,
   due: isoDay(-400),
   html: null,
-  links: [{ text: LONG_PAGE, url: LONG_URL }],
+  links: [
+    { text: LONG_PAGE, url: LONG_URL },
+    { text: LONG_PAGE, url: "https://angebote.rieder-moebel.ch/2026-114" },
+  ],
   steps: LONG_STEPS,
   text: LONG_TITLE,
   via: "selection",
@@ -7867,6 +7870,17 @@ const STRESS_SCENES: readonly Scene[] = (
         await page.locator("[data-details]").evaluate((element) => {
           element.scrollTop = element.scrollHeight;
         });
+      },
+      check: async (page) => {
+        const source = detailsSource(page);
+        const text = await source.textContent();
+        const buttons = await source.getByRole("button").count();
+
+        return buttons === 2 &&
+          !text.includes(LONG_URL) &&
+          !text.includes("Safari")
+          ? null
+          : "Source must show the source once and the distinct link in the selection";
       },
       data: { view: stressView() },
       name: "stress-details-text-end",
@@ -14765,7 +14779,12 @@ const CAPTURE_SCENES: readonly Scene[] = [
     name: "capture-details-added",
     page: "capture",
   },
-  {
+  ...(
+    [
+      ["capture-detail-row", capturedView(), CAPTURE_ROW.slice(1)],
+      ["capture-detail-row-note", captureView(), CAPTURE_ROW],
+    ] as const
+  ).map(([sceneName, view, row]): Scene => ({
     // The details' row on Save's line, left of Save: what the "+" added, as the card's row, plus a screenshot and a pasted picture. No "+" in the note.
     act: async (page) => {
       await page.getByRole("button", { exact: true, name: "Due Date" }).hover();
@@ -14816,10 +14835,24 @@ const CAPTURE_SCENES: readonly Scene[] = [
         }
 
         return null;
-      }, CAPTURE_ROW);
+      }, row);
 
       if (laid !== null) {
         return laid;
+      }
+
+      const offered = await page
+        .locator("dialog button[aria-label]")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label"))
+        );
+
+      const extra = CAPTURE_ROW.filter(
+        (label) => !row.includes(label) && offered.includes(label)
+      );
+
+      if (extra.length > 0) {
+        return `the row must not offer ${extra.join(", ")}`;
       }
 
       const tip = await page.getByRole("tooltip").first().textContent();
@@ -14828,11 +14861,11 @@ const CAPTURE_SCENES: readonly Scene[] = [
         ? await captureRules("dialog")(page)
         : `Due Date's tooltip says “${tip}”`;
     },
-    data: { view: capturedView() },
+    data: { view },
     keepPointer: true,
-    name: "capture-detail-row",
+    name: sceneName,
     page: "capture",
-  },
+  })),
   {
     act: async (page) => {
       await page
@@ -14903,6 +14936,64 @@ const CAPTURE_SCENES: readonly Scene[] = [
     data: { view: capturedView() },
     keepPointer: true,
     name: "capture-leave-out-selection",
+    page: "capture",
+  },
+  {
+    check: async (page) => {
+      const leave = page.getByRole("button", {
+        name: "Leave out selected text",
+      });
+
+      const restore = page.getByRole("button", {
+        name: "Put back selected text",
+      });
+
+      const description = page.getByRole("button", {
+        exact: true,
+        name: "Description",
+      });
+
+      const box = page.getByRole("textbox", {
+        exact: true,
+        name: "Description",
+      });
+
+      const shortcut = async (): Promise<void> => {
+        await page.evaluate(
+          'globalThis.__emit("command", { kind: "description" })'
+        );
+      };
+
+      await leave.focus();
+      await shortcut();
+      await page
+        .locator('[aria-label="Quick capture note"]:focus-within')
+        .waitFor();
+
+      if ((await box.count()) !== 0 || (await description.count()) !== 0) {
+        return "a selection must have only one note field";
+      }
+
+      await leave.click();
+      await description.click();
+      await box.waitFor();
+      await restore.click();
+
+      if ((await box.count()) !== 0) {
+        return "restoring a selection must close an empty Description";
+      }
+
+      await leave.click();
+      await shortcut();
+      await box.fill("Ask Anna first");
+      await restore.click();
+
+      return (await box.inputValue()) === "Ask Anna first"
+        ? null
+        : "restoring a selection must preserve a filled Description";
+    },
+    data: { view: capturedView() },
+    name: "capture-selection-note-is-description",
     page: "capture",
   },
   {
@@ -20588,10 +20679,7 @@ const editCueDetailsCheck = async (page: Page): Promise<string | null> => {
       name: "Description's label",
     },
     {
-      at: page
-        .getByRole("list", { name: "Whole source" })
-        .getByRole("listitem")
-        .first(),
+      at: page.locator('[data-details] [data-coach="item-source"]'),
       name: "the source",
     },
     {

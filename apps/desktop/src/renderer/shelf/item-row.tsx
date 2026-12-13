@@ -28,6 +28,7 @@ import {
   hasWords,
 } from "@shared/entry";
 import { insetUrl } from "@shared/inset-url";
+import { linksBesideSource } from "@shared/shelf";
 import type {
   AttachedImage,
   AttachmentId,
@@ -403,29 +404,30 @@ const LinkRow = ({
 /** The links in a copied selection, listed while the item is open; each opens in the browser. */
 export const LinkList = ({
   fold = false,
-  links,
+  item,
   onOpenLink,
-  sourceUrl = null,
 }: {
-  /** Each link on one line. */
   readonly fold?: boolean;
-  readonly links: ShelfItem["links"];
+  readonly item: ShelfItem;
   readonly onOpenLink: (url: string) => void;
-  /** The page the source line above names: a link on the same site doesn't name it again. */
-  readonly sourceUrl?: string | null;
-}) => (
-  <div className="flex flex-col gap-0.5">
-    {links.map((link) => (
-      <LinkRow
-        fold={fold}
-        key={link.url}
-        link={link}
-        onOpenLink={onOpenLink}
-        siteShown={sourceUrl !== null && sameHost(sourceUrl, link.url)}
-      />
-    ))}
-  </div>
-);
+}) => {
+  const links = linksBesideSource(item);
+  const sourceUrl = item.context?.url ?? null;
+
+  return links.length === 0 ? null : (
+    <div className="flex flex-col gap-0.5">
+      {links.map((link) => (
+        <LinkRow
+          fold={fold}
+          key={link.url}
+          link={link}
+          onOpenLink={onOpenLink}
+          siteShown={sourceUrl !== null && sameHost(sourceUrl, link.url)}
+        />
+      ))}
+    </div>
+  );
+};
 
 /** Starts the system drag of the item's file or picture, not the card's move within the shelf. */
 const dragOut =
@@ -944,7 +946,7 @@ const TextBody = ({
       {links === "none" || editing ? null : (
         <LinkList
           fold={links === "folded"}
-          links={item.links}
+          item={item}
           onOpenLink={onOpenLink}
         />
       )}

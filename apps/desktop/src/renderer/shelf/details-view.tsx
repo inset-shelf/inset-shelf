@@ -31,7 +31,6 @@ import { showFileAction } from "@shared/file-origin";
 import {
   DESCRIPTION_MAX,
   PIN_LABEL_MAX,
-  sourceLines,
   STEP_TEXT_MAX,
   withPinLabel,
 } from "@shared/shelf";
@@ -1561,7 +1560,6 @@ const FolderLink = ({
   );
 };
 
-/** Where the item came from (the selected tile's file by its path, which shows it in Finder, else the folder an entry added as files came from), the source whole (title, app, address), and the links copied with it; nothing when there are none. */
 const SourceField = ({
   item,
   onOpenLink,
@@ -1600,26 +1598,7 @@ const SourceField = ({
             />
           </div>
         )}
-        {sourceLines(item.context).length === 0 ? null : (
-          // The line above is shortened to fit: here the whole window title, app and address, to read or select.
-          <ul aria-label="Whole source" className="flex flex-col gap-0.5">
-            {sourceLines(item.context).map((line) => (
-              <li
-                className="text-muted-foreground text-xs leading-snug break-all select-text"
-                key={line}
-              >
-                {line}
-              </li>
-            ))}
-          </ul>
-        )}
-        {item.links.length > 0 ? (
-          <LinkList
-            links={item.links}
-            onOpenLink={onOpenLink}
-            sourceUrl={item.context?.url ?? null}
-          />
-        ) : null}
+        <LinkList item={item} onOpenLink={onOpenLink} />
       </div>
     </Field>
   );

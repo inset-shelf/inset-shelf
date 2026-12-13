@@ -80,6 +80,7 @@ export type DetailButtonField = "due" | "steps" | "description";
  * screenshot after them; ⌘V pastes a picture with no button of its own.
  */
 export const DetailButtons = ({
+  noteIsDescription = false,
   onAdd,
   onAttach,
   onDraw,
@@ -87,6 +88,8 @@ export const DetailButtons = ({
   onScreenshot,
   shortcuts,
 }: {
+  /** The note is saved as the description, beside a selection: Description has no button of its own. */
+  readonly noteIsDescription?: boolean;
   readonly onAdd: (field: DetailButtonField) => void;
   readonly onAttach: () => void;
   readonly onDraw: () => void;
@@ -95,14 +98,16 @@ export const DetailButtons = ({
   readonly shortcuts: AddMenuShortcuts;
 }) => (
   <>
-    <QuietButton
-      icon={TextAlignLeftIcon}
-      keys={shortcuts.description}
-      label="Description"
-      onClick={() => {
-        onAdd("description");
-      }}
-    />
+    {noteIsDescription ? null : (
+      <QuietButton
+        icon={TextAlignLeftIcon}
+        keys={shortcuts.description}
+        label="Description"
+        onClick={() => {
+          onAdd("description");
+        }}
+      />
+    )}
     <QuietButton
       icon={CheckListIcon}
       keys={shortcuts.steps}
