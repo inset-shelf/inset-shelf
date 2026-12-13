@@ -25,6 +25,86 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
     changes: [
       {
         kind: "feature",
+        text: "Quick Capture takes both selected text and new screenshots, with files, drawings and linked windows waiting in the note field. The buttons along its foot add a due date, next steps, a description, files, a drawing or a screenshot, and nothing is saved until you choose Save.",
+        title: "Redesigned Quick Capture",
+      },
+      {
+        kind: "feature",
+        text: "Give Write a note on the last capture a key in Keyboard Shortcuts: Double Shift then saves your selection at once, and that key opens Quick Capture to add a note to it.",
+        title: "Save now, write later",
+      },
+      {
+        kind: "feature",
+        text: "Opening a saved selection’s source highlights the passage in your browser, or opens a code capture’s file at that passage.",
+        title: "Jump back to the passage",
+      },
+      {
+        kind: "feature",
+        text: "Pan and zoom the drawing window with the trackpad, the mouse wheel or the zoom control in its corner, and resize pen strokes and text with Select.",
+        title: "Endless drawing canvas",
+      },
+      {
+        kind: "feature",
+        text: "Choose Thin, Bold or Extra Bold strokes and text from S to XL in the drawing toolbar.",
+        title: "Stroke and text sizes",
+      },
+      {
+        kind: "feature",
+        text: "Press E in the drawing window to erase, and press it again to switch between erasing ink and whole marks. The stroke width picker sets its size.",
+        title: "Drawing eraser",
+      },
+      {
+        kind: "improvement",
+        text: "After an update, a What’s new badge beside the shelf’s ⋯ button lists the changes. Show Me Around is gone, and the Changelog still lists every release.",
+        title: "What’s new badge",
+      },
+      {
+        kind: "improvement",
+        text: "Send Feedback… in the shelf’s ⋯ menu opens the feedback page in your browser. Inset no longer keeps notes for the team, so #feedback is an ordinary section again.",
+        title: "Simpler feedback",
+      },
+      {
+        kind: "improvement",
+        text: "Updated Electron and other core components.",
+        title: "Under-the-hood updates",
+      },
+      {
+        kind: "fix",
+        text: mac
+          ? "The shelf and Quick Capture open at once on the desktop you’re on, even when the app in front is slow to answer, and fill in the source as soon as it is read."
+          : "The shelf and Quick Capture open at once, even when the app in front is slow to answer, and fill in the source as soon as it is read.",
+        title: "Opens without waiting",
+      },
+      {
+        kind: "fix",
+        text: "Quick Capture confirms every save, even with the shelf open. A saved selection shows its source once and keeps your note as its description.",
+        title: "Clearer Quick Capture saves",
+      },
+      {
+        kind: "fix",
+        text: "An item captured from a Claude Code session in the Claude app reopens that session there.",
+        title: "Claude Code sessions reopen",
+      },
+      {
+        kind: "fix",
+        text: "On an empty shelf, the guide fits under the Getting started card.",
+        title: "Tidier empty shelf",
+      },
+    ],
+    spotlight: [
+      {
+        anchor: "shelf-menu",
+        id: "send-feedback-menu",
+        text: "Choose Send Feedback… here to tell the Inset team what you think.",
+        title: "Send feedback",
+      },
+    ],
+    version: "0.7.0",
+  },
+  {
+    changes: [
+      {
+        kind: "feature",
         text: mac
           ? "Press ⌘K, or choose Command Palette in the shelf’s ⋯ menu, to find any item or action and run it from the keyboard."
           : "Press Ctrl+K, or choose Command Palette in the shelf’s ⋯ menu, to find any item or action and run it from the keyboard.",
@@ -109,12 +189,6 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
         id: "done-row",
         text: "Checked items fold under a Done row at the end of each section. Click it to show them.",
         title: "Done items fold away",
-      },
-      {
-        anchor: "composer",
-        id: "add-feedback",
-        text: "Type #feedback here to keep a note for the Inset team. Nothing is sent until you choose Send Feedback….",
-        title: "Send feedback",
       },
     ],
     version: "0.6.0",
@@ -346,9 +420,7 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
     changes: [
       {
         kind: "feature",
-        text: mac
-          ? "This card shows what changed after each update. Help › What’s New brings it back."
-          : "This card shows what changed after each update. What’s New in the ⋯ menu brings it back.",
+        text: "The shelf shows what changed after each update.",
         title: "What’s new",
       },
       {
@@ -368,14 +440,6 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
       },
     ],
     spotlight: [
-      {
-        anchor: "whats-new",
-        id: "whats-new",
-        text: mac
-          ? "What changed shows here once after each update. Help › What’s New brings it back."
-          : "What changed shows here once after each update. What’s New in the ⋯ menu brings it back.",
-        title: "What’s new",
-      },
       {
         anchor: "shelf-menu",
         id: "privacy-settings",
