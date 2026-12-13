@@ -231,6 +231,10 @@ const CLAUDE_PROJECT_PAGE = new RegExp(
   "u"
 );
 
+/** A page of one thread in a Claude Code project, which the Claude app can't open at. */
+const isClaudeThread = (url: string | null): boolean =>
+  url !== null && CLAUDE_PROJECT_PAGE.exec(url)?.groups?.thread !== undefined;
+
 /**
  * A Claude Code session: claude.ai/epitaxy/session_… as the Claude app's
  * Code tab shows it, or claude.ai/code/session_… on the web. A query or
@@ -323,6 +327,11 @@ export const openingApp = (
   }
 
   const app = desktopApp(source?.app ?? null);
+
+  // A Claude project thread opens in the browser: the app would show only its project.
+  if (app === "Claude" && isClaudeThread(source?.url ?? null)) {
+    return null;
+  }
 
   if (app === null || anyApp) {
     return app;
