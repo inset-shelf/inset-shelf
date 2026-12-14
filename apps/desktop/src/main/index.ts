@@ -294,6 +294,7 @@ import {
   checklistDoneText,
   HOME_PAGE,
   SHELF_TASK_IDS,
+  rewordShelfExamples,
   shelfExamples,
   shelfHints,
   shelfTasks,
@@ -1775,6 +1776,9 @@ const start = async (): Promise<void> => {
       shotSeq += 1;
 
       const seq = shotSeq;
+
+      // A screenshot taken with the system's keys, and noticed, is the screenshot task done.
+      tutorial.complete(SHELF_TASK_IDS.screenshot);
 
       // Read before the card shows, while the app it was taken in is still in front; a macOS file
       // the floating thumbnail held back may come after the user moved on, and gets no source.
@@ -3492,6 +3496,9 @@ const start = async (): Promise<void> => {
           return;
         }
 
+        // Pressing the user's own capture keys is the first task, whether or not anything is selected.
+        tutorial.complete(SHELF_TASK_IDS.doubleShift);
+
         void (async () => {
           await keyMonitor.released(1000);
           await onDoubleTap();
@@ -3586,6 +3593,13 @@ const start = async (): Promise<void> => {
 
     globalKeys.apply(currentShortcuts());
     syncSecondKey();
+    // The example items name the keys: they follow a change.
+    rewordShelfExamples(isMac, before, currentShortcuts(), {
+      edit: (id, text) => {
+        controller.apply({ id, text, type: "editText" });
+      },
+      item: (id) => controller.item(id),
+    });
     shortcutsChanged();
     e2eLog("shortcutsChanged", { keys: currentShortcuts() });
 
@@ -6545,6 +6559,9 @@ const start = async (): Promise<void> => {
               }
             },
             newWindowLink: () => {
+              // Pressing the keys that open the picker is the window link task, as the screenshot keys are theirs.
+              tutorial.complete(SHELF_TASK_IDS.windowLink);
+
               if (captureWindow.isFocused()) {
                 sendCaptureCommand?.({ kind: "newWindowLink" });
               } else {
@@ -6552,6 +6569,8 @@ const start = async (): Promise<void> => {
               }
             },
             takeScreenshot: () => {
+              tutorial.complete(SHELF_TASK_IDS.screenshot);
+
               // A visible capture, focused or not, holds a note: its page supplies it.
               if (captureWindow.isVisible()) {
                 // The page answers with its own takeScreenshot, carrying the note.

@@ -1,7 +1,7 @@
 import { bindingText, resolveShortcuts, tapOf } from "@shared/keybindings";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
-import { ItemIdSchema } from "@shared/shelf";
-import type { ItemContext, ItemId } from "@shared/shelf";
+import { ItemIdSchema, itemText } from "@shared/shelf";
+import type { ItemContext, ItemId, ShelfItem } from "@shared/shelf";
 import { keyText, shortcutLabels } from "@shared/shortcut";
 import { DRAWING_TOOL_KEYS } from "@shared/shortcuts";
 import type { TutorialHint, TutorialTask } from "@shared/tutorial";
@@ -218,6 +218,36 @@ export const shelfExamples = (
       text: "Saved from a web page: the line below says where, and opens it again",
     },
   ];
+};
+
+/**
+ * Keys changed: an example still worded as the old keys wrote it is
+ * reworded for the new ones. One the user has edited is left alone.
+ */
+export const rewordShelfExamples = (
+  mac: boolean,
+  before: ShortcutMap,
+  after: ShortcutMap,
+  shelf: {
+    readonly item: (id: ItemId) => ShelfItem | undefined;
+    readonly edit: (id: ItemId, text: string) => void;
+  }
+): void => {
+  const next = shelfExamples(mac, after);
+
+  shelfExamples(mac, before).forEach((old, index) => {
+    const example = next[index];
+    const item = shelf.item(old.id);
+
+    if (
+      example !== undefined &&
+      item !== undefined &&
+      example.text !== old.text &&
+      itemText(item) === old.text
+    ) {
+      shelf.edit(old.id, example.text);
+    }
+  });
 };
 
 /**

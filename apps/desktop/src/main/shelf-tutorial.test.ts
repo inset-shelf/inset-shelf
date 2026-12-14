@@ -13,6 +13,7 @@ import { HELP_URL } from "./app-menu";
 import { createShelfController } from "./shelf-controller";
 import {
   removeShelfExamples,
+  rewordShelfExamples,
   SHELF_TASK_IDS,
   shelfExamples,
   shelfHints,
@@ -346,5 +347,29 @@ describe("Inset Shelf's tutorial with the user's own keys", () => {
     expect(save?.how).not.toContain("Shift");
     expect(draw?.how.startsWith("+ › New Drawing")).toBeTruthy();
     expect(draw?.keys).toBeNull();
+  });
+});
+
+describe(rewordShelfExamples, () => {
+  const before = resolveShortcuts({}, true);
+  const after = resolveShortcuts({ captureSelection: "DoubleAlt" }, true);
+
+  it("rewords an example still worded for the old keys, and leaves an edited one", () => {
+    const [first, , third] = shelfExamples(true, before);
+    const edited = new Map([
+      [first?.id, first?.text ?? ""],
+      [third?.id, "My own words"],
+    ]);
+
+    const written = new Map<string, string>();
+
+    rewordShelfExamples(true, before, after, {
+      edit: (id, text) => written.set(id, text),
+      item: (id) =>
+        edited.has(id) ? ({ id, text: edited.get(id) } as never) : undefined,
+    });
+
+    expect([...written.values()]).toHaveLength(1);
+    expect([...written.values()][0]).toContain("⌥ ⌥");
   });
 });
