@@ -99,7 +99,7 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
         title: "Send feedback",
       },
     ],
-    version: "0.7.0",
+    version: "0.7.1",
   },
   {
     changes: [
