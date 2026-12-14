@@ -3598,7 +3598,11 @@ const start = async (): Promise<void> => {
       edit: (id, text) => {
         controller.apply({ id, text, type: "editText" });
       },
-      item: (id) => controller.item(id),
+      text: (id) => {
+        const item = controller.item(id);
+
+        return item === undefined ? undefined : itemText(item);
+      },
     });
     shortcutsChanged();
     e2eLog("shortcutsChanged", { keys: currentShortcuts() });

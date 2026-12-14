@@ -356,6 +356,7 @@ describe(rewordShelfExamples, () => {
 
   it("rewords an example still worded for the old keys, and leaves an edited one", () => {
     const [first, , third] = shelfExamples(true, before);
+
     const edited = new Map([
       [first?.id, first?.text ?? ""],
       [third?.id, "My own words"],
@@ -364,9 +365,10 @@ describe(rewordShelfExamples, () => {
     const written = new Map<string, string>();
 
     rewordShelfExamples(true, before, after, {
-      edit: (id, text) => written.set(id, text),
-      item: (id) =>
-        edited.has(id) ? ({ id, text: edited.get(id) } as never) : undefined,
+      edit: (id, text) => {
+        written.set(id, text);
+      },
+      text: (id) => edited.get(id),
     });
 
     expect([...written.values()]).toHaveLength(1);

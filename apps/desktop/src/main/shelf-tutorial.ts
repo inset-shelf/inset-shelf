@@ -1,7 +1,7 @@
 import { bindingText, resolveShortcuts, tapOf } from "@shared/keybindings";
 import type { ShortcutId, ShortcutMap } from "@shared/keybindings";
-import { ItemIdSchema, itemText } from "@shared/shelf";
-import type { ItemContext, ItemId, ShelfItem } from "@shared/shelf";
+import { ItemIdSchema } from "@shared/shelf";
+import type { ItemContext, ItemId } from "@shared/shelf";
 import { keyText, shortcutLabels } from "@shared/shortcut";
 import { DRAWING_TOOL_KEYS } from "@shared/shortcuts";
 import type { TutorialHint, TutorialTask } from "@shared/tutorial";
@@ -229,25 +229,24 @@ export const rewordShelfExamples = (
   before: ShortcutMap,
   after: ShortcutMap,
   shelf: {
-    readonly item: (id: ItemId) => ShelfItem | undefined;
+    /** The words of the item with this id, or undefined when it's gone. */
+    readonly text: (id: ItemId) => string | undefined;
     readonly edit: (id: ItemId, text: string) => void;
   }
 ): void => {
   const next = shelfExamples(mac, after);
 
-  shelfExamples(mac, before).forEach((old, index) => {
+  for (const [index, old] of shelfExamples(mac, before).entries()) {
     const example = next[index];
-    const item = shelf.item(old.id);
 
     if (
       example !== undefined &&
-      item !== undefined &&
       example.text !== old.text &&
-      itemText(item) === old.text
+      shelf.text(old.id) === old.text
     ) {
       shelf.edit(old.id, example.text);
     }
-  });
+  }
 };
 
 /**
