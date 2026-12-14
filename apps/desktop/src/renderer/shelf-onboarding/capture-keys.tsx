@@ -1,3 +1,5 @@
+import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import type {
   ActionResult,
@@ -7,6 +9,7 @@ import type {
 import { bindingText, tapOf } from "@shared/keybindings";
 import { SetupShelfKeysSchema } from "@shared/setup-presets";
 import type { SetupShelfKeys } from "@shared/setup-presets";
+import { cn } from "cn";
 import { useEffect, useState } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -48,19 +51,14 @@ const NOTE =
 const ROW =
   "flex min-h-10 items-center gap-3 px-3 py-2 text-sm has-[input:focus-visible]:bg-foreground/5";
 
-/** What the practice field noticed, one line for each shortcut that fired. */
-const noticed = (setup: SetupView, keys: string): string | null => {
-  const lines = [
+/** The keys the practice field caught, one entry for each shortcut that fired. */
+const noticed = (setup: SetupView, keys: string): readonly string[] =>
+  [
     setup.practiced > 0 ? bindingText(keys, isMac) : null,
     setup.practicedShelf > 0 && setup.shelfKeys !== null
       ? bindingText(setup.shelfKeys, isMac)
       : null,
   ].filter((line) => line !== null);
-
-  return lines.length === 0
-    ? null
-    : `Inset Shelf noticed ${lines.join(" and ")}. Nothing was saved.`;
-};
 
 /**
  * Setup's shortcuts page: keep Double Shift or choose Double Ctrl or
@@ -84,6 +82,7 @@ export const CaptureKeys = ({
   const [refused, setRefused] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const keys = setup.captureKeys;
+  const caught = keys === null ? [] : noticed(setup, keys);
   const { shelfKeys } = setup;
 
   const ownShelfKeys =
@@ -187,22 +186,52 @@ export const CaptureKeys = ({
         <div className="flex flex-col gap-1.5">
           {setup.capture === "ready" ? (
             <>
-              <Input
-                aria-label="Practice field"
-                className="h-12 border-dashed text-center"
-                onBlur={() => {
-                  setFocused(false);
-                  practice(false);
-                }}
-                onFocus={() => {
-                  setFocused(true);
-                  practice(true);
-                }}
-                placeholder={`${focused ? "Now" : "Click here, then"} ${howToPress(keys)}.`}
-                readOnly
-                value=""
-              />
-              <output className="block text-xs">{noticed(setup, keys)}</output>
+              <div className="relative">
+                <Input
+                  aria-label="Practice field"
+                  className={cn(
+                    "h-14 border-dashed text-center transition-colors",
+                    caught.length > 0 &&
+                      "border-primary/50 bg-primary/10 dark:bg-primary/15 border-solid placeholder:text-transparent"
+                  )}
+                  onBlur={() => {
+                    setFocused(false);
+                    practice(false);
+                  }}
+                  onFocus={() => {
+                    setFocused(true);
+                    practice(true);
+                  }}
+                  placeholder={`${focused ? "Now" : "Click here, then"} ${howToPress(keys)}.`}
+                  readOnly
+                  value=""
+                />
+                <output
+                  className={cn(
+                    "pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 transition-opacity duration-150 motion-reduce:transition-none",
+                    caught.length === 0 && "opacity-0"
+                  )}
+                >
+                  {caught.length === 0 ? null : (
+                    <>
+                      <span className="flex items-center gap-1.5 text-sm font-medium">
+                        <HugeiconsIcon
+                          className="text-primary size-4"
+                          icon={Tick02Icon}
+                          strokeWidth={2.5}
+                        />
+                        Noticed
+                        {caught.map((text) => (
+                          <Kbd key={text}>{text}</Kbd>
+                        ))}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        Nothing was saved.
+                      </span>
+                    </>
+                  )}
+                </output>
+              </div>
               <p className="text-muted-foreground text-xs leading-snug">
                 This checks that Inset Shelf notices the keys. It can’t tell
                 whether another app answers to them too.
