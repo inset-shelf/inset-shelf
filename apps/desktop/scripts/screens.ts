@@ -1351,6 +1351,30 @@ const showsText = async (page: Page, text: string): Promise<string | null> =>
     : `no text “${text}”`;
 
 /**
+ * The practice field's result shows inside the field: “Noticed”, one key cap
+ * per key Inset Shelf caught, and “Nothing was saved.”
+ */
+const showsPractice = async (
+  page: Page,
+  keys: readonly string[]
+): Promise<string | null> => {
+  const result = page
+    .getByRole("status")
+    .filter({ hasText: "Nothing was saved." });
+
+  if (!(await result.isVisible())) {
+    return "the practice field must say “Nothing was saved.”";
+  }
+
+  const caps = await result.locator("kbd").allInnerTexts();
+  const text = await result.textContent();
+
+  return text.includes("Noticed") && isDeepStrictEqual(caps, keys)
+    ? null
+    : `the practice field must show “Noticed” ${keys.join(", ")}, not “${text}” (${caps.join(", ")})`;
+};
+
+/**
  * The empty shelf's guide sits whole in the list, which has nothing to scroll;
  * its steps show only when no tutorial card above already shows the ways in.
  */
@@ -26926,7 +26950,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 640),
+        async (on) => await compact(on, 660),
         async (on) =>
           await dotsMatch(
             on,
@@ -26968,8 +26992,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) =>
-          await showsText(on, "Inset Shelf noticed ⇧ ⇧. Nothing was saved."),
+        async (on) => await showsPractice(on, ["⇧ ⇧"]),
         async (on) =>
           (await on.getByPlaceholder("Now tap ⇧ twice.").isVisible())
             ? null
@@ -27196,11 +27219,7 @@ const SCENES: readonly Scene[] = [
     platforms: ["windows"],
   },
   {
-    check: async (page) =>
-      await showsText(
-        page,
-        "Inset Shelf noticed ⇧ ⇧ and ⌃⌥S. Nothing was saved."
-      ),
+    check: async (page) => await showsPractice(page, ["⇧ ⇧", "⌃⌥S"]),
     data: {
       setup: { practiced: 1, practicedShelf: 2 },
       view: captureKeysView("macos"),
