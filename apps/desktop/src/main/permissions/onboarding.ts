@@ -141,6 +141,8 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
   let focus: PermissionId | null = null;
   let open = false;
   let settled = false;
+  // Whether launch has shown the flow; until then there is nothing to resume.
+  let launched = false;
   // How the flow last ended; once it has, a flow opened again saves its place only on Allow access.
   let endedAs: "finished" | "skipped" = "finished";
   // Allow was pressed for these since launch.
@@ -349,6 +351,7 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
         return false;
       }
 
+      launched = true;
       plan(decision.step);
       focus = firstMissing();
       show(decision.step, { focus: true, place: "center" });
@@ -407,7 +410,8 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
       relaunch.disarm();
     },
     resume: () => {
-      if (settled) {
+      // Before launch has decided, resuming would save Welcome over the saved place, or over a finished run.
+      if (!launched || settled) {
         return;
       }
 

@@ -557,6 +557,34 @@ describe(createOnboarding, () => {
     });
   });
 
+  it("resumes nothing while launch is still deciding, so a finished run stays finished", async () => {
+    const store = memoryStore();
+    const first = setUp({ store });
+
+    await first.onboarding.launch();
+    first.onboarding.finish("start");
+
+    const saved = store.saved();
+    const { events, onboarding } = setUp({ store });
+
+    // A second launch or a tray click while the app is still starting.
+    onboarding.resume();
+
+    expect({
+      events,
+      open: onboarding.isOpen(),
+      saved: store.saved(),
+    }).toStrictEqual({
+      events: [],
+      open: false,
+      saved,
+    });
+
+    await expect(onboarding.launch()).resolves.toBeFalsy();
+
+    expect(onboarding.settled()).toBeTruthy();
+  });
+
   it("closes a re-opened flow without leaving it active on the next launch", async () => {
     const store = memoryStore(record("finished", DONE));
     const { events, onboarding } = setUp({ store });
