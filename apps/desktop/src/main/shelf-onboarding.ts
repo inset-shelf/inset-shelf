@@ -177,12 +177,7 @@ export interface ShelfSetup {
    * that fired are the current ones.
    */
   readonly catchCapture: (fired: string) => boolean;
-  /**
-   * The shelf's keys fired. True when setup held them back: during the
-   * first-run flow, or while the practice field has focus on the shortcuts
-   * page, so the shelf stays as it is. Only the practice field counts them
-   * as noticed.
-   */
+  /** The shelf's keys fired: true when the practice field caught them, so the shelf stays as it is. */
   readonly catchShelf: () => boolean;
   /** The shortcuts may have changed, here or in Keyboard Shortcuts: practice with other capture keys starts over. */
   readonly shortcutsChanged: () => void;
@@ -225,7 +220,7 @@ export const createShelfSetup = (deps: {
   readonly shelfRegistered: () => boolean;
   /** The setup window is in front, on the capture keys page. */
   readonly onCaptureKeysPage: () => boolean;
-  /** The first-run flow is over, or never was: until then, setup holds back the shelf and capture keys. */
+  /** The first-run flow is over, or never was: until then, setup holds back the capture keys. */
   readonly settled: () => boolean;
   /** The page lost the keyboard or went away: the window's blur or hide, a reload, or a crashed renderer. */
   readonly onLeave: (listener: () => void) => void;
@@ -275,17 +270,17 @@ export const createShelfSetup = (deps: {
     catchShelf: () => {
       const keys = deps.shelfKeys();
 
-      if (practicing && deps.onCaptureKeysPage() && keys !== null) {
-        caughtShelf = {
-          count: caughtShelf?.keys === keys ? caughtShelf.count + 1 : 1,
-          keys,
-        };
-        deps.onChange();
-
-        return true;
+      if (!practicing || !deps.onCaptureKeysPage() || keys === null) {
+        return false;
       }
 
-      return !deps.settled();
+      caughtShelf = {
+        count: caughtShelf?.keys === keys ? caughtShelf.count + 1 : 1,
+        keys,
+      };
+      deps.onChange();
+
+      return true;
     },
     catchCapture: (fired) => {
       if (practicing && deps.onCaptureKeysPage()) {

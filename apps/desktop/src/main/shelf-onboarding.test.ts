@@ -783,7 +783,7 @@ describe(createShelfSetup, () => {
     expect(setup.catchShelf()).toBeFalsy();
   });
 
-  it("holds back the shelf and capture keys during first-run onboarding until it finishes", async () => {
+  it("holds back the capture keys during first-run onboarding until it finishes, while letting the shelf's keys through", async () => {
     const store = memoryStore();
     const onboarding = flow("darwin", store);
 
@@ -794,15 +794,15 @@ describe(createShelfSetup, () => {
     await expect(onboarding.launch()).resolves.toBeTruthy();
     onPage(false);
 
-    // On Welcome, or anywhere outside the practice field: both shortcuts are held back without counting as practiced.
+    // On Welcome, or anywhere outside the practice field: capture is held back without counting as practiced, while the shelf's keys pass through.
     expect([
       setup.catchCapture("DoubleShift"),
       setup.catchShelf(),
       setup.view().practiced,
       setup.view().practicedShelf,
-    ]).toStrictEqual([true, true, 0, 0]);
+    ]).toStrictEqual([true, false, 0, 0]);
 
-    // Inside the practice field on Shortcuts: both are still held back, and count as noticed.
+    // Inside the practice field on Shortcuts: both are caught and count as noticed.
     onPage(true);
     setup.practice(true);
 
@@ -813,7 +813,7 @@ describe(createShelfSetup, () => {
       setup.view().practicedShelf,
     ]).toStrictEqual([true, true, 1, 1]);
 
-    // Leaving the practice field still holds them back while onboarding is unfinished.
+    // Leaving the practice field still holds capture back while onboarding is unfinished, while the shelf's keys pass through again.
     setup.practice(false);
     onPage(false);
 
@@ -822,9 +822,9 @@ describe(createShelfSetup, () => {
       setup.catchShelf(),
       setup.view().practiced,
       setup.view().practicedShelf,
-    ]).toStrictEqual([true, true, 1, 1]);
+    ]).toStrictEqual([true, false, 1, 1]);
 
-    // Once onboarding finishes, both shortcuts work normally.
+    // Once onboarding finishes, capture works normally too.
     onboarding.finish("start");
 
     expect([
@@ -833,7 +833,7 @@ describe(createShelfSetup, () => {
     ]).toStrictEqual([false, false]);
   });
 
-  it("releases the shelf and capture keys when first-run onboarding is skipped", async () => {
+  it("releases the capture keys when first-run onboarding is skipped", async () => {
     const store = memoryStore();
     const onboarding = flow("win32", store);
 
@@ -847,7 +847,7 @@ describe(createShelfSetup, () => {
     expect([
       setup.catchCapture("DoubleShift"),
       setup.catchShelf(),
-    ]).toStrictEqual([true, true]);
+    ]).toStrictEqual([true, false]);
 
     onboarding.skip();
 

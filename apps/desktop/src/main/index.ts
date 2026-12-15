@@ -3669,7 +3669,7 @@ const start = async (): Promise<void> => {
 
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
         if (setup.catchShelf()) {
-          // Setup holds the shelf's keys back until the first-run flow is over, and while practicing.
+          // Practice on setup's shortcuts page: the shelf stays as it is.
           return;
         }
 
