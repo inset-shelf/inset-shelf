@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { CODE_EDITORS, codeEditor, codePlace } from "@shared/code-editors";
 import { rect, workAreaOf } from "@shared/geometry";
@@ -19,8 +21,10 @@ import { gatedLookups } from "./chat-lookups";
 import type { ChatLookups } from "./chat-lookups";
 import { chatGptThreadLink } from "./codex-threads";
 import { E2E_EDITORS } from "./e2e-log";
+import { readFrontApp } from "./front-app";
 import { NO_WINDOW, readFocusedWindow } from "./page-address";
 import type { FocusedWindow, WebArea } from "./page-address";
+import { errorMessage } from "./save-error";
 import { t3ThreadTitle } from "./t3-threads";
 import { isTaskbarWindow } from "./taskbar-window";
 import type { FrontKind } from "./tray-menu";
@@ -30,10 +34,28 @@ import { documentPath } from "./window-origin";
 export const frontWindowId = async (): Promise<number | null> => {
   try {
     // Neither permission is needed for the id, and asking for neither keeps the call quick.
-    const front = await activeWindow({
+    if (stuck > 0) {
+      return null;
+    }
+
+    const listed = activeWindow({
       accessibilityPermission: false,
       screenRecordingPermission: false,
     });
+
+    const late = Symbol("late");
+
+    // get-windows was seen to hang for half a minute: an id not read in time is one that can't be.
+    const front = await Promise.race([
+      listed,
+      sleep(GET_WINDOWS_MS, late, { ref: false }),
+    ]);
+
+    if (front === late) {
+      markStuck(listed);
+
+      return null;
+    }
 
     return front?.id ?? null;
   } catch {
@@ -58,7 +80,8 @@ const NOTHING: FrontWindow = {
   own: false,
 };
 
-const OWN: FrontWindow = { ...NOTHING, own: true };
+/** One of Inset's own windows is in front: the shelf opens beside the window it was last docked to. */
+export const OWN_FRONT: FrontWindow = { ...NOTHING, own: true };
 
 const isMac = process.platform === "darwin";
 
@@ -201,6 +224,192 @@ const shownBy = async (
     : { ...read, areas: [...read.areas, { title: "", url: copied }] };
 };
 
+/**
+ * How long get-windows may take before the app in front is read another way. It answers in tens
+ * of milliseconds, yet was seen to hang for half a minute and then fail with a Claude window in front.
+ */
+const GET_WINDOWS_MS = 500;
+
+/**
+ * The same for the full read, which may wait on a busy browser's Apple Event for its address: a
+ * slow answer is not a hang, and its window id and address fill in late.
+ */
+const GET_WINDOWS_FULL_MS = 10_000;
+
+/**
+ * How long a full read still waits once a quick read found get-windows hung (with a Claude window
+ * in front it hangs whole, not just on the address). Its fallback reads the page through the
+ * accessibility tree when asked to, so that window still gets its address within a few seconds.
+ */
+const GET_WINDOWS_HUNG_MS = 1500;
+
+/** Tells full reads waiting on get-windows that a quick read found it hung. */
+const hangs = new EventTarget();
+
+/**
+ * get-windows calls still running past their limit. Each hung one keeps a process busy (seen at
+ * 14% CPU each, while macOS's replayd was stuck), so none is started while one still hangs.
+ */
+let stuck = 0;
+
+/** Counts `listed` as stuck until it ends, however it ends. */
+const markStuck = (listed: Promise<unknown>): void => {
+  stuck += 1;
+  void listed
+    .catch(() => null)
+    .finally(() => {
+      stuck -= 1;
+    });
+};
+
+/** The window in front as get-windows has it, or as much of it as the app in front gives. */
+interface Front {
+  readonly bounds: Rectangle | null;
+  readonly id: number | null;
+  readonly owner: {
+    readonly name: string;
+    readonly path: string;
+    readonly processId: number;
+  };
+  readonly title: string;
+  readonly url?: string;
+}
+
+/** A window's bounds in DIP, as the shelf is placed. */
+const screenRect = (bounds: Rectangle | null): Rect<"screen"> | null => {
+  if (bounds === null) {
+    return null;
+  }
+
+  const { height, width, x, y } = toDip(bounds);
+
+  return rect<"screen">(x, y, width, height);
+};
+
+const isOnDisplay = (bounds: Rect<"screen">): boolean =>
+  workAreaOf(
+    bounds,
+    screen.getAllDisplays().map(({ workArea }) => workArea)
+  ) !== null;
+
+/** get-windows' window, with the page address only a macOS browser's has. */
+const asFront = (
+  window: Awaited<ReturnType<typeof activeWindow>>
+): Front | undefined =>
+  window === undefined
+    ? undefined
+    : { ...window, url: "url" in window ? window.url : undefined };
+
+/**
+ * get-windows' answer, or, when it fails or is slow, the app in front with its window's title
+ * (no bounds or id: the shelf then docks where it last did). macOS.
+ */
+const listedOrFrontApp = async (
+  listed: ReturnType<typeof activeWindow> | null,
+  address: boolean | undefined,
+  notes: string[]
+): Promise<Front | undefined> => {
+  if (listed === null) {
+    notes.push("get-windows still hung");
+
+    return await frontAppRead(notes);
+  }
+
+  const late = Symbol("late");
+  const quick = address === false;
+  const done = new AbortController();
+
+  const answer = await Promise.race([
+    (async () => {
+      try {
+        return { window: await listed };
+      } catch (error) {
+        notes.push(`get-windows failed: ${errorMessage(error)}`);
+
+        return null;
+      }
+    })(),
+    sleep(quick ? GET_WINDOWS_MS : GET_WINDOWS_FULL_MS, late, {
+      ref: false,
+      signal: done.signal,
+    }).catch(() => null),
+    ...(quick
+      ? []
+      : [
+          (async (): Promise<typeof late> => {
+            await once(hangs, "hung", { signal: done.signal });
+
+            return await sleep(GET_WINDOWS_HUNG_MS, late, {
+              ref: false,
+              signal: done.signal,
+            });
+          })().catch(() => null),
+        ]),
+  ]);
+
+  done.abort();
+
+  if (answer !== late && answer !== null) {
+    const { window } = answer;
+
+    return asFront(window);
+  }
+
+  if (answer === late) {
+    notes.push("get-windows hung");
+    markStuck(listed);
+
+    if (quick) {
+      hangs.dispatchEvent(new Event("hung"));
+    }
+  }
+
+  return await frontAppRead(notes);
+};
+
+/** The app in front and its window's title, read without get-windows. */
+const frontAppRead = async (notes: string[]): Promise<Front | undefined> => {
+  const inFront = await readFrontApp();
+
+  if (inFront === null) {
+    notes.push("the app in front couldn't be read either");
+
+    return undefined;
+  }
+
+  notes.push("read from the app in front");
+
+  return {
+    bounds: null,
+    id: null,
+    owner: { name: inFront.name, path: inFront.path, processId: inFront.pid },
+    title: inFront.title,
+  };
+};
+
+/** The window in front: get-windows' answer, or on macOS the app in front when it hangs. */
+const readFront = async (
+  trusted: boolean,
+  address: boolean | undefined,
+  notes: string[]
+): Promise<Front | undefined> => {
+  const options = {
+    accessibilityPermission: trusted && address !== false,
+    screenRecordingPermission:
+      !isMac || systemPreferences.getMediaAccessStatus("screen") === "granted",
+  };
+
+  if (!isMac) {
+    return asFront(await activeWindow(options));
+  }
+
+  return await listedOrFrontApp(
+    stuck > 0 ? null : activeWindow(options),
+    address,
+    notes
+  );
+};
+
 /** The editors main knows: the registry, and the desktop test's stand-in under its log. */
 export const EDITORS = [...CODE_EDITORS, ...E2E_EDITORS];
 
@@ -230,37 +439,42 @@ export const frontWindow = async (
     readonly chatLookups?: boolean;
   } = {}
 ): Promise<FrontWindow> => {
+  const started = performance.now();
+  /** What went wrong on the way, for the trace. */
+  const notes: string[] = [];
+
+  /** Development builds say what each read found and how long it took, to trace a source that never shows. */
+  const traced = (found: FrontWindow, why: string): FrontWindow => {
+    if (!app.isPackaged) {
+      console.info(
+        `[front-window] ${options.address === false ? "quick" : "full"} read, ${Math.round(performance.now() - started)} ms: ${[why, ...notes].join("; ")}`,
+        JSON.stringify({ context: found.context, id: found.id, own: found.own })
+      );
+    }
+
+    return found;
+  };
+
   try {
     const trusted =
       !isMac || systemPreferences.isTrustedAccessibilityClient(false);
 
-    const front = await activeWindow({
-      accessibilityPermission: trusted && options.address !== false,
-      screenRecordingPermission:
-        !isMac ||
-        systemPreferences.getMediaAccessStatus("screen") === "granted",
-    });
+    const front = await readFront(trusted, options.address, notes);
 
     if (front === undefined) {
-      return NOTHING;
+      return traced(NOTHING, "no window in front");
     }
 
     if (front.owner.processId === process.pid) {
-      return OWN;
+      return traced(OWN_FRONT, "Inset in front");
     }
 
     if (isWindowsShell(front.title, front.owner.path)) {
-      return NOTHING;
+      return traced(NOTHING, "the Windows shell");
     }
 
-    const { height, width, x, y } = toDip(front.bounds);
-    const bounds = rect<"screen">(x, y, width, height);
-
-    const onDisplay =
-      workAreaOf(
-        bounds,
-        screen.getAllDisplays().map(({ workArea }) => workArea)
-      ) !== null;
+    const bounds = screenRect(front.bounds);
+    const onDisplay = bounds !== null && isOnDisplay(bounds);
 
     const owner = orNull(front.owner.name);
 
@@ -285,7 +499,7 @@ export const frontWindow = async (
         app: owner,
         code: codePlace(codeEditor(owner, EDITORS), document, title, owner),
         title,
-        url: "url" in front ? pageUrl(front.url) : null,
+        url: front.url === undefined ? null : pageUrl(front.url),
       },
       shown?.areas ?? null,
       gatedLookups(options.chatLookups === true, {
@@ -296,13 +510,16 @@ export const frontWindow = async (
       })
     );
 
-    return {
-      bounds: onDisplay ? bounds : null,
-      context,
-      id: front.id,
-      own: false,
-    };
-  } catch {
-    return NOTHING;
+    return traced(
+      {
+        bounds: onDisplay ? bounds : null,
+        context,
+        id: front.id,
+        own: false,
+      },
+      `${front.owner.name} (pid ${front.owner.processId})`
+    );
+  } catch (error) {
+    return traced(NOTHING, `failed: ${String(error)}`);
   }
 };

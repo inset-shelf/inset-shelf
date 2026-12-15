@@ -119,6 +119,8 @@ export interface ShelfView {
   readonly canUndo: boolean;
   /** Recall: the open items from the window the shelf opened beside; absent or null when there are none. */
   readonly here?: ShelfHere | null;
+  /** The window the shelf opened beside is still being read for its page or file: from here may change once it is. */
+  readonly hereLoading?: boolean;
   /** The user's home folder, so a file's path shows from "~"; absent where it is not known. */
   readonly home?: string;
   /** The code editors main knows, whose items open their file on a click; absent, the registry's own. */
@@ -587,6 +589,8 @@ export interface CaptureView {
    * front, read with or without a selection. Saved as the note's source unless removed.
    */
   readonly source?: ItemContext | null;
+  /** The window it opened from is still being read for its page or file: `source` is the app and title so far. */
+  readonly sourceLoading?: true;
   /** Windows linked to the note with Link Window…, saved with it. */
   readonly windows?: readonly CaptureLinkedWindow[];
   readonly sections: readonly SectionSummary[];

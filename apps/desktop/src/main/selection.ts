@@ -86,7 +86,11 @@ const NOTHING_COPIED: CopiedSelection = {
   text: "",
 };
 
-const POLL_LIMIT = 20;
+/**
+ * How many polls a copy gets before the capture takes it that nothing was selected: about 0.2 s,
+ * which apps copy well within, so Quick Capture opens quickly when nothing is.
+ */
+const POLL_LIMIT = 8;
 
 /**
  * While another app has the clipboard open, Windows lets a write do nothing

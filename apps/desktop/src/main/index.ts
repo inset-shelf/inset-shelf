@@ -108,7 +108,6 @@ import type {
   Pin,
   SectionId,
   ShelfImage,
-  ShelfItem,
   WindowRef,
 } from "@shared/shelf";
 import { showReleases } from "@shared/tutorial";
@@ -117,7 +116,6 @@ import {
   chatGptTitleToFind,
   desktopLink,
   isAppLink,
-  isPageAddress,
   openingApp,
 } from "@shared/web-source";
 import { windowName } from "@shared/window-title";
@@ -208,7 +206,14 @@ import {
 import { feedbackUrl, fitsFeedbackUrl } from "./feedback-link";
 import { openFeedbackStore } from "./feedback-store";
 import type { FrontRead } from "./front-watch";
-import { EDITORS, frontKind, frontWindow, frontWindowId } from "./front-window";
+import {
+  EDITORS,
+  frontKind,
+  frontWindow,
+  frontWindowId,
+  OWN_FRONT,
+} from "./front-window";
+import type { FrontWindow } from "./front-window";
 import { createGlobalShortcuts } from "./global-shortcuts";
 import { serveContract } from "./ipc-kit";
 import { createKeyMonitor } from "./key-monitor";
@@ -226,7 +231,7 @@ import {
 import { onNetworkMount } from "./network-mounts";
 import { createOnboardingWindow } from "./onboarding-window";
 import { openApp, openAppAt } from "./open-app";
-import { fileIsThere, openCode } from "./open-code";
+import { fileIsThere, openCode, wordsToFind } from "./open-code";
 import { openThreadByTitle } from "./open-thread";
 import { createPageSettle, followPage } from "./page-settle";
 import {
@@ -274,6 +279,7 @@ import {
 import { openSettingsStore } from "./settings-store";
 import { updateSettings } from "./settings-update";
 import { createSettingsWindow } from "./settings-window";
+import { settleWithin } from "./settle-within";
 import { createShelfController } from "./shelf-controller";
 import { createShelfHere } from "./shelf-here";
 import {
@@ -306,6 +312,7 @@ import { shotFromFront } from "./shot-taken";
 import { foundAt, showFile } from "./show-file";
 import { t3ThreadTitle } from "./t3-threads";
 import { keepUndoubted, screenshotTaker } from "./take-screenshot";
+import { pageToOpen } from "./text-fragment";
 import { createToastWindow } from "./toast-window";
 import { createTray } from "./tray";
 import type { ShelfTray } from "./tray";
@@ -366,6 +373,19 @@ const feedbackContext = (channel: UpdateChannel) => ({
 /** A picture dragged out of Quick Capture and dropped on the shelf: Save puts it there, with its note. */
 const PICTURE_IN_CAPTURE =
   "That picture waits in Quick Capture. Save the note to add it with its words.";
+
+/**
+ * How long the shelf waits for the quick read of the window in front (app, title and bounds, no
+ * Apple Event) to dock beside it. The full read, which can wait on a busy browser for its address,
+ * never holds the shelf: its source fills in once it is back.
+ */
+const SHELF_FRONT_READ_MS = 800;
+
+/** A full read of the window in front back within this, as usual, is used at once: no "reading" mark flickers. */
+const FULL_READ_READY_MS = 150;
+
+/** How long a shelf or Quick Capture that opened by the quick read waits for the full one before it stops showing it as read. */
+const LATE_SOURCE_MS = 15_000;
 
 /** How long a screenshot that opens Quick Capture waits to read where it was taken: the app it came from is in front until then. */
 const SOURCE_READ_MS = 800;
@@ -636,31 +656,6 @@ const reopenWindow = async (window: WindowRef): Promise<void> => {
   if (window.app !== null && isMac) {
     openApp(window.app);
   }
-};
-
-/**
- * The addresses an item may open: the page it came from, the links copied
- * with it, and, for a link written in a Markdown note, any address that
- * appears in its own words.
- */
-const itemAddresses = (
-  item: ShelfItem | undefined,
-  asked?: string
-): readonly string[] => {
-  if (item === undefined) {
-    return [];
-  }
-
-  const page = item.context?.url ?? null;
-
-  const written =
-    asked !== undefined && item.text.includes(asked) ? [asked] : [];
-
-  return [
-    ...(page === null ? [] : [page]),
-    ...item.links.map((link) => link.url),
-    ...written,
-  ];
 };
 
 const pad = (value: number): string => String(value).padStart(2, "0");
@@ -1064,11 +1059,22 @@ const start = async (): Promise<void> => {
   let emitShelfView: () => void = ignore;
   let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
+  // Counts the shelf's openings, so a source read late goes only to the opening it was read for.
+  let shelfOpening = 0;
+  // The shelf opened before the full read of the window beside it was back.
+  let shelfHereLoading = false;
+
   const shelfHere = createShelfHere({
     arrived: (bounds) => {
       lastTarget = bounds;
     },
     changed: () => {
+      // The shelf follows another window now: the late source of the one it opened beside no longer counts.
+      if (shelfHereLoading) {
+        shelfOpening += 1;
+        shelfHereLoading = false;
+      }
+
       emitShelfView();
     },
     doc: () => controller.view().doc,
@@ -1090,6 +1096,7 @@ const start = async (): Promise<void> => {
       chatLookups: settings.current().chatLookups,
       editors: EDITORS,
       here: shelfHere.here(),
+      hereLoading: shelfHereLoading,
       home,
     };
   };
@@ -1115,6 +1122,8 @@ const start = async (): Promise<void> => {
 
     // From the notification area, the window in front is a part of the taskbar.
     if (options.dock === false) {
+      shelfOpening += 1;
+      shelfHereLoading = false;
       // No window to be from: the last opening's window must not name a note typed now.
       shelfHere.opened(null);
       emitShelfView();
@@ -1127,11 +1136,25 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    const front = await frontWindow({
-      chatLookups: settings.current().chatLookups,
-    });
+    // Both reads start now, while the window to dock to is in front. The full one can wait on that
+    // app, as a browser asked for its page's address: the shelf opens by the quick one (no address)
+    // and the source fills in once the full one is back, with a quiet "reading" mark meanwhile.
+    const full = frontWindow({ chatLookups: settings.current().chatLookups });
+    const quick = frontWindow({ address: false });
+
+    const ready = await settleWithin(full, FULL_READ_READY_MS, delay);
+
+    const front =
+      ready ??
+      (await settleWithin(quick, SHELF_FRONT_READ_MS, delay)) ??
+      // No read in time: the shelf opens beside the window it was last docked to.
+      OWN_FRONT;
+
+    shelfOpening += 1;
+    const opening = shelfOpening;
 
     shelfHere.opened(front.own ? null : front.context);
+    shelfHereLoading = ready === null && !front.own;
     emitShelfView();
 
     if (front.bounds !== null) {
@@ -1143,6 +1166,34 @@ const start = async (): Promise<void> => {
     if (offersUpdate) {
       offerHeldUpdate();
     }
+
+    if (shelfHereLoading) {
+      // Not awaited: whoever opened the shelf goes on at once.
+      void fillShelfSource(full, opening, front.id);
+    }
+  };
+
+  /** The full read, back late, gives the opening its source: the page or file the quick read left out. */
+  const fillShelfSource = async (
+    full: Promise<FrontWindow>,
+    opening: number,
+    frontId: number | null
+  ): Promise<void> => {
+    const late = await settleWithin(full, LATE_SOURCE_MS, delay);
+
+    // Another opening since, or the shelf closed: this one's source no longer counts.
+    if (opening !== shelfOpening) {
+      return;
+    }
+
+    shelfHereLoading = false;
+
+    // The same window the shelf opened beside, now with its page or file.
+    if (late !== null && !late.own && late.id === frontId) {
+      shelfHere.opened(late.context);
+    }
+
+    emitShelfView();
   };
 
   const toggleShelf = async (): Promise<void> => {
@@ -1207,6 +1258,8 @@ const start = async (): Promise<void> => {
     },
     // The click made the pill, or nothing, the window in front: the shelf opens at the place the pill was shown for.
     openRecall: ({ ids, label, window }) => {
+      shelfOpening += 1;
+      shelfHereLoading = false;
       shelfHere.recalled(recalledFrom, { ids, label });
       emitShelfView();
 
@@ -1355,18 +1408,17 @@ const start = async (): Promise<void> => {
     );
   };
 
+  const savedTo = (sectionId?: SectionId): string =>
+    `Saved to ${sectionNameFor(sectionId)}`;
+
   /**
-   * Says where something was saved while the shelf is hidden, once the disk
-   * holds it; says why not when it doesn't. A click on it opens the shelf at
-   * that item.
+   * Says what was saved, in `title`'s words, once the disk holds it; says why
+   * not when it doesn't. A click on it opens the shelf at that item.
    */
-  const noticeSaved = (
-    sectionId: SectionId | undefined,
-    item: ItemId | null
-  ): void => {
+  const noticeSaved = (item: ItemId | null, title: string): void => {
     const saved = savedNotice({
       item,
-      title: `Saved to ${sectionNameFor(sectionId)}`,
+      title,
       written: withinWait(
         controller.persisted(controller.snapshot().rev),
         setTimer
@@ -1479,7 +1531,6 @@ const start = async (): Promise<void> => {
   /** Where main may look for a code item's file with no chance of a system prompt (src/main/quiet-disk.ts). */
   const codeDisk = quietDisk({ home });
 
-  /** Opens a code item's file in the editor it came from (src/main/open-code.ts), at the line its words are on now. */
   const openCodeItem = async (
     name: string | null,
     place: CodePlace,
@@ -1519,7 +1570,7 @@ const start = async (): Promise<void> => {
 
     // An item from a code editor opens its file there again, by an address only main builds.
     if (url === undefined && context !== null && context.code !== null) {
-      await openCodeItem(context.app, context.code, item?.text ?? null);
+      await openCodeItem(context.app, context.code, wordsToFind(item));
 
       return;
     }
@@ -1564,13 +1615,9 @@ const start = async (): Promise<void> => {
       return;
     }
 
-    // Only the item's own page or a link in it opens, and only as a web page (http or https).
-    const target =
-      url === undefined
-        ? (context?.url ?? null)
-        : itemAddresses(item, url).find((known) => known === url);
+    const target = pageToOpen(item, url);
 
-    if (target !== undefined && target !== null && isPageAddress(target)) {
+    if (target !== null) {
       await shell.openExternal(target);
     }
   };
@@ -2079,6 +2126,10 @@ const start = async (): Promise<void> => {
     readonly source: ItemContext | null;
     /** Its system id, to preselect it in Link Window…'s picker. */
     readonly frontId: number | null;
+    /** The full read, still out: `source` is the quick read's (no page address) until it is back. */
+    readonly late?: Promise<FrontWindow>;
+    /** The quick read, still out too: `source` is empty until it is back. */
+    readonly early?: Promise<FrontWindow>;
   }
 
   const NO_ORIGIN: CaptureOrigin = { frontId: null, source: null };
@@ -2090,6 +2141,8 @@ const start = async (): Promise<void> => {
     /** Saved as the note's source unless its chip is removed; the selection's own source when there is one. */
     readonly source: ItemContext | null;
     readonly frontId: number | null;
+    /** The full read of where it opened from is still out: the page shows its source as being read. */
+    readonly sourceLoading?: boolean;
     /** Windows linked to the note so far, in the order linked. */
     readonly windows: readonly LinkedWindow[];
     /** Opened from the stash: its Save or Dismiss ends the stash, and its next action replaces it. */
@@ -2282,6 +2335,7 @@ const start = async (): Promise<void> => {
     seq: state.seq,
     shortcuts: addMenuShortcuts(),
     source: state.source,
+    sourceLoading: state.sourceLoading === true ? true : undefined,
     windows: state.windows.map(({ thumbUrl, window }) => ({
       app: window.app,
       description: window.description,
@@ -2306,7 +2360,7 @@ const start = async (): Promise<void> => {
       : {
           ...view,
           activeSectionId: edited.sectionId,
-          editing: `Saved to ${sectionNameFor(edited.sectionId)}`,
+          editing: savedTo(edited.sectionId),
         };
   };
 
@@ -2348,12 +2402,82 @@ const start = async (): Promise<void> => {
       seq: captureSeq,
       // A stashed draft keeps where it was written, or that its chip was removed.
       source: stash?.source === undefined ? origin.source : stash.source,
+      sourceLoading: stash?.source === undefined && origin.late !== undefined,
       windows: stash?.windows ?? [],
       editing: fromEdit ? editStashFor : undefined,
     };
 
     captureWindow.show(captureViewFor(pendingCapture));
     e2eLog("captureShown", { line: error });
+
+    if (pendingCapture.sourceLoading === true && origin.late !== undefined) {
+      void fillCaptureSource(pendingCapture.seq, origin);
+    }
+  };
+
+  /**
+   * The reads, back late, give the open capture its source: the quick one the app and window, as
+   * soon as it is in, then the full one the page or file the quick read left out.
+   */
+  const fillCaptureSource = async (
+    seq: number,
+    { early, frontId: openedOn, late: full }: CaptureOrigin
+  ): Promise<void> => {
+    if (full === undefined) {
+      return;
+    }
+
+    let frontId = openedOn;
+
+    if (early !== undefined) {
+      const quick = await settleWithin(early, LATE_SOURCE_MS, delay);
+      const capture = pendingCapture;
+
+      if (capture?.seq !== seq || capture.sourceLoading !== true) {
+        return;
+      }
+
+      // Unless the full read beat it: that one fills in below.
+      if (quick !== null && !quick.own && capture.source === null) {
+        frontId = quick.id;
+        pendingCapture = {
+          ...capture,
+          frontId: quick.id,
+          selection:
+            capture.selection === null
+              ? null
+              : { ...capture.selection, context: quick.context },
+          source: quick.context,
+        };
+        captureWindow.update(captureViewFor(pendingCapture));
+      }
+    }
+
+    const late = await settleWithin(full, LATE_SOURCE_MS, delay);
+    const capture = pendingCapture;
+
+    // Saved, dismissed or replaced since: the source belongs to a capture that is gone.
+    if (capture?.seq !== seq || capture.sourceLoading !== true) {
+      return;
+    }
+
+    // The window it opened from, as the quick read saw it, now with its page or file.
+    const found =
+      late !== null && !late.own && (frontId === null || late.id === frontId);
+
+    const source = found ? late.context : capture.source;
+
+    pendingCapture = {
+      ...capture,
+      frontId: found ? late.id : capture.frontId,
+      selection:
+        capture.selection === null
+          ? null
+          : { ...capture.selection, context: source },
+      source,
+      sourceLoading: false,
+    };
+    captureWindow.update(captureViewFor(pendingCapture));
   };
 
   /** Puts the page's draft aside before an action hides it; true when the stash now holds it. */
@@ -2707,7 +2831,7 @@ const start = async (): Promise<void> => {
     if (shelfWasVisible) {
       controller.focus(saved);
     } else {
-      noticeSaved(undefined, saved);
+      noticeSaved(saved, savedTo());
     }
 
     return { ok: true };
@@ -3104,7 +3228,7 @@ const start = async (): Promise<void> => {
         item: id,
         ms: RECEIPT_MS,
         receipt: token,
-        title: `Saved to ${sectionNameFor(controller.item(id)?.sectionId)}`,
+        title: savedTo(controller.item(id)?.sectionId),
         tone: "done",
         type: "notified",
       } as const;
@@ -3340,15 +3464,39 @@ const start = async (): Promise<void> => {
         page: true,
       });
 
+      // The quick read (no Apple Event), which Quick Capture opens by when the full one is slow.
+      const quickFront = frontWindow({ address: false });
+
       const result = await capture;
 
       e2eLog("selection", selectionEvent(result));
 
       /** The window in front, kept as the note's source with or without a selection. */
       const origin = async (): Promise<CaptureOrigin> => {
-        const read = await front;
+        // Quick Capture waits on no read: it opens with whatever is in by now (the copy took its moment), and the rest fills in.
+        const ready = await settleWithin(front, 0, delay);
 
-        return { frontId: read.id, source: read.context };
+        if (ready !== null) {
+          return { frontId: ready.id, source: ready.context };
+        }
+
+        const read = await settleWithin(quickFront, 0, delay);
+
+        return {
+          early: read === null ? quickFront : undefined,
+          frontId: read?.id ?? null,
+          late: front,
+          source: read?.context ?? null,
+        };
+      };
+
+      /** Where a note saved at once came from: nothing shows to fill in later, so the full read gets its moment. */
+      const settledOrigin = async (): Promise<CaptureOrigin> => {
+        const read =
+          (await settleWithin(front, SOURCE_READ_MS, delay)) ??
+          (await settleWithin(quickFront, SOURCE_READ_MS, delay));
+
+        return { frontId: read?.id ?? null, source: read?.context ?? null };
       };
 
       const problem = selectionProblem(result);
@@ -3422,19 +3570,22 @@ const start = async (): Promise<void> => {
       // Quick Capture saves it later: with the shelf hidden, a clipboard problem is told now, not left in the banner.
       warn(null);
 
-      const tapOrigin = await origin();
       const key = writeKey();
 
       // "Write a note on the last capture" set (#167, direction D): saved at once, with a receipt that leaves the keyboard alone.
       if (key !== null) {
+        const saved = await settledOrigin();
+
         saveAtOnce(
-          { context: tapOrigin.source, html: result.html, text: result.text },
-          tapOrigin,
+          { context: saved.source, html: result.html, text: result.text },
+          saved,
           key
         );
 
         return;
       }
+
+      const tapOrigin = await origin();
 
       if (!(await stashOpenDraft())) {
         // The open capture keeps its draft; it comes forward instead of being replaced.
@@ -5606,39 +5757,15 @@ const start = async (): Promise<void> => {
   });
 
   /**
-   * The saved notice for a selection Quick Capture kept, once the disk holds
-   * it; it says why not when the disk doesn't hold it.
+   * Quick Capture's Save: an open shelf shows the item, and the notice says
+   * what was saved whether the shelf is open or not.
    */
-  const noticeCaptured = (id: ItemId, title: string): void => {
-    void (async () => {
-      const written = await withinWait(
-        controller.persisted(controller.snapshot().rev),
-        setTimer
-      );
-
-      if (!written.ok) {
-        toast.send({
-          title: written.message,
-          tone: "failed",
-          type: "notified",
-        });
-
-        return;
-      }
-
-      toast.send({ item: id, title, tone: "done", type: "notified" });
-    })();
-  };
-
-  /** The shelf shows what was just added, or a notice names where it went. */
-  const showAdded = (id: ItemId | null, sectionId: SectionId): void => {
-    if (shelf.isVisible()) {
-      if (id !== null) {
-        controller.focus(id);
-      }
-    } else {
-      noticeSaved(sectionId, id);
+  const confirmCapture = (id: ItemId | null, title: string): void => {
+    if (id !== null && shelf.isVisible()) {
+      controller.focus(id);
     }
+
+    noticeSaved(id, title);
   };
 
   /** The windows linked in Quick Capture, at the end of the new item's list. */
@@ -5708,7 +5835,7 @@ const start = async (): Promise<void> => {
 
     attachLinked(id, linked);
     attachWaitingFiles(id, filePaths);
-    showAdded(id, sectionId);
+    confirmCapture(id, savedTo(sectionId));
 
     return { ok: true };
   };
@@ -5854,11 +5981,7 @@ const start = async (): Promise<void> => {
       controller.apply({ attachments: attached, id, type: "attach" });
     }
 
-    if (shelf.isVisible()) {
-      controller.focus(id);
-    } else {
-      noticeCaptured(id, "Added to the saved item");
-    }
+    confirmCapture(id, "Added to the saved item");
 
     return { ok: true };
   };
@@ -5950,13 +6073,7 @@ const start = async (): Promise<void> => {
         });
       }
 
-      if (shelf.isVisible()) {
-        if (id !== null) {
-          controller.focus(id);
-        }
-      } else if (id !== null) {
-        noticeCaptured(id, `Saved to ${sectionNameFor(sectionId)}`);
-      }
+      confirmCapture(id, savedTo(sectionId));
 
       return { ok: true };
     }
@@ -6818,6 +6935,9 @@ const start = async (): Promise<void> => {
     refreshTray();
   });
   shelf.onHidden(() => {
+    // A source still being read for this opening isn't shown any more.
+    shelfOpening += 1;
+    shelfHereLoading = false;
     // An opening that closed before a refresh finished no longer counts: the offer waits for the next.
     openedDuringRefresh = false;
     e2eLog("shelfHidden");
@@ -6828,6 +6948,13 @@ const start = async (): Promise<void> => {
   let shelfLeft: ShelfLeft | null = null;
 
   shelf.onBlur(() => {
+    // Another window took the keyboard: a source still out for the one the shelf opened beside would name a window it has left.
+    if (shelfHereLoading) {
+      shelfOpening += 1;
+      shelfHereLoading = false;
+      emitShelfView();
+    }
+
     shelfHere.left();
 
     const at = performance.now();
