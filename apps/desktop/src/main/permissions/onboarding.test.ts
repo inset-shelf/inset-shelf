@@ -475,16 +475,103 @@ describe(createOnboarding, () => {
     ]);
   });
 
-  it("can be skipped from any page, and never shows by itself again", async () => {
+  it("can be skipped, and never shows by itself again", async () => {
     const store = memoryStore();
     const { events, onboarding } = setUp({ store });
 
     await onboarding.launch();
-    onboarding.next();
-    onboarding.close();
+    onboarding.skip();
 
     expect({ events, saved: store.saved() }).toStrictEqual({
       events: ["hide", "ended", "skipped"],
+      saved: record("skipped", DONE),
+    });
+
+    await expect(setUp({ store }).onboarding.launch()).resolves.toBeFalsy();
+  });
+
+  it("hides an unfinished flow when closed, and reopens at the last page to complete setup", async () => {
+    const store = memoryStore();
+
+    const { events, now, onboarding } = setUp({
+      appSteps: ["work", "captureKeys"],
+      mac: fakeMac({ accessibility: true, screen: true }),
+      store,
+    });
+
+    await onboarding.launch();
+    onboarding.next();
+    onboarding.next();
+
+    expect(onboarding.view().step).toStrictEqual({
+      id: "captureKeys",
+      kind: "app",
+    });
+
+    onboarding.close();
+
+    expect({
+      events,
+      open: onboarding.isOpen(),
+      saved: store.saved(),
+      settled: onboarding.settled(),
+    }).toStrictEqual({
+      events: ["hide"],
+      open: false,
+      saved: record("active", { id: "captureKeys", kind: "app" }),
+      settled: false,
+    });
+
+    // Resuming in the same session reopens at the last step.
+    onboarding.resume();
+
+    expect({
+      open: onboarding.isOpen(),
+      presented: now().presented,
+      step: onboarding.view().step,
+    }).toStrictEqual({
+      open: true,
+      presented: CENTERED,
+      step: { id: "captureKeys", kind: "app" },
+    });
+
+    // Closing again and relaunching the app also reopens at the last step.
+    onboarding.close();
+
+    const second = setUp({
+      appSteps: ["work", "captureKeys"],
+      mac: fakeMac({ accessibility: true, screen: true }),
+      store,
+    });
+
+    const shown = await second.onboarding.launch();
+
+    expect({
+      open: second.onboarding.isOpen(),
+      shown,
+      step: second.onboarding.view().step,
+    }).toStrictEqual({
+      open: true,
+      shown: true,
+      step: { id: "captureKeys", kind: "app" },
+    });
+  });
+
+  it("closes a re-opened flow without leaving it active on the next launch", async () => {
+    const store = memoryStore(record("finished", DONE));
+    const { events, onboarding } = setUp({ store });
+
+    await onboarding.launch();
+    onboarding.open();
+    onboarding.close();
+
+    expect({
+      events,
+      open: onboarding.isOpen(),
+      saved: store.saved(),
+    }).toStrictEqual({
+      events: ["hide", "skipped"],
+      open: false,
       saved: record("skipped", DONE),
     });
 

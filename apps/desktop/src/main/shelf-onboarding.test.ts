@@ -90,6 +90,7 @@ const setUp = (
     readonly shortcuts?: ShortcutOverrides;
     readonly keyMonitor?: KeyMonitorState;
     readonly registered?: boolean;
+    readonly settled?: () => boolean;
   } = {}
 ) => {
   const system = options.system ?? fakeSystem({ registered: false });
@@ -115,6 +116,7 @@ const setUp = (
     saveSettings: (change) => {
       chosen = { ...chosen, ...change };
     },
+    settled: options.settled ?? (() => true),
     saveShortcuts: async (change) => {
       if (!change.ok) {
         return await Promise.resolve({ message: change.message, ok: false });
@@ -596,6 +598,7 @@ describe(createShelfSetup, () => {
       onChange: () => {},
       onLeave: () => {},
       registered: () => true,
+      settled: () => true,
       // As the app saves them: settings first, then the global keys.
       saveCaptureKeys: async (keys) => {
         const change = changeShortcut(
@@ -778,6 +781,80 @@ describe(createShelfSetup, () => {
     onPage(false);
 
     expect(setup.catchShelf()).toBeFalsy();
+  });
+
+  it("holds back the shelf and capture keys during first-run onboarding until it finishes", async () => {
+    const store = memoryStore();
+    const onboarding = flow("darwin", store);
+
+    const { onPage, setup } = setUp("darwin", {
+      settled: () => onboarding.settled(),
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+    onPage(false);
+
+    // On Welcome, or anywhere outside the practice field: both shortcuts are held back without counting as practiced.
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, true, 0, 0]);
+
+    // Inside the practice field on Shortcuts: both are still held back, and count as noticed.
+    onPage(true);
+    setup.practice(true);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, true, 1, 1]);
+
+    // Leaving the practice field still holds them back while onboarding is unfinished.
+    setup.practice(false);
+    onPage(false);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, true, 1, 1]);
+
+    // Once onboarding finishes, both shortcuts work normally.
+    onboarding.finish("start");
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([false, false]);
+  });
+
+  it("releases the shelf and capture keys when first-run onboarding is skipped", async () => {
+    const store = memoryStore();
+    const onboarding = flow("win32", store);
+
+    const { onPage, setup } = setUp("win32", {
+      settled: () => onboarding.settled(),
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+    onPage(false);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([true, true]);
+
+    onboarding.skip();
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([false, false]);
   });
 });
 

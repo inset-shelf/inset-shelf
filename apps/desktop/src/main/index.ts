@@ -1102,6 +1102,15 @@ const start = async (): Promise<void> => {
   const showShelf = async (
     options: { readonly dock?: boolean; readonly offerUpdate?: boolean } = {}
   ): Promise<void> => {
+    // Until the first-run onboarding finishes, opening Inset Shelf brings setup back where it left off.
+    // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+    if (!onboarding.settled()) {
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      onboarding.resume();
+
+      return;
+    }
+
     const offersUpdate = options.offerUpdate ?? true;
 
     // From the notification area, the window in front is a part of the taskbar.
@@ -3490,7 +3499,7 @@ const start = async (): Promise<void> => {
 
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
         if (setup.catchCapture(fired)) {
-          // Practice on setup's capture keys page: nothing is copied or saved.
+          // Setup holds capture back until the first-run flow is over, and while practicing.
           keyMonitor.disarmSecondKey();
 
           return;
@@ -3509,7 +3518,7 @@ const start = async (): Promise<void> => {
 
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
         if (setup.catchShelf()) {
-          // Practice on setup's shortcuts page: the shelf stays as it is.
+          // Setup holds the shelf's keys back until the first-run flow is over, and while practicing.
           return;
         }
 
@@ -4415,6 +4424,8 @@ const start = async (): Promise<void> => {
       // oxlint-disable-next-line no-use-before-define -- Settings' own save is made with its window, below.
       changeSettings(change);
     },
+    // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+    settled: () => onboarding.settled(),
     settings: () => settings.current(),
     shelfKeys: () => currentShortcuts().toggleShelf,
     shelfRegistered: () => !globalKeys.unavailable().includes("toggleShelf"),

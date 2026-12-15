@@ -151,6 +151,7 @@ const practicing = () => {
     onLeave: handle.onLeave,
     registered: () => true,
     saveCaptureKeys: async () => await Promise.resolve({ ok: true }),
+    settled: () => true,
   });
 
   handle.present({ floating: false, focus: true, place: "center" });
