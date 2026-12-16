@@ -76,7 +76,12 @@ import { isLocalAbsolutePath } from "@shared/local-path";
 import type { OnboardingView } from "@shared/onboarding";
 import { RECEIPT_MS, receiptHint } from "@shared/second-press";
 import { effectiveUpdateChannel } from "@shared/settings";
-import type { IconPlace, SettingsView, UpdateChannel } from "@shared/settings";
+import type {
+  IconPlace,
+  Settings,
+  SettingsView,
+  UpdateChannel,
+} from "@shared/settings";
 import {
   ATTACHMENTS_MAX,
   AttachmentIdSchema,
@@ -295,6 +300,7 @@ import {
   checklistDoneText,
   HOME_PAGE,
   SHELF_TASK_IDS,
+  rewordShelfExamples,
   shelfExamples,
   shelfHints,
   shelfTasks,
@@ -900,6 +906,7 @@ const start = async (): Promise<void> => {
   let pageVisible: (page: string) => boolean = hiddenPage;
   let emitTutorial: () => void = ignore;
   let holdScreenshotCard: () => void = ignore;
+  let changeShelfSettings: (change: Partial<Settings>) => void = ignore;
 
   /**
    * The in-app tutorial (src/main/tutorial/): the Getting started checklist,
@@ -916,6 +923,11 @@ const start = async (): Promise<void> => {
     onChange: () => {
       emitTutorial();
     },
+    onTaskSetup: (task) => {
+      if (task === SHELF_TASK_IDS.screenshot) {
+        changeShelfSettings({ screenshotCards: true });
+      }
+    },
     onHintShown: (hint) => {
       // The card goes on its own after a few seconds: it stays while its hint is read.
       if (hint.page === "screenshot") {
@@ -928,7 +940,8 @@ const start = async (): Promise<void> => {
       nodeStoreFs
     ),
     doneText: checklistDoneText(isMac),
-    tasks: () => shelfTasks(isMac, currentShortcuts()),
+    tasks: () =>
+      shelfTasks(isMac, currentShortcuts(), settings.current().screenshotCards),
     title: CHECKLIST_TITLE,
     whatsNew: {
       current: app.getVersion(),
@@ -1103,6 +1116,15 @@ const start = async (): Promise<void> => {
   const showShelf = async (
     options: { readonly dock?: boolean; readonly offerUpdate?: boolean } = {}
   ): Promise<void> => {
+    // Until the first-run onboarding finishes, opening Inset Shelf brings setup back where it left off.
+    // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+    if (!onboarding.settled()) {
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      onboarding.resume();
+
+      return;
+    }
+
     const offersUpdate = options.offerUpdate ?? true;
 
     // From the notification area, the window in front is a part of the taskbar.
@@ -1817,6 +1839,9 @@ const start = async (): Promise<void> => {
       shotSeq += 1;
 
       const seq = shotSeq;
+
+      // A screenshot taken with the system's keys, and noticed, is the screenshot task done.
+      tutorial.complete(SHELF_TASK_IDS.screenshot);
 
       // Read before the card shows, while the app it was taken in is still in front; a macOS file
       // the floating thumbnail held back may come after the user moved on, and gets no source.
@@ -3632,11 +3657,14 @@ const start = async (): Promise<void> => {
 
         // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
         if (setup.catchCapture(fired)) {
-          // Practice on setup's capture keys page: nothing is copied or saved.
+          // Setup holds capture back until the first-run flow is over, and while practicing.
           keyMonitor.disarmSecondKey();
 
           return;
         }
+
+        // Pressing the user's own capture keys is the first task, whether or not anything is selected.
+        tutorial.complete(SHELF_TASK_IDS.doubleShift);
 
         void (async () => {
           await keyMonitor.released(1000);
@@ -3645,6 +3673,12 @@ const start = async (): Promise<void> => {
       },
       toggleShelf: () => {
         e2eLog("toggleKeys");
+
+        // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
+        if (setup.catchShelf()) {
+          // Practice on setup's shortcuts page: the shelf stays as it is.
+          return;
+        }
 
         // Over Quick Capture the key opens the shelf with the draft, which only the page has.
         if (captureWindow.isFocused()) {
@@ -3726,6 +3760,17 @@ const start = async (): Promise<void> => {
 
     globalKeys.apply(currentShortcuts());
     syncSecondKey();
+    // The example items name the keys: they follow a change.
+    rewordShelfExamples(isMac, before, currentShortcuts(), {
+      edit: (id, text) => {
+        controller.apply({ id, text, type: "editText" });
+      },
+      text: (id) => {
+        const item = controller.item(id);
+
+        return item === undefined ? undefined : itemText(item);
+      },
+    });
     shortcutsChanged();
     e2eLog("shortcutsChanged", { keys: currentShortcuts() });
 
@@ -4530,6 +4575,18 @@ const start = async (): Promise<void> => {
           isMac
         )
       ),
+    mac: isMac,
+    overrides: () => settings.current().shortcuts,
+    saveShortcuts,
+    saveSettings: (change) => {
+      // oxlint-disable-next-line no-use-before-define -- Settings' own save is made with its window, below.
+      changeSettings(change);
+    },
+    // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+    settled: () => onboarding.settled(),
+    settings: () => settings.current(),
+    shelfKeys: () => currentShortcuts().toggleShelf,
+    shelfRegistered: () => !globalKeys.unavailable().includes("toggleShelf"),
   });
 
   const onboarding = createOnboarding({
@@ -4861,6 +4918,9 @@ const start = async (): Promise<void> => {
         drawing.setDirty(dirty);
         drawingSaves.changed();
       },
+      pinToolPicked: () => {
+        tutorial.complete(SHELF_TASK_IDS.pinOrSketch);
+      },
       tutorial: (action) => {
         tutorial.act("drawing", action);
       },
@@ -4906,6 +4966,8 @@ const start = async (): Promise<void> => {
 
     drawingSaves.open({ kind: "new" });
     drawing.open({ image: null, marks: [], pinMode: false });
+    // New Drawing, by its keys or the menu, is the task: the item need not be saved.
+    tutorial.complete(SHELF_TASK_IDS.pinOrSketch);
   };
 
   /** Annotate on the picture the window already shows only brings it forward; other unsaved marks keep the window. True when the window is taken. */
@@ -5394,6 +5456,9 @@ const start = async (): Promise<void> => {
       getView: () => pageView(),
       gettingStarted: () => {
         tutorial.showChecklist();
+      },
+      paletteOpened: () => {
+        tutorial.complete(SHELF_TASK_IDS.commandPalette);
       },
       hide: () => {
         shelf.hide();
@@ -6641,6 +6706,9 @@ const start = async (): Promise<void> => {
               }
             },
             newWindowLink: () => {
+              // Pressing the keys that open the picker is the window link task, as the screenshot keys are theirs.
+              tutorial.complete(SHELF_TASK_IDS.windowLink);
+
               if (captureWindow.isFocused()) {
                 sendCaptureCommand?.({ kind: "newWindowLink" });
               } else {
@@ -6648,6 +6716,8 @@ const start = async (): Promise<void> => {
               }
             },
             takeScreenshot: () => {
+              tutorial.complete(SHELF_TASK_IDS.screenshot);
+
               // A visible capture, focused or not, holds a note: its page supplies it.
               if (captureWindow.isVisible()) {
                 // The page answers with its own takeScreenshot, carrying the note.
@@ -7106,6 +7176,68 @@ const start = async (): Promise<void> => {
     version: app.getVersion(),
   });
 
+  /** A change from Settings, or from setup's own pages: saved, then the app follows it. */
+  const changeSettings = (change: Partial<Settings>): void => {
+    const channelChanges =
+      effectiveUpdateChannel(
+        { ...settings.current(), ...change },
+        app.getVersion()
+      ) !== updateChannel();
+
+    if (channelChanges) {
+      // A check, download or restart under way belongs to the channel it started on.
+      if (!settingsView().channelCanChange) {
+        // oxlint-disable-next-line no-use-before-define -- the window's server is made just below.
+        settingsServer.emit("view", settingsView());
+
+        return;
+      }
+
+      // Before the save, so nothing the old channel found can be taken meanwhile.
+      updater.reset();
+      heldOffer.clear();
+    }
+
+    void updateSettings(change, {
+      current: settings.current,
+      follow: () => {
+        if (settings.current().screenshotCards) {
+          startScreenshots();
+        } else {
+          screenshots.stop();
+          screenshotCard.hide();
+        }
+
+        recall.sync();
+        // What an item offers to open follows chat lookups, in a shelf that is open too.
+        emitShelfView();
+        // A checklist task that needs a setting follows it.
+        emitTutorial();
+
+        // The user just chose this channel, so look for its newest version now.
+        if (channelChanges && updater.state().kind === "idle") {
+          automaticCheck.begin("now", { quiet: false });
+          updater.check();
+        }
+      },
+      placeIcon,
+      save: async (next) => {
+        try {
+          await settings.update(next);
+        } catch (error) {
+          console.warn(`Settings not saved: ${errorMessage(error)}`);
+        }
+      },
+      showView: () => {
+        // oxlint-disable-next-line no-use-before-define -- the window's server is made just below.
+        settingsServer.emit("view", settingsView());
+      },
+      window: settingsWindow,
+    });
+  };
+
+  changeShelfSettings = changeSettings;
+
   const settingsServer = serveContract(
     settingsContract,
     {
@@ -7135,60 +7267,7 @@ const start = async (): Promise<void> => {
         tutorial.setTips(on);
         settingsServer.emit("view", settingsView());
       },
-      update: (change) => {
-        const channelChanges =
-          effectiveUpdateChannel(
-            { ...settings.current(), ...change },
-            app.getVersion()
-          ) !== updateChannel();
-
-        if (channelChanges) {
-          // A check, download or restart under way belongs to the channel it started on.
-          if (!settingsView().channelCanChange) {
-            settingsServer.emit("view", settingsView());
-
-            return;
-          }
-
-          // Before the save, so nothing the old channel found can be taken meanwhile.
-          updater.reset();
-          heldOffer.clear();
-        }
-
-        void updateSettings(change, {
-          current: settings.current,
-          follow: () => {
-            if (settings.current().screenshotCards) {
-              startScreenshots();
-            } else {
-              screenshots.stop();
-              screenshotCard.hide();
-            }
-
-            recall.sync();
-            // What an item offers to open follows chat lookups, in a shelf that is open too.
-            emitShelfView();
-
-            // The user just chose this channel, so look for its newest version now.
-            if (channelChanges && updater.state().kind === "idle") {
-              automaticCheck.begin("now", { quiet: false });
-              updater.check();
-            }
-          },
-          placeIcon,
-          save: async (next) => {
-            try {
-              await settings.update(next);
-            } catch (error) {
-              console.warn(`Settings not saved: ${errorMessage(error)}`);
-            }
-          },
-          showView: () => {
-            settingsServer.emit("view", settingsView());
-          },
-          window: settingsWindow,
-        });
-      },
+      update: changeSettings,
     },
     {
       appOrigin: appOrigin(),

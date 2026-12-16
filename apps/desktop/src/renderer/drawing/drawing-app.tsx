@@ -594,6 +594,7 @@ const Editor = ({
 
     if (picked === "pin") {
       setLastTool(tool);
+      api.pinToolPicked();
     }
 
     setTool(picked);

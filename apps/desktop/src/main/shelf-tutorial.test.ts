@@ -13,6 +13,7 @@ import { HELP_URL } from "./app-menu";
 import { createShelfController } from "./shelf-controller";
 import {
   removeShelfExamples,
+  rewordShelfExamples,
   SHELF_TASK_IDS,
   shelfExamples,
   shelfHints,
@@ -63,6 +64,11 @@ const markedAnchors = (): ReadonlySet<string> =>
     ...shelfTasks(true).map((task) => `task-${task.id}`),
   ]);
 
+const screenshotSetup = (cards: boolean) =>
+  shelfTasks(true, undefined, cards).find(
+    (task) => task.id === SHELF_TASK_IDS.screenshot
+  )?.setup;
+
 describe("Inset Shelf's tutorial", () => {
   it("shows only keys the app really answers to, on macOS and Windows", () => {
     for (const mac of [true, false]) {
@@ -89,6 +95,11 @@ describe("Inset Shelf's tutorial", () => {
     expect(pointedAt.filter((anchor) => !anchors.has(anchor))).toStrictEqual(
       []
     );
+  });
+
+  it("offers to turn on screenshot cards when they are off", () => {
+    expect(screenshotSetup(true)).toBeNull();
+    expect(screenshotSetup(false)?.button).toBe("Turn on");
   });
 
   it("ties hints to tasks it has", () => {
@@ -346,5 +357,31 @@ describe("Inset Shelf's tutorial with the user's own keys", () => {
     expect(save?.how).not.toContain("Shift");
     expect(draw?.how.startsWith("+ › New Drawing")).toBeTruthy();
     expect(draw?.keys).toBeNull();
+  });
+});
+
+describe(rewordShelfExamples, () => {
+  const before = resolveShortcuts({}, true);
+  const after = resolveShortcuts({ captureSelection: "DoubleAlt" }, true);
+
+  it("rewords an example still worded for the old keys, and leaves an edited one", () => {
+    const [first, , third] = shelfExamples(true, before);
+
+    const edited = new Map([
+      [first?.id, first?.text ?? ""],
+      [third?.id, "My own words"],
+    ]);
+
+    const written = new Map<string, string>();
+
+    rewordShelfExamples(true, before, after, {
+      edit: (id, text) => {
+        written.set(id, text);
+      },
+      text: (id) => edited.get(id),
+    });
+
+    expect([...written.values()]).toHaveLength(1);
+    expect([...written.values()][0]).toContain("⌥ ⌥");
   });
 });

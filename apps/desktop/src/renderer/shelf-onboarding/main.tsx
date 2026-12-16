@@ -1,8 +1,13 @@
 import "@/shared/zod-jitless";
 import "@/styles.css";
-import { CAPTURE_KEYS_STEP } from "@shared/contracts";
-import type { SetupCaptureKeys, SetupView } from "@shared/contracts";
+import { CAPTURE_KEYS_STEP, EXTRAS_STEP, WORK_STEP } from "@shared/contracts";
+import type {
+  SetupCaptureKeys,
+  SetupExtra,
+  SetupView,
+} from "@shared/contracts";
 import type { OnboardingView } from "@shared/onboarding";
+import type { Ide, SetupShelfKeys, Work } from "@shared/setup-presets";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -14,7 +19,9 @@ import { followSystemTheme } from "@/shared/theme";
 import { usePushedView } from "@/shared/use-pushed-view";
 
 import { CaptureKeys } from "./capture-keys";
+import { Extras } from "./extras";
 import { OpenAtLogin } from "./open-at-login";
+import { YourWork } from "./your-work";
 
 followSystemTheme();
 
@@ -105,6 +112,19 @@ const useSetup = (view: OnboardingView | null) => {
 const chooseCaptureKeys = async (keys: SetupCaptureKeys) =>
   await api.chooseCaptureKeys(keys);
 
+const chooseShelfKeys = async (keys: SetupShelfKeys) =>
+  await api.chooseShelfKeys(keys);
+
+const chooseIde = async (ide: Ide) => await api.chooseIde(ide);
+
+const chooseWork = (work: Work): void => {
+  api.chooseWork(work);
+};
+
+const setExtra = (extra: SetupExtra): void => {
+  api.setExtra(extra);
+};
+
 const practice = (on: boolean): void => {
   api.practice(on);
 };
@@ -126,7 +146,18 @@ const App = () => {
             <CaptureKeys
               allowAccessibility={allowAccessibility}
               choose={chooseCaptureKeys}
+              chooseShelf={chooseShelfKeys}
               practice={practice}
+              setup={setup}
+            />
+          ),
+        [EXTRAS_STEP]:
+          setup === null ? null : <Extras setExtra={setExtra} setup={setup} />,
+        [WORK_STEP]:
+          setup === null ? null : (
+            <YourWork
+              chooseIde={chooseIde}
+              chooseWork={chooseWork}
               setup={setup}
             />
           ),

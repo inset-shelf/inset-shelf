@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { CAPTURE_KEYS_STEP } from "@shared/contracts";
+import { CAPTURE_KEYS_STEP, WORK_STEP } from "@shared/contracts";
 import type { ActionResult, SetupCaptureKeys } from "@shared/contracts";
 import type { TapModifier } from "@shared/double-tap";
 import { changeShortcut, resolveShortcuts } from "@shared/keybindings";
@@ -37,7 +37,11 @@ import {
   SHELF_TAGLINE,
   shelfOnboardingHandlers,
 } from "./shelf-onboarding";
-import type { KeyMonitorState, ShelfSetup } from "./shelf-onboarding";
+import type {
+  KeyMonitorState,
+  SetupSettings,
+  ShelfSetup,
+} from "./shelf-onboarding";
 import { nodeStoreFs, openShelfStore } from "./shelf-store";
 
 type Platform = "darwin" | "win32";
@@ -86,6 +90,7 @@ const setUp = (
     readonly shortcuts?: ShortcutOverrides;
     readonly keyMonitor?: KeyMonitorState;
     readonly registered?: boolean;
+    readonly settled?: () => boolean;
   } = {}
 ) => {
   const system = options.system ?? fakeSystem({ registered: false });
@@ -94,10 +99,38 @@ const setUp = (
   const keyMonitor = options.keyMonitor ?? "running";
   let onPage = true;
   let changes = 0;
+
+  let chosen: SetupSettings = {
+    chatLookups: false,
+    ide: null,
+    screenshotCards: false,
+    work: null,
+  };
+
   const leave: (() => void)[] = [];
 
   const setup = createShelfSetup({
     captureKeys: () => resolveShortcuts(shortcuts, mac).captureSelection,
+    mac,
+    overrides: () => shortcuts,
+    saveSettings: (change) => {
+      chosen = { ...chosen, ...change };
+    },
+    settled: options.settled ?? (() => true),
+    saveShortcuts: async (change) => {
+      if (!change.ok) {
+        return await Promise.resolve({ message: change.message, ok: false });
+      }
+
+      ({ overrides: shortcuts } = change);
+      // oxlint-disable-next-line no-use-before-define -- as the app does once the save lands.
+      setup.shortcutsChanged();
+
+      return await Promise.resolve({ ok: true });
+    },
+    settings: () => chosen,
+    shelfKeys: () => resolveShortcuts(shortcuts, mac).toggleShelf,
+    shelfRegistered: () => options.registered ?? true,
     shortcutsKeys: () => resolveShortcuts(shortcuts, mac).shortcuts,
     keyMonitor: () => keyMonitor,
     loginItem: createLoginItem(system.app, platform),
@@ -282,7 +315,7 @@ describe(createShelfSetup, () => {
 
       const store = memoryStore();
 
-      // A first run, skipped on the capture keys page.
+      // A first run, skipped on the first page of its own.
       const skipped = served(platform, setup, store);
 
       await expect(skipped.onboarding.launch()).resolves.toBeTruthy();
@@ -292,7 +325,7 @@ describe(createShelfSetup, () => {
       });
       skipped.handlers.next();
       expect(skipped.onboarding.view().step).toStrictEqual({
-        id: CAPTURE_KEYS_STEP,
+        id: WORK_STEP,
         kind: "app",
       });
       skipped.handlers.skip();
@@ -302,14 +335,22 @@ describe(createShelfSetup, () => {
       const resumed = served(platform, setup, store);
 
       await resumed.onboarding.launch();
-      resumed.handlers.next();
+
+      for (const _page of SHELF_STEPS) {
+        resumed.handlers.next();
+      }
+
       resumed.handlers.next();
       expect(resumed.onboarding.view().step).toStrictEqual({ kind: "done" });
       resumed.handlers.finish("start");
 
       // Set Up Permissions… on macOS opens it again; elsewhere it stays closed.
       resumed.onboarding.open();
-      resumed.handlers.next();
+
+      for (const _page of SHELF_STEPS) {
+        resumed.handlers.next();
+      }
+
       resumed.handlers.next();
       resumed.handlers.finish("showAround");
 
@@ -323,9 +364,16 @@ describe(createShelfSetup, () => {
         setup: {
           capture: "ready",
           captureKeys: "DoubleAlt",
+          chatLookups: false,
+          ide: null,
           openAtLogin: true,
           practiced: 0,
+          practicedShelf: 0,
+          screenshotCards: false,
+          shelfKeys: "Control+Alt+S",
+          shelfReady: true,
           shortcutsKeys: "CommandOrControl+/",
+          work: null,
         },
         shortcuts: earlier,
         written: [],
@@ -533,6 +581,13 @@ describe(createShelfSetup, () => {
 
     const setup = createShelfSetup({
       captureKeys: () => current().captureSelection,
+      mac: false,
+      overrides: () => settings.current().shortcuts,
+      saveSettings: () => {},
+      saveShortcuts: async () => await Promise.resolve({ ok: true }),
+      settings: () => settings.current(),
+      shelfKeys: () => current().toggleShelf,
+      shelfRegistered: () => true,
       shortcutsKeys: () => current().shortcuts,
       keyMonitor: () => "running",
       loginItem: createLoginItem(
@@ -543,6 +598,7 @@ describe(createShelfSetup, () => {
       onChange: () => {},
       onLeave: () => {},
       registered: () => true,
+      settled: () => true,
       // As the app saves them: settings first, then the global keys.
       saveCaptureKeys: async (keys) => {
         const change = changeShortcut(
@@ -633,6 +689,173 @@ describe(createShelfSetup, () => {
       });
     }
   );
+
+  it.each(PLATFORMS)(
+    "sets both shortcuts to the chosen IDE's keys and keeps the answer on %s",
+    async (platform) => {
+      const { setup, shortcuts } = setUp(platform);
+
+      await expect(setup.chooseIde("jetbrains")).resolves.toStrictEqual({
+        ok: true,
+      });
+
+      const shelf = platform === "darwin" ? "Control+Alt+S" : "Alt+Shift+Q";
+
+      expect([setup.view(), shortcuts()]).toMatchObject([
+        { captureKeys: "DoubleAlt", ide: "jetbrains", shelfKeys: shelf },
+        { captureSelection: "DoubleAlt" },
+      ]);
+
+      await setup.chooseIde("vscode");
+
+      expect([setup.view(), shortcuts()]).toMatchObject([
+        {
+          captureKeys: "DoubleShift",
+          ide: "vscode",
+          shelfKeys: "Control+Alt+S",
+        },
+        {},
+      ]);
+    }
+  );
+
+  it("keeps the keys as they were when the IDE's keys are taken, and says why", async () => {
+    const { setup, shortcuts } = setUp("win32", {
+      shortcuts: { writeOnCapture: "Alt+Shift+Q" },
+    });
+
+    const result = await setup.chooseIde("jetbrains");
+
+    expect([result, setup.view().ide, shortcuts()]).toStrictEqual([
+      {
+        message:
+          "Shift+Alt+Q is already used by Write a note on the last capture.",
+        ok: false,
+      },
+      "jetbrains",
+      { writeOnCapture: "Alt+Shift+Q" },
+    ]);
+  });
+
+  it("chooses the shelf's keys through Keyboard Shortcuts' save", async () => {
+    const { changes, setup, shortcuts } = setUp("darwin");
+
+    await setup.chooseShelfKeys("Alt+Shift+Q");
+
+    expect([setup.view().shelfKeys, shortcuts(), changes()]).toStrictEqual([
+      "Alt+Shift+Q",
+      { toggleShelf: "Alt+Shift+Q" },
+      1,
+    ]);
+  });
+
+  it("keeps what you do and the extras as Settings does", () => {
+    const { changes, setup } = setUp("win32");
+
+    setup.chooseWork("product");
+    setup.setExtra({ key: "chatLookups", on: true });
+    setup.setExtra({ key: "screenshotCards", on: true });
+
+    expect([setup.view(), changes()]).toMatchObject([
+      { chatLookups: true, ide: null, screenshotCards: true, work: "product" },
+      3,
+    ]);
+  });
+
+  it("catches the shelf's keys in the practice field only, and forgets them once they change", () => {
+    const { changeShortcuts, onPage, setup } = setUp("win32");
+
+    expect(setup.catchShelf()).toBeFalsy();
+
+    setup.practice(true);
+
+    expect([setup.catchShelf(), setup.view().practicedShelf]).toStrictEqual([
+      true,
+      1,
+    ]);
+
+    changeShortcuts({ toggleShelf: "Alt+Shift+Q" });
+
+    expect(setup.view().practicedShelf).toBe(0);
+
+    onPage(false);
+
+    expect(setup.catchShelf()).toBeFalsy();
+  });
+
+  it("holds back the capture keys during first-run onboarding until it finishes, while letting the shelf's keys through", async () => {
+    const store = memoryStore();
+    const onboarding = flow("darwin", store);
+
+    const { onPage, setup } = setUp("darwin", {
+      settled: () => onboarding.settled(),
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+    onPage(false);
+
+    // On Welcome, or anywhere outside the practice field: capture is held back without counting as practiced, while the shelf's keys pass through.
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, false, 0, 0]);
+
+    // Inside the practice field on Shortcuts: both are caught and count as noticed.
+    onPage(true);
+    setup.practice(true);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, true, 1, 1]);
+
+    // Leaving the practice field still holds capture back while onboarding is unfinished, while the shelf's keys pass through again.
+    setup.practice(false);
+    onPage(false);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+      setup.view().practiced,
+      setup.view().practicedShelf,
+    ]).toStrictEqual([true, false, 1, 1]);
+
+    // Once onboarding finishes, capture works normally too.
+    onboarding.finish("start");
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([false, false]);
+  });
+
+  it("releases the capture keys when first-run onboarding is skipped", async () => {
+    const store = memoryStore();
+    const onboarding = flow("win32", store);
+
+    const { onPage, setup } = setUp("win32", {
+      settled: () => onboarding.settled(),
+    });
+
+    await expect(onboarding.launch()).resolves.toBeTruthy();
+    onPage(false);
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([true, false]);
+
+    onboarding.skip();
+
+    expect([
+      setup.catchCapture("DoubleShift"),
+      setup.catchShelf(),
+    ]).toStrictEqual([false, false]);
+  });
 });
 
 /** Setup's record in this data folder. */

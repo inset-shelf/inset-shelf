@@ -9,6 +9,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "install-electron && electron-vite dev",
+    "dev:fresh": "install-electron && INSET_USER_DATA_DIR=$(mktemp -d) electron-vite dev",
     "start": "install-electron && electron-vite preview",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

@@ -2,17 +2,22 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { CAPTURE_KEYS_STEP } from "@shared/contracts";
+import { CAPTURE_KEYS_STEP, EXTRAS_STEP, WORK_STEP } from "@shared/contracts";
 import type {
   ActionResult,
   OnboardingContract,
   SetupCapture,
   SetupCaptureKeys,
+  SetupExtra,
   SetupView,
 } from "@shared/contracts";
 import type { Handlers } from "@shared/ipc";
-import { tapOf } from "@shared/keybindings";
+import { changeShortcut, tapOf } from "@shared/keybindings";
+import type { ShortcutChange, ShortcutOverrides } from "@shared/keybindings";
 import type { HandOff, OnboardingStep } from "@shared/onboarding";
+import type { Settings } from "@shared/settings";
+import { presetChange } from "@shared/setup-presets";
+import type { Ide, SetupShelfKeys, Work } from "@shared/setup-presets";
 
 import type { LoginItem } from "./login-item";
 import { record, WELCOME } from "./permissions/flow";
@@ -140,22 +145,40 @@ export const osMajor = (version: string): number => {
   return Number.isFinite(major) ? major : 0;
 };
 
-/** Setup's own pages, after Allow access: the capture keys, and a field to practice them. */
-export const SHELF_STEPS = [CAPTURE_KEYS_STEP];
+/**
+ * Setup's own pages, after Allow access: what you do (and, for software
+ * development, your IDE, which sets the shortcuts), the shortcuts with a
+ * field to practice them, then settings that stay off until asked for.
+ */
+export const SHELF_STEPS = [WORK_STEP, CAPTURE_KEYS_STEP, EXTRAS_STEP];
+
+/** The settings setup asks about, besides the shortcuts. */
+export type SetupSettings = Pick<
+  Settings,
+  "work" | "ide" | "screenshotCards" | "chatLookups"
+>;
 
 export interface ShelfSetup {
   readonly view: () => SetupView;
   readonly setOpenAtLogin: (on: boolean) => void;
   readonly chooseCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
+  readonly chooseShelfKeys: (keys: SetupShelfKeys) => Promise<ActionResult>;
+  readonly chooseWork: (work: Work) => void;
+  /** Saves the IDE, then gives both shortcuts its keys: a refusal leaves the keys as they were. */
+  readonly chooseIde: (ide: Ide) => Promise<ActionResult>;
+  readonly setExtra: (extra: SetupExtra) => void;
   /** The practice field gained (true) or lost focus. */
   readonly practice: (on: boolean) => void;
   /**
-   * These capture keys fired. True when the practice field caught them, so
-   * nothing is copied or saved. Read as they fire: once setup leaves the
-   * page or the window, capture works again. Only the current keys count as
-   * noticed: old ones still registered while new ones are saved don't.
+   * These capture keys fired. True when setup held them back: during the
+   * first-run flow, or while the practice field has focus on the shortcuts
+   * page, so nothing is copied or saved and Quick Capture stays closed.
+   * Only the practice field counts them as noticed, and only when the keys
+   * that fired are the current ones.
    */
   readonly catchCapture: (fired: string) => boolean;
+  /** The shelf's keys fired: true when the practice field caught them, so the shelf stays as it is. */
+  readonly catchShelf: () => boolean;
   /** The shortcuts may have changed, here or in Keyboard Shortcuts: practice with other capture keys starts over. */
   readonly shortcutsChanged: () => void;
   /** Setup shows this page: practice ends on any other. */
@@ -177,13 +200,28 @@ export const createShelfSetup = (deps: {
   readonly captureKeys: () => string | null;
   /** The keys that open Keyboard Shortcuts, as the user has them now. */
   readonly shortcutsKeys: () => string | null;
+  /** Show or hide the shelf's keys, as Keyboard Shortcuts has them now. */
+  readonly shelfKeys: () => string | null;
+  /** The shortcuts the user changed, as settings keep them. */
+  readonly overrides: () => ShortcutOverrides;
+  readonly mac: boolean;
   /** Keyboard Shortcuts' own save, with its checks: the keys may be refused. */
   readonly saveCaptureKeys: (keys: SetupCaptureKeys) => Promise<ActionResult>;
+  /** The same save for any change of shortcuts, such as an IDE's keys for both. */
+  readonly saveShortcuts: (change: ShortcutChange) => Promise<ActionResult>;
+  /** The settings setup asks about, as they are now. */
+  readonly settings: () => SetupSettings;
+  /** Settings' own save, so screenshot cards and chat lookups follow at once, as from Settings. */
+  readonly saveSettings: (change: Partial<SetupSettings>) => void;
   readonly keyMonitor: () => KeyMonitorState;
   /** The system took the selection's key combination; false when another app holds it. */
   readonly registered: () => boolean;
+  /** The system took the shelf's key combination; false when another app holds it. */
+  readonly shelfRegistered: () => boolean;
   /** The setup window is in front, on the capture keys page. */
   readonly onCaptureKeysPage: () => boolean;
+  /** The first-run flow is over, or never was: until then, setup holds back the capture keys. */
+  readonly settled: () => boolean;
   /** The page lost the keyboard or went away: the window's blur or hide, a reload, or a crashed renderer. */
   readonly onLeave: (listener: () => void) => void;
   /** A choice changed: setup and Settings show it. */
@@ -192,6 +230,9 @@ export const createShelfSetup = (deps: {
   let practicing = false;
   // The keys the practice field caught, and how often: a change of keys elsewhere doesn't count as noticed.
   let caught: { readonly keys: string; readonly count: number } | null = null;
+
+  let caughtShelf: { readonly keys: string; readonly count: number } | null =
+    null;
 
   deps.onLeave(() => {
     practicing = false;
@@ -215,21 +256,46 @@ export const createShelfSetup = (deps: {
     return monitor === "waiting" ? "needsAccessibility" : "unavailable";
   };
 
+  const save = async (change: ShortcutChange): Promise<ActionResult> => {
+    const result = await deps.saveShortcuts(change);
+
+    if (result.ok) {
+      deps.onChange();
+    }
+
+    return result;
+  };
+
   return {
-    catchCapture: (fired) => {
-      if (!practicing || !deps.onCaptureKeysPage()) {
+    catchShelf: () => {
+      const keys = deps.shelfKeys();
+
+      if (!practicing || !deps.onCaptureKeysPage() || keys === null) {
         return false;
       }
 
-      if (fired === deps.captureKeys()) {
-        caught = {
-          count: caught?.keys === fired ? caught.count + 1 : 1,
-          keys: fired,
-        };
-        deps.onChange();
-      }
+      caughtShelf = {
+        count: caughtShelf?.keys === keys ? caughtShelf.count + 1 : 1,
+        keys,
+      };
+      deps.onChange();
 
       return true;
+    },
+    catchCapture: (fired) => {
+      if (practicing && deps.onCaptureKeysPage()) {
+        if (fired === deps.captureKeys()) {
+          caught = {
+            count: caught?.keys === fired ? caught.count + 1 : 1,
+            keys: fired,
+          };
+          deps.onChange();
+        }
+
+        return true;
+      }
+
+      return !deps.settled();
     },
     chooseCaptureKeys: async (keys) => {
       const result = await deps.saveCaptureKeys(keys);
@@ -240,6 +306,24 @@ export const createShelfSetup = (deps: {
 
       return result;
     },
+    chooseIde: async (ide) => {
+      deps.saveSettings({ ide });
+
+      const result = await save(presetChange(deps.overrides(), ide, deps.mac));
+
+      // The answer is kept either way: setup shows it, and the keys as they are.
+      deps.onChange();
+
+      return result;
+    },
+    chooseShelfKeys: async (keys) =>
+      await save(
+        changeShortcut(deps.overrides(), "toggleShelf", keys, deps.mac)
+      ),
+    chooseWork: (work) => {
+      deps.saveSettings({ work });
+      deps.onChange();
+    },
     pageShown: (step) => {
       if (step.kind !== "app" || step.id !== CAPTURE_KEYS_STEP) {
         practicing = false;
@@ -249,6 +333,10 @@ export const createShelfSetup = (deps: {
       // A focus that arrives after the page or window was left doesn't count.
       practicing = on && deps.onCaptureKeysPage();
     },
+    setExtra: ({ key, on }) => {
+      deps.saveSettings({ [key]: on });
+      deps.onChange();
+    },
     setOpenAtLogin: (on) => {
       deps.loginItem.setOpensAtLogin(on);
       deps.onChange();
@@ -257,16 +345,32 @@ export const createShelfSetup = (deps: {
       if (caught?.keys !== deps.captureKeys()) {
         caught = null;
       }
+
+      if (caughtShelf?.keys !== deps.shelfKeys()) {
+        caughtShelf = null;
+      }
     },
     view: () => {
       const captureKeys = deps.captureKeys();
+      const shelfKeys = deps.shelfKeys();
+      const chosen = deps.settings();
 
       return {
         capture: capture(captureKeys),
         captureKeys,
+        chatLookups: chosen.chatLookups,
+        ide: chosen.ide,
         openAtLogin: deps.loginItem.opensAtLogin(),
         practiced: caught?.keys === captureKeys ? caught.count : 0,
+        practicedShelf:
+          caughtShelf !== null && caughtShelf.keys === shelfKeys
+            ? caughtShelf.count
+            : 0,
+        screenshotCards: chosen.screenshotCards,
+        shelfKeys,
+        shelfReady: shelfKeys !== null && deps.shelfRegistered(),
         shortcutsKeys: deps.shortcutsKeys(),
+        work: chosen.work,
       };
     },
   };
@@ -282,6 +386,9 @@ export const shelfOnboardingHandlers = (deps: {
   allow: deps.onboarding.allow,
   back: deps.onboarding.back,
   chooseCaptureKeys: deps.setup.chooseCaptureKeys,
+  chooseIde: deps.setup.chooseIde,
+  chooseShelfKeys: deps.setup.chooseShelfKeys,
+  chooseWork: deps.setup.chooseWork,
   finish: deps.onboarding.finish,
   fitHeight: deps.fitHeight,
   getSetup: deps.setup.view,
@@ -291,6 +398,7 @@ export const shelfOnboardingHandlers = (deps: {
   reopen: () => {
     void deps.onboarding.reopen();
   },
+  setExtra: deps.setup.setExtra,
   setOpenAtLogin: deps.setup.setOpenAtLogin,
   skip: deps.onboarding.skip,
   startDrag: deps.startDrag,
