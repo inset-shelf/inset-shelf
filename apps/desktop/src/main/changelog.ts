@@ -50,11 +50,6 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
         text: "The Getting started checklist adds the command palette, and its screenshot task offers Turn on while Show new screenshots is off.",
         title: "More in Getting started",
       },
-      {
-        kind: "security",
-        text: "When an update finishes downloading, the app sends inset-shelf.com the old and new version, the channel and your system, and nothing that identifies you.",
-        title: "Anonymous update count",
-      },
     ],
     spotlight: [],
     version: "0.7.2",
