@@ -5445,6 +5445,9 @@ const start = async (): Promise<void> => {
       gettingStarted: () => {
         tutorial.showChecklist();
       },
+      paletteOpened: () => {
+        tutorial.complete(SHELF_TASK_IDS.commandPalette);
+      },
       hide: () => {
         shelf.hide();
       },

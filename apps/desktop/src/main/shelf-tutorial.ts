@@ -30,6 +30,7 @@ export const checklistDoneText = (mac: boolean): string =>
 
 export const SHELF_TASK_IDS = {
   checkOrCopy: "check-or-copy",
+  commandPalette: "command-palette",
   doubleShift: "double-shift",
   pinOrSketch: "pin-or-sketch",
   screenshot: "screenshot",
@@ -62,6 +63,7 @@ const keysFor = (mac: boolean, shortcuts: ShortcutMap) => {
 
   return {
     capture: own("captureSelection"),
+    palette: own("commandPalette"),
     captureHow: captureHow(),
     copy: labels.copy,
     newDrawing: own("newDrawing"),
@@ -99,6 +101,13 @@ export const shelfTasks = (
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
       title: "Capture part of the screen",
+    },
+    {
+      anchor: null,
+      how: `${orMenu(keys.palette)}${mac ? "Edit" : "⋯"} › Command Palette, opens a search over your items and every action, with each one's keys beside it. Pick one with ↑ ↓ and Return.`,
+      id: SHELF_TASK_IDS.commandPalette,
+      keys: keys.palette,
+      title: "Find anything with the command palette",
     },
     {
       anchor: "add-button",

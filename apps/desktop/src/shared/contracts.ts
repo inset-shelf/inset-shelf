@@ -366,6 +366,8 @@ export const shelfContract = defineContract({
     ...attachmentMethods,
     /** Getting Started in the ⋯ menu (Windows): the checklist comes back. */
     gettingStarted: send(z.void()),
+    /** The command palette opened: ticks off its Getting started task. */
+    paletteOpened: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
     /** Send Feedback… in the ⋯ menu: the feedback page, in the browser. */
