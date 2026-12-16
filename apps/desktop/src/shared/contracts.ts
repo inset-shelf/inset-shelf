@@ -928,6 +928,8 @@ export const drawingContract = defineContract({
     menuOpen: send(z.boolean()),
     /** Whether the page has marks, so closing it asks before throwing them away. */
     setDirty: send(z.boolean()),
+    /** The Pin tool was picked, with its key or the toolbar: ticks off the pin or sketch task. */
+    pinToolPicked: send(z.void()),
     save: invoke(
       z.object({
         /** Also put the drawing on the clipboard, for pasting into a prompt. */

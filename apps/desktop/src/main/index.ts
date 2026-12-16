@@ -4918,6 +4918,9 @@ const start = async (): Promise<void> => {
         drawing.setDirty(dirty);
         drawingSaves.changed();
       },
+      pinToolPicked: () => {
+        tutorial.complete(SHELF_TASK_IDS.pinOrSketch);
+      },
       tutorial: (action) => {
         tutorial.act("drawing", action);
       },
@@ -4963,6 +4966,8 @@ const start = async (): Promise<void> => {
 
     drawingSaves.open({ kind: "new" });
     drawing.open({ image: null, marks: [], pinMode: false });
+    // New Drawing, by its keys or the menu, is the task: the item need not be saved.
+    tutorial.complete(SHELF_TASK_IDS.pinOrSketch);
   };
 
   /** Annotate on the picture the window already shows only brings it forward; other unsaved marks keep the window. True when the window is taken. */
