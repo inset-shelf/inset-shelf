@@ -10,12 +10,13 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="9 December 2026">
+  <LegalPage title="Privacy" updated="16 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
-      Protection (revDSG). The short version: the website has no cookies, no
-      analytics and no tracking, the app keeps your items on your own computer,
+      Protection (revDSG). The short version: the website has no cookies and no
+      tracking of visitors, it only counts downloads and updates without
+      recording who made them, the app keeps your items on your own computer,
       and feedback is stored only when you send it yourself.
     </p>
 
@@ -38,7 +39,20 @@ const Privacy = () => (
     </p>
     <ul>
       <li>The site sets no cookies and uses no local storage.</li>
-      <li>There is no analytics, no tracking pixel and no advertising.</li>
+      <li>
+        There is no analytics script, no tracking pixel and no advertising.
+      </li>
+      <li>
+        <strong>Download counts.</strong> The download buttons point to this
+        site, which adds one to a counter and then sends you on to the file on
+        GitHub. The counter holds only the day, the app version, the operating
+        system and the processor type of the build you chose (and whether it was
+        an installer or a zip). It stores no IP address, user agent, referrer,
+        cookie or identifier, so a count cannot be traced back to you. It is
+        kept for statistics and is read only by us. GitHub, which serves the
+        file itself, also keeps its own total per file and sees your request
+        like any download.
+      </li>
       <li>
         Fonts, icons and scripts come from this site itself. The pages make no
         requests to Google Fonts or any other outside service.
@@ -132,8 +146,8 @@ const Privacy = () => (
 
     <h2>The Inset Shelf app</h2>
     <p>
-      The app has no account and no server of its own. Your items, images, files
-      and settings stay on your computer:
+      The app has no account. Your items, images, files and settings stay on
+      your computer:
     </p>
     <ul>
       <li>
@@ -225,8 +239,9 @@ const Privacy = () => (
       </li>
     </ul>
     <p>
-      The app has no telemetry, analytics or crash reporting. It connects to the
-      internet in these cases only:
+      The app has no telemetry, analytics or crash reporting beyond the
+      anonymous update count described below. It connects to the internet in
+      these cases only:
     </p>
     <ul>
       <li>
@@ -238,6 +253,16 @@ const Privacy = () => (
         switch from Nightly back to Stable, the latest stable build, which can
         be older. GitHub sees the request, including your IP address. A copy run
         from a portable zip doesn’t check.
+      </li>
+      <li>
+        <strong>Update counts.</strong> When an update you chose has finished
+        downloading, the app tells this site once, so we can count how many
+        installs update. The message holds only the version you ran, the version
+        you got, its channel (Stable or Nightly), your operating system and your
+        processor type. The site adds one to a counter for that day and stores
+        nothing else: no IP address, user agent, cookie or identifier, so a
+        count cannot be traced back to you. Update checks are not counted, and
+        if the message fails, the update is not affected.
       </li>
       <li>
         <strong>Links you open.</strong> Opening an item’s page or a link in a

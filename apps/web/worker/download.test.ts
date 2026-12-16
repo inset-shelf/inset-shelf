@@ -1,20 +1,71 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { handleDownload, latestTagFromGitHub } from "./download";
+import type { DownloadCount } from "./download-stats";
 
 const RELEASES = "https://github.com/inset-shelf/inset-shelf/releases";
+
+const recorded: [DownloadCount, string | null][] = [];
+const pending: Promise<unknown>[] = [];
 
 const get = async (
   path: string,
   tag: string | null = "v0.5.1",
   method = "GET"
-) =>
-  await handleDownload(
+) => {
+  const reply = await handleDownload(
     new Request(`https://inset-shelf.com${path}`, { method }),
     {
       latestTag: async () => await Promise.resolve(tag),
+      record: async (count, found) => {
+        recorded.push([count, found]);
+        await Promise.resolve();
+      },
+      waitUntil: (work) => {
+        pending.push(work);
+      },
     }
   );
+
+  await Promise.all(pending);
+
+  return reply;
+};
+
+describe("download counting", () => {
+  it("counts an installer with its OS, arch and the current tag", async () => {
+    recorded.length = 0;
+    await get("/download/mac-arm64");
+    await get("/download/win-x64-zip", "v0.7.1");
+
+    expect(recorded).toStrictEqual([
+      [{ arch: "arm64", kind: "installer", os: "mac" }, "v0.5.1"],
+      [{ arch: "x64", kind: "zip", os: "win" }, "v0.7.1"],
+    ]);
+  });
+
+  it("doesn't count checksums, unknown targets or HEAD-less methods", async () => {
+    recorded.length = 0;
+    await get("/download/checksums");
+    await get("/download/linux");
+    await get("/download/mac-arm64", "v1", "POST");
+
+    expect(recorded).toStrictEqual([]);
+  });
+});
+
+describe("HEAD requests", () => {
+  it("redirect like GET but are not counted", async () => {
+    recorded.length = 0;
+
+    const head = await get("/download/mac-arm64", "v0.7.1", "HEAD");
+    const zip = await get("/download/win-x64-zip", "v0.7.1", "HEAD");
+
+    expect(head?.status).toBe(302);
+    expect(zip?.status).toBe(302);
+    expect(recorded).toStrictEqual([]);
+  });
+});
 
 describe("download redirect", () => {
   it.each([
