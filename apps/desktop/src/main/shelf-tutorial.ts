@@ -80,7 +80,9 @@ const orMenu = (keys: string | null): string =>
 
 export const shelfTasks = (
   mac: boolean,
-  shortcuts: ShortcutMap = resolveShortcuts({}, mac)
+  shortcuts: ShortcutMap = resolveShortcuts({}, mac),
+  /** Show new screenshots: off, the system's keys are not watched, so the task says to turn it on. */
+  screenshotCards = true
 ): readonly TutorialTask[] => {
   const keys = keysFor(mac, shortcuts);
 
@@ -97,7 +99,9 @@ export const shelfTasks = (
     },
     {
       anchor: null,
-      how: `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`,
+      how: screenshotCards
+        ? `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`
+        : `Turn on Show new screenshots in Settings, then press ${keys.screenshot} and drag over an area: a card appears, ready to save. Or take it from Quick Capture, where it waits beside your note until you save.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
       title: "Capture part of the screen",

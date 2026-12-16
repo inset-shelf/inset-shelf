@@ -934,7 +934,8 @@ const start = async (): Promise<void> => {
       nodeStoreFs
     ),
     doneText: checklistDoneText(isMac),
-    tasks: () => shelfTasks(isMac, currentShortcuts()),
+    tasks: () =>
+      shelfTasks(isMac, currentShortcuts(), settings.current().screenshotCards),
     title: CHECKLIST_TITLE,
     whatsNew: {
       current: app.getVersion(),
