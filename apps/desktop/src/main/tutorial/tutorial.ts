@@ -67,6 +67,8 @@ export interface TutorialDeps {
   /** A hint was drawn, so the app can keep its window up meanwhile (a card that would hide on its own). */
   readonly onHintShown?: (hint: TutorialHint) => void;
   readonly onChange: () => void;
+  /** A task row's setup button was pressed. */
+  readonly onTaskSetup?: (task: string) => void;
   readonly warn?: (message: string) => void;
 }
 
@@ -514,6 +516,14 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
 
       case "taskHint": {
         handlers.taskHint(page, action);
+        break;
+      }
+
+      case "taskSetup": {
+        if (page === deps.home && tasks.get(action.id)?.setup) {
+          deps.onTaskSetup?.(action.id);
+        }
+
         break;
       }
 

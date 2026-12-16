@@ -92,6 +92,16 @@ describe("Inset Shelf's tutorial", () => {
     );
   });
 
+  it("offers to turn on screenshot cards when they are off", () => {
+    const shot = (cards: boolean) =>
+      shelfTasks(true, undefined, cards).find(
+        (task) => task.id === SHELF_TASK_IDS.screenshot
+      );
+
+    expect(shot(true)?.setup).toBeNull();
+    expect(shot(false)?.setup?.button).toBe("Turn on");
+  });
+
   it("ties hints to tasks it has", () => {
     const tasks = new Set(shelfTasks(true).map((task) => task.id));
 

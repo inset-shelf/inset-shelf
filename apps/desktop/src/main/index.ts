@@ -906,6 +906,7 @@ const start = async (): Promise<void> => {
   let pageVisible: (page: string) => boolean = hiddenPage;
   let emitTutorial: () => void = ignore;
   let holdScreenshotCard: () => void = ignore;
+  let changeShelfSettings: (change: Partial<Settings>) => void = ignore;
 
   /**
    * The in-app tutorial (src/main/tutorial/): the Getting started checklist,
@@ -921,6 +922,11 @@ const start = async (): Promise<void> => {
     home: HOME_PAGE,
     onChange: () => {
       emitTutorial();
+    },
+    onTaskSetup: (task) => {
+      if (task === SHELF_TASK_IDS.screenshot) {
+        changeShelfSettings({ screenshotCards: true });
+      }
     },
     onHintShown: (hint) => {
       // The card goes on its own after a few seconds: it stays while its hint is read.
@@ -7200,6 +7206,8 @@ const start = async (): Promise<void> => {
         recall.sync();
         // What an item offers to open follows chat lookups, in a shelf that is open too.
         emitShelfView();
+        // A checklist task that needs a setting follows it.
+        emitTutorial();
 
         // The user just chose this channel, so look for its newest version now.
         if (channelChanges && updater.state().kind === "idle") {
@@ -7222,6 +7230,8 @@ const start = async (): Promise<void> => {
       window: settingsWindow,
     });
   };
+
+  changeShelfSettings = changeSettings;
 
   const settingsServer = serveContract(
     settingsContract,

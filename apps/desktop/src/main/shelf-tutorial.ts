@@ -101,9 +101,12 @@ export const shelfTasks = (
       anchor: null,
       how: screenshotCards
         ? `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`
-        : `Turn on Show new screenshots in Settings, then press ${keys.screenshot} and drag over an area: a card appears, ready to save. Or take it from Quick Capture, where it waits beside your note until you save.`,
+        : `Turn on Show new screenshots first, then press ${keys.screenshot} and drag over an area: a card appears, ready to save. Or take it from Quick Capture, where it waits beside your note until you save.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
+      setup: screenshotCards
+        ? null
+        : { button: "Turn on", text: "Needs Show new screenshots" },
       title: "Capture part of the screen",
     },
     {
