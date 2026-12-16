@@ -326,6 +326,7 @@ import {
 import { createUpdater } from "./updater";
 import { WHATS_NEW_TITLE } from "./whats-new";
 import { createWindowLinker } from "./window-links";
+import type { CapturedLink } from "./window-links";
 import {
   appOrigin,
   pageUrl,
@@ -4083,6 +4084,61 @@ const start = async (): Promise<void> => {
     void listWindows();
   };
 
+  /**
+   * A linked window's page or file, read after the link was shown: it goes to the open capture that holds the
+   * window and to any item that has it by now, never over one already kept.
+   */
+  const followOrigin = async ({
+    origin,
+    window,
+  }: CapturedLink): Promise<void> => {
+    const { document, url } = await origin;
+
+    if (document === null && url === null) {
+      return;
+    }
+
+    const capture = pendingCapture;
+
+    if (
+      capture?.windows.some((each) => each.window.id === window.id) === true
+    ) {
+      pendingCapture = {
+        ...capture,
+        windows: capture.windows.map((each) =>
+          each.window.id === window.id
+            ? {
+                ...each,
+                window: {
+                  ...each.window,
+                  document: each.window.document ?? document,
+                  url: each.window.url ?? url,
+                },
+              }
+            : each
+        ),
+      };
+    }
+
+    for (const item of controller.snapshot().doc.items) {
+      if (item.windows.some((each) => each.id === window.id)) {
+        controller.apply({
+          document,
+          id: item.id,
+          type: "setWindowOrigin",
+          url,
+          windowId: window.id,
+        });
+      }
+    }
+  };
+
+  const followOrigins = (links: readonly CapturedLink[]): void => {
+    for (const link of links) {
+      void followOrigin(link);
+    }
+  };
+
   const chooseWindows = async (
     ids: readonly string[]
   ): Promise<ActionResult> => {
@@ -4096,6 +4152,8 @@ const start = async (): Promise<void> => {
     try {
       const captured = await linker.capture(ids);
       const windows = captured.map(({ window }) => window);
+
+      followOrigins(captured);
 
       if (pickerView.seq !== opening || !picker.isVisible()) {
         return { message: "", ok: false };

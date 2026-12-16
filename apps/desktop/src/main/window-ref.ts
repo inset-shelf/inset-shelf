@@ -7,6 +7,8 @@ import {
 } from "@shared/shelf";
 import type { ShelfImage, WindowId, WindowRef } from "@shared/shelf";
 
+import type { WindowOrigin } from "./window-origin";
+
 /** What the system reported about a window the user picked, before it is kept. */
 export interface CapturedWindow {
   readonly app: string | null;
@@ -47,3 +49,11 @@ export const windowRef = (
       ? window.url
       : null,
   });
+
+/** A page or file read after the window was linked, kept by the same rules as at linking. */
+export const keptOrigin = (origin: WindowOrigin): WindowOrigin => ({
+  document: wholeOrNull(origin.document, PATH_MAX),
+  url: WindowRefSchema.shape.url.safeParse(origin.url).success
+    ? origin.url
+    : null,
+});
