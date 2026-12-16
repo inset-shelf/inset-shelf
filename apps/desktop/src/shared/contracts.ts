@@ -13,6 +13,8 @@ import type { OnboardingView } from "./onboarding";
 import type { PillView } from "./pill";
 import { PRIVACY_PANES, SettingsSchema } from "./settings";
 import type { SettingsView } from "./settings";
+import { IdeSchema, SetupShelfKeysSchema, WorkSchema } from "./setup-presets";
+import type { Ide, Work } from "./setup-presets";
 import {
   AttachmentIdSchema,
   DESCRIPTION_MAX,
@@ -364,6 +366,8 @@ export const shelfContract = defineContract({
     ...attachmentMethods,
     /** Getting Started in the ⋯ menu (Windows): the checklist comes back. */
     gettingStarted: send(z.void()),
+    /** The command palette opened: ticks off its Getting started task. */
+    paletteOpened: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
     /** Send Feedback… in the ⋯ menu: the feedback page, in the browser. */
@@ -924,6 +928,8 @@ export const drawingContract = defineContract({
     menuOpen: send(z.boolean()),
     /** Whether the page has marks, so closing it asks before throwing them away. */
     setDirty: send(z.boolean()),
+    /** The Pin tool was picked, with its key or the toolbar: ticks off the pin or sketch task. */
+    pinToolPicked: send(z.void()),
     save: invoke(
       z.object({
         /** Also put the drawing on the clipboard, for pasting into a prompt. */
@@ -1030,8 +1036,21 @@ export const pickerContract = defineContract({
 
 export type PickerContract = typeof pickerContract;
 
-/** Setup's own page after Allow access, by its step id: the capture keys. */
+/** Setup's own pages after Allow access, by step id: what you do (and your IDE), the shortcuts, then the extras. */
+export const WORK_STEP = "work";
+
+/** The shortcuts page: the capture keys and the shelf's keys. Its id is older than the shelf's row. */
 export const CAPTURE_KEYS_STEP = "captureKeys";
+
+export const EXTRAS_STEP = "extras";
+
+/** The extras page's switches: settings that are off until asked for. */
+export const SetupExtraSchema = z.object({
+  key: z.enum(["screenshotCards", "chatLookups"]),
+  on: z.boolean(),
+});
+
+export type SetupExtra = z.output<typeof SetupExtraSchema>;
 
 /** The capture keys setup offers: Double Shift, or Double Ctrl or Double Alt (⌥) where another app answers to it. */
 export const SetupCaptureKeysSchema = z.enum([
@@ -1059,6 +1078,17 @@ export interface SetupView {
   readonly practiced: number;
   /** The keys that open Keyboard Shortcuts, as the user has them; null when removed. */
   readonly shortcutsKeys: string | null;
+  /** Show or hide the shelf's keys, as Keyboard Shortcuts has them; null when removed. */
+  readonly shelfKeys: string | null;
+  /** The system took the shelf's keys; false when another app holds them. */
+  readonly shelfReady: boolean;
+  /** How often the practice field caught the shelf's keys since they were chosen. */
+  readonly practicedShelf: number;
+  /** Setup's answers, null until given. */
+  readonly work: Work | null;
+  readonly ide: Ide | null;
+  readonly screenshotCards: boolean;
+  readonly chatLookups: boolean;
 }
 
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */
@@ -1072,6 +1102,12 @@ export const onboardingContract = defineContract({
     back: send(z.void()),
     /** The capture keys page: saved through Keyboard Shortcuts' checks, or refused with why. */
     chooseCaptureKeys: invoke(SetupCaptureKeysSchema, out<ActionResult>()),
+    /** "Which IDE do you use?": saved, and both shortcuts set to that IDE's keys, or refused with why. */
+    chooseIde: invoke(IdeSchema, out<ActionResult>()),
+    /** The shortcuts page's shelf keys: saved through Keyboard Shortcuts' checks, or refused with why. */
+    chooseShelfKeys: invoke(SetupShelfKeysSchema, out<ActionResult>()),
+    /** "What do you mostly do?": saved on this device only. */
+    chooseWork: send(WorkSchema),
     /** Done's buttons: start using the app, or start with the walkthrough. */
     finish: send(HandOffChoiceSchema),
     /** The page's height, so the window fits it without empty space. */
@@ -1084,6 +1120,8 @@ export const onboardingContract = defineContract({
     practice: send(z.boolean()),
     /** Reopen to finish, for Screen Recording. */
     reopen: send(z.void()),
+    /** The extras page's switches: the same settings as in Settings. */
+    setExtra: send(SetupExtraSchema),
     /** Done's Open at Login switch: the login item Settings changes too. */
     setOpenAtLogin: send(z.boolean()),
     /** Not now on Welcome: the whole flow. */

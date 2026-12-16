@@ -119,6 +119,18 @@ const practicing = () => {
 
   const setup = createShelfSetup({
     captureKeys: () => "DoubleShift",
+    mac: false,
+    overrides: () => ({}),
+    saveSettings: () => {},
+    saveShortcuts: async () => await Promise.resolve({ ok: true }),
+    settings: () => ({
+      chatLookups: false,
+      ide: null,
+      screenshotCards: false,
+      work: null,
+    }),
+    shelfKeys: () => "Control+Alt+S",
+    shelfRegistered: () => true,
     shortcutsKeys: () => "CommandOrControl+/",
     keyMonitor: () => "running",
     loginItem: createLoginItem(
@@ -139,6 +151,7 @@ const practicing = () => {
     onLeave: handle.onLeave,
     registered: () => true,
     saveCaptureKeys: async () => await Promise.resolve({ ok: true }),
+    settled: () => true,
   });
 
   handle.present({ floating: false, focus: true, place: "center" });

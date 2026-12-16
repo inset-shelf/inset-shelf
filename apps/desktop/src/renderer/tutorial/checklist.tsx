@@ -135,6 +135,22 @@ export const Checklist = ({
                   <Kbd className="shrink-0">{task.keys}</Kbd>
                 )}
               </button>
+              {task.setup && !task.done ? (
+                <div className="flex items-center gap-2 pr-2 pb-1 pl-8 text-xs">
+                  <span className="text-muted-foreground min-w-0 flex-1">
+                    {task.setup.text}
+                  </span>
+                  <Button
+                    onClick={() => {
+                      act({ id: task.id, kind: "taskSetup" });
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    {task.setup.button}
+                  </Button>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

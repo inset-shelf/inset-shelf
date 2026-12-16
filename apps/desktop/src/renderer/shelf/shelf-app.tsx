@@ -2158,6 +2158,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
     // Opening it in a sync flush would move focus before the editor it leaves has kept its caret.
     paletteEvent({ kind: "toggle", origin });
+    api.paletteOpened();
   };
 
   /** Whether the search shows `item`. */

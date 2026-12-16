@@ -30,6 +30,7 @@ export const checklistDoneText = (mac: boolean): string =>
 
 export const SHELF_TASK_IDS = {
   checkOrCopy: "check-or-copy",
+  commandPalette: "command-palette",
   doubleShift: "double-shift",
   pinOrSketch: "pin-or-sketch",
   screenshot: "screenshot",
@@ -62,6 +63,7 @@ const keysFor = (mac: boolean, shortcuts: ShortcutMap) => {
 
   return {
     capture: own("captureSelection"),
+    palette: own("commandPalette"),
     captureHow: captureHow(),
     copy: labels.copy,
     newDrawing: own("newDrawing"),
@@ -78,7 +80,9 @@ const orMenu = (keys: string | null): string =>
 
 export const shelfTasks = (
   mac: boolean,
-  shortcuts: ShortcutMap = resolveShortcuts({}, mac)
+  shortcuts: ShortcutMap = resolveShortcuts({}, mac),
+  /** Show new screenshots: off, the system's keys are not watched, so the task says to turn it on. */
+  screenshotCards = true
 ): readonly TutorialTask[] => {
   const keys = keysFor(mac, shortcuts);
 
@@ -95,10 +99,22 @@ export const shelfTasks = (
     },
     {
       anchor: null,
-      how: `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`,
+      how: screenshotCards
+        ? `Press ${keys.screenshot} and drag over an area: it goes on the shelf. In Quick Capture, it waits beside your note until you save.`
+        : `Turn on Show new screenshots first, then press ${keys.screenshot} and drag over an area: a card appears, ready to save. Or take it from Quick Capture, where it waits beside your note until you save.`,
       id: SHELF_TASK_IDS.screenshot,
       keys: keys.screenshot,
+      setup: screenshotCards
+        ? null
+        : { button: "Turn on", text: "Needs Show new screenshots" },
       title: "Capture part of the screen",
+    },
+    {
+      anchor: null,
+      how: `${orMenu(keys.palette)}${mac ? "Edit" : "⋯"} › Command Palette, opens a search over your items and every action, with each one's keys beside it. Pick one with ↑ ↓ and Return.`,
+      id: SHELF_TASK_IDS.commandPalette,
+      keys: keys.palette,
+      title: "Find anything with the command palette",
     },
     {
       anchor: "add-button",
@@ -131,6 +147,15 @@ export const shelfHints = (
   const keys = keysFor(mac, shortcuts);
 
   return [
+    {
+      anchor: `task-${SHELF_TASK_IDS.doubleShift}`,
+      id: "checklist-tasks",
+      page: HOME_PAGE,
+      placement: "below",
+      task: null,
+      text: "Click any task to see how it works. Each one ticks off when you do it.",
+      title: "Start here",
+    },
     {
       anchor: "picker-window",
       id: "picker",
@@ -218,6 +243,35 @@ export const shelfExamples = (
       text: "Saved from a web page: the line below says where, and opens it again",
     },
   ];
+};
+
+/**
+ * Keys changed: an example still worded as the old keys wrote it is
+ * reworded for the new ones. One the user has edited is left alone.
+ */
+export const rewordShelfExamples = (
+  mac: boolean,
+  before: ShortcutMap,
+  after: ShortcutMap,
+  shelf: {
+    /** The words of the item with this id, or undefined when it's gone. */
+    readonly text: (id: ItemId) => string | undefined;
+    readonly edit: (id: ItemId, text: string) => void;
+  }
+): void => {
+  const next = shelfExamples(mac, after);
+
+  for (const [index, old] of shelfExamples(mac, before).entries()) {
+    const example = next[index];
+
+    if (
+      example !== undefined &&
+      example.text !== old.text &&
+      shelf.text(old.id) === old.text
+    ) {
+      shelf.edit(old.id, example.text);
+    }
+  }
 };
 
 /**

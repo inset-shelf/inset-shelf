@@ -20,6 +20,8 @@ export interface TutorialTask {
   readonly how: string;
   /** The control that bubble points at, on the checklist's page; null points at the task's own row. */
   readonly anchor: string | null;
+  /** Something the task needs first: its row says so, with a button that sets it up. */
+  readonly setup?: { readonly text: string; readonly button: string } | null;
 }
 
 /**
@@ -273,6 +275,8 @@ export const TutorialActionSchema = z.discriminatedUnion("kind", [
   z.object({ id: CoachIdSchema, kind: z.literal("dismissHint") }),
   /** A checklist task was clicked: its how-to. Clicking never ticks it off. */
   z.object({ id: CoachIdSchema, kind: z.literal("taskHint") }),
+  /** The button on a task's row that sets up what it needs. */
+  z.object({ id: CoachIdSchema, kind: z.literal("taskSetup") }),
   z.object({ collapsed: z.boolean(), kind: z.literal("collapse") }),
   z.object({ kind: z.literal("dismissChecklist") }),
   z.object({ kind: z.literal("removeExamples") }),

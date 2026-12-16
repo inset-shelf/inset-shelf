@@ -114,8 +114,10 @@ export interface Onboarding {
   readonly skip: () => void;
   /** Done's buttons. */
   readonly finish: (how: HandOffChoice) => void;
-  /** The window's close button or ⌘W: Done on the last page, else Not now for the whole flow. */
+  /** The window's close button or ⌘W: Done on the last page, hides an unfinished first run to resume later, else ends a re-opened flow. */
   readonly close: () => void;
+  /** Brings an unfinished first-run flow back at the page where it was closed. */
+  readonly resume: () => void;
   /** Reads the permissions again; the shared poll calls it. */
   readonly observe: () => void;
   /** The quit the reopen started was cancelled. */
@@ -139,6 +141,8 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
   let focus: PermissionId | null = null;
   let open = false;
   let settled = false;
+  // Whether launch has shown the flow; until then there is nothing to resume.
+  let launched = false;
   // How the flow last ended; once it has, a flow opened again saves its place only on Allow access.
   let endedAs: "finished" | "skipped" = "finished";
   // Allow was pressed for these since launch.
@@ -310,8 +314,13 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
     close: () => {
       if (step.kind === "done") {
         finish("start");
-      } else {
+      } else if (settled) {
         skip();
+      } else {
+        stopAdvance();
+        open = false;
+        deps.window.hide();
+        deps.pollFast(false);
       }
     },
     finish,
@@ -342,6 +351,7 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
         return false;
       }
 
+      launched = true;
       plan(decision.step);
       focus = firstMissing();
       show(decision.step, { focus: true, place: "center" });
@@ -398,6 +408,18 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
     },
     quitCancelled: () => {
       relaunch.disarm();
+    },
+    resume: () => {
+      // Before launch has decided, resuming would save Welcome over the saved place, or over a finished run.
+      if (!launched || settled) {
+        return;
+      }
+
+      goTo(step, { fromGrant: false });
+
+      if (step.kind === "access" && allGranted(config, granted)) {
+        advanceSoon();
+      }
     },
     reopen: async () => {
       if (relaunch.pending() || step.kind !== "access") {

@@ -713,13 +713,38 @@ if (page === "picker") {
 if (page === "onboarding") {
   // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
   // `captureRefused`: main refuses every capture keys choice with this message.
+  // `ideRefused`: main refuses every IDE's keys with this message, keeping the answer.
   let setup = {
     capture: "ready",
     captureKeys: "DoubleShift",
+    chatLookups: false,
+    ide: null,
     openAtLogin: false,
     practiced: 0,
+    practicedShelf: 0,
+    screenshotCards: false,
+    shelfKeys: "Control+Alt+S",
+    shelfReady: true,
     shortcutsKeys: "CommandOrControl+/",
+    work: null,
     ...data.setup,
+  };
+
+  // Each IDE's keys, as main sets them (src/shared/setup-presets.ts).
+  const presets = {
+    jetbrains: {
+      captureKeys: "DoubleAlt",
+      shelfKeys: navigator.userAgent.includes("Mac")
+        ? "Control+Alt+S"
+        : "Alt+Shift+Q",
+    },
+    other: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },
+    vscode: { captureKeys: "DoubleShift", shelfKeys: "Control+Alt+S" },
+  };
+
+  const pushSetup = (change) => {
+    setup = { ...setup, ...change };
+    globalThis.__emit("setup", setup);
   };
 
   /** The system changes a choice outside the app, as Startup apps can: nothing is pushed. */
@@ -772,6 +797,25 @@ if (page === "onboarding") {
 
         return Promise.resolve({ ok: true });
       }),
+      chooseIde: logged("chooseIde", (ide) => {
+        if (data.ideRefused !== undefined) {
+          pushSetup({ ide });
+
+          return Promise.resolve({ message: data.ideRefused, ok: false });
+        }
+
+        pushSetup({ ide, ...presets[ide], practiced: 0, practicedShelf: 0 });
+
+        return Promise.resolve({ ok: true });
+      }),
+      chooseShelfKeys: logged("chooseShelfKeys", (shelfKeys) => {
+        pushSetup({ practicedShelf: 0, shelfKeys });
+
+        return Promise.resolve({ ok: true });
+      }),
+      chooseWork: logged("chooseWork", (work) => {
+        pushSetup({ work });
+      }),
       finish: logged("finish", nothing),
       fitHeight: nothing,
       getSetup: readSetup,
@@ -780,6 +824,9 @@ if (page === "onboarding") {
       on,
       practice: logged("practice", nothing),
       reopen: logged("reopen", nothing),
+      setExtra: logged("setExtra", (extra) => {
+        pushSetup({ [extra.key]: extra.on });
+      }),
       setOpenAtLogin: logged("setOpenAtLogin", (openAtLogin) => {
         setup = { ...setup, openAtLogin };
         globalThis.__emit("setup", setup);

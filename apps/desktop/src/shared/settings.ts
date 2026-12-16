@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ShortcutOverridesSchema } from "./keybindings";
 import type { PermissionId } from "./onboarding";
+import { IdeSchema, WorkSchema } from "./setup-presets";
 
 export const ICON_PLACES = ["dockAndMenuBar", "dock", "menuBar"] as const;
 
@@ -34,6 +35,10 @@ export const SettingsSchema = z.object({
   shortcuts: ShortcutOverridesSchema,
   /** The update channel the user chose; null follows the channel of the build that runs. */
   updateChannel: z.enum(UPDATE_CHANNELS).nullable(),
+  /** Setup's "What do you mostly do?", kept on this device only; null until answered. */
+  work: WorkSchema.nullable(),
+  /** Setup's "Which IDE do you use?", kept on this device only; null until answered. */
+  ide: IdeSchema.nullable(),
 });
 
 export type Settings = z.output<typeof SettingsSchema>;
@@ -47,6 +52,8 @@ export const DEFAULT_SETTINGS: Settings = {
   chatLookups: false,
   shortcuts: {},
   updateChannel: null,
+  work: null,
+  ide: null,
 };
 
 /** The channel updates come from: the user's choice, or else the running build's own. */
