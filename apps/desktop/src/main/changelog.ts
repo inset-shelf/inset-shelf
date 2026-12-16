@@ -25,6 +25,44 @@ export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
     changes: [
       {
         kind: "feature",
+        text: mac
+          ? "First-run setup asks what you do and which IDE you use, then picks capture and shelf keys that don’t clash with it, such as Double Option for JetBrains IDEs."
+          : "First-run setup asks what you do and which IDE you use, then picks capture and shelf keys that don’t clash with it, such as Double Alt and Shift+Alt+Q for JetBrains IDEs.",
+        title: "Shortcuts for your IDE",
+      },
+      {
+        kind: "improvement",
+        text: "Setup’s Shortcuts page also sets the keys that show or hide the shelf, and its practice field tries both.",
+        title: "Shelf shortcut in setup",
+      },
+      {
+        kind: "improvement",
+        text: "Setup’s Extras page offers Show new screenshots and Look up chat titles and links, both off until you turn them on.",
+        title: "Extras in setup",
+      },
+      {
+        kind: "improvement",
+        text: "Closing setup before it’s done brings it back on the same page the next time you open Inset Shelf.",
+        title: "Unfinished setup resumes",
+      },
+      {
+        kind: "improvement",
+        text: "The Getting started checklist adds the command palette, and its screenshot task offers Turn on while Show new screenshots is off.",
+        title: "More in Getting started",
+      },
+      {
+        kind: "security",
+        text: "When an update finishes downloading, the app sends inset-shelf.com the old and new version, the channel and your system, and nothing that identifies you.",
+        title: "Anonymous update count",
+      },
+    ],
+    spotlight: [],
+    version: "0.7.2",
+  },
+  {
+    changes: [
+      {
+        kind: "feature",
         text: "Quick Capture takes both selected text and new screenshots, with files, drawings and linked windows waiting in the note field. The buttons along its foot add a due date, next steps, a description, files, a drawing or a screenshot, and nothing is saved until you choose Save.",
         title: "Redesigned Quick Capture",
       },
