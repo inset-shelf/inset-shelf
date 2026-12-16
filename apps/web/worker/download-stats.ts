@@ -1,0 +1,245 @@
+// Anonymous download counting (#198). A click on /download/:target adds 1 to the
+// row of that day, release, OS, architecture and kind of file. Nothing about the
+// visitor is stored, and a failure here never stops the download.
+import { z } from "zod";
+
+import type { D1Database } from "./d1";
+import { authorized } from "./feedback";
+
+const RELEASES_API =
+  "https://api.github.com/repos/inset-shelf/inset-shelf/releases?per_page=100";
+
+export interface DownloadCount {
+  readonly os: string;
+  readonly arch: string;
+  readonly kind: "installer" | "zip";
+}
+
+export interface StatsEnv {
+  readonly FEEDBACK_DB: D1Database;
+  readonly FEEDBACK_INBOX_TOKEN?: string;
+}
+
+/** The UTC day of a date, such as `2026-12-16`. */
+export const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
+
+/** Adds one download for today. Resolves quietly if D1 fails. */
+export const recordDownload = async (
+  db: D1Database,
+  count: DownloadCount,
+  tag: string | null,
+  now: Date
+): Promise<void> => {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO download_counts (day, version, os, arch, kind, count)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT (day, version, os, arch, kind) DO UPDATE SET count = count + 1`
+      )
+      .bind(dayOf(now), tag ?? "unknown", count.os, count.arch, count.kind)
+      .run();
+  } catch {
+    // Counting is best effort.
+  }
+};
+
+const ReleasesSchema = z.array(
+  z.object({
+    assets: z.array(z.object({ download_count: z.number(), name: z.string() })),
+    tag_name: z.string(),
+  })
+);
+
+/** The cron job: stores GitHub's download_count of every release asset for today. */
+export const snapshotReleases = async (
+  db: D1Database,
+  now: Date,
+  fetchImpl: typeof fetch = fetch
+): Promise<number> => {
+  const reply = await fetchImpl(RELEASES_API, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "inset-shelf-download-snapshot",
+    },
+  });
+
+  if (!reply.ok) {
+    throw new Error(`GitHub answered ${reply.status}`);
+  }
+
+  const releases = ReleasesSchema.parse(await reply.json());
+  const day = dayOf(now);
+
+  const statements = releases.flatMap((release) =>
+    release.assets.map((asset) =>
+      db
+        .prepare(
+          `INSERT INTO release_asset_snapshots (day, tag, asset, total)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT (day, tag, asset) DO UPDATE SET total = excluded.total`
+        )
+        .bind(day, release.tag_name, asset.name, asset.download_count)
+    )
+  );
+
+  if (statements.length > 0) {
+    await db.batch(statements);
+  }
+
+  return statements.length;
+};
+
+const RowsSchema = z.array(
+  z.object({
+    arch: z.string(),
+    count: z.number(),
+    day: z.string(),
+    kind: z.string(),
+    os: z.string(),
+    version: z.string(),
+  })
+);
+
+const SnapshotsSchema = z.array(
+  z.object({
+    asset: z.string(),
+    day: z.string(),
+    tag: z.string(),
+    total: z.number(),
+  })
+);
+
+interface Report {
+  readonly clicks: readonly z.infer<typeof RowsSchema>[number][];
+  readonly github: readonly {
+    readonly day: string;
+    readonly tag: string;
+    readonly asset: string;
+    readonly total: number;
+    readonly added: number | null;
+  }[];
+  readonly note: string;
+}
+
+const json = (
+  status: number,
+  body: Report | { readonly error: string }
+): Response =>
+  Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
+
+const csv = (
+  header: readonly string[],
+  rows: readonly (readonly (string | number | null)[])[]
+) =>
+  new Response(
+    `${[header, ...rows]
+      .map((row) => row.map((cell) => String(cell ?? "")).join(","))
+      .join("\n")}\n`,
+    {
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Type": "text/csv; charset=utf-8",
+      },
+    }
+  );
+
+/**
+ * GET /api/downloads?days=30&format=csv. Needs the inbox token.
+ * `clicks` is the website's own count; `github` is the daily change of GitHub's
+ * download_count per asset (first snapshot of an asset has `added: null`),
+ * which includes the app's auto-updates.
+ */
+const report = async (
+  url: URL,
+  env: StatsEnv,
+  now: Date
+): Promise<Response> => {
+  const days = Math.min(
+    Math.max(Number(url.searchParams.get("days") ?? 30) || 30, 1),
+    366
+  );
+
+  // One more day back, so the first day of the window has a previous snapshot.
+  const from = dayOf(new Date(now.getTime() - days * 86_400_000));
+
+  const clickRows = await env.FEEDBACK_DB.prepare(
+    `SELECT day, version, os, arch, kind, count FROM download_counts
+     WHERE day >= ? ORDER BY day DESC, version DESC, os, arch, kind`
+  )
+    .bind(from)
+    .all();
+
+  const snapshotRows = await env.FEEDBACK_DB.prepare(
+    `SELECT day, tag, asset, total FROM release_asset_snapshots
+     WHERE day >= ? ORDER BY asset, day`
+  )
+    .bind(from)
+    .all();
+
+  const clicks = RowsSchema.parse(clickRows.results);
+  const snapshots = SnapshotsSchema.parse(snapshotRows.results);
+
+  const previous = new Map<string, number>();
+
+  const github = snapshots
+    .map((row) => {
+      const key = `${row.tag}/${row.asset}`;
+      const before = previous.get(key);
+
+      previous.set(key, row.total);
+
+      return {
+        added: before === undefined ? null : row.total - before,
+        asset: row.asset,
+        day: row.day,
+        tag: row.tag,
+        total: row.total,
+      };
+    })
+    .filter((row) => row.day > from)
+    .toSorted(
+      (a, b) => b.day.localeCompare(a.day) || a.asset.localeCompare(b.asset)
+    );
+
+  const shown = clicks.filter((row) => row.day > from);
+
+  if (url.searchParams.get("format") === "csv") {
+    return url.searchParams.get("source") === "github"
+      ? csv(
+          ["day", "tag", "asset", "total", "added"],
+          github.map((r) => [r.day, r.tag, r.asset, r.total, r.added])
+        )
+      : csv(
+          ["day", "version", "os", "arch", "kind", "count"],
+          shown.map((r) => [r.day, r.version, r.os, r.arch, r.kind, r.count])
+        );
+  }
+
+  return json(200, {
+    clicks: shown,
+    github,
+    note: "github.added includes the app's auto-updates and direct links; clicks counts website downloads only.",
+  });
+};
+
+/** The /api/downloads route, or null for any other address. */
+export const handleDownloadStats = async (
+  request: Request,
+  env: StatsEnv,
+  now: Date
+): Promise<Response | null> => {
+  const url = new URL(request.url);
+
+  if (url.pathname !== "/api/downloads") {
+    return null;
+  }
+
+  if (request.method !== "GET") {
+    return json(405, { error: "Method not allowed." });
+  }
+
+  return (await authorized(request, env.FEEDBACK_INBOX_TOKEN))
+    ? await report(url, env, now)
+    : json(401, { error: "Unauthorized." });
+};

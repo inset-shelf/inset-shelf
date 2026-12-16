@@ -1,8 +1,10 @@
+import type { DownloadCount } from "./download-stats";
+
 // /download/:target answers with a redirect to the newest stable build, so the
 // site's buttons and docs link to inset-shelf.com instead of the release host.
 // The installers and SHA256SUMS.txt keep the same name in every release; the
 // zips carry the version, so for them the Worker first asks which tag
-// is the latest. #198 adds download counting here.
+// is the latest. Each download is counted anonymously (download-stats.ts).
 const RELEASES = "https://github.com/inset-shelf/inset-shelf/releases";
 
 const FIXED = new Map<string, string>([
@@ -21,7 +23,24 @@ const ZIPS = new Set([
 
 const PREFIX = "/download/";
 
+/** What a target stands for in the counter: the OS and architecture come from the link, not from the visitor. */
+const countOf = (target: string): DownloadCount | null => {
+  const match = /^(?<os>mac|win)-(?<arch>arm64|x64)(?<zip>-zip)?$/u.exec(
+    target
+  );
+
+  const { os, arch, zip } = match?.groups ?? {};
+
+  return os === undefined || arch === undefined
+    ? null
+    : { arch, kind: zip === undefined ? "installer" : "zip", os };
+};
+
 export interface DownloadDeps {
+  /** Adds one to today's count. Runs after the redirect is sent; must not throw. */
+  readonly record: (count: DownloadCount, tag: string | null) => Promise<void>;
+  /** Keeps the counting alive after the response (ctx.waitUntil). */
+  readonly waitUntil: (work: Promise<unknown>) => void;
   /** The tag of the latest stable release, such as `v0.5.1`, or null if it can't be told. */
   readonly latestTag: () => Promise<string | null>;
 }
@@ -57,6 +76,13 @@ const notFound = (): Response =>
     status: 404,
   });
 
+const countWithLatestTag = async (
+  deps: DownloadDeps,
+  count: DownloadCount
+): Promise<void> => {
+  await deps.record(count, await deps.latestTag());
+};
+
 /** Answers /download/:target, or returns null for every other address. */
 export const handleDownload = async (
   request: Request,
@@ -78,7 +104,13 @@ export const handleDownload = async (
   const target = pathname.slice(PREFIX.length).replace(/\/$/u, "");
   const fixed = FIXED.get(target);
 
+  const count = countOf(target);
+
   if (fixed !== undefined) {
+    if (count !== null) {
+      deps.waitUntil(countWithLatestTag(deps, count));
+    }
+
     return redirect(`${RELEASES}/latest/download/${fixed}`);
   }
 
@@ -87,6 +119,10 @@ export const handleDownload = async (
   }
 
   const tag = await deps.latestTag();
+
+  if (count !== null) {
+    deps.waitUntil(deps.record(count, tag));
+  }
 
   if (tag === null || tag === "") {
     // Still gets the visitor to the zips, one click further.

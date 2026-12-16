@@ -10,13 +10,14 @@ export const metadata: Metadata = {
 };
 
 const Privacy = () => (
-  <LegalPage title="Privacy" updated="9 December 2026">
+  <LegalPage title="Privacy" updated="16 December 2026">
     <p>
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
-      Protection (revDSG). The short version: the website has no cookies, no
-      analytics and no tracking, the app keeps your items on your own computer,
-      and feedback is stored only when you send it yourself.
+      Protection (revDSG). The short version: the website has no cookies and no
+      tracking of visitors, it only counts downloads without recording who made
+      them, the app keeps your items on your own computer, and feedback is
+      stored only when you send it yourself.
     </p>
 
     <h2>Who is responsible</h2>
@@ -38,7 +39,20 @@ const Privacy = () => (
     </p>
     <ul>
       <li>The site sets no cookies and uses no local storage.</li>
-      <li>There is no analytics, no tracking pixel and no advertising.</li>
+      <li>
+        There is no analytics script, no tracking pixel and no advertising.
+      </li>
+      <li>
+        <strong>Download counts.</strong> The download buttons point to this
+        site, which adds one to a counter and then sends you on to the file on
+        GitHub. The counter holds only the day, the app version, the operating
+        system and the processor type of the build you chose (and whether it was
+        an installer or a zip). It stores no IP address, user agent, referrer,
+        cookie or identifier, so a count cannot be traced back to you. It is
+        kept for statistics and is read only by us. GitHub, which serves the
+        file itself, also keeps its own total per file and sees your request
+        like any download.
+      </li>
       <li>
         Fonts, icons and scripts come from this site itself. The pages make no
         requests to Google Fonts or any other outside service.

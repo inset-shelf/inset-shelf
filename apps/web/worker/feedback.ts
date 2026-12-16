@@ -114,7 +114,7 @@ const sha256 = async (text: string): Promise<Uint8Array> =>
  * Whether the request carries the inbox token. Both sides are hashed first, so
  * how long the comparison takes says nothing about the secret itself.
  */
-const authorized = async (
+export const authorized = async (
   request: Request,
   secret: string | undefined
 ): Promise<boolean> => {
