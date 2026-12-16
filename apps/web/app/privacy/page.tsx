@@ -146,8 +146,8 @@ const Privacy = () => (
 
     <h2>The Inset Shelf app</h2>
     <p>
-      The app has no account and no server of its own. Your items, images, files
-      and settings stay on your computer:
+      The app has no account. Your items, images, files and settings stay on
+      your computer:
     </p>
     <ul>
       <li>
@@ -239,8 +239,9 @@ const Privacy = () => (
       </li>
     </ul>
     <p>
-      The app has no telemetry, analytics or crash reporting. It connects to the
-      internet in these cases only:
+      The app has no telemetry, analytics or crash reporting beyond the
+      anonymous update count described below. It connects to the internet in
+      these cases only:
     </p>
     <ul>
       <li>

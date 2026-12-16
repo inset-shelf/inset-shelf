@@ -233,7 +233,8 @@ const report = async (
 
   const updateRows = await env.FEEDBACK_DB.prepare(
     `SELECT day, from_version, to_version, channel, os, arch, count FROM update_counts
-     WHERE day >= ? ORDER BY day DESC, to_version DESC, from_version DESC, os, arch`
+     WHERE day >= ? ORDER BY day DESC, to_version DESC, from_version DESC, os, arch
+     LIMIT 20000`
   )
     .bind(from)
     .all();
