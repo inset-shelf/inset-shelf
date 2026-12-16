@@ -148,6 +148,15 @@ export const shelfHints = (
 
   return [
     {
+      anchor: `task-${SHELF_TASK_IDS.doubleShift}`,
+      id: "checklist-tasks",
+      page: HOME_PAGE,
+      placement: "below",
+      task: null,
+      text: "Click any task to see how it works. Each one ticks off when you do it.",
+      title: "Start here",
+    },
+    {
       anchor: "picker-window",
       id: "picker",
       page: "picker",
