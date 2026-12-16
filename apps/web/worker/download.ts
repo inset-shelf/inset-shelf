@@ -104,7 +104,8 @@ export const handleDownload = async (
   const target = pathname.slice(PREFIX.length).replace(/\/$/u, "");
   const fixed = FIXED.get(target);
 
-  const count = countOf(target);
+  // A HEAD request only asks about the file: it is not a download.
+  const count = request.method === "GET" ? countOf(target) : null;
 
   if (fixed !== undefined) {
     if (count !== null) {

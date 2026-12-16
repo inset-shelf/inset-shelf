@@ -234,3 +234,36 @@ describe("GET /api/downloads", () => {
     );
   });
 });
+
+describe("snapshotReleases pagination", () => {
+  beforeEach(reset);
+
+  it("reads every page and sends the token when given", async () => {
+    const asset = { download_count: 1, name: "a.zip" };
+
+    const pages = [
+      Array.from({ length: 100 }, (_, i) => ({
+        assets: [asset],
+        tag_name: `v1.${i}.0`,
+      })),
+      [{ assets: [asset], tag_name: "v0.1.0" }],
+    ];
+
+    const seen: string[] = [];
+    const auth: (string | null)[] = [];
+
+    const fake: typeof fetch = async (url, init) => {
+      seen.push(new Request(url).url);
+      auth.push(new Headers(init?.headers).get("Authorization"));
+
+      return await Promise.resolve(Response.json(pages[seen.length - 1] ?? []));
+    };
+
+    const stored = await snapshotReleases(db, DAY2, fake, "tok");
+
+    expect(stored).toBe(101);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("page=2");
+    expect(auth).toStrictEqual(["Bearer tok", "Bearer tok"]);
+  });
+});

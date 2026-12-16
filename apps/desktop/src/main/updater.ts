@@ -6,6 +6,7 @@ import { app, autoUpdater as squirrel, BrowserWindow } from "electron";
 import electronUpdater from "electron-updater";
 
 import { listenersAddedBy } from "./added-listeners";
+import { reportUpdateDownloaded, updateCountBody } from "./update-count";
 import { updateFeed } from "./update-feed";
 import { appendCappedLog } from "./update-log";
 import {
@@ -240,8 +241,17 @@ export const createUpdater = (channel: () => UpdateChannel): Updater => {
 
     // Both platforms report a finished download here. With autoInstallOnAppQuit off, macOS's
     // Squirrel only fetches and verifies the update when the user chooses Restart (see restart).
-    autoUpdater.on("update-downloaded", () => {
+    autoUpdater.on("update-downloaded", (info) => {
       dispatch({ type: "downloaded" });
+      // One anonymous count per finished download the user chose: versions, channel, OS and arch.
+      void reportUpdateDownloaded(
+        updateCountBody(
+          app.getVersion(),
+          info.version,
+          process.platform,
+          process.arch
+        )
+      );
     });
   };
 

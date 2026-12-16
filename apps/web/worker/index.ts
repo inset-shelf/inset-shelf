@@ -1,5 +1,5 @@
 // The site's Worker. Cloudflare serves the static export (out/) by itself and
-// runs this script first only for /api/feedback, /api/downloads and /download
+// runs this script first only for /api/feedback, /api/downloads, /api/update-count and /download
 // and below (run_worker_first in wrangler.jsonc); anything else that reaches it
 // goes to the static assets. A daily cron snapshots GitHub's download counts.
 import type { D1Database, Fetcher } from "./d1";
@@ -10,12 +10,14 @@ import {
   snapshotReleases,
 } from "./download-stats";
 import { handleFeedback, verifyWithCloudflare } from "./feedback";
+import { handleUpdateCount } from "./update-stats";
 
 interface Env {
   readonly ASSETS: Fetcher;
   readonly FEEDBACK_DB: D1Database;
   readonly TURNSTILE_SECRET_KEY?: string;
   readonly FEEDBACK_INBOX_TOKEN?: string;
+  readonly GITHUB_TOKEN?: string;
 }
 
 interface CronEvent {
@@ -56,6 +58,7 @@ const worker = {
       },
     })) ??
     (await handleDownloadStats(request, env, new Date())) ??
+    (await handleUpdateCount(request, env, new Date())) ??
     (await handleFeedback(request, env, {
       newId: () => crypto.randomUUID(),
       now: () => new Date(),
@@ -68,7 +71,9 @@ const worker = {
     env: Env,
     ctx: Context
   ): Promise<void> => {
-    ctx.waitUntil(snapshotReleases(env.FEEDBACK_DB, new Date()));
+    ctx.waitUntil(
+      snapshotReleases(env.FEEDBACK_DB, new Date(), fetch, env.GITHUB_TOKEN)
+    );
     await Promise.resolve();
   },
 };

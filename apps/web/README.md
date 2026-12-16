@@ -12,7 +12,7 @@ vp run preview # serves out/ with wrangler, as Cloudflare will
 
 `vp run dev` has no Worker, so the download buttons answer 404 there. Try them with `vp run preview`.
 
-Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below) and for `/download/*` (the download redirects, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
+Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below), `/api/downloads`, `/api/update-count` and `/download/*` (the download redirects, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
 
 - Root directory: `apps/web`
 - Build variables: `SKIP_DEPENDENCY_INSTALL=1`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY=<Turnstile site key>`
@@ -37,6 +37,15 @@ The site never links to the release host directly. Every download button and doc
 | `checksums` | `SHA256SUMS.txt` |
 
 The zips carry the version in their name, so for them the Worker reads the latest tag from the `releases/latest` redirect first. If that fails, it sends the visitor to the latest release page. Any other target is a `404`.
+
+### Download and update counts
+
+Counting is anonymous and stays in D1 (`migrations/0003`, `0004`): no IP address, user agent, cookie or identifier.
+
+- A `GET` on `/download/:target` adds one to `download_counts` (day, version, OS, arch, installer or zip). `HEAD` requests are redirected but not counted.
+- When an update the user chose has finished downloading, the app posts `{ from, to, channel, os, arch }` to `POST /api/update-count` (`worker/update-stats.ts`, `apps/desktop/src/main/update-count.ts`), which adds one to `update_counts`. Anything else in the body is rejected with a `400`. Update checks are not counted.
+- A daily cron stores GitHub's own `download_count` per asset in `release_asset_snapshots`; that total also includes updates and direct links. An optional `GITHUB_TOKEN` secret (no scopes) raises the rate limit of that call.
+- `GET /api/downloads?days=30` (Bearer `FEEDBACK_INBOX_TOKEN`) returns `clicks`, `updates` and `github`; add `format=csv` and `source=updates|github` for a table.
 
 ## Feedback inbox
 

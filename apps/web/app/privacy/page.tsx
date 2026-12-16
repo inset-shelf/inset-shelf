@@ -15,9 +15,9 @@ const Privacy = () => (
       This notice explains what personal data the Inset Shelf website and the
       Inset Shelf app process, in line with the Swiss Federal Act on Data
       Protection (revDSG). The short version: the website has no cookies and no
-      tracking of visitors, it only counts downloads without recording who made
-      them, the app keeps your items on your own computer, and feedback is
-      stored only when you send it yourself.
+      tracking of visitors, it only counts downloads and updates without
+      recording who made them, the app keeps your items on your own computer,
+      and feedback is stored only when you send it yourself.
     </p>
 
     <h2>Who is responsible</h2>
@@ -252,6 +252,16 @@ const Privacy = () => (
         switch from Nightly back to Stable, the latest stable build, which can
         be older. GitHub sees the request, including your IP address. A copy run
         from a portable zip doesn’t check.
+      </li>
+      <li>
+        <strong>Update counts.</strong> When an update you chose has finished
+        downloading, the app tells this site once, so we can count how many
+        installs update. The message holds only the version you ran, the version
+        you got, its channel (Stable or Nightly), your operating system and your
+        processor type. The site adds one to a counter for that day and stores
+        nothing else: no IP address, user agent, cookie or identifier, so a
+        count cannot be traced back to you. Update checks are not counted, and
+        if the message fails, the update is not affected.
       </li>
       <li>
         <strong>Links you open.</strong> Opening an item’s page or a link in a

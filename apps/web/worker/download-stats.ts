@@ -7,7 +7,12 @@ import type { D1Database } from "./d1";
 import { authorized } from "./feedback";
 
 const RELEASES_API =
-  "https://api.github.com/repos/inset-shelf/inset-shelf/releases?per_page=100";
+  "https://api.github.com/repos/inset-shelf/inset-shelf/releases";
+
+const PAGE = 100;
+
+// A stop for a loop that never ends; 2,000 releases is far beyond this project.
+const MAX_PAGES = 20;
 
 export interface DownloadCount {
   readonly os: string;
@@ -51,24 +56,59 @@ const ReleasesSchema = z.array(
   })
 );
 
-/** The cron job: stores GitHub's download_count of every release asset for today. */
-export const snapshotReleases = async (
-  db: D1Database,
-  now: Date,
-  fetchImpl: typeof fetch = fetch
-): Promise<number> => {
-  const reply = await fetchImpl(RELEASES_API, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "inset-shelf-download-snapshot",
-    },
+type Releases = z.infer<typeof ReleasesSchema>;
+
+const readPage = async (
+  fetchImpl: typeof fetch,
+  token: string | undefined,
+  page: number
+): Promise<Releases> => {
+  const headers = new Headers({
+    Accept: "application/vnd.github+json",
+    "User-Agent": "inset-shelf-download-snapshot",
   });
+
+  if (token !== undefined && token !== "") {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const reply = await fetchImpl(
+    `${RELEASES_API}?per_page=${PAGE}&page=${page}`,
+    { headers }
+  );
 
   if (!reply.ok) {
     throw new Error(`GitHub answered ${reply.status}`);
   }
 
-  const releases = ReleasesSchema.parse(await reply.json());
+  return ReleasesSchema.parse(await reply.json());
+};
+
+/** Every page of releases from `page` on, until a short page ends the list. */
+const readReleases = async (
+  fetchImpl: typeof fetch,
+  token: string | undefined,
+  page = 1
+): Promise<Releases> => {
+  const batch = await readPage(fetchImpl, token, page);
+
+  return batch.length < PAGE || page >= MAX_PAGES
+    ? batch
+    : [...batch, ...(await readReleases(fetchImpl, token, page + 1))];
+};
+
+/**
+ * The cron job: stores GitHub's download_count of every release asset for today.
+ * Reads every page of releases; `token` (optional, no scopes needed) avoids the
+ * low rate limit of unauthenticated calls from shared Cloudflare addresses.
+ */
+export const snapshotReleases = async (
+  db: D1Database,
+  now: Date,
+  fetchImpl: typeof fetch = fetch,
+  token?: string
+): Promise<number> => {
+  const releases = await readReleases(fetchImpl, token);
   const day = dayOf(now);
 
   const statements = releases.flatMap((release) =>
@@ -101,6 +141,18 @@ const RowsSchema = z.array(
   })
 );
 
+const UpdateRowsSchema = z.array(
+  z.object({
+    arch: z.string(),
+    channel: z.string(),
+    count: z.number(),
+    day: z.string(),
+    from_version: z.string(),
+    os: z.string(),
+    to_version: z.string(),
+  })
+);
+
 const SnapshotsSchema = z.array(
   z.object({
     asset: z.string(),
@@ -111,6 +163,7 @@ const SnapshotsSchema = z.array(
 );
 
 interface Report {
+  readonly updates: readonly z.infer<typeof UpdateRowsSchema>[number][];
   readonly clicks: readonly z.infer<typeof RowsSchema>[number][];
   readonly github: readonly {
     readonly day: string;
@@ -148,7 +201,8 @@ const csv = (
  * GET /api/downloads?days=30&format=csv. Needs the inbox token.
  * `clicks` is the website's own count; `github` is the daily change of GitHub's
  * download_count per asset (first snapshot of an asset has `added: null`),
- * which includes the app's auto-updates.
+ * which includes the app's auto-updates. `updates` counts finished update
+ * downloads the app reported (update-stats.ts).
  */
 const report = async (
   url: URL,
@@ -176,6 +230,17 @@ const report = async (
   )
     .bind(from)
     .all();
+
+  const updateRows = await env.FEEDBACK_DB.prepare(
+    `SELECT day, from_version, to_version, channel, os, arch, count FROM update_counts
+     WHERE day >= ? ORDER BY day DESC, to_version DESC, from_version DESC, os, arch`
+  )
+    .bind(from)
+    .all();
+
+  const updates = UpdateRowsSchema.parse(updateRows.results).filter(
+    (row) => row.day > from
+  );
 
   const clicks = RowsSchema.parse(clickRows.results);
   const snapshots = SnapshotsSchema.parse(snapshotRows.results);
@@ -205,6 +270,21 @@ const report = async (
   const shown = clicks.filter((row) => row.day > from);
 
   if (url.searchParams.get("format") === "csv") {
+    if (url.searchParams.get("source") === "updates") {
+      return csv(
+        ["day", "from", "to", "channel", "os", "arch", "count"],
+        updates.map((r) => [
+          r.day,
+          r.from_version,
+          r.to_version,
+          r.channel,
+          r.os,
+          r.arch,
+          r.count,
+        ])
+      );
+    }
+
     return url.searchParams.get("source") === "github"
       ? csv(
           ["day", "tag", "asset", "total", "added"],
@@ -219,7 +299,8 @@ const report = async (
   return json(200, {
     clicks: shown,
     github,
-    note: "github.added includes the app's auto-updates and direct links; clicks counts website downloads only.",
+    note: "clicks counts website downloads only; updates counts finished update downloads reported by the app; github.added includes both, plus direct links.",
+    updates,
   });
 };
 

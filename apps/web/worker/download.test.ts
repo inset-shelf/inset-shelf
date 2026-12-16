@@ -54,6 +54,19 @@ describe("download counting", () => {
   });
 });
 
+describe("HEAD requests", () => {
+  it("redirect like GET but are not counted", async () => {
+    recorded.length = 0;
+
+    const head = await get("/download/mac-arm64", "v0.7.1", "HEAD");
+    const zip = await get("/download/win-x64-zip", "v0.7.1", "HEAD");
+
+    expect(head?.status).toBe(302);
+    expect(zip?.status).toBe(302);
+    expect(recorded).toStrictEqual([]);
+  });
+});
+
 describe("download redirect", () => {
   it.each([
     ["mac-arm64", "Inset-Shelf-mac-arm64.dmg"],

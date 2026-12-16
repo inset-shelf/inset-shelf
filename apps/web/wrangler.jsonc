@@ -16,6 +16,7 @@
       "/api/feedback",
       "/api/feedback/*",
       "/api/downloads",
+      "/api/update-count",
       "/download/*",
     ],
   },
@@ -30,5 +31,5 @@
   ],
   // Once a day (UTC) the Worker stores GitHub's download_count per release asset.
   "triggers": { "crons": ["15 3 * * *"] },
-  // Secrets, set with `wrangler secret put` (never here): TURNSTILE_SECRET_KEY, FEEDBACK_INBOX_TOKEN (also reads /api/downloads).
+  // Secrets, set with `wrangler secret put` (never here): TURNSTILE_SECRET_KEY, FEEDBACK_INBOX_TOKEN (also reads /api/downloads), and optionally GITHUB_TOKEN (any token without scopes; raises the daily snapshot's GitHub rate limit).
 }
