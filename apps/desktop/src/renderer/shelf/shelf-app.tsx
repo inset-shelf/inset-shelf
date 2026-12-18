@@ -585,10 +585,13 @@ const archiveKeyAction = (
 
 /** 1–7 set the presets in menu order, 0 clears; null where nothing is chosen, and digits beyond the presets do nothing. */
 const colourKeyAction = (
-  items: readonly ShelfItem[],
-  apply: (op: ShelfOp) => void
-): ((digit: number) => void) | null =>
-  items.length === 0
+  detailsItem: ShelfItem | undefined,
+  chosen: readonly ShelfItem[],
+  send: (op: ShelfOp) => void
+): ((digit: number) => void) | null => {
+  const items = detailsItem === undefined ? chosen : [detailsItem];
+
+  return items.length === 0
     ? null
     : (digit) => {
         const color = digit === 0 ? null : COLORS[digit - 1];
@@ -598,9 +601,10 @@ const colourKeyAction = (
         }
 
         for (const item of items) {
-          apply({ color, id: item.id, type: "setColor" });
+          send({ color, id: item.id, type: "setColor" });
         }
       };
+};
 
 /**
  * Ends a text edit still open in a row or in details, so a copy, export or
@@ -1938,10 +1942,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         archiveMany(list.map((item) => item.id));
       })
     ),
-    colour: colourKeyAction(
-      detailsItem === undefined ? chosen : [detailsItem],
-      apply
-    ),
+    colour: colourKeyAction(detailsItem, chosen, apply),
     // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
     enter: () => {
       const row = rowWithKeyboard(ids);
