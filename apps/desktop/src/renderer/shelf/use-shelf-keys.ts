@@ -135,7 +135,6 @@ const actionFor = (
   // Plain digits colour the selected item(s), as the menu's Colour entries do.
   if (
     !event.altKey &&
-    !event.shiftKey &&
     /^\d$/u.test(event.key) &&
     actions.colour !== null &&
     !keepsSelection(event.target)
