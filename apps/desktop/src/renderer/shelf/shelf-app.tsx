@@ -23,6 +23,7 @@ import { cameAsPicture, openTarget } from "@shared/entry";
 import type { ShortcutMap } from "@shared/keybindings";
 import type { MenuChoice } from "@shared/menus";
 import {
+  COLORS,
   countArchivedMatches,
   groupItems,
   idBatches,
@@ -1910,6 +1911,19 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         };
   };
 
+  /** 1–7 set the presets in menu order, 0 clears; digits beyond the presets do nothing. */
+  const colourChosen = (digit: number): void => {
+    const color = digit === 0 ? null : (COLORS[digit - 1] ?? undefined);
+
+    if (color === undefined) {
+      return;
+    }
+
+    for (const item of detailsItem === undefined ? chosen : [detailsItem]) {
+      apply({ color, id: item.id, type: "setColor" });
+    }
+  };
+
   const listKeys = {
     archive: archiveKeyAction(
       detailsItem,
@@ -1918,6 +1932,8 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         archiveMany(list.map((item) => item.id));
       })
     ),
+    colour:
+      detailsItem === undefined && chosen.length === 0 ? null : colourChosen,
     // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
     enter: () => {
       const row = rowWithKeyboard(ids);

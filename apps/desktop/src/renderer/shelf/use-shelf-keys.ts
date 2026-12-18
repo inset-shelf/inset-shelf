@@ -12,6 +12,8 @@ export interface ShelfKeyActions {
   /** Return: details from the list; in details, edits the words. */
   readonly enter: (() => void) | null;
   readonly archive: (() => void) | null;
+  /** 1–7 colour the selected items with the presets in menu order, 0 clears; null where nothing is selected, so the digit starts a note. */
+  readonly colour: ((digit: number) => void) | null;
   readonly remove: (() => void) | null;
   /** Typing a character while the list has focus starts a note; null where nothing should start one. */
   readonly startNote: (() => void) | null;
@@ -130,6 +132,22 @@ const actionFor = (
     return actions.archive;
   }
 
+  // Plain digits colour the selected item(s), as the menu's Colour entries do.
+  if (
+    !event.altKey &&
+    !event.shiftKey &&
+    /^\d$/u.test(event.key) &&
+    actions.colour !== null &&
+    !keepsSelection(event.target)
+  ) {
+    const { colour } = actions;
+    const digit = Number(event.key);
+
+    return () => {
+      colour(digit);
+    };
+  }
+
   return isPrintable(event) ? actions.startNote : null;
 };
 
@@ -137,6 +155,7 @@ const actionFor = (
 const detailsKeys = (actions: ShelfKeyActions): ShelfKeyActions => ({
   archive: actions.archive,
   back: actions.back,
+  colour: actions.colour,
   enter: actions.enter,
   forward: null,
   hide: actions.hide,
