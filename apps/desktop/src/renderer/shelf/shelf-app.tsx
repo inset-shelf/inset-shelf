@@ -583,6 +583,25 @@ const archiveKeyAction = (
         archiveOne(detailsItem.id);
       };
 
+/** 1–7 set the presets in menu order, 0 clears; null where nothing is chosen, and digits beyond the presets do nothing. */
+const colourKeyAction = (
+  items: readonly ShelfItem[],
+  apply: (op: ShelfOp) => void
+): ((digit: number) => void) | null =>
+  items.length === 0
+    ? null
+    : (digit) => {
+        const color = digit === 0 ? null : COLORS[digit - 1];
+
+        if (color === undefined) {
+          return;
+        }
+
+        for (const item of items) {
+          apply({ color, id: item.id, type: "setColor" });
+        }
+      };
+
 /**
  * Ends a text edit still open in a row or in details, so a copy, export or
  * drag that follows takes the words the field shows: the editor saves on
@@ -1911,19 +1930,6 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         };
   };
 
-  /** 1–7 set the presets in menu order, 0 clears; digits beyond the presets do nothing. */
-  const colourChosen = (digit: number): void => {
-    const color = digit === 0 ? null : (COLORS[digit - 1] ?? undefined);
-
-    if (color === undefined) {
-      return;
-    }
-
-    for (const item of detailsItem === undefined ? chosen : [detailsItem]) {
-      apply({ color, id: item.id, type: "setColor" });
-    }
-  };
-
   const listKeys = {
     archive: archiveKeyAction(
       detailsItem,
@@ -1932,8 +1938,10 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         archiveMany(list.map((item) => item.id));
       })
     ),
-    colour:
-      detailsItem === undefined && chosen.length === 0 ? null : colourChosen,
+    colour: colourKeyAction(
+      detailsItem === undefined ? chosen : [detailsItem],
+      apply
+    ),
     // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
     enter: () => {
       const row = rowWithKeyboard(ids);
