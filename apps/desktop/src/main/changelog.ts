@@ -1,4 +1,4 @@
-import type { ReleaseNotes } from "@shared/tutorial";
+import type { ReleaseNotes } from "../shared/tutorial";
 
 /**
  * Inset Shelf's changelog: one entry for every release, newest first. The
