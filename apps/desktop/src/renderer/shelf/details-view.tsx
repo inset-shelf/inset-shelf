@@ -1392,6 +1392,7 @@ const DetailsHeader = ({
       <TooltipTrigger asChild>
         <Button
           aria-label="More"
+          data-item-menu
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
 
