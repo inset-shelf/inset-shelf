@@ -106,7 +106,7 @@ export const FeedbackSchema = z
     version: VersionSchema,
   })
   .refine((feedback) => feedback.notes.length > 0 || feedback.face !== null, {
-    message: "Pick a face or write a few words.",
+    error: "Pick a face or write a few words.",
   });
 
 export type Feedback = z.infer<typeof FeedbackSchema>;
