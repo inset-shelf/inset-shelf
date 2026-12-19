@@ -1152,6 +1152,7 @@ const MoreButton = ({
       <TooltipTrigger asChild>
         <Button
           aria-label={copied ? "Copied" : "More"}
+          data-item-menu
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
 

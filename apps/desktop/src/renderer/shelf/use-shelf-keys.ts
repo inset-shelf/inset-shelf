@@ -14,6 +14,8 @@ export interface ShelfKeyActions {
   readonly archive: (() => void) | null;
   /** 1–7 colour the selected items with the presets in menu order, 0 clears; null where nothing is selected, so the digit starts a note. */
   readonly colour: ((digit: number) => void) | null;
+  /** 9 opens Custom Colour for a lone selected item or the item open in details. */
+  readonly customColour?: (() => void) | null;
   readonly remove: (() => void) | null;
   /** Typing a character while the list has focus starts a note; null where nothing should start one. */
   readonly startNote: (() => void) | null;
@@ -139,11 +141,15 @@ const actionFor = (
     actions.colour !== null &&
     !keepsSelection(event.target)
   ) {
-    const { colour } = actions;
+    const { colour, customColour } = actions;
     const digit = Number(event.key);
 
     return () => {
-      colour(digit);
+      if (digit === 9) {
+        customColour?.();
+      } else {
+        colour(digit);
+      }
     };
   }
 
@@ -155,6 +161,7 @@ const detailsKeys = (actions: ShelfKeyActions): ShelfKeyActions => ({
   archive: actions.archive,
   back: actions.back,
   colour: actions.colour,
+  customColour: actions.customColour,
   enter: actions.enter,
   forward: null,
   hide: actions.hide,

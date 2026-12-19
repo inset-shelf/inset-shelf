@@ -21,7 +21,7 @@ import type {
 import { parseSearch } from "@shared/due";
 import { cameAsPicture, openTarget } from "@shared/entry";
 import type { ShortcutMap } from "@shared/keybindings";
-import type { MenuChoice } from "@shared/menus";
+import type { ItemMenuPlace, MenuChoice } from "@shared/menus";
 import {
   COLORS,
   countArchivedMatches,
@@ -105,7 +105,7 @@ import { lookAt } from "./made-items";
 import { editorWithFocus, focusKeepingCaret } from "./markdown-field";
 import { pressesOpener } from "./menu-opener";
 import { PointerMenu, ShelfMenu } from "./menus";
-import type { OpenMenu } from "./menus";
+import type { MenuAnchor, OpenMenu } from "./menus";
 import type { PaletteChoice, PaletteContext } from "./palette";
 import { PALETTE_CLOSED, paletteStep } from "./palette-state";
 import type {
@@ -583,6 +583,31 @@ const archiveKeyAction = (
         archiveOne(detailsItem.id);
       };
 
+const anchorForItem = (id: ItemId, place: ItemMenuPlace): MenuAnchor | null => {
+  const scope =
+    place === "details"
+      ? "[data-details-view]"
+      : `[data-item-id="${CSS.escape(id)}"]`;
+
+  const target =
+    document.querySelector(`${scope} [data-item-menu]`) ??
+    document.querySelector(scope);
+
+  if (target === null) {
+    return null;
+  }
+
+  const box = target.getBoundingClientRect();
+
+  return {
+    align: "end",
+    height: box.height,
+    width: box.width,
+    x: box.left,
+    y: box.top,
+  };
+};
+
 /** 1–7 set the presets in menu order, 0 clears; null where nothing is chosen, and digits beyond the presets do nothing. */
 const colourKeyAction = (
   detailsItem: ShelfItem | undefined,
@@ -604,6 +629,45 @@ const colourKeyAction = (
           send({ color, id: item.id, type: "setColor" });
         }
       };
+};
+
+const customColorTarget = (
+  detailsItem: ShelfItem | undefined,
+  chosen: readonly ShelfItem[]
+): { readonly item: ShelfItem; readonly place: ItemMenuPlace } | null => {
+  if (detailsItem !== undefined) {
+    return { item: detailsItem, place: "details" };
+  }
+
+  return chosen.length === 1 && chosen[0] !== undefined
+    ? { item: chosen[0], place: "row" }
+    : null;
+};
+
+const customColorMenu = (
+  detailsItem: ShelfItem | undefined,
+  chosen: readonly ShelfItem[]
+): { readonly menu: OpenMenu; readonly owner: ItemId } | null => {
+  const target = customColorTarget(detailsItem, chosen);
+
+  if (target === null) {
+    return null;
+  }
+
+  const anchor = anchorForItem(target.item.id, target.place);
+
+  if (anchor === null) {
+    return null;
+  }
+
+  return {
+    menu: {
+      ...anchor,
+      initialPage: "color",
+      target: { id: target.item.id, kind: "item", place: target.place },
+    },
+    owner: target.item.id,
+  };
 };
 
 /**
@@ -1943,6 +2007,13 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
       })
     ),
     colour: colourKeyAction(detailsItem, chosen, apply),
+    customColour: () => {
+      const opening = customColorMenu(detailsItem, chosen);
+
+      if (opening !== null) {
+        showMenu(opening.menu, opening.owner);
+      }
+    },
     // Return opens the details of the row that has the keyboard, which Tab may have moved off the open item; elsewhere, the open item's, as → does.
     enter: () => {
       const row = rowWithKeyboard(ids);

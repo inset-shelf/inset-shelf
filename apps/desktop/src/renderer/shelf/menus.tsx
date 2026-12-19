@@ -206,7 +206,7 @@ const ColorRow = ({
           />
         </DropdownMenuSwatchItem>
       </SwatchTip>
-      <SwatchTip label="Custom Colour…">
+      <SwatchTip keys="9" label="Custom Colour…">
         <DropdownMenuSwatchItem
           aria-label="Custom Colour…"
           onSelect={(event) => {
@@ -446,6 +446,23 @@ const heldModifier = (event: KeyboardEvent): boolean =>
 const inColorPage = (target: EventTarget): boolean =>
   target instanceof Element && target.closest("[data-color-page]") !== null;
 
+const initialColorPage = (
+  entries: readonly MenuEntry[],
+  initialPage: "color" | undefined
+): Page | null => {
+  if (initialPage !== "color") {
+    return null;
+  }
+
+  const entry = entries.find(
+    (candidate): candidate is ColorsEntry => candidate.kind === "colors"
+  );
+
+  return entry === undefined
+    ? null
+    : { draft: UNTOUCHED, entry, kind: "color" };
+};
+
 /**
  * A menu's content, showing one group's entries, or the colour picker, in
  * place when it is opened. With `onKey`, the keys its entries show, and its
@@ -456,6 +473,7 @@ const inColorPage = (target: EventTarget): boolean =>
  */
 const MenuContent = ({
   entries,
+  initialPage,
   keys,
   onChoose,
   onClose,
@@ -464,13 +482,16 @@ const MenuContent = ({
   ...props
 }: {
   readonly entries: readonly MenuEntry[];
+  readonly initialPage?: "color";
   readonly keys?: readonly MenuKey[];
   readonly onChoose: (choice: MenuChoice) => void;
   /** Closes the menu without a choice, as Return in the picker does when no colour was chosen. */
   readonly onClose: () => void;
   readonly onKey?: (choice: MenuChoice) => void;
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) => {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<Page | null>(() =>
+    initialColorPage(entries, initialPage)
+  );
 
   // Set while a press on the menu's own button waits for its click.
   const stopWaitingForClick = useRef<() => void>(() => {
@@ -689,6 +710,8 @@ export type MenuTarget =
 
 export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
+  /** Start straight on the custom colour picker instead of the item's menu. */
+  readonly initialPage?: "color";
 }
 
 /** The shelf's own menu holds Float on Top and Send Feedback everywhere, and New Window Link and the tutorial where there is no menu bar. */
@@ -737,6 +760,11 @@ const entriesFor = (
     ? null
     : itemMenu(item, doc, isMac, target.place, keys, editors, chatLookups);
 };
+
+const menuKey = (menu: OpenMenu | null): string =>
+  menu === null
+    ? ""
+    : `${menu.target.kind}-${"id" in menu.target ? menu.target.id : ""}-${menu.x}-${menu.y}-${menu.initialPage ?? ""}`;
 
 /**
  * One menu for every right-click and every item's ⋯, opened at an anchor the
@@ -818,13 +846,10 @@ export const PointerMenu = ({
         <MenuContent
           align={menu?.align ?? "start"}
           entries={entries}
+          initialPage={menu?.initialPage}
           keys={menu?.target.kind === "shelf" ? shelfMenuKeys(keys) : undefined}
-          // A new target starts on the first page of its menu.
-          key={
-            menu === null
-              ? ""
-              : `${menu.target.kind}-${"id" in menu.target ? menu.target.id : ""}-${menu.x}-${menu.y}`
-          }
+          // A new target starts on the first page of its menu (or the colour picker when asked).
+          key={menuKey(menu)}
           onChoose={onChoose}
           onClose={onClose}
           onCloseAutoFocus={(event) => {
