@@ -197,45 +197,53 @@ const csv = (
     }
   );
 
-/**
- * GET /api/downloads?days=30&format=csv. Needs the inbox token.
- * `clicks` is the website's own count; `github` is the daily change of GitHub's
- * download_count per asset (first snapshot of an asset has `added: null`),
- * which includes the app's auto-updates. `updates` counts finished update
- * downloads the app reported (update-stats.ts).
- */
-const report = async (
-  url: URL,
-  env: StatsEnv,
-  now: Date
-): Promise<Response> => {
-  const days = Math.min(
-    Math.max(Number(url.searchParams.get("days") ?? 30) || 30, 1),
-    366
-  );
+type ClickRow = z.infer<typeof RowsSchema>[number];
 
+type UpdateRow = z.infer<typeof UpdateRowsSchema>[number];
+
+export interface DownloadStats {
+  readonly clicks: readonly ClickRow[];
+  readonly updates: readonly UpdateRow[];
+  readonly github: Report["github"];
+}
+
+/**
+ * The counters of the last `days` days: `clicks` is the website's own count;
+ * `github` is the daily change of GitHub's download_count per asset (first
+ * snapshot of an asset has `added: null`), which includes the app's
+ * auto-updates. `updates` counts finished update downloads the app reported
+ * (update-stats.ts). Shared by /api/downloads and the admin dashboard.
+ */
+export const loadDownloadStats = async (
+  db: D1Database,
+  days: number,
+  now: Date
+): Promise<DownloadStats> => {
   // One more day back, so the first day of the window has a previous snapshot.
   const from = dayOf(new Date(now.getTime() - days * 86_400_000));
 
-  const clickRows = await env.FEEDBACK_DB.prepare(
-    `SELECT day, version, os, arch, kind, count FROM download_counts
+  const clickRows = await db
+    .prepare(
+      `SELECT day, version, os, arch, kind, count FROM download_counts
      WHERE day >= ? ORDER BY day DESC, version DESC, os, arch, kind`
-  )
+    )
     .bind(from)
     .all();
 
-  const snapshotRows = await env.FEEDBACK_DB.prepare(
-    `SELECT day, tag, asset, total FROM release_asset_snapshots
+  const snapshotRows = await db
+    .prepare(
+      `SELECT day, tag, asset, total FROM release_asset_snapshots
      WHERE day >= ? ORDER BY asset, day`
-  )
+    )
     .bind(from)
     .all();
 
-  const updateRows = await env.FEEDBACK_DB.prepare(
-    `SELECT day, from_version, to_version, channel, os, arch, count FROM update_counts
+  const updateRows = await db
+    .prepare(
+      `SELECT day, from_version, to_version, channel, os, arch, count FROM update_counts
      WHERE day >= ? ORDER BY day DESC, to_version DESC, from_version DESC, os, arch
      LIMIT 20000`
-  )
+    )
     .bind(from)
     .all();
 
@@ -268,7 +276,29 @@ const report = async (
       (a, b) => b.day.localeCompare(a.day) || a.asset.localeCompare(b.asset)
     );
 
-  const shown = clicks.filter((row) => row.day > from);
+  return {
+    clicks: clicks.filter((row) => row.day > from),
+    github,
+    updates,
+  };
+};
+
+/** GET /api/downloads?days=30&format=csv. Needs the inbox token. */
+const report = async (
+  url: URL,
+  env: StatsEnv,
+  now: Date
+): Promise<Response> => {
+  const days = Math.min(
+    Math.max(Number(url.searchParams.get("days") ?? 30) || 30, 1),
+    366
+  );
+
+  const {
+    clicks: shown,
+    github,
+    updates,
+  } = await loadDownloadStats(env.FEEDBACK_DB, days, now);
 
   if (url.searchParams.get("format") === "csv") {
     if (url.searchParams.get("source") === "updates") {

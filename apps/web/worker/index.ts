@@ -1,7 +1,9 @@
 // The site's Worker. Cloudflare serves the static export (out/) by itself and
-// runs this script first only for /api/feedback, /api/downloads, /api/update-count and /download
+// runs this script first only for /api/feedback, /api/downloads, /api/update-count,
+// /api/snow-leopard (the admin dashboard, behind Cloudflare Access) and /download
 // and below (run_worker_first in wrangler.jsonc); anything else that reaches it
 // goes to the static assets. A daily cron snapshots GitHub's download counts.
+import { cachedAccessKeys } from "./access";
 import type { D1Database, Fetcher } from "./d1";
 import { handleDownload, latestTagFromGitHub } from "./download";
 import {
@@ -10,6 +12,7 @@ import {
   snapshotReleases,
 } from "./download-stats";
 import { handleFeedback, verifyWithCloudflare } from "./feedback";
+import { handleDashboard } from "./snow-leopard";
 import { handleUpdateCount } from "./update-stats";
 
 interface Env {
@@ -18,6 +21,8 @@ interface Env {
   readonly TURNSTILE_SECRET_KEY?: string;
   readonly FEEDBACK_INBOX_TOKEN?: string;
   readonly GITHUB_TOKEN?: string;
+  readonly ACCESS_TEAM_DOMAIN?: string;
+  readonly ACCESS_AUD?: string;
 }
 
 interface CronEvent {
@@ -59,6 +64,15 @@ const worker = {
     })) ??
     (await handleDownloadStats(request, env, new Date())) ??
     (await handleUpdateCount(request, env, new Date())) ??
+    (await handleDashboard(request, env, {
+      access: {
+        fetchKeys: async (domain, refresh) =>
+          await cachedAccessKeys(domain, refresh, Date.now()),
+        now: () => new Date(),
+      },
+      fetch,
+      now: () => new Date(),
+    })) ??
     (await handleFeedback(request, env, {
       newId: () => crypto.randomUUID(),
       now: () => new Date(),
