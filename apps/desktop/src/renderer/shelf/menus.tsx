@@ -38,6 +38,12 @@ import {
   DropdownMenuSwatchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { holdFieldInMenu } from "@/lib/menu-keys";
 import {
   ANY_COLOR,
@@ -85,6 +91,26 @@ const colorChoice = (
     ? null
     : { color, id: entry.id, kind: "setColor" };
 
+/** A swatch's name, and its digit shortcut where it has one, on hover or focus. */
+const SwatchTip = ({
+  children,
+  keys,
+  label,
+}: {
+  readonly children: ReactNode;
+  readonly keys?: string;
+  readonly label: string;
+}) => (
+  // Its tip can't be pointed at: sliding across the swatches, the pointer's path to a wide tip would keep the last one open over the next swatch.
+  <Tooltip disableHoverableContent>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent side="top">
+      {label}
+      {keys === undefined ? null : <Kbd>{keys}</Kbd>}
+    </TooltipContent>
+  </Tooltip>
+);
+
 /**
  * The colours as swatches, without a heading: the presets, the
  * saved colours, No Colour, and last the one that opens the picker, which
@@ -116,80 +142,90 @@ const ColorRow = ({
       className={SWATCH_GRID}
       style={{ "--columns": swatchColumns(saved.length) }}
     >
-      {COLORS.map((color) => (
-        <DropdownMenuSwatchItem
-          aria-label={COLOR_NAMES[color]}
+      {COLORS.map((color, index) => (
+        <SwatchTip
           key={color}
-          onSelect={() => {
-            onChoose({ color, id: entry.id, kind: "setColor" });
-          }}
-          title={COLOR_NAMES[color]}
+          keys={String(index + 1)}
+          label={COLOR_NAMES[color]}
         >
-          <span
-            className={cn(
-              "size-3.5 rounded-full bg-(--swatch)",
-              entry.current === color && RING
-            )}
-            style={{ "--swatch": COLOR_HEX[color] }}
-          />
-        </DropdownMenuSwatchItem>
+          <DropdownMenuSwatchItem
+            aria-label={COLOR_NAMES[color]}
+            onSelect={() => {
+              onChoose({ color, id: entry.id, kind: "setColor" });
+            }}
+          >
+            <span
+              className={cn(
+                "size-3.5 rounded-full bg-(--swatch)",
+                entry.current === color && RING
+              )}
+              style={{ "--swatch": COLOR_HEX[color] }}
+            />
+          </DropdownMenuSwatchItem>
+        </SwatchTip>
       ))}
-      {saved.map((color) => (
-        <DropdownMenuSwatchItem
-          aria-label={`Saved Colour ${color.toUpperCase()}`}
-          key={color}
-          onSelect={() => {
-            const choice = colorChoice(entry, color);
+      {saved.map((color) => {
+        const label = `Saved Colour ${color.toUpperCase()}`;
 
-            if (choice !== null) {
-              onChoose(choice);
-            }
+        return (
+          <SwatchTip key={color} label={label}>
+            <DropdownMenuSwatchItem
+              aria-label={label}
+              onSelect={() => {
+                const choice = colorChoice(entry, color);
+
+                if (choice !== null) {
+                  onChoose(choice);
+                }
+              }}
+            >
+              <span
+                className={cn(
+                  "size-3.5 rounded-full bg-(--swatch)",
+                  HAIRLINE,
+                  entry.current === color && RING
+                )}
+                style={{ "--swatch": color }}
+              />
+            </DropdownMenuSwatchItem>
+          </SwatchTip>
+        );
+      })}
+      <SwatchTip keys="0" label="No Colour">
+        <DropdownMenuSwatchItem
+          aria-label="No Colour"
+          onSelect={() => {
+            onChoose({ color: null, id: entry.id, kind: "setColor" });
           }}
-          title={color.toUpperCase()}
         >
           <span
             className={cn(
-              "size-3.5 rounded-full bg-(--swatch)",
-              HAIRLINE,
-              entry.current === color && RING
+              "border-muted-foreground size-3.5 rounded-full border border-dashed",
+              entry.current === null && RING
             )}
-            style={{ "--swatch": color }}
           />
         </DropdownMenuSwatchItem>
-      ))}
-      <DropdownMenuSwatchItem
-        aria-label="No Colour"
-        onSelect={() => {
-          onChoose({ color: null, id: entry.id, kind: "setColor" });
-        }}
-        title="No Colour"
-      >
-        <span
-          className={cn(
-            "border-muted-foreground size-3.5 rounded-full border border-dashed",
-            entry.current === null && RING
-          )}
-        />
-      </DropdownMenuSwatchItem>
-      <DropdownMenuSwatchItem
-        aria-label="Custom Colour…"
-        onSelect={(event) => {
-          // The menu stays open and shows the picker instead.
-          event.preventDefault();
-          onPickColor(entry);
-        }}
-        title="Custom Colour…"
-      >
-        <span
-          className={cn(
-            "size-3.5 rounded-full",
-            custom === null
-              ? "bg-(image:--swatch)"
-              : cn("bg-(--swatch)", HAIRLINE, RING)
-          )}
-          style={{ "--swatch": custom ?? ANY_COLOR }}
-        />
-      </DropdownMenuSwatchItem>
+      </SwatchTip>
+      <SwatchTip label="Custom Colour…">
+        <DropdownMenuSwatchItem
+          aria-label="Custom Colour…"
+          onSelect={(event) => {
+            // The menu stays open and shows the picker instead.
+            event.preventDefault();
+            onPickColor(entry);
+          }}
+        >
+          <span
+            className={cn(
+              "size-3.5 rounded-full",
+              custom === null
+                ? "bg-(image:--swatch)"
+                : cn("bg-(--swatch)", HAIRLINE, RING)
+            )}
+            style={{ "--swatch": custom ?? ANY_COLOR }}
+          />
+        </DropdownMenuSwatchItem>
+      </SwatchTip>
     </DropdownMenuGroup>
   );
 };
