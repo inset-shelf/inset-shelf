@@ -69,7 +69,7 @@ export const CodePlaceSchema = z
     mark: z.string().regex(MARK).optional().catch(undefined),
   })
   .refine(({ file, root }) => root === null || isAncestor(root, file), {
-    message: "The project folder does not hold the file.",
+    error: "The project folder does not hold the file.",
     path: ["root"],
   });
 
