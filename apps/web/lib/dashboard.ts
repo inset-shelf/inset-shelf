@@ -166,10 +166,15 @@ export const feedbackSeries = (
 };
 
 const SeriesSchema = z.object({
-  keys: z.array(z.string()),
-  rows: z.array(
-    z.object({ label: z.string(), values: z.record(z.string(), z.number()) })
-  ),
+  keys: z.array(z.string()).readonly(),
+  rows: z
+    .array(
+      z.object({
+        label: z.string(),
+        values: z.record(z.string(), z.number()).readonly(),
+      })
+    )
+    .readonly(),
 });
 
 export const StatsSchema = z.object({

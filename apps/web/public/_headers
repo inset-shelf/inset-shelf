@@ -18,3 +18,7 @@
 /feedback
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src https://challenges.cloudflare.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+
+# The admin dashboard is private (Cloudflare Access guards it); keep it out of search results too.
+/snow-leopard
+  X-Robots-Tag: noindex, nofollow
