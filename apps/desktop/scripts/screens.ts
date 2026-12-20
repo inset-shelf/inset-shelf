@@ -1210,7 +1210,7 @@ const tutorialView = (options: {
             collapsed: false,
             complete: options.complete ?? false,
             doneText:
-              "That’s every way in. Help › Getting Started, or the menu bar icon’s menu, brings this back.",
+              "That’s every way in. Help › Getting Started, or the menu bar icon’s menu, brings this back. Use Send Feedback… in the ⋯ menu or Help menu to share feedback, request features, or report bugs.",
             done,
             examples: options.examples ?? false,
             tasks: TUTORIAL_TASKS.map((task, index) => ({

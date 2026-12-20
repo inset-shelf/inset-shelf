@@ -25,8 +25,8 @@ export const CHECKLIST_TITLE = "Getting started";
 /** What the checklist says once every task is done: where it comes back from, on this system. */
 export const checklistDoneText = (mac: boolean): string =>
   mac
-    ? "That’s every way in. Help › Getting Started, or the menu bar icon’s menu, brings this back."
-    : "That’s every way in. Getting Started in the ⋯ menu, or the notification area icon’s menu, brings this back.";
+    ? "That’s every way in. Help › Getting Started, or the menu bar icon’s menu, brings this back. Use Send Feedback… in the ⋯ menu or Help menu to share feedback, request features, or report bugs."
+    : "That’s every way in. Getting Started in the ⋯ menu, or the notification area icon’s menu, brings this back. Use Send Feedback… in the ⋯ menu to share feedback, request features, or report bugs.";
 
 export const SHELF_TASK_IDS = {
   checkOrCopy: "check-or-copy",
