@@ -49,6 +49,7 @@ export const NAV_LINKS = [
   { href: "/#details", label: "Details" },
   { href: "/#faq", label: "FAQ" },
   { href: "/docs", label: "Docs" },
+  { href: "/changelog", label: "Changelog" },
 ];
 
 export const FIRST_OPEN =

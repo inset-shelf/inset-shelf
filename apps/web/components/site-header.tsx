@@ -87,7 +87,7 @@ export const SiteHeader = () => {
           className="ml-auto hidden h-9 rounded-[9px] px-4 sm:inline-flex"
         >
           {/* A browser can't tell an Intel Mac from Apple silicon, so this leads to the buttons for each build. */}
-          <a href="#download">Download</a>
+          <a href="/#download">Download</a>
         </Button>
 
         <Sheet>
