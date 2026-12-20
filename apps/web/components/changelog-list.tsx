@@ -83,13 +83,7 @@ const ChangeGroup = ({ group }: { readonly group: ReleaseChangeGroup }) => (
   </section>
 );
 
-const ReleaseEntry = ({
-  latest,
-  release,
-}: {
-  readonly latest: boolean;
-  readonly release: GroupedRelease;
-}) => {
+const ReleaseEntry = ({ release }: { readonly release: GroupedRelease }) => {
   const anchor = `v${release.version}`;
 
   return (
@@ -97,7 +91,7 @@ const ReleaseEntry = ({
       id={anchor}
       className="border-border scroll-mt-24 border-t py-10 first:border-t-0 first:pt-2 md:grid md:grid-cols-[150px_1fr] md:gap-10 md:py-12"
     >
-      <div className="mb-5 flex items-baseline gap-2.5 md:sticky md:top-24 md:mb-0 md:flex-col md:gap-1.5 md:self-start">
+      <div className="mb-5 md:sticky md:top-24 md:mb-0 md:self-start">
         <h2 className="text-[19px] leading-snug font-medium tracking-[-0.02em] tabular-nums">
           <a
             href={`#${anchor}`}
@@ -106,11 +100,6 @@ const ReleaseEntry = ({
             Version {release.version}
           </a>
         </h2>
-        {latest ? (
-          <span className="bg-sky-light text-brand inline-flex w-fit items-center rounded-md px-2 py-0.5 text-xs font-medium">
-            Latest
-          </span>
-        ) : null}
       </div>
       <div className="space-y-7">
         {release.groups.map((group) => (
@@ -179,12 +168,8 @@ export const ChangelogList = ({
       </div>
 
       <ol className="mt-10">
-        {releases.map((release, index) => (
-          <ReleaseEntry
-            key={release.version}
-            latest={index === 0}
-            release={release}
-          />
+        {releases.map((release) => (
+          <ReleaseEntry key={release.version} release={release} />
         ))}
       </ol>
     </div>
