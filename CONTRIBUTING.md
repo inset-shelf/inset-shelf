@@ -87,7 +87,7 @@ Merge release pull requests by hand, never with auto-merge: auto-merge would mer
 
 **Rehearsal.** Open **Actions › Release › Run workflow** on any branch, pick the channel **stable**, type the version from `package.json` and check **Dry run**. It builds without the signing key and publishes nothing, and it only warns where a release would skip. A stable run without **Dry run** stops in Resolve. Neither the push to `main` nor the tagging can be rehearsed.
 
-Pull requests are built and tested by `ci.yml`, without secrets.
+Pull requests are built and tested by `ci.yml`, without secrets. The macOS and Windows packaging jobs only run once a PR is no longer a draft; while it is a draft they fail on a cheap Linux runner, so a PR can't merge unbuilt. Open PRs as drafts and mark them ready for review when they are otherwise done.
 
 ### Nightly
 
