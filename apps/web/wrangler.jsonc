@@ -17,6 +17,8 @@
       "/api/feedback/*",
       "/api/downloads",
       "/api/update-count",
+      "/api/snow-leopard",
+      "/api/snow-leopard/*",
       "/download/*",
     ],
   },
@@ -31,5 +33,5 @@
   ],
   // Once a day (UTC) the Worker stores GitHub's download_count per release asset.
   "triggers": { "crons": ["15 3 * * *"] },
-  // Secrets, set with `wrangler secret put` (never here): TURNSTILE_SECRET_KEY, FEEDBACK_INBOX_TOKEN (also reads /api/downloads), and optionally GITHUB_TOKEN (any token without scopes; raises the daily snapshot's GitHub rate limit).
+  // Secrets, set with `wrangler secret put` or as variables in the Cloudflare dashboard (never committed here): TURNSTILE_SECRET_KEY, FEEDBACK_INBOX_TOKEN (also reads /api/downloads), ACCESS_TEAM_DOMAIN and ACCESS_AUD (the Cloudflare Access application that guards /snow-leopard, see README), and optionally GITHUB_TOKEN (without scopes it only raises the daily snapshot's rate limit; the admin dashboard also reads issues and pull requests with it, so it needs read access to Issues and Pull requests once the repository is private).
 }

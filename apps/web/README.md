@@ -12,7 +12,7 @@ vp run preview # serves out/ with wrangler, as Cloudflare will
 
 `vp run dev` has no Worker, so the download buttons answer 404 there. Try them with `vp run preview`.
 
-Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below), `/api/downloads`, `/api/update-count` and `/download/*` (the download redirects, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
+Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-shelf.com`, a custom domain in the `inset-shelf` Cloudflare account. A small Worker script, `worker/index.ts`, runs first only for `/api/feedback` and below (the feedback inbox, see below), `/api/downloads`, `/api/update-count`, `/api/snow-leopard` and below (the admin dashboard, see below) and `/download/*` (the download redirects, see below); every other address is a static file. Workers Builds installs only this app and `@inset/ui`, so it never fetches the desktop app's Electron or native modules:
 
 - Root directory: `apps/web`
 - Build variables: `SKIP_DEPENDENCY_INSTALL=1`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY=<Turnstile site key>`
@@ -67,3 +67,28 @@ npx wrangler dev --var TURNSTILE_SECRET_KEY:1x0000000000000000000000000000000AA 
 ```
 
 `1x0000000000000000000000000000000AA` is Turnstile's test secret that always passes, and `vp run dev` uses its matching test site key.
+
+## Admin dashboard
+
+A private, read-only page at `/snow-leopard` (`app/snow-leopard`, `components/snow-leopard/`) with the numbers on one screen, for 7, 30 or 90 days:
+
+- tiles and charts: download clicks per day by OS, finished updates per day by channel, feedback per week by face (a face counts once per Send);
+- a table of the feedback in the period, each row with its linked issue's live state and the pull requests that close it.
+
+| Route | What |
+| --- | --- |
+| `/snow-leopard` | the page (a static file; it holds no data) |
+| `GET /api/snow-leopard/stats?days=7\|30\|90` | the series and totals behind the tiles and charts, zeros filled in for quiet days |
+| `GET /api/snow-leopard/feedback?days=7\|30\|90` | the feedback rows (at most 500, newest first) and `issues`, one GitHub GraphQL call for all linked issues |
+
+D1 keeps only the issue number of a feedback row (`linked_issue`). The issue's state and its pull requests are fetched from GitHub every time the page opens, so nothing from GitHub is copied into D1. If `GITHUB_TOKEN` is missing or GitHub fails, the rows still load and the PR column says "couldn't load". The data shaping lives in `lib/dashboard.ts` and `lib/dashboard-view.ts`, the endpoints in `worker/snow-leopard.ts`.
+
+**Access control.** The Worker answers `/api/snow-leopard/*` only with a valid Cloudflare Access token (`worker/access.ts` checks the signature, `aud`, issuer and expiry of the `Cf-Access-Jwt-Assertion` header) and refuses everything with `503` while the two settings below are missing. The name `snow-leopard` only keeps the address out of casual reach; it is not a security measure.
+
+One-time setup:
+
+1. In Cloudflare, open **Zero Trust → Access → Applications** and add a **self-hosted** application with two public hostnames/paths, `inset-shelf.com/snow-leopard` and `inset-shelf.com/api/snow-leopard`, and an **Allow** policy for your own email addresses.
+2. Copy the application's **Application Audience (AUD) tag** and your **team domain** (`<team>.cloudflareaccess.com`) into the Worker as `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` (Workers & Pages → `inset-shelf` → Settings → Variables and Secrets). Don't commit them.
+3. Make sure `GITHUB_TOKEN` exists: a fine-grained token with read-only **Issues** and **Pull requests** on `inset-shelf/inset-shelf` (needed once the repository is private; while it is public, any token works).
+
+Locally, `vp run preview` has no Access in front of it, so the API answers `503`.
