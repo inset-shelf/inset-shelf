@@ -18,7 +18,7 @@ Cloudflare serves `out/` as Workers static assets (`wrangler.jsonc`) at `inset-s
 - Build variables: `SKIP_DEPENDENCY_INSTALL=1`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY=<Turnstile site key>`
 - Build command: `pnpm install --frozen-lockfile --filter @inset/web... && pnpm run build`
 - Deploy command: `pnpm run deploy` (applies `migrations/` to D1, then `wrangler deploy`). The build token needs **D1: Edit** besides Workers.
-- Build watch paths, if set: `apps/web/**`, `packages/ui/**`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`
+- Build watch paths, if set: `apps/web/**`, `packages/ui/**`, `apps/desktop/src/main/changelog.ts`, `apps/desktop/src/shared/release-notes.ts`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`
 
 App versions released before the move to `inset-shelf.com` open `inset-shelf.levexis.workers.dev` for Help and Send Feedback…. That address belongs to the old personal Cloudflare account, where `worker/legacy-redirect.ts` answers it with a redirect to the same path on `inset-shelf.com`. Keep it running. To change it, log in to that account and run `npx wrangler deploy --config legacy-redirect.jsonc` here.
 

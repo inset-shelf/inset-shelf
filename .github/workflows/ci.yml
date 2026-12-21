@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   workflow_dispatch:
@@ -51,11 +52,20 @@ jobs:
             files: |
               apps/desktop/release/*.exe
               apps/desktop/release/*.zip
-    runs-on: ${{ matrix.os }}
+    # Packaging on macOS and Windows is expensive, so on pull requests it only
+    # runs once the PR is no longer a draft. While it is a draft the
+    # job runs on a cheap Linux runner and fails on purpose: a skipped job would
+    # count as passing for the required checks and let the PR merge unbuilt.
+    runs-on: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && matrix.os || 'ubuntu-latest' }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       CSC_FOR_PULL_REQUEST: "true"
     steps:
+      - name: Require the PR to be ready for review
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo "::error::Mark this PR ready for review to build and package it on ${{ matrix.name }}."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
