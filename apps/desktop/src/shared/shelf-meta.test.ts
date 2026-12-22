@@ -217,6 +217,43 @@ describe("metadata operations", () => {
     );
   });
 
+  it("fills in a window's page and file after it was linked, never over ones already kept", () => {
+    const { doc, image } = withItems();
+    const bare = windowRef(41);
+    const kept: WindowRef = { ...windowRef(42), url: "https://kept.example/" };
+
+    const linked = applyOp(
+      doc,
+      { id: image.id, type: "attachWindows", windows: [bare, kept] },
+      env(),
+      []
+    ).doc;
+
+    let filled = linked;
+
+    for (const window of [bare, kept]) {
+      filled = applyOp(
+        filled,
+        {
+          document: "/Users/someone/notes.md",
+          id: image.id,
+          type: "setWindowOrigin",
+          url: "https://late.example/",
+          windowId: window.id,
+        },
+        env(),
+        []
+      ).doc;
+    }
+
+    const [first, second] =
+      filled.items.find((item) => item.id === image.id)?.windows ?? [];
+
+    expect(first?.url).toBe("https://late.example/");
+    expect(first?.document).toBe("/Users/someone/notes.md");
+    expect(second?.url).toBe("https://kept.example/");
+  });
+
   it("names the windows' pictures among an entry's files, but an annotation discards only the old picture", () => {
     const { doc, image } = withItems();
 

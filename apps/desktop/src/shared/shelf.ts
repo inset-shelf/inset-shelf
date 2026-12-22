@@ -750,6 +750,14 @@ export type MainOp =
       readonly id: ItemId;
       readonly windows: readonly WindowRef[];
     }
+  /** The page or file a linked window shows, read after it was linked: it fills in what the link has none of. */
+  | {
+      readonly type: "setWindowOrigin";
+      readonly id: ItemId;
+      readonly windowId: WindowId;
+      readonly url: string | null;
+      readonly document: string | null;
+    }
   /** A removed window back in its place (restoreWindow, in the controller). */
   | {
       readonly type: "insertWindow";
@@ -1495,6 +1503,7 @@ type MetaOp = Extract<
       | "moveWindow"
       | "removeWindow"
       | "attachWindows"
+      | "setWindowOrigin"
       | "insertWindow"
       | "restoreWindow";
   }
@@ -1509,6 +1518,7 @@ const META_OPS: ReadonlySet<string> = new Set([
   "moveWindow",
   "removeWindow",
   "attachWindows",
+  "setWindowOrigin",
   "insertWindow",
   "restoreWindow",
 ]);
@@ -1585,6 +1595,23 @@ const applyMetaOp = (doc: ShelfDoc, op: MetaOp): OpResult => {
       return changed(
         mapWindows(doc, op.id, (windows) =>
           [...windows, ...op.windows].slice(0, WINDOWS_MAX)
+        )
+      );
+    }
+
+    case "setWindowOrigin": {
+      // Only fills what the link has none of: a page or file already kept is never replaced.
+      return changed(
+        mapWindows(doc, op.id, (windows) =>
+          windows.map((window) =>
+            window.id === op.windowId
+              ? {
+                  ...window,
+                  document: window.document ?? op.document,
+                  url: window.url ?? op.url,
+                }
+              : window
+          )
         )
       );
     }
