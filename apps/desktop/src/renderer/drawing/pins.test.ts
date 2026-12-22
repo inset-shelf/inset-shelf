@@ -1,6 +1,14 @@
+import { PIN_LABEL_MAX } from "@shared/shelf";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nudgeStep, pinAt, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
+import {
+  nudgeStep,
+  pinAt,
+  pinIndexOf,
+  pinMarkIndex,
+  pinsOf,
+  withPinCaption,
+} from "./pins";
 import { moveMarks } from "./selection";
 import type { Mark } from "./sketch";
 
@@ -79,5 +87,42 @@ describe(nudgeStep, () => {
 
   it("moves a pin 1 image pixel, or 10 with Shift, on a 2× capture", () => {
     expect([savedX(2, 1), savedX(2, 10)]).toStrictEqual([101, 110]);
+  });
+});
+
+describe(withPinCaption, () => {
+  it("captions the pin at that place among the marks", () => {
+    const marks = withPinCaption(three(), 2, "Save button");
+
+    expect(marks[2]).toStrictEqual({
+      at: { x: 20, y: 20 },
+      kind: "pin",
+      label: "Save button",
+    });
+    expect(marks[0]).toStrictEqual(three()[0]);
+  });
+
+  it("takes the label off when the caption is emptied", () => {
+    const captioned = withPinCaption(three(), 0, "Logo");
+
+    expect(withPinCaption(captioned, 0, "")[0]).toStrictEqual({
+      at: { x: 10, y: 10 },
+      kind: "pin",
+    });
+  });
+
+  it("keeps a caption on one line, cut to what the shelf holds", () => {
+    const [pin] = withPinCaption(three(), 0, `a\n b${"c".repeat(200)}`);
+
+    expect(pin?.kind === "pin" ? pin.label : null).toBe(
+      `a b${"c".repeat(PIN_LABEL_MAX - 3)}`
+    );
+  });
+
+  it("returns the same marks when nothing changes or the mark is no pin", () => {
+    const marks = three();
+
+    expect(withPinCaption(marks, 1, "Line")).toBe(marks);
+    expect(withPinCaption(marks, 0, "")).toBe(marks);
   });
 });
