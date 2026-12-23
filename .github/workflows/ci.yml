@@ -26,12 +26,19 @@ jobs:
         with:
           node-version-file: .node-version
           cache: true
-      - run: vp check
+      - name: Check formatting
+        run: vp check --no-lint
+      - name: Lint
+        run: vp check --no-fmt
       # Fails on high or critical advisories in shipped dependencies.
-      - run: vp pm audit --production --level high
-      - run: vp run typecheck
-      - run: vp test
-      - run: vp run build
+      - name: Audit production dependencies
+        run: vp pm audit --production --level high
+      - name: Check types
+        run: vp run typecheck
+      - name: Run tests
+        run: vp test
+      - name: Build
+        run: vp run build
 
   package:
     name: Package (${{ matrix.name }})
