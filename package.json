@@ -8,7 +8,8 @@
     "check": "vp check",
     "fix": "vp check --fix",
     "test": "vp test",
-    "typecheck": "vp run -r typecheck"
+    "typecheck": "vp run -r typecheck",
+    "verify": "vp check && vp run typecheck && vp test && vp run build"
   },
   "devDependencies": {
     "@shadcn/lint": "0.2.5",
