@@ -33368,6 +33368,7 @@ const answer = async (
 
 const serve = async () => {
   const server = createServer((request, response) => {
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Node made both objects.
     void answer(request, response);
   });
 

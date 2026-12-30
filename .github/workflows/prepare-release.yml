@@ -51,12 +51,12 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       # The agent runs the changelog test and `vp check` before it opens the pull request.
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
           node-version-file: .node-version
           cache: true
       - name: Run agent
-        uses: pullfrog/pullfrog@4aeccc0c8870c753276f7abe6a646b3cec818780 # v0.1.193
+        uses: pullfrog/pullfrog@a1ace03557303474d30e000ea935257c1af367c3 # v0.1.207
         with:
           # Blank uses the model set in the Pullfrog console.
           model: ${{ inputs.model }}
