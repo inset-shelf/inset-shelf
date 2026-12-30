@@ -11,11 +11,14 @@ Inset Shelf is an Electron desktop app for macOS and Windows: select text in any
 Vite+ (`vp`) manages Node and pnpm. Run `vp install` at the root and `vp run <script>` inside a package. A change is done when these pass from the root:
 
 ```sh
+vp run verify     # runs the four commands below
 vp check          # format and lint; `vp check --fix` repairs what it can
 vp run typecheck
 vp test
 vp run build
 ```
+
+Done means `verify` passes. Show the output.
 
 Commit messages follow Conventional Commits, with a scope where one fits (`feat(updates): ...`).
 
