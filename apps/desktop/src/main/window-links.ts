@@ -9,7 +9,8 @@ import type { DesktopCapturerSource } from "electron";
 import { openWindows } from "get-windows";
 
 import { appBundle, readWindowOrigin } from "./window-origin";
-import { windowRef } from "./window-ref";
+import type { WindowOrigin } from "./window-origin";
+import { keptOrigin, windowRef } from "./window-ref";
 
 /** The picker's previews: small enough to list a dozen windows quickly. */
 const CANDIDATE_THUMB = { height: 200, width: 320 };
@@ -37,6 +38,8 @@ const unsigned = (id: number): number => (id < 0 ? id + UINT32 : id);
 const sameWindow = (listed: Listed, id: number): boolean =>
   unsigned(listed.id) === unsigned(id);
 
+const NO_ORIGIN: WindowOrigin = { document: null, url: null };
+
 const orNull = (text: string | undefined): string | null =>
   text === undefined || text.trim() === "" ? null : text.trim();
 
@@ -61,7 +64,10 @@ interface Candidate {
 /** A chosen window as linked, with the picker's id for it. */
 export interface CapturedLink {
   readonly candidate: string;
+  /** The window as linked, without its page or file: those are read after, as `origin`. */
   readonly window: WindowRef;
+  /** The page or file the window shows, as kept by the link's rules. Never rejects; slow, so nothing waits on it. */
+  readonly origin: Promise<WindowOrigin>;
 }
 
 export interface WindowLinker {
@@ -70,7 +76,10 @@ export interface WindowLinker {
    * The window with the system id `front` comes first, marked as in front.
    */
   readonly list: (front?: number | null) => Promise<readonly WindowCandidate[]>;
-  /** Captures the chosen windows as links, in the order chosen, writing their pictures; gone ones are left out. */
+  /**
+   * Captures the chosen windows as links, in the order chosen, writing their pictures; gone ones are left out.
+   * Uses what the last `list` found, so it asks the system for one set of pictures and nothing more; the pages and files the windows show come after, in each link's `origin`.
+   */
   readonly capture: (
     ids: readonly string[]
   ) => Promise<readonly CapturedLink[]>;
@@ -120,35 +129,29 @@ export const createWindowLinker = (deps: {
         return [];
       }
 
-      const [large, listed] = await Promise.all([
-        sources(LINK_THUMB),
-        listedWindows(),
-      ]);
+      const large = await sources(LINK_THUMB);
 
       const links = await Promise.all(
         chosen.map(async (candidate): Promise<CapturedLink> => {
           const source = large.find((found) => found.id === candidate.sourceId);
-          const windowId = sourceWindowId(candidate.sourceId);
-
-          const window =
-            windowId === null
-              ? candidate.listed
-              : (listed.find((found) => sameWindow(found, windowId)) ??
-                candidate.listed);
+          const window = candidate.listed;
 
           // The full title: the accessibility lookup matches it exactly.
           const title = orNull(source?.name) ?? candidate.title;
 
-          const origin =
+          // Started now, read while the link is already shown.
+          const origin: Promise<WindowOrigin> =
             window === undefined
-              ? { document: null, url: null }
-              : await readWindowOrigin({
+              ? Promise.resolve(NO_ORIGIN)
+              : readWindowOrigin({
                   appPath: window.owner.path,
                   knownUrl: "url" in window ? (window.url ?? null) : null,
                   pid: window.owner.processId,
                   title,
                   windowId: unsigned(window.id),
-                });
+                })
+                  .then(keptOrigin)
+                  .catch(() => NO_ORIGIN);
 
           const png = source?.thumbnail.toPNG();
           const size = source?.thumbnail.getSize();
@@ -157,7 +160,7 @@ export const createWindowLinker = (deps: {
             {
               app: orNull(window?.owner.name),
               appPath: appBundle(window?.owner.path),
-              document: origin.document,
+              document: null,
               thumb:
                 png === undefined || size === undefined
                   ? null
@@ -168,13 +171,13 @@ export const createWindowLinker = (deps: {
                       widthPx: Math.max(1, size.width),
                     },
               title,
-              url: origin.url,
+              url: null,
             },
             WindowIdSchema.parse(randomUUID()),
             deps.now()
           );
 
-          return { candidate: candidate.id, window: linked };
+          return { candidate: candidate.id, origin, window: linked };
         })
       );
 
